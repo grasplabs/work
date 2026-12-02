@@ -17,7 +17,6 @@ import {
   CalendarIcon,
   CircleCheckIcon,
   CircleUserIcon,
-  ClockIcon,
   FileIcon,
   FileInvoiceIcon,
   GlobeIcon,
@@ -29,12 +28,10 @@ import {
   RepeatIcon,
   SearchIcon,
   SendIcon,
-  ShieldAlertIcon,
   SparklesIcon,
   SplitIcon,
   TagIcon,
   TextIcon,
-  TriangleAlertIcon,
   UsersIcon,
   WandSparklesIcon,
   XIcon,
@@ -205,6 +202,8 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
+  // Asking Grasp instead: an action, quieter than the steps.
+  ask: { color: colors.mutedForeground },
   foot: {
     paddingInline: space["2"],
     paddingBlockStart: space["2"],
@@ -273,29 +272,29 @@ export const useStepGroups = (): Group[] => {
       ],
     },
     {
-      id: "think",
-      name: t({ message: "Think", context: "a group of AI workflow steps" }),
+      id: "ai",
+      name: t({ message: "Ask AI", context: "a group of AI workflow steps" }),
       offers: [
         {
-          step: cardOf("ai", t`AI step`, t`AI · One answer, in fields`, {
+          step: cardOf("ai", t`Ask AI`, t`Ask AI · One answer, in fields`, {
             icon: SparklesIcon,
           }),
           line: t`Reads what came in and answers in the fields you name.`,
         },
         {
-          step: cardOf("sort", t`Sort into kinds`, t`AI · Sort`, {
+          step: cardOf("sort", t`Sort into kinds`, t`Ask AI · Sort`, {
             icon: TagIcon,
           }),
           line: t`Puts each item in one of the kinds you give.`,
         },
         {
-          step: cardOf("extract", t`Pull out data`, t`AI · Pull out`, {
+          step: cardOf("extract", t`Pull out data`, t`Ask AI · Pull out`, {
             icon: FileInvoiceIcon,
           }),
           line: t`Takes names, amounts and dates out of a text or file.`,
         },
         {
-          step: cardOf("summary", t`Summarise`, t`AI · Summarise`, {
+          step: cardOf("summary", t`Summarise`, t`Ask AI · Summarise`, {
             icon: TextIcon,
           }),
           line: t`Writes a short version of a long text.`,
@@ -303,53 +302,11 @@ export const useStepGroups = (): Group[] => {
       ],
     },
     {
-      id: "logic",
-      name: t({ message: "Logic", context: "a group of workflow steps" }),
+      id: "do",
+      name: t({ message: "Do", context: "a group of workflow actions" }),
       offers: [
         {
-          step: cardOf("if", t`Condition`, t`Logic · Yes or no`, {
-            icon: SplitIcon,
-          }),
-          line: t`Goes one way or the other on a rule.`,
-        },
-        {
-          step: cardOf("wait", t`Wait`, t`Logic · For a while or until`, {
-            icon: HourglassIcon,
-          }),
-          line: t`Waits for a time, or until a moment.`,
-        },
-        {
-          step: cardOf("wait-for", t`Wait for a reply`, t`Logic · Wait for`, {
-            icon: ClockIcon,
-          }),
-          line: t`Waits for an answer to the mail it sent, at most so long.`,
-        },
-        {
-          step: cardOf("each", t`For each`, t`Logic · Repeat`, {
-            icon: RepeatIcon,
-          }),
-          line: t`Does the next steps for every item, one by one.`,
-        },
-        {
-          step: cardOf("approval", t`Ask for approval`, t`Logic · Approval`, {
-            icon: UsersIcon,
-          }),
-          line: t`Someone says yes or no before it goes on.`,
-        },
-        {
-          step: cardOf("try", t`If it fails`, t`Logic · Try`, {
-            icon: TriangleAlertIcon,
-          }),
-          line: t`Tries again, or does something else when a step fails.`,
-        },
-      ],
-    },
-    {
-      id: "act",
-      name: t({ message: "Act", context: "a group of workflow actions" }),
-      offers: [
-        {
-          step: cardOf("send-mail", t`Send an email`, t`Gmail · Action`, {
+          step: cardOf("send-mail", t`Send an email`, t`Do · Gmail`, {
             logo: gmail,
           }),
           line: t`Sends an email from your account, and replies come back to the run.`,
@@ -359,31 +316,28 @@ export const useStepGroups = (): Group[] => {
           step: cardOf(
             "exact",
             t`Look the supplier up in Exact`,
-            t`Exact · Action`,
+            t`Do · Exact`,
             { logo: apps.exact }
           ),
           line: t`Finds a supplier by name or VAT number.`,
           icon: BuildingIcon,
         },
         {
-          step: cardOf("hubspot", t`Find a contact`, t`HubSpot · Action`, {
+          step: cardOf("hubspot", t`Find a contact`, t`Do · HubSpot`, {
             logo: hubspot,
           }),
           line: t`Looks a person up by name or email.`,
           icon: CircleUserIcon,
         },
         {
-          step: cardOf(
-            "sendcloud",
-            t`Create a shipment`,
-            t`Sendcloud · Action`,
-            { logo: apps.sendcloud }
-          ),
+          step: cardOf("sendcloud", t`Create a shipment`, t`Do · Sendcloud`, {
+            logo: apps.sendcloud,
+          }),
           line: t`Makes a label for an order in Sendcloud.`,
           icon: ArchiveIcon,
         },
         {
-          step: cardOf("files", t`Save a file`, t`Files · Action`, {
+          step: cardOf("files", t`Save a file`, t`Do · Files`, {
             icon: FileIcon,
           }),
           line: t`Keeps a file with the run, or from an app.`,
@@ -392,7 +346,7 @@ export const useStepGroups = (): Group[] => {
           step: cardOf(
             "http",
             t`Call an approved address`,
-            t`HTTP connection · Action`,
+            t`Do · HTTP connection`,
             { icon: GlobeIcon }
           ),
           line: t`Calls a web address an admin approved, and nothing else.`,
@@ -400,20 +354,48 @@ export const useStepGroups = (): Group[] => {
       ],
     },
     {
-      id: "end",
-      name: t({ message: "End", context: "a group of workflow endings" }),
+      id: "person",
+      name: t({
+        message: "Ask a person",
+        context: "a group of workflow steps a person answers",
+      }),
       offers: [
         {
-          step: cardOf("result", t`Result`, t`End · What it returns`, {
-            icon: CircleCheckIcon,
-          }),
-          line: t`Says what the workflow gives back when it is done.`,
+          step: cardOf(
+            "approval",
+            t`Ask a person`,
+            t`Ask a person · Approve or choose`,
+            { icon: UsersIcon }
+          ),
+          line: t`Someone approves, chooses or fills something in before it goes on.`,
+        },
+      ],
+    },
+    {
+      id: "flow",
+      name: t({ message: "Flow", context: "a group of workflow steps" }),
+      offers: [
+        {
+          step: cardOf("if", t`If`, t`If · Yes or no`, { icon: SplitIcon }),
+          line: t`Goes one way or the other on a rule.`,
         },
         {
-          step: cardOf("raise", t`Stop with a reason`, t`End · Stop`, {
-            icon: ShieldAlertIcon,
+          step: cardOf("each", t`For each`, t`For each · Every item`, {
+            icon: RepeatIcon,
           }),
-          line: t`Ends the run as failed, saying why.`,
+          line: t`Does the steps inside once for every item.`,
+        },
+        {
+          step: cardOf("wait", t`Wait`, t`Wait · For a time`, {
+            icon: HourglassIcon,
+          }),
+          line: t`Waits for a time, or until something happens, at most so long.`,
+        },
+        {
+          step: cardOf("end", t`End`, t`End · What it gives back`, {
+            icon: CircleCheckIcon,
+          }),
+          line: t`Ends the workflow: at the end it says what it gives back, in a lane it stops and says why.`,
         },
       ],
     },
@@ -529,9 +511,12 @@ export const NodesPanel = ({ palette }: { palette: PaletteProps }) => {
           <fieldset key={group.id} {...stylex.props(styles.group)}>
             <legend {...stylex.props(styles.label)}>
               {group.name}
-              <span {...stylex.props(styles.count)}>
-                {count.format(group.offers.length)}
-              </span>
+              {/* A count only where there is something to count. */}
+              {group.offers.length > 1 ? (
+                <span {...stylex.props(styles.count)}>
+                  {count.format(group.offers.length)}
+                </span>
+              ) : null}
               <Separator decorative style={styles.rule} />
             </legend>
             {group.offers.map((offer) => (
@@ -544,7 +529,7 @@ export const NodesPanel = ({ palette }: { palette: PaletteProps }) => {
         <button
           onClick={palette.handleAsk}
           type="button"
-          {...stylex.props(styles.row)}
+          {...stylex.props(styles.row, styles.ask)}
         >
           <span {...stylex.props(styles.mark)}>
             <Icon icon={WandSparklesIcon} />

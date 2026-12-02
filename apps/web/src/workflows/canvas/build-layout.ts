@@ -21,6 +21,16 @@ const LANE_PORT = 72;
 export const AXIS_X = 1200;
 export const TOP_Y = 48;
 
+// The bend of a "when it fails" line, from the card's side down to its lane.
+const BEND = 16;
+
+/** From a card's side across, then down into its "when it fails" lane. */
+const aside = (
+  [x1, y1]: [number, number],
+  [x2, y2]: [number, number]
+): string =>
+  `M ${String(x1)} ${String(y1)} L ${String(x2 - BEND)} ${String(y1)} Q ${String(x2)} ${String(y1)} ${String(x2)} ${String(y1 + BEND)} L ${String(x2)} ${String(y2)}`;
+
 /** A card where it stands: its centre on x, its top. */
 export interface Placed {
   id: string;
@@ -46,7 +56,8 @@ export interface Line {
 export interface LaneLabel {
   id: string;
   offer: string;
-  lane: number;
+  /** Its place among the step's lanes, or "fail" for its "when it fails" lane. */
+  lane: number | "fail";
   x: number;
   y: number;
 }
@@ -151,6 +162,69 @@ export const layoutOf = (drawing: Drawing): Layout => {
     height: 0,
   };
 
+  /**
+   * A step's "when it fails" lane, beside it: from the card's side across
+   * and down into its first step, or into a slot while it has none. Where
+   * its foot is.
+   */
+  const failLane = (
+    node: BuildNode,
+    fail: BuildNode[],
+    x: number,
+    top: number,
+    lay: (
+      steps: BuildNode[],
+      key: string,
+      x: number,
+      y: number,
+      from: null
+    ) => { bottom: number }
+  ): number => {
+    const failKey = `${node.id}/fail`;
+    const side: [number, number] = [x + CARD_W / 2, top + CARD_H / 2];
+    const failX = x + nodeWidth(node) / 2 + LANE_GAP + CARD_W / 2;
+    const failTop = top + CARD_H + GAP;
+    out.ports.push({
+      id: `${node.id}:fail`,
+      x: side[0],
+      y: side[1],
+      side: "bottom",
+      step: node.id,
+      spot: { list: failKey, index: 0 },
+      joined: true,
+    });
+    out.labels.push({
+      id: failKey,
+      offer: node.offer,
+      lane: "fail",
+      x: (side[0] + failX) / 2,
+      y: side[1],
+    });
+    const [first] = fail;
+    out.lines.push({
+      id: `${failKey}:in`,
+      d: aside(side, [failX, failTop]),
+      ...(first === undefined ? {} : { to: first.id }),
+      drop: { list: failKey, index: 0 },
+      mid: [failX, (side[1] + failTop) / 2],
+    });
+    if (first === undefined) {
+      out.slots.push({
+        id: failKey,
+        x: failX,
+        y: failTop,
+        spot: { list: failKey, index: 0 },
+      });
+      return failTop + CARD_H;
+    }
+    const { bottom } = lay(fail, failKey, failX, failTop, null);
+    const port = out.ports.find((each) => each.id === `${first.id}:in`);
+    if (port !== undefined) {
+      port.joined = true;
+    }
+    return bottom;
+  };
+
   /** A list from `y`, its axis at `x`, the line into it from `from`; where its last line leaves. */
   const list = (
     steps: BuildNode[],
@@ -188,6 +262,12 @@ export const layoutOf = (drawing: Drawing): Layout => {
         joined: exit !== null,
       });
       const foot = top + CARD_H;
+      // The "when it fails" lane, beside the step: the main column goes on
+      // under it, so nothing crosses it.
+      const failBottom =
+        node.fail === undefined
+          ? foot
+          : failLane(node, node.fail, x, top, list);
       if (node.lanes === undefined) {
         const last = index === steps.length - 1;
         out.ports.push({
@@ -200,7 +280,7 @@ export const layoutOf = (drawing: Drawing): Layout => {
           joined: !last,
         });
         exit = [x, foot];
-        top = foot + GAP;
+        top = Math.max(foot, failBottom) + GAP;
         continue;
       }
       const widths = node.lanes.map(listWidth);
@@ -277,7 +357,7 @@ export const layoutOf = (drawing: Drawing): Layout => {
         }
       }
       exit = join;
-      top = join[1] + GAP;
+      top = Math.max(join[1], failBottom) + GAP;
     }
     if (exit !== null && !key.startsWith("loose:")) {
       out.tails.push({

@@ -6,6 +6,10 @@ import {
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
 import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@grasp-os/ui/components/toggle-group";
+import {
   CodeIcon,
   Icon,
   PlusIcon,
@@ -26,7 +30,7 @@ import {
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import type { ReactNode, PointerEvent as ReactPointerEvent } from "react";
 
 import { motion } from "../../frame/motion.stylex.ts";
 import { AXIS_X, CARD_H, CARD_W, axesOf, layoutOf } from "./build-layout.ts";
@@ -35,6 +39,7 @@ import {
   MAIN,
   documentOf,
   drop,
+  failing,
   findNode,
   fits,
   flawsOf,
@@ -44,10 +49,20 @@ import {
   move,
   nodeOf,
   runOrder,
+  setFails,
+  changeNode,
+  spotOf,
   triggerOffers,
   without,
 } from "./build-model.ts";
-import type { BuildNode, Drawing, Flaw, Spot } from "./build-model.ts";
+import type {
+  BuildNode,
+  Drawing,
+  Fails,
+  Flaw,
+  Spot,
+  WaitKind,
+} from "./build-model.ts";
 import { CommentLayer } from "./canvas-comments.tsx";
 import type { CommentThread } from "./canvas-comments.tsx";
 import {
@@ -82,6 +97,8 @@ import { NodesPanel, useStepGroups } from "./nodes-panel.tsx";
 // this browser, so a reload keeps it.
 
 const STORE = "grasp.concept.canvas-build.v1";
+// Between a chosen card and its settings.
+const SETTINGS_GAP = 16;
 // How near a carried card or a line's end must come to snap.
 const PULL = 64;
 // How far a press must move before it carries the card.
@@ -90,6 +107,12 @@ const SLOP = 5;
 const ASIDE = CARD_W + 80;
 // A carried step over a spot: its slot in the drawing.
 const SLOT = "__slot";
+
+// A slot reaching for the step carried over it.
+const reaching = stylex.keyframes({
+  from: { transform: "scale(0.94)", opacity: 0.6 },
+  to: { transform: "scale(1)", opacity: 1 },
+});
 
 const styles = stylex.create({
   page: {
@@ -187,6 +210,48 @@ const styles = stylex.create({
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
     transitionTimingFunction: motion.easeOut,
   },
+  // An empty place for a step: the whole block is the one target.
+  slotButton: {
+    gap: space["2"],
+    fontFamily: "inherit",
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: { default: colors.mutedForeground, ":hover": colors.foreground },
+    borderColor: {
+      default: flowVars.flow,
+      ":hover": colors.foreground,
+    },
+    backgroundColor: {
+      default: `color-mix(in oklab, ${flowVars.flow} 6%, transparent)`,
+      ":hover": `color-mix(in oklab, ${flowVars.flow} 14%, transparent)`,
+    },
+    cursor: "pointer",
+    outline: {
+      default: "none",
+      ":focus-visible": `${size.ringWidth} solid ${colors.ring}`,
+    },
+    outlineOffset: size.ringOffset,
+    transitionProperty: "background-color, border-color, color",
+    transitionDuration: {
+      default: duration.hover,
+      [media.reducedMotion]: "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
+  },
+  slotLine: { display: "flex", alignItems: "center", gap: space["2"] },
+  // The place a carried step will land: chosen, reaching for it.
+  slotChosen: {
+    gap: space["2"],
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.primary,
+    borderStyle: "solid",
+    borderColor: colors.primary,
+    backgroundColor: `color-mix(in oklab, ${colors.primary} 8%, transparent)`,
+    animationName: { default: reaching, [media.reducedMotion]: "none" },
+    animationDuration: motion.snap,
+    animationTimingFunction: motion.easeOut,
+  },
   // Where a line may start: the out port's reach, wider than its dot.
   out: {
     position: "absolute",
@@ -198,6 +263,25 @@ const styles = stylex.create({
     cursor: "crosshair",
   },
   flaw: { position: "absolute", insetBlockStart: -10, insetInlineEnd: 12 },
+  // A chosen step's settings, beside its card.
+  settings: {
+    position: "absolute",
+    zIndex: 6,
+    display: "flex",
+    flexDirection: "column",
+    gap: space["3"],
+    padding: space["3"],
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    backgroundColor: colors.card,
+    boxShadow: shadow.lg,
+  },
+  setting: { display: "flex", flexDirection: "column", gap: space["1"] },
+  settingName: {
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+  },
   label: { position: "absolute", zIndex: 2 },
   corner: {
     position: "absolute",
@@ -221,6 +305,8 @@ const styles = stylex.create({
     insetInlineStart: space["4"],
     insetBlockEnd: space["4"],
     display: "flex",
+    // The panel hugs its steps; past the room, its list scrolls.
+    alignItems: "flex-start",
   },
   code: {
     margin: 0,
@@ -380,12 +466,12 @@ const useOffers = () => {
 /** What a lane is called on its line. */
 const useLaneNames = () => {
   const { t } = useLingui();
-  return (offer: string, lane: number): string => {
+  return (offer: string, lane: number | "fail"): string => {
+    if (lane === "fail") {
+      return t`When it fails`;
+    }
     if (offer === "if") {
       return lane === 0 ? t`Yes` : t`No`;
-    }
-    if (offer === "try") {
-      return lane === 0 ? t`Try` : t`When it fails`;
     }
     return t`For each item`;
   };
@@ -600,6 +686,7 @@ const Card = ({
   chosen,
   live,
   flaw,
+  note,
   onChoose,
   onHover,
 }: {
@@ -608,10 +695,26 @@ const Card = ({
   chosen: boolean;
   live: boolean;
   flaw: Flaw | undefined;
+  /** What it does when it fails, when that isn't a lane of its own. */
+  note: string | undefined;
   onChoose: () => void;
   onHover: (id: string | null) => void;
 }) => {
   const { t } = useLingui();
+  let badge: ReactNode = null;
+  if (flaw !== undefined) {
+    badge = (
+      <Badge size="sm" style={styles.flaw} variant="warning">
+        {flaw === "loose" ? t`Not joined` : t`Only at the end`}
+      </Badge>
+    );
+  } else if (note !== undefined) {
+    badge = (
+      <Badge size="sm" style={styles.flaw} variant="secondary">
+        {note}
+      </Badge>
+    );
+  }
   return (
     <button
       aria-pressed={chosen}
@@ -634,12 +737,123 @@ const Card = ({
       )}
     >
       <CompactCard step={step} />
-      {flaw === undefined ? null : (
-        <Badge size="sm" style={styles.flaw} variant="warning">
-          {flaw === "loose" ? t`Not joined` : t`Only at the end`}
-        </Badge>
-      )}
+      {badge}
     </button>
+  );
+};
+
+/** What a card says as it stands: a Wait by its kind, an End by where it is, and what it does when it fails. */
+const useCardWords = (drawing: Drawing, view: (offer: string) => StageStep) => {
+  const { t } = useLingui();
+  /** A card's step as it stands: a Wait by its kind, an End by where it is. */
+  const viewOf = (card: Placed): StageStep => {
+    const step = view(card.offer);
+    const node = findNode(drawing, card.id);
+    if (node?.offer === "wait" && node.wait === "event") {
+      return {
+        ...step,
+        subtitle: t`Wait · Until something happens, at most 2 days`,
+      };
+    }
+    if (node?.offer === "end" && spotOf(drawing, node.id)?.list !== MAIN) {
+      return { ...step, subtitle: t`End · Stops and says why` };
+    }
+    return step;
+  };
+  /** What a card does when it fails, said on it, when that isn't a lane. */
+  const noteOf = (card: Placed): string | undefined => {
+    const fails = findNode(drawing, card.id)?.fails;
+    if (fails === "retry") {
+      return t`Tries again`;
+    }
+    return fails === "skip" ? t`Skipped if it fails` : undefined;
+  };
+
+  return { viewOf, noteOf };
+};
+
+/** A chosen step and where it stands, for its settings; none while a card is carried. */
+const settingsOf = (
+  layout: Layout,
+  drawing: Drawing,
+  chosen: string | null,
+  carrying: boolean
+): { card: Placed; node: BuildNode } | null => {
+  const card = carrying
+    ? undefined
+    : layout.cards.find((each) => each.id === chosen);
+  const node = chosen === null ? null : findNode(drawing, chosen);
+  return card === undefined || node === null ? null : { card, node };
+};
+
+/** A chosen step's settings beside its card: a Wait's kind, and what a step does when it fails. */
+const Settings = ({
+  card,
+  node,
+  onWait,
+  onFails,
+}: {
+  card: Placed;
+  node: BuildNode;
+  onWait: (wait: WaitKind) => void;
+  onFails: (fails: Fails | undefined) => void;
+}) => {
+  const { t } = useLingui();
+  const waits = node.offer === "wait";
+  const fails = failing.has(node.offer);
+  if (!waits && !fails) {
+    return null;
+  }
+  return (
+    <div
+      data-build-settings=""
+      {...stylex.props(
+        styles.settings,
+        place.at(card.x + CARD_W / 2 + SETTINGS_GAP, card.y)
+      )}
+    >
+      {waits ? (
+        <div {...stylex.props(styles.setting)}>
+          <span {...stylex.props(styles.settingName)}>{t`Wait`}</span>
+          <ToggleGroup
+            onValueChange={(value) => {
+              onWait(value[0] === "event" ? "event" : "time");
+            }}
+            size="sm"
+            value={[node.wait ?? "time"]}
+          >
+            <ToggleGroupItem value="time">{t`For a time`}</ToggleGroupItem>
+            <ToggleGroupItem value="event">
+              {t`Until something happens`}
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+      ) : null}
+      {fails ? (
+        <div {...stylex.props(styles.setting)}>
+          <span {...stylex.props(styles.settingName)}>{t`When it fails`}</span>
+          <ToggleGroup
+            onValueChange={(value) => {
+              const [next] = value;
+              onFails(
+                next === "retry" || next === "skip" || next === "other"
+                  ? next
+                  : undefined
+              );
+            }}
+            size="sm"
+            value={[node.fails ?? "stop"]}
+          >
+            <ToggleGroupItem value="stop">{t`Stop`}</ToggleGroupItem>
+            <ToggleGroupItem value="retry">{t`Try again`}</ToggleGroupItem>
+            <ToggleGroupItem value="skip">{t`Skip it`}</ToggleGroupItem>
+            <ToggleGroupItem value="other">
+              {t`Do something else`}
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+      ) : null}
+    </div>
   );
 };
 
@@ -677,7 +891,7 @@ export const BuildCanvas = () => {
 
   const view = (offer: string): StageStep =>
     offers.get(offer) ?? { id: offer, title: offer, subtitle: "" };
-
+  const { viewOf, noteOf } = useCardWords(drawing, view);
   // What is drawn: the drawing without a lifted card, with the slot a carry is over.
   const base = lifted === null ? drawing : without(drawing, lifted);
   const shown =
@@ -1009,6 +1223,7 @@ export const BuildCanvas = () => {
 
   const chosenLine = choice !== null && "line" in choice ? choice.line : null;
   const chosenCard = choice !== null && "card" in choice ? choice.card : null;
+  const settingsFor = settingsOf(layout, drawing, chosenCard, carry !== null);
   const ends: End[] = layout.ports.map((port) => ({
     id: port.id,
     x: port.x,
@@ -1056,27 +1271,26 @@ export const BuildCanvas = () => {
             </span>
           ))}
           {layout.slots.map((slot) => (
-            <div
+            <button
               data-build-slot={slot.id}
               key={slot.id}
+              onClick={() => {
+                setAskedAt(slot.spot);
+                setPaletteOpen(true);
+              }}
+              type="button"
               {...stylex.props(
                 styles.slot,
+                styles.slotButton,
                 place.box(CARD_W, CARD_H),
                 place.at(slot.x, slot.y)
               )}
             >
-              <Button
-                onClick={() => {
-                  setAskedAt(slot.spot);
-                  setPaletteOpen(true);
-                }}
-                size="sm"
-                variant="ghost"
-              >
+              <span {...stylex.props(styles.slotLine)}>
                 <Icon icon={PlusIcon} />
                 {t`Add a step`}
-              </Button>
-            </div>
+              </span>
+            </button>
           ))}
           {layout.cards.map((card) => {
             if (card.offer === SLOT) {
@@ -1087,10 +1301,17 @@ export const BuildCanvas = () => {
                   key={card.id}
                   {...stylex.props(
                     styles.slot,
+                    styles.slotChosen,
                     place.box(CARD_W, CARD_H),
                     place.at(card.x, card.y)
                   )}
-                />
+                >
+                  {t({
+                    message: "Drop here",
+                    context:
+                      "a place on the workflow canvas a carried step lands",
+                  })}
+                </span>
               );
             }
             return (
@@ -1100,14 +1321,32 @@ export const BuildCanvas = () => {
                 flaw={flaws.get(card.id)}
                 key={card.id}
                 live={live === card.id}
+                note={noteOf(card)}
                 onChoose={() => {
                   setChoice({ card: card.id });
                 }}
                 onHover={setHovered}
-                step={view(card.offer)}
+                step={viewOf(card)}
               />
             );
           })}
+          {settingsFor === null ? null : (
+            <Settings
+              card={settingsFor.card}
+              node={settingsFor.node}
+              onFails={(fails) => {
+                commit(setFails(drawing, settingsFor.node.id, fails));
+              }}
+              onWait={(wait) => {
+                commit(
+                  changeNode(drawing, settingsFor.node.id, (node) => ({
+                    ...node,
+                    wait,
+                  }))
+                );
+              }}
+            />
+          )}
           <Ends
             ends={ends}
             hovered={hovered}

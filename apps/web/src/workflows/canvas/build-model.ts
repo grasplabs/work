@@ -1,9 +1,14 @@
 // The build canvas's drawing (concept/workflow-canvas only): what a person
-// draws, kept as grasp-workflow/2 keeps a workflow. Its steps are a tree: a
-// list, each `if`, `forEach` and `try` holding its own lists (its lanes), so
+// draws, kept as grasp-workflow/2 keeps a workflow. A person sees six kinds
+// of step: Do (a connector's action), Ask AI, Ask a person, If, For each and
+// Wait (for a time, or until something happens), and an End. What happens
+// when a step fails is a setting of that step, not a step: try again, skip
+// it, or do something else, in a "when it fails" lane of its own. Underneath
+// each maps to today's step types (`documentOf`). Its steps are a tree: a
+// list, each `if` and `forEach` holding its own lists (its lanes), so
 // a line can only ever join two steps the format can say follow each other.
 // What the format can't hold yet is still drawn, and says so: a step no line
-// leads to (a loose chain), and a result anywhere but at the very end.
+// leads to (a loose chain), and an End anywhere but at the end of its list.
 // Nothing here changes the SDK or the format; `documentOf` writes the shape,
 // with "…" where the step's panel fills a field in.
 
@@ -12,7 +17,30 @@ export interface BuildNode {
   id: string;
   offer: string;
   lanes?: BuildNode[][];
+  /** A Wait's kind: for a time, or until something happens (at most so long). */
+  wait?: WaitKind;
+  /** What happens when the step fails; unset, the run stops. */
+  fails?: Fails;
+  /** The "when it fails" lane, when it does something else. */
+  fail?: BuildNode[];
 }
+
+export type WaitKind = "time" | "event";
+export type Fails = "retry" | "skip" | "other";
+
+/** The steps that can fail: they reach out (Do) or think (Ask AI). */
+export const failing = new Set([
+  "ai",
+  "sort",
+  "extract",
+  "summary",
+  "send-mail",
+  "exact",
+  "hubspot",
+  "sendcloud",
+  "files",
+  "http",
+]);
 
 /** Steps no line leads to yet: drawn where they were let go, not in the workflow. */
 export interface Chain {
@@ -41,7 +69,7 @@ export interface Spot {
 export const MAIN = "main";
 
 /** The steps that hold lists, and how many each holds. */
-const laneCounts: Record<string, number> = { if: 2, each: 1, try: 2 };
+const laneCounts: Record<string, number> = { if: 2, each: 1 };
 
 /** A trigger's offers: they start the workflow, they are never a step. */
 export const triggerOffers = new Set([
@@ -76,17 +104,43 @@ export const freshDrawing = (): Drawing => ({
   next: 1,
 });
 
+/** The lists `node` holds, each with its key: its lanes, then its "when it fails" lane. */
+export const listsOf = (node: BuildNode): [string, BuildNode[]][] => [
+  ...(node.lanes ?? []).map((lane, index): [string, BuildNode[]] => [
+    `${node.id}/${String(index)}`,
+    lane,
+  ]),
+  ...(node.fail === undefined
+    ? []
+    : [[`${node.id}/fail`, node.fail] satisfies [string, BuildNode[]]]),
+];
+
 /** Whether `id` is `node` or anywhere inside it. */
 export const holds = (node: BuildNode, id: string): boolean =>
   node.id === id ||
-  (node.lanes ?? []).some((lane) => lane.some((each) => holds(each, id)));
+  listsOf(node).some(([, steps]) => steps.some((each) => holds(each, id)));
 
-/** Every list key in `node`'s lanes, its own and those nested in it. */
+/** `node` with each list it holds changed by `change`. */
+const withLists = (
+  node: BuildNode,
+  change: (key: string, steps: BuildNode[]) => BuildNode[]
+): BuildNode => ({
+  ...node,
+  ...(node.lanes === undefined
+    ? {}
+    : {
+        lanes: node.lanes.map((lane, index) =>
+          change(`${node.id}/${String(index)}`, lane)
+        ),
+      }),
+  ...(node.fail === undefined
+    ? {}
+    : { fail: change(`${node.id}/fail`, node.fail) }),
+});
+
+/** Every list key in `node`'s lists, its own and those nested in it. */
 const listsIn = (node: BuildNode): string[] =>
-  (node.lanes ?? []).flatMap((lane, index) => [
-    `${node.id}/${String(index)}`,
-    ...lane.flatMap(listsIn),
-  ]);
+  listsOf(node).flatMap(([key, steps]) => [key, ...steps.flatMap(listsIn)]);
 
 /** A list's steps changed by `change`, wherever the list is; every other list as it was. */
 const mapList = (
@@ -96,16 +150,9 @@ const mapList = (
 ): Drawing => {
   const inside = (steps: BuildNode[]): BuildNode[] =>
     steps.map((node) =>
-      node.lanes === undefined
-        ? node
-        : {
-            ...node,
-            lanes: node.lanes.map((lane, index) =>
-              `${node.id}/${String(index)}` === key
-                ? change(lane)
-                : inside(lane)
-            ),
-          }
+      withLists(node, (list, held) =>
+        list === key ? change(held) : inside(held)
+      )
     );
   return {
     ...drawing,
@@ -129,8 +176,8 @@ export const spotOf = (drawing: Drawing, id: string): Spot | null => {
       if (node.id === id) {
         return { list: key, index };
       }
-      for (const [lane, inner] of (node.lanes ?? []).entries()) {
-        const found = search(inner, `${node.id}/${String(lane)}`);
+      for (const [list, inner] of listsOf(node)) {
+        const found = search(inner, list);
         if (found !== null) {
           return found;
         }
@@ -158,7 +205,7 @@ export const findNode = (drawing: Drawing, id: string): BuildNode | null => {
       if (node.id === id) {
         return node;
       }
-      for (const lane of node.lanes ?? []) {
+      for (const [, lane] of listsOf(node)) {
         const found = search(lane);
         if (found !== null) {
           return found;
@@ -179,6 +226,42 @@ export const findNode = (drawing: Drawing, id: string): BuildNode | null => {
   }
   return null;
 };
+
+/** The drawing with step `id` changed by `change`, wherever it is. */
+export const changeNode = (
+  drawing: Drawing,
+  id: string,
+  change: (node: BuildNode) => BuildNode
+): Drawing => {
+  const inside = (steps: BuildNode[]): BuildNode[] =>
+    steps.map((node) =>
+      withLists(node.id === id ? change(node) : node, (_, held) => inside(held))
+    );
+  return {
+    ...drawing,
+    steps: inside(drawing.steps),
+    loose: drawing.loose.map((chain) => ({
+      ...chain,
+      steps: inside(chain.steps),
+    })),
+  };
+};
+
+/** What happens when step `id` fails: its lane comes with "other" and goes without it. */
+export const setFails = (
+  drawing: Drawing,
+  id: string,
+  fails: Fails | undefined
+): Drawing =>
+  changeNode(drawing, id, (node) => {
+    const { fails: _was, fail, ...rest } = node;
+    if (fails === undefined) {
+      return rest;
+    }
+    return fails === "other"
+      ? { ...rest, fails, fail: fail ?? [] }
+      : { ...rest, fails };
+  });
 
 /** The drawing without step `id` (and what it holds); the list closes up. */
 export const without = (drawing: Drawing, id: string): Drawing => {
@@ -256,24 +339,24 @@ export const drop = (
 });
 
 /** What is wrong with a step for the format, if anything: why it is not in the workflow. */
-export type Flaw = "loose" | "result";
+export type Flaw = "loose" | "end";
 
 /** Every step the format can't hold as drawn, and why. */
 export const flawsOf = (drawing: Drawing): Map<string, Flaw> => {
   const flaws = new Map<string, Flaw>();
-  const results = (steps: BuildNode[], key: string) => {
+  const results = (steps: BuildNode[]) => {
     for (const [index, node] of steps.entries()) {
-      const last = key === MAIN && index === steps.length - 1;
-      if (node.offer === "result" && !last) {
-        flaws.set(node.id, "result");
+      if (node.offer === "end" && index !== steps.length - 1) {
+        flaws.set(node.id, "end");
       }
-      for (const [lane, inner] of (node.lanes ?? []).entries()) {
-        results(inner, `${node.id}/${String(lane)}`);
+      for (const [, inner] of listsOf(node)) {
+        results(inner);
       }
     }
   };
-  results(drawing.steps, MAIN);
+  results(drawing.steps);
   for (const chain of drawing.loose) {
+    results(chain.steps);
     const [first] = chain.steps;
     if (first !== undefined) {
       flaws.set(first.id, "loose");
@@ -304,9 +387,12 @@ const calls: Record<string, Record<string, string>> = {
   http: { connection: "http", action: "request" },
 };
 
-/** One step as the format writes it, its lanes inside it. */
-const stepOf = (node: BuildNode): Record<string, unknown> => {
-  const lane = (index: number) => (node.lanes?.[index] ?? []).map(stepOf);
+/** One step as the format writes it, without what it does on failing; `inner` writes its lanes' steps. */
+const bareStepOf = (
+  node: BuildNode,
+  inner: (held: BuildNode) => Record<string, unknown>
+): Record<string, unknown> => {
+  const lane = (index: number) => (node.lanes?.[index] ?? []).map(inner);
   const id = idOf(node);
   switch (node.offer) {
     case "ai":
@@ -332,16 +418,15 @@ const stepOf = (node: BuildNode): Record<string, unknown> => {
       };
     }
     case "wait": {
-      return { type: "wait", id, for: "1 hour" };
-    }
-    case "wait-for": {
-      return {
-        type: "waitForEvent",
-        id,
-        events: LATER,
-        eventType: LATER,
-        timeout: "2 days",
-      };
+      return node.wait === "event"
+        ? {
+            type: "waitForEvent",
+            id,
+            events: LATER,
+            eventType: LATER,
+            timeout: "2 days",
+          }
+        : { type: "wait", id, for: "1 hour" };
     }
     case "each": {
       return { type: "forEach", id, items: LATER, do: lane(0) };
@@ -356,9 +441,6 @@ const stepOf = (node: BuildNode): Record<string, unknown> => {
         input: LATER,
       };
     }
-    case "try": {
-      return { type: "try", id, try: lane(0), catch: { do: lane(1) } };
-    }
     case "files": {
       return {
         type: "call",
@@ -368,7 +450,8 @@ const stepOf = (node: BuildNode): Record<string, unknown> => {
         input: LATER,
       };
     }
-    case "raise": {
+    case "end": {
+      // An End anywhere but at the workflow's own end stops the run, saying why.
       return {
         type: "raise",
         id,
@@ -381,6 +464,33 @@ const stepOf = (node: BuildNode): Record<string, unknown> => {
   }
 };
 
+/**
+ * One step as the format writes it, its lanes inside it, and wrapped in a
+ * `try` when it does something on failing: `retry` tries it again, a skip
+ * catches with nothing to do, and "other" runs its lane.
+ */
+const stepOf = (node: BuildNode): Record<string, unknown> => {
+  const step = bareStepOf(node, stepOf);
+  if (node.fails === undefined) {
+    return step;
+  }
+  const id = `${idOf(node)}_guard`;
+  if (node.fails === "retry") {
+    return {
+      type: "try",
+      id,
+      try: [step],
+      catch: { retry: { limit: 3, delay: "1 minute" }, do: [] },
+    };
+  }
+  return {
+    type: "try",
+    id,
+    try: [step],
+    catch: { do: (node.fail ?? []).map(stepOf) },
+  };
+};
+
 /** The trigger's kind, as core keeps it beside the document. */
 const triggerKinds: Record<string, string> = {
   schedule: "schedule",
@@ -391,16 +501,14 @@ const triggerKinds: Record<string, string> = {
 };
 
 /**
- * The drawing as grasp-workflow/2 writes it: its steps (a result at the
- * very end is the document's `result`), and its trigger beside it, as core
+ * The drawing as grasp-workflow/2 writes it: its steps (an End at the
+ * very end is the document's `result`, one anywhere else a `raise`), and its trigger beside it, as core
  * keeps triggers. What isn't joined is left out.
  */
 export const documentOf = (drawing: Drawing) => {
   const last = drawing.steps.at(-1);
-  const ends = last?.offer === "result";
-  const steps = (ends ? drawing.steps.slice(0, -1) : drawing.steps).filter(
-    (node) => node.offer !== "result"
-  );
+  const ends = last?.offer === "end";
+  const steps = ends ? drawing.steps.slice(0, -1) : drawing.steps;
   return {
     trigger: { kind: triggerKinds[drawing.trigger] ?? drawing.trigger },
     document: {
