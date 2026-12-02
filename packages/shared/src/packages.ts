@@ -302,6 +302,15 @@ export const packageLimits = {
    */
   storedBytes: 24 * 1024 * 1024,
   /**
+   * The declaration files one version stores beside its code, as they
+   * are (`.d.ts`, `.d.mts`, `.d.cts`), for the type check of the App code
+   * that imports it: of the real requests' 552 versions, the most is
+   * 2.5 MB (@types/node). Past it, or where they would take the version
+   * past `storedBytes` or their own index past `indexBytes`, none is
+   * stored: no package is refused for its types.
+   */
+  typesBytes: 8 * 1024 * 1024,
+  /**
    * One version's index as a build reads it: its package.json and every
    * file's path and place. What a build holds of a package it loads
    * from; @mui/icons-material's is 2.3 MB.
@@ -579,6 +588,19 @@ export const storedPackageSchema = z.strictObject({
   sha256: z.string().max(64),
   unnamed: z.array(packageNameSchema).max(registryLimits.edges * 3),
   holdsCode: z.boolean(),
+  /**
+   * Where its declaration files' own index is, for the type check of the
+   * App code that imports it: a section of the blob a build never reads,
+   * so they cost a build nothing; none where it stores none.
+   */
+  types: z
+    .strictObject({
+      at: z.number().int().min(0),
+      length: z.number().int().min(0),
+      size: z.number().int().min(0),
+      sha256: z.string().max(64),
+    })
+    .nullable(),
 });
 export type StoredPackage = z.infer<typeof storedPackageSchema>;
 
@@ -587,7 +609,7 @@ export type StoredPackage = z.infer<typeof storedPackageSchema>;
  * (the compiler's `packages/stored.ts`). Change it whenever either
  * changes.
  */
-const storedLayout = 1;
+const storedLayout = 2;
 
 /**
  * The format of a stored version: its layout, and the `buildBytes` it was

@@ -1,8 +1,13 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { storedPackageFormat, wholeEntry } from "@grasp-os/shared/packages";
+import {
+  packageLimits,
+  storedPackageFormat,
+  wholeEntry,
+} from "@grasp-os/shared/packages";
 import type { PackageImports } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
@@ -96,6 +101,57 @@ const rowOf = async (integrity: string) =>
   )
     .bind(integrity)
     .first<{ seal: string; format: string }>();
+
+/** The text of the deflated range `at`, `length` of the blob stored at `key`. */
+const inflatedRange = async (
+  key: string,
+  { at, length }: { at: number; length: number }
+): Promise<string> => {
+  const object = await env.FILES.get(key, { range: { offset: at, length } });
+  return await new Response(
+    object?.body.pipeThrough(new DecompressionStream("deflate-raw"))
+  ).text();
+};
+
+const rangeSchema = z.object({ at: z.number(), length: z.number() });
+
+/**
+ * What is stored for `integrity`, as the blob holds it: the index a build
+ * reads (`text`, and its size as the row gives it, what a build counts),
+ * its code's files and other files; and its declaration files, from their
+ * own section (`types`, null where it stores none).
+ */
+const storedIndexOf = async (integrity: string) => {
+  const stored = await storedAt(integrity);
+  const row = await env.DB.prepare(
+    `SELECT "index" AS indexed FROM stored_packages WHERE integrity = ?`
+  )
+    .bind(integrity)
+    .first<{ indexed: string }>();
+  const indexed = rangeSchema
+    .extend({ size: z.number(), types: rangeSchema.nullable() })
+    .parse(JSON.parse(row?.indexed ?? "{}"));
+  const text = await inflatedRange(stored?.key ?? "", indexed);
+  const types =
+    indexed.types === null
+      ? null
+      : z
+          .array(z.tuple([z.string()]).rest(z.unknown()))
+          .parse(
+            JSON.parse(await inflatedRange(stored?.key ?? "", indexed.types))
+          );
+  return {
+    text,
+    counted: indexed.size,
+    ...z
+      .object({
+        files: z.array(z.tuple([z.string()]).rest(z.unknown())),
+        others: z.array(z.string()),
+      })
+      .parse(JSON.parse(text)),
+    types,
+  };
+};
 
 /** How many objects `run` wrote to the artifact store. */
 const artifactsWrittenDuring = async (
@@ -583,6 +639,71 @@ describe("package versions stored for builds", () => {
       stoppedFailed: true,
       wentOnBeforeTheStoppedEnded: true,
       stored: [`${next}@1.0.0`],
+    });
+  });
+
+  it("stores a version's declaration files beside its code for the type check, in a section of their own that costs a build nothing, and none, never refusing it, past what a version stores of them", async () => {
+    const [typed, heavy] = [named("typed"), named("heavy-types")];
+    await publish({
+      name: typed,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", types: "index.d.ts" },
+      files: {
+        "index.js": "export const answer = 42;",
+        "index.d.ts": "export declare const answer: number;",
+        "lib/more.d.mts": "export {};",
+        "README.md": "Typed.",
+      },
+    });
+    await publish({
+      name: heavy,
+      version: "1.0.0",
+      entries: [
+        manifestEntry(heavy, { type: "module", main: "index.js" }),
+        { path: "package/index.js", content: "export const answer = 42;" },
+        { path: "package/index.d.ts", content: "export {};" },
+        // More declarations than a version stores, in one file no build reads.
+        {
+          path: "package/huge.d.ts",
+          zeros: packageLimits.typesBytes + 1024 * 1024,
+        },
+      ],
+    });
+    const { builder, app, request } = await approvedApp([typed, heavy]);
+    const integrityOf = (name: string) =>
+      request.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
+
+    const answer = await built(builder, app, request.graphHash);
+    const [own, past] = [
+      await storedIndexOf(integrityOf(typed)),
+      await storedIndexOf(integrityOf(heavy)),
+    ];
+
+    expect({
+      built: [typed, heavy].map((name) => answer.modules[name]?.includes("42")),
+      own: {
+        files: own.files.map(([path]) => path).toSorted(),
+        types: own.types?.map(([path]) => path).toSorted(),
+        others: own.others.toSorted(),
+        // What a build reads and counts of it: its index alone, the
+        // declaration files listed in it as any other file, never their
+        // records.
+        index: Object.keys(
+          z.record(z.string(), z.unknown()).parse(JSON.parse(own.text))
+        ).toSorted(),
+        counted: own.counted === new TextEncoder().encode(own.text).byteLength,
+      },
+      past: { types: past.types, others: past.others.toSorted() },
+    }).toStrictEqual({
+      built: [true, true],
+      own: {
+        files: ["index.js", "package.json"],
+        types: ["index.d.ts", "lib/more.d.mts"],
+        others: ["README.md", "index.d.ts", "lib/more.d.mts"],
+        index: ["files", "manifest", "nested", "others"],
+        counted: true,
+      },
+      past: { types: null, others: ["huge.d.ts", "index.d.ts"] },
     });
   });
 
