@@ -506,10 +506,7 @@ export const allowReadTools = async (
   const names = tools
     .filter(
       ({ name, readOnly, blocked }) =>
-        !left.has(name) &&
-        readOnly &&
-        !blocked &&
-        !Object.hasOwn(choices, name)
+        !left.has(name) && readOnly && !blocked && !Object.hasOwn(choices, name)
     )
     .map(({ name }) => name)
     .toSorted();
@@ -664,9 +661,7 @@ export const blockSuiteTool = async (
         : {}),
     },
     [
-      ...(blocked
-        ? [db.delete(connectionToolChoices).where(choicesOfIt)]
-        : []),
+      ...(blocked ? [db.delete(connectionToolChoices).where(choicesOfIt)] : []),
       blocked
         ? db
             .insert(suiteBlockedTools)

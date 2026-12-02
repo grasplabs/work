@@ -1222,9 +1222,7 @@ export const blockConnectorTool = async (
         : {}),
     },
     [
-      ...(blocked
-        ? [db.delete(connectionToolChoices).where(choicesOfIt)]
-        : []),
+      ...(blocked ? [db.delete(connectionToolChoices).where(choicesOfIt)] : []),
       blocked
         ? db
             .insert(connectorBlockedTools)

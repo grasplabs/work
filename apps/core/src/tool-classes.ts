@@ -638,7 +638,7 @@ export const allowReadToolsAs = async (
  * may first, and records a refusal, then audits the change). A suite's
  * tool may be allowed, Read or Write, only while the class carrying its
  * right is on for anyone: Grasp asks the suite for no right of a class
- * that is off (`classesOn`). Core names that class (`classOff`), and
+ * that is off (`classesOn`). Core names that class (`classOffOf`), and
  * connect refuses it with `connection.tool_class_off` once it checked who
  * may. Never is always allowed.
  */
@@ -658,11 +658,11 @@ export const setToolChoiceAs = async (
     env.CONNECT.connectionOwners([connectionId]),
     classesOn(env),
   ]);
-  const classOff = classOffOf(owner, tool, on);
+  const offClass = classOffOf(owner, tool, on);
   await env.CONNECT.setToolChoice({
     ...parsed.data,
     person,
-    ...(classOff === undefined ? {} : { classOff }),
+    ...(offClass === undefined ? {} : { classOff: offClass }),
   });
 };
 

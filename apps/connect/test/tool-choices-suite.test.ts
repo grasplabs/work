@@ -393,7 +393,7 @@ describe("a tool's choice", () => {
       ([, choice]) => choice === "read"
     );
     const events = await audit.events();
-    const [bulk] = events.filter(
+    const bulk = events.find(
       ({ action, detail }) =>
         action === "connection.tool.chosen" && detail.bulk === "reads"
     );
