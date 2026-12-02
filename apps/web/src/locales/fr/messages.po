@@ -3437,6 +3437,10 @@ msgstr "Une autre version de cette application a été publiée depuis la lectur
 msgid "Another way has this name."
 msgstr "Une autre voie porte ce nom."
 
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Another workflow"
+msgstr "Un autre workflow"
+
 #: src/brain/brain.ts
 #: src/chat/brain-questions.tsx
 #: src/inbox/item-detail.tsx
@@ -9002,6 +9006,10 @@ msgstr "De {from} · {job}"
 msgid "From a chat, version {version}"
 msgstr "D’une discussion, version {version}"
 
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "From a webhook"
+msgstr "Depuis un webhook"
+
 #: src/brain/memories-page.tsx
 msgid "From a workflow run, version {version}"
 msgstr "D’une exécution de workflow, version {version}"
@@ -9018,6 +9026,10 @@ msgstr "D’une application"
 #: src/brain/memories-page.tsx
 msgid "From an upload, version {version}"
 msgstr "D’un import, version {version}"
+
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "From another app"
+msgstr "Depuis une autre app"
 
 #: src/onboarding/place-picker.tsx
 msgid "From Google Drive. I read only the files you add."
@@ -9591,6 +9603,10 @@ msgstr "Filet"
 #: src/onboarding/about-story.tsx
 msgid "Half my Monday goes on invoices. Most miss an order number, so I’m emailing around to ask."
 msgstr "La moitié de mon lundi part dans les factures. La plupart n’ont pas de numéro de commande, alors j’écris à tout le monde pour demander."
+
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Hand to an agent"
+msgstr "Confier à un agent"
 
 #: src/activity/audit-words.ts
 msgid "Handed a file to a run"
@@ -11451,10 +11467,6 @@ msgstr "Laisser {workflow} démarrer quand son webhook est appelé ?"
 #: src/workflows/canvas/step-kinds.ts
 msgid "Let AI write or decide something"
 msgstr "Laisser l’IA écrire ou décider"
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Let an agent do it"
-msgstr "Laisser un agent le faire"
 
 #: src/workflows/canvas/step-kinds.ts
 msgid "Let an agent handle it"
@@ -18805,10 +18817,6 @@ msgstr "La parole de quelqu’un"
 msgid "Something else"
 msgstr "Autre chose"
 
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Something happens in another app"
-msgstr "Il se passe quelque chose dans une autre app"
-
 #: src/interview/page.tsx
 msgid "Something new is marked"
 msgstr "Quelque chose de nouveau est surligné"
@@ -19030,10 +19038,6 @@ msgstr "Lancer {name} ?"
 #: src/workflows/start-run.tsx
 msgid "Start a run"
 msgstr "Démarrer une exécution"
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Start another workflow"
-msgstr "Lancer un autre workflow"
 
 #: src/interview/sound-check.tsx
 msgid "Start by typing"
@@ -23321,10 +23325,6 @@ msgstr "Quand {field} n’est pas trouvé"
 #: src/workflows/canvas/condition-panel.tsx
 msgid "When {field} is yes"
 msgstr "Quand {field} est oui"
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "When a webhook is called"
-msgstr "Quand un webhook est appelé"
 
 #: src/workflows/workflow-rows.tsx
 msgid "When an admin allows it"

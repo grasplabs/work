@@ -255,12 +255,9 @@ const useGroups = (): Group[] => {
           line: t`A new message or file in a connected account.`,
         },
         {
-          step: cardOf(
-            "webhook",
-            t`When a webhook is called`,
-            t`Start · Webhook`,
-            { icon: LinkIcon }
-          ),
+          step: cardOf("webhook", t`From a webhook`, t`Start · Webhook`, {
+            icon: LinkIcon,
+          }),
           line: t`Another system calls an address an admin made.`,
         },
         {
@@ -272,7 +269,7 @@ const useGroups = (): Group[] => {
         {
           step: cardOf(
             "app-event",
-            t`Something happens in another app`,
+            t`From another app`,
             t`Start · Connector event`,
             { icon: AppWindowIcon }
           ),
@@ -310,7 +307,7 @@ const useGroups = (): Group[] => {
           line: t`A short version of a long text.`,
         },
         {
-          step: cardOf("agent", t`Let an agent do it`, t`Agent`, {
+          step: cardOf("agent", t`Hand to an agent`, t`Agent`, {
             icon: UserSparklesIcon,
           }),
           line: t`An agent with its own tools takes over a task.`,
@@ -359,7 +356,7 @@ const useGroups = (): Group[] => {
           line: t`Tries again, or does something else when a step fails.`,
         },
         {
-          step: cardOf("sub", t`Start another workflow`, t`Logic · Workflow`, {
+          step: cardOf("sub", t`Another workflow`, t`Logic · Workflow`, {
             icon: WorkflowIcon,
           }),
           line: t`Runs a workflow of yours as one step.`,
@@ -556,9 +553,7 @@ export const NodesPanel = ({ palette }: { palette: PaletteProps }) => {
             <legend {...stylex.props(styles.label)}>
               {group.name}
               <span {...stylex.props(styles.count)}>
-                {count.format(
-                  group.offers.filter((offer) => offer.soon !== true).length
-                )}
+                {count.format(group.offers.length)}
               </span>
             </legend>
             {group.offers.map((offer) => (

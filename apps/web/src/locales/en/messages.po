@@ -3437,6 +3437,10 @@ msgstr "Another version of this App was published since this list was read. The 
 msgid "Another way has this name."
 msgstr "Another way has this name."
 
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Another workflow"
+msgstr "Another workflow"
+
 #: src/brain/brain.ts
 #: src/chat/brain-questions.tsx
 #: src/inbox/item-detail.tsx
@@ -9002,6 +9006,10 @@ msgstr "From {from} · {job}"
 msgid "From a chat, version {version}"
 msgstr "From a chat, version {version}"
 
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "From a webhook"
+msgstr "From a webhook"
+
 #: src/brain/memories-page.tsx
 msgid "From a workflow run, version {version}"
 msgstr "From a workflow run, version {version}"
@@ -9018,6 +9026,10 @@ msgstr "From an App"
 #: src/brain/memories-page.tsx
 msgid "From an upload, version {version}"
 msgstr "From an upload, version {version}"
+
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "From another app"
+msgstr "From another app"
 
 #: src/onboarding/place-picker.tsx
 msgid "From Google Drive. I read only the files you add."
@@ -9591,6 +9603,10 @@ msgstr "Hairline"
 #: src/onboarding/about-story.tsx
 msgid "Half my Monday goes on invoices. Most miss an order number, so I’m emailing around to ask."
 msgstr "Half my Monday goes on invoices. Most miss an order number, so I’m emailing around to ask."
+
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Hand to an agent"
+msgstr "Hand to an agent"
 
 #: src/activity/audit-words.ts
 msgid "Handed a file to a run"
@@ -11451,10 +11467,6 @@ msgstr "Let {workflow} start when its webhook is called?"
 #: src/workflows/canvas/step-kinds.ts
 msgid "Let AI write or decide something"
 msgstr "Let AI write or decide something"
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Let an agent do it"
-msgstr "Let an agent do it"
 
 #: src/workflows/canvas/step-kinds.ts
 msgid "Let an agent handle it"
@@ -18805,10 +18817,6 @@ msgstr "Someone's word"
 msgid "Something else"
 msgstr "Something else"
 
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Something happens in another app"
-msgstr "Something happens in another app"
-
 #: src/interview/page.tsx
 msgid "Something new is marked"
 msgstr "Something new is marked"
@@ -19030,10 +19038,6 @@ msgstr "Start {name}?"
 #: src/workflows/start-run.tsx
 msgid "Start a run"
 msgstr "Start a run"
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Start another workflow"
-msgstr "Start another workflow"
 
 #: src/interview/sound-check.tsx
 msgid "Start by typing"
@@ -23321,10 +23325,6 @@ msgstr "When {field} is not found"
 #: src/workflows/canvas/condition-panel.tsx
 msgid "When {field} is yes"
 msgstr "When {field} is yes"
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "When a webhook is called"
-msgstr "When a webhook is called"
 
 #: src/workflows/workflow-rows.tsx
 msgid "When an admin allows it"
