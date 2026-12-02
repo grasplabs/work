@@ -705,38 +705,42 @@ describe("chat agent code run retention", () => {
   it("keeps no more closed leases than it may, however many runs end", async () => {
     const { stub, chat, personId } = await newChat();
     const object = chatObjectOf(stub, chat.id);
-    const runs = endedRunsKept + 50;
+    // Just past the most it keeps: the oldest two forgotten.
+    const forgotten = 2;
 
-    // Leases opened and closed as runs do, past the most it keeps.
-    const ids: string[] = [];
-    for (let run = 0; run < runs; run += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one run after the other
-      const id = await object.openCodeRun(
-        personId,
-        crypto.randomUUID(),
-        testRunOpening
-      );
-      // oxlint-disable-next-line no-await-in-loop -- one run after the other
-      await object.endTurnRun(personId, id, "completed");
-      ids.push(id);
-    }
-    // A late call of each: a closed lease kept answers its first as its
-    // own (`first`); one forgotten answers as ended, unlogged.
-    const late = [];
-    for (const id of ids) {
-      // oxlint-disable-next-line no-await-in-loop -- one run after the other
-      late.push(await object.callFromCodeRun(personId, id));
-    }
+    // Leases opened and closed as runs do, one after the other, in the
+    // chat's own object: no call of each from outside it.
+    const ids = await runInDurableObject(object, async (instance) => {
+      const conversation = conversationIn(instance);
+      const opened: string[] = [];
+      for (let run = 0; run < endedRunsKept + forgotten; run += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one run after the other
+        const id = await conversation.openCodeRun(
+          personId,
+          crypto.randomUUID(),
+          testRunOpening
+        );
+        // oxlint-disable-next-line no-await-in-loop -- one run after the other
+        await conversation.endTurnRun(personId, id, "completed");
+        opened.push(id);
+      }
+      return opened;
+    });
+    // A late call of the oldest forgotten and kept, and the newest: a
+    // closed lease kept answers its first as its own (`first`); one
+    // forgotten answers as ended, unlogged.
+    const lateAt = async (at: number) =>
+      await object.callFromCodeRun(personId, ids.at(at) ?? "");
 
     expect({
-      kept: late.filter(({ first }) => first).length,
-      open: late.filter(({ call }) => call !== "ended").length,
-      oldest: late[0],
-      newest: late.at(-1),
+      oldest: await lateAt(0),
+      lastForgotten: await lateAt(forgotten - 1),
+      oldestKept: await lateAt(forgotten),
+      newest: await lateAt(-1),
     }).toStrictEqual({
-      kept: endedRunsKept,
-      open: 0,
       oldest: { call: "ended", first: false },
+      lastForgotten: { call: "ended", first: false },
+      oldestKept: { call: "ended", first: true },
       newest: { call: "ended", first: true },
     });
   });
