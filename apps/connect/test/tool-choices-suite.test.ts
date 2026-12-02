@@ -1,5 +1,5 @@
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import {
@@ -8,10 +8,12 @@ import {
   auditEvents,
   callAsIs,
   choose,
+  connectWith,
   outcome,
   someone,
 } from "./connect.ts";
 import { api, connectionTo } from "./connectors-harness.ts";
+import { racingDb } from "./racing-db.ts";
 
 // What each tool of a connection to a native suite may do when the chat's
 // agent calls it (GRA-2383), as its owner (or, for a shared one, its
@@ -74,8 +76,14 @@ describe("a suite connection's tool, called by the chat's agent", () => {
     });
   });
 
-  it("runs a Read only for a tool that only reads, at the call too, and holds a Write of a read for its person", async () => {
+  it("runs a Read only for a tool that only reads, at the call too, and holds a Write of a read on a shared connection for its person", async () => {
     const connection = await connectionTo("sample");
+    // Shared: on a person's own, a read can't be Write (`tool_only_reads`).
+    await env.DB.prepare(
+      "UPDATE connections SET scope = 'shared', owner_user_id = NULL WHERE id = ?"
+    )
+      .bind(connection.id)
+      .run();
     const chat = agentFor(
       connection.person.userId,
       "agent-chat",
@@ -179,7 +187,7 @@ describe("a tool's choice", () => {
     });
   });
 
-  it("is Read only for a tool that only reads, and only for a tool the connection has", async () => {
+  it("is Read only for a tool that only reads, a read of a person's own Read or Never, and only for a tool the connection has", async () => {
     const connection = await connectionTo("sample");
     const owner = connection.person;
 
@@ -192,9 +200,48 @@ describe("a tool's choice", () => {
     }).toStrictEqual({
       readOfWrite: "connection.tool_not_read_only",
       writeOfWrite: "ok",
-      writeOfRead: "ok",
+      // Its owner's chat reads it with no grant, signed read-only.
+      writeOfRead: "connection.tool_only_reads",
       unknown: "connect.action_not_found",
-      stored: { "items.send": "write", "items.list": "write" },
+      stored: { "items.send": "write" },
+    });
+  });
+
+  it("isn't stored when an admin blocks its tool as it is written, and says the tools changed", async () => {
+    const connection = await connectionTo("sample");
+    const anAdmin = someone("admin");
+    onTestFinished(async () => {
+      await exports.default.blockSuiteTool({
+        person: anAdmin,
+        provider: "microsoft",
+        tool: "items.list",
+        blocked: false,
+      });
+    });
+    // The admin's block lands between the checks and the write.
+    const racing = connectWith({
+      DB: racingDb(async (db) => {
+        await db
+          .prepare(
+            "INSERT OR IGNORE INTO suite_blocked_tools (provider, name, blocked_by, blocked_at) VALUES ('microsoft', 'items.list', ?, ?)"
+          )
+          .bind(anAdmin.userId, Date.now())
+          .run();
+      }),
+    });
+
+    const raced = await outcome(
+      racing.setToolChoice({
+        person: connection.person,
+        connectionId: connection.id,
+        tool: "items.list",
+        choice: "read",
+      })
+    );
+
+    expect({ raced, stored: await stored(connection.id) }).toStrictEqual({
+      raced: "connection.tools_changed",
+      stored: {},
     });
   });
 

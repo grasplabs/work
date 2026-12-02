@@ -46,7 +46,6 @@ import { holderName } from "../activity/pending.tsx";
 import { formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { FactRow, RowAlert, SettingsRows } from "./app/rows.tsx";
-import { ToolChoices, choosesTools } from "./tool-choice-rows.tsx";
 import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import {
   AudienceChoice,
@@ -55,6 +54,7 @@ import {
 import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import { SectionCard } from "./section-card.tsx";
+import { ToolChoices, choosesTools } from "./tool-choice-rows.tsx";
 import { useChange } from "./use-change.ts";
 
 // What an app's page says of each connection beyond its row (its app page,

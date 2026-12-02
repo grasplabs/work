@@ -63,7 +63,6 @@ import { brands, placeMarks } from "../frame/brands.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import {
   AudienceControl,
-  appAudienceOf,
   audienceOf,
   chosenOf,
   placeAudienceOf,
@@ -76,13 +75,15 @@ import { StephenCard } from "./stephen-card.tsx";
 // Stephen's card on top (stephen-card.tsx): on or paused, who can talk to
 // him, how he is doing. Then the places people reach him, each opening
 // the same panel: on or off there, who reaches him there, and whether he
-// does things for people there. Then what he may do, company-wide, and
-// per app as a pack, each opening its panel, with its done and failed
-// counts; and the workflows people may start by asking him. Each layer
-// only narrows the one above it; core keeps it and holds him to it from
-// the next message (stephen-reach.ts, tool-classes.ts). On the library:
-// each part a compact, flush Section card of rows; what a row means sits
-// behind its info mark; a place or an app opens in a sheet. Every control
+// does things for people there. Then the kinds of action whose access
+// Grasp asks the suites for, each on or off for the company (what each
+// tool may do in chats is chosen on each connection's page, GRA-2383);
+// each app with its done and failed counts; and the workflows people may
+// start by asking him. A place only narrows Stephen; core keeps it and
+// holds him to it from the next message (stephen-reach.ts,
+// tool-classes.ts). On the library: each part a compact, flush Section
+// card of rows; what a row means sits behind its info mark; a place opens
+// in a sheet. Every control
 // saves at once and reads the page again. The company's own admins change
 // it; Grasp staff only read it. The prototype's Microsoft 365 demo (its
 // register, leave and expenses) stays behind.
@@ -324,63 +325,8 @@ const PlacePanel = ({
   );
 };
 
-/** One app as a pack, opened beside the page: for whom each class of its tools is on. */
-const AppPanel = ({
-  app,
-  reach,
-  can,
-  change,
-}: {
-  app: StephenReach["apps"][number];
-  reach: StephenReach;
-  can: boolean;
-  change: Change;
-}) => {
-  const { t, i18n } = useLingui();
-  const appName = appNames[app.app] ?? app.app;
-  return (
-    <>
-      <SheetHeader>
-        <SheetTitle>{appName}</SheetTitle>
-        <SheetDescription>
-          {t`What he may do in ${appName}, with each person's own sign-in: as for the whole company, or for fewer people.`}
-        </SheetDescription>
-      </SheetHeader>
-      <SheetBody>
-        <FieldGroup>
-          {app.classes.map(({ toolClass, audience }) => {
-            const name = i18n._(classNames[toolClass]);
-            return (
-              <Row key={toolClass} name={name}>
-                <AudienceControl
-                  editable={can}
-                  key={JSON.stringify(audience)}
-                  label={t`${name} in ${appName}`}
-                  offers={["same", "teams", "nobody"]}
-                  same={t`As for the whole company`}
-                  teams={reach.teams}
-                  value={chosenOf(audience)}
-                  onSave={async (chosen) => {
-                    await change(async (session) => {
-                      await session.connections.setAppToolClass(
-                        app.app,
-                        toolClass,
-                        appAudienceOf(chosen)
-                      );
-                    });
-                  }}
-                />
-              </Row>
-            );
-          })}
-        </FieldGroup>
-      </SheetBody>
-    </>
-  );
-};
-
-/** What is open beside the page: a place or an app. */
-type Opened = { kind: "place" | "app"; id: string } | null;
+/** The place open beside the page, by its id. */
+type Opened = string | null;
 
 /** The places he can still be added to, in a menu at the head of their card. */
 const AddPlace = ({
@@ -422,8 +368,8 @@ const AddPlace = ({
 );
 
 /**
- * Settings › Stephen: his card, his places, and what he may do,
- * company-wide and per app; `editable` for the company's own admins.
+ * Settings › Stephen: his card, his places, the kinds of action on, his
+ * apps; `editable` for the company's own admins.
  */
 export const StephenSettings = ({
   reach,
@@ -457,12 +403,7 @@ export const StephenSettings = ({
   const can = editable && !busy;
   const shownPlaces = new Set(reach.places.map(({ place }) => place));
   const toAdd = addable.filter((place) => !shownPlaces.has(place));
-  const openPlace = reach.places.find(
-    ({ place }) => opened?.kind === "place" && opened.id === place
-  );
-  const openApp = reach.apps.find(
-    ({ app }) => opened?.kind === "app" && opened.id === app
-  );
+  const openPlace = reach.places.find(({ place }) => opened === place);
   const packs = new Map((week?.packs ?? []).map((each) => [each.pack, each]));
   return (
     <>
@@ -503,7 +444,7 @@ export const StephenSettings = ({
               logo={markOf(place.place)}
               name={placeName(place.place)}
               onOpen={() => {
-                setOpened({ kind: "place", id: place.place });
+                setOpened(place.place);
               }}
               state={place.audience.who === "nobody" ? "off" : "on"}
             />
@@ -512,7 +453,7 @@ export const StephenSettings = ({
       </SectionCard>
       <SectionCard
         flush
-        info={t`Every tool he has is of one of these kinds. Each is on for whom you choose, in every app.`}
+        info={t`For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors.`}
         title={t`What he may do`}
       >
         <FieldGroup controls="fit">
@@ -528,7 +469,7 @@ export const StephenSettings = ({
                   editable={can}
                   key={JSON.stringify(audience)}
                   label={name}
-                  offers={["everyone", "teams", "nobody"]}
+                  offers={["everyone", "nobody"]}
                   teams={reach.teams}
                   value={chosenOf(audience)}
                   onSave={async (chosen) => {
@@ -547,7 +488,7 @@ export const StephenSettings = ({
       </SectionCard>
       <SectionCard
         flush
-        info={t`What he can do in each system, as one pack, with each person's own sign-in.`}
+        info={t`The systems he acts in, with each person's own sign-in, and how his actions there went.`}
         title={t`Apps`}
       >
         <ItemGroup separated aria-label={t`Apps`}>
@@ -567,9 +508,6 @@ export const StephenSettings = ({
                 }
                 logo={markOf(app)}
                 name={appName}
-                onOpen={() => {
-                  setOpened({ kind: "app", id: app });
-                }}
               />
             );
           })}
@@ -613,7 +551,7 @@ export const StephenSettings = ({
             setOpened(null);
           }
         }}
-        open={openPlace !== undefined || openApp !== undefined}
+        open={openPlace !== undefined}
       >
         <SheetContent size="lg">
           {openPlace === undefined ? null : (
@@ -623,9 +561,6 @@ export const StephenSettings = ({
               place={openPlace}
               reach={reach}
             />
-          )}
-          {openApp === undefined ? null : (
-            <AppPanel app={openApp} can={can} change={change} reach={reach} />
           )}
         </SheetContent>
       </Sheet>

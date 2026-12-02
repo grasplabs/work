@@ -1,5 +1,9 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { connectionErrors, pointAppSchema } from "@grasp-os/shared/connect";
+import {
+  connectionErrors,
+  connectionOwnersMax,
+  pointAppSchema,
+} from "@grasp-os/shared/connect";
 import type { AppPointerSetting } from "@grasp-os/shared/connect";
 import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -15,11 +19,13 @@ import { audienceOf, storedOf, storedTeamsSchema } from "./tool-classes.ts";
 // reading in a company app (a Composio toolkit's connection) is Read
 // company, which an admin turns on app by app, for everyone or some teams,
 // and within some of its resources (a pipeline, a ticket queue, a
-// register) or the whole app. Core refuses the chat's agent's reads in an
-// app nobody pointed it at for its person (tool-classes.ts), and signs the
-// resources into the capability of those it lets through, which connect
-// holds them to (connect's app-pointers.ts). Changes there follow the
-// company's classes and wait for their person's press. The ways it can
+// register) or the whole app. A pointer set narrows the chat's agent's
+// reads there to whom it takes in (tool-classes.ts
+// `requireComposioToolOn`, until GRA-2329), and core signs the resources
+// into the capability of those it lets through, which connect holds them
+// to (connect's app-pointers.ts). Changes there wait for their person's
+// press. A connection to a connector or a suite is never pointed at: each
+// tool's choice is its gate (GRA-2383). The ways it can
 // fail, which the tests start from: a read in an app not pointed at, or by
 // someone the pointer doesn't take in; a read of another resource; a
 // pointer at a native or unknown connection; a change made by someone who
@@ -39,14 +45,34 @@ const storedResources = (stored: string): string[] | undefined => {
   return storedTeamsSchema.safeParse(value).data;
 };
 
-/** Every company app an admin pointed Stephen at, and for whom. */
+/**
+ * Every company app an admin pointed Stephen at, and for whom: a
+ * Composio app's alone. A pointer set before at a connection to a
+ * connector no longer narrows anything (GRA-2383), so it isn't shown.
+ */
 export const readAppPointers = async (
   env: Env
 ): Promise<AppPointerSetting[]> => {
-  const rows = await drizzle(env.DB)
+  const all = await drizzle(env.DB)
     .select()
     .from(appPointers)
     .orderBy(appPointers.connectionId);
+  const pages: string[][] = [];
+  for (let start = 0; start < all.length; start += connectionOwnersMax) {
+    pages.push(
+      all
+        .slice(start, start + connectionOwnersMax)
+        .map(({ connectionId }) => connectionId)
+    );
+  }
+  const read = await Promise.all(
+    pages.map(async (page) => await env.CONNECT.connectionOwners(page))
+  );
+  const owners = read.flat();
+  const composio = new Set(
+    owners.flatMap(({ id, source }) => (source === "composio" ? [id] : []))
+  );
+  const rows = all.filter(({ connectionId }) => composio.has(connectionId));
   return rows.map((row) => {
     const resources = storedResources(row.resources);
     return {

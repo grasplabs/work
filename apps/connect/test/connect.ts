@@ -35,7 +35,7 @@ import {
   connections,
 } from "../src/db/schema.ts";
 import Connect from "../src/index.ts";
-import { currentTools, keptTools } from "../src/mcp-connectors.ts";
+import { keptTools } from "../src/mcp-connectors.ts";
 import type { Account, fakeProviders } from "./oauth-provider.ts";
 import { acmeDomain, acmeTenant } from "./provider-config.ts";
 
@@ -227,21 +227,11 @@ export const choose = async (
     });
 };
 
-/** What `promise` gives, or undefined when it fails. */
-const outcomeOf = async <T>(promise: Promise<T>): Promise<T | undefined> => {
-  try {
-    return await promise;
-  } catch {
-    return undefined;
-  }
-};
-
 /**
  * What an admin or owner allowing `tool` of `connection` as what it is
  * would choose: Read for a tool that only reads, Write for one that may
  * change something. A suite's as its release declares it; a connector's
- * by the rules over its list as kept, or as its server lists it now for a
- * tool not kept; nothing for one it doesn't list.
+ * by the rules over its list as kept; nothing for a tool not kept.
  */
 const naturalChoice = async (
   connection: typeof connections.$inferSelect,
@@ -258,14 +248,10 @@ const naturalChoice = async (
     }
     return declared.readOnly ? "read" : "write";
   }
-  // As kept, or, for a tool not kept, as its server lists it now: read as
-  // the call itself would read it, which then finds it fresh.
-  const named = ({ name }: { name: string }) => name === tool;
+  // As kept, never read from its server here: a test's own list reads
+  // stay the call's. A test of a tool not kept chooses it with `choose`.
   const keptList = await keptTools(env.DB, connection.id);
-  const listedNow = keptList.some(named)
-    ? keptList
-    : await outcomeOf(currentTools(env, connection));
-  const kept = listedNow?.find(named);
+  const kept = keptList.find(({ name }) => name === tool);
   if (kept === undefined) {
     return undefined;
   }

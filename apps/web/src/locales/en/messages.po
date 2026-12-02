@@ -1053,10 +1053,6 @@ msgstr "{name} has something for you"
 msgid "{name} hasn’t been read yet."
 msgstr "{name} hasn’t been read yet."
 
-#: src/settings/stephen-settings.tsx
-msgid "{name} in {appName}"
-msgstr "{name} in {appName}"
-
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
 msgstr "{name} is connected"
@@ -3620,10 +3616,6 @@ msgstr "as {binding}"
 #: src/settings/stephen-settings.tsx
 msgid "As for Stephen"
 msgstr "As for Stephen"
-
-#: src/settings/stephen-settings.tsx
-msgid "As for the whole company"
-msgstr "As for the whole company"
 
 #: src/apps/access-view.tsx
 msgid "As the App's code sets it"
@@ -7400,10 +7392,6 @@ msgstr "Every team's skills"
 msgid "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 msgstr "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 
-#: src/settings/stephen-settings.tsx
-msgid "Every tool he has is of one of these kinds. Each is on for whom you choose, in every app."
-msgstr "Every tool he has is of one of these kinds. Each is on for whom you choose, in every app."
-
 #: src/brain/sources-page.tsx
 msgid "Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used."
 msgstr "Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used."
@@ -8127,6 +8115,10 @@ msgstr "For example Sell & get paid"
 #: src/connections/request-app-dialog.tsx
 msgid "For example: read new hires and prepare their first day"
 msgstr "For example: read new hires and prepare their first day"
+
+#: src/settings/stephen-settings.tsx
+msgid "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors."
+msgstr "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors."
 
 #: src/settings/time-zone-field.tsx
 msgid "For schedules and the times Grasp shows"
@@ -19141,6 +19133,10 @@ msgstr "The step did its work, then failed. What it already did stays done."
 msgid "The step, as JSON"
 msgstr "The step, as JSON"
 
+#: src/settings/stephen-settings.tsx
+msgid "The systems he acts in, with each person's own sign-in, and how his actions there went."
+msgstr "The systems he acts in, with each person's own sign-in, and how his actions there went."
+
 #: src/settings/teams.tsx
 msgid "The team couldn't be created. Try again."
 msgstr "The team couldn't be created. Try again."
@@ -20441,6 +20437,10 @@ msgstr "This took too long to reach Grasp. Check your internet connection and tr
 #: src/error-words.ts
 msgid "This tool can change something, so it can't be set to Read. Set it to Write, which asks before each use, or to Never."
 msgstr "This tool can change something, so it can't be set to Read. Set it to Write, which asks before each use, or to Never."
+
+#: src/error-words.ts
+msgid "This tool only reads, so on your own connection it can be set to Read or Never."
+msgstr "This tool only reads, so on your own connection it can be set to Read or Never."
 
 #: src/error-words.ts
 msgid "This trigger no longer exists or is turned off."
@@ -21992,10 +21992,6 @@ msgstr "What happens next"
 msgid "What happens to your answers"
 msgstr "What happens to your answers"
 
-#: src/settings/stephen-settings.tsx
-msgid "What he can do in each system, as one pack, with each person's own sign-in."
-msgstr "What he can do in each system, as one pack, with each person's own sign-in."
-
 #: src/settings/stephen-card.tsx
 msgid "What he didn’t know"
 msgstr "What he didn’t know"
@@ -22003,10 +21999,6 @@ msgstr "What he didn’t know"
 #: src/settings/stephen-settings.tsx
 msgid "What he may do"
 msgstr "What he may do"
-
-#: src/settings/stephen-settings.tsx
-msgid "What he may do in {appName}, with each person's own sign-in: as for the whole company, or for fewer people."
-msgstr "What he may do in {appName}, with each person's own sign-in: as for the whole company, or for fewer people."
 
 #: src/brain/memories-page.tsx
 msgid "What is right"
@@ -23264,10 +23256,6 @@ msgstr "You have too many tasks running in this App. Wait for one to finish."
 #: src/error-words.ts
 msgid "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
 msgstr "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
-
-#: src/error-words.ts
-msgid "You haven't been given access to this service through Grasp, so nothing was read. An admin can give you access on its page under Connectors."
-msgstr "You haven't been given access to this service through Grasp, so nothing was read. An admin can give you access on its page under Connectors."
 
 #: src/workflows/workflow-rows.tsx
 msgid "You haven't run it yet"

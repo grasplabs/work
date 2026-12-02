@@ -201,9 +201,7 @@ export const toolChoicesFor = async (
       env.DB,
       chosenRows.map(({ id }) => id)
     ),
-    Promise.all(
-      chosenRows.map(async (row) => await blockedOver(env.DB, row))
-    ),
+    Promise.all(chosenRows.map(async (row) => await blockedOver(env.DB, row))),
   ]);
   return Object.fromEntries(
     chosenRows.map(({ id }, index) => [
@@ -365,6 +363,10 @@ export const toolChoicesView = async (
     connectionToolChoicesRequestSchema,
     request
   );
+  // Grasp staff choose nothing, so they read nothing of it either.
+  if (person.staff) {
+    throw connectionErrors.create("connection.staff_not_allowed");
+  }
   const connection = await choosableConnection(env.DB, connectionId);
   if (!choosesFor(person, connection)) {
     throw roleErrors.create("role.forbidden");
@@ -481,7 +483,11 @@ export const allowReadTools = async (
     person,
     connectionId,
     tools: asked,
-  } = connectionErrors.parse("connection.invalid", allowReadToolsSchema, request);
+  } = connectionErrors.parse(
+    "connection.invalid",
+    allowReadToolsSchema,
+    request
+  );
   const askedFor = new Set(asked);
   const connection = await connectionToChoose(env, person, connectionId, {
     choice: "read",
@@ -599,7 +605,9 @@ export const blockSuiteTool = async (
     blockSuiteToolSchema,
     request
   );
-  const action = blocked ? "connector.tool.blocked" : "connector.tool.unblocked";
+  const action = blocked
+    ? "connector.tool.blocked"
+    : "connector.tool.unblocked";
   const detail = { provider, tool };
   await refuseStaff(env, person, detail, action);
   if (!isAdmin(person.role)) {
@@ -686,6 +694,16 @@ export const setToolChoice = async (
   }
   if (choice === "read" && !listed.readOnly) {
     throw connectionErrors.create("connection.tool_not_read_only");
+  }
+  // A person's own connection is used with no grant only to read, signed
+  // read-only (core's ungranted-reads.ts): a read held as a change there
+  // would be refused at every call, so a read of theirs is Read or Never.
+  if (
+    choice === "write" &&
+    listed.readOnly &&
+    connection.scope === "personal"
+  ) {
+    throw connectionErrors.create("connection.tool_only_reads");
   }
   const db = drizzle(env.DB);
   const guard =

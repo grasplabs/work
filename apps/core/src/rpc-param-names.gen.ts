@@ -229,7 +229,6 @@ export const rpcParamNames: ParamNames = {
     "setAgentReach": ["agentId","on","audience"],
     "setAgentToolClass": ["agentId","toolClass","audience"],
     "setAgentWakePaused": ["wakeId","paused"],
-    "setAppToolClass": ["app","toolClass","audience"],
     "setAudience": ["connectionId","audience","from","acknowledged"],
     "setOffered": ["source","id","offered"],
     "setStephenPlace": ["place","audience","acts"],

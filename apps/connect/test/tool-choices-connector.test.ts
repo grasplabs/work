@@ -8,6 +8,7 @@ import {
   addLinear,
   admin,
   chatAgent,
+  confirmHeld,
   connectLinear,
   linear,
   mcpInternet,
@@ -95,6 +96,67 @@ describe("a connector's tool choice", () => {
       list: { readOnly: true, blocked: false, choice: "read" },
       save: { readOnly: false, blocked: true, choice: null },
       someoneElse: "role.forbidden",
+    });
+  });
+});
+
+describe("a connector's tool chosen as Write", () => {
+  it("held for its person, is refused unsent when confirmed after it was set to Never", async () => {
+    const anna = someone();
+    const connectionId = await connectLinear(await addLinear(), anna);
+    const agent = chatAgent(anna);
+    await set(anna, connectionId, "save_issue", "write");
+    const held = await callAsIs(agent, {
+      connectionId,
+      action: "save_issue",
+      input: { title: "Fix the redirect", team: "Engineering" },
+    });
+    await set(anna, connectionId, "save_issue", "never");
+    const before = toolCalls();
+
+    const confirmed = await outcome(
+      confirmHeld(anna, agent, { connectionId, action: "save_issue" })
+    );
+
+    expect({
+      held: held.pending === undefined ? "ran" : "held",
+      confirmed,
+      sent: toolCalls() - before,
+    }).toStrictEqual({ held: "held", confirmed: "connect.tool_off", sent: 0 });
+  });
+});
+
+describe("a person's own connector connection's choices", () => {
+  it("are set by its owner alone, an admin refused, and by nobody once it is disconnected", async () => {
+    const anna = someone();
+    const connectionId = await connectLinear(await addLinear(), anna);
+
+    const byAdmin = await set(admin(), connectionId, "list_issues", "read");
+    const viewByAdmin = await outcome(
+      exports.default.connectionToolChoices({ person: admin(), connectionId })
+    );
+    const viewByStaff = await outcome(
+      exports.default.connectionToolChoices({
+        person: { ...anna, staff: true },
+        connectionId,
+      })
+    );
+    const writeOfRead = await set(anna, connectionId, "list_issues", "write");
+    await exports.default.disconnect({ person: anna, connectionId });
+    const disconnected = await set(anna, connectionId, "list_issues", "read");
+
+    expect({
+      byAdmin,
+      viewByAdmin,
+      viewByStaff,
+      writeOfRead,
+      disconnected,
+    }).toStrictEqual({
+      byAdmin: "role.forbidden",
+      viewByAdmin: "role.forbidden",
+      viewByStaff: "connection.staff_not_allowed",
+      writeOfRead: "connection.tool_only_reads",
+      disconnected: "connect.connection_not_found",
     });
   });
 });

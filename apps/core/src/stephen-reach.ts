@@ -1,7 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { chatPlatformSchema } from "@grasp-os/shared/chat";
 import {
-  companyToolClassSchema,
   connectionErrors,
   toolClassAudienceSchema,
 } from "@grasp-os/shared/connect";
@@ -9,13 +8,10 @@ import type { ToolClassAudience } from "@grasp-os/shared/connect";
 import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
-  appClassAudienceSchema,
   placeAudienceSchema,
-  stephenAppSchema,
   stephenPlaces as alwaysShown,
 } from "@grasp-os/shared/stephen-reach";
 import type {
-  AppClassAudience,
   PlaceAudience,
   StephenAppSetting,
   StephenFor,
@@ -27,12 +23,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
-import {
-  appToolClasses,
-  stephenPlaces,
-  stephenReach,
-  teams,
-} from "./db/core/schema.ts";
+import { stephenPlaces, stephenReach, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import {
   audienceOf,
@@ -48,15 +39,15 @@ import {
 // the onboarding interviewer, also called Stephen: this is the assistant
 // people chat with in Teams and the other chat apps.
 //
-// Three layers, each only narrowing the one above it:
+// Two layers, the second only narrowing the first:
 // - Stephen as a whole: on or off in every chat app, and who may reach
 //   him (nobody, everyone, or some teams).
 // - Each place (a chat platform, by its adapter's name): who reaches him
 //   there, as for Stephen or fewer, and whether he does things there or
 //   only answers.
-// - Each app (a native connector's provider): for whom each class of its
-//   tools is on, as the company has the class (tool-classes.ts) or fewer.
-//   The class gate reads it on every call (`requireToolClassOn`).
+// What he may do with each tool of a suite or a connector is chosen on
+// each connection's page (tool-classes.ts `toolChoiceGate`, GRA-2383);
+// the apps listed here are only those he can act in.
 //
 // The chat door asks `stephenFor` on every message, before it reads it,
 // so a change holds from the next message on. Admins change it, never
@@ -74,9 +65,6 @@ const defaultReach = { on: true, audience: { who: "everyone" } } as const;
 
 /** A place until an admin changes it: as for Stephen, and he acts there. */
 const defaultPlace = { audience: { who: "asStephen" }, acts: true } as const;
-
-/** An app's class until an admin changes it: as the class is. */
-const asClass: AppClassAudience = { who: "asClass" };
 
 /** A stored place or app class audience, or off when it can't be read. */
 const narrowingOf = <Kept extends string>(
@@ -132,10 +120,9 @@ export const teamsDetail = (stored: string): Record<string, string> =>
 /** Settings › Stephen as the company has it now, for admins to read. */
 export const readStephenReach = async (env: Env): Promise<StephenReach> => {
   const db = drizzle(env.DB);
-  const [whole, places, apps, companyTeams] = await Promise.all([
+  const [whole, places, companyTeams] = await Promise.all([
     db.select().from(stephenReach).where(eq(stephenReach.id, stephenId)).get(),
     db.select().from(stephenPlaces),
-    db.select().from(appToolClasses),
     db
       .select({ teamId: teams.id, name: teams.name })
       .from(teams)
@@ -146,9 +133,6 @@ export const readStephenReach = async (env: Env): Promise<StephenReach> => {
   const placeNames = [
     ...new Set([...alwaysShown, ...storedPlaces.keys()]),
   ].toSorted();
-  const storedApps = new Map(
-    apps.map((row) => [`${row.app}/${row.toolClass}`, row])
-  );
   return {
     on: whole?.on ?? defaultReach.on,
     audience:
@@ -167,32 +151,9 @@ export const readStephenReach = async (env: Env): Promise<StephenReach> => {
             changedAt: row.changedAt.toISOString(),
           };
     }),
-    apps: [...nativeClasses.entries()]
-      .toSorted(([a], [b]) => a.localeCompare(b))
-      .map(([app, tools]): StephenAppSetting => {
-        const classes = companyToolClassSchema.options.filter((toolClass) =>
-          [...tools.values()].includes(toolClass)
-        );
-        return {
-          app,
-          classes: classes.map((toolClass) => {
-            const row = storedApps.get(`${app}/${toolClass}`);
-            return row === undefined
-              ? {
-                  toolClass,
-                  audience: asClass,
-                  changedBy: null,
-                  changedAt: null,
-                }
-              : {
-                  toolClass,
-                  audience: narrowingOf(row, "asClass"),
-                  changedBy: row.changedBy,
-                  changedAt: row.changedAt.toISOString(),
-                };
-          }),
-        };
-      }),
+    apps: [...nativeClasses.keys()]
+      .toSorted((a, b) => a.localeCompare(b))
+      .map((app): StephenAppSetting => ({ app })),
     teams: companyTeams,
   };
 };
@@ -312,76 +273,6 @@ export const setStephenPlace = async (
         place: parsedPlace.data,
         who,
         acts: String(acts),
-        ...teamsDetail(stored.teams),
-      },
-    }),
-  ]);
-};
-
-/**
- * Narrows for whom `app` has `toolClass` on. Throws `connection.invalid`
- * for an app Grasp has no native connector for, a class none of its tools
- * has, an audience that isn't one, or a team the company doesn't have.
- */
-export const setAppToolClass = async (
-  env: Env,
-  identity: Identity,
-  app: unknown,
-  toolClass: unknown,
-  audience: unknown
-): Promise<void> => {
-  requireCompanyAdmin(identity);
-  const parsedApp = stephenAppSchema.safeParse(app);
-  const parsedClass = companyToolClassSchema.safeParse(toolClass);
-  const parsedAudience = appClassAudienceSchema.safeParse(audience);
-  const tools = parsedApp.success
-    ? nativeClasses.get(parsedApp.data)
-    : undefined;
-  if (
-    !(parsedClass.success && parsedAudience.success) ||
-    tools === undefined ||
-    ![...tools.values()].includes(parsedClass.data)
-  ) {
-    throw connectionErrors.create("connection.invalid");
-  }
-  const stored = storedNarrowing(parsedAudience.data);
-  await requireKnownTeams(env, stored.teams);
-  const { who } = parsedAudience.data;
-  const appName = parsedApp.data ?? "";
-  const now = new Date();
-  const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db
-      .insert(appToolClasses)
-      .values({
-        app: appName,
-        toolClass: parsedClass.data,
-        who,
-        teams: stored.teams,
-        changedBy: identity.userId,
-        changedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: [appToolClasses.app, appToolClasses.toolClass],
-        set: {
-          who,
-          teams: stored.teams,
-          changedBy: identity.userId,
-          changedAt: now,
-        },
-        setWhere: or(
-          sql`${appToolClasses.who} IS NOT ${who}`,
-          sql`${appToolClasses.teams} IS NOT ${stored.teams}`
-        ),
-      }),
-    outboxedIfChanged(db, {
-      actor: actorOf(identity),
-      action: "connection.app_class.changed",
-      target: { type: "tool_class", id: `${appName}/${parsedClass.data}` },
-      detail: {
-        app: appName,
-        toolClass: parsedClass.data,
-        who,
         ...teamsDetail(stored.teams),
       },
     }),

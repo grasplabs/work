@@ -32,7 +32,6 @@ import {
   appPointers,
   sharedMailboxPointers,
   teamMembers,
-  teams,
   toolClassSettings,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
@@ -41,13 +40,13 @@ import {
   nativeToolClasses,
 } from "./native-tool-classes.gen.ts";
 
-// Which classes of tools a company turned on, and for whom (D11, D13 in
-// GRA-699), and the gate core checks before it signs a call of the chat's
-// agent for connect. The ways it can fail, which the tests start from: a
-// tool the gate refuses reaches connect anyway; a tool nobody classed, or
-// nobody chose, counts as a harmless one; a change of class leaves no
-// trace, or is made by someone other than the company's own admins (staff
-// included); a class on for some teams lets everyone in.
+// Which classes of tools a company turned on (D11, D13 in GRA-699), and
+// the gate core checks before it signs a call of the chat's agent for
+// connect. The ways it can fail, which the tests start from: a tool the
+// gate refuses reaches connect anyway; a tool nobody classed, or nobody
+// chose, counts as a harmless one; a change of class leaves no trace, or
+// is made by someone other than the company's own admins (staff
+// included); a class offered for some teams, as if that restricted anyone.
 //
 // The gate, after the connection's audience (ungranted-reads.ts): for a
 // connection to a connector or a native suite, the choice its admin or
@@ -204,11 +203,13 @@ export const anyMailboxPointed = async (env: Env): Promise<boolean> => {
 };
 
 /**
- * Turns `toolClass` on for everyone or some teams, or off. Admins only, and
- * never Grasp staff, who are admins but never decide what a client's
- * agent may do; every change is audited, and one that changes nothing
- * records nothing. Throws `connection.invalid` for a class or audience that
- * isn't one, or a team the company doesn't have.
+ * Turns `toolClass` on, or off. Admins only, and never Grasp staff, who
+ * are admins but never decide what a client's agent may do; every change
+ * is audited, and one that changes nothing records nothing. On is for
+ * everyone: a class says which rights Grasp asks a suite for, for every
+ * connection, so some teams would restrict nobody (GRA-2383). Throws
+ * `connection.invalid` for a class or audience that isn't one, some teams
+ * among them.
  */
 export const setToolClass = async (
   env: Env,
@@ -222,21 +223,14 @@ export const setToolClass = async (
   }
   const parsedClass = companyToolClassSchema.safeParse(toolClass);
   const parsedAudience = toolClassAudienceSchema.safeParse(audience);
-  if (!(parsedClass.success && parsedAudience.success)) {
+  if (
+    !(parsedClass.success && parsedAudience.success) ||
+    parsedAudience.data.who === "teams"
+  ) {
     throw connectionErrors.create("connection.invalid");
   }
   const stored = storedOf(parsedAudience.data);
-  const teamIds = storedTeamsSchema.parse(JSON.parse(stored.teams));
   const db = drizzle(env.DB);
-  if (teamIds.length > 0) {
-    const known = await db
-      .select({ id: teams.id })
-      .from(teams)
-      .where(inList(teams.id, teamIds));
-    if (known.length !== teamIds.length) {
-      throw connectionErrors.create("connection.invalid");
-    }
-  }
   const settings = await readToolClasses(env);
   const current = settings.find(
     (setting) => setting.toolClass === parsedClass.data
@@ -253,9 +247,6 @@ export const setToolClass = async (
     toolClass: parsedClass.data,
     who: stored.who,
   };
-  for (const [index, team] of teamIds.entries()) {
-    detail[`team${index + 1}`] = team;
-  }
   await auditedBatch(env, db, [
     db
       .insert(toolClassSettings)

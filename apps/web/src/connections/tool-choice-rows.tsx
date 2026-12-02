@@ -64,7 +64,10 @@ const styles = stylex.create({
  * owner's for their own, never Grasp staff's.
  */
 export const choosesTools = (
-  connection: Pick<ListedConnection, "source" | "scope" | "ownerUserId" | "status">,
+  connection: Pick<
+    ListedConnection,
+    "source" | "scope" | "ownerUserId" | "status"
+  >,
   identity: Identity
 ): boolean =>
   (connection.source === "connector" || connection.source === "native") &&
@@ -90,10 +93,13 @@ const readChoices = async (
 /** What a tool may do in chats, for its admin or owner to choose. */
 const ChoiceRow = ({
   tool,
+  own,
   busy,
   onChoose,
 }: {
   tool: ConnectionToolChoice;
+  /** A person's own connection: a read of theirs is Read or Never. */
+  own: boolean;
   busy: boolean;
   onChoose: (choice: ToolChoice) => void;
 }) => {
@@ -102,7 +108,7 @@ const ChoiceRow = ({
   const choices = [
     { value: "never", label: t`Never` },
     ...(tool.readOnly ? [{ value: "read", label: t`Read` }] : []),
-    { value: "write", label: t`Write` },
+    ...(tool.readOnly && own ? [] : [{ value: "write", label: t`Write` }]),
   ];
   let kind = tool.readOnly ? t`Reads` : t`Changes`;
   if (tool.blocked) {
@@ -130,10 +136,7 @@ const ChoiceRow = ({
           }}
           value={tool.blocked ? "never" : (tool.choice ?? "never")}
         >
-          <SelectTrigger
-            aria-label={t`What ${name} may do in chats`}
-            size="sm"
-          >
+          <SelectTrigger aria-label={t`What ${name} may do in chats`} size="sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent />
@@ -192,7 +195,8 @@ export const ToolChoices = ({
     })();
   };
   const allowed = tools.filter(
-    ({ choice, blocked }) => !blocked && (choice === "read" || choice === "write")
+    ({ choice, blocked }) =>
+      !blocked && (choice === "read" || choice === "write")
   );
   const reads = tools.filter(
     ({ readOnly, blocked, choice }) => readOnly && !blocked && choice === null
@@ -233,6 +237,7 @@ export const ToolChoices = ({
             <ChoiceRow
               busy={busy}
               key={tool.name}
+              own={connection.scope === "personal"}
               onChoose={(choice) => {
                 changed(async (session) => {
                   await session.connections.setToolChoice({

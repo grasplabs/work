@@ -736,7 +736,11 @@ describe("the Connectors pages, back from a sign-in", () => {
   });
 
   it("says plainly that nothing of a person's own connection works in chats until they allow it, and allows every read in one press", async () => {
-    await shown(`/connectors/connector:${linear.id}`, [ownLinear], person({ role: "user" }));
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      [ownLinear],
+      person({ role: "user" })
+    );
     const before = choicesShown();
     await press(button("Allow the 1 tool that only reads"));
     const after = choicesShown();
@@ -760,8 +764,16 @@ describe("the Connectors pages, back from a sign-in", () => {
   });
 
   it("shows a shared connection's tool choices to an admin alone, never to a member", async () => {
-    const shared = { ...ownLinear, scope: "shared" as const, ownerUserId: null };
-    await shown(`/connectors/connector:${linear.id}`, [shared], person({ role: "user" }));
+    const shared = {
+      ...ownLinear,
+      scope: "shared" as const,
+      ownerUserId: null,
+    };
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      [shared],
+      person({ role: "user" })
+    );
     const member = choicesShown();
     unmounted();
     await shown(`/connectors/connector:${linear.id}`, [shared]);

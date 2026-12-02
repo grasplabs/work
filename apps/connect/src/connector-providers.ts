@@ -20,6 +20,7 @@ import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { Outbound } from "./company-network.ts";
 import {
   connectionTokens,
+  connectionToolChoices,
   connectionTools,
   connections,
   connectors,
@@ -399,6 +400,16 @@ export const prepareBuiltIn = async (
           .delete(connectionTools)
           .where(
             and(inArray(connectionTools.connectionId, itsConnections), unmoved)
+          ),
+        // What each tool may do was chosen for the tools of the server it
+        // moved from: chosen again for those of the server it moves to.
+        db
+          .delete(connectionToolChoices)
+          .where(
+            and(
+              inArray(connectionToolChoices.connectionId, itsConnections),
+              unmoved
+            )
           ),
         db
           .update(connections)

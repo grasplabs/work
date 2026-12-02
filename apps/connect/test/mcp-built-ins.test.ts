@@ -15,6 +15,7 @@ import { retryRevocations } from "../src/revocations.ts";
 import {
   auditEvents,
   callAs,
+  choose,
   clientOrigin,
   outcome,
   runMaintenance,
@@ -801,6 +802,23 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         .slice(before)
         .filter(({ headers }) => headers["mcp-method"] === "tools/call"),
     }).toStrictEqual({ called: "connect.action_not_found", calls: [] });
+  });
+
+  it("keeps no tool's choice made for the server its connector moved from", async () => {
+    await parkEarlierLinears();
+    const anna = someone();
+    const annas = await connectLinear("linear", anna, "personal", linearItself);
+    await choose(annas, "list_issues", "read");
+    const before = await exports.default.toolChoices([annas]);
+    await madeForAnotherUrl();
+
+    await startLinear("linear", someone());
+    const after = await exports.default.toolChoices([annas]);
+
+    expect({ before: before[annas], after: after[annas] }).toStrictEqual({
+      before: { list_issues: "read" },
+      after: {},
+    });
   });
 
   it("sends no owed revoke to the server its connector moved to as it was tried", async () => {

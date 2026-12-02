@@ -157,7 +157,6 @@ import { claimConnectedTokens } from "./source-readers.ts";
 import { routeMember } from "./staff-audit.ts";
 import {
   readStephenReach,
-  setAppToolClass,
   setStephenPlace,
   setStephenReach,
 } from "./stephen-reach.ts";
@@ -1392,16 +1391,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   ): Promise<void> {
     await withPerson(this.#check, async (identity) => {
       await setStephenPlace(this.#env, identity, place, audience, acts);
-    });
-  }
-
-  async setAppToolClass(
-    app: unknown,
-    toolClass: unknown,
-    audience: unknown
-  ): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await setAppToolClass(this.#env, identity, app, toolClass, audience);
     });
   }
 

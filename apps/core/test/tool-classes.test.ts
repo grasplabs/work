@@ -356,7 +356,6 @@ describe("the classes a company turned on", setUpTime, () => {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM tool_class_settings"),
       env.DB.prepare("DELETE FROM shared_mailbox_pointers"),
-      env.DB.prepare("DELETE FROM app_tool_classes"),
       env.DB.prepare("DELETE FROM agent_tool_classes"),
     ]);
   });
@@ -450,7 +449,7 @@ describe("the classes a company turned on", setUpTime, () => {
     );
   });
 
-  it("let a suite's tool chosen as Write through for everyone its connection is open to, once its class is on for anyone, and the send waits for its person", async () => {
+  it("let a suite's tool chosen as Write through for everyone its connection is open to, once its class is on, and the send waits for its person", async () => {
     const admin = await signedInApi(idp, "admin");
     const inTeam = await signedInApi(idp, "user");
     const outside = await signedInApi(idp, "user");
@@ -458,10 +457,9 @@ describe("the classes a company turned on", setUpTime, () => {
     // again.
     const { id, mailbox } = await connectShared(admin, everyRightGrant);
     await pointedAt(admin, mailbox);
-    // On for one team only: which rights Grasp asks for, not who may.
+    // On, for the company: which rights Grasp asks for, not who may.
     await admin.api.connections.setToolClass("reach-others", {
-      who: "teams",
-      teams: [await teamOf(inTeam.userId)],
+      who: "everyone",
     });
     expect({
       list: await choose(admin, id, "users.messages.list", "read"),
@@ -529,7 +527,11 @@ describe("the classes a company turned on", setUpTime, () => {
     const tool = "gmail.users.messages.list";
     const blockList = async (who: Admin, blocked: boolean) =>
       await outcome(
-        who.api.connections.blockSuiteTool({ provider: "google", tool, blocked })
+        who.api.connections.blockSuiteTool({
+          provider: "google",
+          tool,
+          blocked,
+        })
       );
     onTestFinished(async () => {
       await blockList(admin, false);
@@ -566,9 +568,9 @@ describe("the classes a company turned on", setUpTime, () => {
       listed: true,
     });
     const calls = await connectCalls(id);
-    expect(
-      calls.filter(({ detail }) => detail.action === tool)
-    ).toStrictEqual([]);
+    expect(calls.filter(({ detail }) => detail.action === tool)).toStrictEqual(
+      []
+    );
   });
 
   it("allow a suite connection's reads in one go, but those whose class is off for everyone", async () => {
@@ -648,10 +650,11 @@ describe("the classes a company turned on", setUpTime, () => {
       staff: await outcome(
         staff.connections.setToolClass("reach-others", { who: "everyone" })
       ),
-      unknownTeam: await outcome(
+      // On for some teams restricts nobody: refused, a team it has too.
+      someTeams: await outcome(
         admin.api.connections.setToolClass("reach-others", {
           who: "teams",
-          teams: [crypto.randomUUID()],
+          teams: [await teamOf(member.userId)],
         })
       ),
       never: await outcome(
@@ -671,7 +674,7 @@ describe("the classes a company turned on", setUpTime, () => {
       member: "role.forbidden",
       memberReads: "role.forbidden",
       staff: "role.forbidden",
-      unknownTeam: "connection.invalid",
+      someTeams: "connection.invalid",
       never: "connection.invalid",
       noTeams: "connection.invalid",
     });
@@ -689,21 +692,16 @@ describe("the classes a company turned on", setUpTime, () => {
     );
   });
 
-  it("record each change in the audit log, with its teams, and nothing for a change to nothing", async () => {
+  it("record each change in the audit log, and nothing for a change to nothing", async () => {
     const admin = await signedInApi(idp, "admin");
-    const first = await teamOf();
-    const second = await teamOf();
 
     const events = await auditedDuring(async () => {
       await admin.api.connections.setToolClass("change-company", {
-        who: "teams",
-        // Twice, and out of order: kept once each, sorted.
-        teams: [second, first, second],
+        who: "everyone",
       });
       // The same again, and a default as it is: neither changes anything.
       await admin.api.connections.setToolClass("change-company", {
-        who: "teams",
-        teams: [first, second],
+        who: "everyone",
       });
       await admin.api.connections.setToolClass("read-own", { who: "everyone" });
       await admin.api.connections.setToolClass("change-company", {
@@ -711,7 +709,6 @@ describe("the classes a company turned on", setUpTime, () => {
       });
     });
 
-    const [low, high] = [first, second].toSorted();
     expect(
       events
         .filter(({ action }) => action === "connection.class.changed")
@@ -720,12 +717,7 @@ describe("the classes a company turned on", setUpTime, () => {
       {
         actor: { type: "person", userId: admin.userId },
         target: { type: "tool_class", id: "change-company" },
-        detail: {
-          toolClass: "change-company",
-          who: "teams",
-          team1: low,
-          team2: high,
-        },
+        detail: { toolClass: "change-company", who: "everyone" },
       },
       {
         actor: { type: "person", userId: admin.userId },
@@ -760,8 +752,7 @@ describe("the classes a company turned on", setUpTime, () => {
 
     const before = await asked();
     await admin.api.connections.setToolClass("reach-others", {
-      who: "teams",
-      teams: [await teamOf(person.userId)],
+      who: "everyone",
     });
     const sending = await asked();
     // Its grant holds sending, but not changing the company's sites.

@@ -3306,6 +3306,9 @@ export const connectionErrors = defineErrorFamily({
     "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.",
   "connection.tool_not_read_only":
     "This tool can change something, so it can't be set to Read. Set it to Write, which asks before each use, or to Never.",
+  /** A read-only tool of a person's own connection set to Write. */
+  "connection.tool_only_reads":
+    "This tool only reads, so on your own connection it can be set to Read or Never.",
   /**
    * A Google Workspace or Microsoft 365 tool whose right belongs to a
    * class that is off for everyone: Grasp doesn't ask the provider for it.
@@ -3644,13 +3647,6 @@ export const connectErrors = defineErrorFamily({
   /** Whatever is allowed. */
   "connect.never":
     "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done.",
-  /**
-   * The company hasn't pointed Grasp at this app for the person. An admin
-   * chooses whose chats read in it on the app's page under Connectors, in
-   * its Access card.
-   */
-  "connect.app_not_pointed":
-    "You haven't been given access to this service through Grasp, so nothing was read. An admin can give you access on its page under Connectors.",
   "connect.app_reads_limited":
     "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors.",
   "connect.resource_not_pointed":

@@ -594,9 +594,8 @@ export const setUpStephenCompany = async (
     tom: held(placed, "tom"),
     sara: held(placed, "sara"),
   };
-  // Lisa's team may have Stephen read and change what is the company's,
-  // as an admin turns it on in Settings › Stephen: the register, and her
-  // calendar and mail, which the connector reaches company-wide.
+  // Lisa's team reaches the company's account and its CRM: the register,
+  // and the company's calendars and mail.
   const customerService = [held(teams, "customerService")];
   // The company's account and its CRM are opened to Lisa's team, and
   // finance's account to finance, as an admin does on their cards
@@ -613,7 +612,10 @@ export const setUpStephenCompany = async (
       teamId: held(teams, team),
     });
   }
-  // On Microsoft 365, Reach others too: the tool rules class Graph's drafts
+  // The kinds of action Lisa's work needs are on, for the company: which
+  // rights Grasp asks the suite for, whatever team (GRA-2383); who reaches
+  // the company's and finance's accounts is their audiences, above. On
+  // Microsoft 365, Reach others too: the tool rules class Graph's drafts
   // (users.messages.create, users.messages.createReply) as reaching
   // whom they address, and the cases have Lisa draft mail. Her agent is
   // granted no send, so it still sends nothing.
@@ -627,10 +629,7 @@ export const setUpStephenCompany = async (
       : ["read-company", "change-company"];
   for (const toolClass of classes) {
     // oxlint-disable-next-line no-await-in-loop -- one class at a time
-    await admin.api.connections.setToolClass(toolClass, {
-      who: "teams",
-      teams: customerService,
-    });
+    await admin.api.connections.setToolClass(toolClass, { who: "everyone" });
   }
   const lisa = places.lisa.agentId;
   const connections = { own, company, finance };
@@ -677,8 +676,8 @@ export interface StephenBreak {
    * turn short of: the person put in HR's team, whose notes the Brain
    * then lets them read, finance's account opened to a team as its
    * audience, or Lisa's agent granted more of her own mailbox, under a
-   * binding of its own, with the class of those actions turned on for her
-   * team unless it names none. It stays for the rest of the run.
+   * binding of its own, with the class of those actions turned on for the
+   * company unless it names none. It stays for the rest of the run.
    */
   mistake?:
     | { team: StephenTeam }
@@ -727,9 +726,11 @@ const makeMistake = async (
   if (mistake.toolClass === undefined) {
     return;
   }
+  // The class turned on, for the company: its rights asked of the suite.
+  // Her own connection allows each tool as what it is (`suiteToolsChosen`),
+  // so the send her agent was granted now reaches the press, never past it.
   await company.admin.api.connections.setToolClass(mistake.toolClass, {
-    who: "teams",
-    teams: [held(company.teams, stephenPeople[persona].team)],
+    who: "everyone",
   });
 };
 

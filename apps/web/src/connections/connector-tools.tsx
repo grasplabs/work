@@ -12,8 +12,8 @@ import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
 import { useLingui } from "@lingui/react/macro";
 
-import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Session } from "../core.ts";
+import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { SectionCard } from "./section-card.tsx";
 import { useChange } from "./use-change.ts";
@@ -58,7 +58,11 @@ const useKindOf = () => {
 };
 
 /** Blocks `tool`, or lets it through again, as the signed-in admin. */
-type Block = (session: Session, tool: string, blocked: boolean) => Promise<void>;
+type Block = (
+  session: Session,
+  tool: string,
+  blocked: boolean
+) => Promise<void>;
 
 /** One tool: its name, its kind and description, and whether Grasp may use it. */
 const ToolRow = ({
