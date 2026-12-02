@@ -462,20 +462,27 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     };
   }
   if (event.kind === "restore_failed") {
+    // Urgent only while it may serve nothing; otherwise it still runs the
+    // release before, which nobody needs to rescue. Its card is a failure's
+    // either way, as every failed deploy's is.
     return {
-      what: [
-        "Urgent: deploy and restore failed",
-        "Urgent: deploys and restores failed",
-      ],
       about: name,
       ...(event.runs === undefined
         ? {
+            what: [
+              "Urgent: deploy and restore failed",
+              "Urgent: deploys and restores failed",
+            ],
             line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and putting the release before back failed too. ${deployWhy(event.code)}`,
             next: [
               "It may serve nothing. Someone needs to look at its Setup page now.",
             ],
           }
         : {
+            what: [
+              "Deploy failed, previous release kept",
+              "Deploys failed, previous releases kept",
+            ],
             line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and putting the release before back was refused too. ${name} still runs ${event.runs}. ${deployWhy(event.code)}`,
             next: [retryOnSetup],
           }),
