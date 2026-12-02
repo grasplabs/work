@@ -412,6 +412,17 @@ const sessionShape = {
        * Only core's own code makes such a call.
        */
       z.strictObject({ platform: z.literal("dictation") }),
+      /**
+       * Core's own sample records for the picture on an App's card
+       * (app-picture-samples.ts): from its published version's sealed
+       * contracts and its name and description, never any data, asked by
+       * one of its builders, counted as theirs and named by the App in
+       * its audit events. Only core's own code makes such a call.
+       */
+      z.strictObject({
+        platform: z.literal("app_picture"),
+        app: appIdSchema,
+      }),
     ])
     .optional(),
   requestId: auditEventSchema.shape.requestId,
@@ -1445,7 +1456,9 @@ const workflowRunOf = ({
  * its audit events, so its spend is told apart from everyone else's.
  */
 const platformOf = ({ work }: Session): { platform: string } | object =>
-  work !== undefined && "platform" in work ? { platform: work.platform } : {};
+  work !== undefined && "platform" in work
+    ? { platform: work.platform, ...("app" in work ? { app: work.app } : {}) }
+    : {};
 
 /** Whether `entry` makes an event the audit log takes. */
 const fitsAuditLog = (entry: AuditEntry): boolean => {

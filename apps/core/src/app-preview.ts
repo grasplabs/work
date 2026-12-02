@@ -21,6 +21,8 @@ import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
 import { currentApproval, gate, GateStore, refusalOf } from "./app-gate.ts";
 import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
+import { generatedSamples } from "./app-picture-samples.ts";
+import type { SamplesAsked } from "./app-picture-samples.ts";
 import type { Release } from "./app-releases.ts";
 import { appKind } from "./apps.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
@@ -109,6 +111,22 @@ import { watcherHandlers } from "./socket-watchers.ts";
 
 /** How often a check waiting for the preview reads its reports again. */
 const pollMs = 100;
+
+/** Where how often the newest version's card picture samples were asked for is kept (`pictureSamples`). */
+const triesKey = "pictureTries";
+
+/** The most calls a version's card picture samples take: two a picture, three pictures. */
+const samplesCalls = 6;
+
+/** How many calls that failed a version's samples may take before they are given up. */
+const samplesFailures = 3;
+
+/** How often a version's card picture samples were asked for, and failed. */
+interface PictureTries {
+  readonly version: number;
+  readonly calls: number;
+  readonly failures: number;
+}
 
 /** Where the test stores the preview named are kept, by ID. */
 const storesKey = "stores";
@@ -274,6 +292,7 @@ export class AppPreview extends CoreObject {
     | undefined;
   /** The draft's seals running here, and its recent failures (draft-seals.ts). */
   readonly #seals = new DraftSeals();
+
   /** The draft's builds for its frames (preview-results.ts). */
   readonly #results = new PreviewResults<Prepared>(
     this.ctx.storage.kv,
@@ -942,6 +961,55 @@ export class AppPreview extends CoreObject {
         ...errorFields(error),
       });
     }
+  }
+
+  /**
+   * Whether the picture of the App's published version `version` may
+   * still have its samples written: fewer than {@link samplesCalls} calls
+   * for it, and fewer than {@link samplesFailures} that failed.
+   */
+  async picturesLeft(version: number): Promise<boolean> {
+    await Promise.resolve();
+    const { calls, failures } = this.#pictureTries(version);
+    return calls < samplesCalls && failures < samplesFailures;
+  }
+
+  /**
+   * The made-up records of the queries the picture of the App's published
+   * version `asked.version` read (app-picture-samples.ts), as JSON text,
+   * kept nowhere: undefined when they couldn't be written, or the
+   * version's calls are spent (`picturesLeft`). Each call and each failure
+   * is counted for that version; only the newest version's counts are
+   * kept.
+   */
+  async pictureSamples(asked: SamplesAsked): Promise<string | undefined> {
+    const { version } = asked;
+    const tries = this.#pictureTries(version);
+    if (tries.calls >= samplesCalls || tries.failures >= samplesFailures) {
+      return undefined;
+    }
+    this.ctx.storage.kv.put<PictureTries>(triesKey, {
+      ...tries,
+      calls: tries.calls + 1,
+    });
+    const samples = await generatedSamples(this.env, asked);
+    if (samples === undefined) {
+      const now = this.#pictureTries(version);
+      this.ctx.storage.kv.put<PictureTries>(triesKey, {
+        ...now,
+        failures: now.failures + 1,
+      });
+      return undefined;
+    }
+    return JSON.stringify(samples);
+  }
+
+  /** How often `version`'s picture samples were asked for, and failed. */
+  #pictureTries(version: number): PictureTries {
+    const kept = this.ctx.storage.kv.get<PictureTries>(triesKey);
+    return kept?.version === version
+      ? kept
+      : { version, calls: 0, failures: 0 };
   }
 
   /**

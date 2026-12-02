@@ -283,11 +283,13 @@ export interface AppOverview {
   picture: string | null;
 }
 
-// A picture of each published App version, for the Apps overview's cards:
-// the builder's browser takes it from the preview as they publish and
-// hands it to core (`AppsApi.setVersionPicture`), which keeps it as its
-// bytes say it is, never as a name or a type anyone gives. No SVG: it can
-// carry script. No GIF: a card shows one still picture.
+// A picture of each App's published version, for the Apps overview's
+// cards, taken once: a builder's browser draws that version's own build
+// over records the small model made up from its declared contracts, never
+// any data (`AppPreviewApi.capture`), and hands it to core
+// (`AppsApi.setPicture`), which keeps it as its bytes say it is, never as
+// a name or a type anyone gives. No SVG: it can carry script. No GIF: a
+// card shows one still picture.
 
 /** The types an App's picture may be, told by its header. */
 export const appPictureTypes = [
@@ -661,15 +663,16 @@ export interface AppsApi {
    */
   setLink: (app: string, link: string | null) => Promise<App>;
   /**
-   * Keeps `image` as the picture of `version` of the App, a published
-   * one, for whoever may publish the App, in place of any it had: a PNG,
+   * Keeps `image` as the picture of `version` of the App, its current
+   * version, published (`AppPreviewApi.capture`), for whoever may publish
+   * the App, only while it has none (`app.conflict` once it has): a PNG,
    * JPEG or WebP, told by its bytes, of at most {@link appPictureMaxBytes}
    * and {@link appPictureMaxPixels} pixels a side, refused with
    * `app.picture_invalid` otherwise, and `version.unpublished` for a
    * version not published. Audited. Answers where it is read
    * (`appPicturePath`).
    */
-  setVersionPicture: (
+  setPicture: (
     app: string,
     version: number,
     image: Uint8Array

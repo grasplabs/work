@@ -45,7 +45,9 @@ export const rpcParamNames: ParamNames = {
     "remove": ["app","member"],
   },
   "AppPreviewRpc": {
+    "capture": ["app"],
     "open": ["app","checkpoint","version"],
+    "pictureSamples": ["app","version","names","language"],
     "records": ["app","table","cursor"],
     "report": ["app","at","path","problem"],
     "resetData": ["app"],
@@ -83,7 +85,7 @@ export const rpcParamNames: ParamNames = {
     "restore": ["app"],
     "review": ["app"],
     "setLink": ["app","link"],
-    "setVersionPicture": ["app","version","image"],
+    "setPicture": ["app","version","image"],
     "update": ["app","changes"],
   },
   "AuditRpc": {

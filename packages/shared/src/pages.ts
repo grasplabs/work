@@ -80,6 +80,7 @@ export {
   jsonBytes,
   rpcArgumentDepth,
   pageFrameMessage,
+  pictureMoment,
   pageFrameMounted,
   pageFramePath,
   pageFrameReady,

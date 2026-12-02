@@ -21,6 +21,7 @@ import {
   artifactSchema,
   pageErrors,
   pageFrameMessage,
+  pictureMoment,
   pageFrameReady,
   pageKitPath,
   pageLanguageOf,
@@ -2241,18 +2242,42 @@ const reportActs = (port) => {
   apply(listen, window, ["pointerdown", pressed, true]);
   apply(listen, window, ["keydown", keyed, true]);
 };
+// A preview's build started for an App's card picture (five ports, the
+// fifth the picture's: the web app's page-picture.ts) draws its page at one
+// moment, never the time it is taken: as best it can, which leaves \`Intl\`,
+// \`performance\` and \`Temporal\` the real time. A published build never
+// takes five.
+const standStill = () => {
+  const Clock = Date;
+  const at = ${pictureMoment};
+  const Still = function (...args) {
+    return new.target === undefined
+      ? apply(Clock.prototype.toString, new Clock(at), [])
+      : Reflect.construct(Clock, args.length === 0 ? [at] : args, new.target);
+  };
+  Still.prototype = Clock.prototype;
+  Still.now = () => at;
+  Still.parse = Clock.parse;
+  Still.UTC = Clock.UTC;
+  lock(Clock.prototype, "constructor", { value: Still, writable: false });
+  lock(window, "Date", { value: Still, writable: false });
+};
 const start = (event) => {
   const { data, ports } = event;
+  const pictured = ports.length === 5 && bundle.preview === true;
   if (
     event.source !== parent ||
     data?.type !== "${pageFrameMessage}" ||
     data.load !== load ||
     data.artifact !== bundle.artifact ||
-    ports.length !== 4
+    (ports.length !== 4 && !pictured)
   ) {
     return;
   }
   apply(unlisten, window, ["message", start]);
+  if (pictured) {
+    standStill();
+  }
   reportActs(ports[3]);
   const style = document.createElement("style");
   style.textContent = bundle.css;
@@ -2263,7 +2288,8 @@ const start = (event) => {
       bundle.entry,
       { load, artifact: bundle.artifact, generation: data.generation },
       ports[1],
-      ports[2]
+      ports[2],
+      ...(pictured ? [ports[4]] : [])
     )
   );
 };
@@ -2607,6 +2633,8 @@ export const pageFrameResponse = async (
     entry: `${appDirectory}${manifest.app[manifest.entry] ?? ""}.js${appQuery}`,
     runtime: manifest.runtime,
     css: manifest.css,
+    // A preview's build alone takes an App's card picture's fifth port.
+    preview: manifest.preview,
   });
   // The document's own inline scripts by hash, the App's modules by the
   // directory that holds them and nothing else, and the kit's files by

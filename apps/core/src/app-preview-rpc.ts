@@ -2,8 +2,11 @@ import { appDataErrors } from "@grasp-os/shared/app-data";
 import type { AppDataPage, AppDataTable } from "@grasp-os/shared/app-data";
 import type {
   AppPreviewApi,
+  PreviewCapture,
   TestDataEmptied,
 } from "@grasp-os/shared/app-review";
+import type { App } from "@grasp-os/shared/apps";
+import { actorOf } from "@grasp-os/shared/audit";
 import { previewShownSchema, readOnlyRevision } from "@grasp-os/shared/chat";
 import type {
   PreviewAt,
@@ -17,14 +20,17 @@ import { log } from "@grasp-os/shared/log";
 import {
   pageErrors,
   pageHrefSchema,
+  pageLanguageOf,
   pageProblemSchema,
   previewStartSchema,
 } from "@grasp-os/shared/pages";
 import type { PageProblem, PreviewStart } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
 
 import { appDraftedAt } from "./app-drafted.ts";
+import { pictureOf } from "./app-pictures.ts";
 import type { PreviewOpened } from "./app-preview.ts";
 import {
   appFor,
@@ -32,6 +38,7 @@ import {
   changeEntry,
   editableApp,
   findVersion,
+  isPublished,
 } from "./apps.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import {
@@ -67,6 +74,12 @@ import type { SessionCheck } from "./session-check.ts";
 // here: the App's preview object built each change as it came, and keeps
 // the last build that built (app-preview.ts `opened`, `prepared`). What
 // this adds is each viewer's own: their frame token and lease.
+
+/** A picture's samples, as its App's object answers them. */
+const samplesSchema = z.record(z.string(), z.unknown());
+
+/** The queries a picture's page read: a page's handful, by their names. */
+const namesSchema = z.array(z.string().min(1).max(256)).max(32);
 
 /** The code a refusal carries, for a log line: never its message. */
 const codeOf = (error: unknown): string =>
@@ -258,6 +271,80 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       ...(state === "behind" ? { behind: true } : {}),
       ...(waited ? { cold: true } : {}),
     };
+  }
+
+  /**
+   * The App `app` names, for `by`, while its card's picture may be taken:
+   * they build it, its current version is published, has no picture, and
+   * may still have its samples written (`AppPreview.picturesLeft`).
+   * Undefined otherwise.
+   */
+  async #pictured(
+    by: Identity,
+    app: string
+  ): Promise<{ app: App; version: number } | undefined> {
+    const found = await editableApp(this.#env, by, app);
+    const version = found.currentVersion;
+    return version !== null &&
+      (await isPublished(this.#env, found.id, version)) &&
+      (await pictureOf(this.#env, found.id, version)) === null &&
+      (await this.#previewOf(found.id).picturesLeft(version))
+      ? { app: found, version }
+      : undefined;
+  }
+
+  /**
+   * The App's current version's own build, read-only, for its card's
+   * picture (`PreviewCapture`): only while it may be taken (`#pictured`);
+   * null otherwise. Asked in the background, so nothing a person waits on
+   * waits on it.
+   */
+  async capture(app: string): Promise<PreviewCapture | null> {
+    return await withPerson(this.#check, async (by) => {
+      const pictured = await this.#pictured(by, app);
+      if (pictured === undefined) {
+        return null;
+      }
+      const { id, name } = pictured.app;
+      const { artifact, frameToken } = await this.#openReadOnly(id, name, {
+        version: pictured.version,
+      });
+      return { app: id, version: pictured.version, artifact, frameToken };
+    });
+  }
+
+  /**
+   * Made-up answers of `names`, queries the picture of the App's current
+   * version `version` read, written by the small model from what each
+   * declares it returns (`AppPreview.pictureSamples`), in `language` where
+   * the App's own name and description don't say one, and kept nowhere:
+   * only while the picture may be taken (`#pictured`) of that very
+   * version; null otherwise, and when they couldn't be written.
+   */
+  async pictureSamples(
+    app: string,
+    version: number,
+    names: readonly string[],
+    language: string
+  ): Promise<Record<string, unknown> | null> {
+    return await withPerson(this.#check, async (by) => {
+      const pictured = await this.#pictured(by, app);
+      const asked = namesSchema.parse(names);
+      if (pictured === undefined || pictured.version !== version) {
+        return null;
+      }
+      const { id, name, description } = pictured.app;
+      const samples = await this.#previewOf(id).pictureSamples({
+        app: { id, name, description },
+        version,
+        names: asked,
+        language: pageLanguageOf(language),
+        trigger: actorOf(by),
+      });
+      return samples === undefined
+        ? null
+        : samplesSchema.parse(JSON.parse(samples));
+    });
   }
 
   /** What App `id`'s preview object opens on (`AppPreview.opened`). */

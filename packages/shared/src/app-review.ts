@@ -7,6 +7,7 @@ import type {
   PreviewUpdate,
 } from "./chat.ts";
 import type { DefinitionPlan } from "./data-model.ts";
+import type { AppId } from "./ids.ts";
 import type { PageProblem, PreviewStart } from "./pages.ts";
 import type { Permission } from "./permissions.ts";
 
@@ -110,6 +111,20 @@ export interface TestDataEmptied {
 }
 
 /**
+ * An App's published version's own build, for the picture on its card
+ * (`AppPreviewApi.capture`): framed read-only, with no lease, so the frame
+ * reaches nothing of core's; the page answers its reads itself, with the
+ * made-up answers core writes for them (`AppPreviewApi.pictureSamples`).
+ */
+export interface PreviewCapture {
+  app: AppId;
+  /** The App's current version, the build's: the picture's. */
+  version: number;
+  artifact: string;
+  frameToken: string;
+}
+
+/**
  * The preview of an App's draft, for its builders (`apps.preview`): one
  * per App, shared by its builders, on a store of test data, never on the
  * App's data; each viewer acts in it as themselves.
@@ -154,6 +169,28 @@ export interface AppPreviewApi {
     path: string,
     problem: PageProblem
   ) => Promise<void>;
+  /**
+   * The App's current version's build, for its card's picture
+   * (`PreviewCapture`): only while the person builds the App, and that
+   * version is published, has no picture, and may still have its samples
+   * written (no more than six calls for it, nor any after three failed).
+   * Null otherwise.
+   */
+  capture: (app: string) => Promise<PreviewCapture | null>;
+  /**
+   * Made-up answers of `names`, the queries the picture of `version` (the
+   * App's current one) read, by name: written by the small model from what
+   * each declares it returns and valid for it, null where none was, in
+   * `language` where the App's own name and description don't say one.
+   * Never any data, and kept nowhere. Null on the same terms as
+   * `capture`, and when they couldn't be written.
+   */
+  pictureSamples: (
+    app: string,
+    version: number,
+    names: readonly string[],
+    language: string
+  ) => Promise<Record<string, unknown> | null>;
   /**
    * Logs how a frame of the preview started (`PreviewStart`), so a slow
    * open can be told from core's logs.
