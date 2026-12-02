@@ -1,5 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-
 import {
   appCodeFiles,
   appCodeLimitErrors,
@@ -57,7 +55,7 @@ import {
 import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
 import { noteStages, timedStage } from "./build-stages.ts";
 import { appPackageModules, appPackageTypes } from "./packages/build.ts";
-import type { PackageBuildEnv } from "./packages/build.ts";
+import type { PackageBuildEnv, PackageTypesNow } from "./packages/build.ts";
 import type { FrameCode, SealedCode } from "./page-frame.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import type { PlatformRunner } from "./platform-sandbox.ts";
@@ -156,6 +154,8 @@ export type BuildProfile = "preview" | "production";
 export interface BuildOptions {
   /** Its profile: `production` unless an App's draft asks. */
   readonly profile?: BuildProfile;
+  /** The App's package types as its gate read them as it started (packages/build.ts `packageTypesNow`): what its checks are handed. */
+  readonly packageTypes?: PackageTypesNow;
 }
 
 /**
@@ -526,34 +526,9 @@ const uncheckedOf = (answer: unknown): Unchecked<{ ok: boolean }> => {
 
 /**
  * The types of an App's approved packages, for its type check: read as a
- * check asks for them; none while they aren't ready, which marks the
- * check as made without them (`pinnedTypes`).
+ * check asks for them; none while they aren't ready.
  */
 type PackageTypesOf = () => Promise<PackageTypes | undefined>;
-
-/** Whether a check under way ran without its App's pinned package types (`pinnedTypes`). */
-const unpinnedChecks = new AsyncLocalStorage<{ found: boolean }>();
-
-/**
- * `work`, and whether every check in it had its App's pinned package
- * types, or needed none (`pinned`): the one test of whether what it found
- * may be kept, a build's cache entry (`withItsCheck`) as the gate's
- * verdict (app-preview.ts `#gateNow`). A check made without them told
- * its outer work too. The preview's records of a check's parts need no
- * test: each is kept by the types it was handed, which a check with
- * them never shares (`requestKeyPart`).
- */
-export const pinnedTypes = async <T>(
-  work: () => Promise<T>
-): Promise<{ value: T; pinned: boolean }> => {
-  const outer = unpinnedChecks.getStore();
-  const state = { found: false };
-  const value = await unpinnedChecks.run(state, work);
-  if (state.found && outer !== undefined) {
-    outer.found = true;
-  }
-  return { value, pinned: !state.found };
-};
 
 /**
  * The build the compiler answered (`Unchecked`), with its type check put
@@ -580,24 +555,25 @@ const withItsCheck = async (
   const started = Date.now();
   const runs = noRuns();
   const found: Diagnostic[][] = [];
-  const { pinned } = await pinnedTypes(async () => {
-    const packages = await types?.();
-    for (const request of unchecked.typeCheck?.requests ?? []) {
-      found.push(
-        // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
-        await checkedWithPackages(
-          async (checked) =>
-            await typeChecked(env, runner, whose, checked, stage, runs),
-          packages === undefined ? request : { ...request, packages }
-        )
-      );
-    }
-  });
+  const packages = await types?.();
+  for (const request of unchecked.typeCheck.requests) {
+    found.push(
+      // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
+      await checkedWithPackages(
+        async (checked) =>
+          await typeChecked(env, runner, whose, checked, stage, runs),
+        packages === undefined ? request : { ...request, packages }
+      )
+    );
+  }
   noteChecks(stage, found.length, runs, Date.now() - started);
   return {
     built: withTypeCheck(unchecked, found),
+    // Nor one checked without its App's pinned package types, which it
+    // has and which weren't ready.
     cache:
-      found.every((diagnostics) => stopOf(diagnostics) === undefined) && pinned,
+      found.every((diagnostics) => stopOf(diagnostics) === undefined) &&
+      (types === undefined || packages !== undefined),
   };
 };
 
@@ -851,7 +827,9 @@ const withPackages = async (
   target: PackageTarget,
   select: (files: AppFiles) => AppFiles,
   appFiles: AppFiles,
-  scanned: (files: AppFiles) => AppFiles = select
+  scanned: (files: AppFiles) => AppFiles = select,
+  /** The App's package types as its gate read them as it started (`BuildOptions.packageTypes`). */
+  now?: PackageTypesNow
 ): Promise<Selected> => {
   // Refused where nothing bounds a build, before anything is read: as
   // the build itself would be.
@@ -861,25 +839,21 @@ const withPackages = async (
     return { select };
   }
   // Read only should a check run: a kept build needs none. Of the graph
-  // bundled, never chosen again.
+  // bundled, never chosen again; as the gate read them, where one did,
+  // and none where its approval was another.
   let types: Promise<PackageTypes | undefined> | undefined;
   return {
     select: (files) => ({
       ...select(files),
       [packageModulesFile]: bundled.text,
     }),
-    types: async () => {
-      const ready = await (types ??= appPackageTypes(
-        env,
-        app,
-        bundled.graphHash
-      ));
-      const checking = unpinnedChecks.getStore();
-      if (ready === undefined && checking !== undefined) {
-        checking.found = true;
-      }
-      return ready;
-    },
+    types: async () =>
+      await (types ??=
+        now === undefined
+          ? appPackageTypes(env, app, bundled.graphHash)
+          : Promise.resolve(
+              now.graphHash === bundled.graphHash ? now.types : undefined
+            )),
   };
 };
 
@@ -955,7 +929,15 @@ export const checkAppCode = async (
     env,
     "app-check",
     appFiles,
-    await withPackages(env, whose, "worker", appCodeAndTestFiles, appFiles),
+    await withPackages(
+      env,
+      whose,
+      "worker",
+      appCodeAndTestFiles,
+      appFiles,
+      appCodeAndTestFiles,
+      options?.packageTypes
+    ),
     whose,
     options
   );
@@ -1295,7 +1277,9 @@ export const compiledPreview = async (
   appFiles: AppFiles,
   records: PreviewRecords,
   /** What its type check's parts found before, by their keys (`checkKeyOf`). */
-  checks: PreviewRecords
+  checks: PreviewRecords,
+  /** The App's package types as its gate read them as it started. */
+  now?: PackageTypesNow
 ): Promise<{
   built: PageBuild | FailedBuild;
   check: () => Promise<PageBuild | FailedBuild>;
@@ -1305,7 +1289,9 @@ export const compiledPreview = async (
     app,
     "browser",
     buildFiles,
-    appFiles
+    appFiles,
+    buildFiles,
+    now
   );
   const files = select(appFiles);
   const tooMuch = limitsOf("page")(files);

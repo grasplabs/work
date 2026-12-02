@@ -55,10 +55,34 @@ const approvedApp = async (names: string[], entries?: string[]) => {
     dependencies: names.map((name) => ({ name, range: "^1.0.0" })),
     ...(entries === undefined ? {} : { entries }),
   });
-  await decideDependency(env, builder, request.id, {
-    approved: true,
-    graphHash: request.graphHash,
+  // What the approval tells the App's object reaches nothing: these tests
+  // store and read packages as each asks, nothing in the background.
+  const { APP_PREVIEWS: previews } = env;
+  env.APP_PREVIEWS = new Proxy(previews, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (property !== "getByName" || typeof value !== "function") {
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return (name: string): unknown =>
+        new Proxy(Reflect.apply(value, target, [name]), {
+          get: (stub, method): unknown =>
+            method === "packagesApproved"
+              ? async (): Promise<void> => {
+                  await Promise.resolve();
+                }
+              : Reflect.get(stub, method),
+        });
+    },
   });
+  try {
+    await decideDependency(env, builder, request.id, {
+      approved: true,
+      graphHash: request.graphHash,
+    });
+  } finally {
+    env.APP_PREVIEWS = previews;
+  }
   return { builder, app, request };
 };
 

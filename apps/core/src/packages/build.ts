@@ -734,19 +734,29 @@ const typesKeysOf = async (
   return { key, blobKey: blobKeyOf(key) };
 };
 
-/** Graph `graphHash`'s package types as kept, whole: none until they are made (`preparePackageTypes`). */
-const keptTypesOf = async (
+/**
+ * Graph `graphHash`'s package types as kept, whole: none until they are
+ * made (`preparePackageTypes`), and none where they can't be read now
+ * (storage failing, or the entry not in its shape), logged: what a check
+ * then reads as not ready, never a failure.
+ */
+export const keptPackageTypes = async (
   env: PackageBuildEnv,
   graphHash: string
 ): Promise<PackageTypes | undefined> => {
-  const { key, blobKey } = await typesKeysOf(graphHash);
-  const text = await readCache(env, key);
-  if (text === undefined) {
+  try {
+    const { key, blobKey } = await typesKeysOf(graphHash);
+    const text = await readCache(env, key);
+    if (text === undefined) {
+      return undefined;
+    }
+    const types = packageTypesSchema.parse(JSON.parse(text));
+    const blob = await typesBlobOf(env, blobKey, types);
+    return blob === undefined ? undefined : { ...types, blob };
+  } catch (error) {
+    log.warn("packages.types_unread", { graphHash, ...errorFields(error) });
     return undefined;
   }
-  const types = packageTypesSchema.parse(JSON.parse(text));
-  const blob = await typesBlobOf(env, blobKey, types);
-  return blob === undefined ? undefined : { ...types, blob };
 };
 
 /** How many times making a graph's types is tried, and the pause before the second (doubled before each after). */
@@ -771,7 +781,7 @@ export const preparePackageTypes = async (
   for (let tried = 1; ; tried += 1) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one try after another
-      const kept = await keptTypesOf(env, graphHash);
+      const kept = await keptPackageTypes(env, graphHash);
       if (kept !== undefined) {
         return kept;
       }
@@ -784,7 +794,7 @@ export const preparePackageTypes = async (
       // oxlint-disable-next-line no-await-in-loop -- as above
       await writeCache(env, key, JSON.stringify(made));
       // oxlint-disable-next-line no-await-in-loop -- as above
-      const ready = await keptTypesOf(env, graphHash);
+      const ready = await keptPackageTypes(env, graphHash);
       if (ready === undefined) {
         throw new Error("The package types weren't kept.");
       }
@@ -829,16 +839,39 @@ export const preparedInBackground = async (
  * (`preparePackageTypes`), should their start at its approval not have
  * made them (app-preview.ts `packagesApproved`). A check never waits for,
  * or fails on, types: handed none, it checks as one of an App without
- * them does, and what it finds is never kept (pages.ts `pinnedTypes`).
+ * them does, and what it finds is never kept (pages.ts `withItsCheck`,
+ * app-gate.ts `gate`).
  */
 export const appPackageTypes = async (
   env: PackageBuildEnv,
   app: string,
   graphHash: string
 ): Promise<PackageTypes | undefined> => {
-  const kept = await keptTypesOf(env, graphHash);
+  const kept = await keptPackageTypes(env, graphHash);
   if (kept === undefined) {
     waitUntil(preparedInBackground(env, app, graphHash));
   }
   return kept;
+};
+
+/** The types the checks of an App's current approval read, as a gate starts (`packageTypesNow`). */
+export interface PackageTypesNow {
+  readonly graphHash: string;
+  /** None while they aren't ready: every check of the gate is then handed none, and its verdict isn't kept. */
+  readonly types: PackageTypes | undefined;
+}
+
+/**
+ * The types of App `app`'s current approval, read once as a gate starts,
+ * for every check of it (`appPackageTypes`): none for an App with no
+ * approved packages.
+ */
+export const packageTypesNow = async (
+  env: PackageBuildEnv,
+  app: string
+): Promise<PackageTypesNow | undefined> => {
+  const graphHash = await latestApproval(env, { type: "app", id: app });
+  return graphHash === undefined
+    ? undefined
+    : { graphHash, types: await appPackageTypes(env, app, graphHash) };
 };

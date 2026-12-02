@@ -765,13 +765,13 @@ const shown = double("2");`)
     ]).toContainEqual(built);
   });
 
-  it("bring the draft's check to its packages' types within moments of their approval, with no edit: a wrong call written right after it is reported once they are ready", async () => {
+  it("bring the draft's check to its packages' types once their approval is told to the App's object, with no edit: a wrong call written right after the approval is refused once they are ready", async () => {
     const name = await typed();
     const fixture = await appWith(
       withPage(showing("const shown = 1;")),
       "Charts"
     );
-    await approved(fixture, [name]);
+    const request = await approved(fixture, [name]);
     // Written right after the approval, before its types may be ready.
     const { id: chatId } = await startedChat(fixture.owner, "Charts");
     const { revision } = await draftOf(env, fixture.app);
@@ -790,34 +790,74 @@ const shown = double("2");`),
       await agentWriting(fixture.owner, chatId)
     );
 
-    // The verdict the App's object keeps of its draft, read without
-    // asking for one: what its own build, once the types are ready, made.
-    await vi.waitFor(
-      async () => {
-        const kept = await runInDurableObject(
-          appPreview(env, fixture.app),
-          (_object, state) =>
-            state.storage.sql
-              .exec<{
-                revision: number;
-                outcome: string;
-                builds: string;
-              }>("SELECT revision, outcome, builds FROM gate_results")
-              .toArray()
-        );
-
-        expect(
-          kept.map(({ revision: at, outcome: verdict, builds }) => ({
-            at,
-            verdict,
-            typeError: builds.includes('"rule":"TS2345"'),
-          }))
-        ).toStrictEqual([
-          { at: written.revision, verdict: "refused", typeError: true },
-        ]);
-      },
-      { timeout: 60_000, interval: 250 }
+    // What the approval tells the App's object, awaited here.
+    await appPreview(env, fixture.app).packagesApproved(request.graphHash);
+    // The verdict the object keeps of its draft, read without asking for one.
+    const kept = await runInDurableObject(
+      appPreview(env, fixture.app),
+      (_object, state) =>
+        state.storage.sql
+          .exec<{
+            revision: number;
+            outcome: string;
+            builds: string;
+          }>("SELECT revision, outcome, builds FROM gate_results")
+          .toArray()
     );
+
+    expect(
+      kept.map(({ revision: at, outcome: verdict, builds }) => ({
+        at,
+        verdict,
+        typeError: builds.includes('"rule":"TS2345"'),
+      }))
+    ).toStrictEqual([
+      { at: written.revision, verdict: "refused", typeError: true },
+    ]);
+  });
+
+  it("check loosely, keeping nothing, where the App's kept package types can't be read now: the check still answers", async () => {
+    const name = await typed();
+    const files = withPage(
+      showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double("2");`)
+    );
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    const request = await withTypes(fixture, [name]);
+    const key = await cacheKeyOf("package-types", [request.graphHash]);
+    const blobKey = key.replace(/\.json$/u, ".blob");
+    // Storage failing on the types' blob alone.
+    const failing = {
+      ...env,
+      FILES: new Proxy(env.FILES, {
+        get: (target, property): unknown => {
+          if (property === "get") {
+            return async (...args: Parameters<typeof target.get>) => {
+              if (args[0] === blobKey) {
+                throw new Error("R2 timed out.");
+              }
+              return await target.get(...args);
+            };
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+
+    const loose = checkedAs(
+      await buildPages(failing, files.files, fixture.app)
+    );
+    const checked = checkedAs(await buildPages(env, files.files, fixture.app));
+
+    expect({ loose, checked }).toStrictEqual({
+      loose: [],
+      checked: ["src/routes/index.tsx:4:22 TS2345"],
+    });
   });
 
   it("check against types resolved after the approval and pinned for the graph: loosely and silently before they are ready, or while the registry is down, keeping nothing; a newer @types changes nothing", async () => {
