@@ -10,6 +10,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { companiesOf } from "../src/admin/platform.ts";
 import {
   clientGrid,
   defaultLiveOptions,
@@ -206,6 +207,42 @@ describe("the client grid", () => {
     }).toStrictEqual({
       reads: forOne,
       reach: ["reachable", "reachable", "reachable"],
+    });
+  });
+
+  it("shows a core whose health check doesn't answer in time as not answering, with the warning, though its drift reads", async () => {
+    const release = await importedRelease("feat(core): slow to answer");
+    const acme = await liveClient(release);
+    // Its health check through the router never answers: the admin stops
+    // waiting for it. Drift's own read of its health, over the namespace,
+    // answers.
+    const routedHealth = (): number =>
+      cloudflare
+        .routerCalls()
+        .filter(
+          ({ url }) => url === `https://${acme.clientId}.grasp.test/health`
+        ).length;
+    const before = routedHealth();
+    acme.core.held = async (url) => {
+      if (url.pathname === "/health" && routedHealth() > before) {
+        await Promise.withResolvers<never>().promise;
+      }
+    };
+
+    const grid = await clientGrid(env, acme.clientId);
+    const live = await gridLive(env, uncached, acme.clientId);
+    const [company] = companiesOf(grid, live);
+
+    expect({
+      reach: live[acme.clientId]?.reach,
+      drift: live[acme.clientId]?.drift,
+      standing: company?.standing,
+      needs: company?.needs,
+    }).toStrictEqual({
+      reach: "unreachable",
+      drift: "in_sync",
+      standing: "attention",
+      needs: [{ kind: "unreachable" }],
     });
   });
 

@@ -1452,7 +1452,7 @@ export const fakeCloudflareApi = (token: string) => {
       const { held } = coreOf(clientId);
       if (held !== undefined) {
         try {
-          await Promise.race([held(), whenAborted(request.signal)]);
+          await Promise.race([held(url), whenAborted(request.signal)]);
         } catch (error) {
           coreLoad.aborted += 1;
           throw error;

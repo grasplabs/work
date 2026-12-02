@@ -381,8 +381,9 @@ const rolloutOf = (
  * Whether the router reaches client `clientId`'s core, as everyone's
  * request does: its health check answering through the router
  * (`adminCaller`) within `healthTimeoutMs`; `no_route` when the router
- * answers itself that its map doesn't route the hostname; `unknown` when
- * the client can't be asked from here.
+ * answers itself that its map doesn't route the hostname; `unreachable`
+ * for any other answer, one that doesn't come in time, or one that can't
+ * be read; `unknown` only when the client can't be asked from here.
  */
 const reachOf = async (
   coreOf: AdminCaller | null,
@@ -393,18 +394,22 @@ const reachOf = async (
   if (call === null) {
     return "unknown";
   }
-  const response = await call.address.fetch(`${call.address.origin}/health`, {
-    redirect: "manual",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(healthTimeoutMs)]),
-  });
-  if (response.status === 404 && !answeredByCore(response)) {
-    await response.body?.cancel();
-    return "no_route";
+  try {
+    const response = await call.address.fetch(`${call.address.origin}/health`, {
+      redirect: "manual",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(healthTimeoutMs)]),
+    });
+    if (response.status === 404 && !answeredByCore(response)) {
+      await response.body?.cancel();
+      return "no_route";
+    }
+    const health = z
+      .object({ ok: z.literal(true), version: z.string() })
+      .safeParse(response.ok ? await response.json() : null);
+    return health.success ? "reachable" : "unreachable";
+  } catch {
+    return "unreachable";
   }
-  const health = z
-    .object({ ok: z.literal(true), version: z.string() })
-    .safeParse(response.ok ? await response.json() : null);
-  return health.success ? "reachable" : "unreachable";
 };
 
 /** Client `clientId`'s onboarding, as its core answers the admin through the router. */
