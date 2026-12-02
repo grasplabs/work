@@ -10,7 +10,6 @@ import {
   classByRules,
   contentAs,
   defineConnector,
-  event,
   page,
   sync,
   tool,
@@ -1076,18 +1075,7 @@ describe("a connector's definition", () => {
     ).toThrow("scopes");
   });
 
-  it("takes events and syncs as typed, and refuses one that reads off its hosts", () => {
-    const restocked = event({
-      description: "A product is back in stock",
-      filter: { location: v.string() },
-      payload: Stock,
-      id: ({ sku }) => sku,
-      poll: {
-        routes: ["GET /v1/restocks"],
-        handler: async (_filter, cursor) =>
-          await Promise.resolve({ events: [], cursor }),
-      },
-    });
+  it("takes syncs as typed, and refuses one that reads off its hosts", () => {
     const stockAt = (route: `GET ${string}`) =>
       sync({
         model: Stock,
@@ -1111,7 +1099,6 @@ describe("a connector's definition", () => {
         hosts: [host],
         auth: keyAuth,
         tools: { "stock.get": getStock },
-        events: { restocked },
         syncs,
       });
     const writing = { ...products };
@@ -1122,59 +1109,34 @@ describe("a connector's definition", () => {
     expect(() => withSyncs({ products: writing })).toThrow("only reads");
   });
 
-  it("refuses an event or a sync whose path delivers to people, as it would on every run, in its definition and its manifest", () => {
-    const withReaders = (route: `GET ${string}`) => [
-      () =>
-        defineConnector({
-          name: "stock",
-          title: "Stock",
-          hosts: [host],
-          auth: keyAuth,
-          tools: { "stock.get": getStock },
-          events: {
-            restocked: event({
-              description: "A product is back in stock",
-              filter: {},
-              payload: Stock,
-              id: ({ sku }) => sku,
-              poll: {
-                routes: [route],
-                handler: async (_filter, cursor) =>
-                  await Promise.resolve({ events: [], cursor }),
-              },
-            }),
-          },
-        }),
-      () =>
-        defineConnector({
-          name: "stock",
-          title: "Stock",
-          hosts: [host],
-          auth: keyAuth,
-          tools: { "stock.get": getStock },
-          syncs: {
-            products: sync({
-              model: Stock,
-              id: ({ sku }) => sku,
-              mode: "full",
-              routes: [route],
-              handler: async () =>
-                await Promise.resolve({
-                  upserts: [],
-                  deletes: [],
-                  checkpoint: {},
-                  more: false,
-                }),
-            }),
-          },
-        }),
-    ];
-    for (const define of withReaders("GET /api/chat.postMessage")) {
-      expect(define).toThrow("its path may not deliver to people");
-    }
-    for (const define of withReaders("GET /v1/stock/{sku}/export")) {
-      expect(define).not.toThrow();
-    }
+  it("refuses a sync whose path delivers to people, as it would on every run, in its definition and its manifest", () => {
+    const withSync = (route: `GET ${string}`) => () =>
+      defineConnector({
+        name: "stock",
+        title: "Stock",
+        hosts: [host],
+        auth: keyAuth,
+        tools: { "stock.get": getStock },
+        syncs: {
+          products: sync({
+            model: Stock,
+            id: ({ sku }) => sku,
+            mode: "full",
+            routes: [route],
+            handler: async () =>
+              await Promise.resolve({
+                upserts: [],
+                deletes: [],
+                checkpoint: {},
+                more: false,
+              }),
+          }),
+        },
+      });
+    expect(withSync("GET /api/chat.postMessage")).toThrow(
+      "its path may not deliver to people"
+    );
+    expect(withSync("GET /v1/stock/{sku}/export")).not.toThrow();
     expect(
       connectorManifestSchema
         .safeParse({
@@ -1281,7 +1243,7 @@ describe("a connector's definition", () => {
         .error?.issues.some(
           ({ message }) =>
             message ===
-            "A connector serving an MCP server has no hosts, scopes, actions or syncs of its own"
+            "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
         ) === true;
     expect(manifest.mcp?.registration).toStrictEqual({ header: "x-api-key" });
     expect(() => tracker("google")).toThrow("by an app's name");

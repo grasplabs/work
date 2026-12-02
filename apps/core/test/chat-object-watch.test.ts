@@ -392,7 +392,6 @@ describe("a chat followed on its own object", () => {
           running: first?.running,
           provenance: first?.provenance,
           worked: first?.worked,
-          answeredBuilds: first?.answeredBuilds,
         },
         // A turn over within one flush shows as its end alone.
         answered: watch.messages().at(-1)?.role,
@@ -412,7 +411,6 @@ describe("a chat followed on its own object", () => {
           running: false,
           provenance: { sources: [] },
           worked: [],
-          answeredBuilds: [],
         },
         answered: "assistant",
         worked: [made, made],

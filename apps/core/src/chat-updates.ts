@@ -1,5 +1,4 @@
 import type {
-  ChatMade,
   ChatMessage,
   ChatOutput,
   ChatOutputUpdate,
@@ -142,8 +141,6 @@ export interface FirstUpdate {
   unreadBefore?: boolean;
   /** Whether the chat has messages before the window. */
   older?: boolean;
-  /** What the chat's answered Builds it made, read from the whole chat. */
-  answeredBuilds?: ChatMade[];
 }
 
 /**
@@ -219,7 +216,7 @@ export class ChatUpdates {
     const provenanceNow = json(provenance);
     const waitsNow = waits === undefined ? this.#waitsSent : json(waits);
     const tools = this.#unsentTools.splice(0);
-    const { seenUpTo, unreadBefore, older, answeredBuilds } = this.#first;
+    const { seenUpTo, unreadBefore, older } = this.#first;
     this.#first = {};
     const update: ChatUpdate = {
       messages,
@@ -227,7 +224,6 @@ export class ChatUpdates {
       ...(seenUpTo === undefined ? {} : { seenUpTo }),
       ...(unreadBefore === true ? { unreadBefore: true as const } : {}),
       ...(older === undefined ? {} : { older }),
-      ...(answeredBuilds === undefined ? {} : { answeredBuilds }),
       partial: partialUpdate(this.#shown, partial),
       ...outputChange(this.#shownOutput, output),
       ...(tools.length === 0 ? {} : { tools }),

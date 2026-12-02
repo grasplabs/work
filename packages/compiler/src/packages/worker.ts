@@ -26,7 +26,7 @@ import type {
 } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
-import sdkModule from "#connector-sdk";
+import sdkModules from "#connector-sdk";
 
 import { assertNoBindings } from "../authority.ts";
 import { buildConnector } from "../connector.ts";
@@ -136,7 +136,7 @@ export default class PackageBuilder extends WorkerEntrypoint {
       Object.hasOwn(files, path) ? files[path] : undefined;
     return await buildConnector(
       { entry, read },
-      sdkModule,
+      sdkModules,
       await startedEsbuild(esbuildWasm)
     );
   }

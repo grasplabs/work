@@ -32,7 +32,6 @@ const frameSchema = z.looseObject({
   replaced: z.array(z.looseObject({ id: z.int() })).optional(),
   older: z.boolean().optional(),
   seenUpTo: z.int().nullable().optional(),
-  answeredBuilds: z.array(z.unknown()).optional(),
   output: z
     .strictObject({ callId: z.string(), from: z.int(), text: z.string() })
     .nullable()
