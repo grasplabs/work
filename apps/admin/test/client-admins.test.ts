@@ -78,18 +78,6 @@ const entryOf = (
   clientId: string
 ): ClientAdmin | undefined => read.find(({ client }) => client.id === clientId);
 
-/** Everything the admin's D1 holds of `clientIds`' reads, column by column as stored. */
-const storedReads = async (
-  clientIds: readonly string[]
-): Promise<Record<string, unknown>[]> => {
-  const { results } = await env.DB.prepare(
-    `SELECT * FROM client_admin_reads WHERE client_id IN (${clientIds.map(() => "?").join(", ")})`
-  )
-    .bind(...clientIds)
-    .all();
-  return results;
-};
-
 describe("every client's admin snapshot", () => {
   useStoreSecrets({ deployer: token });
   // Only each test's own clients have a core: an earlier test's accounts
@@ -101,7 +89,7 @@ describe("every client's admin snapshot", () => {
       .where(eq(clients.status, "active"));
   });
 
-  it("gives every client, one whose core doesn't answer as unreachable, and after it answered once, since when", async () => {
+  it("gives every client, one whose core doesn't answer as unreachable now, and its answer once it answers again", async () => {
     const release = await importedRelease("feat(core): the admin's read");
     const acme = await liveClient(release);
     const down = await liveClient(release);
@@ -117,14 +105,13 @@ describe("every client's admin snapshot", () => {
     const second = await clientAdmins(env, staff);
     down.core.unhealthy = 1000;
     const third = await clientAdmins(env, staff);
-    const answeredAt = entryOf(second, down.clientId);
 
     expect({
       first: {
         acme: entryOf(first, acme.clientId),
         down: entryOf(first, down.clientId),
       },
-      second: answeredAt?.state,
+      second: entryOf(second, down.clientId)?.state,
       third: entryOf(third, down.clientId),
     }).toMatchObject({
       first: {
@@ -140,17 +127,11 @@ describe("every client's admin snapshot", () => {
         down: {
           client: { id: down.clientId, status: "active" },
           state: "unreachable",
-          lastAnsweredAt: null,
           error: "core_error",
         },
       },
       second: "answered",
-      third: {
-        state: "unreachable",
-        lastAnsweredAt:
-          answeredAt?.state === "answered" ? answeredAt.at : "never",
-        error: "core_error",
-      },
+      third: { state: "unreachable", error: "core_error" },
     });
   });
 
@@ -174,7 +155,7 @@ describe("every client's admin snapshot", () => {
       slow: entryOf(read, slow.clientId),
     }).toMatchObject({
       quick: "answered",
-      slow: { state: "unreachable", lastAnsweredAt: null, error: "timeout" },
+      slow: { state: "unreachable", error: "timeout" },
     });
   });
 
@@ -261,7 +242,6 @@ describe("every client's admin snapshot", () => {
       waiting: {
         client: { status: "provisioning" },
         state: "unreachable",
-        lastAnsweredAt: null,
         error: "not_deployed",
       },
     });
@@ -332,7 +312,7 @@ describe("every client's admin snapshot", () => {
     });
   });
 
-  it("refuses the read for anyone Access doesn't vouch for, or sent from another site's page, asking no core and keeping nothing", async () => {
+  it("refuses the read for anyone Access doesn't vouch for, or sent from another site's page, asking no core", async () => {
     const release = await importedRelease("feat(core): refused");
     const acme = await liveClient(release);
 
@@ -344,10 +324,7 @@ describe("every client's admin snapshot", () => {
         from: "https://elsewhere.test",
       })
     ).rejects.toThrow("The server function answered 403");
-    expect({
-      readers: acme.core.adminReaders,
-      kept: await storedReads([acme.clientId]),
-    }).toStrictEqual({ readers: [], kept: [] });
+    expect(acme.core.adminReaders).toStrictEqual([]);
   });
 
   it("reads a client added after an earlier read, without a restart", async () => {
@@ -370,87 +347,6 @@ describe("every client's admin snapshot", () => {
     }).toStrictEqual({
       before: undefined,
       after: ["answered", "answered"],
-    });
-  });
-
-  it("keeps what the read asked last says of a client, whichever of two reads at once lands last", async () => {
-    const release = await importedRelease("feat(core): two reads at once");
-    const acme = await liveClient(release);
-    const arrived = Promise.withResolvers<boolean>();
-    const dropped = Promise.withResolvers<boolean>();
-    acme.core.adminHeld = async () => {
-      arrived.resolve(true);
-      await dropped.promise;
-      throw new Error("The connection dropped");
-    };
-
-    // The first read's request is under way when the second is asked;
-    // its failure lands after the second's answer.
-    const first = clientAdmins(env, staff);
-    await arrived.promise;
-    acme.core.adminHeld = undefined;
-    await scheduler.wait(10);
-    const second = await clientAdmins(env, staff);
-    dropped.resolve(true);
-    const late = await first;
-    const answered = entryOf(second, acme.clientId);
-    const [kept] = await storedReads([acme.clientId]);
-
-    expect({
-      late: entryOf(late, acme.clientId),
-      kept,
-    }).toMatchObject({
-      late: { state: "unreachable", error: "no_answer" },
-      kept: {
-        last_answered_at:
-          answered?.state === "answered" ? Date.parse(answered.at) : "never",
-        error: null,
-      },
-    });
-  });
-
-  it("keeps only when each core answered and why it didn't, nothing of what it answered", async () => {
-    const release = await importedRelease("feat(core): nothing kept");
-    const acme = await liveClient(release);
-    const down = await liveClient(release);
-    acme.core.admin = {
-      ...emptyAdminSnapshot("Acme Secret Name"),
-      company: {
-        name: "Acme Secret Name",
-        timeZone: "Europe/Berlin",
-        signInDomains: ["acme.test"],
-        signIn: ["microsoft"],
-        admins: ["ada@acme.test"],
-      },
-    };
-    down.core.unhealthy = 1000;
-
-    const read = await clientAdmins(env, staff);
-    const answered = entryOf(read, acme.clientId);
-    const stored = await storedReads([acme.clientId, down.clientId]);
-
-    expect(
-      Object.fromEntries(
-        // When it was asked is the read's own clock: only its type is told.
-        stored.map((row) => [
-          row.client_id,
-          { ...row, asked_at: typeof row.asked_at },
-        ])
-      )
-    ).toStrictEqual({
-      [down.clientId]: {
-        client_id: down.clientId,
-        last_answered_at: null,
-        error: "core_error",
-        asked_at: "number",
-      },
-      [acme.clientId]: {
-        client_id: acme.clientId,
-        last_answered_at:
-          answered?.state === "answered" ? Date.parse(answered.at) : null,
-        error: null,
-        asked_at: "number",
-      },
     });
   });
 });
@@ -483,7 +379,6 @@ describe("every client's summary", () => {
       down: entry(down.clientId)?.state,
       waiting: entry(waiting.clientId)?.state,
       readers: [acme, down].flatMap(({ core }) => core.adminReaders),
-      kept: await storedReads([acme.clientId]),
     }).toMatchObject({
       acme: {
         state: "answered",
@@ -493,7 +388,6 @@ describe("every client's summary", () => {
       down: "unreachable",
       waiting: "not_deployed",
       readers: [],
-      kept: [],
     });
   });
 

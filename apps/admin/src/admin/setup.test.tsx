@@ -13,14 +13,14 @@ import {
 import type { Answers } from "../../test/app.tsx";
 import { FakeLiveSocket } from "../../test/live-socket.ts";
 import type { ClientSetup } from "../clients/setup.ts";
-import type { WatchedSignals } from "../clients/watch-signals.ts";
 import type { ChangePreview } from "../rollout/change-preview.ts";
 
 // What an organization's Setup says of its own staff's secrets, its Teams
 // bot and how Stephen fares there, and which tab it opens on, as the
 // browser shows them from the Setup the Worker answers. What the Worker
 // answers is in workerd (test/client-sealed-secrets.test.ts,
-// test/client-teams-bot.test.ts, test/stephen-watch.test.ts); the rest of
+// test/client-teams-bot.test.ts); how Stephen fares is what the
+// organization's core answers its page (its snapshot's `stephen`); the rest of
 // the Setup renders from real answers there (test/setup-page.ts).
 
 const acme = gridRow({ id: "acme", name: "Acme", hostname: "acme.grasp.test" });
@@ -60,7 +60,6 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
     live: false,
   },
   sealedSecrets: [],
-  watched: null,
   workers: [],
   resources: null,
   releases: [],
@@ -421,7 +420,8 @@ describe("a Setup one of whose reads fails", () => {
 });
 
 /** A quiet day for Stephen: no signal over its bar. */
-const quiet: WatchedSignals = {
+/** How Stephen fared over a quiet day, as Acme's core counts it in its snapshot. */
+const quiet = {
   hours: 24,
   refused: 2,
   answered: 40,
@@ -431,8 +431,17 @@ const quiet: WatchedSignals = {
   uninstalled: 0,
   p50Ms: 4000,
   p90Ms: 8000,
-  companyAgain: 0,
-  personalAgain: 0,
+};
+
+/** Acme's Setup, its core answering its page that Stephen fared as `stephen`. */
+const openWithStephen = async (stephen: typeof quiet) => {
+  const answered = answeredAdmin({ client: acme });
+  return await openSetup(setupOf(), undefined, {
+    fetchClientAdmin: {
+      ...answered,
+      snapshot: { ...answered.snapshot, stephen },
+    },
+  });
 };
 
 const bot = {
@@ -499,19 +508,16 @@ describe("an organization's Setup", () => {
     }).toStrictEqual({ far: false, soon: true, expired: true });
   });
 
-  it("says a signal of Stephen's is over its bar while it is, and nothing on a quiet day", async () => {
-    const over = await openSetup(
-      setupOf({ watched: { readAt: at, signals: { ...quiet, failed: 10 } } })
-    );
+  it("says a signal of Stephen's is over its bar while its core counts it so, and nothing on a quiet day", async () => {
+    const over = await openWithStephen({ ...quiet, failed: 10 });
     const whileOver = over.main();
-    const calm = await openSetup(
-      setupOf({ watched: { readAt: at, signals: quiet } })
-    );
+    const calm = await openWithStephen(quiet);
 
     expect({
       whileOver: whileOver.includes("One of Stephen's signals is over its bar"),
+      counts: whileOver.includes("Over the last 24 hours."),
       calm: calm.main().includes("over its bar:"),
-    }).toStrictEqual({ whileOver: true, calm: false });
+    }).toStrictEqual({ whileOver: true, counts: true, calm: false });
   });
 });
 

@@ -389,16 +389,8 @@ const StatusLine = ({
     standing = "not_deployed";
     facts = ["Its first release isn’t live yet", release];
   } else {
-    facts = [
-      admin.lastAnsweredAt === null ? (
-        "It has never answered"
-      ) : (
-        <>
-          Last answered <Ago at={admin.lastAnsweredAt} />
-        </>
-      ),
-      release,
-    ];
+    // Its badge says it can’t be reached now: nothing is kept of when it last answered.
+    facts = [release];
   }
   const shown = facts.filter((fact) => fact !== null);
   return (

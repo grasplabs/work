@@ -43,8 +43,6 @@ import type { HistoryEntry } from "./queries.ts";
 import type { ClientSignInRecord } from "./sign-in-schema.ts";
 import { daysUntil } from "./teams-bot.ts";
 import type { TeamsBot } from "./teams-bot.ts";
-import type { WatchedSignals } from "./watch-signals.ts";
-import { lastWatched } from "./watch.ts";
 
 /** How many releases the section lists: the newest. */
 export const setupReleaseLimit = 10;
@@ -94,11 +92,6 @@ export interface ClientSetup {
    * value, sealed or not, so nothing of it reaches the page.
    */
   sealedSecrets: SetupSealedSecret[];
-  /**
-   * What the admin's watch last read of how its Stephen fares
-   * (src/clients/watch.ts), and when; null before it read any.
-   */
-  watched: { readAt: Date; signals: WatchedSignals } | null;
   workers: SetupWorker[];
   /**
    * What the release it runs keeps in its account: its databases and
@@ -362,7 +355,6 @@ export const getClientSetup = async (
     listed,
     deploy,
     history,
-    watched,
     staffWindow,
   ] = await Promise.all([
     clientSettings(db, clientId),
@@ -371,7 +363,6 @@ export const getClientSetup = async (
     listReleases(db),
     deployOf(db, clientId),
     clientHistory(db, clientId),
-    lastWatched(env, clientId),
     staffWindowSetupOf(db, clientId),
   ]);
   const target = await targetReleaseOf(db, clientId);
@@ -398,7 +389,6 @@ export const getClientSetup = async (
     configPending: settings?.configPending ?? false,
     staffWindow,
     sealedSecrets,
-    watched,
     workers,
     resources: await resourcesOf(db, env.RELEASES, runs),
     releases: listed.releases

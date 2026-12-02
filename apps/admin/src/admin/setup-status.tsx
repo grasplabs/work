@@ -57,7 +57,8 @@ import type { ReactNode } from "react";
 
 import type { HistoryEntry } from "../clients/queries.ts";
 import type { ClientSetup } from "../clients/setup.ts";
-import { overBars } from "../clients/watch-signals.ts";
+import { overBars } from "../clients/stephen-signals.ts";
+import type { StephenSignals } from "../clients/stephen-signals.ts";
 import { retryProvisioningFn } from "../hosting/functions.ts";
 import type { ClientHostingView } from "../hosting/placement.ts";
 import type { ProvisioningProgress } from "../hosting/progress.ts";
@@ -143,15 +144,20 @@ const botSecretWords = (days: number): string => {
     : "Its Teams bot's secret has expired: Stephen can't answer in Teams.";
 };
 
-/** What a live company's chat apps need: a new bot secret soon, a look at Stephen. */
-const chatNeedsOf = (setup: ClientSetup): PlatformNeed[] => {
+/**
+ * What a live company's chat apps need: a new bot secret soon, a look at
+ * Stephen, as `stephen` says he fares (null until its core answered).
+ */
+const chatNeedsOf = (
+  setup: ClientSetup,
+  stephen: StephenSignals | null
+): PlatformNeed[] => {
   const needs: PlatformNeed[] = [];
   const days = setup.teamsBotSecretDays;
   if (days !== null && days <= botSecretWarnDays) {
     needs.push({ kind: "teams_bot_secret", days });
   }
-  const over =
-    setup.watched === null ? 0 : overBars(setup.watched.signals).size;
+  const over = stephen === null ? 0 : overBars(stephen).size;
   if (over > 0) {
     needs.push({ kind: "stephen", over });
   }
@@ -178,7 +184,10 @@ const deployNeedsStaff = ({ standing, deploy, target }: ClientSetup): boolean =>
     ? deploy.status === "failed" && deploy.releaseId === target
     : standing.state === "failed" || standing.state === "set_aside");
 
-export const needsOf = (setup: ClientSetup): PlatformNeed[] => {
+export const needsOf = (
+  setup: ClientSetup,
+  stephen: StephenSignals | null
+): PlatformNeed[] => {
   const { provisioning, deploy } = setup;
   const needs: PlatformNeed[] = [];
   if (provisioning.phase === "failed") {
@@ -205,7 +214,7 @@ export const needsOf = (setup: ClientSetup): PlatformNeed[] => {
   if (active && setup.configPending) {
     needs.push({ kind: "settings" });
   }
-  return active ? [...needs, ...chatNeedsOf(setup)] : needs;
+  return active ? [...needs, ...chatNeedsOf(setup, stephen)] : needs;
 };
 
 /** A need in a sentence. */
@@ -661,22 +670,19 @@ const NeedsPart = ({
   );
 
 /**
- * How its Stephen fares in the chat apps, as the admin's watch last read
- * it (src/clients/watch.ts): a fact a signal, the ones over their bar
- * marked, as staff were told of them.
+ * How its Stephen fares in the chat apps, as its core answers now: a fact
+ * a signal, the ones over their bar marked.
  */
-const StephenPart = ({ setup }: { setup: ClientSetup }) => {
-  const { watched } = setup;
-  if (watched === null) {
+const StephenPart = ({ signals }: { signals: StephenSignals | null }) => {
+  if (signals === null) {
     return null;
   }
-  const { signals, readAt } = watched;
   const over = overBars(signals);
   const marked = (value: string, signal: Parameters<typeof over.has>[0]) =>
     over.has(signal) ? <Badge variant="warning">{value}</Badge> : value;
   return (
     <Group
-      description={`Over the last ${signals.hours} hours, as the admin's hourly watch read it at ${formatTime(readAt)}.`}
+      description={`Over the last ${signals.hours} hours.`}
       id="stephen"
       title="Stephen"
     >
@@ -979,12 +985,15 @@ export const Status = ({
   clientId,
   setup,
   needs,
+  stephen,
   aiStatus,
   progress,
 }: {
   clientId: string;
   setup: ClientSetup;
   needs: PlatformNeed[];
+  /** How its Stephen fares, as its core answers now; null until it has. */
+  stephen: StephenSignals | null;
   /** Its AI as its core reports it, read live and not awaited; null when unknown. */
   aiStatus: Promise<AiStatusReport | null>;
   /** Its setting up, line by line; null when there's no such client. */
@@ -1040,7 +1049,7 @@ export const Status = ({
         // Read again once what it runs changed: a deploy that ended.
         <LiveNumbers clientId={clientId} key={liveKeyOf(setup)} />
       ) : null}
-      <StephenPart setup={setup} />
+      <StephenPart signals={stephen} />
       <WorkersPart clientId={clientId} setup={setup} />
     </div>
   );

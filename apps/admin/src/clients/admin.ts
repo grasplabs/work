@@ -15,13 +15,12 @@
  * others. A Worker request has only a few connections out at once and
  * queues the rest: read all at once, clients waiting in that queue would
  * spend their deadline there and show as timed out. A client whose core
- * doesn't answer stays in the list as not reachable, with when it last
- * answered and why it didn't now; one not deployed yet stays too, as not
- * deployed. Offboarded clients are left out: they have no core any more.
+ * doesn't answer stays in the list as not reachable now, and why; one not
+ * deployed yet stays too, as not deployed. Offboarded clients are left
+ * out: they have no core any more.
  *
  * The admin holds no client data (@grasp-os/shared/onboarding-summary):
- * nothing of a snapshot is kept, only when each core last answered and the
- * latest failure's code (`clientAdminReads`).
+ * nothing of a snapshot, nor when one was read, is kept.
  *
  * Beside its core, each deployed client's customer in Grasp's Stripe is
  * read, when one is linked and Secrets Store has the key
@@ -46,7 +45,6 @@ import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { sql } from "drizzle-orm";
 
 import type { Staff } from "../access.ts";
 import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
@@ -54,8 +52,6 @@ import type { Billing } from "../billing/billing.ts";
 import { attioKey, attioLinks, crmOf } from "../crm/crm.ts";
 import type { Crm } from "../crm/crm.ts";
 import { adminDatabase } from "../db/act.ts";
-import type { AdminDatabase } from "../db/act.ts";
-import { clientAdminReads } from "../db/schema.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
 import { adminCaller } from "./admin-call.ts";
@@ -109,8 +105,6 @@ export type ClientAdmin =
   | {
       client: GridRow;
       state: "unreachable";
-      /** When its core last answered; null when it never has. */
-      lastAnsweredAt: string | null;
       error: AdminReadError;
     };
 
@@ -243,83 +237,6 @@ const readClient = async (
   }
 };
 
-/** When each client's core last answered, by id, as the admin kept it. */
-const lastAnswers = async (
-  db: AdminDatabase
-): Promise<Map<string, Date | null>> => {
-  const rows = await db
-    .select({
-      clientId: clientAdminReads.clientId,
-      lastAnsweredAt: clientAdminReads.lastAnsweredAt,
-    })
-    .from(clientAdminReads);
-  return new Map(rows.map((row) => [row.clientId, row.lastAnsweredAt]));
-};
-
-/**
- * Keeps what each deployed client's read came to: when it answered, or
- * why it didn't. One not deployed yet has nothing to keep. Of two reads
- * at once, whichever lands last, a client keeps the latest answer's time,
- * and the error (or none) of the read asked last. A failure to keep it is
- * logged: the reads stand.
- */
-const keepOutcomes = async (
-  db: AdminDatabase,
-  outcomes: readonly (readonly [string, ReadOutcome])[],
-  askedAt: Date
-): Promise<void> => {
-  // Only a read asked no earlier than the kept one says why it failed, or
-  // that it didn't. SQLite reads the kept row's columns before any is set.
-  const newest = {
-    error: sql`case when excluded.asked_at >= ${clientAdminReads.askedAt} then excluded.error else ${clientAdminReads.error} end`,
-    askedAt: sql`max(${clientAdminReads.askedAt}, excluded.asked_at)`,
-  };
-  const statements = outcomes
-    .filter(
-      ([, outcome]) => !("error" in outcome && outcome.error === "not_deployed")
-    )
-    .map(([clientId, outcome]) => {
-      if ("snapshot" in outcome) {
-        return db
-          .insert(clientAdminReads)
-          .values({
-            clientId,
-            lastAnsweredAt: outcome.at,
-            error: null,
-            askedAt,
-          })
-          .onConflictDoUpdate({
-            target: clientAdminReads.clientId,
-            set: {
-              lastAnsweredAt: sql`max(coalesce(${clientAdminReads.lastAnsweredAt}, 0), excluded.last_answered_at)`,
-              ...newest,
-            },
-          });
-      }
-      return db
-        .insert(clientAdminReads)
-        .values({
-          clientId,
-          lastAnsweredAt: null,
-          error: outcome.error,
-          askedAt,
-        })
-        .onConflictDoUpdate({
-          target: clientAdminReads.clientId,
-          set: newest,
-        });
-    });
-  const [first, ...rest] = statements;
-  if (first === undefined) {
-    return;
-  }
-  try {
-    await db.batch([first, ...rest]);
-  } catch (error) {
-    log.warn("admin.reads_unkept", { error: errorCode(error) });
-  }
-};
-
 /** How reading every client's snapshot may go. */
 export interface AdminReadOptions {
   /** How many clients are read at once: the grid's. */
@@ -349,9 +266,9 @@ export const pageReadOptions: AdminReadOptions = {
 
 /**
  * Every client the admin knows but those offboarded, each with its admin
- * snapshot as its core answers `staff` now, or as not reachable since it
- * last answered. Never throws for a client; every one is in the answer.
- * `only` narrows it to one client, as its own page reads it.
+ * snapshot as its core answers `staff` now, or as not reachable now.
+ * Never throws for a client; every one is in the answer. `only` narrows
+ * it to one client, as its own page reads it.
  */
 export const clientAdmins = async (
   env: Env,
@@ -365,16 +282,14 @@ export const clientAdmins = async (
   const db = adminDatabase(env.DB);
   const grid = await clientGrid(env, only);
   const known = grid.filter(({ status }) => status !== "offboarded");
-  const [lastAnswered, key, links, attio, companyLinks, coreOf] =
+  const [key, links, attio, companyLinks, coreOf] =
     await Promise.all([
-      lastAnswers(db),
       stripeKey(env),
       stripeLinks(db),
       attioKey(env),
       attioLinks(db),
       adminCaller(env, only),
     ]);
-  const askedAt = new Date();
   const sources: ReadSources = {
     coreOf,
     staff,
@@ -407,11 +322,6 @@ export const clientAdmins = async (
           : null,
       ])
   );
-  const outcomes = known.map(
-    (row, index) =>
-      [row.id, read[index]?.[0] ?? { error: "no_answer" }] as const
-  );
-  await keepOutcomes(db, outcomes, askedAt);
   return known.map((client, index): ClientAdmin => {
     const [outcome, billing, crm] = read[index] ?? [];
     if (outcome !== undefined && "snapshot" in outcome) {
@@ -427,48 +337,8 @@ export const clientAdmins = async (
     return {
       client,
       state: "unreachable",
-      lastAnsweredAt: lastAnswered.get(client.id)?.toISOString() ?? null,
       error: outcome?.error ?? "no_answer",
     };
   });
 };
 
-/**
- * Every active client's admin snapshot alone, as `staff`, or why it isn't
- * here: what the admin's watch reads (src/clients/watch.ts), without the
- * billing and CRM a page shows beside it. Each client's read is
- * kept as `clientAdmins` keeps it.
- */
-export const clientSnapshots = async (
-  env: Env,
-  staff: Staff,
-  options: AdminReadOptions = defaultAdminReadOptions
-): Promise<{ client: GridRow; outcome: ReadOutcome }[]> => {
-  if (staff.email === "") {
-    throw new Error("Reading clients' admin snapshots takes a staff member");
-  }
-  const db = adminDatabase(env.DB);
-  const grid = await clientGrid(env);
-  const active = grid.filter(({ status }) => status === "active");
-  const askedAt = new Date();
-  const sources: ReadSources = {
-    coreOf: await adminCaller(env),
-    staff,
-    timeoutMs: options.timeoutMs,
-  };
-  const read = await eachLimited(
-    active,
-    options.concurrency,
-    async (row) => await readClient(sources, row)
-  );
-  const answered = active.map((client, index) => ({
-    client,
-    outcome: read[index] ?? ({ error: "no_answer" } satisfies ReadOutcome),
-  }));
-  await keepOutcomes(
-    db,
-    answered.map(({ client, outcome }) => [client.id, outcome] as const),
-    askedAt
-  );
-  return answered;
-};

@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { OrgSetup } from "../src/admin/setup.tsx";
 import type { SetupTab } from "../src/admin/setup.tsx";
 import {
+  fetchClientAdmin,
   fetchClientAiStatus,
   fetchClientSetup,
 } from "../src/clients/functions.ts";
@@ -15,8 +16,9 @@ import { callServerFn, readPart, rendered } from "./pages.ts";
 /**
  * Client `clientId`'s Setup on `tab`, as `email` (a staff member) sees it:
  * what its route reads, through the Worker's entry as the page calls it,
- * rendered (src/routes/organizations/$clientId/setup.tsx). Null for a
- * client the admin doesn't have, whose Setup is a page that isn't there.
+ * rendered (src/routes/organizations/$clientId/setup.tsx), beside what
+ * its core answers its page. Null for a client the admin doesn't have, or
+ * one offboarded, whose page shows no Setup.
  */
 export const setupPage = async (
   clientId: string,
@@ -26,7 +28,8 @@ export const setupPage = async (
   const caller = { email };
   const client = { clientId };
   const setup = await callServerFn(fetchClientSetup, client, caller);
-  if (setup === null) {
+  const admin = await callServerFn(fetchClientAdmin, client, caller);
+  if (setup === null || admin === null) {
     return null;
   }
   const hosting = await callServerFn(fetchClientHosting, client, caller);
@@ -46,6 +49,7 @@ export const setupPage = async (
       clientId,
       setup: readPart(setup),
       tab,
+      read: { admin, stale: null },
       aiStatus: Promise.resolve(aiStatus),
       hosting: readPart(hosting),
       progress: readPart(progress),

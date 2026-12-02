@@ -36,11 +36,12 @@ import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useReducer } from "react";
+import { Suspense, useReducer } from "react";
 import type { ReactNode } from "react";
 
 import type { ClientSetup } from "../clients/setup.ts";
 import { slackAppManifest, slackRequestUrl } from "../clients/slack-app.ts";
+import { signalsOf } from "../clients/stephen-signals.ts";
 import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
 import type { ClientHostingView } from "../hosting/placement.ts";
 import type { ProvisioningProgress } from "../hosting/progress.ts";
@@ -49,9 +50,10 @@ import { ClientHosting } from "./client-hosting.tsx";
 import { UnreadPart, UnreadSection } from "./failure.tsx";
 import { NotLive, useLive } from "./live.tsx";
 import { WhenItTakesReleases } from "./maintenance-window.tsx";
+import type { OrgRead } from "./org-reads.ts";
 import { clientWords } from "./rollout-words.ts";
-import { partValue } from "./settled.tsx";
-import type { Part } from "./settled.tsx";
+import { partValue, useSettled } from "./settled.tsx";
+import type { Deferred, Part } from "./settled.tsx";
 import {
   ApplySettings,
   ChannelChange,
@@ -608,10 +610,32 @@ const TabLink = ({
  * platform changed (`useLive`). Each part its loader read on its own: one
  * that couldn't be read says so in its place.
  */
+/**
+ * Its status once its core answered (`read`): how its Stephen fares, and
+ * the needs that brings.
+ */
+const AnsweredStatus = ({
+  read,
+  ...status
+}: Omit<Parameters<typeof Status>[0], "needs" | "stephen"> & {
+  read: Deferred<OrgRead>;
+}) => {
+  const { admin } = useSettled(read);
+  const stephen = admin.state === "answered" ? signalsOf(admin.snapshot) : null;
+  return (
+    <Status
+      {...status}
+      needs={needsOf(status.setup, stephen)}
+      stephen={stephen}
+    />
+  );
+};
+
 export const OrgSetup = ({
   clientId,
   setup: setupPart,
   tab,
+  read,
   aiStatus,
   progress,
   hosting,
@@ -619,6 +643,8 @@ export const OrgSetup = ({
   clientId: string;
   setup: Part<ClientSetup>;
   tab: SetupTab;
+  /** What its core answers the organization's page, read live and not awaited. */
+  read: Deferred<OrgRead>;
   /** Its AI as its core reports it, read live and not awaited; null when unknown. */
   aiStatus: Promise<AiStatusReport | null>;
   hosting: Part<ClientHostingView | null>;
@@ -649,13 +675,27 @@ export const OrgSetup = ({
       </TabsNav>
       {setup === undefined ? <UnreadPart /> : null}
       {setup !== undefined && tab === "status" ? (
-        <Status
-          aiStatus={ai}
-          clientId={clientId}
-          needs={needsOf(setup)}
-          progress={progress}
-          setup={setup}
-        />
+        // Until its core answered, without how its Stephen fares.
+        <Suspense
+          fallback={
+            <Status
+              aiStatus={ai}
+              clientId={clientId}
+              needs={needsOf(setup, null)}
+              progress={progress}
+              setup={setup}
+              stephen={null}
+            />
+          }
+        >
+          <AnsweredStatus
+            aiStatus={ai}
+            clientId={clientId}
+            progress={progress}
+            read={read}
+            setup={setup}
+          />
+        </Suspense>
       ) : null}
       {setup !== undefined && tab === "history" ? (
         <History setup={setup} />

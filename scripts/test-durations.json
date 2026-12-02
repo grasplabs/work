@@ -1052,7 +1052,6 @@
   "admin test/release-pages.test.ts": 8.8,
   "admin test/server-functions.test.ts": 12.8,
   "admin test/stage-destination.test.ts": 9.7,
-  "admin test/stephen-watch.test.ts": 15.1,
   "connectors google-workspace/test/mime.test.ts": 0.6,
   "docs agent-guides.test.ts": 0.2,
   "docs build.test.ts": 15.4,

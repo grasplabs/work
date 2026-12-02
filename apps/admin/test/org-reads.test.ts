@@ -43,7 +43,6 @@ const aTurn = async (): Promise<void> => {
 const timedOut: ClientAdmin = {
   client,
   state: "unreachable",
-  lastAnsweredAt: null,
   error: "timeout",
 };
 

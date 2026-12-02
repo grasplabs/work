@@ -119,7 +119,6 @@ const unread = (
 ): ClientAdmin => ({
   client,
   state: "unreachable",
-  lastAnsweredAt: null,
   error,
 });
 

@@ -228,7 +228,7 @@ describe("an organization's Setup", () => {
       const setup = await getClientSetup(env, acme.clientId, readAt);
       return setup === null
         ? []
-        : needsOf(setup)
+        : needsOf(setup, null)
             .map(({ kind }) => kind)
             .filter((kind) => kind === "deploy");
     };
