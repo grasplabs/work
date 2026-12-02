@@ -425,4 +425,25 @@ describe(pendingAsk, () => {
       pendingAsk([reply(1), result, answer], false),
     ]).toStrictEqual(["call-1", undefined, undefined]);
   });
+
+  it("waits on no questions the tool refused, their result failed, however late it came", () => {
+    const refusal: ChatMessage = {
+      id: 2,
+      role: "result",
+      callId: "call-1",
+      text: "askQuestions refused: ask at most 2 questions here.",
+      failed: true,
+      at,
+    };
+    expect({
+      refused: pendingAsk([reply(1), refusal], false),
+      // The reply first, its refusal after it: held only until then.
+      before: pendingAsk([reply(1)], false)?.callId,
+      after: pendingAsk([reply(1), refusal], false),
+    }).toStrictEqual({
+      refused: undefined,
+      before: "call-1",
+      after: undefined,
+    });
+  });
 });

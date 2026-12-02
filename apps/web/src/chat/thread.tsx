@@ -80,6 +80,7 @@ import {
 } from "./answer-thinking.tsx";
 import { AnswerLinks } from "./answer-words.tsx";
 import { answeredOf } from "./answered.ts";
+import { askedOf } from "./asked-questions.tsx";
 import { ThreadPlan } from "./build-progress.tsx";
 import type { ThreadBuild } from "./build-progress.tsx";
 import { FileCards } from "./chat-files.tsx";
@@ -844,16 +845,20 @@ const rowsOf = (
           before?.kind === "answer" ? before.replies.at(-1)?.asked : undefined,
       });
     } else if (message.role === "assistant") {
+      // Questions the tool refused asked nothing (`askedOf`).
+      const { asked: _all, ...rest } = message;
+      const asked = askedOf(message, messages);
+      const reply = asked === undefined ? rest : { ...rest, asked };
       const last = rows.at(-1);
       if (!again && last?.kind === "answer") {
-        last.replies.push(message);
+        last.replies.push(reply);
       } else {
-        const asked = lastAsked(rows);
+        const question = lastAsked(rows);
         rows.push(
           answerRow(
-            answerRowId(asked.id, asked.answers),
+            answerRowId(question.id, question.answers),
             message.at,
-            [message],
+            [reply],
             null,
             again
           )
