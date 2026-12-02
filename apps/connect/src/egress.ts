@@ -82,10 +82,12 @@ import type { SessionRoute } from "./tokens.ts";
 // its credential from, so every caller waits with it instead of each
 // finding out on its own. The answer passed on says how long the pause
 // has left, in `retry-after`. Calls already past the credential read
-// still go out; their provider refuses them as it refused this one. A
-// rate limit from another host (a public API's, a second server's) isn't
-// the connection's, and pauses nothing: on a shared connection, a third
-// party's limit would stall everyone's work on it.
+// still go out; their provider refuses them as it refused this one. The
+// answer of a download a route is redirected to counts as that route's
+// host's: the vendor's own storage, reached because that host sent the
+// call there. A rate limit from another host (a public API's, a second
+// server's) isn't the connection's, and pauses nothing: on a shared
+// connection, a third party's limit would stall everyone's work on it.
 
 /**
  * Largest provider response a connector may read, in bytes: room for the

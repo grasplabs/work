@@ -409,7 +409,7 @@ export const boardsKey = auth.apiKey({
 });
 ```
 
-A rate limit from a host the credential goes to is the account's: connect pauses the connection for as long as the vendor asks, and every caller waits with it. One from any other host isn't: the call fails as `unavailable`, with the wait that host asks for, and the connection isn't paused.
+A rate limit from a host the credential goes to is the account's: connect pauses the connection for as long as the vendor asks, and every caller waits with it. The answer of a download a route is redirected to (its `redirects`) counts as that route's host's. A rate limit from any other host isn't the account's: the call fails as `unavailable`, with the wait that host asks for, and the connection isn't paused.
 
 Before the connector's code reads an answer, connect drops its `Set-Cookie` and `Set-Cookie2` headers and replaces each copy of the credential in its headers, as sent, bare or JSON-escaped, with `[credential]`. The body comes as the vendor sent it: a vendor that echoes the credential in a body, or encodes it some other way, hands it to the connector's code. A redirect is followed only to a host a route's `redirects` names, and never with the credential.
 
