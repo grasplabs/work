@@ -175,7 +175,13 @@ export class PreviewResults<Said> {
     } else {
       this.#storage.put(resultKey, kept);
     }
-    if (before !== undefined && before.artifact !== kept?.artifact) {
+    // Let go of as its pages or its server code change: the same pages
+    // may come with other server code, whose seal the build before held.
+    if (
+      before !== undefined &&
+      (before.artifact !== kept?.artifact ||
+        before.run?.seal !== kept?.run?.seal)
+    ) {
       // Logged, never thrown: the build it came with is kept all the same.
       try {
         this.letGo(

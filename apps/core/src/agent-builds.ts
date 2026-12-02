@@ -266,6 +266,15 @@ const draftCallFailure = (error: unknown): DraftCall | undefined => {
   };
 };
 
+/**
+ * `called`, an answer of the agent's call, as it reads it: marked
+ * `olderBuild` whenever it came from a build older than the draft's newest
+ * change (`DraftRun.current`), a refusal of that build (a function it
+ * lacks) as much as its value. None before a build was loaded.
+ */
+const answeredBy = (run: DraftRun | undefined, called: DraftCall): DraftCall =>
+  run === undefined || run.current ? called : { ...called, olderBuild: true };
+
 /** A function call's result, as the agent's call reads it. */
 const functionResultSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), value: z.unknown() }),
@@ -1680,10 +1689,13 @@ export class BuildApi extends RunApi {
           });
         }
         let run: DraftRun;
+        // The run its answer came from, once loaded: a refusal of it too.
+        let loaded: DraftRun | undefined;
         let kind: "query" | "mutation" | "action";
         try {
           // What the preview shows, as a builder's call runs it.
           run = await draftRunOf(this.env, by, id);
+          loaded = run;
           const fn = Object.hasOwn(run.release.app.functions, method)
             ? run.release.app.functions[method]
             : undefined;
@@ -1699,7 +1711,7 @@ export class BuildApi extends RunApi {
           if (failed === undefined) {
             throw error;
           }
-          return failed;
+          return answeredBy(loaded, failed);
         }
         await turn?.(kind);
         // What the draft's code threw, for the agent's own call: as data
@@ -1720,8 +1732,7 @@ export class BuildApi extends RunApi {
             },
           }
         );
-        const called = functionCall(answer, thrown);
-        return run.current ? called : { ...called, olderBuild: true };
+        return answeredBy(run, functionCall(answer, thrown));
       },
       (called) => ({
         app: typeof app === "string" ? app : null,

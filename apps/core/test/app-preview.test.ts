@@ -1664,6 +1664,40 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
+  it("deletes the server code of a build replaced by one of other server code under the same pages, once no frame handed it can call it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const keptNow = async () =>
+      await runInDurableObject(previewOf(app), (_instance, state) =>
+        z
+          .object({ artifact: z.string(), run: z.object({ seal: z.string() }) })
+          .parse(state.storage.kv.get("built"))
+      );
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+      "server/notes.ts": resealedNotes(),
+    });
+    const before = await keptNow();
+    // Only its server code changes: the same pages, other server code.
+    await writeDraft(builder, app, { "server/notes.ts": resealedNotes() });
+    const after = await keptNow();
+    await atClock(Date.now() + previewAccessMs + 60_000, async () => {
+      await passed(app);
+    });
+
+    expect({
+      samePages: after.artifact === before.artifact,
+      replaced: after.run.seal !== before.run.seal,
+      letGo: (await env.FILES.head(before.run.seal)) !== null,
+      kept: (await env.FILES.head(after.run.seal)) !== null,
+    }).toStrictEqual({
+      samePages: true,
+      replaced: true,
+      letGo: false,
+      kept: true,
+    });
+  });
+
   it("opens the last good build however long ago it was built: neither an age nor the clock's sweep takes it", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);

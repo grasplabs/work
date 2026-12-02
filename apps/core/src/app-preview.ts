@@ -36,7 +36,12 @@ import type { OpenStore } from "./data-stores.ts";
 import { DraftFollowers } from "./draft-followers.ts";
 import { draftBuildRun, releaseOfRun, testSchemaOf } from "./draft-runs.ts";
 import type { BuildRun } from "./draft-runs.ts";
-import { DraftSeals, holdSeal } from "./draft-seals.ts";
+import {
+  DraftSeals,
+  draftSealKey,
+  holdSeal,
+  keptRelease,
+} from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
 import { DraftStore, draftErased, isDraftErasure } from "./draft-store.ts";
 import type {
@@ -612,9 +617,10 @@ export class AppPreview extends DurableObject<Env> {
   /**
    * What the calls of the draft at `revision` run on while its gate passed
    * it with no page to show (`page.not_found`, `#gateNow`) and no build is
-   * kept at all: its server code, sealed as the gate sealed it (read back,
-   * or sealed again once swept). An App of server code alone is called all
-   * the same, by the agent and the test data. Undefined otherwise: a build
+   * kept at all: its server code, sealed as the gate sealed it, read back
+   * (`#keptSeal`; one swept since is sealed again in the background). An
+   * App of server code alone is called all the same, by the agent and the
+   * test data. Undefined otherwise: a build
    * kept is what the preview shows, and its calls run that, even after a
    * change that deleted every page; or once the draft moved past
    * `revision`.
@@ -637,10 +643,36 @@ export class AppPreview extends DurableObject<Env> {
       this.env,
       this.#app,
       await this.#shownOf(draft),
-      this.#sealer
+      this.#keptSeal
     );
     return { run: built?.run };
   }
+
+  /**
+   * The draft's seal as R2 keeps it, read and never made within a call:
+   * one swept since is sealed again in the background, shared by every ask
+   * while it runs (`DraftSeals`), and the call answered as still being
+   * prepared (`page.build_slow`), which its caller sends again.
+   */
+  readonly #keptSeal = async (env: Env, seal: DraftSeal): Promise<string> => {
+    const kept = await keptRelease(env, await draftSealKey(env, seal), seal);
+    if (kept !== undefined) {
+      return kept.text;
+    }
+    this.ctx.waitUntil(
+      (async () => {
+        try {
+          await this.#sealer(env, seal);
+        } catch (error) {
+          log.warn("preview.unsealed", {
+            appId: this.#app,
+            ...errorFields(error),
+          });
+        }
+      })()
+    );
+    throw pageErrors.create("page.build_slow");
+  };
 
   /**
    * What the preview shows, which a viewer has open now: the draft, over

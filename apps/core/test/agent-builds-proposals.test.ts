@@ -221,6 +221,49 @@ export const titles = action({
     });
   });
 
+  it("marks every answer of a call that ran an older build than the draft's newest change, a function only that change adds among them", async () => {
+    // The newest change adds a function, and its check refuses it (an
+    // unused import): calls run the last build that passed, which lacks
+    // that function.
+    const added = {
+      ...notesCode,
+      "server/notes.ts": `${notesCode["server/notes.ts"] ?? ""}
+export const shout = action({
+  args: { word: v.string() },
+  returns: v.string(),
+  handler: (_ctx, args) => args.word.toUpperCase(),
+});
+`,
+      "src/routes/index.tsx": `import { Badge } from "@grasp-os/app-kit/components/badge";\n${notesCode["src/routes/index.tsx"] ?? ""}`,
+    };
+    const { chat } = await setUp(
+      [
+        codeStep(`export default async (self, env) => {
+        ${findApp}
+        ${defineNotes}
+        await env.build.write(app.id, ${JSON.stringify(notesCode)}, { revision: (await env.build.files(app.id)).revision });
+        const current = await env.build.call(app.id, "notes.echo", { word: "hi" });
+        await env.build.write(app.id, ${JSON.stringify(added)}, { revision: (await env.build.files(app.id)).revision });
+        const older = await env.build.call(app.id, "notes.echo", { word: "hi" });
+        const missing = await env.build.call(app.id, "notes.shout", { word: "hi" });
+        return { current, older, missing: { ok: missing.ok, code: missing.code, olderBuild: missing.olderBuild } };
+      };`),
+        says("The newest change doesn't pass yet."),
+      ],
+      "builder",
+      true
+    );
+
+    await chat.ask("Build a notes App");
+
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    expect(returned(result?.text)).toStrictEqual({
+      current: { ok: true, answer: "hi" },
+      older: { ok: true, answer: "hi", olderBuild: true },
+      missing: { ok: false, code: "function.not_found", olderBuild: true },
+    });
+  });
+
   it("writes no workflow into an App, whatever the path or the company it keeps", async () => {
     // The attack: code the agent writes under workflows/ would run as the
     // App's own workflow, its calls read from the code rather than from a

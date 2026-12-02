@@ -8,6 +8,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { buildCachePrefix } from "../src/build-cache.ts";
 import { keepThrowawayStore } from "../src/data-stores.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -25,6 +26,7 @@ import {
   requestFor,
   storeEmptied,
 } from "./previews.ts";
+import { withSandbox } from "./sandbox-holds.ts";
 import { appWith } from "./sealed-apps.ts";
 import { outcome as refusalOf, signedInApi } from "./sign-in.ts";
 // An App's preview of its one shared draft (draft-runs.ts), from the
@@ -1032,5 +1034,45 @@ describe("a draft preview of an App with no page", { timeout: 180_000 }, () => {
     );
 
     expect(outcome(answer)).toStrictEqual([]);
+  });
+
+  it("answers a call as still being prepared once the draft's seal was swept, sealing it again in the background, never within the call", async () => {
+    const { owner, app } = await appWith(withoutTables(), "Notes");
+    await previewOf(app).prepare();
+    const titles = async () =>
+      outcome(
+        await callDraftOn(
+          env,
+          owner,
+          app,
+          JSON.stringify({
+            reference: { name: "notes.titles", kind: "query" },
+            args: {},
+          }),
+          { deadline: Date.now() + 60_000 }
+        )
+      );
+    // Swept from R2, as the build cache's sweep takes what nobody holds.
+    const sealed = await env.FILES.list({
+      prefix: `${buildCachePrefix}draft-seal/${app}/`,
+    });
+    await env.FILES.delete(sealed.objects.map(({ key }) => key));
+
+    const first = await withSandbox({ hold: "inspection" }, async (sandbox) => {
+      const asked = titles();
+      // Sealed again, held: the call answered all the same.
+      await sandbox.reached();
+      const answered = await asked;
+      sandbox.release();
+      return answered;
+    });
+    await vi.waitFor(
+      async () => {
+        await expect(titles()).resolves.toStrictEqual([]);
+      },
+      { timeout: 60_000, interval: 100 }
+    );
+
+    expect(first).toBe("page.build_slow");
   });
 });
