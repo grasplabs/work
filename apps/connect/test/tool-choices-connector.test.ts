@@ -30,7 +30,11 @@ const set = async (
   choice: "never" | "read" | "write"
 ): Promise<string> =>
   await outcome(
-    exports.default.setToolChoice({ person, connectionId, tool, choice })
+    exports.default.setToolChoices({
+      person,
+      connectionId,
+      choices: [{ tool, choice }],
+    })
   );
 
 /** The calls Linear's server was sent so far. */

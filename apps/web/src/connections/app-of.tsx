@@ -183,6 +183,9 @@ export const useAppOf = (
               toolsOf ?? primary,
               t`No longer offered`
             ),
+            // A connector's or a suite's choices are each connection's,
+            // read on its page (app-page.tsx): counts alone here.
+            ...(integration.source === "composio" ? {} : { chosen: false }),
           }),
       ...(integration.toolCount === undefined
         ? {}

@@ -8,12 +8,13 @@ import {
   blockConnectorToolSchema,
   blockSuiteToolSchema,
   connectionToolChoicesRequestSchema,
-  setToolChoiceSchema,
+  setToolChoicesSchema,
   suiteToolsRequestSchema,
   toolChoiceSchema,
   toolClassOf,
 } from "@grasp-os/shared/connect";
 import type {
+  CompanyToolClass,
   ConnectionPerson,
   ConnectionToolChoice,
   ConnectorToolView,
@@ -436,38 +437,6 @@ export const toolChoicesView = async (
 };
 
 /**
- * Writing `choice` of `tool` on `connectionId` as `chosenBy` chose it, as
- * long as `guard` holds: a new row, or the stored one changed to it.
- */
-const choiceWrite = (
-  db: ReturnType<typeof drizzle>,
-  {
-    connectionId,
-    tool,
-    choice,
-    chosenBy,
-  }: {
-    connectionId: string;
-    tool: string;
-    choice: ToolChoice;
-    chosenBy: string;
-  },
-  guard: ReturnType<typeof sql>
-) => {
-  const chosenAt = Date.now();
-  return db
-    .insert(connectionToolChoices)
-    .select(
-      sql`SELECT ${connectionId}, ${tool}, ${choice}, ${chosenBy}, ${chosenAt} WHERE ${guard}`
-    )
-    .onConflictDoUpdate({
-      target: [connectionToolChoices.connectionId, connectionToolChoices.tool],
-      set: { choice, chosenBy, chosenAt: new Date(chosenAt) },
-      setWhere: sql`${connectionToolChoices.choice} IS NOT ${choice}`,
-    });
-};
-
-/**
  * That `connection` is still as it was read: not disconnected, of the same
  * scope, owner and server. Guards a write of its choices.
  */
@@ -812,51 +781,35 @@ export const blockSuiteTool = async (
 };
 
 /**
- * Sets what one tool of a connection may do in chats
- * (`ConnectApi.setToolChoice`), for its admin or owner (`choosesFor`),
- * never Grasp staff. Read only for a tool that only reads now; Read or
- * Write never for a tool Grasp never runs, or one an admin blocked on its
- * connector, which is their last word over every connection to it. The
- * connection as it was read, and for Read or Write the tool unblocked,
- * guard the write in its own statement; its event is recorded exactly
- * when the choice changes.
+ * Why `choice` of `tool` can't be set on `connection`, of its `tools`,
+ * where core found the class carrying its right off (`classOff`); nothing
+ * where it can. Read only for a tool that only reads now; Read or Write
+ * never for a tool Grasp never runs, or one an admin blocked on its
+ * connector, which is their last word over every connection to it.
  */
-export const setToolChoice = async (
-  env: Env,
-  request: unknown
-): Promise<void> => {
-  const { person, connectionId, tool, choice, classOff } =
-    connectionErrors.parse("connection.invalid", setToolChoiceSchema, request);
-  const detail = { tool, choice };
-  const connection = await connectionToChoose(
-    env,
-    person,
-    connectionId,
-    detail
-  );
-  // Only once who may set it is checked (and a refusal recorded): a suite
-  // tool whose class core found off for everyone, whose right Grasp
-  // doesn't ask for.
+const choiceRefusal = (
+  connection: Pick<Connection, "scope">,
+  tools: readonly Omit<ConnectionToolChoice, "choice">[],
+  { tool, choice }: { tool: string; choice: ToolChoice },
+  classOff: CompanyToolClass | undefined
+): Error | undefined => {
   if (choice !== "never" && classOff !== undefined) {
-    throw connectionErrors.create("connection.tool_class_off", {
+    return connectionErrors.create("connection.tool_class_off", {
       toolClass: classOff,
     });
   }
-  const tools = await choosableTools(env, connection);
   const listed = tools.find(({ name }) => name === tool);
-  if (choice !== "never") {
-    if (isNeverTool(tool)) {
-      throw connectErrors.create("connect.never");
-    }
-    if (listed?.blocked === true) {
-      throw connectErrors.create("connect.tool_blocked");
-    }
+  if (choice !== "never" && isNeverTool(tool)) {
+    return connectErrors.create("connect.never");
+  }
+  if (choice !== "never" && listed?.blocked === true) {
+    return connectErrors.create("connect.tool_blocked");
   }
   if (listed === undefined) {
-    throw connectErrors.create("connect.action_not_found");
+    return connectErrors.create("connect.action_not_found");
   }
   if (choice === "read" && !listed.readOnly) {
-    throw connectionErrors.create("connection.tool_not_read_only");
+    return connectionErrors.create("connection.tool_not_read_only");
   }
   // A person's own connection is used with no grant only to read, signed
   // read-only (core's ungranted-reads.ts): a read held as a change there
@@ -866,15 +819,85 @@ export const setToolChoice = async (
     listed.readOnly &&
     connection.scope === "personal"
   ) {
-    throw connectionErrors.create("connection.tool_only_reads");
+    return connectionErrors.create("connection.tool_only_reads");
   }
-  const db = drizzle(env.DB);
-  const guard =
-    choice === "never"
-      ? connectionAsRead(connection)
-      : sql`${connectionAsRead(connection)} AND ${unblocked(connection, tool)}`;
-  const recorded = await recordEventIf(
+  return undefined;
+};
+
+/**
+ * Sets what some tools of a connection may do in chats, all or none
+ * (`ConnectApi.setToolChoices`): one tool's choice, or a group's from the
+ * app's page. For its admin or owner (`choosesFor`), never Grasp staff,
+ * and each choice one the tool can take (`choiceRefusal`), or none is
+ * written. The connection as it was read, and every tool allowed still
+ * unblocked, guard the one statement that writes them all; one event,
+ * recorded exactly when it changed a choice, says how many it changed.
+ */
+export const setToolChoices = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  const {
+    person,
+    connectionId,
+    choices,
+    classOff = {},
+  } = connectionErrors.parse(
+    "connection.invalid",
+    setToolChoicesSchema,
+    request
+  );
+  const [first] = choices;
+  const same = choices.every(({ choice }) => choice === first?.choice);
+  // One tool's choice names it; several say their choice, or that they
+  // differ, and the event counts them.
+  const detail: Record<string, string> =
+    choices.length === 1 && first !== undefined
+      ? { tool: first.tool, choice: first.choice }
+      : { choice: same && first !== undefined ? first.choice : "mixed" };
+  const connection = await connectionToChoose(
     env,
+    person,
+    connectionId,
+    detail
+  );
+  const tools = await choosableTools(env, connection);
+  for (const each of choices) {
+    const refusal = choiceRefusal(
+      connection,
+      tools,
+      each,
+      Object.hasOwn(classOff, each.tool) ? classOff[each.tool] : undefined
+    );
+    if (refusal !== undefined) {
+      throw refusal;
+    }
+  }
+  const allowed = choices
+    .filter(({ choice }) => choice !== "never")
+    .map(({ tool }) => tool);
+  const guard = sql`${connectionAsRead(connection)} AND NOT EXISTS (SELECT 1 FROM json_each(${JSON.stringify(allowed)}) AS "allowed" WHERE NOT ${unblocked(connection, sql`"allowed"."value"`)})`;
+  const chosen = sql`"chosen"`;
+  const chosenAt = Date.now();
+  // One statement for every tool, so that the event right after it counts
+  // exactly the rows it changed (`changes()`), and no other.
+  const write = drizzle(env.DB)
+    .insert(connectionToolChoices)
+    .select(
+      sql`SELECT ${connection.id}, json_extract(${chosen}."value", '$.tool'), json_extract(${chosen}."value", '$.choice'), ${person.userId}, ${chosenAt} FROM json_each(${JSON.stringify(choices)}) AS ${chosen} WHERE ${guard}`
+    )
+    .onConflictDoUpdate({
+      target: [connectionToolChoices.connectionId, connectionToolChoices.tool],
+      set: {
+        choice: sql`excluded."choice"`,
+        chosenBy: sql`excluded."chosen_by"`,
+        chosenAt: sql`excluded."chosen_at"`,
+      },
+      setWhere: sql`${connectionToolChoices.choice} IS NOT excluded."choice"`,
+    });
+  const { recorded } = await recordEventAfter(
+    env,
+    [write],
     connectionEvent(person, "connection.tool.chosen", connection.id, {
       ...detail,
       provider: connection.provider,
@@ -882,20 +905,26 @@ export const setToolChoice = async (
     }),
     {
       from: connections,
-      where: sql`${connections.id} = ${connection.id} AND ${guard} AND NOT EXISTS (SELECT 1 FROM ${connectionToolChoices} WHERE ${connectionToolChoices.connectionId} = ${connection.id} AND ${connectionToolChoices.tool} = ${tool} AND ${connectionToolChoices.choice} = ${choice})`,
-    },
-    [
-      choiceWrite(
-        db,
-        { connectionId: connection.id, tool, choice, chosenBy: person.userId },
-        guard
-      ),
-    ]
+      where: sql`${connections.id} = ${connection.id} AND changes() > 0`,
+      counted: { tools: sql`SELECT changes()` },
+    }
   );
-  // Nothing recorded: the choice was already this, or the guard no longer
-  // held (the connection changed, or an admin blocked the tool meanwhile),
+  if (recorded) {
+    return;
+  }
+  // Nothing recorded: every choice was already so, or the guard no longer
+  // held (the connection changed, or an admin blocked a tool meanwhile),
   // which must not pass for done.
-  if (!recorded && (await choiceOf(env.DB, connection.id, tool)) !== choice) {
+  const storedChoices = await choicesOf(env.DB, [connection.id]);
+  const stored = storedChoices.get(connection.id);
+  if (
+    choices.some(
+      ({ tool, choice }) =>
+        stored === undefined ||
+        !Object.hasOwn(stored, tool) ||
+        stored[tool] !== choice
+    )
+  ) {
     throw connectionErrors.create("connection.tools_changed");
   }
 };

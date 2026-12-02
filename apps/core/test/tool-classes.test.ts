@@ -210,7 +210,10 @@ const choose = async (
   choice: "never" | "read" | "write"
 ): Promise<string> =>
   await outcome(
-    person.api.connections.setToolChoice({ connectionId, tool, choice })
+    person.api.connections.setToolChoices({
+      connectionId,
+      choices: [{ tool, choice }],
+    })
   );
 
 /** The calls connect saw of `connectionId`: none, when core refused them. */
@@ -494,10 +497,9 @@ describe("the classes a company turned on", setUpTime, () => {
     const readOfSend = await choose(admin, id, "users.sendMail", "read");
     const byMember = await choose(member, id, "users.messages.list", "read");
     const byStaff = await outcome(
-      staff.connections.setToolChoice({
+      staff.connections.setToolChoices({
         connectionId: id,
-        tool: "users.messages.list",
-        choice: "read",
+        choices: [{ tool: "users.messages.list", choice: "read" }],
       })
     );
     const tools = await admin.api.connections.connectionToolChoices(id);

@@ -7,7 +7,7 @@ import {
   connectionOwnersMax,
   defaultToolClassAudiences,
   allowReadToolsSchema,
-  setToolChoiceSchema,
+  setToolChoicesSchema,
   toolClassAudienceSchema,
   toolClasses,
 } from "@grasp-os/shared/connect";
@@ -623,7 +623,7 @@ export const withClassesOff = async (
  * (`ConnectApi.allowReadTools`, which checks who may first, and records a
  * refusal, then what is blocked and what only reads, and audits it once),
  * but a suite's tools whose class is off for everyone, which can't be
- * allowed (`setToolChoiceAs`). Core reads nothing of the connection's
+ * allowed (`setToolChoicesAs`). Core reads nothing of the connection's
  * tools before connect has checked who may.
  */
 export const allowReadToolsAs = async (
@@ -655,36 +655,42 @@ export const allowReadToolsAs = async (
 };
 
 /**
- * Sets what one tool of a connection to a connector or a native suite may
- * do in chats, for `person` (`ConnectApi.setToolChoice`, which checks who
- * may first, and records a refusal, then audits the change). A suite's
- * tool may be allowed, Read or Write, only while the class carrying its
- * right is on for anyone: Grasp asks the suite for no right of a class
- * that is off (`classesOn`). Core names that class (`classOffOf`), and
- * connect refuses it with `connection.tool_class_off` once it checked who
- * may. Never is always allowed.
+ * Sets what some tools of a connection to a connector or a native suite
+ * may do in chats, all or none, for `person` (`ConnectApi.setToolChoices`,
+ * which checks who may first, and records a refusal, then audits the
+ * change once). A suite's tool may be allowed, Read or Write, only while
+ * the class carrying its right is on for anyone: Grasp asks the suite for
+ * no right of a class that is off (`classesOn`). Core names that class
+ * for each such tool (`classOffOf`), and connect refuses it with
+ * `connection.tool_class_off` once it checked who may. Never is always
+ * allowed.
  */
-export const setToolChoiceAs = async (
+export const setToolChoicesAs = async (
   env: Env,
   person: ConnectionPerson,
   request: unknown
 ): Promise<void> => {
-  const parsed = setToolChoiceSchema
+  const parsed = setToolChoicesSchema
     .omit({ person: true, classOff: true })
     .safeParse(request);
   if (!parsed.success) {
     throw connectionErrors.create("connection.invalid");
   }
-  const { connectionId, tool } = parsed.data;
+  const { connectionId, choices } = parsed.data;
   const [[owner], on] = await Promise.all([
     env.CONNECT.connectionOwners([connectionId]),
     classesOn(env),
   ]);
-  const offClass = classOffOf(owner, tool, on);
-  await env.CONNECT.setToolChoice({
+  const offClasses = Object.fromEntries(
+    choices.flatMap(({ tool }) => {
+      const offClass = classOffOf(owner, tool, on);
+      return offClass === undefined ? [] : [[tool, offClass]];
+    })
+  );
+  await env.CONNECT.setToolChoices({
     ...parsed.data,
     person,
-    ...(offClass === undefined ? {} : { classOff: offClass }),
+    classOff: offClasses,
   });
 };
 

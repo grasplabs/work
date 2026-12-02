@@ -114,10 +114,9 @@ const sendingTurn = async (
   if (turnOn) {
     // Its owner allows sending in chats (GRA-2383), which they can only
     // while Reach others is on: off, nobody chose it.
-    await person.api.connections.setToolChoice({
+    await person.api.connections.setToolChoices({
       connectionId: outlook.id,
-      tool: "users.sendMail",
-      choice: "write",
+      choices: [{ tool: "users.sendMail", choice: "write" }],
     });
   }
   const mail = {

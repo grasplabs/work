@@ -394,22 +394,31 @@ export const toolChoiceSchema = z.enum(toolChoices);
 export type ToolChoice = z.infer<typeof toolChoiceSchema>;
 
 /**
- * A choice for one tool of a connection (`ConnectApi.setToolChoice`): an
- * admin's for a shared connection, its owner's for a personal one.
+ * Choices for some of a connection's tools, made at once
+ * (`ConnectApi.setToolChoices`): one tool's, or a group's from the app's
+ * page. An admin's for a shared connection, its owner's for a personal
+ * one. Each tool at most once.
  */
-export const setToolChoiceSchema = z.strictObject({
+export const setToolChoicesSchema = z.strictObject({
   person: connectionPersonSchema,
   connectionId: connectionIdSchema,
-  tool: permissionActionSchema,
-  choice: toolChoiceSchema,
+  choices: z
+    .array(
+      z.strictObject({ tool: permissionActionSchema, choice: toolChoiceSchema })
+    )
+    .min(1)
+    .refine(
+      (choices) =>
+        new Set(choices.map(({ tool }) => tool)).size === choices.length
+    ),
   /**
-   * For a suite's tool, the class carrying its right when core finds it
-   * off for everyone: connect refuses Read or Write then
-   * (`connection.tool_class_off`), once it checked who may set it.
+   * For a suite's tools, the class carrying each one's right where core
+   * finds it off for everyone, by tool: connect refuses Read or Write of
+   * one then (`connection.tool_class_off`), once it checked who may set it.
    */
-  classOff: companyToolClassSchema.optional(),
+  classOff: z.record(permissionActionSchema, companyToolClassSchema).optional(),
 });
-export type SetToolChoice = z.input<typeof setToolChoiceSchema>;
+export type SetToolChoices = z.input<typeof setToolChoicesSchema>;
 
 /**
  * An admin blocking a native suite's tool (Google Workspace, Microsoft
@@ -1145,17 +1154,16 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
     connectionId: string
   ) => Promise<ConnectionToolChoice[]>;
   /**
-   * Sets what one tool of such a connection may do in chats: Never, Read
-   * (a tool that only reads) or Write (held for its person each time). An
-   * admin for a shared connection, its owner for a personal one, never
-   * Grasp staff; audited. A Google Workspace or Microsoft 365 tool is
-   * allowed only while the class carrying its right is on
-   * (`connection.tool_class_off`).
+   * Sets what some tools of such a connection may do in chats, all or
+   * none: Never, Read (a tool that only reads) or Write (held for its
+   * person each time). An admin for a shared connection, its owner for a
+   * personal one, never Grasp staff; audited once. A Google Workspace or
+   * Microsoft 365 tool is allowed only while the class carrying its right
+   * is on (`connection.tool_class_off`).
    */
-  setToolChoice: (request: {
+  setToolChoices: (request: {
     connectionId: string;
-    tool: string;
-    choice: ToolChoice;
+    choices: { tool: string; choice: ToolChoice }[];
   }) => Promise<void>;
   /**
    * Allows as Read, in one go, every tool of such a connection that only
@@ -2894,16 +2902,16 @@ export interface ConnectApi
     request: ConnectionToolChoicesRequest
   ) => Promise<ConnectionToolChoice[]>;
   /**
-   * Sets what one tool of a connection to a connector or a native suite
-   * may do when the chat's agent calls it: an admin for a shared
-   * connection, its owner for a personal one, never Grasp staff; audited
-   * once for a change, never for one that changes nothing. Read only for
-   * a tool that only reads (`connection.tool_not_read_only`); Read or
-   * Write never for one an admin blocked on its connector
-   * (`connect.tool_blocked`). Core refuses a suite tool whose class is off
-   * before it asks (`connection.tool_class_off`).
+   * Sets what some tools of a connection to a connector or a native suite
+   * may do when the chat's agent calls them, all or none: an admin for a
+   * shared connection, its owner for a personal one, never Grasp staff;
+   * audited once for a change, with how many tools it changed, never for
+   * one that changes nothing. Read only for a tool that only reads
+   * (`connection.tool_not_read_only`); Read or Write never for one an
+   * admin blocked (`connect.tool_blocked`), nor for a suite tool whose
+   * class core found off (`connection.tool_class_off`).
    */
-  setToolChoice: (request: SetToolChoice) => Promise<void>;
+  setToolChoices: (request: SetToolChoices) => Promise<void>;
   /**
    * Allows as Read every tool of a connection to a connector or a native
    * suite that only reads, nobody chose for yet and no admin blocked, but
@@ -3328,7 +3336,7 @@ export const connectionErrors = defineErrorFamily({
    * under Agents, on the company's first agent's page, under Access.
    */
   "connection.tool_class_off":
-    "Grasp doesn't ask for the access this tool needs, so it can't be allowed yet. Turn on its kind of action under Agents, on the company's first agent's page, under Access, then try again.",
+    "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on under Agents, on the company's first agent's page, under Access.",
   /**
    * Its address must be an https URL with a name, not an IP address, that
    * leads only to public internet addresses.
@@ -3632,7 +3640,7 @@ export const connectErrors = defineErrorFamily({
    * to other people through them.
    */
   "connect.class_off":
-    "Your company hasn't allowed this kind of action for you, so it wasn't done. An admin can change what's allowed on the company's first agent's page, under Access.",
+    "Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on under Agents, on the company's first agent's page, under Access.",
   /**
    * A tool of an app its admin didn't allow, or set to Never (each tool's
    * Never, Read or Write, on the app's page under Connectors), or one
@@ -3655,7 +3663,7 @@ export const connectErrors = defineErrorFamily({
     "This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one.",
   /** It is set to Read, and it may change something now. */
   "connect.tool_not_read_only":
-    "This action is allowed only to read, and it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors.",
+    "This action is set to Read, but it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors.",
   /** Whatever is allowed. */
   "connect.never":
     "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done.",

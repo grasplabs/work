@@ -165,10 +165,9 @@ const readsAllowed = async (
   person: Person,
   connectionId: string
 ): Promise<void> => {
-  await person.api.connections.setToolChoice({
+  await person.api.connections.setToolChoices({
     connectionId,
-    tool: "list_issues",
-    choice: "read",
+    choices: [{ tool: "list_issues", choice: "read" }],
   });
 };
 
@@ -571,17 +570,15 @@ describe("a connector made from a URL", slow, () => {
     await chat.ask("Which issues are open in Linear?");
     const choices = {
       member: await outcome(
-        person.api.connections.setToolChoice({
+        person.api.connections.setToolChoices({
           connectionId,
-          tool: "list_issues",
-          choice: "read",
+          choices: [{ tool: "list_issues", choice: "read" }],
         })
       ),
       admin: await outcome(
-        admin.api.connections.setToolChoice({
+        admin.api.connections.setToolChoices({
           connectionId,
-          tool: "list_issues",
-          choice: "read",
+          choices: [{ tool: "list_issues", choice: "read" }],
         })
       ),
     };
@@ -603,10 +600,9 @@ describe("a connector made from a URL", slow, () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
     const connectionId = await connect(admin, id, "shared");
-    await admin.api.connections.setToolChoice({
+    await admin.api.connections.setToolChoices({
       connectionId,
-      tool: "list_issues",
-      choice: "read",
+      choices: [{ tool: "list_issues", choice: "read" }],
     });
     const reading = `export default async (self, env) => {
       const listed = (await env.connections.list()).filter((each) => each.name === "Linear" || each.name === ${JSON.stringify(connectionId)});

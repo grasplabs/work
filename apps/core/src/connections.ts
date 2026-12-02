@@ -166,7 +166,7 @@ import {
   classesOn,
   readToolClasses,
   allowReadToolsAs,
-  setToolChoiceAs,
+  setToolChoicesAs,
   withClassesOff,
   setToolClass,
 } from "./tool-classes.ts";
@@ -1127,19 +1127,19 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   }
 
   /**
-   * Sets what one tool of a connection may do in chats, as the signed-in
-   * person (`setToolChoiceAs`).
+   * Sets what some tools of a connection may do in chats, all or none, as
+   * the signed-in person (`setToolChoicesAs`).
    */
-  async setToolChoice(request: unknown): Promise<void> {
+  async setToolChoices(request: unknown): Promise<void> {
     const person = await this.#person();
-    await setToolChoiceAs(this.#env, person, request);
+    await setToolChoicesAs(this.#env, person, request);
   }
 
   /**
    * Allows as Read every read-only tool of a connection nobody chose for
    * yet, as the signed-in person: connect checks who may, and audits it.
    * A suite's tool whose class is off for everyone stays unchosen: Grasp
-   * asks the suite for none of its rights (`setToolChoiceAs`).
+   * asks the suite for none of its rights (`setToolChoicesAs`).
    */
   async allowReadTools(connectionId: unknown): Promise<{ allowed: number }> {
     const person = await this.#person();

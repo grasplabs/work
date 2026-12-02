@@ -46,14 +46,11 @@ import { formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { FactRow, RowAlert, SettingsRows } from "./app/rows.tsx";
 import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
-import {
-  AudienceChoice,
-  useConnectionAudiences,
-} from "./connection-audience.tsx";
+import { AudienceChoice } from "./connection-audience.tsx";
+import type { PageAudiences } from "./connection-audience.tsx";
 import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import { SectionCard } from "./section-card.tsx";
-import { ToolChoices, choosesTools } from "./tool-choice-rows.tsx";
 import { useChange } from "./use-change.ts";
 
 // What an app's page says of each connection beyond its row (its app page,
@@ -421,7 +418,7 @@ export const DisconnectDialog = ({
  * admins, never Grasp staff, on a shared connection still connected.
  * Core checks it again.
  */
-const choosesAudience = (
+export const choosesAudience = (
   connection: ListedConnection,
   identity: Identity
 ): boolean =>
@@ -571,9 +568,7 @@ export const AccountActions = ({
  * What each of an app's connections holds beyond its row on the app's
  * page: why one whose access ran out can't be signed in to again by this
  * person; the consent a Composio one was made with; for the company's
- * admins on a shared one, who may use it (its audience); for whoever
- * chooses them on a connector's or a suite's, what its tools may do in chats
- * (tool-choice-rows.tsx); and, for admins and builders, the Apps and agents holding a
+ * admins on a shared one, who may use it (its audience); and, for admins and builders, the Apps and agents holding a
  * permission for it. A card for each connection with any of these, named
  * by its account where there are several; nothing for the rest.
  */
@@ -581,19 +576,17 @@ export const ConnectionsAccess = ({
   integration,
   held,
   identity,
+  audiences: audiencesRead,
 }: {
   integration: Integration;
   /** Undefined for someone who can't list permissions. */
   held: Loaded<HeldPermissions> | undefined;
   identity: Identity;
+  /** The audiences, read once for the page (`useConnectionAudiences`). */
+  audiences: PageAudiences;
 }) => {
   const { t } = useLingui();
-  // Read once for every card that chooses one, never a read a card.
-  const { read: audiences, onChanged } = useConnectionAudiences(
-    integration.connections.some((connection) =>
-      choosesAudience(connection, identity)
-    )
-  );
+  const { read: audiences, onChanged } = audiencesRead;
   const holders = held?.state === "ready" ? held.data : undefined;
   const several = integration.connections.length > 1;
   return integration.connections.map((connection) => {
@@ -603,11 +596,9 @@ export const ConnectionsAccess = ({
       !canReconnect(connection, integration.offered, identity);
     const consented = connection.source === "composio";
     const chooses = choosesAudience(connection, identity);
-    // A connector's or a suite's: what each tool may do in chats.
-    const tools = choosesTools(connection, identity);
     const holding =
       holders === undefined ? [] : holdingOf(holders, connection.id);
-    if (!stuck && !consented && !chooses && !tools && holding.length === 0) {
+    if (!stuck && !consented && !chooses && holding.length === 0) {
       return null;
     }
     return (
@@ -640,7 +631,6 @@ export const ConnectionsAccess = ({
             onChanged={onChanged}
           />
         ) : null}
-        {tools ? <ToolChoices connection={connection} label={label} /> : null}
         {holders === undefined || holding.length === 0 ? null : (
           <Holders
             appNames={holders.appNames}

@@ -11,9 +11,12 @@ import {
   ConnectedDialog,
   returnedOf,
 } from "../connections/connected-dialog.tsx";
-import { ConnectionsAccess } from "../connections/connection-list.tsx";
+import { useConnectionAudiences } from "../connections/connection-audience.tsx";
+import {
+  choosesAudience,
+  ConnectionsAccess,
+} from "../connections/connection-list.tsx";
 import type { HeldPermissions } from "../connections/connection-list.tsx";
-import { ConnectorTools } from "../connections/connector-tools.tsx";
 import { useWhyNoConnect } from "../connections/integration-facts.ts";
 import { loadIntegrations } from "../connections/integrations-data.ts";
 import { IntegrationSkeleton } from "../connections/integrations-skeleton.tsx";
@@ -121,6 +124,11 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
   const read = useSettled(integration.listed ? tools : undefined);
   const used = useSettled(uses);
   const blockable = useSettled(connectorTools);
+  // Read once for the page: the access cards choose them, and the tools
+  // card says when a shared connection is open to nobody.
+  const audiences = useConnectionAudiences(
+    integration.connections.some((each) => choosesAudience(each, identity))
+  );
   // Only a connection the page lists, that works: anyone can put an ID in
   // a link. "Again" where it signed in again (`again`), or took the place
   // of one that stopped working (`returnedOf`).
@@ -150,6 +158,8 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
           }}
         />
         <IntegrationAppPage
+          audiences={audiences}
+          blockable={blockable}
           identity={identity}
           integration={integration}
           tools={read}
@@ -158,16 +168,14 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
           <Notices catalog={catalog} integration={integration} tools={read} />
           <HeldNotLoaded held={held} />
           <ConnectionsAccess
+            audiences={audiences}
             held={held}
             identity={identity}
             integration={integration}
           />
-          <ConnectorTools
-            connector={integration.id}
-            signInHost={integration.signInHost}
-            suite={integration.suite === true}
-            tools={blockable}
-          />
+          {blockable === undefined ? null : (
+            <PartNotLoaded page={blockable} what={t`Which tools are blocked`} />
+          )}
         </IntegrationAppPage>
       </AppShellPage>
     </>
@@ -259,7 +267,7 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
           entry.id === parsed.id &&
           entry.suite === true
       );
-    // A connector's tools as its admin blocks them (connector-tools.tsx),
+    // A connector's tools as its admin blocks them (connection-tools.tsx),
     // not awaited either.
     let connectorTools: Promise<Loaded<ConnectorToolView[]>> | undefined;
     if (parsed?.source === "connector" && isMemberAdmin(identity)) {

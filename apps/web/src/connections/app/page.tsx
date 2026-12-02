@@ -32,6 +32,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
+import { Switch } from "@grasp-os/ui/components/switch";
 import {
   ChevronRightIcon,
   EyeIcon,
@@ -77,7 +78,7 @@ import {
 } from "./parts.tsx";
 import type { AppActions } from "./parts.tsx";
 import { rowFrame, RowFrame, SettingsRows } from "./rows.tsx";
-import { groupTools, matches } from "./tools.ts";
+import { choicesFor, groupTools, matches } from "./tools.ts";
 import type { ToolGroup } from "./tools.ts";
 import { useAppIntegrationWords } from "./words.ts";
 import type { AppIntegrationWords } from "./words.ts";
@@ -249,6 +250,8 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     color: colors.foreground,
   },
+  // A tool's name, and under it why its choice can't stand, where it can't.
+  toolWords: { display: "grid", minWidth: 0 },
   toolText: {
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -348,6 +351,19 @@ export interface AppPageProps extends AppActions {
   onToolsChange?: (
     changes: readonly { id: string; choice: AppToolChoice }[]
   ) => void;
+  /**
+   * What "What Grasp may do" shows, under its title: which connection's choices, or the host's
+   * control that picks one.
+   */
+  toolsHead?: ReactNode;
+  /** The host's notices across the card, above its groups (`RowAlert`): what to do before anything works. */
+  toolsNotes?: ReactNode;
+  /**
+   * Blocks a tool over every connection, or lets it through again: with it, the card is the admin's
+   * block view, a switch on each tool (on while `AppTool.unavailable` isn't `blocked`) and none on
+   * a group. The host keeps it.
+   */
+  onBlock?: (id: string, blocked: boolean) => void;
   /** A change of who may use an account: the host keeps it. Without it, who may use it is shown as words. */
   onForWhomChange?: (
     forWhom: AppConnection["forWhom"],
@@ -368,6 +384,52 @@ export interface AppPageProps extends AppActions {
   onOfferedChange?: (offered: boolean) => void;
 }
 
+/** One tool's control: its switch in the block view, its choice, or why it has none. */
+const ToolControl = ({
+  tool,
+  editable,
+  connected,
+  words,
+  onChange,
+  onBlock,
+}: {
+  tool: AppTool;
+  editable: boolean;
+  connected: boolean;
+  words: AppIntegrationWords;
+  onChange: (choice: AppToolChoice) => void;
+  onBlock: ((blocked: boolean) => void) | undefined;
+}) => {
+  if (onBlock !== undefined) {
+    return (
+      <Switch
+        aria-label={words.letUse(tool.name)}
+        checked={tool.unavailable !== "blocked"}
+        onCheckedChange={(on) => {
+          onBlock(!on);
+        }}
+      />
+    );
+  }
+  if (!connected) {
+    return null;
+  }
+  if (tool.unavailable !== undefined) {
+    return (
+      <span {...stylex.props(styles.help)}>
+        {tool.unavailable === "blocked"
+          ? words.blockedWord
+          : words.unavailableWord}
+      </span>
+    );
+  }
+  return editable ? (
+    <ToolSelect tool={tool} words={words} onChange={onChange} />
+  ) : (
+    <ChoiceWord choice={tool.choice} words={words} />
+  );
+};
+
 /** One tool, under its opened group: its name, whether it reads or changes, and what Grasp may do. */
 const ToolLine = ({
   tool,
@@ -375,37 +437,53 @@ const ToolLine = ({
   connected,
   words,
   onChange,
+  onBlock,
 }: {
   tool: AppTool;
   editable: boolean;
   connected: boolean;
   words: AppIntegrationWords;
   onChange: (choice: AppToolChoice) => void;
+  onBlock: ((blocked: boolean) => void) | undefined;
 }) => {
   const kind = tool.kind === "read" ? words.readsWord : words.changesWord;
-  let control: ReactNode = null;
-  if (connected) {
-    control = editable ? (
-      <ToolSelect tool={tool} words={words} onChange={onChange} />
-    ) : (
-      <ChoiceWord choice={tool.choice} words={words} />
-    );
-  }
+  // A choice kept that it can't take now: said under its name, as its
+  // Select shows it.
+  const stale =
+    connected &&
+    onBlock === undefined &&
+    tool.unavailable === undefined &&
+    !choicesFor(tool).includes(tool.choice);
+  const selects =
+    connected &&
+    editable &&
+    onBlock === undefined &&
+    tool.unavailable === undefined;
   return (
     <li data-slot="app-tool" {...stylex.props(styles.tool)}>
-      <span {...stylex.props(styles.toolName)} title={tool.description}>
-        <span {...stylex.props(styles.toolKind)}>
-          <Icon
-            icon={tool.kind === "read" ? EyeIcon : PencilIcon}
-            label={kind}
-          />
+      <span {...stylex.props(styles.toolWords)}>
+        <span {...stylex.props(styles.toolName)} title={tool.description}>
+          <span {...stylex.props(styles.toolKind)}>
+            <Icon
+              icon={tool.kind === "read" ? EyeIcon : PencilIcon}
+              label={kind}
+            />
+          </span>
+          <span {...stylex.props(styles.toolText)}>{tool.name}</span>
         </span>
-        <span {...stylex.props(styles.toolText)}>{tool.name}</span>
+        {stale ? (
+          <span {...stylex.props(styles.help)}>{words.staleNote}</span>
+        ) : null}
       </span>
-      <span
-        {...stylex.props(styles.edge, editable && connected && styles.pull)}
-      >
-        {control}
+      <span {...stylex.props(styles.edge, selects && styles.pull)}>
+        <ToolControl
+          tool={tool}
+          editable={editable}
+          connected={connected}
+          words={words}
+          onChange={onChange}
+          onBlock={onBlock}
+        />
       </span>
     </li>
   );
@@ -421,6 +499,7 @@ const GroupLine = ({
   connected,
   words,
   onChange,
+  onBlock,
 }: {
   group: ToolGroup;
   open: boolean;
@@ -431,6 +510,7 @@ const GroupLine = ({
   connected: boolean;
   words: AppIntegrationWords;
   onChange: (changes: readonly { id: string; choice: AppToolChoice }[]) => void;
+  onBlock: ((id: string, blocked: boolean) => void) | undefined;
 }) => {
   const name = group.name ?? words.other;
   const control = editable ? (
@@ -445,8 +525,12 @@ const GroupLine = ({
   ) : (
     <ChoiceWord choice={groupChoice(group)} words={words} />
   );
-  // Before it is connected nothing is set: the counts alone.
-  const choice = connected ? control : null;
+  // Before it is connected nothing is set: the counts alone. A group none
+  // of whose tools can be chosen, and the block view's, have no choice.
+  const choice =
+    connected && onBlock === undefined && group.open.length > 0
+      ? control
+      : null;
   const toolsId = useId();
   return (
     <div
@@ -478,7 +562,10 @@ const GroupLine = ({
           </span>
         </button>
         <span
-          {...stylex.props(styles.edge, editable && connected && styles.pull)}
+          {...stylex.props(
+            styles.edge,
+            editable && choice !== null && styles.pull
+          )}
         >
           {choice}
         </span>
@@ -495,6 +582,13 @@ const GroupLine = ({
               onChange={(next) => {
                 onChange([{ id: tool.id, choice: next }]);
               }}
+              onBlock={
+                onBlock === undefined
+                  ? undefined
+                  : (blocked) => {
+                      onBlock(tool.id, blocked);
+                    }
+              }
             />
           ))}
         </ul>
@@ -511,6 +605,7 @@ export const GroupRows = ({
   connected,
   words,
   onChange,
+  onBlock,
 }: {
   tools: readonly AppTool[];
   query?: string;
@@ -518,6 +613,8 @@ export const GroupRows = ({
   connected: boolean;
   words: AppIntegrationWords;
   onChange: (changes: readonly { id: string; choice: AppToolChoice }[]) => void;
+  /** The block view's change (`AppPageProps.onBlock`). */
+  onBlock?: (id: string, blocked: boolean) => void;
 }) => {
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const searching = query.trim() !== "";
@@ -561,6 +658,7 @@ export const GroupRows = ({
             connected={connected}
             words={words}
             onChange={onChange}
+            onBlock={onBlock}
           />
         );
       })}
@@ -568,51 +666,68 @@ export const GroupRows = ({
   );
 };
 
-/** What Grasp may do: every group as a setting row, searchable in the card's head. */
+/**
+ * What Grasp may do: every group as a setting row, searchable in the card's head; under its title
+ * the host's line of whose choices they are, and its notices above the groups.
+ */
 const MayDo = ({
   app,
   editable,
   words,
   onToolsChange,
+  head,
+  notes,
+  onBlock,
 }: {
   app: App;
   editable: boolean;
   words: AppIntegrationWords;
   onToolsChange: AppPageProps["onToolsChange"];
+  head: ReactNode;
+  notes: ReactNode;
+  onBlock: AppPageProps["onBlock"];
 }) => {
   const [query, setQuery] = useState("");
+  const tools = app.tools ?? [];
   return (
     <SectionCard
       variant="grouped"
       flush
       title={words.mayDo}
+      description={head}
       actions={
-        <span {...stylex.props(styles.search)}>
-          <InputGroup size="sm">
-            <InputGroupAddon>
-              <Icon icon={SearchIcon} />
-            </InputGroupAddon>
-            <InputGroupInput
-              type="search"
-              aria-label={words.searchTools}
-              placeholder={words.searchTools}
-              value={query}
-              onValueChange={setQuery}
-            />
-          </InputGroup>
-        </span>
+        tools.length === 0 ? null : (
+          <span {...stylex.props(styles.search)}>
+            <InputGroup size="sm">
+              <InputGroupAddon>
+                <Icon icon={SearchIcon} />
+              </InputGroupAddon>
+              <InputGroupInput
+                type="search"
+                aria-label={words.searchTools}
+                placeholder={words.searchTools}
+                value={query}
+                onValueChange={setQuery}
+              />
+            </InputGroup>
+          </span>
+        )
       }
     >
-      <GroupRows
-        tools={app.tools ?? []}
-        query={query}
-        editable={editable}
-        connected={app.connection !== undefined}
-        words={words}
-        onChange={(changes) => {
-          onToolsChange?.(changes);
-        }}
-      />
+      {notes}
+      {tools.length === 0 ? null : (
+        <GroupRows
+          tools={tools}
+          query={query}
+          editable={editable}
+          connected={app.chosen ?? app.connection !== undefined}
+          words={words}
+          onChange={(changes) => {
+            onToolsChange?.(changes);
+          }}
+          onBlock={onBlock}
+        />
+      )}
     </SectionCard>
   );
 };
@@ -839,6 +954,9 @@ export const AppPage = ({
   app,
   editable = false,
   onToolsChange,
+  toolsHead,
+  toolsNotes,
+  onBlock,
   onForWhomChange,
   accountActions,
   accountNote,
@@ -853,12 +971,15 @@ export const AppPage = ({
     app.connections ?? (app.connection === undefined ? [] : [app.connection]);
   const used = (app.workflows ?? []).length > 0;
   const tools =
-    app.tools === undefined || app.tools.length === 0 ? null : (
+    (app.tools ?? []).length === 0 && toolsNotes === undefined ? null : (
       <MayDo
         app={app}
         editable={editable}
         words={words}
         onToolsChange={onToolsChange}
+        head={toolsHead}
+        notes={toolsNotes}
+        onBlock={onBlock}
       />
     );
   const offer =

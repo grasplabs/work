@@ -223,7 +223,7 @@ import {
   allowReadTools,
   blockConnectorTool,
   blockSuiteTool,
-  setToolChoice,
+  setToolChoices,
   suiteTools,
   toolChoicesFor,
   toolChoicesView,
@@ -494,8 +494,8 @@ export default class Connect
     return await toolChoicesView(this.env, request);
   }
 
-  async setToolChoice(request: unknown): Promise<void> {
-    await setToolChoice(this.env, request);
+  async setToolChoices(request: unknown): Promise<void> {
+    await setToolChoices(this.env, request);
   }
 
   async allowReadTools(request: unknown): Promise<{ allowed: number }> {

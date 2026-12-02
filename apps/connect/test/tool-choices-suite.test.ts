@@ -35,7 +35,11 @@ const set = async (
   choice: "never" | "read" | "write"
 ): Promise<string> =>
   await outcome(
-    exports.default.setToolChoice({ person, connectionId, tool, choice })
+    exports.default.setToolChoices({
+      person,
+      connectionId,
+      choices: [{ tool, choice }],
+    })
   );
 
 /** The choices stored for `connectionId`'s tools, by tool. */
@@ -115,7 +119,7 @@ describe("a suite connection's tool, called by the chat's agent", () => {
       "agent-chat",
       "interactive"
     );
-    // Stored as it can't be set (`setToolChoice` refuses it): as a choice
+    // Stored as it can't be set (`setToolChoices` refuses it): as a choice
     // made when the tool still only read would be, after a release made
     // it a change.
     await choose(connection.id, "items.send", "read");
@@ -207,6 +211,7 @@ describe("a tool's choice", () => {
             choice: "read",
             provider: "microsoft",
             outcome: "ok",
+            tools: 1,
           },
         },
       ],
@@ -230,6 +235,71 @@ describe("a tool's choice", () => {
       writeOfRead: "connection.tool_only_reads",
       unknown: "connect.action_not_found",
       stored: { "items.send": "write" },
+    });
+  });
+
+  it("is set for several tools at once, all or none, in one event counting the choices it changed", async () => {
+    const connection = await connectionTo("sample");
+    const owner = connection.person;
+    /** Sets `choices` of the connection's tools at once, as a group's Select does. */
+    const setAll = async (
+      choices: { tool: string; choice: "never" | "read" | "write" }[]
+    ): Promise<string> =>
+      await outcome(
+        exports.default.setToolChoices({
+          person: owner,
+          connectionId: connection.id,
+          choices,
+        })
+      );
+
+    const oneRefused = await setAll([
+      { tool: "items.list", choice: "read" },
+      { tool: "items.send", choice: "read" },
+    ]);
+    const afterRefusal = await stored(connection.id);
+    const twice = await setAll([
+      { tool: "items.list", choice: "read" },
+      { tool: "items.list", choice: "never" },
+    ]);
+    const group = await setAll([
+      { tool: "items.list", choice: "read" },
+      { tool: "items.send", choice: "write" },
+    ]);
+    const again = await setAll([
+      { tool: "items.list", choice: "read" },
+      { tool: "items.send", choice: "write" },
+    ]);
+    const oneChanged = await setAll([
+      { tool: "items.list", choice: "read" },
+      { tool: "items.send", choice: "never" },
+    ]);
+    const events = await audit.events();
+
+    expect({
+      oneRefused,
+      afterRefusal,
+      twice,
+      group,
+      again,
+      oneChanged,
+      stored: await stored(connection.id),
+      chosen: events
+        .filter(({ action }) => action === "connection.tool.chosen")
+        .map(({ detail }) => detail),
+    }).toStrictEqual({
+      oneRefused: "connection.tool_not_read_only",
+      // Nothing of a refused change is written, its other tools' included.
+      afterRefusal: {},
+      twice: "connection.invalid",
+      group: "ok",
+      again: "ok",
+      oneChanged: "ok",
+      stored: { "items.list": "read", "items.send": "never" },
+      chosen: [
+        { choice: "mixed", provider: "microsoft", outcome: "ok", tools: 2 },
+        { choice: "mixed", provider: "microsoft", outcome: "ok", tools: 1 },
+      ],
     });
   });
 
@@ -257,11 +327,10 @@ describe("a tool's choice", () => {
     });
 
     const raced = await outcome(
-      racing.setToolChoice({
+      racing.setToolChoices({
         person: connection.person,
         connectionId: connection.id,
-        tool: "items.list",
-        choice: "read",
+        choices: [{ tool: "items.list", choice: "read" }],
       })
     );
 
