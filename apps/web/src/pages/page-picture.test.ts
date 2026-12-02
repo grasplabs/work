@@ -75,7 +75,7 @@ const framed = () => {
   const contracts = contractsOf(capture);
   const { port1, port2 } = new MessageChannel();
   closes.push(
-    openBridge(port1, pictureTarget(contracts), () => {}),
+    openBridge(port1, pictureTarget(contracts, "de"), () => {}),
     () => {
       port1.close();
       port2.close();
@@ -143,7 +143,8 @@ describe(pictureTarget, () => {
         ok: true,
         value: standInAnswer(
           "invoices.list",
-          contracts.get("invoices.list") ?? null
+          contracts.get("invoices.list") ?? null,
+          "de"
         ),
       },
       count: { ok: true, value: null },
@@ -152,14 +153,16 @@ describe(pictureTarget, () => {
         ok: true,
         value: standInAnswer(
           "people.user",
-          contracts.get("people.user") ?? null
+          contracts.get("people.user") ?? null,
+          "de"
         ),
       },
       people: {
         ok: true,
         value: standInAnswer(
           "people.search",
-          contracts.get("people.search") ?? null
+          contracts.get("people.search") ?? null,
+          "de"
         ),
       },
       mutation: "function.not_found",
@@ -196,7 +199,8 @@ describe(pictureTarget, () => {
           ok: true,
           value: standInAnswer(
             "invoices.list",
-            contracts.get("invoices.list") ?? null
+            contracts.get("invoices.list") ?? null,
+            "de"
           ),
         },
       },

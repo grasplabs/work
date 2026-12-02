@@ -116,7 +116,8 @@ const isSnapshotCallback = (
   value instanceof RpcStub;
 
 export const pictureTarget = (
-  contracts: ReadonlyMap<string, ValueDescriptor | null>
+  contracts: ReadonlyMap<string, ValueDescriptor | null>,
+  language: string
 ): FrameTarget => {
   const answer = (request: string) => {
     const reference = referenceOf(request);
@@ -127,7 +128,8 @@ export const pictureTarget = (
       ok: true,
       value: standInAnswer(
         reference.name,
-        contracts.get(reference.name) ?? null
+        contracts.get(reference.name) ?? null,
+        language
       ),
     };
   };
@@ -207,6 +209,8 @@ export const takePicture = async (
   capture: PreviewCapture
 ): Promise<Uint8Array | undefined> => {
   const contracts = contractsOf(capture);
+  // The page's language, which the frame's own words speak too.
+  const language = document.documentElement.lang;
   const frame = pictureFrame();
   const stopped = new AbortController();
   const cleanups: (() => void)[] = [];
@@ -229,7 +233,7 @@ export const takePicture = async (
       load,
       artifact: capture.artifact,
       token: capture.frameToken,
-      lang: document.documentElement.lang,
+      lang: language,
     })}`;
     document.body.append(frame);
     await ready;
@@ -242,7 +246,7 @@ export const takePicture = async (
     const acts = new MessageChannel();
     const picture = new MessageChannel();
     cleanups.push(
-      openBridge(bridge.port1, pictureTarget(contracts), () => {
+      openBridge(bridge.port1, pictureTarget(contracts, language), () => {
         stopped.abort();
       }),
       openFilePort(files.port1),

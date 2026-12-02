@@ -1,56 +1,15 @@
 {
-  "strings": {
-    "firstName": [
-      "Alex",
-      "Sam",
-      "Jamie",
-      "Robin",
-      "Kim",
-      "Noa",
-      "Lou",
-      "Charlie"
-    ],
-    "lastName": [
-      "Morgan",
-      "Rivera",
-      "Chen",
-      "Patel",
-      "Jansen",
-      "de Vries",
-      "Okafor",
-      "Lindqvist"
-    ],
+  "neutral": {
+    "firstName": ["Alex", "Sam", "Jamie", "Robin", "Kim", "Noa"],
+    "lastName": ["Morgan", "Rivera", "Chen", "Patel", "Jansen", "Okafor"],
     "fullName": [
       "Alex Morgan",
       "Sam Rivera",
       "Jamie Chen",
       "Robin Patel",
       "Kim Jansen",
-      "Noa de Vries",
-      "Lou Okafor",
-      "Charlie Lindqvist"
+      "Noa Okafor"
     ],
-    "jobTitle": [
-      "Account manager",
-      "Office manager",
-      "Project lead",
-      "Controller",
-      "Support specialist",
-      "Buyer",
-      "HR advisor",
-      "Planner"
-    ],
-    "department": [
-      "Finance",
-      "Sales",
-      "Operations",
-      "Customer service",
-      "HR",
-      "Purchasing",
-      "IT",
-      "Marketing"
-    ],
-    "role": ["Owner", "Reviewer", "Approver", "Member", "Lead", "Viewer"],
     "company": [
       "Northwind Supplies",
       "Bluebird Studio",
@@ -60,24 +19,6 @@
       "Riverside Foods",
       "Cobalt Engineering",
       "Fernway Health"
-    ],
-    "industry": [
-      "Logistics",
-      "Construction",
-      "Healthcare",
-      "Retail",
-      "Manufacturing",
-      "Professional services",
-      "Hospitality",
-      "Education"
-    ],
-    "costCentre": [
-      "CC-100 Head office",
-      "CC-210 Sales",
-      "CC-320 Warehouse",
-      "CC-410 Service",
-      "CC-520 Projects",
-      "CC-630 IT"
     ],
     "phone": [
       "+1 202 555 0143",
@@ -103,117 +44,19 @@
       "21 Mill Square",
       "66 Orchard Avenue"
     ],
-    "postcode": [
-      "1011 AB",
-      "2511 CD",
-      "3511 EF",
-      "5611 GH",
-      "9711 JK",
-      "6211 LM"
-    ],
+    "postcode": ["1011 AB", "10115", "28001", "75001", "2511 CD", "80331"],
     "city": [
       "Amsterdam",
-      "Rotterdam",
+      "Berlin",
+      "Madrid",
+      "Lyon",
       "Utrecht",
-      "Eindhoven",
-      "Groningen",
-      "Maastricht",
-      "Antwerp",
-      "Cologne"
-    ],
-    "country": [
-      "Netherlands",
-      "Belgium",
-      "Germany",
-      "France",
-      "Spain",
-      "Denmark"
+      "Munich",
+      "Valencia",
+      "Ghent"
     ],
     "currency": ["EUR", "USD", "GBP", "CHF", "SEK", "DKK"],
-    "paymentTerms": [
-      "14 days",
-      "30 days",
-      "Net 30",
-      "On receipt",
-      "60 days",
-      "21 days"
-    ],
-    "period": [
-      "January 2026",
-      "February 2026",
-      "March 2026",
-      "Q1 2026",
-      "Q4 2025",
-      "Week 11"
-    ],
-    "task": [
-      "Send the quote",
-      "Check the delivery",
-      "Update the planning",
-      "Call back the customer",
-      "Approve the invoice",
-      "Prepare the meeting",
-      "Review the contract",
-      "Order new stock"
-    ],
-    "project": [
-      "Office move",
-      "Website refresh",
-      "New warehouse",
-      "Customer portal",
-      "Year-end close",
-      "Fleet renewal",
-      "Onboarding plan",
-      "Supplier review"
-    ],
-    "priority": ["Low", "Normal", "Medium", "High", "Urgent", "Critical"],
-    "status": ["Open", "In progress", "Waiting", "Done", "Planned", "On hold"],
-    "tag": ["urgent", "follow-up", "internal", "customer", "q1", "review"],
-    "note": [
-      "Waiting for approval",
-      "Sent on Monday",
-      "Needs a second look",
-      "All set",
-      "Follow up next week",
-      "Checked and filed",
-      "Called, no answer",
-      "Agreed by phone"
-    ],
-    "description": [
-      "Quarterly maintenance of the main production line, including a safety check.",
-      "Replacement of the laptops in the sales team before the new season.",
-      "Monthly delivery of office supplies to all three locations.",
-      "Review of the service contract ahead of the renewal date.",
-      "Setup of the new customer portal with single sign-on.",
-      "Inventory count at the central warehouse after the stock move."
-    ],
-    "product": [
-      "Standing desk",
-      "Office chair",
-      "Laptop stand",
-      "Safety boots",
-      "Pallet wrap",
-      "Coffee beans 1 kg",
-      "LED panel",
-      "Label printer"
-    ],
-    "service": [
-      "Monthly maintenance",
-      "Cleaning service",
-      "IT support",
-      "Consulting hours",
-      "Installation",
-      "Training session"
-    ],
-    "unit": ["pcs", "hours", "boxes", "kg", "pallets", "m2"],
-    "warehouse": [
-      "Central warehouse",
-      "North depot",
-      "South depot",
-      "Store room A",
-      "Overflow hall",
-      "Returns bay"
-    ],
+    "unit": ["pcs", "h", "kg", "m", "box", "pallet"],
     "asset": [
       "Van 03",
       "Forklift 2",
@@ -222,175 +65,1629 @@
       "Truck 12",
       "Drill set 4"
     ],
-    "location": [
-      "Head office",
-      "Rotterdam site",
-      "North depot",
-      "Client site",
-      "Remote",
-      "Showroom"
-    ],
-    "leaveType": [
-      "Holiday",
-      "Sick leave",
-      "Parental leave",
-      "Special leave",
-      "Training",
-      "Compensation hours"
-    ],
-    "contractType": [
-      "Permanent",
-      "Fixed term",
-      "Freelance",
-      "Internship",
-      "Part-time",
-      "On call"
-    ],
-    "ticketSubject": [
-      "Cannot log in",
-      "Invoice not received",
-      "Delivery is late",
-      "Wrong item shipped",
-      "Request for a quote",
-      "Printer offline",
-      "Change of address",
-      "Question about my order"
-    ],
-    "channel": ["Email", "Phone", "Chat", "Web form", "Teams", "In person"],
-    "severity": ["Low", "Minor", "Medium", "Major", "High", "Critical"],
-    "ledgerAccount": [
-      "Office supplies",
-      "Travel",
-      "Software",
-      "Rent",
-      "Marketing",
-      "Consultancy",
-      "Utilities",
-      "Training"
-    ],
-    "budgetLine": [
-      "Hardware 2026",
-      "Events",
-      "Recruitment",
-      "Facilities",
-      "Licences",
-      "Fleet"
-    ],
     "fileName": [
       "contract-2026-03.pdf",
       "quote-1042.pdf",
-      "photo-site-visit.jpg",
-      "timesheet-week-11.xlsx",
-      "minutes-board.docx",
+      "site-visit.jpg",
+      "week-11.xlsx",
+      "minutes.docx",
       "price-list-2026.pdf"
     ],
-    "documentType": [
-      "Invoice",
-      "Contract",
-      "Quote",
-      "Report",
-      "Policy",
-      "Receipt"
+    "label": ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"]
+  },
+  "localized": {
+    "en": {
+      "jobTitle": [
+        "Account manager",
+        "Office manager",
+        "Project lead",
+        "Controller",
+        "Support specialist",
+        "Buyer"
+      ],
+      "department": [
+        "Finance",
+        "Sales",
+        "Operations",
+        "Customer service",
+        "HR",
+        "Purchasing"
+      ],
+      "role": ["Owner", "Reviewer", "Approver", "Member", "Lead", "Viewer"],
+      "industry": [
+        "Logistics",
+        "Construction",
+        "Healthcare",
+        "Retail",
+        "Manufacturing",
+        "Hospitality"
+      ],
+      "costCentre": [
+        "Head office",
+        "Sales",
+        "Warehouse",
+        "Service",
+        "Projects",
+        "IT"
+      ],
+      "country": [
+        "Netherlands",
+        "Germany",
+        "Spain",
+        "France",
+        "Belgium",
+        "Austria"
+      ],
+      "paymentTerms": [
+        "14 days",
+        "30 days",
+        "Net 30",
+        "On receipt",
+        "60 days",
+        "21 days"
+      ],
+      "period": [
+        "January 2026",
+        "February 2026",
+        "March 2026",
+        "Q1 2026",
+        "Q4 2025",
+        "Week 11"
+      ],
+      "task": [
+        "Send the quote",
+        "Check the delivery",
+        "Update the planning",
+        "Call back the customer",
+        "Approve the invoice",
+        "Review the contract"
+      ],
+      "project": [
+        "Office move",
+        "Website refresh",
+        "New warehouse",
+        "Customer portal",
+        "Year-end close",
+        "Fleet renewal"
+      ],
+      "priority": ["Low", "Normal", "Medium", "High", "Urgent", "Critical"],
+      "status": [
+        "Open",
+        "In progress",
+        "Waiting",
+        "Done",
+        "Planned",
+        "On hold"
+      ],
+      "tag": ["urgent", "follow-up", "internal", "customer", "review", "q1"],
+      "note": [
+        "Waiting for approval",
+        "Sent on Monday",
+        "Needs a second look",
+        "All set",
+        "Follow up next week",
+        "Agreed by phone"
+      ],
+      "description": [
+        "Quarterly maintenance of the production line.",
+        "New laptops for the sales team.",
+        "Monthly delivery of office supplies.",
+        "Review of the service contract before renewal.",
+        "Setup of the new customer portal.",
+        "Stock count after the warehouse move."
+      ],
+      "product": [
+        "Standing desk",
+        "Office chair",
+        "Laptop stand",
+        "Safety boots",
+        "Coffee beans 1 kg",
+        "Label printer"
+      ],
+      "service": [
+        "Monthly maintenance",
+        "Cleaning",
+        "IT support",
+        "Consulting",
+        "Installation",
+        "Training"
+      ],
+      "warehouse": [
+        "Central warehouse",
+        "North depot",
+        "South depot",
+        "Store room A",
+        "Returns bay",
+        "Overflow hall"
+      ],
+      "location": [
+        "Head office",
+        "Main site",
+        "North depot",
+        "Client site",
+        "Remote",
+        "Showroom"
+      ],
+      "leaveType": [
+        "Holiday",
+        "Sick leave",
+        "Parental leave",
+        "Special leave",
+        "Training",
+        "Time off in lieu"
+      ],
+      "contractType": [
+        "Permanent",
+        "Fixed term",
+        "Freelance",
+        "Internship",
+        "Part-time",
+        "On call"
+      ],
+      "ticketSubject": [
+        "Cannot log in",
+        "Invoice not received",
+        "Delivery is late",
+        "Wrong item shipped",
+        "Request for a quote",
+        "Change of address"
+      ],
+      "channel": ["Email", "Phone", "Chat", "Web form", "Teams", "In person"],
+      "severity": ["Low", "Minor", "Medium", "Major", "High", "Critical"],
+      "ledgerAccount": [
+        "Office supplies",
+        "Travel",
+        "Software",
+        "Rent",
+        "Marketing",
+        "Consultancy"
+      ],
+      "budgetLine": [
+        "Hardware",
+        "Events",
+        "Recruitment",
+        "Facilities",
+        "Licences",
+        "Fleet"
+      ],
+      "documentType": [
+        "Invoice",
+        "Contract",
+        "Quote",
+        "Report",
+        "Policy",
+        "Receipt"
+      ]
+    },
+    "de": {
+      "jobTitle": [
+        "Kundenbetreuer",
+        "Büroleiterin",
+        "Projektleiter",
+        "Controllerin",
+        "Supportmitarbeiter",
+        "Einkäuferin"
+      ],
+      "department": [
+        "Finanzen",
+        "Vertrieb",
+        "Betrieb",
+        "Kundendienst",
+        "Personal",
+        "Einkauf"
+      ],
+      "role": [
+        "Inhaber",
+        "Prüfer",
+        "Freigeber",
+        "Mitglied",
+        "Leitung",
+        "Leser"
+      ],
+      "industry": [
+        "Logistik",
+        "Bau",
+        "Gesundheit",
+        "Einzelhandel",
+        "Produktion",
+        "Gastgewerbe"
+      ],
+      "costCentre": [
+        "Zentrale",
+        "Vertrieb",
+        "Lager",
+        "Service",
+        "Projekte",
+        "IT"
+      ],
+      "country": [
+        "Niederlande",
+        "Deutschland",
+        "Spanien",
+        "Frankreich",
+        "Belgien",
+        "Österreich"
+      ],
+      "paymentTerms": [
+        "14 Tage",
+        "30 Tage",
+        "Netto 30",
+        "Sofort",
+        "60 Tage",
+        "21 Tage"
+      ],
+      "period": [
+        "Januar 2026",
+        "Februar 2026",
+        "März 2026",
+        "Q1 2026",
+        "Q4 2025",
+        "KW 11"
+      ],
+      "task": [
+        "Angebot senden",
+        "Lieferung prüfen",
+        "Planung aktualisieren",
+        "Kunden zurückrufen",
+        "Rechnung freigeben",
+        "Vertrag prüfen"
+      ],
+      "project": [
+        "Büroumzug",
+        "Neue Website",
+        "Neues Lager",
+        "Kundenportal",
+        "Jahresabschluss",
+        "Fuhrpark erneuern"
+      ],
+      "priority": [
+        "Niedrig",
+        "Normal",
+        "Mittel",
+        "Hoch",
+        "Dringend",
+        "Kritisch"
+      ],
+      "status": [
+        "Offen",
+        "In Arbeit",
+        "Wartend",
+        "Erledigt",
+        "Geplant",
+        "Pausiert"
+      ],
+      "tag": ["dringend", "nachfassen", "intern", "kunde", "prüfen", "q1"],
+      "note": [
+        "Wartet auf Freigabe",
+        "Am Montag gesendet",
+        "Bitte nochmals prüfen",
+        "Alles erledigt",
+        "Nächste Woche nachfassen",
+        "Telefonisch vereinbart"
+      ],
+      "description": [
+        "Quartalswartung der Produktionslinie.",
+        "Neue Laptops für den Vertrieb.",
+        "Monatliche Lieferung von Büromaterial.",
+        "Prüfung des Servicevertrags vor der Verlängerung.",
+        "Einrichtung des neuen Kundenportals.",
+        "Inventur nach dem Lagerumzug."
+      ],
+      "product": [
+        "Stehschreibtisch",
+        "Bürostuhl",
+        "Laptopständer",
+        "Sicherheitsschuhe",
+        "Kaffeebohnen 1 kg",
+        "Etikettendrucker"
+      ],
+      "service": [
+        "Monatliche Wartung",
+        "Reinigung",
+        "IT-Support",
+        "Beratung",
+        "Installation",
+        "Schulung"
+      ],
+      "warehouse": [
+        "Zentrallager",
+        "Lager Nord",
+        "Lager Süd",
+        "Lagerraum A",
+        "Retourenlager",
+        "Ausweichhalle"
+      ],
+      "location": [
+        "Zentrale",
+        "Hauptstandort",
+        "Lager Nord",
+        "Beim Kunden",
+        "Remote",
+        "Ausstellungsraum"
+      ],
+      "leaveType": [
+        "Urlaub",
+        "Krankheit",
+        "Elternzeit",
+        "Sonderurlaub",
+        "Weiterbildung",
+        "Überstundenausgleich"
+      ],
+      "contractType": [
+        "Unbefristet",
+        "Befristet",
+        "Freiberuflich",
+        "Praktikum",
+        "Teilzeit",
+        "Auf Abruf"
+      ],
+      "ticketSubject": [
+        "Anmeldung nicht möglich",
+        "Rechnung nicht erhalten",
+        "Lieferung verspätet",
+        "Falscher Artikel geliefert",
+        "Angebotsanfrage",
+        "Adressänderung"
+      ],
+      "channel": [
+        "E-Mail",
+        "Telefon",
+        "Chat",
+        "Webformular",
+        "Teams",
+        "Persönlich"
+      ],
+      "severity": [
+        "Niedrig",
+        "Gering",
+        "Mittel",
+        "Erheblich",
+        "Hoch",
+        "Kritisch"
+      ],
+      "ledgerAccount": [
+        "Büromaterial",
+        "Reisekosten",
+        "Software",
+        "Miete",
+        "Marketing",
+        "Beratung"
+      ],
+      "budgetLine": [
+        "Hardware",
+        "Veranstaltungen",
+        "Recruiting",
+        "Gebäude",
+        "Lizenzen",
+        "Fuhrpark"
+      ],
+      "documentType": [
+        "Rechnung",
+        "Vertrag",
+        "Angebot",
+        "Bericht",
+        "Richtlinie",
+        "Beleg"
+      ]
+    },
+    "nl": {
+      "jobTitle": [
+        "Accountmanager",
+        "Officemanager",
+        "Projectleider",
+        "Controller",
+        "Supportmedewerker",
+        "Inkoper"
+      ],
+      "department": [
+        "Financiën",
+        "Verkoop",
+        "Operations",
+        "Klantenservice",
+        "HR",
+        "Inkoop"
+      ],
+      "role": [
+        "Eigenaar",
+        "Beoordelaar",
+        "Goedkeurder",
+        "Lid",
+        "Leider",
+        "Lezer"
+      ],
+      "industry": [
+        "Logistiek",
+        "Bouw",
+        "Zorg",
+        "Retail",
+        "Productie",
+        "Horeca"
+      ],
+      "costCentre": [
+        "Hoofdkantoor",
+        "Verkoop",
+        "Magazijn",
+        "Service",
+        "Projecten",
+        "IT"
+      ],
+      "country": [
+        "Nederland",
+        "Duitsland",
+        "Spanje",
+        "Frankrijk",
+        "België",
+        "Oostenrijk"
+      ],
+      "paymentTerms": [
+        "14 dagen",
+        "30 dagen",
+        "Netto 30",
+        "Direct",
+        "60 dagen",
+        "21 dagen"
+      ],
+      "period": [
+        "Januari 2026",
+        "Februari 2026",
+        "Maart 2026",
+        "K1 2026",
+        "K4 2025",
+        "Week 11"
+      ],
+      "task": [
+        "Offerte versturen",
+        "Levering controleren",
+        "Planning bijwerken",
+        "Klant terugbellen",
+        "Factuur goedkeuren",
+        "Contract nakijken"
+      ],
+      "project": [
+        "Kantoorverhuizing",
+        "Nieuwe website",
+        "Nieuw magazijn",
+        "Klantportaal",
+        "Jaarafsluiting",
+        "Wagenpark vernieuwen"
+      ],
+      "priority": ["Laag", "Normaal", "Gemiddeld", "Hoog", "Urgent", "Kritiek"],
+      "status": ["Open", "Bezig", "Wacht", "Klaar", "Gepland", "In de wacht"],
+      "tag": ["urgent", "opvolgen", "intern", "klant", "nakijken", "k1"],
+      "note": [
+        "Wacht op goedkeuring",
+        "Maandag verstuurd",
+        "Nog een keer nakijken",
+        "Alles geregeld",
+        "Volgende week opvolgen",
+        "Telefonisch afgesproken"
+      ],
+      "description": [
+        "Kwartaalonderhoud van de productielijn.",
+        "Nieuwe laptops voor het verkoopteam.",
+        "Maandelijkse levering van kantoorartikelen.",
+        "Controle van het servicecontract voor verlenging.",
+        "Inrichting van het nieuwe klantportaal.",
+        "Voorraadtelling na de magazijnverhuizing."
+      ],
+      "product": [
+        "Zit-sta-bureau",
+        "Bureaustoel",
+        "Laptopstandaard",
+        "Veiligheidsschoenen",
+        "Koffiebonen 1 kg",
+        "Labelprinter"
+      ],
+      "service": [
+        "Maandelijks onderhoud",
+        "Schoonmaak",
+        "IT-support",
+        "Advies",
+        "Installatie",
+        "Training"
+      ],
+      "warehouse": [
+        "Centraal magazijn",
+        "Depot Noord",
+        "Depot Zuid",
+        "Opslagruimte A",
+        "Retourruimte",
+        "Overloophal"
+      ],
+      "location": [
+        "Hoofdkantoor",
+        "Hoofdvestiging",
+        "Depot Noord",
+        "Bij de klant",
+        "Op afstand",
+        "Showroom"
+      ],
+      "leaveType": [
+        "Vakantie",
+        "Ziekteverlof",
+        "Ouderschapsverlof",
+        "Bijzonder verlof",
+        "Opleiding",
+        "Compensatie-uren"
+      ],
+      "contractType": [
+        "Vast",
+        "Tijdelijk",
+        "Zzp",
+        "Stage",
+        "Deeltijd",
+        "Oproep"
+      ],
+      "ticketSubject": [
+        "Kan niet inloggen",
+        "Factuur niet ontvangen",
+        "Levering te laat",
+        "Verkeerd artikel geleverd",
+        "Offerteaanvraag",
+        "Adreswijziging"
+      ],
+      "channel": [
+        "E-mail",
+        "Telefoon",
+        "Chat",
+        "Webformulier",
+        "Teams",
+        "Persoonlijk"
+      ],
+      "severity": ["Laag", "Klein", "Gemiddeld", "Groot", "Hoog", "Kritiek"],
+      "ledgerAccount": [
+        "Kantoorartikelen",
+        "Reiskosten",
+        "Software",
+        "Huur",
+        "Marketing",
+        "Advieskosten"
+      ],
+      "budgetLine": [
+        "Hardware",
+        "Evenementen",
+        "Werving",
+        "Huisvesting",
+        "Licenties",
+        "Wagenpark"
+      ],
+      "documentType": [
+        "Factuur",
+        "Contract",
+        "Offerte",
+        "Rapport",
+        "Beleid",
+        "Bon"
+      ]
+    },
+    "es": {
+      "jobTitle": [
+        "Gestor de cuentas",
+        "Responsable de oficina",
+        "Jefa de proyecto",
+        "Controller",
+        "Técnico de soporte",
+        "Compradora"
+      ],
+      "department": [
+        "Finanzas",
+        "Ventas",
+        "Operaciones",
+        "Atención al cliente",
+        "RR. HH.",
+        "Compras"
+      ],
+      "role": [
+        "Propietario",
+        "Revisor",
+        "Aprobador",
+        "Miembro",
+        "Responsable",
+        "Lector"
+      ],
+      "industry": [
+        "Logística",
+        "Construcción",
+        "Sanidad",
+        "Comercio",
+        "Fabricación",
+        "Hostelería"
+      ],
+      "costCentre": [
+        "Sede central",
+        "Ventas",
+        "Almacén",
+        "Servicio",
+        "Proyectos",
+        "TI"
+      ],
+      "country": [
+        "Países Bajos",
+        "Alemania",
+        "España",
+        "Francia",
+        "Bélgica",
+        "Austria"
+      ],
+      "paymentTerms": [
+        "14 días",
+        "30 días",
+        "Neto 30",
+        "Al contado",
+        "60 días",
+        "21 días"
+      ],
+      "period": [
+        "Enero 2026",
+        "Febrero 2026",
+        "Marzo 2026",
+        "T1 2026",
+        "T4 2025",
+        "Semana 11"
+      ],
+      "task": [
+        "Enviar el presupuesto",
+        "Revisar la entrega",
+        "Actualizar la planificación",
+        "Llamar al cliente",
+        "Aprobar la factura",
+        "Revisar el contrato"
+      ],
+      "project": [
+        "Mudanza de oficina",
+        "Nueva web",
+        "Nuevo almacén",
+        "Portal de clientes",
+        "Cierre anual",
+        "Renovar la flota"
+      ],
+      "priority": ["Baja", "Normal", "Media", "Alta", "Urgente", "Crítica"],
+      "status": [
+        "Abierto",
+        "En curso",
+        "En espera",
+        "Hecho",
+        "Planificado",
+        "Pausado"
+      ],
+      "tag": ["urgente", "seguimiento", "interno", "cliente", "revisar", "t1"],
+      "note": [
+        "Pendiente de aprobación",
+        "Enviado el lunes",
+        "Revisar otra vez",
+        "Todo listo",
+        "Seguimiento la próxima semana",
+        "Acordado por teléfono"
+      ],
+      "description": [
+        "Mantenimiento trimestral de la línea de producción.",
+        "Portátiles nuevos para el equipo de ventas.",
+        "Entrega mensual de material de oficina.",
+        "Revisión del contrato de servicio antes de renovar.",
+        "Configuración del nuevo portal de clientes.",
+        "Inventario tras la mudanza del almacén."
+      ],
+      "product": [
+        "Escritorio elevable",
+        "Silla de oficina",
+        "Soporte para portátil",
+        "Botas de seguridad",
+        "Café en grano 1 kg",
+        "Impresora de etiquetas"
+      ],
+      "service": [
+        "Mantenimiento mensual",
+        "Limpieza",
+        "Soporte TI",
+        "Consultoría",
+        "Instalación",
+        "Formación"
+      ],
+      "warehouse": [
+        "Almacén central",
+        "Depósito norte",
+        "Depósito sur",
+        "Trastero A",
+        "Zona de devoluciones",
+        "Nave auxiliar"
+      ],
+      "location": [
+        "Sede central",
+        "Planta principal",
+        "Depósito norte",
+        "En el cliente",
+        "En remoto",
+        "Exposición"
+      ],
+      "leaveType": [
+        "Vacaciones",
+        "Baja por enfermedad",
+        "Permiso parental",
+        "Permiso especial",
+        "Formación",
+        "Horas compensadas"
+      ],
+      "contractType": [
+        "Indefinido",
+        "Temporal",
+        "Autónomo",
+        "Prácticas",
+        "Media jornada",
+        "A demanda"
+      ],
+      "ticketSubject": [
+        "No puedo iniciar sesión",
+        "Factura no recibida",
+        "Entrega con retraso",
+        "Artículo equivocado",
+        "Solicitud de presupuesto",
+        "Cambio de dirección"
+      ],
+      "channel": [
+        "Correo",
+        "Teléfono",
+        "Chat",
+        "Formulario web",
+        "Teams",
+        "En persona"
+      ],
+      "severity": ["Baja", "Menor", "Media", "Mayor", "Alta", "Crítica"],
+      "ledgerAccount": [
+        "Material de oficina",
+        "Viajes",
+        "Software",
+        "Alquiler",
+        "Marketing",
+        "Consultoría"
+      ],
+      "budgetLine": [
+        "Hardware",
+        "Eventos",
+        "Selección",
+        "Instalaciones",
+        "Licencias",
+        "Flota"
+      ],
+      "documentType": [
+        "Factura",
+        "Contrato",
+        "Presupuesto",
+        "Informe",
+        "Política",
+        "Recibo"
+      ]
+    },
+    "fr": {
+      "jobTitle": [
+        "Chargé de clientèle",
+        "Responsable administratif",
+        "Cheffe de projet",
+        "Contrôleur de gestion",
+        "Technicien support",
+        "Acheteuse"
+      ],
+      "department": [
+        "Finance",
+        "Ventes",
+        "Opérations",
+        "Service client",
+        "RH",
+        "Achats"
+      ],
+      "role": [
+        "Propriétaire",
+        "Relecteur",
+        "Approbateur",
+        "Membre",
+        "Responsable",
+        "Lecteur"
+      ],
+      "industry": [
+        "Logistique",
+        "Construction",
+        "Santé",
+        "Commerce",
+        "Industrie",
+        "Hôtellerie"
+      ],
+      "costCentre": [
+        "Siège",
+        "Ventes",
+        "Entrepôt",
+        "Service",
+        "Projets",
+        "Informatique"
+      ],
+      "country": [
+        "Pays-Bas",
+        "Allemagne",
+        "Espagne",
+        "France",
+        "Belgique",
+        "Autriche"
+      ],
+      "paymentTerms": [
+        "14 jours",
+        "30 jours",
+        "Net 30",
+        "À réception",
+        "60 jours",
+        "21 jours"
+      ],
+      "period": [
+        "Janvier 2026",
+        "Février 2026",
+        "Mars 2026",
+        "T1 2026",
+        "T4 2025",
+        "Semaine 11"
+      ],
+      "task": [
+        "Envoyer le devis",
+        "Vérifier la livraison",
+        "Mettre à jour le planning",
+        "Rappeler le client",
+        "Valider la facture",
+        "Relire le contrat"
+      ],
+      "project": [
+        "Déménagement des bureaux",
+        "Nouveau site web",
+        "Nouvel entrepôt",
+        "Portail client",
+        "Clôture annuelle",
+        "Renouveler la flotte"
+      ],
+      "priority": [
+        "Basse",
+        "Normale",
+        "Moyenne",
+        "Haute",
+        "Urgente",
+        "Critique"
+      ],
+      "status": [
+        "Ouvert",
+        "En cours",
+        "En attente",
+        "Terminé",
+        "Planifié",
+        "Suspendu"
+      ],
+      "tag": ["urgent", "relance", "interne", "client", "à revoir", "t1"],
+      "note": [
+        "En attente de validation",
+        "Envoyé lundi",
+        "À revoir",
+        "Tout est prêt",
+        "Relancer la semaine prochaine",
+        "Convenu par téléphone"
+      ],
+      "description": [
+        "Maintenance trimestrielle de la ligne de production.",
+        "Nouveaux portables pour l'équipe commerciale.",
+        "Livraison mensuelle de fournitures de bureau.",
+        "Revue du contrat de service avant renouvellement.",
+        "Mise en place du nouveau portail client.",
+        "Inventaire après le déménagement de l'entrepôt."
+      ],
+      "product": [
+        "Bureau assis-debout",
+        "Chaise de bureau",
+        "Support pour portable",
+        "Chaussures de sécurité",
+        "Café en grains 1 kg",
+        "Imprimante d'étiquettes"
+      ],
+      "service": [
+        "Maintenance mensuelle",
+        "Nettoyage",
+        "Support informatique",
+        "Conseil",
+        "Installation",
+        "Formation"
+      ],
+      "warehouse": [
+        "Entrepôt central",
+        "Dépôt nord",
+        "Dépôt sud",
+        "Réserve A",
+        "Zone retours",
+        "Hall annexe"
+      ],
+      "location": [
+        "Siège",
+        "Site principal",
+        "Dépôt nord",
+        "Chez le client",
+        "À distance",
+        "Showroom"
+      ],
+      "leaveType": [
+        "Congés payés",
+        "Arrêt maladie",
+        "Congé parental",
+        "Congé exceptionnel",
+        "Formation",
+        "Récupération"
+      ],
+      "contractType": [
+        "CDI",
+        "CDD",
+        "Indépendant",
+        "Stage",
+        "Temps partiel",
+        "Sur appel"
+      ],
+      "ticketSubject": [
+        "Connexion impossible",
+        "Facture non reçue",
+        "Livraison en retard",
+        "Mauvais article livré",
+        "Demande de devis",
+        "Changement d'adresse"
+      ],
+      "channel": [
+        "E-mail",
+        "Téléphone",
+        "Chat",
+        "Formulaire web",
+        "Teams",
+        "En personne"
+      ],
+      "severity": [
+        "Basse",
+        "Mineure",
+        "Moyenne",
+        "Majeure",
+        "Haute",
+        "Critique"
+      ],
+      "ledgerAccount": [
+        "Fournitures de bureau",
+        "Déplacements",
+        "Logiciels",
+        "Loyer",
+        "Marketing",
+        "Conseil"
+      ],
+      "budgetLine": [
+        "Matériel",
+        "Événements",
+        "Recrutement",
+        "Locaux",
+        "Licences",
+        "Flotte"
+      ],
+      "documentType": [
+        "Facture",
+        "Contrat",
+        "Devis",
+        "Rapport",
+        "Politique",
+        "Reçu"
+      ]
+    }
+  },
+  "names": {
+    "firstName": [
+      "first name",
+      "given name",
+      "firstname",
+      "vorname",
+      "voornaam",
+      "nombre de pila",
+      "prenom"
     ],
-    "label": [
-      "Alpha",
-      "Beta",
-      "Gamma",
-      "Delta",
-      "Epsilon",
-      "Zeta",
-      "Eta",
-      "Theta"
+    "lastName": [
+      "last name",
+      "surname",
+      "lastname",
+      "family name",
+      "nachname",
+      "achternaam",
+      "apellido",
+      "nom de famille"
+    ],
+    "jobTitle": [
+      "job title",
+      "function",
+      "position",
+      "berufsbezeichnung",
+      "stelle",
+      "functie",
+      "puesto",
+      "cargo",
+      "fonction",
+      "poste"
+    ],
+    "department": [
+      "department",
+      "team",
+      "abteilung",
+      "afdeling",
+      "departamento",
+      "departement"
+    ],
+    "role": ["role", "rolle", "rol"],
+    "company": [
+      "company",
+      "organisation",
+      "organization",
+      "customer",
+      "client",
+      "supplier",
+      "vendor",
+      "account",
+      "firma",
+      "unternehmen",
+      "kunde",
+      "lieferant",
+      "klant",
+      "leverancier",
+      "bedrijf",
+      "relatie",
+      "empresa",
+      "cliente",
+      "proveedor",
+      "societe",
+      "entreprise",
+      "fournisseur"
+    ],
+    "industry": ["industry", "sector", "branche", "industria", "secteur"],
+    "costCentre": [
+      "cost centre",
+      "cost center",
+      "kostenstelle",
+      "kostenplaats",
+      "centro de coste",
+      "centre de cout"
+    ],
+    "phone": [
+      "phone",
+      "mobile",
+      "tel",
+      "telefon",
+      "telefoon",
+      "telefono",
+      "telephone",
+      "movil",
+      "portable"
+    ],
+    "website": ["website", "homepage", "webseite", "sitio web", "site web"],
+    "street": [
+      "street",
+      "address",
+      "strasse",
+      "anschrift",
+      "adresse",
+      "adres",
+      "straat",
+      "calle",
+      "direccion",
+      "rue"
+    ],
+    "postcode": [
+      "postcode",
+      "postal code",
+      "zip",
+      "plz",
+      "postleitzahl",
+      "codigo postal",
+      "code postal"
+    ],
+    "city": [
+      "city",
+      "town",
+      "stadt",
+      "ort",
+      "plaats",
+      "stad",
+      "ciudad",
+      "localidad",
+      "ville"
+    ],
+    "country": ["country", "land", "pais", "pays"],
+    "currency": [
+      "currency",
+      "wahrung",
+      "valuta",
+      "moneda",
+      "devise",
+      "waehrung"
+    ],
+    "paymentTerms": [
+      "payment terms",
+      "terms",
+      "zahlungsziel",
+      "zahlungsbedingungen",
+      "betaaltermijn",
+      "condiciones de pago",
+      "conditions de paiement"
+    ],
+    "period": [
+      "period",
+      "month",
+      "quarter",
+      "zeitraum",
+      "monat",
+      "quartal",
+      "periode",
+      "maand",
+      "kwartaal",
+      "periodo",
+      "mes",
+      "trimestre",
+      "mois"
+    ],
+    "ticketSubject": [
+      "ticket subject",
+      "subject",
+      "issue",
+      "betreff",
+      "onderwerp",
+      "asunto",
+      "sujet",
+      "objet"
+    ],
+    "project": ["project", "projekt", "proyecto", "projet"],
+    "priority": [
+      "priority",
+      "prioritat",
+      "prioriteit",
+      "prioridad",
+      "priorite",
+      "prioritaet"
+    ],
+    "status": [
+      "status",
+      "stage",
+      "state",
+      "phase",
+      "fase",
+      "estado",
+      "statut",
+      "etat"
+    ],
+    "tag": [
+      "tag",
+      "tags",
+      "label",
+      "labels",
+      "schlagwort",
+      "etiqueta",
+      "etiquette"
+    ],
+    "description": [
+      "description",
+      "details",
+      "body",
+      "beschreibung",
+      "omschrijving",
+      "beschrijving",
+      "descripcion"
+    ],
+    "note": [
+      "note",
+      "notes",
+      "comment",
+      "remark",
+      "reason",
+      "message",
+      "notiz",
+      "kommentar",
+      "bemerkung",
+      "opmerking",
+      "notitie",
+      "nota",
+      "comentario",
+      "commentaire",
+      "remarque"
+    ],
+    "product": [
+      "product",
+      "item",
+      "article",
+      "produkt",
+      "artikel",
+      "producto",
+      "articulo",
+      "produit"
+    ],
+    "service": [
+      "service",
+      "dienstleistung",
+      "dienst",
+      "servicio",
+      "prestation"
+    ],
+    "unit": ["unit", "uom", "einheit", "eenheid", "unidad", "unite"],
+    "warehouse": [
+      "warehouse",
+      "depot",
+      "lager",
+      "magazijn",
+      "almacen",
+      "entrepot"
+    ],
+    "asset": [
+      "asset",
+      "vehicle",
+      "machine",
+      "equipment",
+      "fahrzeug",
+      "gerat",
+      "voertuig",
+      "vehiculo",
+      "equipo",
+      "vehicule",
+      "geraet"
+    ],
+    "location": [
+      "location",
+      "site",
+      "office",
+      "standort",
+      "locatie",
+      "vestiging",
+      "ubicacion",
+      "sede",
+      "lieu"
+    ],
+    "leaveType": [
+      "leave type",
+      "leave",
+      "absence",
+      "urlaubsart",
+      "urlaub",
+      "abwesenheit",
+      "verlof",
+      "verzuim",
+      "ausencia",
+      "vacaciones",
+      "permiso",
+      "conge"
+    ],
+    "contractType": [
+      "contract type",
+      "employment",
+      "vertragsart",
+      "dienstverband",
+      "contrato",
+      "type de contrat"
+    ],
+    "channel": ["channel", "source", "kanal", "kanaal", "canal"],
+    "severity": [
+      "severity",
+      "impact",
+      "urgency",
+      "schweregrad",
+      "ernst",
+      "gravedad",
+      "gravite"
+    ],
+    "ledgerAccount": [
+      "ledger",
+      "gl account",
+      "sachkonto",
+      "grootboek",
+      "cuenta contable",
+      "compte"
+    ],
+    "budgetLine": ["budget", "budgetposten"],
+    "fileName": [
+      "file name",
+      "filename",
+      "attachment",
+      "datei",
+      "dateiname",
+      "bestand",
+      "bijlage",
+      "archivo",
+      "adjunto",
+      "fichier",
+      "piece jointe"
+    ],
+    "documentType": [
+      "document type",
+      "doc type",
+      "kind",
+      "type",
+      "dokumentart",
+      "documenttype",
+      "tipo"
+    ],
+    "fullName": [
+      "owner",
+      "assignee",
+      "contact",
+      "person",
+      "employee",
+      "manager",
+      "author",
+      "requester",
+      "name",
+      "mitarbeiter",
+      "ansprechpartner",
+      "medewerker",
+      "naam",
+      "contactpersoon",
+      "empleado",
+      "responsable",
+      "nombre",
+      "employe",
+      "nom"
+    ],
+    "task": [
+      "task",
+      "todo",
+      "action",
+      "aufgabe",
+      "taak",
+      "tarea",
+      "tache",
+      "title",
+      "heading",
+      "titel",
+      "titulo",
+      "titre"
     ]
   },
   "codes": {
-    "invoice": "INV",
-    "order": "ORD",
-    "quote": "QUO",
-    "ticket": "TCK",
-    "sku": "SKU",
-    "project": "PRJ",
-    "asset": "AST",
-    "employee": "EMP",
-    "code": "REF"
+    "invoice": {
+      "prefix": "INV",
+      "names": [
+        "invoice",
+        "invoice number",
+        "rechnung",
+        "rechnungsnummer",
+        "factuur",
+        "factuurnummer",
+        "factura",
+        "facture"
+      ]
+    },
+    "order": {
+      "prefix": "ORD",
+      "names": [
+        "order",
+        "order number",
+        "bestellung",
+        "auftrag",
+        "bestelling",
+        "pedido",
+        "commande"
+      ]
+    },
+    "quote": {
+      "prefix": "QUO",
+      "names": ["quote", "angebot", "offerte", "presupuesto", "devis"]
+    },
+    "ticket": {
+      "prefix": "TCK",
+      "names": ["ticket", "ticket number", "vorgang", "incidencia"]
+    },
+    "sku": {
+      "prefix": "SKU",
+      "names": [
+        "sku",
+        "article number",
+        "artikelnummer",
+        "referencia de articulo",
+        "reference article"
+      ]
+    },
+    "employee": {
+      "prefix": "EMP",
+      "names": [
+        "employee number",
+        "employee id",
+        "personalnummer",
+        "personeelsnummer",
+        "numero de empleado",
+        "matricule"
+      ]
+    },
+    "code": {
+      "prefix": "REF",
+      "names": [
+        "code",
+        "reference",
+        "ref",
+        "number",
+        "nummer",
+        "nr",
+        "kennung",
+        "referentie",
+        "numero",
+        "referencia"
+      ]
+    }
   },
-  "stringNames": [
-    ["first name|given name|voornaam", "firstName"],
-    ["last name|surname|family name|achternaam", "lastName"],
-    ["job title|function|position|functie", "jobTitle"],
-    ["department|team|afdeling", "department"],
-    ["role|rol", "role"],
-    [
-      "company|organi[sz]ation|customer|client|supplier|vendor|account|klant|leverancier|bedrijf|relatie",
-      "company"
-    ],
-    ["industry|sector|branche", "industry"],
-    ["cost cent(?:re|er)|kostenplaats", "costCentre"],
-    ["phone|mobile|tel|telefoon", "phone"],
-    ["website|homepage|site url", "website"],
-    ["street|address|adres|straat", "street"],
-    ["postcode|postal code|zip", "postcode"],
-    ["city|town|plaats|stad", "city"],
-    ["country|land", "country"],
-    ["currency|valuta", "currency"],
-    ["payment terms?|terms|betaaltermijn", "paymentTerms"],
-    ["period|month|quarter|periode|maand", "period"],
-    ["ticket subject|subject|onderwerp|issue", "ticketSubject"],
-    ["task|todo|action|taak", "task"],
-    ["project", "project"],
-    ["priority|prioriteit", "priority"],
-    ["status|stage|state|fase", "status"],
-    ["tags?|labels?", "tag"],
-    ["description|details|omschrijving|beschrijving|body", "description"],
-    ["note|comment|remark|reason|message|opmerking|notitie", "note"],
-    ["product|item|article|artikel", "product"],
-    ["service|dienst", "service"],
-    ["unit|uom|eenheid", "unit"],
-    ["warehouse|depot|magazijn", "warehouse"],
-    ["asset|vehicle|machine|equipment|voertuig", "asset"],
-    ["location|site|office|locatie|vestiging", "location"],
-    ["leave type|absence|verlof", "leaveType"],
-    ["contract type|employment|dienstverband", "contractType"],
-    ["channel|source|kanaal", "channel"],
-    ["severity|impact|urgency|ernst", "severity"],
-    ["ledger|gl account|grootboek", "ledgerAccount"],
-    ["budget", "budgetLine"],
-    ["file ?name|attachment|bestand", "fileName"],
-    ["document type|doc type|kind|type", "documentType"],
-    [
-      "owner|assignee|contact|person|employee|manager|author|requester|medewerker|naam|name",
-      "fullName"
-    ],
-    ["title|label|heading|titel", "task"]
+  "dateNames": [
+    "date",
+    "day",
+    "due",
+    "deadline",
+    "created",
+    "updated",
+    "start",
+    "end",
+    "at",
+    "on",
+    "datum",
+    "fallig",
+    "faellig",
+    "frist",
+    "erstellt",
+    "beginn",
+    "ende",
+    "vervaldatum",
+    "dag",
+    "aangemaakt",
+    "begin",
+    "eind",
+    "fecha",
+    "dia",
+    "vencimiento",
+    "creado",
+    "inicio",
+    "fin",
+    "jour",
+    "echeance",
+    "cree",
+    "debut"
   ],
-  "codeNames": [
-    ["invoice (?:number|no|nr|id)|invoice|factuur", "invoice"],
-    ["order (?:number|no|nr)|order|bestelling", "order"],
-    ["quote|offerte", "quote"],
-    ["ticket (?:number|no|nr)|ticket", "ticket"],
-    ["sku|article number|artikelnummer", "sku"],
-    ["project (?:number|code)", "project"],
-    ["asset (?:number|tag)", "asset"],
-    ["employee (?:number|id)|personeelsnummer", "employee"],
-    ["code|reference|ref|number|nummer|nr", "code"]
-  ],
-  "dateNames": "date|day|due|deadline|created|updated|start|end|from|until|at|on|datum|vervaldatum|van|tot",
-  "numberNames": [
-    [
-      "amount|total|price|cost|fee|value|revenue|salary|subtotal|bedrag|prijs|totaal|kosten",
-      25,
-      5000,
-      2
-    ],
-    ["vat|tax|btw", 0, 21, 0],
-    ["percent|percentage|rate|progress|share|discount|korting", 0, 100, 0],
-    ["quantity|qty|stock|units|pieces|aantal|voorraad", 1, 40, 0],
-    ["hours|uren|duration", 1, 40, 1],
-    ["days|dagen", 1, 25, 0],
-    ["score|rating|cijfer", 1, 10, 0],
-    ["probability|kans", 10, 90, 0],
-    ["count|number|total items", 0, 50, 0],
-    ["age|leeftijd", 21, 64, 0]
+  "numbers": [
+    {
+      "names": [
+        "amount",
+        "total",
+        "price",
+        "cost",
+        "fee",
+        "value",
+        "revenue",
+        "salary",
+        "subtotal",
+        "betrag",
+        "summe",
+        "preis",
+        "kosten",
+        "wert",
+        "umsatz",
+        "gehalt",
+        "bedrag",
+        "totaal",
+        "prijs",
+        "waarde",
+        "omzet",
+        "salaris",
+        "importe",
+        "precio",
+        "coste",
+        "valor",
+        "ingresos",
+        "salario",
+        "montant",
+        "prix",
+        "cout",
+        "valeur",
+        "chiffre",
+        "salaire"
+      ],
+      "range": [25, 5000, 2]
+    },
+    {
+      "names": [
+        "vat",
+        "tax",
+        "mwst",
+        "ust",
+        "steuer",
+        "btw",
+        "iva",
+        "impuesto",
+        "tva",
+        "taxe"
+      ],
+      "range": [0, 21, 0]
+    },
+    {
+      "names": [
+        "percent",
+        "percentage",
+        "rate",
+        "progress",
+        "share",
+        "discount",
+        "prozent",
+        "rabatt",
+        "fortschritt",
+        "procent",
+        "korting",
+        "voortgang",
+        "porcentaje",
+        "descuento",
+        "progreso",
+        "pourcentage",
+        "remise",
+        "progression"
+      ],
+      "range": [0, 100, 0]
+    },
+    {
+      "names": [
+        "quantity",
+        "qty",
+        "stock",
+        "units",
+        "pieces",
+        "menge",
+        "anzahl",
+        "bestand",
+        "stuck",
+        "aantal",
+        "voorraad",
+        "stuks",
+        "cantidad",
+        "existencias",
+        "unidades",
+        "quantite",
+        "unites",
+        "stueck"
+      ],
+      "range": [1, 40, 0]
+    },
+    {
+      "names": [
+        "hours",
+        "duration",
+        "stunden",
+        "dauer",
+        "uren",
+        "duur",
+        "horas",
+        "duracion",
+        "heures",
+        "duree"
+      ],
+      "range": [1, 40, 1]
+    },
+    {
+      "names": ["days", "tage", "dagen", "dias", "jours"],
+      "range": [1, 25, 0]
+    },
+    {
+      "names": [
+        "score",
+        "rating",
+        "bewertung",
+        "punkte",
+        "cijfer",
+        "beoordeling",
+        "puntuacion",
+        "valoracion",
+        "evaluation"
+      ],
+      "range": [1, 10, 0]
+    },
+    {
+      "names": [
+        "probability",
+        "chance",
+        "wahrscheinlichkeit",
+        "kans",
+        "probabilidad",
+        "probabilite"
+      ],
+      "range": [10, 90, 0]
+    },
+    {
+      "names": ["count", "number", "zahl", "conteo", "nombre"],
+      "range": [0, 50, 0]
+    },
+    { "names": ["age", "alter", "leeftijd", "edad"], "range": [21, 64, 0] }
   ],
   "defaultNumber": [1, 100, 0]
 }

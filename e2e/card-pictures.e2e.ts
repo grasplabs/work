@@ -63,7 +63,8 @@ test("a good build of an App's draft ends with a picture on its card, taken unse
       "tally.count",
       count === null || count === undefined
         ? null
-        : descriptorFromText(JSON.stringify(count))
+        : descriptorFromText(JSON.stringify(count)),
+      await page.evaluate(() => document.documentElement.lang)
     );
     // Its page shows the made-up count: never the test data's.
     await expect(
