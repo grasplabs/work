@@ -1,3 +1,4 @@
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -6,6 +7,7 @@ import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { notesFiles } from "./notes-client-app.ts";
+import { chatWithDraft, previewOf } from "./previews.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // An App's pages are TanStack Router file routes, named as TanStack names
@@ -68,6 +70,40 @@ export const Route = createFileRoute("/_layout")({ component: Outlet });
         "src/routes/tasks_.new.tsx",
       ],
       opens: "ok",
+    });
+  });
+
+  it("build, publish and open with a page that still exports where Grasp once showed it, and its draft passes its check", async () => {
+    // What a page of an App from before said, which nothing reads now.
+    const surfaced = `import { createFileRoute } from "@tanstack/react-router";
+
+const Notes = () => <p>All notes</p>;
+
+export const Route = createFileRoute("/notes")({ component: Notes });
+
+export const surface = { kind: "sidebar", title: "All notes" };
+`;
+    const builder = await signedInApi(idp, "builder");
+    const { id } = await builder.api.apps.create({ name: "Surfaced" });
+    const app = appIdSchema.parse(id);
+    const { version } = await commitApp(
+      builder.api,
+      app,
+      withFiles(notesFiles, { "src/routes/notes.tsx": surfaced })
+    );
+    await makeLive(env, await builder.api.whoami(), app, version);
+    const opens = await outcome(builder.api.pages.open(app));
+    const { revision } = await chatWithDraft(builder, app, {
+      "src/routes/notes.tsx": surfaced.replace(
+        "All notes</p>",
+        "Every note</p>"
+      ),
+    });
+    const checked = await previewOf(app).checked(revision);
+
+    expect({ opens, checked: checked.outcome }).toStrictEqual({
+      opens: "ok",
+      checked: "passed",
     });
   });
 });
