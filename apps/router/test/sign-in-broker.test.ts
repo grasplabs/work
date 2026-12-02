@@ -551,22 +551,31 @@ describe("the sign-in broker", () => {
     const start = await startAt("acme");
     const started = await send(start.url.href);
     const atIdp = locationOf(started) ?? start.url;
-    const lure = new URL(atIdp);
-    lure.searchParams.set("redirect_uri", `${relay}/callback/sign-in`);
-    const caught = idp.authorize(lure, person);
-    // And brings it back into their own flow, with their own cookie.
-    const injected = new URL(brokerCallbackUri(relay));
-    injected.searchParams.set("code", caught.searchParams.get("code") ?? "");
-    injected.searchParams.set("state", atIdp.searchParams.get("state") ?? "");
-    const back = await send(injected.href, {
-      headers: { cookie: cookiesOf(started) },
-    });
-    const onward = locationOf(back);
+    /** The code the IdP issues for `redirectUri`, brought back into the attacker's own flow. */
+    const injected = async (redirectUri: string) => {
+      const lure = new URL(atIdp);
+      lure.searchParams.set("redirect_uri", redirectUri);
+      const caught = idp.authorize(lure, person);
+      const back = new URL(brokerCallbackUri(relay));
+      back.searchParams.set("code", caught.searchParams.get("code") ?? "");
+      back.searchParams.set("state", atIdp.searchParams.get("state") ?? "");
+      const onward = locationOf(
+        await send(back.href, { headers: { cookie: cookiesOf(started) } })
+      );
+      return {
+        error: onward?.searchParams.get("error") ?? null,
+        code: onward?.searchParams.has("code") ?? false,
+      };
+    };
 
     expect({
-      error: onward?.searchParams.get("error"),
-      code: onward?.searchParams.get("code"),
-    }).toStrictEqual({ error: "server_error", code: null });
+      // Only the redirect URI differs: the broker's own signs in.
+      relays: await injected(`${relay}/callback/sign-in`),
+      brokers: await injected(brokerCallbackUri(relay)),
+    }).toStrictEqual({
+      relays: { error: "server_error", code: false },
+      brokers: { error: null, code: true },
+    });
   });
 
   it.each([
