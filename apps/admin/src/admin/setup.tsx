@@ -47,7 +47,7 @@ import type { ProvisioningProgress } from "../hosting/progress.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import type { ClientProgress } from "../rollout/progress.ts";
-import { UnreadPart } from "./failure.tsx";
+import { UnreadPart, UnreadSection } from "./failure.tsx";
 import { WhenItTakesReleases } from "./maintenance-window.tsx";
 import { usePoll } from "./poll.ts";
 import { clientWords } from "./rollout-words.ts";
@@ -441,6 +441,29 @@ const SlackApp = ({
   );
 };
 
+/**
+ * Where its Grasp is hosted: for a company being set up, or one placed
+ * already. When it couldn't be read, whether it is placed can't be told
+ * either, so the part shows for every company and says so.
+ */
+const HostingPart = ({
+  hosting,
+  settingUp,
+}: {
+  hosting: Part<ClientHostingView | null>;
+  settingUp: boolean;
+}) => {
+  if (hosting.status === "rejected") {
+    return <UnreadSection id="hosting" title="Hosting" />;
+  }
+  const view = hosting.value;
+  return view !== null && (placedOf(view) || settingUp) ? (
+    <Group id="hosting" title="Hosting">
+      <ClientHosting view={view} />
+    </Group>
+  ) : null;
+};
+
 const Settings = ({
   clientId,
   setup,
@@ -455,13 +478,6 @@ const Settings = ({
   const { signIn, account } = setup;
   const { client } = setup.provisioning;
   const waiting = secretsWaiting(account);
-  const view = partValue(hosting) ?? null;
-  // Where its Grasp is hosted: for a company being set up, or one placed
-  // already. When it couldn't be read, whether it is placed can't be told
-  // either, so the part shows for every company and says so.
-  const hosted =
-    hosting.status === "rejected" ||
-    (view !== null && (placedOf(view) || client?.status === "provisioning"));
   return (
     <div {...stylex.props(styles.parts)}>
       <Group id="sign-in" title="How its people sign in">
@@ -551,11 +567,10 @@ const Settings = ({
           />
         </>
       )}
-      {hosted ? (
-        <Group id="hosting" title="Hosting">
-          {view === null ? <UnreadPart /> : <ClientHosting view={view} />}
-        </Group>
-      ) : null}
+      <HostingPart
+        hosting={hosting}
+        settingUp={client?.status === "provisioning"}
+      />
     </div>
   );
 };

@@ -8,7 +8,7 @@ import {
 import { createFileRoute } from "@tanstack/react-router";
 
 import { AlertChannels } from "../../admin/alert-parts.tsx";
-import { PageLoading, UnreadPart } from "../../admin/failure.tsx";
+import { PageLoading, UnreadSection } from "../../admin/failure.tsx";
 import { EmptyPart, PagePart } from "../../admin/page-part.tsx";
 import { fetchPlatform } from "../../admin/platform-data.ts";
 import { platformCrumb, PlatformPage } from "../../admin/platform-nav.tsx";
@@ -68,17 +68,13 @@ const MaintenancePage = () => {
   return (
     <PlatformPage parents={[platformCrumb]} title="Maintenance">
       {channels === undefined ? (
-        <PagePart id="alerts" title="Alerts">
-          <UnreadPart />
-        </PagePart>
+        <UnreadSection id="alerts" title="Alerts" />
       ) : (
         <AlertChannels channels={channels} />
       )}
       <SharedSecrets />
       {events === undefined ? (
-        <PagePart id="done-here" title="Done here">
-          <UnreadPart />
-        </PagePart>
+        <UnreadSection id="done-here" title="Done here" />
       ) : (
         <DoneHere events={events} names={names} />
       )}

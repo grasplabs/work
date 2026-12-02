@@ -88,7 +88,7 @@ describe("the admin's frame in the browser", () => {
       fetchOffboardedClients: [],
     });
     const unread = {
-      said: text().includes("The organizations couldn’t be read."),
+      said: text().includes("Couldn’t load"),
       page: main().includes("Offboarded"),
       frameFailed: text().includes("The admin couldn’t be read"),
       staff: text().includes("Grasp staff"),
@@ -96,7 +96,9 @@ describe("the admin's frame in the browser", () => {
 
     failing = false;
     await act(() => {
-      buttonNamed("Try again")?.click();
+      document
+        .querySelector<HTMLButtonElement>('button[aria-label="Try again"]')
+        ?.click();
     });
     await settle();
 
@@ -105,7 +107,7 @@ describe("the admin's frame in the browser", () => {
       read: {
         organization: text().includes("Acme"),
         staff: text().includes("Sam Staff"),
-        said: text().includes("The organizations couldn’t be read."),
+        said: text().includes("Couldn’t load"),
       },
     }).toStrictEqual({
       unread: { said: true, page: true, frameFailed: false, staff: true },

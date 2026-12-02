@@ -38,7 +38,7 @@ import type { ImportFailure } from "../releases/queries.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import type { ChannelProgress } from "../rollout/progress.ts";
 import { Channels, openWords, RecentChanges } from "./channel-parts.tsx";
-import { LoadingLines, UnreadPart } from "./failure.tsx";
+import { LoadingLines, UnreadSection } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";
 import { PagePart, PartNote } from "./page-part.tsx";
 import { channelsId } from "./platform-nav.tsx";
@@ -284,9 +284,7 @@ const NeedsALook = ({
 }) => (
   <PagePart description={lookLine(live)} id="needs-a-look" title="Needs a look">
     {failures === undefined ? (
-      <PartNote>
-        Releases that didn’t import couldn’t be read just now.
-      </PartNote>
+      <PartNote>Couldn’t check which releases failed to import.</PartNote>
     ) : null}
     {failures?.length === 0 && looked.length === 0 ? (
       <NoneNeedsALook live={live} />
@@ -356,13 +354,6 @@ const UnreadFigure = ({ label }: { label: string }) => (
   />
 );
 
-/** A part whose read failed: its title, and that it couldn't be read, in its place. */
-const UnreadPagePart = ({ id, title }: { id: string; title: string }) => (
-  <PagePart id={id} title={title}>
-    <UnreadPart />
-  </PagePart>
-);
-
 /**
  * Everything the overview shows under its tabs. Each of its reads on its
  * own: a figure or part whose read failed says so in its place, and the
@@ -414,18 +405,18 @@ export const PlatformOverview = ({
         )}
       </StatGroup>
       {readiness === undefined ? (
-        <UnreadPagePart id={readinessId} title="Readiness" />
+        <UnreadSection id={readinessId} title="Readiness" />
       ) : (
         <ReadinessPart readiness={readiness} />
       )}
       {platform === undefined ? (
-        <UnreadPagePart id={channelsId} title="Channels" />
+        <UnreadSection id={channelsId} title="Channels" />
       ) : (
         <Channels channels={channels} id={channelsId} />
       )}
       <div {...stylex.props(styles.pair)}>
         {rows === undefined ? (
-          <UnreadPagePart id="needs-a-look" title="Needs a look" />
+          <UnreadSection id="needs-a-look" title="Needs a look" />
         ) : (
           <NeedsALook
             failures={platform?.importFailures}
@@ -434,7 +425,7 @@ export const PlatformOverview = ({
           />
         )}
         {platform === undefined ? (
-          <UnreadPagePart id="changes" title="Recent changes" />
+          <UnreadSection id="changes" title="Recent changes" />
         ) : (
           <RecentChanges history={platform.history} />
         )}

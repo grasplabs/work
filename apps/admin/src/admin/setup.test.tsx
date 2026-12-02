@@ -140,7 +140,7 @@ describe("a Setup one of whose reads fails", () => {
     const unread = {
       stands: partOf("stands")?.includes("Health"),
       setUp: partOf("stands")?.includes("Set up"),
-      steps: partOf("steps")?.includes("This couldn’t be read just now."),
+      steps: partOf("steps")?.includes("This didn’t load"),
     };
 
     failing = false;
@@ -166,7 +166,7 @@ describe("a Setup one of whose reads fails", () => {
 
     expect({
       signIn: partOf("sign-in") !== null,
-      hosting: partOf("hosting")?.includes("This couldn’t be read just now."),
+      hosting: partOf("hosting")?.includes("This didn’t load"),
       failed: main().includes("This couldn’t be shown"),
     }).toStrictEqual({ signIn: true, hosting: true, failed: false });
   });
@@ -178,7 +178,7 @@ describe("a Setup one of whose reads fails", () => {
     });
     const unread = {
       tabs: main().includes("History"),
-      said: main().includes("This couldn’t be read just now."),
+      said: main().includes("This didn’t load"),
     };
 
     failing = false;

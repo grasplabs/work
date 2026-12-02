@@ -74,7 +74,7 @@ import type { DriftCheck } from "../rollout/functions.ts";
 import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh, useAction } from "../use-action.ts";
 import { aiStatusLine, graspAiLine } from "./ai-status-words.ts";
-import { UnreadPart } from "./failure.tsx";
+import { UnreadSection } from "./failure.tsx";
 import { attentionWords } from "./platform-parts.tsx";
 import { partValue } from "./settled.tsx";
 import type { Part } from "./settled.tsx";
@@ -1037,9 +1037,7 @@ export const Status = ({
         </ProvisioningProgressView>
       ) : null}
       {lines === undefined ? (
-        <Group id="steps" title="Its steps">
-          <UnreadPart />
-        </Group>
+        <UnreadSection id="steps" title="Its steps" />
       ) : null}
       {active ? (
         // Read again once what it runs changed: a deploy that ended.

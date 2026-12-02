@@ -392,10 +392,10 @@ describe("Platform when one of its reads fails", () => {
         ?.textContent ?? "";
     const unread = {
       upToDate: figureOf(container, "Up to date"),
-      channels: part("channels").includes("This couldn’t be read just now."),
-      changes: part("changes").includes("This couldn’t be read just now."),
+      channels: part("channels").includes("This didn’t load"),
+      changes: part("changes").includes("This didn’t load"),
       imports: part("needs-a-look").includes(
-        "Releases that didn’t import couldn’t be read just now."
+        "Couldn’t check which releases failed to import."
       ),
       looked: rowsOf(container, "needs-a-look").map((row) => row.slice(0, 4)),
     };

@@ -13,6 +13,7 @@
  * that couldn't be fetched.
  */
 import { AppShellPageSkeleton } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
+import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
@@ -27,8 +28,8 @@ import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useMatch, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
 
+import { PagePart } from "./page-part.tsx";
 import { AdminHeader } from "./page.tsx";
 import type { Crumb } from "./page.tsx";
 
@@ -55,6 +56,8 @@ const styles = stylex.create({
     width: "100%",
   },
   line: { width: "100%" },
+  // A part that didn't load: its Alert, Try again under it, at the start.
+  part: { display: "grid", justifyItems: "start", gap: space["3"] },
   lastLine: { width: "66%" },
 });
 
@@ -79,74 +82,74 @@ export const LoadingLines = ({ lines = 3 }: { lines?: number }) => (
  * Reads again what the route this renders in loaded, and with `below`
  * every route under it too: the part that failed, never the frame round
  * it unless it is the frame. (The router reads again, with any load, a
- * route whose answer is stale by its own `staleTime`.) Waits until the
+ * route whose answer is stale by its own `staleTime`.) Resolves once the
  * answer is in (`sync`): what failed shows again only with what it read,
- * never before it. `busy` while it reads.
+ * never before it. The router never throws for a load: one that fails
+ * shows where it would be.
  */
-export const useLoadAgain = (
-  below: boolean
-): { busy: boolean; again: () => void } => {
+export const useLoadAgain = (below: boolean): (() => Promise<void>) => {
   const router = useRouter();
   const id = useMatch({ strict: false, select: (match) => match.id });
-  const [busy, setBusy] = useState(false);
-  const load = async () => {
+  return async () => {
     const { matches } = router.state;
     const from = matches.findIndex((match) => match.id === id);
     const loaded = new Set(
       below && from !== -1 ? matches.slice(from).map((match) => match.id) : [id]
     );
-    setBusy(true);
-    // The router never throws for a load: one that fails shows where it would be.
     await router.invalidate({
       filter: (match) => loaded.has(match.id),
       sync: true,
     });
-    setBusy(false);
-  };
-  return {
-    busy,
-    again: () => {
-      void load();
-    },
   };
 };
+
+/** Try again, saying so while it reads: a button of the size `size`. */
+const TryAgainButton = ({
+  load,
+  size,
+}: {
+  load: () => Promise<void>;
+  size?: "sm";
+}) => (
+  <Button
+    loadingText="Reading…"
+    onClick={load}
+    size={size}
+    variant={size === undefined ? undefined : "outline"}
+  >
+    <Icon icon={RefreshCwIcon} />
+    Try again
+  </Button>
+);
 
 /**
  * Reads the route that failed again, with every route under it, whose
  * reads may have failed with it; it shows anew once they are in (its
  * error page goes as its route's state changes).
  */
-const TryAgain = () => {
-  const { busy, again } = useLoadAgain(true);
-  return (
-    <Button disabled={busy} onClick={again}>
-      <Icon icon={RefreshCwIcon} />
-      {busy ? "Reading…" : "Try again"}
-    </Button>
-  );
-};
+const TryAgain = () => <TryAgainButton load={useLoadAgain(true)} />;
 
 /**
- * A part of a page whose read failed while the rest came: said in its
- * place, with a way to read its route again; the rest of the page stays
- * as it is.
+ * A part of a page whose read failed while the rest came, as the
+ * product's pages say it (apps/web/src/frame/part-not-loaded.tsx): an
+ * Alert in the danger colour, and Try again, which reads its route
+ * again; the rest of the page stays as it is.
  */
-export const UnreadPart = () => {
-  const { busy, again } = useLoadAgain(false);
-  return (
-    <Empty align="start" size="sm" variant="destructive">
-      <EmptyHeader>
-        <EmptyDescription>This couldn’t be read just now.</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button disabled={busy} onClick={again} size="xs" variant="outline">
-          <Icon icon={RefreshCwIcon} />
-          {busy ? "Reading…" : "Try again"}
-        </Button>
-      </EmptyContent>
-    </Empty>
-  );
-};
+export const UnreadPart = () => (
+  <div {...stylex.props(styles.part)}>
+    <Alert variant="destructive">
+      <AlertTitle>This didn’t load</AlertTitle>
+    </Alert>
+    <TryAgainButton load={useLoadAgain(false)} size="sm" />
+  </div>
+);
+
+/** A titled part of a page whose read failed: its title, and `UnreadPart` under it. */
+export const UnreadSection = ({ id, title }: { id: string; title: string }) => (
+  <PagePart id={id} title={title}>
+    <UnreadPart />
+  </PagePart>
+);
 
 /**
  * The way back from a page that isn't there or didn't load: a link that

@@ -38,7 +38,6 @@ import {
   SidebarLevelTrigger,
   SidebarMenu,
   SidebarMenuAction,
-  SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
   useSidebar,
@@ -210,23 +209,25 @@ const rowEnd = (
 };
 
 /**
- * The organizations couldn't be read: said where they would be, with a
- * way to read the frame again; the page beside it reads its own.
+ * Try again at the end of the organizations' row while they couldn't be
+ * read: reads the frame again (the page beside it reads its own).
  */
-const OrganizationsUnread = () => {
-  const { busy, again } = useLoadAgain(false);
+const OrganizationsAgain = () => {
+  const load = useLoadAgain(false);
   return (
-    <>
-      <AppShellNavEmpty>The organizations couldn’t be read.</AppShellNavEmpty>
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton disabled={busy} onClick={again} variant="quiet">
-            <Icon icon={RefreshCwIcon} />
-            {busy ? "Reading…" : "Try again"}
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    </>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <SidebarMenuAction
+          aria-label="Try again"
+          onClick={() => {
+            void load();
+          }}
+        >
+          <Icon icon={RefreshCwIcon} />
+        </SidebarMenuAction>
+      </TooltipTrigger>
+      <TooltipContent side="end">Try again</TooltipContent>
+    </Tooltip>
   );
 };
 
@@ -243,7 +244,21 @@ const organizationsGroup = (
     collapsible: true,
   };
   if (clients === undefined) {
-    return { ...group, rows: [], content: <OrganizationsUnread /> };
+    // One row as the others are, quiet and leading nowhere, and Try again
+    // at its end, where a row's own control stands.
+    return {
+      ...group,
+      rows: [
+        {
+          id: "unread",
+          label: "Couldn’t load",
+          icon: CircleAlertIcon,
+          quiet: true,
+          render: <span />,
+          endAction: <OrganizationsAgain />,
+        },
+      ],
+    };
   }
   const live = clients.filter(({ status }) => status !== "offboarded");
   return {
@@ -497,14 +512,15 @@ const Search = ({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  clients: readonly GridRow[];
+  /** Undefined when they couldn't be read, which a search that finds nothing says. */
+  clients: readonly GridRow[] | undefined;
 }) => {
   const navigate = useNavigate();
   const items: CommandItems = [
     {
       type: "group",
       label: "Organizations",
-      items: clients
+      items: (clients ?? [])
         .filter(({ status }) => status !== "offboarded")
         .map((client) => ({
           value: `org:${client.id}`,
@@ -545,7 +561,11 @@ const Search = ({
           }}
         >
           <CommandInput placeholder="Find an organization or a place" />
-          <CommandEmpty>Nothing by that name.</CommandEmpty>
+          <CommandEmpty>
+            {clients === undefined
+              ? "Couldn’t load the organizations."
+              : "Nothing by that name."}
+          </CommandEmpty>
           <CommandList />
         </Command>
       </DialogContent>
@@ -847,7 +867,7 @@ export const AdminFrame = ({
     >
       <Outlet />
       <Search
-        clients={sidebar.clients ?? []}
+        clients={sidebar.clients}
         onOpenChange={setSearching}
         open={searching}
       />
