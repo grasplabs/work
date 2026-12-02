@@ -6,6 +6,11 @@ import {
 } from "@grasp-os/ui/components/input-group";
 import { Separator } from "@grasp-os/ui/components/separator";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import {
   CalendarIcon,
   CircleCheckIcon,
   ClockIcon,
@@ -225,7 +230,7 @@ const useGroups = (): Group[] => {
           step: cardOf("schedule", t`On a schedule`, t`Start · Schedule`, {
             icon: CalendarIcon,
           }),
-          line: t`At set times, in your time zone.`,
+          line: t`Starts the workflow at set times, in your time zone.`,
         },
         {
           step: cardOf(
@@ -243,7 +248,7 @@ const useGroups = (): Group[] => {
             t`Start · Google or Microsoft 365`,
             { logo: microsoft }
           ),
-          line: t`A new message or file in a connected account.`,
+          line: t`Starts when a new message or file arrives in a connected account.`,
         },
         {
           step: cardOf("webhook", t`From a webhook`, t`Start · Webhook`, {
@@ -285,7 +290,7 @@ const useGroups = (): Group[] => {
           step: cardOf("summary", t`Summarise`, t`AI · Summarise`, {
             icon: TextIcon,
           }),
-          line: t`A short version of a long text.`,
+          line: t`Writes a short version of a long text.`,
         },
       ],
     },
@@ -339,7 +344,7 @@ const useGroups = (): Group[] => {
           step: cardOf("send-mail", t`Send an email`, t`Gmail · Action`, {
             logo: gmail,
           }),
-          line: t`Sends from your account; replies come back to the run.`,
+          line: t`Sends an email from your account, and replies come back to the run.`,
         },
         {
           step: cardOf(
@@ -378,7 +383,7 @@ const useGroups = (): Group[] => {
             t`HTTP connection · Action`,
             { icon: GlobeIcon }
           ),
-          line: t`A web address an admin approved, nothing else.`,
+          line: t`Calls a web address an admin approved, and nothing else.`,
         },
       ],
     },
@@ -390,7 +395,7 @@ const useGroups = (): Group[] => {
           step: cardOf("result", t`Result`, t`End · What it returns`, {
             icon: CircleCheckIcon,
           }),
-          line: t`What the workflow gives back when it is done.`,
+          line: t`Says what the workflow gives back when it is done.`,
         },
         {
           step: cardOf("raise", t`Stop with a reason`, t`End · Stop`, {
@@ -434,25 +439,30 @@ const Row = ({ offer, palette }: { offer: Offer; palette: PaletteProps }) => {
     });
   };
   return (
-    <button
-      data-offer={step.id}
-      onClick={() => {
-        palette.handleAdd(step);
-      }}
-      onPointerDown={carry}
-      title={offer.line}
-      type="button"
-      {...stylex.props(styles.row)}
-    >
-      <span {...stylex.props(styles.mark)}>
-        {step.logo === undefined ? (
-          <Icon icon={step.icon ?? SparklesIcon} />
-        ) : (
-          <AppMark app={step.logo} size="xs" />
-        )}
-      </span>
-      <span {...stylex.props(styles.name)}>{step.title}</span>
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          data-offer={step.id}
+          onClick={() => {
+            palette.handleAdd(step);
+          }}
+          onPointerDown={carry}
+          type="button"
+          {...stylex.props(styles.row)}
+        >
+          <span {...stylex.props(styles.mark)}>
+            {step.logo === undefined ? (
+              <Icon icon={step.icon ?? SparklesIcon} />
+            ) : (
+              <AppMark app={step.logo} size="xs" />
+            )}
+          </span>
+          <span {...stylex.props(styles.name)}>{step.title}</span>
+        </button>
+      </TooltipTrigger>
+      {/* Beside the panel: the row spans it, so its end is the panel's. */}
+      <TooltipContent side="right">{offer.line}</TooltipContent>
+    </Tooltip>
   );
 };
 

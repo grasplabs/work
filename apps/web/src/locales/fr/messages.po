@@ -2196,10 +2196,6 @@ msgstr "Un nouveau fichier dans Google Drive"
 msgid "A new file in Microsoft 365"
 msgstr "Un nouveau fichier dans Microsoft 365"
 
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "A new message or file in a connected account."
-msgstr "Un nouveau message ou fichier dans un compte connecté."
-
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Un nouvel enregistrement commence par"
@@ -2289,10 +2285,6 @@ msgstr "Un secret dans un en-tête"
 msgid "A short answer, then its sources."
 msgstr "Une réponse courte, puis ses sources."
 
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "A short version of a long text."
-msgstr "Une version courte d'un long texte."
-
 #: src/workflows/canvas/sample-words.ts
 msgid "A signed contract comes back"
 msgstr "Un contrat signé revient"
@@ -2353,10 +2345,6 @@ msgstr "Un type que déclare le code de l’App"
 #: src/workflows/version-source.tsx
 msgid "A version's definition and source"
 msgstr "Définition et source d’une version"
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "A web address an admin approved, nothing else."
-msgstr "Une adresse web approuvée par un admin, rien d'autre."
 
 #: src/apps/draft-changes.tsx
 #: src/settings/event-sources.tsx
@@ -4243,10 +4231,6 @@ msgstr "Au plus {tokens} jetons par réponse"
 msgid "at most 3 days"
 msgstr "au plus 3 jours"
 
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "At set times, in your time zone."
-msgstr "À heures fixes, dans votre fuseau horaire."
-
 #: src/frame/ui-words.tsx
 msgid "At the end of the search, the arrow toward the line's end stars or unstars the highlighted model"
 msgstr "En fin de recherche, la flèche vers la fin de la ligne ajoute ou retire des favoris le modèle en surbrillance"
@@ -4658,6 +4642,10 @@ msgstr "A appelé une autre application"
 #: src/activity/pending.tsx
 msgid "Calls {path} of {app}. Each run can read or change whatever that function reads or changes in the App, as the person it runs for"
 msgstr "Appelle {path} de {app}. Chaque exécution peut lire ou modifier ce que cette fonction lit ou modifie dans l'app, en tant que la personne pour qui elle s'exécute"
+
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Calls a web address an admin approved, and nothing else."
+msgstr "Appelle une adresse web approuvée par un administrateur, et rien d’autre."
 
 #: src/workflows/canvas/playground.tsx
 msgid "Calm at rest; under the pointer, Test and Set up take the facts' place."
@@ -17567,6 +17555,10 @@ msgstr "Dites ce que vous voulez construire, et Grasp le construit."
 msgid "Says"
 msgstr "Contenu"
 
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Says what the workflow gives back when it is done."
+msgstr "Dit ce que le workflow renvoie une fois terminé."
+
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-section.tsx
 #: src/agents/agent-wakes.tsx
@@ -17922,8 +17914,8 @@ msgid "Sending"
 msgstr "Envoi en cours"
 
 #: src/workflows/canvas/nodes-panel.tsx
-msgid "Sends from your account; replies come back to the run."
-msgstr "Envoie depuis votre compte ; les réponses reviennent à l'exécution."
+msgid "Sends an email from your account, and replies come back to the run."
+msgstr "Envoie un e-mail depuis ton compte, et les réponses reviennent à l’exécution."
 
 #: src/workflows/canvas/sample-content.ts
 msgid "Sends on"
@@ -19090,6 +19082,10 @@ msgstr "Lance le workflow"
 msgid "Starts no workflow yet"
 msgstr "Ne lance encore aucun workflow"
 
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Starts the workflow at set times, in your time zone."
+msgstr "Lance le workflow à heures fixes, dans ton fuseau horaire."
+
 #: src/workflows/start-run.tsx
 msgid "Starts version {version} as you, with the input you give it."
 msgstr "Démarre la version {version} en votre nom, avec l’entrée que vous lui donnez."
@@ -19097,6 +19093,10 @@ msgstr "Démarre la version {version} en votre nom, avec l’entrée que vous lu
 #: src/workflows/canvas/flow-overview.tsx
 msgid "Starts when"
 msgstr "Démarre quand"
+
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Starts when a new message or file arrives in a connected account."
+msgstr "Démarre quand un nouveau message ou fichier arrive dans un compte connecté."
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "State"
@@ -23087,10 +23087,6 @@ msgstr "Ce qu’a fait l’exécution de la version {version}"
 msgid "What the sender needs: the URL, and the secret it signs with."
 msgstr "Ce dont l’expéditeur a besoin : l’URL et le secret avec lequel il signe."
 
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "What the workflow gives back when it is done."
-msgstr "Ce que le workflow renvoie une fois terminé."
-
 #: src/workflows/canvas/step-panel.tsx
 msgid "What they are asked"
 msgstr "Ce qu’on leur demande"
@@ -23997,6 +23993,10 @@ msgstr "Rédiger le rapport hebdomadaire"
 #: src/workflows/workflow-settings.tsx
 msgid "Writes a model may steer:"
 msgstr "Écritures qu’un modèle peut orienter :"
+
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Writes a short version of a long text."
+msgstr "Écrit une version courte d’un long texte."
 
 #: src/chat/thread.tsx
 msgid "Writing"
