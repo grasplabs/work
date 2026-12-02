@@ -408,6 +408,12 @@ export const setToolChoiceSchema = z.strictObject({
   connectionId: connectionIdSchema,
   tool: permissionActionSchema,
   choice: toolChoiceSchema,
+  /**
+   * For a suite's tool, the class carrying its right when core finds it
+   * off for everyone: connect refuses Read or Write then
+   * (`connection.tool_class_off`), once it checked who may set it.
+   */
+  classOff: companyToolClassSchema.optional(),
 });
 export type SetToolChoice = z.input<typeof setToolChoiceSchema>;
 
@@ -439,13 +445,14 @@ export const connectionToolChoicesRequestSchema = z.strictObject({
 
 /**
  * The connection whose read-only tools nobody chose for yet a person
- * allows as Read in one go (`ConnectApi.allowReadTools`), of `tools`
- * alone: core leaves out a suite's tools whose class is off for everyone.
+ * allows as Read in one go (`ConnectApi.allowReadTools`), but those core
+ * leaves out (`except`): a suite's tools whose class is off for everyone,
+ * of a suite's own fixed list. Connect finds the rest itself.
  */
 export const allowReadToolsSchema = z.strictObject({
   person: connectionPersonSchema,
   connectionId: connectionIdSchema,
-  tools: z.array(permissionActionSchema).max(1000),
+  except: z.array(permissionActionSchema),
 });
 export type AllowReadTools = z.input<typeof allowReadToolsSchema>;
 export type ConnectionToolChoicesRequest = z.input<
@@ -2894,10 +2901,10 @@ export interface ConnectApi
    */
   setToolChoice: (request: SetToolChoice) => Promise<void>;
   /**
-   * Allows as Read each of `tools` of a connection to a connector or a
-   * native suite that only reads, nobody chose for yet and no admin
-   * blocked, for whoever sets its choices; one audited change. How many it
-   * allowed.
+   * Allows as Read every tool of a connection to a connector or a native
+   * suite that only reads, nobody chose for yet and no admin blocked, but
+   * `except`, for whoever sets its choices; one audited change. How many
+   * it wrote.
    */
   allowReadTools: (request: AllowReadTools) => Promise<{ allowed: number }>;
   /**

@@ -20941,12 +20941,12 @@ msgid "Turn a full inbox into a short list of what needs a person today."
 msgstr "Maak van een volle inbox een korte lijst van wat vandaag een mens nodig heeft."
 
 #: src/connections/connector-tools.tsx
-msgid "Turn a tool off to block it on every connection, a person's own too: nobody can allow it in chats, and Grasp refuses every call to it."
-msgstr "Zet een tool uit om hem op elke verbinding te blokkeren, ook op iemands eigen: niemand kan hem in chats toestaan, en Grasp weigert elke aanroep ervan."
+msgid "Turn a tool off to block it on every connection, a person's own too: nobody can allow it in chats, and Grasp refuses every call to it. Turned on again, it stays on Never on each connection until someone allows it there."
+msgstr "Zet een tool uit om hem op elke verbinding te blokkeren, ook op iemands eigen: niemand kan hem in chats toestaan, en Grasp weigert elke aanroep ervan. Weer aangezet, blijft hij op elke verbinding op Nooit tot iemand hem daar toestaat."
 
 #: src/connections/connector-tools.tsx
-msgid "Turn a tool off to block it: Grasp offers it to nobody and refuses every call to it."
-msgstr "Zet een tool uit om hem te blokkeren: Grasp biedt hem aan niemand aan en weigert elke aanroep ervan."
+msgid "Turn a tool off to block it: Grasp offers it to nobody and refuses every call to it. Turned on again, it stays on Never on each connection until someone allows it there."
+msgstr "Zet een tool uit om hem te blokkeren: Grasp biedt hem aan niemand aan en weigert elke aanroep ervan. Weer aangezet, blijft hij op elke verbinding op Nooit tot iemand hem daar toestaat."
 
 #: src/onboarding/calm-frame.tsx
 msgid "Turn my voice off"

@@ -522,6 +522,44 @@ describe("the classes a company turned on", setUpTime, () => {
     });
   });
 
+  it("refuse a member's or Grasp staff's choices on a shared suite connection as theirs to make, recorded, before what the class allows", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
+    const staffRpc = await openRpc(staffSession);
+    const staff = staffRpc.core.authenticate();
+    // Reach others off: an admin's Write of a send would be refused for
+    // its class, a member's for who they are, first.
+    const { id } = await connectShared(admin, readCompanyGrant);
+
+    const events = await auditedDuring(async () => {
+      expect({
+        memberSend: await choose(member, id, "users.sendMail", "write"),
+        memberReads: await outcome(member.api.connections.allowReadTools(id)),
+        staffReads: await outcome(staff.connections.allowReadTools(id)),
+        adminSend: await choose(admin, id, "users.sendMail", "write"),
+      }).toStrictEqual({
+        memberSend: "role.forbidden",
+        memberReads: "role.forbidden",
+        staffReads: "connection.staff_not_allowed",
+        adminSend: "connection.tool_class_off",
+      });
+    });
+
+    expect(
+      events
+        .filter(
+          ({ action, detail }) =>
+            action === "connection.tool.chosen" && detail.outcome === "refused"
+        )
+        .map(({ detail }) => detail.reason)
+    ).toStrictEqual([
+      "role.forbidden",
+      "role.forbidden",
+      "connection.staff_not_allowed",
+    ]);
+  });
+
   it("let an admin block a suite's tool over a person's own connection, which its owner then can't allow, and only an admin", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");

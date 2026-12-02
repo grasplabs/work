@@ -263,7 +263,12 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
     }
     // A suite's tools as its admin blocks them over every connection to it,
     // a person's own too (GRA-2383).
-    if (parsed !== undefined && suite && isMemberAdmin(identity)) {
+    if (
+      parsed !== undefined &&
+      suite &&
+      isMemberAdmin(identity) &&
+      !identity.staff
+    ) {
       connectorTools = loadFromCore(
         core,
         async (session) => await session.connections.suiteTools(parsed.id)

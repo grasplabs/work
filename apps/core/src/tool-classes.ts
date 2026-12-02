@@ -575,11 +575,34 @@ const toolChoicesOf = async (
 };
 
 /**
+ * The class carrying the right of the tool `tool` of `owner`, a suite's
+ * connection, when it is off for everyone (`on`): Grasp asks the suite for
+ * none of its rights, so the tool can't be allowed. Undefined otherwise.
+ */
+const classOffOf = (
+  owner: Pick<ConnectionOwner, "source" | "provider"> | undefined,
+  tool: string,
+  on: readonly CompanyToolClass[]
+): CompanyToolClass | undefined => {
+  if (owner?.source !== "native") {
+    return undefined;
+  }
+  const toolClass = checkedClassOf(owner.provider, tool);
+  return toolClass === undefined ||
+    toolClass === "never" ||
+    on.includes(toolClass)
+    ? undefined
+    : toolClass;
+};
+
+/**
  * Allows as Read, for `person`, every tool of the connection
  * `connectionId` that only reads and nobody chose for yet
- * (`ConnectApi.allowReadTools`, which checks who may, what is blocked and
- * what only reads, and audits it once), but a suite's tool whose class is
- * off for everyone, which can't be allowed (`setToolChoiceAs`).
+ * (`ConnectApi.allowReadTools`, which checks who may first, and records a
+ * refusal, then what is blocked and what only reads, and audits it once),
+ * but a suite's tools whose class is off for everyone, which can't be
+ * allowed (`setToolChoiceAs`). Core reads nothing of the connection's
+ * tools before connect has checked who may.
  */
 export const allowReadToolsAs = async (
   env: Env,
@@ -592,62 +615,55 @@ export const allowReadToolsAs = async (
   if (!parsed.success) {
     throw connectionErrors.create("connection.invalid");
   }
-  const request = { person, connectionId: parsed.data.connectionId };
-  const [tools, [owner], on] = await Promise.all([
-    env.CONNECT.connectionToolChoices(request),
+  const [[owner], on] = await Promise.all([
     env.CONNECT.connectionOwners([parsed.data.connectionId]),
     classesOn(env),
   ]);
-  const native = owner?.source === "native" ? owner.provider : undefined;
-  const reads = tools.flatMap(({ name, readOnly, blocked, choice }) => {
-    const toolClass =
-      native === undefined ? undefined : checkedClassOf(native, name);
-    const rightAsked =
-      native === undefined ||
-      (toolClass !== undefined &&
-        toolClass !== "never" &&
-        on.includes(toolClass));
-    return readOnly && !blocked && choice === null && rightAsked ? [name] : [];
+  const except =
+    owner?.source === "native"
+      ? [...(nativeClasses.get(owner.provider)?.keys() ?? [])].filter(
+          (tool) => classOffOf(owner, tool, on) !== undefined
+        )
+      : [];
+  return await env.CONNECT.allowReadTools({
+    person,
+    connectionId: parsed.data.connectionId,
+    except,
   });
-  return await env.CONNECT.allowReadTools({ ...request, tools: reads });
 };
 
 /**
  * Sets what one tool of a connection to a connector or a native suite may
- * do in chats, for `person` (`ConnectApi.setToolChoice`, which checks
- * who may and audits it). A suite's tool may be allowed, Read or Write,
- * only while the class carrying its right is on for anyone: Grasp asks the
- * suite for no right of a class that is off (`classesOn`), so
- * `connection.tool_class_off`, naming the class (`toolClass`) whose
- * switch to turn on. Never is always allowed.
+ * do in chats, for `person` (`ConnectApi.setToolChoice`, which checks who
+ * may first, and records a refusal, then audits the change). A suite's
+ * tool may be allowed, Read or Write, only while the class carrying its
+ * right is on for anyone: Grasp asks the suite for no right of a class
+ * that is off (`classesOn`). Core names that class (`classOff`), and
+ * connect refuses it with `connection.tool_class_off` once it checked who
+ * may. Never is always allowed.
  */
 export const setToolChoiceAs = async (
   env: Env,
   person: ConnectionPerson,
   request: unknown
 ): Promise<void> => {
-  const parsed = setToolChoiceSchema.omit({ person: true }).safeParse(request);
+  const parsed = setToolChoiceSchema
+    .omit({ person: true, classOff: true })
+    .safeParse(request);
   if (!parsed.success) {
     throw connectionErrors.create("connection.invalid");
   }
-  const { connectionId, tool, choice } = parsed.data;
-  if (choice !== "never") {
-    const [owner] = await env.CONNECT.connectionOwners([connectionId]);
-    if (owner?.source === "native") {
-      const toolClass = checkedClassOf(owner.provider, tool);
-      const on = await classesOn(env);
-      if (
-        toolClass !== undefined &&
-        toolClass !== "never" &&
-        !on.includes(toolClass)
-      ) {
-        throw connectionErrors.create("connection.tool_class_off", {
-          toolClass,
-        });
-      }
-    }
-  }
-  await env.CONNECT.setToolChoice({ ...parsed.data, person });
+  const { connectionId, tool } = parsed.data;
+  const [[owner], on] = await Promise.all([
+    env.CONNECT.connectionOwners([connectionId]),
+    classesOn(env),
+  ]);
+  const classOff = classOffOf(owner, tool, on);
+  await env.CONNECT.setToolChoice({
+    ...parsed.data,
+    person,
+    ...(classOff === undefined ? {} : { classOff }),
+  });
 };
 
 /**

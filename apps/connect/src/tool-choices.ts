@@ -20,14 +20,14 @@ import type {
 } from "@grasp-os/shared/connect";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { oneRow, recordEventIf } from "./audit.ts";
+import { oneRow, recordEventAfter, recordEventIf } from "./audit.ts";
 import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import {
   auditRefusal,
   connectionEvent,
-  packedNames,
   refuseStaff,
 } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
@@ -440,7 +440,7 @@ const connectionAsRead = (
  */
 const unblocked = (
   connection: Pick<Connection, "serverKind" | "server" | "provider">,
-  tool: string
+  tool: string | SQL
 ) =>
   connection.serverKind === "connector"
     ? sql`NOT EXISTS (SELECT 1 FROM ${connectorBlockedTools} WHERE ${connectorBlockedTools.connectorId} = ${connection.server} AND ${connectorBlockedTools.name} = ${tool})`
@@ -473,27 +473,27 @@ const connectionToChoose = async (
 };
 
 /**
- * Allows in chats, as Read, each of the tools asked for of a connection
- * that only reads, that nobody chose for yet and no admin blocked
+ * Allows in chats, as Read, every tool of a connection that only reads,
+ * that nobody chose for yet and no admin blocked, but those core leaves
+ * out (`except`: a suite's tools whose class is off for everyone)
  * (`ConnectApi.allowReadTools`): what its admin or owner does in one go
  * after connecting, as every tool starts with no choice. A choice someone
- * made, Never included, stays. One event records the tools it allowed,
- * by name, and how many; none when there were none. How many it allowed.
+ * made, Never included, stays, and so does one made, or a block, landing
+ * as this runs: each tool is written only where its row is still missing
+ * and it is still unblocked. One event records how many it wrote, counted
+ * right after its one write in the same transaction; none when it wrote
+ * none. How many it allowed, as written.
  */
 export const allowReadTools = async (
   env: Env,
   request: unknown
 ): Promise<{ allowed: number }> => {
-  const {
-    person,
-    connectionId,
-    tools: asked,
-  } = connectionErrors.parse(
+  const { person, connectionId, except } = connectionErrors.parse(
     "connection.invalid",
     allowReadToolsSchema,
     request
   );
-  const askedFor = new Set(asked);
+  const left = new Set(except);
   const connection = await connectionToChoose(env, person, connectionId, {
     choice: "read",
     bulk: "reads",
@@ -506,7 +506,7 @@ export const allowReadTools = async (
   const names = tools
     .filter(
       ({ name, readOnly, blocked }) =>
-        askedFor.has(name) &&
+        !left.has(name) &&
         readOnly &&
         !blocked &&
         !Object.hasOwn(choices, name)
@@ -517,34 +517,44 @@ export const allowReadTools = async (
     return { allowed: 0 };
   }
   const db = drizzle(env.DB);
-  const chosenAt = Date.now();
-  const { details, rest } = packedNames(names, 1);
-  const recorded = await recordEventIf(
+  const tool = sql`"candidate"."value"`;
+  // One statement for every tool, so that the event right after it counts
+  // exactly the rows it inserted (`changes()`), and no other.
+  const write = db
+    .insert(connectionToolChoices)
+    .select(
+      sql`SELECT ${connection.id}, ${tool}, 'read', ${person.userId}, ${Date.now()} FROM json_each(${JSON.stringify(names)}) AS "candidate" WHERE ${connectionAsRead(connection)} AND ${unblocked(connection, tool)}`
+    )
+    .onConflictDoNothing()
+    .returning({ tool: connectionToolChoices.tool });
+  const {
+    written: [rows],
+  } = await recordEventAfter(
     env,
+    [write],
     connectionEvent(person, "connection.tool.chosen", connection.id, {
       choice: "read",
       bulk: "reads",
-      tools: names.length,
       provider: connection.provider,
-      ...details[0],
-      ...(rest.length === 0 ? {} : { unnamed: rest.length }),
       outcome: "ok",
     }),
-    { from: connections, where: connectionAsRead(connection) },
-    names.map((tool) =>
-      db
-        .insert(connectionToolChoices)
-        .select(
-          sql`SELECT ${connection.id}, ${tool}, 'read', ${person.userId}, ${chosenAt} WHERE ${connectionAsRead(connection)} AND ${unblocked(connection, tool)}`
-        )
-        .onConflictDoNothing()
-    )
+    {
+      from: connections,
+      where: sql`${connections.id} = ${connection.id} AND changes() > 0`,
+      counted: { tools: sql`SELECT changes()` },
+    }
   );
-  if (!recorded) {
-    throw connectionErrors.create("connection.tools_changed");
-  }
-  return { allowed: names.length };
+  return { allowed: Array.isArray(rows) ? rows.length : 0 };
 };
+
+/**
+ * The choices of `tool` on the connections `ids` (SQL selecting their
+ * IDs), as SQL: what a block clears, so that letting the tool through
+ * again leaves it on Never until someone chooses it anew, rather than
+ * bringing back a choice made before the block.
+ */
+export const choicesOfTool = (ids: SQL, tool: string): SQL =>
+  sql`${connectionToolChoices.tool} = ${tool} AND ${connectionToolChoices.connectionId} IN (${ids})`;
 
 /**
  * Each tool of the suite `provider` as this release declares it, but what
@@ -585,6 +595,11 @@ export const suiteTools = async (
     suiteToolsRequestSchema,
     request
   );
+  // Grasp staff block nothing, so they read nothing of it either, as with
+  // a connection's choices.
+  if (person.staff) {
+    throw connectionErrors.create("connection.staff_not_allowed");
+  }
   if (!isAdmin(person.role)) {
     throw roleErrors.create("role.forbidden");
   }
@@ -597,9 +612,11 @@ export const suiteTools = async (
 /**
  * Blocks one of a suite's tools by name over every connection to it, or
  * lets it through again (`ConnectApi.blockSuiteTool`), for an admin who
- * isn't staff: a personal connection's owner can't allow it then. Only a
- * tool the suite declares. Its event is recorded exactly when it changes
- * something.
+ * isn't staff: a personal connection's owner can't allow it then. A
+ * block clears every connection's choice of it (`choicesOfTool`), counted
+ * in its event, so letting it through again leaves it on Never until
+ * someone chooses it. Only a tool the suite declares. Its event is
+ * recorded exactly when it changes something.
  */
 export const blockSuiteTool = async (
   env: Env,
@@ -628,14 +645,28 @@ export const blockSuiteTool = async (
   }
   const db = drizzle(env.DB);
   const isBlocked = sql`EXISTS (SELECT 1 FROM ${suiteBlockedTools} WHERE ${suiteBlockedTools.provider} = ${provider} AND ${suiteBlockedTools.name} = ${tool})`;
+  const choicesOfIt = choicesOfTool(
+    sql`SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'native' AND ${connections.provider} = ${provider}`,
+    tool
+  );
   await recordEventIf(
     env,
     connectionEvent(person, action, undefined, { ...detail, outcome: "ok" }),
     {
       from: oneRow,
       where: blocked ? sql`NOT ${isBlocked}` : isBlocked,
+      ...(blocked
+        ? {
+            counted: {
+              choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesOfIt}`,
+            },
+          }
+        : {}),
     },
     [
+      ...(blocked
+        ? [db.delete(connectionToolChoices).where(choicesOfIt)]
+        : []),
       blocked
         ? db
             .insert(suiteBlockedTools)
@@ -672,11 +703,8 @@ export const setToolChoice = async (
   env: Env,
   request: unknown
 ): Promise<void> => {
-  const { person, connectionId, tool, choice } = connectionErrors.parse(
-    "connection.invalid",
-    setToolChoiceSchema,
-    request
-  );
+  const { person, connectionId, tool, choice, classOff } =
+    connectionErrors.parse("connection.invalid", setToolChoiceSchema, request);
   const detail = { tool, choice };
   const connection = await connectionToChoose(
     env,
@@ -684,6 +712,14 @@ export const setToolChoice = async (
     connectionId,
     detail
   );
+  // Only once who may set it is checked (and a refusal recorded): a suite
+  // tool whose class core found off for everyone, whose right Grasp
+  // doesn't ask for.
+  if (choice !== "never" && classOff !== undefined) {
+    throw connectionErrors.create("connection.tool_class_off", {
+      toolClass: classOff,
+    });
+  }
   const tools = await choosableTools(env, connection);
   const listed = tools.find(({ name }) => name === tool);
   if (choice !== "never") {

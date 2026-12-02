@@ -57,6 +57,7 @@ import type { ConnectorRow } from "./connector-providers.ts";
 import { manifestIn, releaseOf } from "./connectors.ts";
 import {
   connections,
+  connectionToolChoices,
   connectionTools,
   connectorBlockedTools,
   connectors,
@@ -1173,7 +1174,8 @@ export const connectorTools = async (
 
 /**
  * Blocks one of a connector's tools by name, or lets it through again
- * (`ConnectApi.blockConnectorTool`), for an admin who isn't staff. Its
+ * (`ConnectApi.blockConnectorTool`), for an admin who isn't staff; a block
+ * clears every connection's choice of it, counted in its event. Its
  * event is recorded exactly when it changes something: blocking a tool
  * already blocked records nothing.
  */
@@ -1202,14 +1204,27 @@ export const blockConnectorTool = async (
   await requireConnector(env, connector);
   const db = drizzle(env.DB);
   const isBlocked = sql`EXISTS (SELECT 1 FROM ${connectorBlockedTools} WHERE ${connectorBlockedTools.connectorId} = ${connector} AND ${connectorBlockedTools.name} = ${tool})`;
+  // A block clears every connection's choice of it (tool-choices.ts), so
+  // letting it through again leaves it on Never until someone chooses it.
+  const choicesOfIt = sql`${connectionToolChoices.tool} = ${tool} AND ${connectionToolChoices.connectionId} IN (SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'connector' AND ${connections.server} = ${connector})`;
   await recordEventIf(
     env,
     connectionEvent(person, action, undefined, { ...detail, outcome: "ok" }),
     {
       from: connectors,
       where: sql`${connectors.id} = ${connector} AND ${blocked ? sql`NOT ${isBlocked}` : isBlocked}`,
+      ...(blocked
+        ? {
+            counted: {
+              choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesOfIt}`,
+            },
+          }
+        : {}),
     },
     [
+      ...(blocked
+        ? [db.delete(connectionToolChoices).where(choicesOfIt)]
+        : []),
       blocked
         ? db
             .insert(connectorBlockedTools)

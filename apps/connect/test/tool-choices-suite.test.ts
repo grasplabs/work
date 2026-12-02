@@ -47,6 +47,32 @@ const stored = async (connectionId: string) => {
 /** The calls `api` was sent to the sample provider since `before`. */
 const sentSince = (before: number): number => api.sent.length - before;
 
+/** Blocks `tool` of Microsoft's suite as `person`, or lets it through. */
+const block = async (
+  person: ConnectionPerson,
+  tool: string,
+  blocked = true
+): Promise<string> =>
+  await outcome(
+    exports.default.blockSuiteTool({
+      person,
+      provider: "microsoft",
+      tool,
+      blocked,
+    })
+  );
+
+/**
+ * The choices of `tool` stored on every connection to Microsoft's suite,
+ * this file's earlier tests' too: what a block of it clears.
+ */
+const choicesHeld = async (tool: string): Promise<number | null> =>
+  await env.DB.prepare(
+    "SELECT count(*) AS count FROM connection_tool_choices WHERE tool = ? AND connection_id IN (SELECT id FROM connections WHERE server_kind = 'native' AND provider = 'microsoft')"
+  )
+    .bind(tool)
+    .first<number>("count");
+
 describe("a suite connection's tool, called by the chat's agent", () => {
   it("is refused before anything goes out until someone chooses it, and while it is Never", async () => {
     const connection = await connectionTo("sample");
@@ -257,27 +283,38 @@ describe("a tool's choice", () => {
     });
   });
 
-  it("is Read for every read nobody chose yet in one go, one event, leaving Never, changes and what wasn't asked for", async () => {
+  it("is Read for every read nobody chose yet in one go, one event counting what it wrote, leaving Never, changes and what core leaves out", async () => {
     const connection = await connectionTo("sample");
     const owner = connection.person;
     await set(owner, connection.id, "probe.fetch", "never");
-    const asked = ["items.list", "items.send", "probe.fetch", "probe.mailbox"];
+    const tools = await exports.default.connectionToolChoices({
+      person: owner,
+      connectionId: connection.id,
+    });
+    // As core leaves out a suite's tools whose class is off for everyone.
+    const except = ["probe.cache"];
+    const reads = tools
+      .filter(
+        ({ name, readOnly }) =>
+          readOnly && name !== "probe.fetch" && !except.includes(name)
+      )
+      .map(({ name }) => name);
 
     const first = await exports.default.allowReadTools({
       person: owner,
       connectionId: connection.id,
-      tools: asked,
+      except,
     });
     const again = await exports.default.allowReadTools({
       person: owner,
       connectionId: connection.id,
-      tools: asked,
+      except,
     });
     const someoneElse = await outcome(
       exports.default.allowReadTools({
         person: someone("admin"),
         connectionId: connection.id,
-        tools: asked,
+        except,
       })
     );
     const events = await audit.events();
@@ -287,28 +324,28 @@ describe("a tool's choice", () => {
     );
 
     expect({
+      some: reads.includes("items.list"),
       first,
       again,
       someoneElse,
       stored: await stored(connection.id),
       bulk: bulk.map(({ detail }) => detail),
     }).toStrictEqual({
-      first: { allowed: 2 },
+      some: true,
+      first: { allowed: reads.length },
       again: { allowed: 0 },
       someoneElse: "role.forbidden",
       stored: {
-        "items.list": "read",
+        ...Object.fromEntries(reads.map((name) => [name, "read"])),
         "probe.fetch": "never",
-        "probe.mailbox": "read",
       },
       bulk: [
         {
           choice: "read",
           bulk: "reads",
-          tools: 2,
           provider: "microsoft",
-          names1: "items.list,probe.mailbox",
           outcome: "ok",
+          tools: reads.length,
         },
         {
           choice: "read",
@@ -319,22 +356,61 @@ describe("a tool's choice", () => {
       ],
     });
   });
-});
 
-/** Blocks `tool` of Microsoft's suite as `person`, or lets it through. */
-const block = async (
-  person: ConnectionPerson,
-  tool: string,
-  blocked = true
-): Promise<string> =>
-  await outcome(
-    exports.default.blockSuiteTool({
-      person,
-      provider: "microsoft",
-      tool,
-      blocked,
-    })
-  );
+  it("is Read only for the reads still unchosen and unblocked as it is written, and counts those alone", async () => {
+    const connection = await connectionTo("sample");
+    const owner = connection.person;
+    const anAdmin = someone("admin");
+    onTestFinished(async () => {
+      await block(anAdmin, "items.list", false);
+    });
+    // An admin blocks one, and its owner sets another to Never, between
+    // the read of what to allow and the writes.
+    const racing = connectWith({
+      DB: racingDb(async (db) => {
+        await db.batch([
+          db
+            .prepare(
+              "INSERT OR IGNORE INTO suite_blocked_tools (provider, name, blocked_by, blocked_at) VALUES ('microsoft', 'items.list', ?, ?)"
+            )
+            .bind(anAdmin.userId, Date.now()),
+          db
+            .prepare(
+              "INSERT OR IGNORE INTO connection_tool_choices (connection_id, tool, choice, chosen_by, chosen_at) VALUES (?, 'probe.mailbox', 'never', ?, ?)"
+            )
+            .bind(connection.id, owner.userId, Date.now() - 1),
+        ]);
+      }),
+    });
+
+    const { allowed } = await racing.allowReadTools({
+      person: owner,
+      connectionId: connection.id,
+      except: [],
+    });
+    const choices = await stored(connection.id);
+    const reads = Object.entries(choices ?? {}).filter(
+      ([, choice]) => choice === "read"
+    );
+    const events = await audit.events();
+    const [bulk] = events.filter(
+      ({ action, detail }) =>
+        action === "connection.tool.chosen" && detail.bulk === "reads"
+    );
+
+    expect({
+      list: choices?.["items.list"],
+      mailbox: choices?.["probe.mailbox"],
+      allowed,
+      counted: bulk?.detail.tools,
+    }).toStrictEqual({
+      list: "blocked",
+      mailbox: "never",
+      allowed: reads.length,
+      counted: reads.length,
+    });
+  });
+});
 
 describe("a suite's tool an admin blocked", () => {
   it("is refused whatever its personal connection's owner chose, for every caller, and they can't allow it", async () => {
@@ -345,7 +421,9 @@ describe("a suite's tool an admin blocked", () => {
       await block(anAdmin, "items.list", false);
     });
     const chosenFirst = await set(owner, connection.id, "items.list", "read");
+    const held = await choicesHeld("items.list");
     const blocked = await block(anAdmin, "items.list");
+    const heldAfterBlock = await choicesHeld("items.list");
     const before = api.sent.length;
     const read = async (authority: Parameters<typeof callAsIs>[0]) =>
       await outcome(
@@ -376,9 +454,26 @@ describe("a suite's tool an admin blocked", () => {
       shown: shown.find(({ name }) => name === "items.list")?.blocked,
     };
     await block(anAdmin, "items.list", false);
+    // Let through again: on Never until someone chooses it anew, never
+    // the choice made before the block.
     const unblocked = await read(agentFor(owner.userId));
+    const afterUnblock = await stored(connection.id);
+    const chosenAgain = await set(owner, connection.id, "items.list", "read");
+    const again = await read(agentFor(owner.userId));
+    const events = await audit.events();
 
-    expect({ ...outcomes, unblocked }).toStrictEqual({
+    expect(held).toBeGreaterThanOrEqual(1);
+    expect({
+      ...outcomes,
+      heldAfterBlock,
+      unblocked,
+      afterUnblock,
+      chosenAgain,
+      again,
+      cleared: events
+        .filter(({ action }) => action === "connector.tool.blocked")
+        .map(({ detail }) => detail),
+    }).toStrictEqual({
       chosenFirst: "ok",
       blocked: "ok",
       agent: "connect.tool_blocked",
@@ -387,7 +482,20 @@ describe("a suite's tool an admin blocked", () => {
       sent: 0,
       offered: { "items.list": "blocked" },
       shown: true,
-      unblocked: "ok",
+      heldAfterBlock: 0,
+      unblocked: "connect.tool_off",
+      afterUnblock: {},
+      chosenAgain: "ok",
+      again: "ok",
+      cleared: [
+        {
+          provider: "microsoft",
+          tool: "items.list",
+          outcome: "ok",
+          // Every connection's, this one's among them.
+          choicesCleared: held,
+        },
+      ],
     });
   });
 
@@ -396,6 +504,7 @@ describe("a suite's tool an admin blocked", () => {
     onTestFinished(async () => {
       await block(anAdmin, "probe.cache", false);
     });
+    const held = await choicesHeld("probe.cache");
 
     const outcomes = {
       member: await block(someone(), "probe.cache"),
@@ -405,6 +514,12 @@ describe("a suite's tool an admin blocked", () => {
       again: await block(anAdmin, "probe.cache"),
       memberReads: await outcome(
         exports.default.suiteTools({ person: someone(), provider: "microsoft" })
+      ),
+      staffReads: await outcome(
+        exports.default.suiteTools({
+          person: { ...anAdmin, staff: true },
+          provider: "microsoft",
+        })
       ),
     };
     const tools = await exports.default.suiteTools({
@@ -430,9 +545,18 @@ describe("a suite's tool an admin blocked", () => {
         admin: "ok",
         again: "ok",
         memberReads: "role.forbidden",
+        staffReads: "connection.staff_not_allowed",
       },
       listed: true,
-      recorded: [{ provider: "microsoft", tool: "probe.cache", outcome: "ok" }],
+      recorded: [
+        {
+          provider: "microsoft",
+          tool: "probe.cache",
+          outcome: "ok",
+          // What this file's earlier tests chose of it, on any connection.
+          choicesCleared: held,
+        },
+      ],
     });
   });
 });

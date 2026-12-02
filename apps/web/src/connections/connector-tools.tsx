@@ -162,8 +162,8 @@ export const ConnectorTools = ({
     );
   }
   const blocking = suite
-    ? t`Turn a tool off to block it on every connection, a person's own too: nobody can allow it in chats, and Grasp refuses every call to it.`
-    : t`Turn a tool off to block it: Grasp offers it to nobody and refuses every call to it.`;
+    ? t`Turn a tool off to block it on every connection, a person's own too: nobody can allow it in chats, and Grasp refuses every call to it. Turned on again, it stays on Never on each connection until someone allows it there.`
+    : t`Turn a tool off to block it: Grasp offers it to nobody and refuses every call to it. Turned on again, it stays on Never on each connection until someone allows it there.`;
   const description =
     signsInAt === undefined ? blocking : `${signsInAt} ${blocking}`;
   if (tools.data.length === 0) {

@@ -173,6 +173,13 @@ describe("a connector's tool an admin blocked", () => {
       tool: "list_issues",
       blocked: true,
     });
+    // The block cleared her choice: let through again, it is on Never
+    // until she chooses it anew.
+    const choiceAfterBlock = await env.DB.prepare(
+      "SELECT count(*) AS count FROM connection_tool_choices WHERE connection_id = ? AND tool = 'list_issues'"
+    )
+      .bind(connectionId)
+      .first<number>("count");
     const before = toolCalls();
 
     const call = await outcome(
@@ -187,12 +194,14 @@ describe("a connector's tool an admin blocked", () => {
 
     expect({
       chosenFirst,
+      choiceAfterBlock,
       call,
       allowAgain,
       turnOff,
       sent: toolCalls() - before,
     }).toStrictEqual({
       chosenFirst: "ok",
+      choiceAfterBlock: 0,
       call: "connect.tool_blocked",
       allowAgain: "connect.tool_blocked",
       turnOff: "ok",
