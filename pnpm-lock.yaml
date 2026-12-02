@@ -653,6 +653,9 @@ importers:
 
   apps/connect:
     dependencies:
+      '@cfworker/json-schema':
+        specifier: 'catalog:'
+        version: 4.1.1
       '@grasp-os/compiler':
         specifier: workspace:*
         version: link:../../packages/compiler

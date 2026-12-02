@@ -121,11 +121,22 @@ export interface McpToolResult {
 export class McpError extends Error {
   /** Whether the server answered, with more than connect reads. */
   readonly answerTooLarge: boolean;
+  /**
+   * The JSON-RPC error the server refused the request with, as it sent
+   * it, unchecked: its code and its `data`, if any.
+   */
+  readonly refusal: { code: number; data: unknown } | undefined;
 
-  constructor(message: string, cause?: unknown, answerTooLarge = false) {
+  constructor(
+    message: string,
+    cause?: unknown,
+    answerTooLarge = false,
+    refusal?: { code: number; data: unknown }
+  ) {
     super(message, { cause });
     this.name = "McpError";
     this.answerTooLarge = answerTooLarge;
+    this.refusal = refusal;
   }
 }
 
@@ -133,7 +144,13 @@ const rpcResponseSchema = z.object({
   jsonrpc: z.literal("2.0"),
   id: z.union([z.string(), z.number(), z.null()]).optional(),
   result: z.unknown().optional(),
-  error: z.object({ code: z.number(), message: z.string() }).optional(),
+  error: z
+    .object({
+      code: z.number(),
+      message: z.string(),
+      data: z.unknown().optional(),
+    })
+    .optional(),
 });
 type RpcResponse = z.infer<typeof rpcResponseSchema>;
 
@@ -446,8 +463,12 @@ export const mcpServer = (
       throw new McpError(`No readable answer to ${method}`);
     }
     if (message.error !== undefined) {
+      const { code, data } = message.error;
       throw new McpError(
-        `The server refused ${method} (${message.error.code})`
+        `The server refused ${method} (${code})`,
+        undefined,
+        false,
+        { code, data }
       );
     }
     return message.result;
@@ -742,8 +763,12 @@ export const modernMcpServer = (
       throw new McpError(`No readable answer to ${method}`);
     }
     if (message.error !== undefined) {
+      const { code, data } = message.error;
       throw new McpError(
-        `The server refused ${method} (${message.error.code})`
+        `The server refused ${method} (${code})`,
+        undefined,
+        false,
+        { code, data }
       );
     }
     if (!completeResultSchema.safeParse(message.result).success) {
