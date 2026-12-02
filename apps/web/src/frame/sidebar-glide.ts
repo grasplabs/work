@@ -1,4 +1,3 @@
-import { shadow } from "@grasp-os/ui/lib/tokens.stylex";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -6,8 +5,8 @@ import { motion } from "./motion.stylex.ts";
 
 // The sidebar's motion (concept/workflow-canvas only), two to compare:
 // `push`, Damsko's own (the sidebar slides away and the page widens), and
-// `glide`, where the sidebar stays still underneath and the page's card, a
-// sheet with its soft shadow, glides over it to fold it and back to show
+// `glide`, where the sidebar stays still underneath and the page's card glides
+// over it, flat, with no shadow or light of its own, to fold it and back to show
 // it. `?sidebar=glide` or `?sidebar=push` chooses, kept in this browser;
 // glide unless asked.
 //
@@ -125,10 +124,6 @@ export const useGlide = (on: boolean) => {
       [{ marginInlineStart: from }, { marginInlineStart: to }],
       { duration: time, easing }
     );
-    // The card is a sheet over the sidebar while it moves: Damsko's soft shadow.
-    card.animate([{ boxShadow: shadow.lg }, { boxShadow: shadow.lg }], {
-      duration: time,
-    });
     // The sidebar's own content fades and drifts a little to the start as the
     // card covers it, done well before the card lands; it comes back a touch
     // after the card starts to leave. Its ground stays still.
