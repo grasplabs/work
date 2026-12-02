@@ -9,7 +9,6 @@ import {
   PromptInputTextarea,
   PromptInputTools,
 } from "@grasp-os/ui/components/prompt-input";
-import { Separator } from "@grasp-os/ui/components/separator";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   ToggleGroup,
@@ -273,11 +272,11 @@ const styles = stylex.create({
     maxWidth: "40rem",
     pointerEvents: "auto",
   },
-  // A bar of tools: white, raised, the system's full round, its groups a divider apart.
+  // A bar of tools: white, raised, the system's full round, its groups space-3 apart.
   bar: {
     display: "flex",
     alignItems: "center",
-    gap: space["1"],
+    gap: space["3"],
     padding: space["1"],
     // Concentric with what it holds: Damsko's 32px controls are pills of 16 in the system's
     // squircle, a space-1 in, so the bar is xl (16 + 4 = 20) in the same squircle.
@@ -287,11 +286,9 @@ const styles = stylex.create({
     boxShadow: shadow.lg,
     pointerEvents: "auto",
   },
-  barColumn: { flexDirection: "column" },
   group: { display: "flex", alignItems: "center", gap: space["1"] },
-  groupColumn: { flexDirection: "column" },
-  divider: { height: space["5"], marginInline: space["1"] },
-  dividerColumn: { width: space["5"], marginBlock: space["1"] },
+  // Groups side by side, as far apart as the bar's own groups.
+  groups: { alignItems: "center", gap: space["3"] },
   zoom: {
     minWidth: space["12"],
     textAlign: "center",
@@ -372,7 +369,8 @@ const styles = stylex.create({
     // As wide as its tools, centred on the composer: no stretch of empty shelf.
     width: "max-content",
     maxWidth: "100%",
-    gap: space["1"],
+    // Between groups; a group keeps space-1 inside it.
+    gap: space["3"],
     paddingInline: space["2"],
     paddingBlockStart: space["2"],
     paddingBlockEnd: `calc(${space["2"]} + ${radius.promptInputRadius} / 2)`,
@@ -720,14 +718,6 @@ const RunButton = ({ tools }: { tools: Tools }) => {
   );
 };
 
-/** A divider between two groups, as tall as their icons. */
-const Divide = ({ column = false }: { column?: boolean }) => (
-  <Separator
-    orientation={column ? "horizontal" : "vertical"}
-    style={column ? styles.dividerColumn : styles.divider}
-  />
-);
-
 /** The narrow bar's menu, and a phone's: the modes, fit and zoom. */
 const More = ({ tools }: { tools: Tools }) => {
   const { t } = useLingui();
@@ -942,16 +932,16 @@ const ZoomFigure = ({ tools }: { tools: Tools }) => {
   );
 };
 
-/** The docked toolbar's tools, close together: compact has every tool, narrow the fewest. */
+/** The docked toolbar's tools, close together: compact has every tool, narrow the fewest.
+ * Its groups stand apart by space alone (the bar's gap, space-3), wider than the space-1
+ * inside a group: no dividers. */
 const DockTools = ({ tools, dock }: { tools: Tools; dock: Dock }) => (
   <>
     <AddButton tools={tools} />
-    <Divide />
     {dock === "compact" ? (
       <>
-        <div {...stylex.props(styles.group, styles.wide)}>
+        <div {...stylex.props(styles.groups, styles.wide)}>
           <Modes tools={tools} />
-          <Divide />
           <Zoom tools={tools} />
         </div>
         <div {...stylex.props(styles.group, styles.narrow)}>
@@ -959,12 +949,11 @@ const DockTools = ({ tools, dock }: { tools: Tools; dock: Dock }) => (
         </div>
       </>
     ) : (
-      <>
+      <div {...stylex.props(styles.group)}>
         <ZoomFigure tools={tools} />
         <More tools={tools} />
-      </>
+      </div>
     )}
-    <Divide />
     <RunButton tools={tools} />
   </>
 );
