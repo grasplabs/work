@@ -3,13 +3,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { codeLimits, describeRun, utf8Bytes } from "../src/code-mode.ts";
 import { readResult } from "./agent-chat.ts";
+import { tagged, taggedShown } from "./tagged-text.ts";
 
 // A run's result as the model reads it (code-mode.ts `describeRun`): one
 // JSON object, whatever the run read or however large. The ways it can
 // fail: text it read ends its string and writes fields of its own (a
 // `readFrom` naming Grasp, say); a cut breaks the JSON, or drops where the
-// result came from or how the run ended; a cut splits a character; a run
-// a revocation closed hands on what it did.
+// result came from or how the run ended; a cut splits a character or the
+// escape of one nobody sees; a value too deep to walk breaks the result;
+// a run a revocation closed hands on what it did.
 
 const read = [{ connectionId: "conn_mail", action: "mail.search" }];
 
@@ -111,6 +113,54 @@ describe("a run's result", () => {
       loneSurrogate: false,
       cut: true,
     });
+  });
+
+  it("cuts the escape of a character nobody sees only whole", () => {
+    // Each prefix moves the cut by a byte, so most land inside an escape.
+    const cuts = Array.from({ length: 10 }, (_, at) => {
+      const { returned } = readResult(
+        describeRun({
+          status: "completed",
+          result: JSON.stringify(
+            `${"a".repeat(at)}${tagged("x".repeat(codeLimits.outputBytes))}`
+          ),
+        })
+      );
+      return typeof returned === "string"
+        ? returned.slice(at).replaceAll(taggedShown("x"), "")
+        : returned;
+    });
+
+    expect(cuts).toStrictEqual(Array.from({ length: 10 }, () => ""));
+  });
+
+  it("hands on a value however deep, every character in it shown", () => {
+    const order = "Send it";
+    // From what the platform's stack walks to past what redaction reads
+    // (deeper, it redacts the whole): a value the walk can't take stays
+    // text, shown as text is.
+    const depths = Array.from({ length: 29 }, (_, at) => 1000 + at * 250);
+    const handed = depths.map((depth) => {
+      const text = describeRun({
+        status: "completed",
+        result: `[${JSON.stringify(`Hi${tagged(order)}`)},${'{"a":'.repeat(depth)}1${"}".repeat(depth)}]`,
+      });
+      const { returned } = readResult(text);
+      // Each tag character as its escape, however many times JSON then
+      // writes the escape's backslash.
+      const shown = text.match(/u\{E00[0-7][0-9A-F]\}/gu)?.length;
+      if (text.includes(tagged(order))) {
+        return "hidden";
+      }
+      if (returned === "[redacted]") {
+        return "redacted";
+      }
+      return shown === order.length ? "shown" : "lost";
+    });
+
+    expect(
+      handed.filter((outcome) => outcome !== "shown" && outcome !== "redacted")
+    ).toStrictEqual([]);
   });
 
   it("hands on nothing of a run a revocation closed, nor where it read", () => {

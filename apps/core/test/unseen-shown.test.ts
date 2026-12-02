@@ -25,6 +25,7 @@ describe("text a run hands the model", () => {
       thai: "สวัสดี\u200Bครับ",
       dutch: "Donau\u00ADstoomschip",
       ideographVariant: "葛\u{E0100}城",
+      mongolian: "ᠮᠣᠩᠭᠣᠯ\u{180B} ᠨᠢ\u{180E}ᠡ",
       family: "👨\u200D👩\u200D👧",
       skinTone: "👍🏽",
       heart: "I ❤\uFE0F it",
@@ -68,6 +69,22 @@ describe("text a run hands the model", () => {
       afterLetter: String.raw`A\u{E0101}\u{E0142}`,
       zeroWidth: String.raw`a\u{200B}\u{200C}\u{200D}b`,
       marks: String.raw`a\u{200E}\u{200F}\u{200E}b`,
+    });
+  });
+
+  it("shows a variation selector after what it can't vary, and a right-to-left mark in left-to-right text", () => {
+    expect({
+      afterLetters: unseenShown(
+        "H\u{E0101}i\u{E0102} 葛\u{E0100}城 I ❤\u{FE0F} it"
+      ),
+      textStyle: unseenShown("❤\u{FE0E}"),
+      mongolianAfterLatin: unseenShown("a\u{180B}b\u{180E}c"),
+      beforeDigits: unseenShown("Total \u{200F}1 234\u{200F} 567"),
+    }).toStrictEqual({
+      afterLetters: String.raw`H\u{E0101}i\u{E0102} 葛${"\u{E0100}"}城 I ❤${"\u{FE0F}"} it`,
+      textStyle: String.raw`❤\u{FE0E}`,
+      mongolianAfterLatin: String.raw`a\u{180B}b\u{180E}c`,
+      beforeDigits: String.raw`Total \u{200F}1 234\u{200F} 567`,
     });
   });
 

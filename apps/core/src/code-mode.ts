@@ -26,7 +26,7 @@ import {
 } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
-import { unseenShownIn } from "./unseen-shown.ts";
+import { unseenShown, unseenShownIn } from "./unseen-shown.ts";
 
 // Code Mode: the agent acts by writing code against typed APIs, and the
 // code runs here, in a Dynamic Worker of its own, locked down like App code
@@ -1254,8 +1254,9 @@ const jsonBytes = (value: unknown): number => utf8Bytes(JSON.stringify(value));
 
 /**
  * The longest start of `text` that takes at most `bytes` UTF-8 bytes
- * written as a JSON string, never half a character: escapes counted, so
- * the cut is the value's, never the JSON's.
+ * written as a JSON string, never half a character nor half the escape
+ * of one nobody sees (unseen-shown.ts): JSON's escapes counted, so the
+ * cut is the value's, never the JSON's.
  */
 const cutForJson = (text: string, bytes: number): string => {
   let low = 0;
@@ -1270,22 +1271,26 @@ const cutForJson = (text: string, bytes: number): string => {
   }
   // A character past U+FFFF starting at the last unit kept is cut in two.
   const split = (text.codePointAt(low - 1) ?? 0) > 0xff_ff;
-  return text.slice(0, split ? low - 1 : low);
+  const kept = text.slice(0, split ? low - 1 : low);
+  // An escape cut short, `\u{E00`, would read as another character.
+  return kept.length === text.length
+    ? kept
+    : kept.replace(/\\+(?:u(?:\{[0-9A-F]*)?)?$/u, "");
 };
 
 /**
- * What a run returned, as a JSON value: the value its JSON text is, or
+ * What a run returned, as a JSON value with every text in it shown as
+ * the model reads it (unseen-shown.ts): the value its JSON text is, or
  * the text itself when it is none (a value the isolate could only
- * describe, such as a function).
+ * describe, such as a function) or one too deep to walk or write back.
  */
 const returnedValue = (text: string): unknown => {
   try {
-    const value: unknown = JSON.parse(text);
-    // A value too deep to write back stays text.
+    const value = unseenShownIn(JSON.parse(text));
     JSON.stringify(value);
     return value;
   } catch {
-    return text;
+    return unseenShown(text);
   }
 };
 
@@ -1318,16 +1323,29 @@ const heldWithin = (held: readonly object[]): object[] => {
     codeLimits.outputBytes / 2 / Math.max(held.length, 1)
   );
   return held.map((answer) => {
+    // Its action's name and what it said are an outside system's words.
+    const told = Object.fromEntries(
+      Object.entries(answer).map(([key, value]: [string, unknown]) => [
+        key,
+        typeof value === "string" ? unseenShown(value) : value,
+      ])
+    );
     const said: unknown = Reflect.get(answer, "output");
     if (said === undefined) {
-      return answer;
+      return told;
     }
     // Redacted as what the run returned is: an outside system's answer.
-    const text = redact(JSON.stringify(said));
-    const output = returnedValue(text);
+    const output = returnedValue(redact(JSON.stringify(said)));
     return jsonBytes(output) <= share
-      ? { ...answer, output }
-      : { ...answer, output: cutForJson(text, share), cut: true };
+      ? { ...told, output }
+      : {
+          ...told,
+          output: cutForJson(
+            typeof output === "string" ? output : JSON.stringify(output),
+            share
+          ),
+          cut: true,
+        };
   });
 };
 
@@ -1446,23 +1464,24 @@ export const describeRun = (
     });
   }
   const completed = status === "completed";
-  const whole = unseenShownIn(
-    resultOf({
-      readFrom: outsideNames(readFrom),
-      logs:
-        run.logs === undefined || run.logs.length === 0
-          ? []
-          : redact(run.logs.join("\n")).split("\n"),
-      ...(completed && run.result !== undefined
-        ? { returned: returnedValue(redact(run.result)) }
-        : {}),
-      ...(completed
-        ? {}
-        : { status, error: redact(run.error ?? "The run failed.") }),
-      held: heldWithin(held),
-      ...(run.cut === true ? { cut: true as const } : {}),
-    })
-  );
+  const whole = resultOf({
+    readFrom: outsideNames(readFrom).map(unseenShown),
+    logs:
+      run.logs === undefined || run.logs.length === 0
+        ? []
+        : unseenShown(redact(run.logs.join("\n"))).split("\n"),
+    ...(completed && run.result !== undefined
+      ? { returned: returnedValue(redact(run.result)) }
+      : {}),
+    ...(completed
+      ? {}
+      : {
+          status,
+          error: unseenShown(redact(run.error ?? "The run failed.")),
+        }),
+    held: heldWithin(held),
+    ...(run.cut === true ? { cut: true as const } : {}),
+  });
   const text = JSON.stringify(whole);
   return utf8Bytes(text) <= codeLimits.outputBytes
     ? text
