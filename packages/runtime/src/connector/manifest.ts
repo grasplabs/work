@@ -450,21 +450,16 @@ const eventCursorSchema = z
  * happened and its data, an object of at most `maxEventDataBytes` of
  * JSON; and where the next poll goes on from, which a connector always
  * names (none of Grasp's events is without replay). `hasMore` asks to be
- * polled again at once: a connector that always says so would keep its
- * source due, so the caller caps how often in a row it believes it.
+ * polled again at once, which connect does at its next sync.
  *
- * What this schema can't check, and connect must when it reads polls
- * (step 3 of Phase 3, GRA-2310):
- *
- * - each event's `name` is the one it polled;
- * - a poll from a null cursor answered no events, `hasMore` or
- *   `truncated` (no backfill);
- * - each event's `data` fits the payload schema the manifest's event
- *   declares (`contract.payload`);
- * - an event is looked up by name with `Object.hasOwn` or in a Map,
- *   never as a plain object's key;
- * - `truncated: true` may come with events: those after the skip, which
- *   are passed on, with the gap recorded.
+ * Beyond this schema, connect checks (its declared-events.ts) that each
+ * event's `name` is the one it polled, and that a poll from a null cursor
+ * answered no events, `hasMore` or `truncated` (no backfill). It looks an
+ * event up by name with `Object.hasOwn`, never as a plain object's key.
+ * `truncated: true` may come with events: those after the skip, which it
+ * passes on, recording the gap. Each event's `data` is checked against
+ * the payload the event declares by the connector's own server
+ * (event.ts), not again by connect.
  */
 export const eventPollResultSchema = z.strictObject({
   resultType: z.literal("complete"),
@@ -775,6 +770,24 @@ export const connectorManifestSchema = z
     // reads, of the connector's own; and a permission held to one of its
     // resources holds every poll to it too, so no poll leaves it out.
     "An event is carried by one of the connector's own read-only actions, and requires that action's resource as an argument"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, contract }) => {
+        const read = Object.hasOwn(actions, action)
+          ? actions[action]
+          : undefined;
+        const { required } = contract.input;
+        return (
+          read === undefined ||
+          !Array.isArray(required) ||
+          required.every((property) => property === read.resource)
+        );
+      }),
+    // Connect sends a poll its read action's resource and nothing else, so
+    // an event that required more could never be polled. One whose action
+    // is missing is refused above.
+    "An event requires no argument but its read action's resource: a poll is sent that alone"
   )
   .refine(
     ({ actions }) =>

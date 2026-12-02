@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 
 import { connections } from "../src/db/schema.ts";
+import { pollTimeoutMs } from "../src/declared-events.ts";
 import { failedLimit, pollIntervalMs, syncTimeMs } from "../src/events.ts";
 import { auditEvents, connectAccount, ownAccount, someone } from "./connect.ts";
 import { invoiceMail } from "./fixtures/graph-events.ts";
@@ -484,14 +485,6 @@ describe("events a connector declares", () => {
       answered({ events: [{ ...occurrence("1@a"), name: "deal.lost" }] }),
     ],
     [
-      "with data its event doesn't declare",
-      answered({ events: [occurrence("1@a", { id: "one" })] }),
-    ],
-    [
-      "with data beyond what its event declares",
-      answered({ events: [occurrence("1@a", { amount: 1000 })] }),
-    ],
-    [
       "with a cursor over 4 KiB",
       answered({ cursor: "c".repeat(maxEventCursorBytes + 1) }),
     ],
@@ -641,6 +634,60 @@ describe("events a connector declares", () => {
     }).toStrictEqual({ polls: 1, slowSync: [], next: [mail.id] });
   });
 
+  it("read a mailbox due longer than new sources whose first polls hang and fail, in the sync they take all of", async () => {
+    const person = someone();
+    const account = ownAccount(person);
+    const outlook = connectionIdSchema.parse(
+      await connectAccount(providers, person, account)
+    );
+    const mailbox: EventListener = {
+      type: "m365.mail.received",
+      connection: outlook,
+      resource: null,
+      owner: person.userId,
+    };
+    await sync([mailbox]);
+    later(pollIntervalMs + 1000);
+    const relay = await connected("sample-relay");
+    const pipelines = Array.from({ length: 5 }, (_, at) =>
+      listener(relay, relayPipelineWon, { resource: String(at + 1) })
+    );
+    relayAnswers = pipelines.map(() => ({
+      error: { code: -32_603, message: "The vendor didn't answer" },
+    }));
+    relayTakesMs = pollTimeoutMs;
+    const mail = invoiceMail(account.subject, 1, new Date().toISOString());
+    graph.receive(account.subject, mail);
+    await sync([mailbox, ...pipelines]);
+
+    expect({
+      outbox: await outboxedIds(),
+      firstPolls: relayPolls.map(({ cursor }) => cursor),
+    }).toStrictEqual({
+      outbox: [mail.id],
+      firstPolls: pipelines.map(() => null),
+    });
+  });
+
+  it("record a page's reads in as many audit events as its IDs fill, each within what an audit event holds", async () => {
+    const { listeners } = await primedRelay();
+    // Two bytes a character: a hundred of them would be some 40 KB.
+    const ids = Array.from({ length: 100 }, (_, at) =>
+      `${at}@`.padEnd(200, "é")
+    );
+    relayAnswers = [answered({ events: ids.map((id) => occurrence(id)) })];
+    await sync(listeners);
+    const reads = await listening("connection.events.read");
+
+    expect({
+      counts: reads.map(({ detail }) => detail.count),
+      named: reads.flatMap(({ provenance }) => provenance),
+    }).toStrictEqual({
+      counts: Array.from({ length: 10 }, () => 10),
+      named: ids,
+    });
+  });
+
   it("wait out the app's rate limit as long as it asks, then read on", async () => {
     const crm = await connected();
     await sync([listener(crm)]);
@@ -738,15 +785,9 @@ describe("events a connector declares", () => {
           arguments: { pipeline: "7" },
           cursor: "relay-cursor",
         },
-        {
-          name: "pipeline.deal.won",
-          arguments: { pipeline: "7" },
-          cursor: "relay-cursor",
-        },
       ],
       sent: [
         "/api/v2/users/me",
-        "/api/v2/pipelines/7/deals",
         "/api/v2/pipelines/7/deals",
         "/api/v2/pipelines/7/deals",
       ],

@@ -17,6 +17,7 @@ import type { TestProject } from "vite-plus/test/node";
 import { z } from "zod";
 
 import { buildConnectors, connectorEntries, fixturesFileOf } from "../build.ts";
+import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
 import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
 /**
@@ -105,9 +106,6 @@ const withUnreachedTool = (file: string): void => {
   writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
 };
 
-/** The host `sample-relay` polls, as `sample-deals` does. */
-const relayHost = "api.sample-deals.test";
-
 /**
  * Connector code that answers a poll of an event with whatever its vendor
  * says, unchecked: it asks the vendor through the event's read action's
@@ -155,7 +153,7 @@ export default {
         ? "/api/v2/deals"
         : "/api/v2/pipelines/" + encodeURIComponent(pipeline) + "/deals";
     const asked = await fetch(
-      "https://${relayHost}" + path + "?poll=" + encodeURIComponent(JSON.stringify(params))
+      "https://${sampleDealsHost}" + path + "?poll=" + encodeURIComponent(JSON.stringify(params))
     );
     return answer(message.id, await asked.json());
   },

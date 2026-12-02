@@ -1,7 +1,5 @@
-import { Validator } from "@cfworker/json-schema";
 import {
   eventErrorCodes,
-  eventNameSchema,
   eventPollResultSchema,
   eventsPollMethod,
   maxRetryAfterSeconds,
@@ -49,15 +47,18 @@ import { McpError } from "./mcp.ts";
 //   nothing connect listens for: only the release's do.
 // - A poll reaching past the action: the egress lets through only the
 //   action's routes, with its resource's path segment bound to the
-//   permission's resource, which is also the poll's resource argument.
-//   The connection's credential goes only where a call of the action's
-//   would (`credentialHosts`).
+//   permission's resource, which is also the poll's one argument: an
+//   event requires no other (`connectorManifestSchema`). The connection's
+//   credential goes only where a call of the action's would
+//   (`credentialHosts`).
 // - A hostile or broken answer: it is read as the shared shape strictly
 //   (`eventPollResultSchema`: at most 100 events of 16 KiB, IDs of at most
 //   512 characters, a cursor of at most 4 KiB, no `reason`), read up to
 //   `maxAnswerBytes`, or refused whole, as a failed poll. Every event must
-//   be of the event polled and fit its declared payload; a poll from no
-//   cursor answers no events, no more and no gap (no backfill). An event
+//   be of the event polled; a poll from no cursor answers no events, no
+//   more and no gap (no backfill). Its data is checked against the event's
+//   payload by the connector's own server, which every release connector
+//   is built on (runtime/connector's event.ts), not again here. An event
 //   ID answered twice in one page is passed on once; one longer than an
 //   event is delivered under is hashed, as connect's own types' are
 //   (events.ts `eventIdOf`).
@@ -84,7 +85,7 @@ export interface DeclaredEvent {
  * What separates a declared event's connector from its name in its type:
  * no type of connect's own has it.
  */
-export const declaredTypeSeparator = "/";
+const declaredTypeSeparator = "/";
 
 /**
  * The declared event `type` names, if this release's connector declares
@@ -93,12 +94,7 @@ export const declaredTypeSeparator = "/";
 export const declaredEventOf = (type: string): DeclaredEvent | undefined => {
   const parts = type.split(declaredTypeSeparator);
   const [connectorName, name] = parts;
-  if (
-    parts.length !== 2 ||
-    connectorName === undefined ||
-    name === undefined ||
-    !eventNameSchema.safeParse(name).success
-  ) {
+  if (parts.length !== 2 || connectorName === undefined || name === undefined) {
     return undefined;
   }
   const connector = nativeConnector(connectorName);
@@ -136,10 +132,11 @@ export const mayListenDeclared = (
   (action.resource === null) === (listener.resource === null);
 
 /**
- * How long one poll may take, its isolate's requests and all: a sync
- * reads a source after another, within its own time (events.ts
- * `syncTimeMs`), which a poll begun just before it ends overruns by this
- * at most.
+ * How long a poll's call of its isolate may take, the isolate's requests
+ * and all, its egress closing with it. Reading, and maybe refreshing, the
+ * connection's credential comes before, outside it. A poll begun just
+ * before a sync's time ends (events.ts `syncTimeMs`) overruns that by
+ * both.
  */
 export const pollTimeoutMs = 10_000;
 
@@ -167,9 +164,7 @@ const rateLimitWait = (data: unknown): number => {
     isRecord(data) && typeof data.retryAfterSeconds === "number"
       ? data.retryAfterSeconds
       : 0;
-  return Number.isFinite(asked)
-    ? Math.min(Math.max(Math.ceil(asked), 60), maxRetryAfterSeconds)
-    : 60;
+  return Math.min(Math.max(Math.ceil(asked), 60), maxRetryAfterSeconds);
 };
 
 /**
@@ -198,23 +193,6 @@ const pollFailure = (error: unknown): unknown => {
     });
   }
   return new SourceError(`The poll failed (${code})`);
-};
-
-/** Each declared event's payload validator, made on first use. */
-const validators = new WeakMap<EventManifest, Validator>();
-
-/** Whether `data` fits what `event` declares its payload is. */
-const fitsPayload = ({ declared }: DeclaredEvent, data: unknown): boolean => {
-  let validator = validators.get(declared);
-  if (validator === undefined) {
-    validator = new Validator(declared.contract.payload, "2020-12");
-    validators.set(declared, validator);
-  }
-  try {
-    return validator.validate(data).valid;
-  } catch {
-    return false;
-  }
 };
 
 /** An answer refused whole: the poll failed, and its cursor isn't kept. */
@@ -256,9 +234,6 @@ const checkedAnswer = (
   for (const { eventId, name, data } of answered) {
     if (name !== event.name) {
       throw notDeclared("has an event of another name");
-    }
-    if (!fitsPayload(event, data)) {
-      throw notDeclared("has data its event doesn't declare");
     }
     if (!events.has(eventId)) {
       events.set(eventId, { id: eventId, payload: data });

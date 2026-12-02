@@ -328,6 +328,45 @@ describe("an event's definition", () => {
     ).toThrow("takes it as a required string argument");
   });
 
+  it("requires no argument but its read action's resource, as a poll is sent that alone", () => {
+    const refusal =
+      "An event requires no argument but its read action's resource: a poll is sent that alone";
+    const { manifest } = boards({
+      "item.added": itemEvent("items.list", {
+        ...onBoard,
+        since: v.string().optional(),
+      }),
+    });
+
+    expect(() =>
+      boards({
+        "item.added": itemEvent("items.list", {
+          ...onBoard,
+          since: v.string(),
+        }),
+      })
+    ).toThrow(refusal);
+    expect(
+      connectorManifestSchema
+        .safeParse({
+          ...manifest,
+          events: {
+            "item.added": {
+              ...manifest.events?.["item.added"],
+              contract: {
+                ...manifest.events?.["item.added"]?.contract,
+                input: {
+                  ...manifest.events?.["item.added"]?.contract.input,
+                  required: ["board", "since"],
+                },
+              },
+            },
+          },
+        })
+        .error?.issues.map(({ message: text }) => text)
+    ).toStrictEqual([refusal]);
+  });
+
   it("refuses args that let any key through, a payload that isn't a strict object, and a name that isn't lowercase words", () => {
     expect(() =>
       boards({
@@ -859,8 +898,8 @@ describe("a poll's answer, never taken on the connector's word", () => {
   });
 
   it("answers hasMore as often as its handler says: capping a source that never runs dry is its caller's", async () => {
-    // One poll is one call: the server keeps nothing between polls, so
-    // connect caps how many times in a row it polls again at once.
+    // One poll is one call: the server keeps nothing between polls, and
+    // connect polls a source that said so again at its next sync.
     const endless = { events: [occurrence()], hasMore: true };
     const answered = await Promise.all(
       ["a", "b", "c"].map(async (board) => {

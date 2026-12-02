@@ -3,9 +3,9 @@
  * that declares events: a deal won, read by polling the deals its
  * `deals.list` tool lists, updated since the cursor's time; and a deal
  * won in one pipeline, read through `pipelines.deals.list`, a read held
- * to one pipeline as a permission can be. Connect's event tests listen
- * for them (test/declared-events.test.ts); runtime/connector's
- * deals-connector.ts is the same connector, as its own tests serve it.
+ * to one pipeline as a permission can be. Built on the SDK as a release's
+ * connector is, for connect's event tests to listen for
+ * (test/declared-events.test.ts).
  */
 import {
   auth,
