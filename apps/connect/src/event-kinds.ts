@@ -86,38 +86,36 @@ export interface PollRequest {
  *
  * Or `truncated`: the cursor can no longer be read on from, so events
  * since it may be lost. The SEP's answer then carries a fresh cursor, a
- * position the poll can serve from, which the client keeps; it is never
- * an error. None of connect's own types has a position to give at that
- * point, so each answers with a `null` cursor, and events.ts takes that as
- * a failed poll whose cursor is gone (`SourceError.resync`): the source
- * loses its cursor, waits as after a failure, and is then polled without
- * one (`PollRequest.cursor`). `reason`, connect's own and not the SEP's,
- * says why, for that failure's log.
+ * position the poll can serve from, and the events after the skip, if
+ * any; the client keeps the cursor, and it is never an error. events.ts
+ * takes it so: as a poll that succeeded (no failure counted, no wait
+ * beyond the usual, at once with `hasMore`), its events passed on, with
+ * the possible gap recorded in the audit log (`connection.events.truncated`).
+ * Only a connector's own poll, in its isolate (declared-events.ts),
+ * answers so.
  *
- * A truncated answer that carries a cursor comes only from a poll that
- * follows the SEP, run in a connector's isolate, which step 3 of GRA-2310
- * adds. Until then events.ts takes it as one without, dropping the
- * cursor. Step 3 takes it as the SEP says: it keeps the fresh cursor as
- * a poll that succeeded (no failure counted, no wait beyond the usual,
- * at once with `hasMore`), and records the possible gap in the audit log.
+ * None of connect's own types has a position to give at that point, so
+ * each answers with a `null` cursor and no events, and events.ts takes
+ * that as a failed poll whose cursor is gone (`SourceError.resync`): the
+ * source loses its cursor, waits as after a failure, and is then polled
+ * without one (`PollRequest.cursor`). `reason`, connect's own and not the
+ * SEP's, says why, for that failure's log.
  *
  * Connect's own types answer in typed code, so their answers aren't
- * checked. An answer from an isolate is outside input: when step 3 adds
- * that poll, its shape must be validated before events.ts reads it, and
- * its cursor held to about 4 KiB, as it is stored and sent back with
- * every poll. Its `reason` must be dropped or held short too, as it is
- * logged.
+ * checked. An answer from an isolate is outside input, checked before
+ * events.ts reads it (declared-events.ts): its shape, its cursor held to
+ * 4 KiB, as it is stored and sent back with every poll, and no `reason`.
  */
 export type PollAnswer =
   | {
       events: ReadEvent[];
       cursor: string;
       hasMore: boolean;
-      truncated?: false;
+      truncated?: boolean;
     }
   | {
       events: [];
-      cursor: string | null;
+      cursor: null;
       hasMore: boolean;
       truncated: true;
       reason?: string;
