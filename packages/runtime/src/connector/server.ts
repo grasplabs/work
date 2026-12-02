@@ -7,6 +7,7 @@ import { checkedManifest } from "#connector-manifest";
 import type {
   ActionManifest,
   ConnectorManifest,
+  EventManifest,
   McpManifestInput,
   RecoveryMode,
 } from "./manifest.ts";
@@ -16,6 +17,10 @@ import {
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,
+  eventErrorCodes,
+  eventsExtension,
+  eventsListMethod,
+  eventsPollMethod,
   findMetaKey,
   manifestMethod,
   mcpProtocolVersion,
@@ -148,6 +153,16 @@ export class ToolError extends Error {
 /** A JSON object, as MCP messages carry them. */
 export type JsonObject = Record<string, unknown>;
 
+/** Where a value didn't fit, without the value. */
+export const issuesText = (
+  issues: readonly { code: string; path: readonly PropertyKey[] }[]
+): string =>
+  issues
+    .map(({ code, path }) =>
+      path.length === 0 ? code : `${code} at ${path.map(String).join(".")}`
+    )
+    .join("; ");
+
 /** A `tools/call` result, as MCP has it. */
 export interface CallResult {
   content: { type: "text"; text: string }[];
@@ -165,6 +180,27 @@ export interface Tool {
   readonly description: JsonObject;
   /** Calls it with `args`, and the call's `_meta` as connect sent it. */
   call: (args: unknown, meta?: unknown) => Promise<CallResult>;
+}
+
+/** A JSON-RPC error, as a request that can't be answered gets it. */
+export interface RpcError {
+  code: number;
+  message: string;
+  data?: JsonObject;
+}
+
+/** What a poll answers: its result, or the error it is refused with. */
+export type PollAnswer = { result: JsonObject } | { error: RpcError };
+
+/** An event (event.ts), as the server lists and polls it. */
+export interface Event {
+  name: string;
+  /** What connect decides the event's polls and listeners by. */
+  readonly manifest: EventManifest;
+  /** As `events/list` describes it. */
+  readonly description: JsonObject;
+  /** Polls it with an `events/poll` request's params, as connect sent them. */
+  poll: (params: JsonObject) => Promise<PollAnswer>;
 }
 
 /** What connect sends beside a call's input, in its `_meta`. */
@@ -482,34 +518,49 @@ type Id = string | number | null;
 const answer = (id: Id, result: unknown): Response =>
   Response.json({ jsonrpc: "2.0", id, result });
 
-const refusal = (id: Id, code: number, message: string): Response =>
-  Response.json({ jsonrpc: "2.0", id, error: { code, message } });
+const refusal = (
+  id: Id,
+  code: number,
+  message: string,
+  data?: JsonObject
+): Response =>
+  Response.json({
+    jsonrpc: "2.0",
+    id,
+    error: { code, message, ...(data === undefined ? {} : { data }) },
+  });
+
+/** `list` by name; throws if two of them, `what`, share one. */
+const byName = <Named extends { name: string }>(
+  what: string,
+  list: readonly Named[]
+): Map<string, Named> => {
+  const named = new Map<string, Named>();
+  for (const each of list) {
+    if (named.has(each.name)) {
+      throw new Error(`Two ${what} are named ${each.name}`);
+    }
+    named.set(each.name, each);
+  }
+  return named;
+};
 
 /**
- * A connector's MCP server, from its tools and syncs. Throws if two tools
- * or two syncs share a name, or, outside a connector's isolate, if the
- * manifest they make isn't valid (a route to a host it doesn't list). In
- * the isolate the manifest is built only when read (manifest-check.isolate.ts).
+ * A connector's MCP server, from its tools, syncs and events. Throws if
+ * two tools, two syncs or two events share a name, or, outside a
+ * connector's isolate, if the manifest they make isn't valid (a route to
+ * a host it doesn't list, an event carried by a write). In the isolate
+ * the manifest is built only when read (manifest-check.isolate.ts).
  */
 export const serveConnector = (
   base: ConnectorBase,
   toolList: readonly Tool[],
-  syncList: readonly Sync[] = []
+  syncList: readonly Sync[] = [],
+  eventList: readonly Event[] = []
 ): Connector => {
-  const tools = new Map<string, Tool>();
-  for (const tool of toolList) {
-    if (tools.has(tool.name)) {
-      throw new Error(`Two tools are named ${tool.name}`);
-    }
-    tools.set(tool.name, tool);
-  }
-  const syncs = new Map<string, Sync>();
-  for (const sync of syncList) {
-    if (syncs.has(sync.name)) {
-      throw new Error(`Two syncs are named ${sync.name}`);
-    }
-    syncs.set(sync.name, sync);
-  }
+  const tools = byName("tools", toolList);
+  const syncs = byName("syncs", syncList);
+  const events = byName("events", eventList);
   const manifest = checkedManifest(() => ({
     ...base,
     actions: Object.fromEntries(
@@ -525,10 +576,56 @@ export const serveConnector = (
             ])
           ),
         }),
+    ...(events.size === 0
+      ? {}
+      : {
+          events: Object.fromEntries(
+            [...events.values()].map(({ name, manifest: declared }) => [
+              name,
+              declared,
+            ])
+          ),
+        }),
   }));
 
   const syncOf = ({ name }: JsonObject): Sync | undefined =>
     typeof name === "string" ? syncs.get(name) : undefined;
+
+  // A connector that declares no events doesn't serve the extension.
+  const capabilities = {
+    tools: { listChanged: false },
+    ...(events.size === 0 ? {} : { extensions: { [eventsExtension]: {} } }),
+  };
+
+  /** Answers `events/list` and `events/poll` (SEP-3415). */
+  const respondToEvents = async (
+    id: Id,
+    method: string,
+    params: JsonObject
+  ): Promise<Response> => {
+    if (events.size === 0) {
+      return refusal(id, methodNotFound, "No such method");
+    }
+    if (method === eventsListMethod) {
+      // Every event in one page: a connector declares few.
+      return answer(id, {
+        resultType: "complete",
+        events: [...events.values()].map(({ description }) => description),
+      });
+    }
+    // Names match exactly, as a tool's do.
+    const { name } = params;
+    const found = typeof name === "string" ? events.get(name) : undefined;
+    if (found === undefined) {
+      return refusal(id, eventErrorCodes.notFound, "No such event");
+    }
+    const polled = await found.poll(params);
+    if ("result" in polled) {
+      return answer(id, polled.result);
+    }
+    const { code, message, data } = polled.error;
+    return refusal(id, code, message, data);
+  };
 
   const respond = async (
     id: Id,
@@ -539,7 +636,7 @@ export const serveConnector = (
       case "initialize": {
         return answer(id, {
           protocolVersion: mcpProtocolVersion,
-          capabilities: { tools: { listChanged: false } },
+          capabilities,
           serverInfo: { name: base.name, version: "1.0.0" },
         });
       }
@@ -576,6 +673,10 @@ export const serveConnector = (
       }
       case manifestMethod: {
         return answer(id, manifest());
+      }
+      case eventsListMethod:
+      case eventsPollMethod: {
+        return await respondToEvents(id, method, params);
       }
       case syncPlacesMethod: {
         const found = syncOf(params);
