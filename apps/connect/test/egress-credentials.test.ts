@@ -2,7 +2,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { connectionTokens } from "../src/db/schema.ts";
@@ -26,7 +26,7 @@ import {
 } from "./fixtures/sample-key/connector.ts";
 import { fakeInternet, json } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
-import { callTool } from "./tool-calls.ts";
+import { callTool, retryable } from "./tool-calls.ts";
 
 // Where a connection's credential goes, and what of a vendor's answer
 // reaches connector code (GRA-2349); and hosts set per connection
@@ -52,6 +52,8 @@ import { callTool } from "./tool-calls.ts";
 // CH7  A token response names the host: one outside the template, an
 //      address, a port or a path, gets nothing; nor does the host a
 //      refresh's answer names.
+// CH8  A host the credential doesn't go to (a third party's) rate limits
+//      a call: a pause would stall everyone's work on the connection.
 
 fakeProviders();
 const apps = fakeApps();
@@ -63,7 +65,16 @@ const erpKey = "erp-key-1";
 const longErpHost = `${["a", "b", "c"].map((label) => label.repeat(63)).join(".")}.${"d".repeat(56)}.test`;
 const erpHosts = new Set([sampleHostFilled, "erp-2.acme.test", longErpHost]);
 
+/** A host that answers every request with a 429, while a test sets it. */
+let rateLimiting: string | undefined;
+
 const internet = fakeInternet((request, url) => {
+  if (url.hostname === rateLimiting) {
+    return new Response(null, {
+      status: 429,
+      headers: { "retry-after": "30" },
+    });
+  }
   if (url.hostname === sampleKeyApiHost) {
     const key = request.headers.get(sampleKeyHeader) ?? "";
     if (!apps.holds(key)) {
@@ -152,6 +163,49 @@ describe("a connector's credential", () => {
       "x-request-id": "r-1",
     });
     expect(headers).not.toContain(key);
+  });
+
+  it("pauses its connection only for a rate limit from a host it goes to (CH8)", async () => {
+    // The pause's time left is read against a clock that stands still.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      rateLimiting = undefined;
+      vi.useRealTimers();
+    });
+    const person = someone();
+    const id = await connectApp(
+      apps,
+      person,
+      apps.account("sample-key", person.email)
+    );
+    const list = async (action: string) =>
+      await retryable(listOn({ id, person }, action));
+    rateLimiting = sampleKeyFilesHost;
+    const filesLimited = await list("boards.files.list");
+    rateLimiting = undefined;
+    const afterFiles = await list("boards.items.list");
+    rateLimiting = sampleKeyApiHost;
+    const apiLimited = await list("boards.items.list");
+    rateLimiting = undefined;
+    const afterApi = await list("boards.items.list");
+    const limited = {
+      code: "connect.server_unavailable",
+      retryAfterSeconds: 30,
+    };
+    expect({ filesLimited, afterFiles, apiLimited, afterApi }).toStrictEqual({
+      // The caller waits out the files host's limit; nobody else does.
+      filesLimited: limited,
+      afterFiles: { code: "ok" },
+      apiLimited: limited,
+      // The API's limit is the account's: every caller waits with it,
+      // refused without reaching the vendor.
+      afterApi: { code: "connect.rate_limited", retryAfterSeconds: 30 },
+    });
+    expect(internet.sent.map(({ host }) => host)).toStrictEqual([
+      sampleKeyFilesHost,
+      sampleKeyApiHost,
+      sampleKeyApiHost,
+    ]);
   });
 });
 
