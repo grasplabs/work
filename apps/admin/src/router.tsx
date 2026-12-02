@@ -57,8 +57,8 @@ export const getRouter = () => {
   // so the frame's read after them asks its core; billing is never kept.
   // A reload that leaves the frame alone changes nothing a core answers:
   // Read again and Try again on an organization's section, and a Setup
-  // reading itself again (its polls, and its own settings, which the
-  // admin records and a deploy applies later), and Try again on any
+  // reading itself again (told it changed, and after its own settings,
+  // which the admin records and a deploy applies later), and Try again on any
   // other route that failed (src/admin/failure.tsx). Three retries reload
   // the frame and count, though nothing changed: Try again on the frame
   // itself, on the sidebar's organizations that couldn't be read, and on

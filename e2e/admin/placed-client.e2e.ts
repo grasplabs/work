@@ -4,12 +4,12 @@ import { z } from "zod";
 
 /**
  * How long a deploy may take: its run's steps against the fake Cloudflare
- * API (apps/admin/test/e2e-worker.ts), and the Setup's 5 s refreshes, on
- * a loaded machine.
+ * API (apps/admin/test/e2e-worker.ts), and the Setup reading itself
+ * again as each step is written, on a loaded machine.
  */
 const operationMs = 90_000;
 
-/** A little over one of the Setup's own refreshes while a deploy is due or out. */
+/** How long the Setup may take to show a change once it is written. */
 const followMs = 6000;
 
 /** What the admin's placed seed made (apps/admin/test/e2e-seed.ts). */
@@ -41,8 +41,8 @@ const hosting = (page: Page) => page.getByRole("region", { name: "Hosting" });
 /**
  * Waits until the client's operation is done on `releaseId`, ticking the
  * reconciler as the admin's cron does. Its Setup is opened once: it reads
- * itself again while a deploy is due or out, so it shows where the deploy
- * stands with nobody loading the page again.
+ * itself again as the admin writes each step, so it shows where the
+ * deploy stands with nobody loading the page again.
  */
 const doneOn = async (
   page: Page,

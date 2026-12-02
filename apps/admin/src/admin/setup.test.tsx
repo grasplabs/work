@@ -11,6 +11,7 @@ import {
   until,
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
+import { FakeLiveSocket } from "../../test/live-socket.ts";
 import type { ClientSetup } from "../clients/setup.ts";
 import type { WatchedSignals } from "../clients/watch-signals.ts";
 import type { ChangePreview } from "../rollout/change-preview.ts";
@@ -130,6 +131,126 @@ const tryAgainIn = async (id: string) => {
   });
   await settle();
 };
+
+/** The socket the page opened last. */
+const socketNow = (): FakeLiveSocket => {
+  const socket = FakeLiveSocket.opened.at(-1);
+  if (socket === undefined) {
+    throw new Error("The page opened no socket");
+  }
+  return socket;
+};
+
+describe("a Setup following what changes", () => {
+  it("reads itself again when the admin says something of it or of the platform changed, never of another organization", async () => {
+    const { calls } = await openSetup(setupOf());
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+    const opened = reads();
+    await act(() => {
+      socketNow().open();
+    });
+
+    await act(() => {
+      socketNow().tell("org:bolt");
+    });
+    await settle();
+    const other = reads();
+    await act(() => {
+      socketNow().tell("org:acme");
+    });
+    await settle();
+    const own = reads();
+    await act(() => {
+      socketNow().tell("platform");
+    });
+    await settle();
+
+    expect({ other, own, platform: reads() }).toStrictEqual({
+      other: opened,
+      own: opened + 1,
+      platform: opened + 2,
+    });
+  });
+
+  it("reads once while a burst of changes is told, and once more after", async () => {
+    let held: PromiseWithResolvers<null> | undefined;
+    const { calls } = await openSetup(setupOf(), undefined, {
+      fetchClientSetup: async () => {
+        if (held !== undefined) {
+          await held.promise;
+        }
+        return setupOf();
+      },
+    });
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+    const opened = reads();
+    await act(() => {
+      socketNow().open();
+    });
+    held = Promise.withResolvers<null>();
+
+    await act(() => {
+      for (let each = 0; each < 20; each += 1) {
+        socketNow().tell("org:acme");
+      }
+    });
+    const underWay = reads();
+    const first = held;
+    held = undefined;
+    first.resolve(null);
+    await settle();
+
+    expect({ underWay, after: reads() }).toStrictEqual({
+      underWay: opened + 1,
+      after: opened + 2,
+    });
+  });
+
+  it("says it isn't live while its socket is down, reads by hand, and reads once its socket opens again", async () => {
+    const { calls, main } = await openSetup(setupOf());
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+    await act(() => {
+      socketNow().open();
+    });
+    const live = main().includes("Not live just now.");
+
+    await act(() => {
+      socketNow().close();
+    });
+    const down = main().includes("Not live just now.");
+    const beforeHand = reads();
+    await act(() => {
+      [...document.querySelectorAll("main button")]
+        .find((button) => button.textContent?.includes("Read again"))
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await settle();
+    const byHand = reads();
+    // Opened again, after its first wait.
+    await until(() => FakeLiveSocket.opened.length === 2);
+    await act(() => {
+      socketNow().open();
+    });
+    await settle();
+
+    expect({
+      live,
+      down,
+      byHand: byHand - beforeHand,
+      reopened: reads() - byHand,
+      liveAgain: main().includes("Not live just now."),
+    }).toStrictEqual({
+      live: false,
+      down: true,
+      byHand: 1,
+      reopened: 1,
+      liveAgain: false,
+    });
+  });
+});
 
 describe("a Setup one of whose reads fails", () => {
   it("shows how it stands while its steps can't be read, saying so where they would be, until Try again reads them", async () => {

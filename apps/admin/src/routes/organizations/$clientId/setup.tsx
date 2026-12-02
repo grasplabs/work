@@ -48,8 +48,8 @@ export const Route = createFileRoute("/organizations/$clientId/setup")({
     const data = { clientId: params.clientId };
     // Not awaited: a slow or unreachable core never holds up the Setup,
     // and a read that fails shows as unknown. Not asked again when the
-    // Setup open reads itself again (`stay`), every few seconds through a
-    // deploy: it keeps the answer it opened with.
+    // Setup open reads itself again (`stay`), as each step of a deploy is
+    // written: it keeps the answer it opened with.
     const aiStatus = (async () => {
       if (cause === "stay") {
         return null;

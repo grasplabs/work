@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { useFollowDeploys } from "../../admin/channel-parts.tsx";
 import { PageLoading } from "../../admin/failure.tsx";
+import { NotLive } from "../../admin/live.tsx";
 import { fetchPlatform } from "../../admin/platform-data.ts";
 import { PlatformPage } from "../../admin/platform-nav.tsx";
 import { PlatformOverview } from "../../admin/platform-overview.tsx";
@@ -32,7 +33,7 @@ const noChannels: readonly ChannelProgress[] = [];
 
 const OverviewPage = () => {
   const { rows, platform, readiness, spend } = Route.useLoaderData();
-  const channels = useFollowDeploys(
+  const followed = useFollowDeploys(
     partValue(platform)?.channels ?? noChannels
   );
   const [live, setLive] = useState<Live>(null);
@@ -54,8 +55,9 @@ const OverviewPage = () => {
       description="Every organization runs its own Grasp and follows a channel: Edge, then Beta, then Stable."
       title="Platform"
     >
+      {followed.live ? null : <NotLive read={followed.read} />}
       <PlatformOverview
-        channels={channels}
+        channels={followed.channels}
         live={live}
         platform={platform}
         readiness={readiness}

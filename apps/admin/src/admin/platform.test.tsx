@@ -10,6 +10,7 @@ import {
   until,
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
+import { FakeLiveSocket } from "../../test/live-socket.ts";
 import type { LiveStatus } from "../clients/grid.ts";
 import type { OffboardedClient } from "../hosting/offboarding.ts";
 import type { ChangePreview } from "../rollout/change-preview.ts";
@@ -427,6 +428,33 @@ describe("Platform when one of its reads fails", () => {
       },
       changes: true,
     });
+  });
+});
+
+describe("Platform's channels following what changes", () => {
+  it("reads the channels again, and only them, whenever the admin says something changed", async () => {
+    const { calls } = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchChannels: [],
+    });
+    const count = (fn: string) => calls.filter((call) => call.fn === fn).length;
+    const before = {
+      channels: count("fetchChannels"),
+      page: count("fetchPlatform"),
+    };
+    await act(() => {
+      FakeLiveSocket.opened.at(-1)?.open();
+    });
+
+    await act(() => {
+      FakeLiveSocket.opened.at(-1)?.tell("org:acme");
+    });
+    await settle();
+
+    expect({
+      channels: count("fetchChannels") - before.channels,
+      page: count("fetchPlatform") - before.page,
+    }).toStrictEqual({ channels: 1, page: 0 });
   });
 });
 

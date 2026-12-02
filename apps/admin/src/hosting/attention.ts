@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents } from "../db/schema.ts";
+import { notifyChange } from "../live.ts";
 
 /** What a resume by the reconciler is audited as. */
 export const autoResumeAction = "provision.auto_resume";
@@ -185,5 +186,9 @@ export const markNeedsAttention = async (
       sql`SELECT ${id}, ${Date.now()}, 'system', ${needsAttentionAction}, ${clientId}, ${reason}, ${detail} WHERE NOT EXISTS (SELECT 1 FROM ${auditEvents} WHERE ${auditEvents.clientId} = ${clientId} AND ${auditEvents.action} = ${needsAttentionAction} AND ${auditEvents.at} > ${episode.startedAt.getTime()}) AND NOT EXISTS (SELECT 1 FROM ${auditEvents} WHERE ${auditEvents.clientId} = ${clientId} AND ${inArray(auditEvents.action, byHandActions)} AND ${auditEvents.actor} <> 'system' AND ${auditEvents.at} > ${episode.startedAt.getTime()})`
     )
     .returning({ id: auditEvents.id });
-  return recorded.length > 0;
+  if (recorded.length === 0) {
+    return false;
+  }
+  notifyChange(clientId);
+  return true;
 };

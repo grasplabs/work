@@ -90,13 +90,18 @@
   // (cf-worker.ts passes it as upload metadata); staging repeats it, as
   // wrangler inherits no `durable_objects`.
   "durable_objects": {
-    "bindings": [{ "name": "ADMIN_RUNS", "class_name": "AdminRuns" }],
+    "bindings": [
+      { "name": "ADMIN_RUNS", "class_name": "AdminRuns" },
+      // Staff's open pages, told what changed (src/live.ts).
+      { "name": "ADMIN_LIVE", "class_name": "AdminLive" },
+    ],
     "code_update_strategy": { "mode": "deferred", "max_delay": 900 },
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ChatState"] },
     { "tag": "v2", "new_sqlite_classes": ["AdminRuns"] },
     { "tag": "v3", "deleted_classes": ["ChatState"] },
+    { "tag": "v4", "new_sqlite_classes": ["AdminLive"] },
   ],
   // Every minute, imports newly published releases (src/releases/import.ts),
   // should the queue below not bring one, and every fifth minute runs the
@@ -349,6 +354,10 @@
           {
             "name": "ADMIN_RUNS",
             "class_name": "AdminRuns",
+          },
+          {
+            "name": "ADMIN_LIVE",
+            "class_name": "AdminLive",
           },
         ],
         "code_update_strategy": { "mode": "deferred", "max_delay": 900 },
