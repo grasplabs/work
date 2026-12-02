@@ -418,7 +418,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
     // Each test starts with no provider connected and no model chosen.
     await connectDb().prepare("DELETE FROM ai_provider_keys").run();
     await env.DB.prepare(
-      "DELETE FROM org_settings WHERE kind IN ('ai_models', 'ai_source')"
+      "DELETE FROM org_settings WHERE kind IN ('ai_models', 'ai_source', 'ai_small_model')"
     ).run();
   });
 
@@ -824,6 +824,65 @@ describe("AI providers", { timeout: 60_000 }, () => {
           )
         )
       ).toStrictEqual([]);
+    });
+
+    it("takes a model for small tasks from the organization's own admins only, one a connected provider still offers, or Automatic, on record in the admin's name", async () => {
+      const { admin: by } = await admin();
+      await added(openaiCase, newKey());
+      const member = await signedInApi(idp, "user");
+      const { core } = await openRpc(
+        await signedIn(idp, "grasp-staff", staffPerson())
+      );
+      const staff = core.authenticate();
+
+      const refused = {
+        byMember: await outcome(
+          member.api.aiProviders.setSmallModel(openaiCase.model)
+        ),
+        byStaff: await outcome(
+          staff.aiProviders.setSmallModel(openaiCase.model)
+        ),
+        notConnected: await outcome(
+          by.api.aiProviders.setSmallModel(anthropicCase.model)
+        ),
+        notOffered: await outcome(
+          by.api.aiProviders.setSmallModel("openai/gpt-0-retired")
+        ),
+        // What the page's own types would never send.
+        unknown: await outcome(
+          by.api.aiProviders.setSmallModel(z.custom<string>().parse(""))
+        ),
+      };
+      await by.api.aiProviders.setSmallModel(openaiCase.model);
+      // The same choice again changes nothing, and records nothing.
+      await by.api.aiProviders.setSmallModel(openaiCase.model);
+      const { small } = await by.api.aiProviders.list();
+      await by.api.aiProviders.setSmallModel(null);
+
+      const set = async () => {
+        const audited = await auditedFor(by.userId, 1);
+        return audited
+          .filter(({ action }) => action === "ai_provider.small_model_set")
+          .map(({ detail }) => detail);
+      };
+      await vi.waitFor(
+        async () => {
+          await expect(set()).resolves.toHaveLength(2);
+        },
+        { timeout: 10_000, interval: 50 }
+      );
+      expect({ refused, small, set: await set() }).toStrictEqual({
+        refused: {
+          byMember: "role.forbidden",
+          byStaff: "role.forbidden",
+          notConnected: "ai_provider.model_unavailable",
+          notOffered: "ai_provider.model_unavailable",
+          unknown: "ai_provider.invalid",
+        },
+        // No default chosen yet: Automatic has no model to go to.
+        small: { chosen: openaiCase.model, usable: true, automatic: null },
+        set: [{ model: openaiCase.model }, { model: "automatic" }],
+      });
     });
 
     it("lets only the organization's admins read its providers, and its own admins change them", async () => {

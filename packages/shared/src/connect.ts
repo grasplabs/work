@@ -2677,12 +2677,19 @@ export const eventListenersMax = 5000;
  * its triggered runs act for. On a personal connection connect listens
  * only for its owner's Apps; core checks each event again as it delivers
  * it.
+ *
+ * `action` is the read action core found the permission allows. A
+ * connector's own declared event (connect's declared-events.ts, its type
+ * `<connector>/<event>`) is carried by the action its connector's manifest
+ * names, which only connect reads: connect listens for one only where
+ * `action` is that one, and never without it.
  */
 export const eventListenerSchema = z.strictObject({
   type: eventTypeSchema,
   connection: connectionIdSchema,
   resource: identifierSchema.nullable(),
   owner: identifierSchema,
+  action: permissionActionSchema.optional(),
 });
 export type EventListener = z.infer<typeof eventListenerSchema>;
 

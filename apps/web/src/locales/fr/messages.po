@@ -3914,6 +3914,14 @@ msgstr "Journal d’audit"
 msgid "Aurora"
 msgstr "Aurore"
 
+#: src/settings/ai-providers.tsx
+msgid "Automatic: {modelName}"
+msgstr "Automatique : {modelName}"
+
+#: src/settings/ai-providers.tsx
+msgid "Automatic: same as the default model"
+msgstr "Automatique : identique au modèle par défaut"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Availability"
@@ -4557,6 +4565,10 @@ msgstr "Définition de l'App modifiée"
 #: src/activity/audit-words.ts
 msgid "Changed the default and fallback models"
 msgstr "A modifié les modèles par défaut et de secours"
+
+#: src/activity/audit-words.ts
+msgid "Changed the model for small tasks"
+msgstr "A modifié le modèle pour les petites tâches"
 
 #: src/activity/audit-words.ts
 msgid "Changed the organization's logo"
@@ -11317,6 +11329,10 @@ msgstr "Appel de modèle"
 #: src/inbox/report-view.tsx
 msgid "Model cost"
 msgstr "Coût du modèle"
+
+#: src/settings/ai-providers.tsx
+msgid "Model for small tasks"
+msgstr "Modèle pour les petites tâches"
 
 #: src/chat/composer.tsx
 msgid "Model: {name}, thinking {effort, select, low {low} medium {medium} high {high} xhigh {extra high} other {max}}. Change model or thinking"
@@ -18943,6 +18959,10 @@ msgstr "La migration {name} réécrit chaque enregistrement de {table} dès que 
 msgid "The model picked in the chat"
 msgstr "Le modèle choisi dans le chat"
 
+#: src/settings/ai-providers.tsx
+msgid "The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic."
+msgstr "Le modèle que vous avez choisi pour les petites tâches n’est plus disponible, Automatique est donc utilisé. Choisissez un autre modèle ou gardez Automatique."
+
 #: src/brain/brain-atlas.ts
 msgid "The monthly budget for AI is not set yet."
 msgstr "Le budget mensuel pour l’IA n’est pas encore fixé."
@@ -21288,6 +21308,10 @@ msgstr "Utilisé par"
 #: src/apps/indexes-view.tsx
 msgid "Used by {queries}"
 msgstr "Utilisé par {queries}"
+
+#: src/settings/ai-providers.tsx
+msgid "Used for chat titles and other short background text"
+msgstr "Utilisé pour les titres des chats et d’autres textes courts en arrière-plan"
 
 #: src/settings/ai-providers.tsx
 msgid "Used in this order when the default's provider is down"

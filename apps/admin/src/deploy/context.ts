@@ -264,6 +264,7 @@ export const deploySecrets = async (env: Env): Promise<DeploySecrets> => {
   return {
     routerKey: await storeSecret(env, "ROUTER_KEY"),
     clientKey: await storeSecret(env, "CLIENT_KEY"),
+    adminKey: await storeSecret(env, "ADMIN_KEY"),
     shared,
   };
 };

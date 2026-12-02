@@ -674,6 +674,8 @@ describe("connector events", () => {
     later();
     await sync([files]);
     const primed = await sources();
+    later();
+    await sync([files]);
 
     // Asked where the drive stands, and read nothing while it had no
     // position; once it had one, read on from there.
@@ -989,7 +991,7 @@ describe("connector events", () => {
     await expect(outboxed()).resolves.toStrictEqual([]);
   });
 
-  it("put every item of a read with short pages in the audit log, a hundred to an event", async () => {
+  it("put every item of a read with short pages in the audit log", async () => {
     const outlook = await connected();
     await sync([listener(outlook)]);
     graph.shortenPages(30);
@@ -1002,11 +1004,13 @@ describe("connector events", () => {
     const events = await outboxed();
 
     expect({
-      reads: reads
-        .filter(({ action }) => action === "connection.events.read")
-        .map(({ provenance }) => provenance.length),
+      named: new Set(
+        reads
+          .filter(({ action }) => action === "connection.events.read")
+          .flatMap(({ provenance }) => provenance)
+      ).size,
       events: events.length,
-    }).toStrictEqual({ reads: [100, 20], events: 120 });
+    }).toStrictEqual({ named: 120, events: 120 });
     const [source] = await sources();
 
     expect({

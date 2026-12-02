@@ -21,6 +21,7 @@ import {
   keyChanger,
 } from "./model-provider.ts";
 import { routed, signedInApi } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // The organization's AI, for the admin: which providers it connected and
 // how their calls last fared, from real calls through the gateway, and
@@ -37,7 +38,7 @@ const idp = mockIdp();
 /** `body`'s signature as the admin makes it, for `purpose`. */
 const signatureOf = async (
   body: string,
-  secret = env.BETTER_AUTH_SECRET,
+  secret = adminCallSecret(),
   purpose = aiStatusReportPurpose
 ): Promise<string> => {
   const key = await hkdfHmacKey(secret, purpose, ["sign"]);
@@ -324,7 +325,7 @@ describe("the organization's AI, for the admin", () => {
         fresh,
         await signatureOf(
           fresh,
-          env.BETTER_AUTH_SECRET,
+          adminCallSecret(),
           "grasp-os another report key"
         )
       ),

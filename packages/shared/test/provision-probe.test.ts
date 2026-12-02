@@ -26,4 +26,19 @@ describe("the probe's answer", () => {
       newer: provisionProbeSchema.safeParse({ ...named, later: "field" }).data,
     }).toStrictEqual({ older, named, newer: named });
   });
+
+  it("reads how many members may use it as a count, and nothing else as one", () => {
+    expect({
+      counted: provisionProbeSchema.safeParse({ ...older, people: 12 }).data
+        ?.people,
+      uncounted: provisionProbeSchema.safeParse(older).data?.people,
+      others: [-1, 1.5, "12", null].map(
+        (people) => provisionProbeSchema.safeParse({ ...older, people }).success
+      ),
+    }).toStrictEqual({
+      counted: 12,
+      uncounted: undefined,
+      others: [false, false, false, false],
+    });
+  });
 });

@@ -6,7 +6,7 @@ import type { ConnectorCatalog } from "./connector-catalog.gen.ts";
 /**
  * A Composio connection's generated contract, `composio.<toolkit>@1`: the
  * tools its admin allowed, each an action named by its tool, such as
- * `HUBSPOT_LIST_CONTACTS`. Composio changes its toolkits without a release
+ * `CRM_LIST_CONTACTS`. Composio changes its toolkits without a release
  * of Grasp, so they aren't in the release's catalog and their calls aren't
  * typed (`ComposioCall`): the host checks each one, both ways, against the
  * contract the binding pinned when an admin approved it.

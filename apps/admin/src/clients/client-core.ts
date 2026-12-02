@@ -1,11 +1,11 @@
 /**
  * Where one client's core is, to ask it directly: through the router's
- * route with the router secret, signing with that client's auth secret
+ * route with the router secret, signing with that client's admin call secret
  * for one purpose (src/clients/kickoff.ts, src/clients/commands.ts).
  */
 import "@tanstack/react-start/server-only";
 import { deploySecrets, ifStored } from "../deploy/context.ts";
-import { clientAuthSecret } from "../deploy/secrets.ts";
+import { clientAdminCallSecret } from "../deploy/secrets.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import type { CoreAddress } from "./core-address.ts";
 import { clientGrid, routeOf } from "./grid.ts";
@@ -14,7 +14,7 @@ import { clientGrid, routeOf } from "./grid.ts";
 export interface ClientCore {
   address: CoreAddress;
   routerSecret: string;
-  authSecret: string;
+  callSecret: string;
 }
 
 /** Where client `clientId`'s core is, and the secret to sign for it with; null when it can't be asked. */
@@ -43,6 +43,6 @@ export const clientCore = async (
   return {
     address: route.core,
     routerSecret: route.secret,
-    authSecret: await clientAuthSecret(secrets, row.id, route.generation),
+    callSecret: await clientAdminCallSecret(secrets, row.id, route.generation),
   };
 };

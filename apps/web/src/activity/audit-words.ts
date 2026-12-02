@@ -377,6 +377,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     text: msg`Changed the default and fallback models`,
   },
   {
+    action: "ai_provider.small_model_set",
+    text: msg`Changed the model for small tasks`,
+  },
+  {
     action: "ai_provider.source_set",
     text: msg`Chose between Grasp's AI and the organization's own key`,
   },

@@ -258,7 +258,7 @@ export interface CallRecord {
 const provenanceBytesPerEvent = 4096;
 
 /** Splits IDs into groups small enough for one event each. */
-const provenanceGroups = (ids: readonly string[]): string[][] => {
+export const provenanceGroups = (ids: readonly string[]): string[][] => {
   const groups: string[][] = [[]];
   let bytes = 0;
   for (const id of ids) {

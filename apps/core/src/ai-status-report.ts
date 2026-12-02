@@ -20,7 +20,7 @@ import { platformAiFeatures } from "@grasp-os/shared/platform-ai";
 import { z } from "zod";
 
 import { readAiSettings } from "./ai-model-choice.ts";
-import { consoleSigned } from "./console-signed.ts";
+import { adminSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { graspAiMonth, platformSpend } from "./model-spend.ts";
@@ -158,7 +158,7 @@ export const aiStatusReportResponse = async (
       requestId
     );
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: aiStatusReportPurpose,
     schema: aiStatusReportRequestSchema,
     maxBytes: aiStatusReportMaxBytes,

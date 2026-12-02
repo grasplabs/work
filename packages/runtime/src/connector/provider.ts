@@ -10,7 +10,7 @@ import { invalidCode, isWriteMethod as isWrite, ToolError } from "./server.ts";
 
 /** What sets a provider's errors apart from another's. */
 export interface ProviderDefinition {
-  /** Its name, as the errors a caller sees name it: `Microsoft 365`. */
+  /** Its name, as the errors a caller sees name it: `Acme CRM`. */
   name: string;
   /** The code or reason an error answer's JSON names, if it names one. */
   errorCodeOf: (body: unknown) => string | undefined;

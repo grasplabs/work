@@ -6,7 +6,7 @@
  * (src/clients/deck-html.ts) to present or print. The admin asks as it
  * asks for the kickoff (src/clients/kickoff.ts): through the router's
  * route with the router secret, signed with the key both derive from that
- * client's auth secret for this purpose alone, naming the staff member
+ * client's admin call secret for this purpose alone, naming the staff member
  * Access let in, whom core's audit log records.
  *
  * The admin keeps nothing of it: the deck goes to the staff member's
@@ -98,7 +98,7 @@ export const askDeck = async (
     ask,
   };
   const body = JSON.stringify(request);
-  const key = await hkdfHmacKey(core.authSecret, adminDeckPurpose, ["sign"]);
+  const key = await hkdfHmacKey(core.callSecret, adminDeckPurpose, ["sign"]);
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );

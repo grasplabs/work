@@ -130,7 +130,11 @@ const messagesPerBatch = 50;
 /** Longest subject an event carries, in characters. */
 const subjectMaxLength = 1000;
 
-/** Most of a From header an event reads, in characters. */
+/**
+ * Longest From header an event reads its sender from, in characters: a
+ * longer one names no sender, as a cut header can name another mailbox
+ * (a padded comment before `billing@corp.example.evil.example`).
+ */
 const fromMaxLength = 4096;
 
 /** When Gmail received a message, from its `internalDate` (ms), in ISO. */
@@ -146,7 +150,9 @@ const mailEventOf = (mailbox: string, body: unknown): ReadEvent => {
     message.payload?.headers?.find(
       (each) => each.name.toLowerCase() === name.toLowerCase()
     )?.value;
-  const [from] = addressesOf(header("From")?.slice(0, fromMaxLength));
+  const fromHeader = header("From") ?? "";
+  const [from] =
+    fromHeader.length > fromMaxLength ? [] : addressesOf(fromHeader);
   const stamp = stampOf(message.payload?.headers);
   return {
     id: message.id,

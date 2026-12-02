@@ -9,8 +9,7 @@ import { onboardingStages } from "./onboarding-summary.ts";
 // anyone wrote: the admin holds no client data, and this keeps it so, as
 // the onboarding summary does (`onboarding-summary.ts`). Only the admin
 // reads it: the request is signed with the key both derive from the
-// client's auth secret for this purpose alone, as platform updates are
-// (`platform-change.ts`). Unlike the admin snapshot (`admin-snapshot.ts`)
+// client's admin call secret for this purpose alone. Unlike the admin snapshot (`admin-snapshot.ts`)
 // it names nobody, so no staff member is named in the request and no read
 // is in the company's audit log.
 //

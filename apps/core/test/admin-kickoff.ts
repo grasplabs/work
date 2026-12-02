@@ -17,6 +17,7 @@ import { z } from "zod";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { commandStaff } from "./admin-command.ts";
 import { routed } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // The kickoff as Grasp's staff bring it in from the admin
 // (src/admin-kickoff.ts): signed with this company's key for the kickoff,
@@ -44,7 +45,7 @@ const askKickoff = async (ask: AdminKickoffAsk): Promise<void> => {
     staff: { email: commandStaff },
     ask,
   });
-  const key = await hkdfHmacKey(env.BETTER_AUTH_SECRET, adminKickoffPurpose, [
+  const key = await hkdfHmacKey(adminCallSecret(), adminKickoffPurpose, [
     "sign",
   ]);
   const signature = toHex(

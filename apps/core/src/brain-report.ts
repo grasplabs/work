@@ -29,7 +29,7 @@ import {
   brainStaffReport,
 } from "./brain-next.ts";
 import { syncForStaff } from "./brain-sync.ts";
-import { consoleSigned } from "./console-signed.ts";
+import { adminSigned } from "./console-signed.ts";
 import type { ConsoleRefusal } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { brainErasureStateOf } from "./person-erasure.ts";
@@ -109,7 +109,7 @@ export const brainReportResponse = async (
   if (request.method !== "POST") {
     return notFound(requestId);
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: brainReportPurpose,
     schema: brainReportRequestSchema,
     maxBytes: brainReportMaxBytes,
@@ -148,7 +148,7 @@ export const brainActionResponse = async (
   if (request.method !== "POST") {
     return notFound(requestId);
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: brainActionPurpose,
     schema: brainActionRequestSchema,
     maxBytes: brainReportMaxBytes,
@@ -258,7 +258,7 @@ export const brainErasureResponse = async (
   if (request.method !== "POST") {
     return notFound(requestId);
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: brainErasurePurpose,
     schema: brainErasureRequestSchema,
     maxBytes: brainErasureMaxBytes,

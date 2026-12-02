@@ -15,6 +15,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { summaryOf } from "../src/onboarding/summary.ts";
 import { routed } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // The onboarding summary for the admin (src/onboarding/summary.ts): only
 // the admin may read it, and what it reads is numbers only. The ways it
@@ -30,7 +31,7 @@ const sentinel = "Ottoline Brackenbury";
 /** `body`'s signature as the admin makes it, with the key `secret` gives. */
 const signatureOf = async (
   body: string,
-  secret = env.BETTER_AUTH_SECRET,
+  secret = adminCallSecret(),
   purpose = onboardingSummaryPurpose
 ): Promise<string> => {
   const key = await hkdfHmacKey(secret, purpose, ["sign"]);
@@ -114,7 +115,7 @@ describe("the onboarding summary", () => {
         fresh,
         await signatureOf(
           fresh,
-          env.BETTER_AUTH_SECRET,
+          adminCallSecret(),
           "grasp-os platform update key"
         )
       ),

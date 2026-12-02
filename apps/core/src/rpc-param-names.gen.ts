@@ -13,6 +13,7 @@ export const rpcParamNames: ParamNames = {
     "list": [],
     "remove": ["provider","savedAt"],
     "setModels": ["choice"],
+    "setSmallModel": ["model"],
     "setSource": ["source"],
     "test": ["provider","model"],
   },
