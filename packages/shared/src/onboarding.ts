@@ -605,6 +605,8 @@ export const onboardingErrors = defineErrorFamily({
     "This team got your reminder today already. You can remind it again tomorrow.",
   "onboarding.nobody_to_nudge":
     "Nobody in this team is waiting for a reminder: nobody was asked yet, or everyone has finished.",
+  "onboarding.no_mail":
+    "Grasp sends no email here, so it can't send this reminder.",
   "onboarding.no_address":
     "This person has no email address now. An admin of the company needs to add one first.",
   "onboarding.reminder_not_owed":

@@ -10,6 +10,7 @@ import {
   it,
   vi,
 } from "vite-plus/test";
+import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
@@ -22,7 +23,7 @@ import {
   testDay,
   testDayStartsAt,
 } from "./interview-link.ts";
-import { captureMail } from "./mail-capture.ts";
+import { captureMail, setStoreEnv } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
@@ -327,6 +328,27 @@ describe("the campaign the admin watches", () => {
     );
   });
 
+  it("asks for no reminder, and sends none, where the deployment sends no mail", async () => {
+    const { ids, store, mail } = await seeded();
+    const { api } = await signedInApi(idp, "admin");
+    const before = mail.tried.length;
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    try {
+      const campaign = await api.onboarding.campaign();
+      expect({
+        quiet: campaign?.asks.filter(({ kind }) => kind === "quiet"),
+        nudged: await outcome(api.onboarding.nudge(ids.ops)),
+        tried: mail.tried.length - before,
+      }).toStrictEqual({
+        quiet: [],
+        nudged: "onboarding.no_mail",
+        tried: 0,
+      });
+    } finally {
+      await setStoreEnv(store, was);
+    }
+  });
+
   it("corrects one person's address and sends their link again, audited with whose and never the address", async () => {
     const { id, store, mail } = await seeded();
     const { api, userId } = await signedInApi(idp, "admin");
@@ -540,5 +562,32 @@ describe("a reminder someone asks for on their own link", () => {
       past: [400, "interview.invalid"],
       after: [409, "interview.finished"],
     });
+  });
+
+  it("is neither offered nor taken where the deployment sends no mail", async () => {
+    const { link } = await openedFor({ participating: false });
+    const store = onboardingStore(env);
+    const at = new Date(testDayStartsAt + 20 * 60 * 60 * 1000).toISOString();
+    /** Whether the page offers "Not now", as the link's session says. */
+    const offered = async (): Promise<boolean> => {
+      const session = await onLink({ action: "session", ...link });
+      return z.object({ reminds: z.boolean() }).parse(await session.json())
+        .reminds;
+    };
+    const withMail = await offered();
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    try {
+      expect({
+        withMail,
+        offered: await offered(),
+        asked: await codeOf(await onLink({ action: "later", ...link, at })),
+      }).toStrictEqual({
+        withMail: true,
+        offered: false,
+        asked: [409, "interview.no_mail"],
+      });
+    } finally {
+      await setStoreEnv(store, was);
+    }
   });
 });

@@ -273,6 +273,11 @@ export interface CoreApi {
   /** The ways to sign in here; empty while sign-in isn't set up. */
   signInOptions: () => SignInOption[];
   /**
+   * Whether a guest can sign in here with a code sent to them by email:
+   * only where the deployment sends mail.
+   */
+  guestSignIn: () => boolean;
+  /**
    * The signed-in person's API, for the session the connection was opened
    * with. Throws `auth.unauthenticated` when there is none.
    */

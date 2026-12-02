@@ -8842,6 +8842,14 @@ msgstr "Grasp enregistre votre parole qu'il a pris effet et ne l'envoie plus jam
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
 msgstr "Grasp n’envoie pas d’e-mail ici, donc chaque lien part par vous : copiez-le, envoyez-le, puis marquez-le comme envoyé."
 
+#: src/error-words.ts
+msgid "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
+msgstr "Grasp n’envoie pas d’e-mail ici et ne peut donc pas vous envoyer de rappel. Ce lien reste ouvert : revenez quand cela vous convient."
+
+#: src/error-words.ts
+msgid "Grasp sends no email here, so it can't send this reminder."
+msgstr "Grasp n’envoie pas d’e-mail ici et ne peut donc pas envoyer ce rappel."
+
 #: src/settings/invitations.tsx
 msgid "Grasp sends no email, so let them know."
 msgstr "Grasp n’envoie aucun e-mail, prévenez-les donc."
@@ -8978,6 +8986,10 @@ msgstr "Invité"
 #: src/sign-in-errors.ts
 msgid "Guest accounts can't sign in here. Sign in with your work account."
 msgstr "Les comptes invités ne peuvent pas se connecter ici. Connectez-vous avec votre compte professionnel."
+
+#: src/error-words.ts
+msgid "Guests sign in with a code sent by email, and Grasp sends no email here, so nobody can be invited as a guest."
+msgstr "Les invités se connectent avec un code reçu par e-mail, et Grasp n’envoie pas d’e-mail ici : personne ne peut donc être invité."
 
 #: src/activity/audit-words.ts
 msgid "Had the Brain forget a record"
@@ -14152,6 +14164,10 @@ msgstr "Les gens peuvent les lancer en le lui demandant. Le propriétaire d’un
 #: src/settings/teams.tsx
 msgid "People in {name}"
 msgstr "Personnes dans {name}"
+
+#: src/routes/_shell.settings.members.tsx
+msgid "People outside your organization can’t be invited as guests: a guest signs in with a code sent by email, and Grasp sends no email here."
+msgstr "Les personnes extérieures à votre organisation ne peuvent pas être invitées : un invité se connecte avec un code reçu par e-mail, et Grasp n’envoie pas d’e-mail ici."
 
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."

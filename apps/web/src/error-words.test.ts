@@ -274,6 +274,7 @@ const areaCodes: [string, string][] = [
     "interview.withdrawn": true,
     "interview.finished": true,
     "interview.no_address": true,
+    "interview.no_mail": true,
     "interview.voice_elsewhere": true,
     "interview.voice_busy": true,
     "interview.voice_closing": true,
@@ -315,6 +316,7 @@ const settingsCodes: [string, string][] = [
     "member.invite_pending": true,
     "member.guest_email": true,
     "member.guest_refused": true,
+    "member.guest_no_mail": true,
     "member.invitation_not_found": true,
     "member.erase_not_removed": true,
     "member.invalid": false,
@@ -453,6 +455,7 @@ const settingsCodes: [string, string][] = [
     "onboarding.no_failed_mail": true,
     "onboarding.nudged_today": true,
     "onboarding.nobody_to_nudge": true,
+    "onboarding.no_mail": true,
     "onboarding.no_difference": true,
   }),
   ...personCodes(speechErrors, {

@@ -508,6 +508,11 @@ export interface InterviewSession {
   /** The interviews are over: what was said can be read and deleted, no more. */
   closed: boolean;
   /**
+   * Grasp can email them a reminder ("Not now"): the deployment sends
+   * mail and the list has their address.
+   */
+  reminds: boolean;
+  /**
    * The 7 days (DELETE_DAYS) after they first approved what was read back
    * are over: the link only reads, and nothing is added or deleted through it.
    */
@@ -599,6 +604,8 @@ export const interviewErrors = defineErrorFamily({
     "You talked with Stephen already. There is nothing to remind you of.",
   "interview.no_address":
     "We have no email address to remind you at. This link stays open: come back when it suits you.",
+  "interview.no_mail":
+    "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you.",
   // Why the live conversation (`/voice`) didn't open.
   "interview.voice_elsewhere":
     "Your interview is already open in another window. Close it there, then try again.",

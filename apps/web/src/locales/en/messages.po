@@ -8842,6 +8842,14 @@ msgstr "Grasp records your word that it took effect and never sends it again; a 
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
 msgstr "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
 
+#: src/error-words.ts
+msgid "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
+msgstr "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
+
+#: src/error-words.ts
+msgid "Grasp sends no email here, so it can't send this reminder."
+msgstr "Grasp sends no email here, so it can't send this reminder."
+
 #: src/settings/invitations.tsx
 msgid "Grasp sends no email, so let them know."
 msgstr "Grasp sends no email, so let them know."
@@ -8978,6 +8986,10 @@ msgstr "Guest"
 #: src/sign-in-errors.ts
 msgid "Guest accounts can't sign in here. Sign in with your work account."
 msgstr "Guest accounts can't sign in here. Sign in with your work account."
+
+#: src/error-words.ts
+msgid "Guests sign in with a code sent by email, and Grasp sends no email here, so nobody can be invited as a guest."
+msgstr "Guests sign in with a code sent by email, and Grasp sends no email here, so nobody can be invited as a guest."
 
 #: src/activity/audit-words.ts
 msgid "Had the Brain forget a record"
@@ -14152,6 +14164,10 @@ msgstr "People can start these by asking him. A workflow's owner opens it to ask
 #: src/settings/teams.tsx
 msgid "People in {name}"
 msgstr "People in {name}"
+
+#: src/routes/_shell.settings.members.tsx
+msgid "People outside your organization can’t be invited as guests: a guest signs in with a code sent by email, and Grasp sends no email here."
+msgstr "People outside your organization can’t be invited as guests: a guest signs in with a code sent by email, and Grasp sends no email here."
 
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."

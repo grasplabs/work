@@ -6,7 +6,7 @@ import type {
   RemovedPeoplePage,
   RemovedPerson,
 } from "@grasp-os/shared/members";
-import { roleSchema } from "@grasp-os/shared/roles";
+import { canBuild, roleSchema } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import { Alert } from "@grasp-os/ui/components/alert";
 import {
@@ -704,12 +704,15 @@ const PeopleTable = ({
   invitations,
   removed,
   me,
+  noGuests,
 }: {
   members: Member[];
   guests: Guest[];
   invitations: Invitation[];
   removed: RemovedPeoplePage;
   me: string;
+  /** Why nobody can be invited as a guest here, for whoever could invite one; none where they can. */
+  noGuests: boolean;
 }) => {
   const { t } = useLingui();
   const [search, setSearch] = useState("");
@@ -796,6 +799,11 @@ const PeopleTable = ({
           </>
         ) : undefined
       }
+      description={
+        noGuests
+          ? t`People outside your organization can’t be invited as guests: a guest signs in with a code sent by email, and Grasp sends no email here.`
+          : undefined
+      }
       title={t`Team members`}
     >
       {/* A column's being hidden is read as the table starts: it starts again when the width crosses the phone's. */}
@@ -838,7 +846,7 @@ const PeopleTable = ({
 const MembersPage = () => {
   const { t } = useLingui();
   const page = Route.useLoaderData();
-  const { identity } = Route.useRouteContext();
+  const { identity, guestSignIn } = Route.useRouteContext();
   return (
     <div {...stylex.props(styles.page)}>
       {page.state === "ready" ? (
@@ -847,6 +855,8 @@ const MembersPage = () => {
           invitations={page.data.invitations}
           me={identity.userId}
           members={page.data.members}
+          // Admins and builders invite guests: they are told why they can't.
+          noGuests={!guestSignIn && canBuild(identity.role)}
           removed={page.data.removed}
         />
       ) : (

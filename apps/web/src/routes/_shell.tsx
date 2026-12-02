@@ -73,7 +73,7 @@ export const Route = createFileRoute("/_shell")({
     // each page's own reads. Whether the onboarding is behind the company
     // is asked beside it, not after it: one round trip fewer before every
     // page's reads. Nobody signed in sends nothing for it.
-    const [{ connected, identity }, behind] = await Promise.all([
+    const [{ connected, identity, guestSignIn }, behind] = await Promise.all([
       shellStatus(core),
       onboardingIsBehind(core),
     ]);
@@ -117,7 +117,8 @@ export const Route = createFileRoute("/_shell")({
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: held, replace: true });
     }
-    return { identity };
+    // Whether guests can sign in here, for Settings › Members to say why not.
+    return { identity, guestSignIn };
   },
   // Which AI providers fail, for the banner over every page (an admin's):
   // read with the page, beside its own loader, so the banner comes with

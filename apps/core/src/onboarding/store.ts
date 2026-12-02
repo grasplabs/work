@@ -589,6 +589,7 @@ export type LinkRefusal =
   | "interview.withdrawn"
   | "interview.finished"
   | "interview.no_address"
+  | "interview.no_mail"
   | "interview.invalid";
 
 /**
@@ -2626,6 +2627,7 @@ export class Onboarding extends CoreObject {
       kind: this.#kindOf(person.id, roster),
       closes,
       closed: dayOf(now) > closes,
+      reminds: mailSends(this.env) && person.email !== "",
       readOnly: this.#pastItsDays(person.id, now),
       progress: this.#forSpeaker(person.id, this.#held(person.id)),
       feedback: this.#feedbackOf(person.id),
@@ -2870,7 +2872,8 @@ export class Onboarding extends CoreObject {
    * moves it. Apart from the one reminder Grasp sends by itself, so
    * neither leaves them without the other. Refused once they finished or
    * withdrew, for a moment that isn't ahead or is past the interviews'
-   * last day, and for someone the list has no address for. Only the
+   * last day, for someone the list has no address for, and where the
+   * deployment sends no mail. Only the
    * onboarding's own log has that they asked, as everything someone does
    * on their link.
    */
@@ -2898,6 +2901,9 @@ export class Onboarding extends CoreObject {
     }
     if (person.email === "") {
       return refused("interview.no_address");
+    }
+    if (!mailSends(this.env)) {
+      return refused("interview.no_mail");
     }
     // As core writes its own moments, so one compares with another as text.
     const moment = new Date(at).toISOString();
@@ -4647,20 +4653,28 @@ export class Onboarding extends CoreObject {
    * from the one reminder Grasp sends by itself: it neither uses that up
    * (`links.remindedAt`) nor waits for it. So nobody is mailed over and
    * over, a team takes one nudge a day. The audit log has the team and
-   * how many.
+   * how many. None where the deployment sends no mail (`mailSends`).
    */
   async nudge(
     team: string,
     by: AuditActor,
     now: string = new Date().toISOString()
   ): Promise<
-    { mailed: number } | "no_team" | "not_now" | "nudged_today" | "nobody"
+    | { mailed: number }
+    | "no_team"
+    | "not_now"
+    | "nudged_today"
+    | "nobody"
+    | "no_mail"
   > {
     const said = await this.#mailContext();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (roster?.teams.some(({ id, off }) => id === team && !off) !== true) {
       return "no_team";
+    }
+    if (!mailSends(this.env)) {
+      return "no_mail";
     }
     if (plan === null || !this.isOpen() || dayOf(now) > closesOn(plan)) {
       return "not_now";
@@ -4805,8 +4819,10 @@ export class Onboarding extends CoreObject {
       leadsTalked: progress.leadsTalked,
       teams: shown,
       asks: [
+        // A quiet team's one press is Grasp's reminder: none to ask for
+        // where the deployment sends no mail.
         ...shown
-          .filter(({ quiet }) => quiet)
+          .filter(({ quiet }) => quiet && mailSends(this.env))
           .map((team): CampaignAsk => ({
             kind: "quiet",
             team: team.id,
@@ -7612,13 +7628,16 @@ export class Onboarding extends CoreObject {
    * Sends the one reminder to everyone who hasn't finished
    * `remindAfterWorkingDays` after their link went out, while the
    * interviews run: never to someone who deleted their interview, and
-   * never twice. Returns whom.
+   * never twice. None where the deployment sends no mail (`mailSends`):
+   * nobody is noted as reminded, so staff can remind them by hand
+   * (`remind`). Returns whom.
    */
   async remindDue(now: string = new Date().toISOString()): Promise<string[]> {
     const said = await this.#mailContext();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (
+      !mailSends(this.env) ||
       roster === null ||
       plan === null ||
       !this.isOpen() ||
@@ -7712,7 +7731,8 @@ export class Onboarding extends CoreObject {
    * Sends the company's onboarding admin their update, on a Monday or a
    * Thursday after the interviews started and until they close, once a
    * day: the numbers they see themselves (`view()`), nothing more. False
-   * when none goes, or it went already.
+   * when none goes, or it went already, and where the deployment sends no
+   * mail (`mailSends`): they read the same numbers on the campaign page.
    */
   async sendUpdate(now: string = new Date().toISOString()): Promise<boolean> {
     const { replyTo: to, ...said } = await this.#mailContext();
@@ -7720,6 +7740,7 @@ export class Onboarding extends CoreObject {
     const day = dayOf(now);
     const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
     if (
+      !mailSends(this.env) ||
       plan === null ||
       !this.isOpen() ||
       !updateWeekdays.has(weekday) ||
@@ -7838,7 +7859,9 @@ export class Onboarding extends CoreObject {
   /**
    * Queues someone's link mail or reminder, keyed by when their link went
    * out, in the transaction that sends it; none for someone without an
-   * address. Their link fills in as it is sent.
+   * address, and none where the deployment sends no mail (`mailSends`):
+   * the admin hands each link over, and nothing reads as a mail that
+   * failed. Their link fills in as it is sent.
    */
   #queuePersonMail(
     {
@@ -7873,8 +7896,12 @@ export class Onboarding extends CoreObject {
       closes: closesOn(plan),
     };
     // A link and a reminder both carry the link: until an account opened
-    // it, the one whose address this is opens it (`#holds`).
+    // it, the one whose address this is opens it (`#holds`), also when the
+    // admin hands it over because the deployment sends no mail.
     this.#linkWentTo(person.id, person.email);
+    if (!mailSends(this.env)) {
+      return;
+    }
     queueMail(
       this.ctx.storage.sql,
       {

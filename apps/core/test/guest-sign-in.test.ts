@@ -29,6 +29,7 @@ import {
   routed,
   sessionCookieName,
   signedInApi,
+  signedInWithRole,
   unique,
 } from "./sign-in.ts";
 
@@ -330,6 +331,45 @@ describe("inviting a guest", () => {
       erasedHeld: 0,
       erased: "member.invite_removed",
       notAnAddress: "member.guest_email",
+    });
+  });
+});
+
+describe("guests where the deployment sends no mail", () => {
+  it("can't be invited, ask for a code or sign in with one, and the sign-in page is told so", async () => {
+    const guest = await invited();
+    const plantedFor = await plantedCode(guest.address);
+    const noMail: Env = { ...env };
+    Reflect.deleteProperty(noMail, "EMAIL");
+    const person = await signedInWithRole(idp, "admin");
+    const { core: admin } = await openRpc(person.session, { coreEnv: noMail });
+    const { core: signedOut } = await openRpc(undefined, { coreEnv: noMail });
+    const { core: withMail } = await openRpc();
+    const asked = await routed(
+      `/api/auth${guestCodePath}`,
+      {
+        method: "POST",
+        headers: { origin: clientOrigin, "content-type": "application/json" },
+        body: JSON.stringify({ email: guest.address, type: "sign-in" }),
+      },
+      noMail
+    );
+    const signIn = await codeSignIn(guest.address, plantedFor, noMail);
+    expect({
+      invite: await outcome(
+        admin.authenticate().members.inviteGuest(outsider())
+      ),
+      asked: asked.status,
+      signIn: signIn.refused?.startsWith("404 "),
+      guestSignIn: await signedOut.guestSignIn(),
+      // Where it sends mail, the page offers the code.
+      withMail: await withMail.guestSignIn(),
+    }).toStrictEqual({
+      invite: "member.guest_no_mail",
+      asked: 404,
+      signIn: true,
+      guestSignIn: false,
+      withMail: true,
     });
   });
 });

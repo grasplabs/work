@@ -14,7 +14,7 @@ import { onboardingStore } from "../src/onboarding/store.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm, onLink, participate } from "./interview-link.ts";
-import { captureMail } from "./mail-capture.ts";
+import { captureMail, setStoreEnv } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import { openLink } from "./onboarding-team.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -655,6 +655,54 @@ describe("the interview link emails", () => {
       before: { admin: true, staff: "link" },
       after: { admin: false, staff: null },
     });
+  });
+
+  it("send none where the deployment sends no mail: the links still go out, to be handed over, and nobody reads as a mail that failed", async () => {
+    const start = startMonday();
+    const store = await plannedStore(start);
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    try {
+      const lead = await store.releaseDue(morning(start));
+      await store.noteInterview({
+        person: "lea",
+        kind: "lead",
+        startedAt: morning(start, 1),
+        completedAt: morning(start, 1),
+      });
+      const team = await store.releaseDue(morning(start, 3));
+      // Thursday: an update day.
+      const update = await store.sendUpdate(morning(start, 3));
+      const reminded = await store.remindDue(morning(start, 8));
+      await store.deliverMail(Date.parse(morning(start, 8)));
+      const links = await store.linksToSend();
+      const campaign = await store.campaign(morning(start, 8));
+      expect({
+        lead,
+        team,
+        update,
+        reminded,
+        // Each link is the admin's to hand over: new, none failed.
+        links: links.map((link) => [link.person, link.fresh, link.mailFailed]),
+        bounced: campaign?.asks.filter(({ kind }) => kind === "mail"),
+        log: await onboardingLog("mail", store),
+      }).toStrictEqual({
+        lead: ["lea"],
+        team: ["sam", "sid", "pia"],
+        update: false,
+        // Staff remind by hand, which a reminder noted as sent would refuse.
+        reminded: [],
+        links: [
+          ["lea", true, false],
+          ["sam", true, false],
+          ["sid", true, false],
+          ["pia", true, false],
+        ],
+        bounced: [],
+        log: [],
+      });
+    } finally {
+      await setStoreEnv(store, was);
+    }
   });
 
   it("remind a company of hundreds with work that grows with its size, not with its size squared", async () => {
