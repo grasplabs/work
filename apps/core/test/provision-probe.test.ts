@@ -23,10 +23,9 @@ import { z } from "zod";
 
 import { clock, clockTasks } from "../src/clock.ts";
 import worker from "../src/index.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
-import { headCountLimitMs } from "../src/provision-probe.ts";
 import { connectVersionMetadata } from "./connect-providers.ts";
-import { coreOrigin } from "./sign-in.ts";
+import { mockIdp } from "./idp.ts";
+import { coreOrigin, signedInWithRole } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 // The admin's provisioning probe (src/provision-probe.ts). The ways it
@@ -40,7 +39,7 @@ import { testBinding } from "./test-env.ts";
 //   than one to a path core has no route for.
 // - A refused request making core do anything: its clock armed.
 // - The answer leaking a secret, a resource's id or an error's words, or
-//   naming anyone on the roster it counts.
+//   naming any of the members it counts.
 // - A binding or clock that doesn't answer passing as one that does.
 // - A database that doesn't answer passing as one on the release's last
 //   migration.
@@ -48,6 +47,8 @@ import { testBinding } from "./test-env.ts";
 //   runs passing, to fail at its first question instead (each way the
 //   bucket can fail to hold one, `holdsModelFiles`, is tried in
 //   embedder.test.ts).
+
+const idp = mockIdp();
 
 /** The client the admin deployed this core as. */
 const clientId = "acme";
@@ -193,7 +194,7 @@ describe("the console's provisioning probe", () => {
         schema: { DB: lastCoreMigration() },
         // Its deploy asked for no closed start.
         startsClosed: false,
-        // No roster yet.
+        // Nobody signed in yet.
         people: 0,
         bindings: {
           DB: true,
@@ -315,7 +316,6 @@ describe("the console's provisioning probe", () => {
       CONNECT: down(env.CONNECT, "connect isn't deployed"),
       DB: down(env.DB, "database 7d20e5c1b4 is gone"),
       APPS: down(env.APPS, "namespace 9b3e7d10aa isn't bound"),
-      ONBOARDING: down(env.ONBOARDING, "namespace 2a8f61c3e0 isn't bound"),
       // Neither sandbox runs App code: the host this test pool binds, nor
       // the Loader.
       ...(env.SANDBOX_HOST === undefined
@@ -329,7 +329,7 @@ describe("the console's provisioning probe", () => {
     const text = await response.text();
     const answer = provisionProbeSchema.parse(JSON.parse(text));
 
-    // No count where the onboarding's object didn't answer: not a 0.
+    // No count where its database didn't answer: not a 0.
     expect("people" in answer).toBeFalsy();
     expect(answer).toMatchObject({
       schema: { DB: null },
@@ -338,7 +338,6 @@ describe("the console's provisioning probe", () => {
         FILES: false,
         CONNECT: false,
         APPS: false,
-        ONBOARDING: false,
         WORKSPACES: true,
         LOADER: false,
         "connect.CLOCK": false,
@@ -347,14 +346,9 @@ describe("the console's provisioning probe", () => {
     });
     // None of why any of them failed.
     expect(
-      [
-        "4f1c0a77d2",
-        "9b3e7d10aa",
-        "2a8f61c3e0",
-        "7d20e5c1b4",
-        "51c2e9",
-        "deployed",
-      ].filter((word) => text.includes(word))
+      ["4f1c0a77d2", "9b3e7d10aa", "7d20e5c1b4", "51c2e9", "deployed"].filter(
+        (word) => text.includes(word)
+      )
     ).toStrictEqual([]);
   });
 
@@ -392,97 +386,24 @@ describe("the console's provisioning probe", () => {
     });
   });
 
-  it("counts the people on the roster, someone away too, and names none of them", async () => {
-    await onboardingStore(env).saveRoster(
-      {
-        teams: [
-          {
-            id: "sales",
-            name: "Sales",
-            lead: "wilhelmina",
-            does: "",
-            off: false,
-          },
-        ],
-        people: ["wilhelmina", "ottoline", "bartholomew"].map((id, index) => ({
-          id,
-          name: `Name of ${id}`,
-          email: `${id}@acme.test`,
-          team: "sales",
-          title: "",
-          away: index === 2,
-        })),
-      },
-      { type: "system" }
+  it("counts the members who may use it, not a suspended one, and names none of them", async () => {
+    const members = await Promise.all(
+      [1, 2, 3].map(async () => await signedInWithRole(idp, "user"))
     );
+    const [suspended] = members;
+    await env.DB.prepare(
+      "UPDATE members SET suspended_at = ?, suspended_by = 'directory' WHERE user_id = ?"
+    )
+      .bind(Date.now(), suspended?.userId ?? "")
+      .run();
 
     const response = await probe();
     const text = await response.text();
 
     expect({
       people: provisionProbeSchema.parse(JSON.parse(text)).people,
-      named: ["wilhelmina", "ottoline", "bartholomew"].filter((id) =>
-        text.includes(id)
-      ),
-    }).toStrictEqual({ people: 3, named: [] });
-  });
-
-  it("answers without the head count once the onboarding's object takes past its limit, rather than holding the probe", async () => {
-    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
-    // The onboarding's object, reached, never answering the count; its
-    // namespace otherwise as it is.
-    const silent: Env["ONBOARDING"] = new Proxy(env.ONBOARDING, {
-      get: (target, property): unknown => {
-        if (property === "jurisdiction") {
-          return () => silent;
-        }
-        if (property === "getByName") {
-          return () => ({
-            headCount: async () => await Promise.withResolvers<never>().promise,
-          });
-        }
-        const value: unknown = Reflect.get(target, property);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-    // Core's clock, which the test moves past the count's limit instead
-    // of waiting it out.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    let response: Response;
-    try {
-      const answer = probe({ ...deployed, ONBOARDING: silent });
-      const settled = { now: false };
-      const watched = (async () => {
-        try {
-          await answer;
-        } finally {
-          settled.now = true;
-        }
-      })();
-      for (let moved = 0; !settled.now; moved += 500) {
-        if (moved > 2 * headCountLimitMs) {
-          throw new Error("No answer once the count's limit long passed");
-        }
-        // oxlint-disable-next-line no-await-in-loop -- one step after the other
-        await vi.advanceTimersByTimeAsync(500);
-        // Real time for what core does over I/O meanwhile (scheduler.wait
-        // isn't faked).
-        // oxlint-disable-next-line no-await-in-loop -- one step after the other
-        await scheduler.wait(10);
-      }
-      await watched;
-      response = await answer;
-    } finally {
-      vi.useRealTimers();
-      warnings.mockRestore();
-    }
-    const answered = provisionProbeSchema.parse(await response.json());
-
-    expect({
-      status: response.status,
-      counted: "people" in answered,
-      onboarding: answered.bindings.ONBOARDING,
-    }).toStrictEqual({ status: 200, counted: false, onboarding: true });
+      named: members.filter(({ userId }) => text.includes(userId)),
+    }).toStrictEqual({ people: 2, named: [] });
   });
 
   it("says it starts closed where its deploy says since when", async () => {

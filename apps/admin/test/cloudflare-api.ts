@@ -218,7 +218,7 @@ const connectAnswering = (
  * parses: the version answering, the `CLIENT_ID` its live version runs
  * with, the release its `PLATFORM_CHANGE` names, each of its databases'
  * last migration as the account's database has it, each of its private
- * bindings answering, both clocks armed, and the roster's head count
+ * bindings answering, both clocks armed, and how many members may use it
  * where it's given one, unless the account says otherwise (`coreProbe`). Anything else, and any request to a core from
  * before the probe, gets its frontend's page.
  */

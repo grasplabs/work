@@ -303,8 +303,8 @@ export const clients = sqliteTable(
      */
     closedFrom: timestamp("closed_from"),
     /**
-     * How many people are on its roster, as its core last answered the
-     * probe after a deploy (src/hosting/operation.ts): a rollout takes the
+     * How many members may use it, as its core last answered the probe
+     * after a deploy (src/hosting/operation.ts): a rollout takes the
      * smallest first (src/rollout/plan.ts). Null until a core answers with
      * one, which a rollout counts as 0.
      */

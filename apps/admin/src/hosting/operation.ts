@@ -2856,7 +2856,7 @@ const recordLiveVersions = async (
 };
 
 /**
- * Records how many people are on the client's roster, as its core answered
+ * Records how many members may use the client's deployment, as its core answered
  * the probe (`people`): the order a rollout takes organizations in
  * (src/rollout/plan.ts). A core that didn't count them, from a release
  * before it, leaves the last count as it was. Only while the runner holds
@@ -2980,7 +2980,7 @@ const reachableCore = (
  * operation's release and its schema (a core from before it says neither,
  * and is taken as it is), each of its private bindings answering and both
  * clocks armed, reached as the router will reach it (`reachableCore`).
- * What it answers of how many people are on the roster is recorded, for
+ * What it answers of how many members may use it is recorded, for
  * the order a rollout takes organizations in.
  */
 const probe = async (

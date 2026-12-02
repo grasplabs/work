@@ -13,8 +13,8 @@ import { z } from "zod";
 // people entered: core's and connect's version ids, the release and the
 // client id the admin deployed, the last migration of each database (a
 // file name from core's own release), binding and task names from core's
-// own code, each with a yes or no, and how many people are on the roster:
-// a count, never who.
+// own code, each with a yes or no, and how many members the organization
+// has who may use it: a count, never who.
 
 /** Where the admin asks. Behind the router-secret check. */
 export const provisionProbePath = "/platform/probe";
@@ -103,10 +103,11 @@ export const provisionProbeSchema = z.object({
    */
   startsClosed: z.boolean().optional(),
   /**
-   * How many people are on the company's roster: 0 before it holds one.
-   * The order a rollout takes organizations in, smallest first
-   * (the admin's src/rollout/plan.ts). Absent where core couldn't read it,
-   * and from a core of a release from before it.
+   * How many members the organization has who may use it (a suspended
+   * one not), from core's own database: how many people a deploy
+   * reaches, the order a rollout takes organizations in, smallest first
+   * (the admin's src/rollout/plan.ts). Absent where its database didn't
+   * answer, and from a core of a release from before it.
    */
   people: z.int().nonnegative().optional(),
   /** Core's clock and connect's, each armed if it wasn't; null for one that didn't answer. */

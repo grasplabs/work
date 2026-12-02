@@ -779,7 +779,7 @@ describe("provisioning a placed client", () => {
     }
   );
 
-  it("keeps the head count each deploy's probe answers, and the last one where a core from before the count answers none", async () => {
+  it("keeps the member count each deploy's probe answers, and the last one where a core from before the count answers none", async () => {
     const manifest = await importRelease();
     const { clientId, held } = await setUp(manifest);
     const core = cloudflare.coreOf(clientId);
@@ -822,7 +822,7 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("writes no head count from a runner that lost the client while core answered its probe", async () => {
+  it("writes no member count from a runner that lost the client while core answered its probe", async () => {
     const manifest = await importRelease();
     const { clientId, held: stale } = await setUp(manifest);
     const core = cloudflare.coreOf(clientId);

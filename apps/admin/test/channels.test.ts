@@ -870,7 +870,7 @@ describe("release channels", () => {
 
   it("deploys the smallest first by the count each core answered its last probe with, an unknown count as 0, alone, halts at the third failure before the rest deploy, tells it once, and goes on once staff resume it", async () => {
     const before = await placedRelease("feat(core): before");
-    // How many people each core counts on its roster as its deploy probes
+    // How many members each core counts as its deploy probes
     // it: the failing ones fewest, one from before the count none.
     const counting = async (people?: number) => {
       const id = `client-${crypto.randomUUID().slice(0, 8)}`;

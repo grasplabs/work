@@ -27,7 +27,7 @@ describe("the probe's answer", () => {
     }).toStrictEqual({ older, named, newer: named });
   });
 
-  it("reads how many people are on the roster as a count, and nothing else as one", () => {
+  it("reads how many members may use it as a count, and nothing else as one", () => {
     expect({
       counted: provisionProbeSchema.safeParse({ ...older, people: 12 }).data
         ?.people,

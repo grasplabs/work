@@ -96,7 +96,7 @@ export const rolloutLimits = {
 
 /** One active organization as the pass reads it. */
 export interface Organization extends ClientFacts {
-  /** The people on its roster, as its core last answered the probe; 0 while unknown. */
+  /** How many members may use it, as its core last answered the probe; 0 while unknown. */
   size: number;
   /**
    * How many of its deploys of the same release, for the same rollout (or

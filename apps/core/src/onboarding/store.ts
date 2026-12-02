@@ -6287,18 +6287,6 @@ export class Onboarding extends CoreObject {
     };
   }
 
-  /**
-   * How many people are on the roster: 0 before it holds one. A count
-   * alone, for the admin's probe (provision-probe.ts), never who.
-   */
-  headCount(): number {
-    const [row] = this.#db
-      .select({ count: sql<number>`count(*)` })
-      .from(people)
-      .all();
-    return row?.count ?? 0;
-  }
-
   /** The company's teams' id in the new Brain now: `teams-<erases>` (`rosterErasesKey`). */
   rosterBrainId(): string {
     const erases = this.ctx.storage.kv.get(rosterErasesKey);
