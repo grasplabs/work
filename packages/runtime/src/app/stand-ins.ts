@@ -85,6 +85,25 @@ const nameOf = ({ path }: Place): string =>
 const seedOf = ({ path, row }: Place): number =>
   hashOf(path.filter((part) => part !== "[]").join(".")) + row;
 
+/**
+ * A number for `place` that jumps about from row to row, unlike its seed:
+ * what amounts, counts and dates are drawn from, so a column or a chart of
+ * them looks like real figures rather than a sequence.
+ */
+const noiseOf = ({ path, row }: Place): number =>
+  hashOf(`${path.filter((part) => part !== "[]").join(".")}#${String(row)}`);
+
+/**
+ * Where in its range a number for `place` lies, from 0 to 1: a start of its
+ * field's own, then steps of the golden ratio from row to row, which never
+ * fall near one another, so a column's figures differ and a chart drawn
+ * from them rises and falls.
+ */
+const shareOf = ({ path, row }: Place): number =>
+  (hashOf(path.filter((part) => part !== "[]").join(".")) / 1000 +
+    row * 0.618034) %
+  1;
+
 /** One of `list`, by `seed`: consecutive rows never repeat a short list's. */
 const pick = <T>(list: readonly T[], seed: number): T | undefined =>
   list.at(seed % list.length);
@@ -102,7 +121,7 @@ const bounded = (text: string, min = 0, max = Infinity): string =>
 /** The sample a string named `name` takes, without a format of its own. */
 const namedString = (name: string, place: Place, seed: number): string => {
   if (dateName.test(name)) {
-    return dayBefore((seed * 3) % 28, false);
+    return dayBefore(noiseOf(place) % 28, false);
   }
   const code = codeNames.find(({ pattern }) => pattern.test(name))?.code;
   if (code !== undefined) {
@@ -126,7 +145,7 @@ const standInString = (
     return pick(samples.strings.website, seed) ?? "https://example.com";
   }
   if (descriptor.datetime === true || descriptor.date === true) {
-    return dayBefore((seed * 3) % 28, descriptor.datetime === true);
+    return dayBefore(noiseOf(place) % 28, descriptor.datetime === true);
   }
   if (descriptor.segment === true) {
     return `sample-${(seed % 90) + 10}`;
@@ -152,8 +171,7 @@ const standInNumber = (
   ];
   const min = Math.max(descriptor.min ?? low, low);
   const max = Math.max(min, Math.min(descriptor.max ?? high, high));
-  // Rows rise and fall, so a chart drawn from them looks like one.
-  const share = ((seedOf(place) * 37) % 101) / 100;
+  const share = shareOf(place);
   const places = descriptor.integer ? 0 : decimals;
   const value =
     Math.round((min + (max - min) * share) * 10 ** places) / 10 ** places;
@@ -223,14 +241,14 @@ const standInOf = (descriptor: ValueDescriptor, place: Place): JsonValue => {
       return standInId(seed);
     }
     case "timestamp": {
-      return standInNow - ((seed * 3) % 28) * day;
+      return standInNow - (noiseOf(place) % 28) * day;
     }
     case "duration": {
       return ((seed % 8) + 1) * 15 * 60_000;
     }
     case "money": {
       return {
-        minorUnits: 2500 + ((seed * 7919) % 480_000),
+        minorUnits: 2500 + Math.round(shareOf(place) * 480_000),
         currency: "EUR",
       };
     }
