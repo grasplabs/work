@@ -910,8 +910,8 @@ const SmallModel = ({
   const modelName = nameOf(automatic, providers);
   const automaticName =
     automatic === defaultModel
-      ? t`Automatic (same as the default model)`
-      : t`Automatic (${modelName})`;
+      ? t`Automatic: same as the default model`
+      : t`Automatic: ${modelName}`;
   const unusable =
     small.chosen !== null && !small.usable ? small.chosen : undefined;
   const label = t`Model for small tasks`;

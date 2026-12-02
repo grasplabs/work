@@ -3911,12 +3911,12 @@ msgid "Aurora"
 msgstr "Polarlicht"
 
 #: src/settings/ai-providers.tsx
-msgid "Automatic ({modelName})"
-msgstr "Automatisch ({modelName})"
+msgid "Automatic: {modelName}"
+msgstr "Automatisch: {modelName}"
 
 #: src/settings/ai-providers.tsx
-msgid "Automatic (same as the default model)"
-msgstr "Automatisch (wie das Standardmodell)"
+msgid "Automatic: same as the default model"
+msgstr "Automatisch: wie das Standardmodell"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"

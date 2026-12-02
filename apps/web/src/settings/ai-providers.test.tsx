@@ -841,7 +841,7 @@ describe("Settings › AI providers", () => {
 
     await pick("Model for small tasks", "Claude Haiku 4.5");
     const chosen = shownIn(choice("Model for small tasks"));
-    await pick("Model for small tasks", "Automatic (GPT-5 mini)");
+    await pick("Model for small tasks", "Automatic: GPT-5 mini");
     await pick("Model for small tasks", "Claude Haiku 4.5");
     const warnedWhileUsable = text().includes("isn't available anymore");
     await deleteKey("Anthropic");
@@ -856,7 +856,7 @@ describe("Settings › AI providers", () => {
       ),
       small: asked.filter(([what]) => what === "small"),
     }).toStrictEqual({
-      automatic: "Automatic (GPT-5 mini)",
+      automatic: "Automatic: GPT-5 mini",
       chosen: "Claude Haiku 4.5",
       warnedWhileUsable: false,
       afterRemoval: "Claude Haiku 4.5",
