@@ -277,17 +277,20 @@ export interface AppOverview {
   app: ViewedApp;
   contents: AppContents;
   /**
-   * Where its current version's picture is read (`appPicturePath`); null
-   * while that version has none, whatever an older one has.
+   * Where its picture is read (`appPicturePath`): its draft's for whoever
+   * builds it, while it has one, else its current version's; null while
+   * neither has one, whatever an older version has.
    */
   picture: string | null;
 }
 
-// A picture of each published App version, for the Apps overview's cards:
-// the builder's browser takes it from the preview as they publish and
-// hands it to core (`AppsApi.setVersionPicture`), which keeps it as its
-// bytes say it is, never as a name or a type anyone gives. No SVG: it can
-// carry script. No GIF: a card shows one still picture.
+// A picture of each App, for the Apps overview's cards: a builder's
+// browser takes it of the draft's build, from records it makes up from the
+// build's declared contracts alone, never from any data, and hands it to
+// core (`AppsApi.setDraftPicture`), which keeps it as its bytes say it is,
+// never as a name or a type anyone gives; publishing that build moves it to
+// its version. No SVG: it can carry script. No GIF: a card shows one still
+// picture.
 
 /** The types an App's picture may be, told by its header. */
 export const appPictureTypes = [
@@ -297,23 +300,25 @@ export const appPictureTypes = [
 ] as const;
 export type AppPictureType = (typeof appPictureTypes)[number];
 
-/** Largest picture of an App version, in bytes: 2 MB. */
+/** Largest picture of an App, in bytes: 2 MB. */
 export const appPictureMaxBytes = 2 * 1024 * 1024;
 
 /** The most pixels an App's picture may be on either side. */
 export const appPictureMaxPixels = 4000;
 
-/** The path App versions' pictures are served under (`appPicturePath`). */
+/** The path Apps' pictures are served under (`appPicturePath`). */
 export const appPicturesPrefix = "/api/app-pictures/";
 
 /**
  * Where the page reads the picture of `version` of App `app`, as a
- * signed-in member who may open the App: an image of its type, never kept
- * by the browser (access can be taken away). Not found
- * for anyone else, and for a version without one.
+ * signed-in member who may open the App, or of its draft, as one who
+ * builds it: an image of its type, never kept by the browser (access can
+ * be taken away). Not found for anyone else, and where there is none.
  */
-export const appPicturePath = (app: string, version: number): string =>
-  `${appPicturesPrefix}${encodeURIComponent(app)}/${version}`;
+export const appPicturePath = (
+  app: string,
+  version: number | "draft"
+): string => `${appPicturesPrefix}${encodeURIComponent(app)}/${version}`;
 
 /** An App's files by path. */
 export type AppFiles = Record<string, string>;
@@ -661,17 +666,18 @@ export interface AppsApi {
    */
   setLink: (app: string, link: string | null) => Promise<App>;
   /**
-   * Keeps `image` as the picture of `version` of the App, a published
-   * one, for whoever may publish the App, in place of any it had: a PNG,
-   * JPEG or WebP, told by its bytes, of at most {@link appPictureMaxBytes}
-   * and {@link appPictureMaxPixels} pixels a side, refused with
-   * `app.picture_invalid` otherwise, and `version.unpublished` for a
-   * version not published. Audited. Answers where it is read
-   * (`appPicturePath`).
+   * Keeps `image` as the picture of the App's draft at `revision`, its
+   * build as it is now (`AppPreviewApi.capture`), for whoever may change
+   * the App, in place of any it had: a PNG, JPEG or WebP, told by its
+   * bytes, of at most {@link appPictureMaxBytes} and
+   * {@link appPictureMaxPixels} pixels a side, refused with
+   * `app.picture_invalid` otherwise, and `app.preview_outdated` once the
+   * draft has a newer build. Publishing that revision moves it to its
+   * version. Audited. Answers where it is read (`appPicturePath`).
    */
-  setVersionPicture: (
+  setDraftPicture: (
     app: string,
-    version: number,
+    revision: number,
     image: Uint8Array
   ) => Promise<string>;
   /**

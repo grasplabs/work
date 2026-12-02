@@ -149,18 +149,15 @@ const versionsPerPage = 100;
 const treeKey = (app: AppId, tree: string): string =>
   `apps/${app}/trees/${tree}.json`;
 
-/** Where every picture of App `app`'s versions is kept (app-pictures.ts). */
+/** Where every picture of App `app` is kept (app-pictures.ts). */
 export const picturesPrefix = (app: AppId): string => `apps/${app}/pictures/`;
 
 /**
- * Where picture `picture` of `version` of App `app` is kept: one object
- * each time one is set (app-pictures.ts).
+ * Where picture `picture` of App `app` is kept: one object each time one
+ * is set, named by its draft or the version it moved to (app-pictures.ts).
  */
-export const pictureKey = (
-  app: AppId,
-  version: number,
-  picture: string
-): string => `${picturesPrefix(app)}${version}/${picture}`;
+export const pictureKey = (app: AppId, picture: string): string =>
+  `${picturesPrefix(app)}${picture}`;
 
 /** A built-in blueprint's code (app-blueprints.ts), stored as a version's is. */
 const blueprintTreeKey = (blueprint: BlueprintId, tree: string): string =>
@@ -244,7 +241,7 @@ export const changeEntry = (
     | "app.version.built"
     | "app.version.publish_failed"
     | "app.version.unfinished"
-    | "app.version.picture_set"
+    | "app.draft.picture_set"
     | "app.blueprint.marked"
     | "app.blueprint.unmarked"
     | "app.blueprint.updated",
@@ -946,6 +943,8 @@ export const createApp = async (
     draftGeneration: 0,
     draftFromRevision: null,
     draftMadeLiveBy: null,
+    draftPicture: null,
+    draftPictureRevision: null,
     draftErasedAt: null,
     draftEraseTriedAt: null,
   };
@@ -1022,9 +1021,10 @@ export const appContents = async (
 
 /**
  * The Apps `by` has a role in, as `listApps` gives them, each with what
- * `appContents` says of it and where its current version's picture is
- * read: one query, from its current version's row (`app_versions.pages`,
- * `app_versions.picture`), so no files are read.
+ * `appContents` says of it and where its picture is read: its draft's for
+ * whoever builds it, while it has one, else its current version's. One
+ * query, from the App's row and its current version's
+ * (`app_versions.pages`, `app_versions.picture`), so no files are read.
  */
 export const listAppOverviews = async (
   env: Env,
@@ -1046,30 +1046,50 @@ export const listAppOverviews = async (
     )
     .where(appsFoundBy(env, by))
     .orderBy(asc(apps.createdAt), asc(apps.id));
-  const found = rows.map((row) => ({ ...row, app: toApp(row.app) }));
+  const found = rows.map((row) => ({
+    ...row,
+    draftPicture: row.app.draftPicture,
+    app: toApp(row.app),
+  }));
   const builds = await appsBuiltBy(
     env,
     by,
     found.map(({ app }) => app.id)
   );
-  // A picture shows what the App showed: only to whoever may read what it
-  // read, as its route asks (app-pictures.ts). Asked only of those with one.
+  // Named only to whoever its route serves (app-pictures.ts), who may open
+  // the App. Asked only of those with one.
   const readable = await appsReadableBy(
     env,
     by,
-    found.filter(({ picture }) => picture !== null).map(({ app }) => app.id)
+    found
+      .filter(
+        ({ picture, draftPicture }) => picture !== null || draftPicture !== null
+      )
+      .map(({ app }) => app.id)
   );
-  return found.map(({ app, pages, picture }) => ({
-    app: { ...app, role: builds.has(app.id) ? "builder" : "user" },
+  const pictureOf = ({
+    app,
+    picture,
+    draftPicture,
+  }: (typeof found)[number]): string | null => {
+    if (!readable.has(app.id)) {
+      return null;
+    }
+    if (draftPicture !== null && builds.has(app.id)) {
+      return appPicturePath(app.id, "draft");
+    }
+    return picture === null || app.currentVersion === null
+      ? null
+      : appPicturePath(app.id, app.currentVersion);
+  };
+  return found.map((row) => ({
+    app: { ...row.app, role: builds.has(row.app.id) ? "builder" : "user" },
     // None without a current version, whose row the join doesn't find.
     contents: {
-      version: app.currentVersion,
-      pages: pages ?? false,
+      version: row.app.currentVersion,
+      pages: row.pages ?? false,
     },
-    picture:
-      picture === null || app.currentVersion === null || !readable.has(app.id)
-        ? null
-        : appPicturePath(app.id, app.currentVersion),
+    picture: pictureOf(row),
   }));
 };
 

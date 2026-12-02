@@ -266,9 +266,9 @@ const publishedAsIs = async (
     version,
     basedOn: claimed ? null : version,
     alongside: async (made) =>
-      await Promise.resolve([
-        drafted.madeLive(version, revision + 1, whoOf(by), made),
-      ]),
+      await Promise.resolve(
+        drafted.madeLive(version, revision + 1, whoOf(by), made)
+      ),
   });
   await followLive(env, by, drafted);
   return { subject, version, label };
@@ -327,9 +327,9 @@ export const publish = async (
     version,
     basedOn,
     alongside: async (live) =>
-      await Promise.resolve([
-        drafted.madeLive(version, revision, whoOf(by), live),
-      ]),
+      await Promise.resolve(
+        drafted.madeLive(version, revision, whoOf(by), live)
+      ),
   });
   await followLive(env, by, drafted);
   return { subject, version, label };

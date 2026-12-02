@@ -117,8 +117,9 @@ export const draftedAt = (env: Env, id: string, live: Live): Drafted => {
     subject,
     live,
     object: () => draftWatch(env, subject),
-    madeLive: (version, revision, by, made) =>
+    madeLive: (version, revision, by, made) => [
       madeLiveOf(env, id, version, revision, by, made),
+    ],
   };
 };
 

@@ -70,17 +70,18 @@ export interface Drafted {
   /** Its draft's object: a stub of its own each call. */
   object: () => DraftObject;
   /**
-   * The statement that records who published version `version`, `by`,
+   * The statements that record who published version `version`, `by`,
    * and from which draft revision, in the batch that makes it live, after
    * it did, only while it is the one live and only if `live` holds: what
-   * its object follows (draft-store.ts, the fence).
+   * its object follows (draft-store.ts, the fence); and what else goes
+   * with that draft to the version (an App's picture, app-drafted.ts).
    */
   madeLive: (
     version: number,
     revision: number,
     by: Who,
     live: SQL
-  ) => BatchItem<"sqlite">;
+  ) => BatchItem<"sqlite">[];
 }
 
 /** `by` as a draft's object names who calls (`Who`). */

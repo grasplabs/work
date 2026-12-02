@@ -2,8 +2,10 @@ import { appDataErrors } from "@grasp-os/shared/app-data";
 import type { AppDataPage, AppDataTable } from "@grasp-os/shared/app-data";
 import type {
   AppPreviewApi,
+  PreviewCapture,
   TestDataEmptied,
 } from "@grasp-os/shared/app-review";
+import { appErrors } from "@grasp-os/shared/apps";
 import { previewShownSchema, readOnlyRevision } from "@grasp-os/shared/chat";
 import type {
   PreviewAt,
@@ -38,6 +40,7 @@ import {
   draftReferences,
   draftTestData,
   draftTestDataEmptied,
+  releaseOfRun,
 } from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
@@ -258,6 +261,44 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       ...(state === "behind" ? { behind: true } : {}),
       ...(waited ? { cold: true } : {}),
     };
+  }
+
+  /**
+   * The build of the App's draft as it is now, for its card's picture
+   * (`PreviewCapture`): only while the person builds the App, and only a
+   * build of the draft's newest revision that passed, `app.preview_outdated`
+   * otherwise. No lease: a frame opened with it reaches nothing of core's.
+   * With each public query's declared `returns`, by the name a page calls
+   * it by, from the build's sealed manifest: what the page answers the
+   * frame's reads from.
+   */
+  async capture(app: string): Promise<PreviewCapture> {
+    return await withPerson(this.#check, async (by) => {
+      const { id } = await editableApp(this.#env, by, app);
+      const { result, state } = await this.#opened(id);
+      if (state !== "current") {
+        throw appErrors.create("app.preview_outdated");
+      }
+      const release =
+        result.run === undefined
+          ? undefined
+          : await releaseOfRun(this.#env, id, result.run);
+      if (result.run !== undefined && release === undefined) {
+        throw appErrors.create("app.preview_outdated");
+      }
+      const contracts = Object.fromEntries(
+        Object.entries(release?.app.functions ?? {})
+          .filter(([, fn]) => fn.visibility === "public" && fn.kind === "query")
+          .map(([name, fn]) => [name, fn.returns])
+      );
+      return {
+        app: id,
+        revision: result.revision,
+        artifact: result.artifact,
+        frameToken: await updatingFrameAccess(this.#env, result.artifact),
+        contracts,
+      };
+    });
   }
 
   /** What App `id`'s preview object opens on (`AppPreview.opened`). */

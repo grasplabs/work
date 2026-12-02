@@ -21,7 +21,7 @@ import { AppDataRpc } from "./app-data.ts";
 import { AppIntegrationsRpc } from "./app-integrations.ts";
 import { AppMembersRpc } from "./app-members.ts";
 import { openAppLink, setAppLink } from "./app-own-links.ts";
-import { setVersionPicture } from "./app-pictures.ts";
+import { setDraftPicture } from "./app-pictures.ts";
 import { AppPreviewRpc } from "./app-preview-rpc.ts";
 import { AppReleasesRpc } from "./app-releases-rpc.ts";
 import { removeApp } from "./app-removal.ts";
@@ -191,14 +191,14 @@ export class AppsRpc extends CoreRpcTarget implements AppsApi {
     );
   }
 
-  async setVersionPicture(
+  async setDraftPicture(
     app: string,
-    version: number,
+    revision: number,
     image: Uint8Array
   ): Promise<string> {
     return await withPerson(
       this.#check,
-      async (by) => await setVersionPicture(this.#env, by, app, version, image)
+      async (by) => await setDraftPicture(this.#env, by, app, revision, image)
     );
   }
 

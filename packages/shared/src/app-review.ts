@@ -7,6 +7,7 @@ import type {
   PreviewUpdate,
 } from "./chat.ts";
 import type { DefinitionPlan } from "./data-model.ts";
+import type { AppId } from "./ids.ts";
 import type { PageProblem, PreviewStart } from "./pages.ts";
 import type { Permission } from "./permissions.ts";
 
@@ -110,6 +111,26 @@ export interface TestDataEmptied {
 }
 
 /**
+ * The build of an App's draft as it is now, for the picture on its card
+ * (`AppPreviewApi.capture`): framed as a preview's is, with no lease, so
+ * the frame reaches nothing of core's; the page answers its reads itself.
+ */
+export interface PreviewCapture {
+  app: AppId;
+  /** The draft's revision the build is of: the picture's. */
+  revision: number;
+  artifact: string;
+  frameToken: string;
+  /**
+   * What each of the build's public queries declares it returns, by the
+   * name a page calls it by: a value descriptor (@grasp-os/runtime's
+   * `ValueDescriptor`), or null where it declares none. The page makes
+   * each answer from these alone.
+   */
+  contracts: Readonly<Record<string, unknown>>;
+}
+
+/**
  * The preview of an App's draft, for its builders (`apps.preview`): one
  * per App, shared by its builders, on a store of test data, never on the
  * App's data; each viewer acts in it as themselves.
@@ -154,6 +175,12 @@ export interface AppPreviewApi {
     path: string,
     problem: PageProblem
   ) => Promise<void>;
+  /**
+   * The build of the draft as it is now, for its card's picture
+   * (`PreviewCapture`): only a build of the draft's newest revision that
+   * passed, `app.preview_outdated` otherwise.
+   */
+  capture: (app: string) => Promise<PreviewCapture>;
   /**
    * Logs how a frame of the preview started (`PreviewStart`), so a slow
    * open can be told from core's logs.

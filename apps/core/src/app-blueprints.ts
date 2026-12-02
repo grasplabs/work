@@ -605,6 +605,8 @@ export const createFromBlueprint = async (
     draftGeneration: 0,
     draftFromRevision: null,
     draftMadeLiveBy: null,
+    draftPicture: null,
+    draftPictureRevision: null,
     draftErasedAt: null,
     draftEraseTriedAt: null,
   };
@@ -656,6 +658,8 @@ export const createFromBlueprint = async (
       draftGeneration: sql<number>`0`.as("draft_generation"),
       draftFromRevision: sql<number | null>`NULL`.as("draft_from_revision"),
       draftMadeLiveBy: sql<null>`NULL`.as("draft_made_live_by"),
+      draftPicture: sql<null>`NULL`.as("draft_picture"),
+      draftPictureRevision: sql<null>`NULL`.as("draft_picture_revision"),
       draftErasedAt: sql<null>`NULL`.as("draft_erased_at"),
       draftEraseTriedAt: sql<null>`NULL`.as("draft_erase_tried_at"),
     })

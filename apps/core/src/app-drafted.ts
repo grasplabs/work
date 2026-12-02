@@ -57,10 +57,12 @@ export const liveOf = async (env: Env, id: AppId): Promise<Live> => {
 };
 
 /**
- * The statement that records who published version `version` of App
- * `id`, `by`, and from which draft revision, in the batch that makes it
- * live, after the statement that did (whose trigger cleared both): only
- * while `version` is the one live, and only if `live` holds.
+ * The statements that, in the batch that makes version `version` of App
+ * `id` live, after the statement that did (whose trigger cleared who and
+ * from which revision): move the draft's picture to the version when it is
+ * of `revision`, the draft revision published (app-pictures.ts); and
+ * record who published it, `by`, and from which revision. Only while
+ * `version` is the one live, and only if `live` holds.
  */
 const madeLiveOf = (
   env: Env,
@@ -69,11 +71,37 @@ const madeLiveOf = (
   revision: number,
   by: Who,
   live: SQL
-): BatchItem<"sqlite"> =>
-  drizzle(env.DB)
-    .update(apps)
-    .set({ draftFromRevision: revision, draftMadeLiveBy: by })
-    .where(and(eq(apps.id, id), eq(apps.currentVersion, version), live));
+): BatchItem<"sqlite">[] => {
+  const db = drizzle(env.DB);
+  const ofRevision = eq(apps.draftPictureRevision, revision);
+  const draftPicture = sql<
+    string | null
+  >`(SELECT ${apps.draftPicture} FROM ${apps} WHERE ${apps.id} = ${id} AND ${ofRevision})`;
+  const isLive = and(eq(apps.id, id), eq(apps.currentVersion, version), live);
+  return [
+    db
+      .update(appVersions)
+      .set({ picture: draftPicture })
+      .where(
+        and(
+          eq(appVersions.appId, id),
+          eq(appVersions.version, version),
+          sql`${draftPicture} IS NOT NULL`,
+          live
+        )
+      ),
+    db
+      .update(apps)
+      .set({
+        draftFromRevision: revision,
+        draftMadeLiveBy: by,
+        // Moved: the version names it now.
+        draftPicture: sql`CASE WHEN ${ofRevision} THEN NULL ELSE ${apps.draftPicture} END`,
+        draftPictureRevision: sql`CASE WHEN ${ofRevision} THEN NULL ELSE ${apps.draftPictureRevision} END`,
+      })
+      .where(isLive),
+  ];
+};
 
 /**
  * App `id`'s draft object as core calls it (`DraftObject`): its own

@@ -1112,6 +1112,15 @@ export const apps = sqliteTable(
       actor: AuditActor;
     }>(),
     /**
+     * The ID of its draft's picture (src/app-pictures.ts), of the draft's
+     * build at `draft_picture_revision`: its object in the files bucket
+     * under the App (src/apps.ts, `pictureKey`), named here once its write
+     * commits. Moved to the version that revision is published as, in the
+     * batch that makes it live (src/app-drafted.ts). Null while it has none.
+     */
+    draftPicture: text("draft_picture"),
+    draftPictureRevision: integer("draft_picture_revision"),
+    /**
      * When its draft's object was erased after its removal
      * (draft-erasures.ts); null while that is owed, or for an App not
      * removed.
@@ -1461,10 +1470,10 @@ export const appVersions = sqliteTable(
      */
     publishedManifestHash: text("published_manifest_hash"),
     /**
-     * The ID of the version's picture (src/app-pictures.ts): each set
-     * keeps its own object in the files bucket under the App (src/apps.ts,
-     * `pictureKey`), with the type its bytes told, and names it here once
-     * its write commits. Null while it has none.
+     * The ID of the version's picture (src/app-pictures.ts): its draft's,
+     * moved here as it was published (src/app-drafted.ts), its object in
+     * the files bucket under the App (src/apps.ts, `pictureKey`). Null
+     * while it has none.
      */
     picture: text(),
   },

@@ -29,7 +29,7 @@ import {
 
 // Removing an App (app-removal.ts), from its threat model: someone without
 // the right removes it; its work outlives it; it is reached afterwards;
-// its grants outlive it, or its versions' pictures; it takes with it what
+// its grants outlive it, or its pictures; it takes with it what
 // it doesn't own (its store, its records); a race with a restore; and its
 // removal goes unrecorded.
 
@@ -50,8 +50,8 @@ const realPng = Uint8Array.from(
 );
 
 /**
- * A new App of `owner`'s, published, with a picture of that version,
- * shared with `members`, then archived.
+ * A new App of `owner`'s, published, with a picture of its draft, shared
+ * with `members`, then archived.
  */
 const archivedApp = async (
   owner: Person,
@@ -59,7 +59,15 @@ const archivedApp = async (
 ): Promise<string> => {
   const { id } = await owner.api.apps.create({ name: `Desk ${unique()}` });
   await published(id);
-  await owner.api.apps.setVersionPicture(id, 1, realPng);
+  // As a picture's set keeps it (app-pictures.ts): its object, then its row.
+  await env.FILES.put(`apps/${id}/pictures/kept`, realPng, {
+    httpMetadata: { contentType: "image/png" },
+  });
+  await env.DB.prepare(
+    "UPDATE apps SET draft_picture = 'kept', draft_picture_revision = 0 WHERE id = ?"
+  )
+    .bind(id)
+    .run();
   for (const { person, role } of members) {
     // oxlint-disable-next-line no-await-in-loop -- one share at a time
     await owner.api.apps.members.add(id, {
@@ -370,7 +378,7 @@ describe("removing an App", slow, () => {
         store,
         app
       ),
-      // Its version's picture goes with it.
+      // Its picture goes with it.
       pictures: [picturesBefore, await pictures()],
       draftErased: await rowCount(
         "SELECT count(*) AS n FROM apps WHERE id = ? AND draft_erased_at IS NOT NULL",
