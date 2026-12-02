@@ -117,6 +117,8 @@ const startWords: Readonly<Record<string, string>> = {
   run_errored:
     "Its attempt failed without recording why (it may have crashed or run out of retries): resume it, and look at the attempt's run if it fails again.",
   run_terminated: "Its attempt was stopped before it finished: resume it.",
+  run_stale:
+    "Its attempt made no progress for half an hour, so it was ended and started again.",
   run_gone:
     "Its attempt is gone, or never started: resume it to start a new one.",
 };
