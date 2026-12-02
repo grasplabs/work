@@ -14,6 +14,7 @@ import {
   themeProblems,
 } from "../src/onboarding/opportunity-map-checks.ts";
 import type { MapInput } from "../src/onboarding/opportunity-map-checks.ts";
+import { compilations } from "./regexp-compilations.ts";
 
 // The opportunity map's checks in code (src/onboarding/opportunity-map-checks.ts),
 // run on every draft before it is kept: pure logic, so tested on its own.
@@ -394,6 +395,156 @@ describe("whose names the checks catch", () => {
       ]),
       it: said("Send it to the client once it is checked."),
     }).toStrictEqual({ dutch: [], verb: [], it: [] });
+  });
+
+  it("catches a first or last name that is also one of the small words names are made with", () => {
+    const lines = [
+      ["Linh Le", "Ask Le about the file."],
+      ["Wei Du", "Du checks the invoices."],
+      ["Della Hart", "Della books the trucks."],
+      ["Di Rossi", "Di approves the quote."],
+      ["Van Nguyen", "Van sends the file."],
+      ["Tom Ten", "Ask Ten for the report."],
+      ["Ana Da", "Da plans the routes."],
+    ] as const;
+    expect(
+      lines.map(
+        ([name, text]) =>
+          privateProblems({ names: [name], smallTeams: [] }, [
+            { where: "a point", text },
+          ]).length
+      )
+    ).toStrictEqual([1, 1, 1, 1, 1, 1, 1]);
+  });
+
+  it("catches a surname with its small words only with the surname's capital", () => {
+    expect(
+      [
+        "La señal de la cruz es antigua.",
+        "Het huis van den berg staat leeg.",
+        "Vraag het de boer.",
+        "Pregunta a De La Cruz.",
+        "Bel Van den Berg.",
+        "Vraag het de Boer.",
+      ].map(
+        (text) =>
+          privateProblems(
+            {
+              names: ["María de la Cruz", "Lotte van den Berg", "Piet de Boer"],
+              smallTeams: [],
+            },
+            [{ where: "a point", text }]
+          ).length
+      )
+    ).toStrictEqual([0, 0, 0, 1, 1, 1]);
+  });
+
+  it("catches a name whatever its spacing, as the list writes a part and with its capital, an apostrophe either way", () => {
+    expect(
+      [
+        ["jan van dijk", "Ask jan  van dijk."],
+        ["jan van dijk", "Ask jan\u00A0van\ndijk."],
+        [" Jan  van   Dijk ", "Ask Jan van Dijk."],
+        ["jan de vries", "Vries asked."],
+        ["KEES VAN DAMME", "Ask Damme."],
+        ["Liam O'Brien", "Ask O’Brien."],
+        ["Liam O’Brien", "Ask O'Brien."],
+      ].map(
+        ([name = "", text = ""]) =>
+          privateProblems({ names: [name], smallTeams: [] }, [
+            { where: "a point", text },
+          ]).length
+      )
+    ).toStrictEqual([1, 1, 1, 1, 1, 1, 1]);
+  });
+
+  it("catches a part in capitals as written and with a capital after a hyphen or apostrophe, a short one only as written", () => {
+    expect(
+      [
+        ["MARIE-CLAIRE DUBOIS", "Ask Marie-Claire."],
+        ["anne-marie smit", "Ask Anne-Marie."],
+        ["SEAN O'BRIEN", "Ask O'Brien."],
+        ["PIET DE BOER", "Ask Boer."],
+        ["PIET DE BOER", "A boer asked."],
+        ["IT Smith", "Ask it."],
+        ["IT Smith", "Ask It."],
+      ].map(
+        ([name = "", text = ""]) =>
+          privateProblems({ names: [name], smallTeams: [] }, [
+            { where: "a point", text },
+          ]).length
+      )
+    ).toStrictEqual([1, 1, 1, 1, 0, 0, 0]);
+  });
+
+  it("reads an unseen character between words as a space and inside a word as nothing, and never misses a name it found", () => {
+    expect(
+      [
+        ["Jan van Dijk", "Ask Jan\u200Bvan\u200BDijk."],
+        ["Jan van Dijk", "Ask Jan\u2060van Dijk."],
+        ["Jan van Dijk", "Ask Jan\uFEFFvan Dijk."],
+        ["Jan van Dijk", "Ask Di\u00ADjk."],
+        ["Jan van Dijk", "Ask Dij\u200Ck."],
+        ["Sofie van den Broeck", "Ask \u017Fofie van den broeck."],
+      ].map(
+        ([name = "", text = ""]) =>
+          privateProblems({ names: [name], smallTeams: [] }, [
+            { where: "a point", text },
+          ]).length
+      )
+    ).toStrictEqual([1, 1, 1, 1, 1, 1]);
+  });
+
+  it("tells whose name a word is by the case each name's mark asks for: a step's verb stays a verb", () => {
+    const roster = { names: ["Don Smith", "Alice DON"], smallTeams: [] };
+    expect(
+      [
+        { where: "step 1", text: "Don the protective gloves.", step: true },
+        { where: "a point", text: "Alice DON checks it." },
+        { where: "a point", text: "DON checks it." },
+      ].map((line) => privateProblems(roster, [line]).length)
+    ).toStrictEqual([0, 1, 1]);
+  });
+
+  it("makes its patterns once for a check, however many lines it reads", () => {
+    const lines = Array.from({ length: 60 }, (_, line) => ({
+      where: `line ${line}`,
+      text: `Line ${line}: the team checks the invoices.`,
+    }));
+    const roster = {
+      names: ["Jan van Dijk", "Anne ter Horst", "Bo Li"],
+      smallTeams: ["IT", "Legal"],
+    };
+    expect({
+      one: compilations(() => privateProblems(roster, lines.slice(0, 1))),
+      many: compilations(() => privateProblems(roster, lines)),
+    }).toStrictEqual({ one: 3, many: 3 });
+  });
+
+  it("catches a one-word name only as the list writes it", () => {
+    expect(
+      ["We will ask bo later.", "Will asks Bo later."].map(
+        (text) =>
+          privateProblems({ names: ["Bo", "Will"], smallTeams: [] }, [
+            { where: "a point", text },
+          ]).length
+      )
+    ).toStrictEqual([0, 2]);
+  });
+
+  it("leaves a sentence opening with a word a name writes with a capital, and still catches the rest of that name", () => {
+    const names = [
+      "Sofie Van den Broeck",
+      "Pieter De Smet",
+      "Klaus Von der Heide",
+    ];
+    expect({
+      van: said("Van maandag tot vrijdag komt de post binnen.", names),
+      de: said("De planner kijkt elke ochtend.", names),
+      von: said("Von Montag bis Freitag kommt die Post.", names),
+      surname: said("Every morning Smet checks the invoices.", names).length,
+      whole: said("sofie van den broeck checks every invoice.", names).length,
+    }).toStrictEqual({ van: [], de: [], von: [], surname: 1, whole: 1 });
   });
 
   it("still catches a whole name any way of case, a surname alone, a first name mid-sentence and a small team by name", () => {
