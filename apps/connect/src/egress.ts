@@ -76,13 +76,16 @@ import type { SessionRoute } from "./tokens.ts";
 // did nothing (`notPerformedMetaKey`) is the connector's to say: this
 // handler sees one request at a time, can't tell whether an earlier
 // request of the same call already wrote, and can't cheaply tell connect's
-// side of the call. But a rate limit is the account's, not the call's: the
-// handler pauses the connection for as long as the provider asks
-// (`pauseAsked`), on the row every call reads its credential from, so
-// every caller waits with it instead of each finding out on its own. The
-// answer passed on says how long the pause has left, in `retry-after`.
-// Calls already past the credential read still go out; their provider
-// refuses them as it refused this one.
+// side of the call. But a rate limit from a host the credential goes to is
+// the account's, not the call's: the handler pauses the connection for as
+// long as the provider asks (`pauseAsked`), on the row every call reads
+// its credential from, so every caller waits with it instead of each
+// finding out on its own. The answer passed on says how long the pause
+// has left, in `retry-after`. Calls already past the credential read
+// still go out; their provider refuses them as it refused this one. A
+// rate limit from another host (a public API's, a second server's) isn't
+// the connection's, and pauses nothing: on a shared connection, a third
+// party's limit would stall everyone's work on it.
 
 /**
  * Largest provider response a connector may read, in bytes: room for the
@@ -659,7 +662,7 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
     }
     // The provider's answer, or its storage host's for a download.
     const pausedSeconds =
-      call.connectionId === null
+      call.connectionId === null || !carries
         ? undefined
         : await pauseAsked(this.env.DB, call.connectionId, response, {
             connector,
