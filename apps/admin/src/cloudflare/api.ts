@@ -522,14 +522,25 @@ export const cloudflareApi = ({
 const transientStatuses: ReadonlySet<number> = new Set([408, 429]);
 
 /**
- * Whether `error` is Cloudflare refusing the call for good: a 4xx other
+ * Whether an answer with `status` refuses the call for good: a 4xx other
  * than a timeout or a rate limit, which trying again won't change.
  */
+export const isRefusalStatus = (status: number): boolean =>
+  status >= 400 && status < 500 && !transientStatuses.has(status);
+
+/** Whether `error` is Cloudflare refusing the call for good (`isRefusalStatus`). */
 export const isRefused = (error: unknown): error is CloudflareApiError =>
-  error instanceof CloudflareApiError &&
-  error.status >= 400 &&
-  error.status < 500 &&
-  !transientStatuses.has(error.status);
+  error instanceof CloudflareApiError && isRefusalStatus(error.status);
+
+/**
+ * Whether `error` is Cloudflare itself refusing the call outright, so
+ * nothing of it ran: refused for good (`isRefused`), with error codes it
+ * wrote. A 4xx with none may come from a proxy in front of it, after the
+ * call was passed on.
+ */
+export const isRefusedOutright = (
+  error: unknown
+): error is CloudflareApiError => isRefused(error) && error.codes.length > 0;
 
 /** Whether `error` is Cloudflare saying the thing doesn't exist. */
 export const isNotFound = (error: unknown): boolean =>

@@ -1,5 +1,5 @@
 import "@tanstack/react-start/server-only";
-import { CloudflareApiError } from "../cloudflare/api.ts";
+import { CloudflareApiError, isRefusalStatus } from "../cloudflare/api.ts";
 import type { StartupLimit } from "../cloudflare/api.ts";
 import { ClientDomainUnsetError } from "./client-domain.ts";
 import { MissingStoreSecretError } from "./context.ts";
@@ -136,17 +136,22 @@ export const errorCode = (error: unknown): string => {
   return "unexpected";
 };
 
-/** A refusal as `errorCode` records it: a 4xx, a timeout's and a rate limit's aside, with Cloudflare's own codes. */
-const refusedCode = /^cloudflare_4(?!08|29)\d\d_\d/u;
+/** A Cloudflare failure as `errorCode` records it: its status, then its codes. */
+const cloudflareCode = /^cloudflare_(?<status>\d{3})_\d/u;
 const startupCodeSet: ReadonlySet<string> = new Set(
   Object.values(startupCodes)
 );
 
 /**
  * Whether a failure recorded as `code` (`errorCode`) is Cloudflare
- * refusing a call outright, so it ran nothing of it: a 4xx it answered
- * with its own codes, a timeout and a rate limit aside, or a Worker over
- * a startup limit (`startupRefusal`).
+ * refusing a call outright, so it ran nothing of it: a refusal with codes
+ * of its own (`isRefusedOutright`, as its recorded status and codes say),
+ * or a Worker over a startup limit (`startupRefusal`).
  */
-export const ranNothing = (code: string): boolean =>
-  refusedCode.test(code) || startupCodeSet.has(code);
+export const ranNothing = (code: string): boolean => {
+  const status = cloudflareCode.exec(code)?.groups?.status;
+  return (
+    (status !== undefined && isRefusalStatus(Number(status))) ||
+    startupCodeSet.has(code)
+  );
+};

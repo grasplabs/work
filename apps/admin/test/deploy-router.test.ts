@@ -5,6 +5,7 @@ import { coreAddressOf } from "../src/clients/core-address.ts";
 import type { CoreAddress } from "../src/clients/core-address.ts";
 import { registerHostname, smokeAnswering } from "../src/deploy/router.ts";
 import type { RouterHosts } from "../src/deploy/router.ts";
+import { smoke } from "./hosting.ts";
 
 /** Acme's core in the clients' namespace, its script answering as `answer` does. */
 const acmeCore = (answer: typeof fetch): CoreAddress => {
@@ -71,8 +72,7 @@ describe("the smoke check", () => {
   it("fails as smoke_check_failed when every try stalls until its time is up", async () => {
     await expect(
       smokeAnswering(acmeCore(hanging), "secret", {
-        windowMs: 50,
-        retryDelayMs: 0,
+        ...smoke,
         attemptTimeoutMs: 5,
       })
     ).rejects.toMatchObject({ code: "smoke_check_failed" });

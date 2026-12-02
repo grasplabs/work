@@ -112,7 +112,7 @@ import { coreAddressOf } from "../clients/core-address.ts";
 import type { ClientDispatcher, CoreAddress } from "../clients/core-address.ts";
 import { teamsBotOf, teamsBotVars } from "../clients/teams-bot.ts";
 import { findD1Database } from "../cloudflare/accounts.ts";
-import { CloudflareApiError } from "../cloudflare/api.ts";
+import { CloudflareApiError, isRefusedOutright } from "../cloudflare/api.ts";
 import type { CloudflareApi } from "../cloudflare/api.ts";
 import { d1Bookmark } from "../cloudflare/d1-bookmark.ts";
 import {
@@ -1964,17 +1964,10 @@ const uploadCountedAsRun = async (
       wentOut = true;
     });
   } catch (error) {
-    // Only Cloudflare's own refusal, its error code in the answer: a 4xx
-    // with no answer it wrote, or a timeout or rate limit a proxy may send
-    // after passing the upload on, keeps the worst case.
-    const refused =
-      error instanceof CloudflareApiError &&
-      error.status >= 400 &&
-      error.status < 500 &&
-      error.status !== 408 &&
-      error.status !== 429 &&
-      error.codes.length > 0;
-    if (!wentOut || refused) {
+    // Only Cloudflare's own refusal (`isRefusedOutright`): a 4xx with no
+    // answer it wrote, or a timeout or rate limit a proxy may send after
+    // passing the upload on, keeps the worst case.
+    if (!wentOut || isRefusedOutright(error)) {
       progress.migrated =
         recorded === undefined ? others : { ...others, [app]: recorded };
       await recordProgress(db, loaded, progress);
