@@ -597,7 +597,7 @@ const unpadded = /^\S(?:.*\S)?$/su;
  * Written once, as a regular expression's class, so the rules below can't
  * drift apart.
  */
-const unseenClass = String.raw`\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}`;
+export const unseenClass = String.raw`\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}`;
 
 /**
  * What a question or an option never holds outside a standard emoji
@@ -658,13 +658,13 @@ const unseenOrEscape = new RegExp(
   "gu"
 );
 
+/** `character` as an escape of its code point, `\u{200D}`. */
+export const codePointEscape = (character: string): string =>
+  `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`;
+
 /** `text` as a person is shown it before it is sent as it is: see `unseenOrEscape`. */
 export const shownVisibly = (text: string): string =>
-  text.replaceAll(
-    unseenOrEscape,
-    (character) =>
-      `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`
-  );
+  text.replaceAll(unseenOrEscape, codePointEscape);
 
 /**
  * One line of plain text, as everything asked is: taken as written or

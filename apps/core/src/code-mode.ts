@@ -26,6 +26,7 @@ import {
 } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
+import { unseenShownIn } from "./unseen-shown.ts";
 
 // Code Mode: the agent acts by writing code against typed APIs, and the
 // code runs here, in a Dynamic Worker of its own, locked down like App code
@@ -1424,10 +1425,13 @@ export const describeText = (text: string): string => {
  * names them, from what the run's calls recorded, never from anything
  * it read; then what it logged (`logs`), and what it returned
  * (`returned`) or, for a run that didn't complete, how it ended and why
- * (`status`, `error`), redacted. At most {@link codeLimits}'
- * `outputBytes` UTF-8 bytes, cut by `cutResult` past them. A run a
- * revocation closed hands on nothing of what it did: not what it
- * returned, nor what it logged, which could carry what return can't.
+ * (`status`, `error`), redacted. Every character in it nobody sees as
+ * text shows as an escape, but what text people read needs
+ * (unseen-shown.ts): the person sees the step as the model reads it.
+ * At most {@link codeLimits}' `outputBytes` UTF-8 bytes, cut by
+ * `cutResult` past them. A run a revocation closed hands on nothing of
+ * what it did: not what it returned, nor what it logged, which could
+ * carry what return can't.
  */
 export const describeRun = (
   run: RunEnd,
@@ -1442,21 +1446,23 @@ export const describeRun = (
     });
   }
   const completed = status === "completed";
-  const whole = resultOf({
-    readFrom: outsideNames(readFrom),
-    logs:
-      run.logs === undefined || run.logs.length === 0
-        ? []
-        : redact(run.logs.join("\n")).split("\n"),
-    ...(completed && run.result !== undefined
-      ? { returned: returnedValue(redact(run.result)) }
-      : {}),
-    ...(completed
-      ? {}
-      : { status, error: redact(run.error ?? "The run failed.") }),
-    held: heldWithin(held),
-    ...(run.cut === true ? { cut: true as const } : {}),
-  });
+  const whole = unseenShownIn(
+    resultOf({
+      readFrom: outsideNames(readFrom),
+      logs:
+        run.logs === undefined || run.logs.length === 0
+          ? []
+          : redact(run.logs.join("\n")).split("\n"),
+      ...(completed && run.result !== undefined
+        ? { returned: returnedValue(redact(run.result)) }
+        : {}),
+      ...(completed
+        ? {}
+        : { status, error: redact(run.error ?? "The run failed.") }),
+      held: heldWithin(held),
+      ...(run.cut === true ? { cut: true as const } : {}),
+    })
+  );
   const text = JSON.stringify(whole);
   return utf8Bytes(text) <= codeLimits.outputBytes
     ? text
