@@ -363,6 +363,7 @@ describe(inboxItems, () => {
             event: null,
             connection: null,
             source: null,
+            heard: null,
           }),
           triggerAsks(
             "mail-1",
@@ -377,6 +378,10 @@ describe(inboxItems, () => {
               event: "m365.mail.received",
               connection: { connectionId: "connection-1", resource: null },
               source: null,
+              heard: {
+                action: "mail.list",
+                description: "New mail arrives in a mailbox",
+              },
             }
           ),
           triggerAsks("email-1", workflow, ["start"], {
@@ -385,6 +390,7 @@ describe(inboxItems, () => {
             event: null,
             connection: null,
             source: null,
+            heard: null,
           }),
           triggerAsks("webhook-1", workflow, ["start"], {
             kind: "webhook",
@@ -392,6 +398,7 @@ describe(inboxItems, () => {
             event: "order.paid",
             connection: null,
             source: { id: "source-1", name: "Shop system", deleted: false },
+            heard: null,
           }),
           // Listed without what it is: by its ID, as before.
           triggerAsks("unknown-1", workflow, ["start"]),

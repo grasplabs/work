@@ -167,6 +167,10 @@ export interface EventKind {
   /** The provider and native connector whose connections report it. */
   provider: string;
   server: string;
+  /** The read action whose data its events carry, which a listener must be allowed. */
+  action: string;
+  /** What it says happened, in English (`ConnectionEvent.description`). */
+  description: string;
   /** Whether a permission's resource is one of this type's sources. */
   isResource: (resource: string) => boolean;
   /**

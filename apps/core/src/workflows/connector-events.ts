@@ -22,8 +22,9 @@ import { stampedEventRun } from "./mail-stamps.ts";
 // every minute, the clock tells connect who listens for events where
 // (`listenersOf`), which is where connect listens and nowhere else, then
 // takes the events connect read, delivers each here, and settles them
-// (`pumpConnectorEvents`). The event types and their read actions are
-// `connectorEventActions`; connect reads them (its events.ts).
+// (`pumpConnectorEvents`). The event types a connection reports, and
+// their read actions, are connect's to say (its events.ts); each trigger
+// keeps its event's as it was created (trigger-resources.ts).
 //
 // A message a run sent to a mailbox it watches carries the run's stamp
 // (mail-stamps.ts): the run never gets the stamp, and the triggers decide

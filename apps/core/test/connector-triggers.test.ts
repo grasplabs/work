@@ -113,27 +113,34 @@ const filing = async (admin: Identity) => {
   return workflow;
 };
 
-/** A mail connection in connect's registry: shared, or `owner`'s own. */
+/**
+ * A mail connection in connect's registry (or one to the native connector
+ * `provider` names): shared, or `owner`'s own.
+ */
 const connection = async ({
   owner,
   status = "active",
   account = `watched-${unique()}@acme.test`,
+  provider = "microsoft",
 }: {
   owner?: string;
   status?: string;
   account?: string;
+  provider?: string;
 } = {}): Promise<string> => {
   const id = `connection-${unique()}`;
   const now = Date.now();
   await connectDb()
     .prepare(
-      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, 'microsoft', ?, ?, ?, 'native', 'microsoft-365', '[]', ?, ?, ?, ?)"
+      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'native', ?, '[]', ?, ?, ?, ?)"
     )
     .bind(
       id,
+      provider,
       owner === undefined ? "shared" : "personal",
       owner ?? null,
       status,
+      provider === "microsoft" ? "microsoft-365" : provider,
       account,
       account,
       now,
@@ -495,16 +502,20 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const ann = await person("builder");
     const workflow = await filing(admin);
     const annsMail = await connection({ owner: ann.userId });
+    const annsDeals = await connection({
+      owner: ann.userId,
+      provider: "sample-deals",
+    });
     const gone = await connection({ status: "disconnected" });
 
-    const create = async (connectionId: string) =>
+    const create = async (connectionId: string, event = "m365.mail.received") =>
       await outcome(
         createTriggerResource(env, admin, {
           kind: "connector",
           workflowId: workflow.id,
           config: {
             connection: { connectionId },
-            event: "m365.mail.received",
+            event,
             input: mapping,
           },
         })
@@ -512,10 +523,12 @@ describe("connector triggers", { timeout: 120_000 }, () => {
 
     expect({
       notTheirs: await create(annsMail),
+      notTheirDeals: await create(annsDeals, "sample-deals/deal.won"),
       disconnected: await create(gone),
       unknown: await create(`connection-${unique()}`),
     }).toStrictEqual({
       notTheirs: "workflow.resource_invalid",
+      notTheirDeals: "workflow.resource_invalid",
       disconnected: "workflow.resource_invalid",
       unknown: "workflow.resource_invalid",
     });
@@ -979,6 +992,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
           listener.connection === shared &&
           listener.owner === admin.userId &&
           listener.type === "m365.mail.received" &&
+          listener.action === "users.messages.list" &&
           listener.resource === null
       );
 

@@ -9,7 +9,6 @@ import type {
   EventManifest,
   EventPollResult,
 } from "@grasp-os/runtime/connector";
-import type { EventListener } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 
 import { nativeConnector } from "./bundled-connectors.ts";
@@ -39,10 +38,11 @@ import { McpError } from "./mcp.ts";
 //   read-only action of the connector's own, none Grasp never runs). Core
 //   sends a listener only where the permission allows an action, and
 //   says which (`EventListener.action`): connect listens only where that
-//   is the event's, on a native connection to the very connector that
-//   declares it, for its provider, with a resource exactly where the
-//   action has one. Each event outboxed names the manifest's action, which
-//   core checks the permission against again as it delivers it. A
+//   is the event's (events.ts `mayListen`), on a native connection to the
+//   very connector that declares it, for its provider, with a resource
+//   exactly where the action has one. Each event outboxed names the
+//   manifest's action, which core checks the permission against again as
+//   it delivers it. A
 //   connector made from a URL, kept in connect's own tables, declares
 //   nothing connect listens for: only the release's do.
 // - A poll reaching past the action: the egress lets through only the
@@ -113,23 +113,23 @@ export const declaredEventOf = (type: string): DeclaredEvent | undefined => {
 };
 
 /**
- * Whether connect may listen on `connection` for `listener`'s declared
- * `event`, as far as the event says: on a native connection to the
- * connector that declares it, for its provider, where the listener's
- * permission allows its read action, and on the one resource it names if
- * the action has a resource, on the whole connection if it hasn't. Who
- * may listen on the connection at all is events.ts's to say.
+ * Whether `connection` reports the declared `event`: a native connection
+ * to the connector that declares it, for its provider. Which listeners
+ * connect listens for there is events.ts's to say.
  */
-export const mayListenDeclared = (
-  listener: EventListener,
-  { connector, declared, action }: DeclaredEvent,
+export const reportsDeclared = (
+  { connector }: DeclaredEvent,
   connection: Connection
 ): boolean =>
   connection.serverKind === "native" &&
   connection.server === connector.manifest.name &&
-  connection.provider === connector.manifest.provider &&
-  listener.action === declared.action &&
-  (action.resource === null) === (listener.resource === null);
+  connection.provider === connector.manifest.provider;
+
+/** The types of the events the release's connector `name` declares, if it has one. */
+export const declaredTypesOf = (name: string): string[] =>
+  Object.keys(nativeConnector(name)?.manifest.events ?? {}).map(
+    (event) => `${name}${declaredTypeSeparator}${event}`
+  );
 
 /**
  * How long a poll's call of its isolate may take, the isolate's requests

@@ -171,7 +171,7 @@ const connected = async (provider = "sample-deals") => {
 
 type Connected = Awaited<ReturnType<typeof connected>>;
 
-/** An App of `connection`'s admin listening for `type`, by the read action its permission allows. */
+/** A trigger of `connection`'s admin listening for `type`, by the read action its permission allows. */
 const listener = (
   { id, person }: Connected,
   type = dealWon,
@@ -396,11 +396,9 @@ describe("events a connector declares", () => {
       .update(connections)
       .set({ serverKind: "connector", server: urlId, provider: urlId })
       .where(eq(connections.id, fromUrl.id));
-    const { action: _action, ...unsaid } = listener(crm);
     await sync([
-      // Not the action the manifest names, or none.
+      // Not the action the manifest names.
       listener(crm, dealWon, { action: "deals.update" }),
-      unsaid,
       listener(crm, pipelineDealWon, { action: "deals.list" }),
       // A resource of an action held to none, and none of one held to one.
       listener(crm, dealWon, { resource: "7" }),
@@ -430,6 +428,37 @@ describe("events a connector declares", () => {
       [dealWon, ""],
       [pipelineDealWon, "7"],
     ]);
+  });
+
+  it("list a release connector's declared events for its connections, and none for a connector made from a URL", async () => {
+    const crm = await connected();
+    const fromUrl = await connected();
+    const urlId = `mcp_${crypto.randomUUID().replaceAll("-", "")}`;
+    await drizzle(env.DB)
+      .update(connections)
+      .set({ serverKind: "connector", server: urlId, provider: urlId })
+      .where(eq(connections.id, fromUrl.id));
+
+    expect({
+      crm: await exports.default.connectionEvents(crm.id),
+      fromUrl: await exports.default.connectionEvents(fromUrl.id),
+    }).toStrictEqual({
+      crm: [
+        {
+          type: dealWon,
+          description: "A deal is won",
+          action: "deals.list",
+          resource: "none",
+        },
+        {
+          type: pipelineDealWon,
+          description: "A deal in a pipeline is won",
+          action: "pipelines.deals.list",
+          resource: "required",
+        },
+      ],
+      fromUrl: [],
+    });
   });
 
   it("read a backlog page by page, polled again at once while more waits, each deal once", async () => {
@@ -613,6 +642,7 @@ describe("events a connector declares", () => {
         connection: outlook,
         resource: null,
         owner: person.userId,
+        action: "users.messages.list",
       },
     ];
     await sync(listeners);
@@ -690,6 +720,7 @@ describe("events a connector declares", () => {
       connection: outlook,
       resource: null,
       owner: person.userId,
+      action: "users.messages.list",
     };
     const relay = await connected("sample-relay");
     const pipelines = Array.from({ length: 51 }, (_, at) =>
@@ -726,6 +757,7 @@ describe("events a connector declares", () => {
       connection: outlook,
       resource: null,
       owner: person.userId,
+      action: "users.messages.list",
     };
     await sync([mailbox]);
     later(pollIntervalMs + 1000);

@@ -150,6 +150,7 @@ describe("an independent workflow's triggers over /rpc", () => {
         start: "requested",
         // It hears no connection.
         events: null,
+        heard: null,
       },
       nextAtIsAhead: true,
       listed: [trigger],
@@ -586,15 +587,14 @@ describe("an independent workflow's triggers over /rpc", () => {
     const events = asked.find(({ binding }) => binding === "EVENTS");
     await settle(events?.id ?? "", "reject");
     const refused = await standing();
-    const again = triggerEventsRequest(
-      trigger.id,
-      { connectionId, resource: mailbox },
-      "m365.mail.received"
+    const [listed] = await triggers.list(workflow);
+    await owner.api.permissions.request(
+      triggerEventsRequest(
+        trigger.id,
+        { connectionId, resource: mailbox },
+        listed?.heard?.action ?? ""
+      )
     );
-    if (again === undefined) {
-      throw new Error("Expected a request for its events");
-    }
-    await owner.api.permissions.request(again);
     for (const each of await waitingFor()) {
       if (triggerOf(each) === trigger.id) {
         // oxlint-disable-next-line no-await-in-loop -- one decision after another
@@ -614,6 +614,10 @@ describe("an independent workflow's triggers over /rpc", () => {
       event: "m365.mail.received",
       connection: { connectionId, resource: mailbox },
       source: null,
+      heard: {
+        action: "users.messages.list",
+        description: "New mail arrives in a mailbox",
+      },
     };
     expect({ created, refused, granted }).toStrictEqual({
       created: {
@@ -638,6 +642,7 @@ describe("an independent workflow's triggers over /rpc", () => {
               event: null,
               connection: null,
               source: null,
+              heard: null,
             },
           },
         ],

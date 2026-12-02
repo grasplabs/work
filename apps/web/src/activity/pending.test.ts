@@ -153,6 +153,7 @@ describe("a schedule trigger asking to start its workflow", () => {
       event: null,
       connection: null,
       source: null,
+      heard: null,
     },
   });
   // A Tuesday at noon in Amsterdam: the next run is Wednesday at 09:00 there.

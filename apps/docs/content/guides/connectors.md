@@ -608,12 +608,12 @@ The run makes each call through connect, as any call goes, and writes `fixtures.
 
 ## Events
 
-An event is what a workflow can start on, such as a deal won or an item added. A connector declares its `events` by name with `event`, and serves them as MCP's Events extension has it: `events/list` lists them, and `events/poll` answers one poll of one. Once core asks for them, in a later release, connect polls a release's connector's events, each poll in its own isolate as a tool call runs, and workflows start on them.
+An event is what a workflow can start on, such as a deal won or an item added. A connector declares its `events` by name with `event`, and serves them as MCP's Events extension has it: `events/list` lists them, and `events/poll` answers one poll of one. Connect polls a release's connector's events, each poll in its own isolate as a tool call runs, and workflows' connector triggers start on them: each such trigger names one event of its connection, with the part of it the event's tool takes, if it takes one.
 
 `event` declares one event:
 
 - `description`: what happened, for whoever picks an event.
-- `action`: one of the connector's own read-only tools, which carries the event. Once core reads declared events (in a later release), only an App or a workflow whose permission allows that tool will hear the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built.
+- `action`: one of the connector's own read-only tools, which carries the event. Only a workflow's trigger whose permission allows that tool hears the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built.
 - `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event requires it too, as a string argument, so a permission held to one board holds every poll of the event to it. A poll is sent that resource only: any other argument must be optional, and an event that requires one isn't built.
 - `payload`: what each occurrence says, a strict object that spells out every field: no free-form `v.json()`. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
 - `poll`: one poll, as `({ cursor, args }, api)`. It answers `{ events, cursor, hasMore }`, and `truncated: true` when it goes on from later than its cursor, skipping what happened in between (the vendor no longer has it).

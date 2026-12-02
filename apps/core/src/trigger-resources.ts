@@ -1,6 +1,5 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import { connectorEventActions } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { EventSourceTrigger } from "@grasp-os/shared/event-sources";
@@ -19,6 +18,7 @@ import {
   workflowTriggerCreateSchema,
 } from "@grasp-os/shared/workflow-triggers";
 import type {
+  TriggerEvent,
   TriggerKind,
   TriggerSource,
   TriggerSummary,
@@ -114,12 +114,17 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   triggers.ts says.
 // - A connector trigger hearing a connection its creator may not use: the
 //   connection must exist and not be disconnected as it is created, and a
-//   personal one must be its creator's own, whom its runs act for. It
-//   hears nothing until an admin grants it the event's read action on
-//   exactly that connection (and part of it), a grant of its own beside
-//   `start` (permissions.ts), which it asks for as it is created, as it
-//   does `start`. Its input is a fixed mapping (JSON Pointers into the
-//   event, RFC 6901) with literal defaults, never an expression.
+//   personal one must be its creator's own, whom its runs act for.
+// - A connector trigger hearing more than its event, or an event its
+//   connection doesn't report. Its event must be one the connection
+//   reports as connect says (`ConnectApi.connectionEvents`), naming a
+//   part of the connection exactly where the event takes one; the trigger
+//   keeps the event's read action as connect reported it, never as its
+//   builder said. It hears nothing until an admin grants it that action
+//   alone on exactly that connection (and part of it), a grant of its own
+//   beside `start` (permissions.ts), which it asks for as it is created,
+//   as it does `start`. Its input is a fixed mapping (JSON Pointers into
+//   the event, RFC 6901) with literal defaults, never an expression.
 //   Its events start runs as workflows/connector-triggers.ts says.
 // - An email trigger taking mail meant for another, or mailed by anyone
 //   who learned its ID: its address is the name its builder chose, as an
@@ -146,6 +151,8 @@ import { quotaLimits } from "./workflows/quotas.ts";
 /** What a trigger keeps of its configuration, by kind. */
 interface KindFields {
   eventType: string | null;
+  eventAction: string | null;
+  eventDescription: string | null;
   scheduleCron: string | null;
   scheduleTimeZone: string | null;
   scheduleInput: string | null;
@@ -157,6 +164,8 @@ interface KindFields {
 
 const noKindFields: KindFields = {
   eventType: null,
+  eventAction: null,
+  eventDescription: null,
   scheduleCron: null,
   scheduleTimeZone: null,
   scheduleInput: null,
@@ -214,7 +223,10 @@ const scheduleInputFor = async (
 /**
  * A connector trigger's fields, from `config`, checked: its connection
  * must exist in connect and not be disconnected, and, if personal, be
- * `principal`'s own, whom its runs act for.
+ * `principal`'s own, whom its runs act for; its event must be one the
+ * connection reports, naming a part of the connection exactly where the
+ * event takes one. It keeps the event's read action and description as
+ * the connection reports them.
  */
 const connectorFieldsOf = async (
   env: Env,
@@ -236,9 +248,26 @@ const connectorFieldsOf = async (
       "config.connection: Not a connection you may use: it must be connected, and a personal one your own."
     );
   }
+  const reported = await env.CONNECT.connectionEvents(connection.connectionId);
+  const heard = reported.find(({ type }) => type === event);
+  if (heard === undefined) {
+    throw invalid("config.event: Not an event this connection reports.");
+  }
+  if (heard.resource === "none" && connection.resource !== undefined) {
+    throw invalid(
+      "config.connection.resource: This event is of the whole connection: name no part of it."
+    );
+  }
+  if (heard.resource === "required" && connection.resource === undefined) {
+    throw invalid(
+      "config.connection.resource: This event needs a part of the connection, such as a mailbox or a drive."
+    );
+  }
   return {
     ...noKindFields,
     eventType: event,
+    eventAction: heard.action,
+    eventDescription: heard.description,
     connectionId: connection.connectionId,
     connectionResource: connection.resource ?? null,
     inputMapping: canonicalJson(input),
@@ -435,7 +464,7 @@ export const createTriggerResource = async (
     by,
     id,
     workflow.id,
-    fields.connectionId === null || fields.eventType === null
+    fields.connectionId === null || fields.eventAction === null
       ? undefined
       : {
           connection: {
@@ -444,7 +473,7 @@ export const createTriggerResource = async (
               ? {}
               : { resource: fields.connectionResource }),
           },
-          event: fields.eventType,
+          action: fields.eventAction,
         }
   );
   const batch = auditedBatch(env, db, [
@@ -802,6 +831,8 @@ interface TriggerRow {
   principal: string;
   emailAddress: string | null;
   eventType: string | null;
+  eventAction: string | null;
+  eventDescription: string | null;
   scheduleCron: string | null;
   scheduleTimeZone: string | null;
   scheduleInput: string | null;
@@ -848,6 +879,15 @@ const connectorConfigOf = (row: TriggerRow): Json | null => {
     input: keptJson(row.inputMapping),
   };
 };
+
+/** A connector trigger's event, as its row keeps it. */
+const heardOf = (row: {
+  eventAction: string | null;
+  eventDescription: string | null;
+}): TriggerEvent | null =>
+  row.eventAction === null || row.eventDescription === null
+    ? null
+    : { action: row.eventAction, description: row.eventDescription };
 
 /** The source a webhook trigger starts on, as its row names it. */
 const sourceOf = (row: {
@@ -905,6 +945,7 @@ const viewOf = (row: TriggerRow): WorkflowTrigger => ({
     (row.failedStarts ?? 0) >= maxFailedStarts,
   start: permissionStatusSchema.nullable().parse(row.start),
   events: permissionStatusSchema.nullable().parse(row.events),
+  heard: heardOf(row),
 });
 
 /**
@@ -945,12 +986,7 @@ export const startStatusSql = heldStatusSql(
 const eventsStatusSql = heldStatusSql(
   "connection",
   sql`${triggerResources.connectionId}`,
-  sql`(CASE ${triggerResources.eventType} ${sql.join(
-    Object.entries(connectorEventActions).map(
-      ([type, action]) => sql`WHEN ${type} THEN ${action}`
-    ),
-    sql` `
-  )} END)`,
+  sql`${triggerResources.eventAction}`,
   sql` AND ${permissions.resource} IS ${triggerResources.connectionResource}`
 );
 
@@ -970,6 +1006,8 @@ const triggersWhere = async (
       principal: triggerResources.principalBinding,
       emailAddress: triggerResources.emailAddress,
       eventType: triggerResources.eventType,
+      eventAction: triggerResources.eventAction,
+      eventDescription: triggerResources.eventDescription,
       scheduleCron: triggerResources.scheduleCron,
       scheduleTimeZone: triggerResources.scheduleTimeZone,
       scheduleInput: triggerResources.scheduleInput,
@@ -1016,6 +1054,8 @@ export const triggerSummaries = async (
       cron: triggerResources.scheduleCron,
       timeZone: triggerResources.scheduleTimeZone,
       event: triggerResources.eventType,
+      eventAction: triggerResources.eventAction,
+      eventDescription: triggerResources.eventDescription,
       connectionId: triggerResources.connectionId,
       resource: triggerResources.connectionResource,
       eventSourceId: triggerResources.eventSourceId,
@@ -1046,6 +1086,7 @@ export const triggerSummaries = async (
             ? null
             : { connectionId: row.connectionId, resource: row.resource },
         source: sourceOf(row),
+        heard: heardOf(row),
       },
     ])
   );

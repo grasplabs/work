@@ -54,6 +54,7 @@ export const summaryOf = ({
   kind,
   config,
   source,
+  heard,
 }: WorkflowTrigger): TriggerSummary => {
   const cron = textAt(config, "schedule", "cron");
   const timeZone = textAt(config, "schedule", "timeZone");
@@ -71,6 +72,7 @@ export const summaryOf = ({
             resource: textAt(config, "connection", "resource") ?? null,
           },
     source,
+    heard,
   };
 };
 

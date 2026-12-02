@@ -1,12 +1,11 @@
 import { z } from "zod";
 
-import { connectorEventActions } from "./connect.ts";
 import { connectionIdSchema, identifierSchema } from "./ids.ts";
 import { jsonPointerPattern } from "./json.ts";
 import type { Json } from "./json.ts";
 import type { PermissionRequest, PermissionStatus } from "./permissions.ts";
 import { workflowEventTypeSchema } from "./workflow-resources.ts";
-import { emailLocalPartSchema } from "./workflows.ts";
+import { emailLocalPartSchema, eventTypeSchema } from "./workflows.ts";
 
 // An independent workflow's triggers (platform specification 15, 24), as
 // the session's `workflowResources.triggers` serves them: each a resource
@@ -84,21 +83,30 @@ export type InputMapping = z.infer<typeof inputMappingSchema>;
 /**
  * A connector trigger's configuration (spec 15.1, "Connect verified
  * event"): the connection whose events start it, and the part of it (a
- * mailbox, a drive) or none for the account's own; the event type; and
- * how each event becomes the run's input.
+ * mailbox, a drive) or none for the account's own; the event type, one
+ * the connection reports (`ConnectApi.connectionEvents`, checked as the
+ * trigger is created); and how each event becomes the run's input.
  */
 export const connectorTriggerConfigSchema = z.strictObject({
   connection: z.strictObject({
     connectionId: connectionIdSchema,
     resource: identifierSchema.optional(),
   }),
-  event: z
-    .string()
-    .refine((type) => Object.hasOwn(connectorEventActions, type), {
-      message: "Not an event type a connection reports",
-    }),
+  event: eventTypeSchema,
   input: inputMappingSchema,
 });
+
+/**
+ * A connector trigger's event as the trigger keeps it from when it was
+ * created: the read action whose data it carries, which the trigger must
+ * be granted on its connection to hear it, and what it says happened, in
+ * English, as its connection reported it then
+ * (`ConnectionEvent.description`).
+ */
+export interface TriggerEvent {
+  action: string;
+  description: string;
+}
 
 /**
  * An email trigger's configuration: how each message to its address
@@ -190,6 +198,8 @@ export interface WorkflowTrigger {
    * kind, and for one holding none.
    */
   events: PermissionStatus | null;
+  /** A connector trigger's event, as it keeps it; null for any other kind. */
+  heard: TriggerEvent | null;
 }
 
 /**
@@ -216,44 +226,35 @@ export const triggerStartRequest = (
 });
 
 /**
- * The request for connector trigger `triggerId` to hear the events of
- * type `event` on `connection` (and the part of it it names): that event's
- * read action there (`connectorEventActions`), and nothing else, as core
- * grants a trigger on a connection. Undefined for an event type no
- * connection reports.
+ * The request for connector trigger `triggerId` to hear its event on
+ * `connection` (and the part of it it names): the event's read `action`
+ * there, as the trigger keeps it (`TriggerEvent.action`), and nothing
+ * else, as core grants a trigger on a connection.
  */
 export const triggerEventsRequest = (
   triggerId: string,
   connection: { connectionId: string; resource?: string | undefined },
-  event: string
-): PermissionRequest | undefined => {
-  const action = Object.entries(connectorEventActions).find(
-    ([type]) => type === event
-  )?.[1];
-  if (action === undefined) {
-    return undefined;
-  }
-  return {
-    subject: { type: "trigger", triggerId },
-    object: {
-      type: "connection",
-      connectionId: connection.connectionId,
-      ...(connection.resource === undefined
-        ? {}
-        : { resource: connection.resource }),
-    },
-    actions: [action],
-    binding: triggerEventsBinding,
-  };
-};
+  action: string
+): PermissionRequest => ({
+  subject: { type: "trigger", triggerId },
+  object: {
+    type: "connection",
+    connectionId: connection.connectionId,
+    ...(connection.resource === undefined
+      ? {}
+      : { resource: connection.resource }),
+  },
+  actions: [action],
+  binding: triggerEventsBinding,
+});
 
 /**
  * What a trigger holding a permission is, for whoever decides it (the
  * admin's pending requests): its kind, and what starts it, without its
  * input or mapping. A schedule's expression and time zone; a connector
- * trigger's event type and connection; a webhook trigger's event type
- * and source. An email trigger's address and a source's URL are never in
- * it.
+ * trigger's event type, connection, and its event as it keeps it; a
+ * webhook trigger's event type and source. An email trigger's address and
+ * a source's URL are never in it.
  */
 export interface TriggerSummary {
   kind: TriggerKind;
@@ -261,6 +262,8 @@ export interface TriggerSummary {
   event: string | null;
   connection: { connectionId: string; resource: string | null } | null;
   source: TriggerSource | null;
+  /** A connector trigger's event, as it keeps it; null for any other kind. */
+  heard: TriggerEvent | null;
 }
 
 /** The event source a webhook trigger starts on, as a trigger names it. */

@@ -2504,10 +2504,10 @@ export interface UnknownOutcomesApi {
 }
 
 /**
- * The event types connections report, each with the connector's read
- * action whose data it carries: an App hears one only through a
- * permission that allows that action (core's
- * workflows/connector-events.ts). Connect reads them (its events.ts).
+ * Connect's own event types, each with the connector's read action whose
+ * data it carries, for the web's trigger picker until it lists a
+ * connection's events (`ConnectApi.connectionEvents`). Nothing else reads
+ * it: a trigger keeps its event's action as it is created.
  */
 export const connectorEventActions = {
   "m365.mail.received": "users.messages.list",
@@ -2516,35 +2516,49 @@ export const connectorEventActions = {
   "google.file.created": "drive.files.list",
 } as const satisfies Record<string, string>;
 
-/** An event type a connection reports. */
+/** One of connect's own event types. */
 export type ConnectorEventType = keyof typeof connectorEventActions;
+
+/**
+ * An event a connection reports (`ConnectApi.connectionEvents`): its type,
+ * one of connect's own (`m365.mail.received`) or one its connector
+ * declares (`<connector>/<event>`); what it says happened, in English, as
+ * connect or the connector's manifest words it; the read action whose
+ * data it carries, which whoever hears it must be allowed; and whether a
+ * trigger on it names a part of the connection (a mailbox, a drive, a
+ * pipeline): never, either way, or always.
+ */
+export interface ConnectionEvent {
+  type: string;
+  description: string;
+  action: string;
+  resource: "none" | "optional" | "required";
+}
 
 /** Most listeners core sends connect at once (`syncEventSources`). */
 export const eventListenersMax = 5000;
 
 /**
- * Who listens for events of `type` on a connection: an App whose current
- * version has an event trigger for `type` and holds an active
- * permission on the connection that allows the type's read action
- * (`connectorEventActions`). The
- * permission is on the whole connection (`resource` null) or on one
- * resource of it (a mailbox, a drive). `owner` is the App's owner, whom
- * its triggered runs act for. On a personal connection connect listens
- * only for its owner's Apps; core checks each event again as it delivers
- * it.
+ * Who listens for events of `type` on a connection: an independent
+ * workflow's connector trigger, live and enabled, holding an active
+ * permission on the connection that allows `action`, the read action the
+ * trigger keeps for its event, as the connection reported it when the
+ * trigger was created (`ConnectionEvent.action`). The permission is on
+ * the whole connection (`resource` null) or on one resource of it (a
+ * mailbox, a drive). `owner` is the person the trigger's runs act for. On
+ * a personal connection connect listens only for its owner's triggers;
+ * core checks each event again as it delivers it.
  *
- * `action` is the read action core found the permission allows. A
- * connector's own declared event (connect's declared-events.ts, its type
- * `<connector>/<event>`) is carried by the action its connector's manifest
- * names, which only connect reads: connect listens for one only where
- * `action` is that one, and never without it.
+ * Connect listens only where `action` is the read action of the type as
+ * connect itself knows it (its own types' or the declaring connector's
+ * manifest), never by core's word alone.
  */
 export const eventListenerSchema = z.strictObject({
   type: eventTypeSchema,
   connection: connectionIdSchema,
   resource: identifierSchema.nullable(),
   owner: identifierSchema,
-  action: permissionActionSchema.optional(),
+  action: permissionActionSchema,
 });
 export type EventListener = z.infer<typeof eventListenerSchema>;
 
@@ -3053,6 +3067,14 @@ export interface ConnectApi
    * listening at the next call.
    */
   syncEventSources: (listeners: readonly EventListener[]) => Promise<void>;
+  /**
+   * The events connection `connectionId` reports, by type: for a native
+   * connection, connect's own types for its provider and those its
+   * release connector declares; none for any other connection, or an
+   * unknown ID. Core reads it as a connector trigger is created, and keeps
+   * the event's action and description on the trigger.
+   */
+  connectionEvents: (connectionId: string) => Promise<ConnectionEvent[]>;
   /**
    * The oldest connector events due for delivery, at most
    * `connectorEventsTakeMax`. Taking removes nothing: core settles them

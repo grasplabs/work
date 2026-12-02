@@ -1,8 +1,5 @@
 import type { EventListener } from "@grasp-os/shared/connect";
-import {
-  connectorEventActions,
-  eventListenerSchema,
-} from "@grasp-os/shared/connect";
+import { eventListenerSchema } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { triggerIdSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
@@ -38,8 +35,7 @@ import type { StartFiles } from "./start-files.ts";
 // Starting independent workflows from the events connections report
 // (platform specification 15.1, "Connect verified event"; trigger-
 // resources.ts), as core takes them from connect (connector-events.ts,
-// `pumpConnectorEvents`) beside Apps' event triggers. Threat model, and
-// how each is closed:
+// `pumpConnectorEvents`). Threat model, and how each is closed:
 //
 // - An event starting a trigger's run twice: a delivery tried again after
 //   another start failed, a lost acknowledgement. Each start is keyed by
@@ -50,15 +46,18 @@ import type { StartFiles } from "./start-files.ts";
 // - An event reaching a trigger that didn't ask for it. Only live,
 //   enabled connector triggers that name the event's
 //   connection, type and part of it (a mailbox, a drive, or none for the
-//   account's own) take it; on a personal connection, only those acting
-//   for its owner, as connect lets only its owner's calls use it.
+//   account's own), and keep the read action it carries as their event's,
+//   take it; on a personal connection, only those acting for its owner,
+//   as connect lets only its owner's calls use it.
 // - A trigger hearing a connection it may not. It hears only with an
 //   active grant of its own of the event's read action on exactly that
-//   connection and part (`allowingPermissionSql`, as an App's events are
+//   connection and part (`allowingPermissionSql`, as an App's calls are
 //   checked), which only an admin gives (permissions.ts); connect listens
-//   only where such a grant is (`triggerListeners`). The grant is read
-//   again in the statement that admits the start, so one revoked meanwhile
-//   starts nothing. A revoked or disconnected connection reports nothing.
+//   only where such a grant is (`triggerListeners`), for that action,
+//   and only where it is the type's own (connect's events.ts). The grant
+//   is read again in the statement that admits the start, so one revoked
+//   meanwhile starts nothing. A revoked or disconnected connection
+//   reports nothing.
 // - A trigger acting on authority it lost. Each delivery is a start as any
 //   trigger's: the trigger live and enabled, of the workflow's live
 //   version, its person still with a role, and its own `start` grant active, read again
@@ -229,6 +228,7 @@ const takersOf = async (env: Env, event: ConnectorEvent): Promise<Taker[]> => {
         isNull(triggerResources.deletedAt),
         eq(triggerResources.connectionId, event.connection),
         eq(triggerResources.eventType, event.type),
+        eq(triggerResources.eventAction, event.action),
         event.resource === undefined
           ? isNull(triggerResources.connectionResource)
           : eq(triggerResources.connectionResource, event.resource),
@@ -639,57 +639,51 @@ export const startConnectorTriggers = async (
 /**
  * Where connect listens for connector triggers: each active grant of a
  * live, enabled connector trigger to hear its connection, for its event
- * type and part and that type's read action, acting for
+ * type and part and the read action it keeps for its event, acting for
  * the person it binds. A grant the trigger can't use (another part, or an
- * action its event type doesn't read) listens nowhere.
+ * action its event doesn't carry) listens nowhere.
  */
 export const triggerListeners = async (
   env: Env,
   limit: number
 ): Promise<EventListener[]> => {
-  const listeners: EventListener[] = [];
-  for (const [type, action] of Object.entries(connectorEventActions)) {
-    // oxlint-disable-next-line no-await-in-loop -- one query per event type, few
-    const rows = await drizzle(env.DB)
-      .select({
-        connection: triggerResources.connectionId,
-        resource: triggerResources.connectionResource,
-        owner: triggerResources.principalBinding,
-      })
-      .from(permissions)
-      .innerJoin(
-        triggerResources,
-        and(
-          eq(permissions.subjectType, "trigger"),
-          eq(permissions.subjectId, triggerResources.id)
-        )
+  const rows = await drizzle(env.DB)
+    .select({
+      type: triggerResources.eventType,
+      connection: triggerResources.connectionId,
+      resource: triggerResources.connectionResource,
+      owner: triggerResources.principalBinding,
+      action: triggerResources.eventAction,
+    })
+    .from(permissions)
+    .innerJoin(
+      triggerResources,
+      and(
+        eq(permissions.subjectType, "trigger"),
+        eq(permissions.subjectId, triggerResources.id)
       )
-      .where(
-        and(
-          eq(triggerResources.kind, "connector"),
-          eq(triggerResources.enabled, true),
-          isNull(triggerResources.deletedAt),
-          eq(triggerResources.eventType, type),
-          eq(permissions.status, "active"),
-          eq(permissions.objectType, "connection"),
-          eq(permissions.objectId, triggerResources.connectionId),
-          sql`${permissions.resource} IS ${triggerResources.connectionResource}`,
-          // Only while its person may act: connect stops reading for a
-          // suspended person's triggers, whose runs would be refused, and
-          // reads again once it lifts (GRA-2143).
-          mayAct(triggerResources.principalBinding),
-          sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = ${action})`
-        )
+    )
+    .where(
+      and(
+        eq(triggerResources.kind, "connector"),
+        eq(triggerResources.enabled, true),
+        isNull(triggerResources.deletedAt),
+        eq(permissions.status, "active"),
+        eq(permissions.objectType, "connection"),
+        eq(permissions.objectId, triggerResources.connectionId),
+        sql`${permissions.resource} IS ${triggerResources.connectionResource}`,
+        // Only while its person may act: connect stops reading for a
+        // suspended person's triggers, whose runs would be refused, and
+        // reads again once it lifts (GRA-2143).
+        mayAct(triggerResources.principalBinding),
+        sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = ${triggerResources.eventAction})`
       )
-      .limit(limit);
-    for (const row of rows) {
-      const listener = eventListenerSchema.safeParse({ type, ...row });
-      if (listener.success) {
-        listeners.push(listener.data);
-      }
-    }
-  }
-  return listeners.slice(0, limit);
+    )
+    .limit(limit);
+  return rows.flatMap((row) => {
+    const listener = eventListenerSchema.safeParse(row);
+    return listener.success ? [listener.data] : [];
+  });
 };
 
 /**
