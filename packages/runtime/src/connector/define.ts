@@ -53,6 +53,7 @@ import {
   ToolError,
 } from "./server.ts";
 import type {
+  AddressesReader,
   CallMeta,
   CallResult,
   Connector,
@@ -384,6 +385,8 @@ export interface ConnectorAuth {
    * several names them.
    */
   readonly hosts?: readonly string[];
+  /** How an OAuth sign-in reads the account's own addresses. */
+  readonly addresses?: AddressesDeclaration;
 }
 
 type DistributiveOmit<Value, Key extends PropertyKey> = Value extends unknown
@@ -446,10 +449,29 @@ export type OAuth2Declaration = {
    * template before any request goes there.
    */
   hostsFrom?: Readonly<Record<string, string>>;
+  /** How connect reads the account's own mail addresses as it connects. */
+  addresses?: AddressesDeclaration;
 } & (
   | { account: AccountDeclaration; idToken?: never }
   | { idToken: IdTokenDeclaration; account?: never }
 );
+
+/**
+ * How a sign-in reads the account's own mail addresses, which connect runs
+ * with the token it just got, each time the account connects: those mail
+ * is delivered to it at (`receives`), and those it may send as (`sends`),
+ * only those the vendor vouches are the account's. Core counts mail at
+ * them as the account's own. `routes` are the reads it sends, on the
+ * hosts the credential goes to. Only a connector with a mail tool may
+ * declare it, and only one of this release is read: connect reads none of
+ * a connector added from a URL.
+ */
+export interface AddressesDeclaration {
+  routes: readonly `GET ${string}`[];
+  handler: (
+    api: Api
+  ) => Promise<{ receives: readonly string[]; sends: readonly string[] }>;
+}
 
 /**
  * A sign-in with a call (`auth.login`): the fields the person gives, each a
@@ -491,9 +513,11 @@ export const auth = Object.freeze({
     params,
     renewalRequires,
     hosts,
+    addresses,
     ...rest
   }: OAuth2Declaration & Pick<ConnectorAuth, "hosts">): ConnectorAuth => ({
     ...(hosts === undefined ? {} : { hosts }),
+    ...(addresses === undefined ? {} : { addresses }),
     signIn: {
       kind: "oauth2",
       authorizationEndpoint: authorizeUrl,
@@ -1189,6 +1213,36 @@ export interface DefinedConnector extends Connector {
   readonly declaration: ConnectorDeclaration;
 }
 
+/**
+ * A sign-in's reader of the account's addresses (`AddressesDeclaration`),
+ * as its connector's server runs it. Throws for a route off its hosts.
+ */
+const addressesReaderOf = (
+  { routes: declared, handler }: AddressesDeclaration,
+  {
+    title,
+    hosts,
+    base,
+    errors,
+  }: {
+    title: string;
+    hosts: readonly string[];
+    base: string | undefined;
+    errors: VendorErrors | undefined;
+  }
+): AddressesReader => {
+  const routes = declared.map((route) => routeOf(route, hosts, base));
+  return {
+    routes,
+    read: async () => {
+      const { receives, sends } = await handler(
+        apiFor(title, hosts, routes, base, errors).api
+      );
+      return { receives: [...receives], sends: [...sends] };
+    },
+  };
+};
+
 /** A declared connector served with `nativeSyncs` (`defineConnector`). */
 const serveDeclared = (
   declaration: ConnectorDeclaration,
@@ -1256,6 +1310,8 @@ const serveDeclared = (
       "The connector has several hosts: its auth names those its credential goes to (hosts)"
     );
   }
+  const reader =
+    declaration.mcp === undefined ? declaration.auth.addresses : undefined;
   // Assigned, not spread: spreading would read the manifest, which an
   // isolate builds only when it is read.
   return Object.assign(
@@ -1273,7 +1329,10 @@ const serveDeclared = (
       },
       served,
       nativeSyncs,
-      servedEvents
+      servedEvents,
+      reader === undefined
+        ? undefined
+        : addressesReaderOf(reader, { title, hosts, base, errors })
     ),
     { declaration }
   );

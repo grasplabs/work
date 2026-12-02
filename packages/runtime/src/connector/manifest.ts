@@ -583,7 +583,40 @@ export const connectorManifestSchema = z
      * none for a connector that declares none.
      */
     events: z.record(eventNameSchema, eventManifestSchema).optional(),
+    /**
+     * How its OAuth sign-in reads the account's own mail addresses with
+     * the token it just got (`accountAddressesMethod`): the only requests
+     * it may send, reads on the hosts the credential goes to.
+     */
+    addresses: z
+      .strictObject({
+        routes: z
+          .array(routeSchema)
+          .min(1)
+          .max(maxRoutes)
+          .refine(
+            (routes) => routes.every(({ method }) => method === "GET"),
+            "Reading the account's addresses only reads: its routes are GETs"
+          ),
+      })
+      .optional(),
   })
+  .refine(
+    ({ signIn, credentialHosts, addresses }) =>
+      addresses === undefined ||
+      (signIn?.kind === "oauth2" &&
+        addresses.routes.every(({ host }) => credentialHosts.includes(host))),
+    // It reads with the token: only an OAuth sign-in's, where it goes.
+    "An OAuth sign-in reads the account's addresses, on hosts the credential goes to"
+  )
+  .refine(
+    ({ addresses, actions }) =>
+      addresses === undefined ||
+      Object.values(actions).some(({ mail }) => mail !== undefined),
+    // Core counts mail at them as the account's own mailbox and senders:
+    // only a connector that reaches a mailbox says which they are.
+    "Only a connector with a mail tool reads the account's addresses"
+  )
   .refine(
     ({ mcp, hosts }) => mcp !== undefined || hosts.length > 0,
     "A connector reaches at least one host, or serves an MCP server"

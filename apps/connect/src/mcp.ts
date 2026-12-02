@@ -385,19 +385,20 @@ export interface NativeMcpServer extends McpServer {
 
 /**
  * A client for the MCP server at `endpoint`, reached through `send`,
- * reading responses of up to `maxBytes`.
+ * reading responses of up to `maxBytes`, for at most `timeoutMs` in all.
  */
 export const mcpServer = (
   endpoint: string,
   send: McpFetch,
-  maxBytes: number = maxResponseBytes
+  maxBytes: number = maxResponseBytes,
+  timeoutMs: number = callTimeoutMs
 ): NativeMcpServer => {
   let nextId = 1;
   let sessionId: string | null = null;
   let version = mcpProtocolVersion;
   let session: Promise<void> | undefined;
   // One deadline for the whole call, however many requests it takes.
-  const deadline = AbortSignal.timeout(callTimeoutMs);
+  const deadline = AbortSignal.timeout(timeoutMs);
 
   const post = async (body: object): Promise<Response> => {
     const headers = new Headers({

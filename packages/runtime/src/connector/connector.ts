@@ -25,6 +25,7 @@ export type {
 } from "./event.ts";
 export type {
   AccountDeclaration,
+  AddressesDeclaration,
   AttachedFile,
   Checkpoint,
   ConnectorAuth,
@@ -132,6 +133,7 @@ export type {
   SyncParams,
 } from "./manifest.ts";
 export {
+  accountAddressesMethod,
   attachmentsMetaKey,
   changeMetaKey,
   confirmedMetaKey,

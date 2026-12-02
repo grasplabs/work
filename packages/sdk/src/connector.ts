@@ -21,6 +21,7 @@ export {
 } from "@grasp-os/runtime/connector";
 export type {
   AccountDeclaration,
+  AddressesDeclaration,
   Api,
   ApiRequest,
   AttachedFile,
