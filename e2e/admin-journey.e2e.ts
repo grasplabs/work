@@ -7,7 +7,7 @@ import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
 import { queuedMail } from "./onboarding-outbox.ts";
 import { apiOf, signInAs, signInStaff } from "./people.ts";
-import { installReadingClock, readOn } from "./speech.ts";
+import { installReadingClock, readInto, readOn } from "./speech.ts";
 import { origin } from "./stack.ts";
 
 // The admin's onboarding, end to end (GRA-339): they sign in, give their
@@ -170,7 +170,7 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
 
   // The staff list, dropped right on the step under any sign-in: four
   // people in three teams, Lea leading Sales. Kept, the step goes on as
-  // Stephen says so, on the page's quick clock (`readOn`).
+  // Stephen says so, on the page's quick clock (`readInto`).
   await expect(
     page.getByRole("heading", {
       level: 1,
@@ -194,11 +194,12 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   });
 
   // Where the documents live, and documents, wait for later.
-  await expect(
+  await readInto(
+    page,
     page.getByRole("heading", {
       name: "Where does your company’s knowledge live?",
     })
-  ).toBeVisible();
+  );
   await readOn(page, page.getByRole("button", { name: "Continue" }));
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(

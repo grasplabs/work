@@ -244,12 +244,22 @@ export const pageLimits = {
 export const pageFrameReady = "grasp:page-ready";
 
 /**
- * What the page posts the frame, with a `MessagePort`, to start the
- * page: `{ type, load, artifact, generation }`. The frame's document
- * holds the page's code already (core's page-frame.ts), for the build
- * its address named; it starts only if `artifact` is that build.
+ * What the page posts the frame to start the page: `{ type, load,
+ * artifact, generation }`, with four ports (its calls, its files, its
+ * links, the person's acts), or, for a preview's build started for an
+ * App's card picture, five (the fifth that picture's: the web app's
+ * page-picture.ts), whose clock then stands at {@link pictureMoment}.
+ * The frame's document holds the page's code already (core's
+ * page-frame.ts), for the build its address named; it starts only if
+ * `artifact` is that build.
  */
 export const pageFrameMessage = "grasp:page";
+
+/**
+ * Where a card picture's frame stands its clock, so every picture shows
+ * the same moment (core's page-frame.ts).
+ */
+export const pictureMoment = Date.UTC(2026, 2, 16, 9, 30);
 
 /**
  * What the runtime posts to the page once the page has rendered for the

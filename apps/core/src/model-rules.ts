@@ -38,7 +38,8 @@ export interface RulesInput {
           | "agent_builder"
           | "opportunities"
           | "dictation";
-      };
+      }
+    | { platform: "app_picture"; app: string };
 }
 
 /** Why the gateway refused a call: the code, and what said so. */

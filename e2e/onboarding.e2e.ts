@@ -21,7 +21,7 @@ import {
   signInTo,
 } from "./people.ts";
 import type { Person } from "./people.ts";
-import { installReadingClock, readOn } from "./speech.ts";
+import { installReadingClock, readInto, readOn } from "./speech.ts";
 import { origin, stateDir } from "./stack.ts";
 
 // What only Grasp's staff do in a client's onboarding (GRA-320), end to
@@ -412,7 +412,7 @@ test("the company's admin goes through their onboarding: the staff list, the org
   await page.getByRole("button", { name: "Continue" }).click();
 
   // Who works where, from a staff list read in the browser: kept, the step
-  // goes on as Stephen says so, on the page's quick clock (`readOn`).
+  // goes on as Stephen says so, on the page's quick clock (`readInto`).
   await expect(
     page.getByRole("heading", {
       level: 1,
@@ -434,11 +434,12 @@ test("the company's admin goes through their onboarding: the staff list, the org
     ),
   });
   // Where the documents live, and documents, are passed by (e2e/setup-voice.e2e.ts notes them).
-  await expect(
+  await readInto(
+    page,
     page.getByRole("heading", {
       name: "Where does your company’s knowledge live?",
     })
-  ).toBeVisible();
+  );
   await readOn(page, page.getByRole("button", { name: "Continue" }));
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(
