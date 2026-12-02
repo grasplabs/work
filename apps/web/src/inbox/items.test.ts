@@ -363,6 +363,8 @@ describe(inboxItems, () => {
             event: null,
             connection: null,
             source: null,
+            eventAction: null,
+            eventDescription: null,
           }),
           triggerAsks(
             "mail-1",
@@ -370,13 +372,15 @@ describe(inboxItems, () => {
               type: "connection",
               connectionId: connectionIdSchema.parse("connection-1"),
             },
-            ["mail.list"],
+            ["users.messages.list"],
             {
               kind: "connector",
               schedule: null,
               event: "m365.mail.received",
               connection: { connectionId: "connection-1", resource: null },
               source: null,
+              eventAction: "users.messages.list",
+              eventDescription: "New mail arrives in a mailbox",
             }
           ),
           triggerAsks("email-1", workflow, ["start"], {
@@ -385,6 +389,8 @@ describe(inboxItems, () => {
             event: null,
             connection: null,
             source: null,
+            eventAction: null,
+            eventDescription: null,
           }),
           triggerAsks("webhook-1", workflow, ["start"], {
             kind: "webhook",
@@ -392,6 +398,8 @@ describe(inboxItems, () => {
             event: "order.paid",
             connection: null,
             source: { id: "source-1", name: "Shop system", deleted: false },
+            eventAction: null,
+            eventDescription: null,
           }),
           // Listed without what it is: by its ID, as before.
           triggerAsks("unknown-1", workflow, ["start"]),
@@ -416,7 +424,7 @@ describe(inboxItems, () => {
       scheduled: 1,
       cron: false,
       others: [
-        "Grant Connection trigger (New mail in Microsoft 365, at connection-1): mail.list on Connection connection-1?",
+        "Grant Connection trigger (New mail in Microsoft 365, at connection-1): users.messages.list on Connection connection-1?",
         "Let workflow-1 start when an email arrives?",
         "Let workflow-1 start when its webhook is called?",
         "Grant Trigger unknown-1: start on Workflow workflow-1?",

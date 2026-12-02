@@ -111,6 +111,8 @@ const trigger = (change: Partial<WorkflowTrigger> = {}): WorkflowTrigger => ({
   stopped: false,
   start: "active",
   events: null,
+  eventAction: null,
+  eventDescription: null,
   ...change,
 });
 

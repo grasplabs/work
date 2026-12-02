@@ -76,6 +76,10 @@ const listener = (
   connection: id,
   resource: null,
   owner: person.userId,
+  action:
+    changes.type === "google.file.created"
+      ? "drive.files.list"
+      : "gmail.users.messages.list",
   ...changes,
 });
 

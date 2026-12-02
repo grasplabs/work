@@ -5,7 +5,6 @@ import type {
   AuditEntry,
 } from "@grasp-os/shared/audit";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
-import { connectorEventActions } from "@grasp-os/shared/connect";
 import { appIdSchema, permissionIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, PermissionId, TriggerId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -669,8 +668,8 @@ const requireObjectFits = (
 
 /**
  * Refuses a connector trigger's grant on a connection but exactly the
- * connection and part it names, for its event's read
- * action alone.
+ * connection and part it names, for its event's read action alone, as the
+ * trigger keeps it.
  */
 const requireTriggerHears = async (
   env: Env,
@@ -682,7 +681,7 @@ const requireTriggerHears = async (
     .select({
       connectionId: triggerResources.connectionId,
       resource: triggerResources.connectionResource,
-      eventType: triggerResources.eventType,
+      action: triggerResources.eventAction,
     })
     .from(triggerResources)
     .where(
@@ -693,16 +692,13 @@ const requireTriggerHears = async (
       )
     )
     .get();
-  const action = Object.entries(connectorEventActions).find(
-    ([type]) => type === heard?.eventType
-  )?.[1];
   if (
     heard === undefined ||
     heard.connectionId !== object.connectionId ||
     heard.resource !== (object.resource ?? null) ||
-    action === undefined ||
+    heard.action === null ||
     actions.length !== 1 ||
-    actions[0] !== action
+    actions[0] !== heard.action
   ) {
     refuseRequest(
       "object: A trigger's grant on a connection names its connection, and the read its event needs."
@@ -1239,7 +1235,8 @@ export const workflowStartRequests = (
  * The requests of trigger `trigger`, made by `by` as they create it
  * (trigger-resources.ts): to start workflow `workflowId`, the one it pins,
  * and, for a connector trigger, to hear its event on its connection
- * (`events`, as it names them). The rows and their audit
+ * (`events`: its connection and its event's read action, as it keeps
+ * it). The rows and their audit
  * entries, for the batch that creates the trigger, so no trigger is left
  * without a way to be allowed. Like any request, they allow nothing until
  * an admin grants them.
@@ -1250,19 +1247,17 @@ export const triggerRequests = (
   workflowId: string,
   events?: {
     connection: { connectionId: string; resource?: string };
-    event: string;
+    action: string;
   }
-): { rows: Row[]; entries: AuditEntry[] } => {
-  const hears =
-    events === undefined
-      ? undefined
-      : triggerEventsRequest(trigger, events.connection, events.event);
-  return requestsOf(
+): { rows: Row[]; entries: AuditEntry[] } =>
+  requestsOf(
     by,
     { type: "trigger", triggerId: trigger },
     [
       triggerStartRequest(trigger, workflowId),
-      ...(hears === undefined ? [] : [hears]),
+      ...(events === undefined
+        ? []
+        : [triggerEventsRequest(trigger, events.connection, events.action)]),
     ].map((request) =>
       permissionErrors.parse(
         "permission.invalid",
@@ -1271,7 +1266,6 @@ export const triggerRequests = (
       )
     )
   );
-};
 
 /**
  * Tells the chat's agent how its request for `permission` was decided,

@@ -150,6 +150,8 @@ describe("an independent workflow's triggers over /rpc", () => {
         start: "requested",
         // It hears no connection.
         events: null,
+        eventAction: null,
+        eventDescription: null,
       },
       nextAtIsAhead: true,
       listed: [trigger],
@@ -586,15 +588,18 @@ describe("an independent workflow's triggers over /rpc", () => {
     const events = asked.find(({ binding }) => binding === "EVENTS");
     await settle(events?.id ?? "", "reject");
     const refused = await standing();
-    const again = triggerEventsRequest(
-      trigger.id,
-      { connectionId, resource: mailbox },
-      "m365.mail.received"
-    );
-    if (again === undefined) {
-      throw new Error("Expected a request for its events");
+    const [listed] = await triggers.list(workflow);
+    const eventAction = listed?.eventAction;
+    if (typeof eventAction !== "string") {
+      throw new TypeError("Expected the trigger to keep its event's action");
     }
-    await owner.api.permissions.request(again);
+    await owner.api.permissions.request(
+      triggerEventsRequest(
+        trigger.id,
+        { connectionId, resource: mailbox },
+        eventAction
+      )
+    );
     for (const each of await waitingFor()) {
       if (triggerOf(each) === trigger.id) {
         // oxlint-disable-next-line no-await-in-loop -- one decision after another
@@ -614,6 +619,8 @@ describe("an independent workflow's triggers over /rpc", () => {
       event: "m365.mail.received",
       connection: { connectionId, resource: mailbox },
       source: null,
+      eventAction: "users.messages.list",
+      eventDescription: "New mail arrives in a mailbox",
     };
     expect({ created, refused, granted }).toStrictEqual({
       created: {
@@ -638,6 +645,8 @@ describe("an independent workflow's triggers over /rpc", () => {
               event: null,
               connection: null,
               source: null,
+              eventAction: null,
+              eventDescription: null,
             },
           },
         ],

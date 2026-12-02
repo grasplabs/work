@@ -145,6 +145,8 @@ const messageFields = [
 const mailReceived: EventKind = {
   provider: "microsoft",
   server: "microsoft-365",
+  action: "users.messages.list",
+  description: "New mail arrives in a mailbox",
   isResource: isMailbox,
   wholeConnection: true,
   primed: false,
@@ -244,6 +246,8 @@ const driveItemFields = [
 const fileCreated: EventKind = {
   provider: "microsoft",
   server: "microsoft-365",
+  action: "drives.items.children.list",
+  description: "A new file is created in a drive",
   isResource: isDrive,
   wholeConnection: true,
   primed: true,
