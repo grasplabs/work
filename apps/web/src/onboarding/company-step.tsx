@@ -694,6 +694,8 @@ export const CompanyStep = (props: StepProps) => {
   const [problem, setProblem] = useState<string | null>(null);
   // Kept on this visit, from where and how many: shown as read while Stephen says so, then the step moves on.
   const [kept, setKept] = useState<Kept | null>(null);
+  // A list being kept, or kept: from the moment it is read; over only if core refused it.
+  const [keeping, setKeeping] = useState(false);
   const { roster } = props.data.view;
   const { directory, suites } = props.data;
   const accounts = devAccounts() ?? props.data.directoryAccounts ?? [];
@@ -717,6 +719,7 @@ export const CompanyStep = (props: StepProps) => {
     found: RosterInput,
     from: DirectorySuite | "list"
   ): Promise<boolean> => {
+    setKeeping(true);
     const saved = await run(
       async (session) => await session.onboarding.saveRoster(found),
       () => {
@@ -724,6 +727,7 @@ export const CompanyStep = (props: StepProps) => {
       }
     );
     if (saved === undefined) {
+      setKeeping(false);
       return false;
     }
     setKept({ from, people: found.people.length, teams: found.teams.length });
@@ -820,6 +824,8 @@ export const CompanyStep = (props: StepProps) => {
           <CompanyWay known={roster !== null} onward={props.onward} />
         ) : null
       }
+      // Back from a sign-in, or a list on its way in: he says he has it, not what the step asks.
+      silent={returned || reading !== null || keeping}
       spoken={spoken}
       title={title}
     >
