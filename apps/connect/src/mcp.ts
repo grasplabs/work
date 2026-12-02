@@ -121,11 +121,22 @@ export interface McpToolResult {
 export class McpError extends Error {
   /** Whether the server answered, with more than connect reads. */
   readonly answerTooLarge: boolean;
+  /**
+   * The JSON-RPC error the server refused the request with, as it sent
+   * it, unchecked: its code and its `data`, if any.
+   */
+  readonly refusal: { code: number; data: unknown } | undefined;
 
-  constructor(message: string, cause?: unknown, answerTooLarge = false) {
+  constructor(
+    message: string,
+    cause?: unknown,
+    answerTooLarge = false,
+    refusal?: { code: number; data: unknown }
+  ) {
     super(message, { cause });
     this.name = "McpError";
     this.answerTooLarge = answerTooLarge;
+    this.refusal = refusal;
   }
 }
 
@@ -133,7 +144,13 @@ const rpcResponseSchema = z.object({
   jsonrpc: z.literal("2.0"),
   id: z.union([z.string(), z.number(), z.null()]).optional(),
   result: z.unknown().optional(),
-  error: z.object({ code: z.number(), message: z.string() }).optional(),
+  error: z
+    .object({
+      code: z.number(),
+      message: z.string(),
+      data: z.unknown().optional(),
+    })
+    .optional(),
 });
 type RpcResponse = z.infer<typeof rpcResponseSchema>;
 
@@ -385,19 +402,21 @@ export interface NativeMcpServer extends McpServer {
 
 /**
  * A client for the MCP server at `endpoint`, reached through `send`,
- * reading responses of up to `maxBytes`.
+ * reading responses of up to `maxBytes`, everything it sends done within
+ * `timeoutMs`.
  */
 export const mcpServer = (
   endpoint: string,
   send: McpFetch,
-  maxBytes: number = maxResponseBytes
+  maxBytes: number = maxResponseBytes,
+  timeoutMs: number = callTimeoutMs
 ): NativeMcpServer => {
   let nextId = 1;
   let sessionId: string | null = null;
   let version = mcpProtocolVersion;
   let session: Promise<void> | undefined;
   // One deadline for the whole call, however many requests it takes.
-  const deadline = AbortSignal.timeout(callTimeoutMs);
+  const deadline = AbortSignal.timeout(timeoutMs);
 
   const post = async (body: object): Promise<Response> => {
     const headers = new Headers({
@@ -445,8 +464,12 @@ export const mcpServer = (
       throw new McpError(`No readable answer to ${method}`);
     }
     if (message.error !== undefined) {
+      const { code, data } = message.error;
       throw new McpError(
-        `The server refused ${method} (${message.error.code})`
+        `The server refused ${method} (${code})`,
+        undefined,
+        false,
+        { code, data }
       );
     }
     return message.result;
@@ -741,8 +764,12 @@ export const modernMcpServer = (
       throw new McpError(`No readable answer to ${method}`);
     }
     if (message.error !== undefined) {
+      const { code, data } = message.error;
       throw new McpError(
-        `The server refused ${method} (${message.error.code})`
+        `The server refused ${method} (${code})`,
+        undefined,
+        false,
+        { code, data }
       );
     }
     if (!completeResultSchema.safeParse(message.result).success) {

@@ -935,7 +935,11 @@ export const callChanges = sqliteTable(
  * read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
  * last lost its cursor, until it has one again. Events are only of what
- * the source got after `created_at`.
+ * the source got after `created_at`. `type` is one of connect's own event
+ * types, or a connector's declared event as `<connector>/<event>`
+ * (src/declared-events.ts); `repolls` counts the polls of a declared
+ * event in a row that said more was waiting, polled again at once only
+ * up to a limit.
  */
 export const eventSources = sqliteTable(
   "event_sources",
@@ -951,6 +955,7 @@ export const eventSources = sqliteTable(
     lostAt: timestamp("lost_at"),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
+    repolls: integer().notNull().default(0),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(

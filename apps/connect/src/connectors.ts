@@ -135,12 +135,16 @@ export const nativeAction = (
   };
 };
 
-/** A native connector's server in a fresh isolate, its egress held to `routes`. */
+/**
+ * A native connector's server in a fresh isolate, its egress held to
+ * `routes`, both closing after `timeoutMs`.
+ */
 const isolateServer = async (
   env: Env,
   connection: Connection,
   { manifest, code }: NativeConnector,
-  egress: Pick<EgressProps, "callId" | "routes" | "values">
+  egress: Pick<EgressProps, "callId" | "routes" | "values">,
+  timeoutMs: number = callTimeoutMs
 ): Promise<NativeMcpServer> => {
   const props: EgressProps = {
     connector: manifest.name,
@@ -150,7 +154,7 @@ const isolateServer = async (
     ...egress,
     ...(await connectorCredentialFor(env, connection.id)),
     // The egress closes when connect's MCP client gives up on the call.
-    expiresAt: Date.now() + callTimeoutMs,
+    expiresAt: Date.now() + timeoutMs,
   };
   const entrypoint = loadConnector(
     env.LOADER,
@@ -160,7 +164,8 @@ const isolateServer = async (
   return mcpServer(
     connectorEndpoint,
     async (request) => await entrypoint.fetch(request),
-    nativeResponseBytes
+    nativeResponseBytes,
+    timeoutMs
   );
 };
 
@@ -186,6 +191,36 @@ export const nativeServer = async (
         ? {}
         : { [declared.resource]: claims.resource },
   });
+
+/**
+ * The server for one poll of an event its action carries
+ * (declared-events.ts), in a fresh isolate of its connector, as
+ * `nativeServer` opens one for a call of the action: the egress lets
+ * through only the action's routes, with its resource's path segment
+ * bound to `resource`, and adds the connection's credential only where a
+ * call's would get it. Both close after `timeoutMs`.
+ */
+export const eventServer = async (
+  env: Env,
+  connection: Connection,
+  { connector, declared }: NativeAction,
+  resource: string | null,
+  timeoutMs: number
+): Promise<NativeMcpServer> =>
+  await isolateServer(
+    env,
+    connection,
+    connector,
+    {
+      callId: `event-${crypto.randomUUID()}`,
+      routes: declared.routes,
+      values:
+        declared.resource === null || resource === null
+          ? {}
+          : { [declared.resource]: resource },
+    },
+    timeoutMs
+  );
 
 /**
  * The server for one sync page of `connector` (sync.ts), in a fresh
