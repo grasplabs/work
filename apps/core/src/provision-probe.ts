@@ -1,4 +1,5 @@
 import { deploymentConfig } from "@grasp-os/shared/config";
+import { withinTime } from "@grasp-os/shared/deadline";
 import { log } from "@grasp-os/shared/log";
 import { platformChangeSchema } from "@grasp-os/shared/platform-change";
 import {
@@ -99,13 +100,24 @@ export const connectVersion = async (env: Env): Promise<string | null> => {
 };
 
 /**
+ * How long the probe waits for the roster's head count: well within the
+ * admin's wait for the whole probe, so an onboarding object slow to
+ * answer (waking, migrating, busy) never holds the probe, and so the
+ * deploy, back.
+ */
+export const headCountLimitMs = 2000;
+
+/**
  * How many people are on the roster, the order a rollout takes
- * organizations in; undefined when the onboarding's object didn't answer,
- * logged by its error's kind only.
+ * organizations in; undefined when the onboarding's object didn't answer
+ * within `headCountLimitMs`, logged by its error's kind only.
  */
 const headCount = async (env: Env): Promise<number | undefined> => {
   try {
-    return await onboardingStore(env).headCount();
+    return await withinTime(
+      async () => await onboardingStore(env).headCount(),
+      headCountLimitMs
+    );
   } catch (error) {
     log.warn("probe.head_count_failed", {
       errorName: error instanceof Error ? error.name : typeof error,

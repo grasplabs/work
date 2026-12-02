@@ -721,7 +721,13 @@ const signedPosts: ReadonlyMap<
 > = new Map([
   [onboardingSummaryPath, answerSummary],
   [adminSummaryPath, answerAdminSummary],
-  [provisionProbePath, answerProbe],
+  [
+    provisionProbePath,
+    async (host, live, request) => {
+      await host.core.probeHeld?.();
+      return await answerProbe(host, live, request);
+    },
+  ],
   [connectVersionPath, answerConnectVersion],
   [adminKickoffPath, answerKickoff],
   [adminCommandPath, answerCommand],

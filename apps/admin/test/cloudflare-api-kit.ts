@@ -199,6 +199,11 @@ export interface CoreState {
    */
   summaryHeld?: () => Promise<void>;
   /**
+   * What its core does once the admin's probe arrives, before answering
+   * it: so what it does lands first, whatever the probe's caller then does.
+   */
+  probeHeld?: () => Promise<void>;
+  /**
    * What its core answers the admin's signed admin snapshot request
    * with (@grasp-os/shared/admin-snapshot): a company with nothing begun
    * unless set; `absent` for a core from before the snapshot, which

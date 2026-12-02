@@ -24,6 +24,7 @@ import { z } from "zod";
 import { clock, clockTasks } from "../src/clock.ts";
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
+import { headCountLimitMs } from "../src/provision-probe.ts";
 import { connectVersionMetadata } from "./connect-providers.ts";
 import { coreOrigin } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
@@ -424,6 +425,64 @@ describe("the console's provisioning probe", () => {
         text.includes(id)
       ),
     }).toStrictEqual({ people: 3, named: [] });
+  });
+
+  it("answers without the head count once the onboarding's object takes past its limit, rather than holding the probe", async () => {
+    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // The onboarding's object, reached, never answering the count; its
+    // namespace otherwise as it is.
+    const silent: Env["ONBOARDING"] = new Proxy(env.ONBOARDING, {
+      get: (target, property): unknown => {
+        if (property === "jurisdiction") {
+          return () => silent;
+        }
+        if (property === "getByName") {
+          return () => ({
+            headCount: async () => await Promise.withResolvers<never>().promise,
+          });
+        }
+        const value: unknown = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    // Core's clock, which the test moves past the count's limit instead
+    // of waiting it out.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let response: Response;
+    try {
+      const answer = probe({ ...deployed, ONBOARDING: silent });
+      const settled = { now: false };
+      const watched = (async () => {
+        try {
+          await answer;
+        } finally {
+          settled.now = true;
+        }
+      })();
+      for (let moved = 0; !settled.now; moved += 500) {
+        if (moved > 2 * headCountLimitMs) {
+          throw new Error("No answer once the count's limit long passed");
+        }
+        // oxlint-disable-next-line no-await-in-loop -- one step after the other
+        await vi.advanceTimersByTimeAsync(500);
+        // Real time for what core does over I/O meanwhile (scheduler.wait
+        // isn't faked).
+        // oxlint-disable-next-line no-await-in-loop -- one step after the other
+        await scheduler.wait(10);
+      }
+      await watched;
+      response = await answer;
+    } finally {
+      vi.useRealTimers();
+      warnings.mockRestore();
+    }
+    const answered = provisionProbeSchema.parse(await response.json());
+
+    expect({
+      status: response.status,
+      counted: "people" in answered,
+      onboarding: answered.bindings.ONBOARDING,
+    }).toStrictEqual({ status: 200, counted: false, onboarding: true });
   });
 
   it("says it starts closed where its deploy says since when", async () => {

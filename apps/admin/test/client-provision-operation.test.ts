@@ -779,6 +779,80 @@ describe("provisioning a placed client", () => {
     }
   );
 
+  it("keeps the head count each deploy's probe answers, and the last one where a core from before the count answers none", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    const core = cloudflare.coreOf(clientId);
+    const peopleOf = async (): Promise<number | null | undefined> => {
+      const row = await db
+        .select({ people: clients.people })
+        .from(clients)
+        .where(eq(clients.id, clientId))
+        .get();
+      return row?.people;
+    };
+    const deploying = async (notes: string): Promise<void> => {
+      const later = await importRelease({ notes });
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        staff,
+        await attempt(clientId),
+        { releaseId: later.releaseId }
+      );
+      await runClientProvision(context, await attempt(clientId));
+    };
+    const before = await peopleOf();
+
+    core.coreProbe = { people: 7 };
+    await runClientProvision(context, held);
+    const counted = await peopleOf();
+    // A core from before the count.
+    core.coreProbe = {};
+    await deploying("feat(core): from before the count");
+    const kept = await peopleOf();
+    core.coreProbe = { people: 9 };
+    await deploying("feat(core): counted again");
+
+    expect({ before, counted, kept, again: await peopleOf() }).toStrictEqual({
+      before: null,
+      counted: 7,
+      kept: 7,
+      again: 9,
+    });
+  });
+
+  it("writes no head count from a runner that lost the client while core answered its probe", async () => {
+    const manifest = await importRelease();
+    const { clientId, held: stale } = await setUp(manifest);
+    const core = cloudflare.coreOf(clientId);
+    core.coreProbe = { people: 7 };
+    // A new attempt takes the client over while core answers the stale
+    // one's probe.
+    core.probeHeld = async () => {
+      delete core.probeHeld;
+      await claimRun(
+        db,
+        staff,
+        clientId,
+        stale.runId,
+        { action: "client.provision_placed", clientId },
+        { kind: "provision_placed", runId: `${clientId}-p2` }
+      );
+    };
+
+    await expect(failing(stale)).resolves.toMatchObject({
+      code: "runner_replaced",
+    });
+    const row = await db
+      .select({ people: clients.people })
+      .from(clients)
+      .where(eq(clients.id, clientId))
+      .get();
+
+    expect(row?.people).toBeNull();
+  });
+
   it("leaves a company that starts closed unpublished on a release whose core starts open", async () => {
     const manifest = await importRelease();
     const { account, clientId, held } = await setUp(manifest);
