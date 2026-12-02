@@ -190,10 +190,10 @@ export const httpMethods = ["GET", "HEAD", "POST", "PUT", "PATCH"] as const;
 /**
  * A path segment an action leaves open, such as `{mailbox}`, maybe inside
  * literal text: a suffix after a colon, as a custom method has it
- * (`{id}:batchUpdate`), a function-call literal around it
+ * (`{id}:batchUpdate`), a function call around it, as OData writes one
  * (`search(q='{query}')`), or a prefix that ends in a colon, as some IDs
- * start (`19:{chat}`). One parameter per segment;
- * the colon is the template's own, never the value's.
+ * start (`19:{chat}`). One parameter per segment; the colon is the
+ * template's own, never the value's.
  */
 export const parameterSegment =
   /^(?<prefix>[\w.~$@()'=-]*:?)\{(?<name>[A-Za-z_]\w*)\}(?<suffix>[\w.~$:@()'=-]*)$/u;
@@ -329,8 +329,8 @@ const unpairedQuote = /(?<!')(?:'')*'(?!')/u;
  * its own in a segment, the value is the segment, held to `isPathSegment`,
  * the rule `v.string().segment()` checks too; inside literal text it is
  * no dot segment or batch endpoint, so only its characters are. Inside
- * a quoted literal (`'...'`), a quote may only come doubled, as such a
- * literal escapes it, so the value can't end the literal early.
+ * a quoted literal as OData has it (`'...'`), a quote may only come
+ * doubled, as OData escapes it, so the value can't end the literal early.
  */
 const isValueAllowed = (
   decoded: string,

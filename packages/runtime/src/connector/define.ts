@@ -440,9 +440,10 @@ export type OAuth2Declaration = {
   /** Parameters the authorization request adds; values may hold `{tenant}`. */
   params?: Readonly<Record<string, string>>;
   /**
-   * The kind of the organization's own tenant at the vendor (`guid`, an
-   * tenant ID as a GUID; `domain`, a hosted domain): the flow is pinned to it.
-   * Only a provider the deployment has a tenant for can be pinned.
+   * The kind of the organization's own tenant at the vendor (`guid`, a
+   * tenant ID that is a GUID; `domain`, a hosted domain): the flow is
+   * pinned to it. Only a provider the deployment has a tenant for can be
+   * pinned.
    */
   tenant?: TenantKind;
   rights?: RightsDeclaration;

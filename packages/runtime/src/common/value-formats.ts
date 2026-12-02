@@ -92,8 +92,8 @@ export const segmentValuePattern = new RegExp(`^[^${forbiddenInValue}]+$`, "u");
 
 /**
  * Batch endpoints, by their conventional names (`/$batch`, `/batch/...`),
- * carry any number of requests to any path in one body, past the path allowlist: no
- * route declares one, and no value stands for one.
+ * carry any number of requests to any path in one body, past the path
+ * allowlist: no route declares one, and no value stands for one.
  */
 export const isBatchSegment = (segment: string): boolean => {
   const lower = segment.toLowerCase();

@@ -454,8 +454,9 @@ const neverStarts: readonly string[] = [
 
 /**
  * What, after one of `neverStarts`, makes a word another one that names
- * none of it: `droppoint`, `shareholder`, `payload`, `clearbox`,
- * `dropdown`, `droplet`. Anything else after it is refused.
+ * none of it: words such as `shareholder`, `payload`, `dropdown` and
+ * `droplet`, and `point` and `box` for the product names that start with a
+ * never-word and come in tools' names. Anything else after it is refused.
  */
 const otherWordStarts: readonly string[] = [
   "box",
@@ -1067,8 +1068,8 @@ interface Findings {
  * for them on every chat call (connect's mailboxes.ts), and an App's or a
  * workflow's to the one its permission names. And `mail` and `resource`
  * come only from the manifests of the native connectors bundled in the
- * release: an MCP server's, a URL connection's or a hosted toolkit's tool
- * has no resource argument (connect's mcp-connectors.ts, http-connections.ts),
+ * release: an MCP server's, a URL connection's or a Composio tool has no
+ * resource argument (connect's mcp-connectors.ts, http-connections.ts),
  * and is classed by `classByRules`, which reads neither. `mail` is a
  * declaration, never checked against what the tool does: a native tool
  * that called a group's members its mailbox would pass, so a review of
