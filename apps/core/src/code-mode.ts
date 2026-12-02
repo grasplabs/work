@@ -1207,6 +1207,13 @@ const carriedNames: Record<"app" | "brain", (from: string) => string> = {
 const unplaced = "a source Grasp can't place";
 
 /**
+ * The most connections named for each way data reached a run through
+ * something else (an App granted many people's mailboxes): the rest are
+ * counted, so other people's connections never crowd out what it returned.
+ */
+const carriedNamedMax = 5;
+
+/**
  * An outside system a run read from: a connection, and the action of the
  * grant it read under (`null` for a read with no grant); or what a
  * connection gave that the run handed over without calling it, as an API
@@ -1222,21 +1229,19 @@ export type OutsideRead =
 /**
  * The outside systems a run read from, as the model reads them: each
  * connection it read once, with the actions it was read by and what of
- * its own words the run handed over; then each that reached it through
- * something else it read (`carriedNames`), once for each.
+ * its own words the run handed over; then those that reached it through
+ * something else it read (`carriedNames`): up to `carriedNamedMax` named
+ * for each way, the rest counted, and what the platform can't place.
  */
 const outsideNames = (readFrom: readonly OutsideRead[]): string[] => {
   const actions = new Map<string, Set<string>>();
-  const carried = new Set<string>();
+  const carried = {
+    app: new Set<string | null>(),
+    brain: new Set<string | null>(),
+  };
   for (const read of readFrom) {
     if ("told" in read && (read.told === "app" || read.told === "brain")) {
-      carried.add(
-        carriedNames[read.told](
-          read.connectionId === null
-            ? unplaced
-            : `connection ${read.connectionId}`
-        )
-      );
+      carried[read.told].add(read.connectionId);
       continue;
     }
     const connection = `connection ${read.connectionId}`;
@@ -1248,11 +1253,30 @@ const outsideNames = (readFrom: readonly OutsideRead[]): string[] => {
     }
     actions.set(connection, of);
   }
+  const carriedFrom = (["app", "brain"] as const).flatMap((way) => {
+    const connections = [...carried[way]].filter(
+      (id): id is string => id !== null
+    );
+    const more = connections.length - carriedNamedMax;
+    return [
+      ...connections
+        .slice(0, carriedNamedMax)
+        .map((id) => carriedNames[way](`connection ${id}`)),
+      ...(more > 0
+        ? [
+            carriedNames[way](
+              `${more} more ${more === 1 ? "connection" : "connections"}`
+            ),
+          ]
+        : []),
+      ...(carried[way].has(null) ? [carriedNames[way](unplaced)] : []),
+    ];
+  });
   return [
     ...[...actions].map(([connection, of]) =>
       of.size === 0 ? connection : `${connection} (${[...of].join(", ")})`
     ),
-    ...carried,
+    ...carriedFrom,
   ];
 };
 

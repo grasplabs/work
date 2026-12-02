@@ -22,6 +22,7 @@ import { appFor, listApps, listVersions, readFiles } from "./apps.ts";
 import { callsApp, holdAppCall } from "./held-app-calls.ts";
 import type { Held } from "./held-app-calls.ts";
 import { appRead } from "./history-access.ts";
+import type { OutsideTextNote } from "./outside-text.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { markPrivateRead, mustConfirmForOthers } from "./private-reads.ts";
 import { inTurn, runSessionOf } from "./run-sessions.ts";
@@ -57,12 +58,15 @@ const requestKindSchema = z.looseObject({
  * audience isn't everyone (GRA-2322); or through anything
  * `sourcesOf` can't place (a connection connect no longer names, an App
  * past the walk's bounds, a kind of source no longer served), failing
- * closed. A chat marked already is left as it is.
+ * closed; so does a connection the call read that the walk didn't find
+ * (`unwalked`: a grant approved while it ran). A chat marked already is
+ * left as it is.
  */
 const markIfReadsPrivate = async (
   env: Env,
   scope: AgentScope,
-  { connections, unresolved }: AppSources
+  { connections, unresolved }: AppSources,
+  unwalked: readonly string[]
 ): Promise<void> => {
   if (await mustConfirmForOthers(env, scope)) {
     return;
@@ -72,10 +76,32 @@ const markIfReadsPrivate = async (
       ({ ownerUserId, audience }) =>
         ownerUserId !== null || audience.kind !== "everyone"
     ) ||
-    unresolved.length > 0
+    unresolved.length > 0 ||
+    unwalked.length > 0
   ) {
     await markPrivateRead(env, scope, "connection");
   }
+};
+
+/**
+ * What an App's answer is noted with as outside data (code-mode.ts
+ * `describeRun`), each once: the connections the call read (`read`)
+ * first, then every other its sources name, and what they can't place,
+ * naming no connection.
+ */
+const appNotesOf = (
+  { connections, unresolved }: AppSources,
+  read: readonly string[]
+): OutsideTextNote[] => {
+  const connectionIds = new Set([
+    ...read,
+    ...connections.map(({ id }) => id),
+    ...unresolved.map((source) => unresolvedConnectionOf(source)),
+  ]);
+  return [...connectionIds].map((connectionId) => ({
+    connectionId,
+    told: "app",
+  }));
 };
 
 /** Apps, as a chat's code reads them. */
@@ -235,10 +261,24 @@ export class AppsApi extends RunApi {
               if (answer.manifestHash === null) {
                 return answer;
               }
+              // The connections this call read, as connect answered each
+              // (resource-connector.ts): the walk ran before the call, so
+              // a grant approved while it ran reaches only these.
+              const readNow = (answer.provenance?.connections ?? []).map(
+                ({ connectionId }) => connectionId
+              );
+              const walked = new Set(
+                sources.connections.map((connection) => connection.id)
+              );
               // An App that may read through its person's own connection
               // (their mailbox: app-provenance.ts) hands over what only
               // they may read: the chat is marked first (private-reads.ts).
-              await markIfReadsPrivate(this.env, scope, sources);
+              await markIfReadsPrivate(
+                this.env,
+                scope,
+                sources,
+                readNow.filter((connectionId) => !walked.has(connectionId))
+              );
               // Recorded with the run before it is handed over: withheld
               // from the model once the agent or the person loses the App.
               await recordRunReads(this.env, scope, [
@@ -249,16 +289,11 @@ export class AppsApi extends RunApi {
               // words: the run's result names each as outside data
               // (code-mode.ts `describeRun`), and what it may hold from a
               // source the platform can't place too, naming none.
-              await noteOutsideText(this.env, scope, [
-                ...sources.connections.map(({ id: connectionId }) => ({
-                  connectionId,
-                  told: "app" as const,
-                })),
-                ...sources.unresolved.map((source) => ({
-                  connectionId: unresolvedConnectionOf(source),
-                  told: "app" as const,
-                })),
-              ]);
+              await noteOutsideText(
+                this.env,
+                scope,
+                appNotesOf(sources, readNow)
+              );
               return answer;
             }
           );
