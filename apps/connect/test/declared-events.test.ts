@@ -19,6 +19,7 @@ import {
   declaredPollsPerConnection,
   failedLimit,
   maxRepolls,
+  ownShare,
   pollIntervalMs,
   syncTimeMs,
 } from "../src/events.ts";
@@ -677,6 +678,25 @@ describe("events a connector declares", () => {
     }
   );
 
+  it("record a gap again once a failure broke the run of truncated polls", async () => {
+    const { listeners } = await primedRelay();
+    relayAnswers = [
+      answered({ truncated: true, cursor: "relay-fresh" }),
+      { error: { code: -32_603, message: "The poll failed" } },
+      answered({ truncated: true, cursor: "relay-fresher" }),
+    ];
+    for (let poll = 0; poll < 3; poll += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each after the last one's wait
+      const due = await theSource();
+      vi.setSystemTime(Math.max(Date.now(), due.poll_at));
+      // oxlint-disable-next-line no-await-in-loop -- polls in turn
+      await sync(listeners);
+    }
+    const recorded = await listening("connection.events.truncated");
+
+    expect(recorded).toHaveLength(2);
+  });
+
   it("record a source whose connector rate limits it so often in a row as failing", async () => {
     const { listeners } = await primedRelay();
     for (let attempt = 1; attempt <= failedLimit; attempt += 1) {
@@ -961,5 +981,42 @@ describe("events a connector declares", () => {
       first: [1, declaredPollsPerConnection],
       second: [0, declaredPollsPerConnection],
     });
+  });
+
+  it("leave a connector's events their share of each sync however many mailboxes are due, and the mailboxes the rest", async () => {
+    const person = someone();
+    const outlook = connectionIdSchema.parse(
+      await connectAccount(providers, person, ownAccount(person))
+    );
+    const relay = await connected("sample-relay");
+    const mailboxes = Array.from({ length: 30 }, (_, at) => ({
+      type: "m365.mail.received",
+      connection: outlook,
+      resource: `box-${at + 1}@example.com`,
+      owner: person.userId,
+    }));
+    const listeners = [...mailboxes, listener(relay, relayWon)];
+    /** A sync a minute after the last: the mailbox reads and the polls it made. */
+    const nextSync = async () => {
+      internet.sent.length = 0;
+      relayPolls = [];
+      await sync(listeners);
+      later();
+      return [
+        internet.sent.filter(({ host }) => host === "graph.microsoft.com")
+          .length,
+        relayPolls.map(({ cursor }) => cursor),
+      ];
+    };
+    const syncs = [await nextSync(), await nextSync(), await nextSync()];
+
+    // Every mailbox is due at each sync: without its share, the connector
+    // would never get a turn.
+    expect(syncs).toStrictEqual([
+      // Primed, then read from where it took.
+      [ownShare, [null, "relay-cursor"]],
+      [ownShare, ["relay-cursor"]],
+      [ownShare, ["relay-cursor"]],
+    ]);
   });
 });
