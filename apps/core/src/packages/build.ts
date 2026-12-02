@@ -735,6 +735,44 @@ const typesKeysOf = async (
 };
 
 /**
+ * The small entry graph `graphHash`'s package types are kept under: all
+ * but their blob, which names it by its SHA-256 and size. One read, the
+ * test of whether they are kept; none where they aren't, or where it
+ * can't be read now (logged).
+ */
+const keptTypesEntry = async (
+  env: PackageBuildEnv,
+  graphHash: string
+): Promise<z.infer<typeof packageTypesSchema> | undefined> => {
+  try {
+    const { key } = await typesKeysOf(graphHash);
+    const text = await readCache(env, key);
+    return text === undefined
+      ? undefined
+      : packageTypesSchema.parse(JSON.parse(text));
+  } catch (error) {
+    log.warn("packages.types_unread", { graphHash, ...errorFields(error) });
+    return undefined;
+  }
+};
+
+/** `entry`'s types whole, its blob read beside it: none where it can't be read now, or isn't the one it names (logged). */
+const withKeptBlob = async (
+  env: PackageBuildEnv,
+  graphHash: string,
+  entry: z.infer<typeof packageTypesSchema>
+): Promise<PackageTypes | undefined> => {
+  try {
+    const { blobKey } = await typesKeysOf(graphHash);
+    const blob = await typesBlobOf(env, blobKey, entry);
+    return blob === undefined ? undefined : { ...entry, blob };
+  } catch (error) {
+    log.warn("packages.types_unread", { graphHash, ...errorFields(error) });
+    return undefined;
+  }
+};
+
+/**
  * Graph `graphHash`'s package types as kept, whole: none until they are
  * made (`preparePackageTypes`), and none where they can't be read now
  * (storage failing, or the entry not in its shape), logged: what a check
@@ -744,19 +782,10 @@ export const keptPackageTypes = async (
   env: PackageBuildEnv,
   graphHash: string
 ): Promise<PackageTypes | undefined> => {
-  try {
-    const { key, blobKey } = await typesKeysOf(graphHash);
-    const text = await readCache(env, key);
-    if (text === undefined) {
-      return undefined;
-    }
-    const types = packageTypesSchema.parse(JSON.parse(text));
-    const blob = await typesBlobOf(env, blobKey, types);
-    return blob === undefined ? undefined : { ...types, blob };
-  } catch (error) {
-    log.warn("packages.types_unread", { graphHash, ...errorFields(error) });
-    return undefined;
-  }
+  const entry = await keptTypesEntry(env, graphHash);
+  return entry === undefined
+    ? undefined
+    : await withKeptBlob(env, graphHash, entry);
 };
 
 /** How many times making a graph's types is tried, and the pause before the second (doubled before each after). */
@@ -833,38 +862,61 @@ export const preparedInBackground = async (
 };
 
 /**
- * The types App `app`'s check of its approved graph `graphHash`, the one
- * its build bundled (`appPackageModules`), is handed: the graph's, once
- * ready; none until then, while they are made in the background
- * (`preparePackageTypes`), should their start at its approval not have
- * made them (app-preview.ts `packagesApproved`). A check never waits for,
- * or fails on, types: handed none, it checks as one of an App without
- * them does, and what it finds is never kept (pages.ts `withItsCheck`,
- * app-gate.ts `gate`).
+ * The types App `app`'s checks of its approved graph `graphHash` are
+ * handed, the graph its build bundled (`appPackageModules`), never chosen
+ * again: whether they are kept, from their small entry alone
+ * (`keptTypesEntry`), which keys a check; and the blob of their files,
+ * read once should a check run, and only then. Their preparation started
+ * where they aren't kept (`preparePackageTypes`), should their start at
+ * the approval not have made them (app-preview.ts `packagesApproved`).
+ * A check never waits for, or fails on, types: handed none, it checks as
+ * one of an App without them does, and what it finds is never kept.
  */
-export const appPackageTypes = async (
+export interface PackageTypesNow {
+  readonly graphHash: string;
+  /** All but their blob, where they are kept: what keys a check. */
+  readonly entry: z.infer<typeof packageTypesSchema> | undefined;
+  /** Their types whole, the blob read once: none where they aren't kept, or the blob can't be read now. */
+  readonly types: () => Promise<PackageTypes | undefined>;
+  /** Whether they were kept and yet a check was handed none: the blob couldn't be read. */
+  readonly missed: () => boolean;
+}
+
+/** What a check is handed of types not kept. */
+const notKept: PackageTypes | undefined = undefined;
+
+/** App `app`'s package types of graph `graphHash` for its checks (`PackageTypesNow`). */
+export const packageTypesOf = async (
   env: PackageBuildEnv,
   app: string,
   graphHash: string
-): Promise<PackageTypes | undefined> => {
-  const kept = await keptPackageTypes(env, graphHash);
-  if (kept === undefined) {
+): Promise<PackageTypesNow> => {
+  const entry = await keptTypesEntry(env, graphHash);
+  if (entry === undefined) {
     waitUntil(preparedInBackground(env, app, graphHash));
   }
-  return kept;
+  let whole: Promise<PackageTypes | undefined> | undefined;
+  let missed = false;
+  return {
+    graphHash,
+    entry,
+    types: async () => {
+      const read = await (whole ??=
+        entry === undefined
+          ? Promise.resolve(notKept)
+          : withKeptBlob(env, graphHash, entry));
+      missed ||= entry !== undefined && read === undefined;
+      return read;
+    },
+    missed: () => missed,
+  };
 };
 
-/** The types the checks of an App's current approval read, as a gate starts (`packageTypesNow`). */
-export interface PackageTypesNow {
-  readonly graphHash: string;
-  /** None while they aren't ready: every check of the gate is then handed none, and its verdict isn't kept. */
-  readonly types: PackageTypes | undefined;
-}
-
 /**
- * The types of App `app`'s current approval, read once as a gate starts,
- * for every check of it (`appPackageTypes`): none for an App with no
- * approved packages.
+ * The package types of App `app`'s current approval as a gate starts,
+ * read once for every check of it (`packageTypesOf`): none for an App
+ * with no approved packages. Its verdict is kept only where they were
+ * kept and every check had them (app-gate.ts `gate`).
  */
 export const packageTypesNow = async (
   env: PackageBuildEnv,
@@ -873,5 +925,11 @@ export const packageTypesNow = async (
   const graphHash = await latestApproval(env, { type: "app", id: app });
   return graphHash === undefined
     ? undefined
-    : { graphHash, types: await appPackageTypes(env, app, graphHash) };
+    : await packageTypesOf(env, app, graphHash);
 };
+
+/** Whether graph `graphHash`'s package types are kept: their small entry alone, never their blob. */
+export const packageTypesKept = async (
+  env: PackageBuildEnv,
+  graphHash: string
+): Promise<boolean> => (await keptTypesEntry(env, graphHash)) !== undefined;

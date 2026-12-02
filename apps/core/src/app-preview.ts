@@ -61,7 +61,7 @@ import { CoreObject, inJurisdiction } from "./durable-objects.ts";
 import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
-import { keptPackageTypes, preparePackageTypes } from "./packages/build.ts";
+import { packageTypesKept, preparePackageTypes } from "./packages/build.ts";
 import {
   deletePreviewBuilds,
   deletePreviewModules,
@@ -1109,9 +1109,9 @@ export class AppPreview extends CoreObject {
    * again.
    */
   async packagesApproved(graphHash: string): Promise<void> {
-    const kept = await keptPackageTypes(this.env, graphHash);
+    const kept = await packageTypesKept(this.env, graphHash);
     await this.prepare({ packages: true });
-    if (kept !== undefined) {
+    if (kept) {
       return;
     }
     try {

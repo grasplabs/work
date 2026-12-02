@@ -54,7 +54,7 @@ import {
 } from "./build-cache.ts";
 import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
 import { noteStages, timedStage } from "./build-stages.ts";
-import { appPackageModules, appPackageTypes } from "./packages/build.ts";
+import { appPackageModules, packageTypesOf } from "./packages/build.ts";
 import type { PackageBuildEnv, PackageTypesNow } from "./packages/build.ts";
 import type { FrameCode, SealedCode } from "./page-frame.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
@@ -526,9 +526,11 @@ const uncheckedOf = (answer: unknown): Unchecked<{ ok: boolean }> => {
 
 /**
  * The types of an App's approved packages, for its type check: read as a
- * check asks for them; none while they aren't ready.
+ * check asks for them (packages/build.ts `PackageTypesNow`: kept or not,
+ * from their small entry, their blob only should a check run); none for
+ * an approval other than the graph bundled.
  */
-type PackageTypesOf = () => Promise<PackageTypes | undefined>;
+type PackageTypesOf = () => Promise<PackageTypesNow | undefined>;
 
 /**
  * The build the compiler answered (`Unchecked`), with its type check put
@@ -555,7 +557,8 @@ const withItsCheck = async (
   const started = Date.now();
   const runs = noRuns();
   const found: Diagnostic[][] = [];
-  const packages = await types?.();
+  const handle = await types?.();
+  const packages = await handle?.types();
   for (const request of unchecked.typeCheck.requests) {
     found.push(
       // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
@@ -841,19 +844,19 @@ const withPackages = async (
   // Read only should a check run: a kept build needs none. Of the graph
   // bundled, never chosen again; as the gate read them, where one did,
   // and none where its approval was another.
-  let types: Promise<PackageTypes | undefined> | undefined;
+  const typesOf = async (): Promise<PackageTypesNow | undefined> => {
+    if (now === undefined) {
+      return await packageTypesOf(env, app, bundled.graphHash);
+    }
+    return now.graphHash === bundled.graphHash ? now : undefined;
+  };
+  let types: Promise<PackageTypesNow | undefined> | undefined;
   return {
     select: (files) => ({
       ...select(files),
       [packageModulesFile]: bundled.text,
     }),
-    types: async () =>
-      await (types ??=
-        now === undefined
-          ? appPackageTypes(env, app, bundled.graphHash)
-          : Promise.resolve(
-              now.graphHash === bundled.graphHash ? now.types : undefined
-            )),
+    types: async () => await (types ??= typesOf()),
   };
 };
 
@@ -1391,9 +1394,15 @@ export const compiledPreview = async (
       }
       const checking = Date.now();
       const runs = noRuns();
-      const packages = await types?.();
+      // Keyed by the types' small entry: their blob is read only should a
+      // part run, and a part run without it is kept by no one.
+      const handle = await types?.();
+      const keyedBy =
+        handle?.entry === undefined
+          ? undefined
+          : { ...handle.entry, blob: new Uint8Array() };
       const requests = plan.requests.map((request) =>
-        packages === undefined ? request : { ...request, packages }
+        keyedBy === undefined ? request : { ...request, packages: keyedBy }
       );
       // Each part is kept by all its result depends on, so an edit runs
       // again only the parts whose files it changed; a check that couldn't
@@ -1414,13 +1423,24 @@ export const compiledPreview = async (
           found.push(JSON.parse(text) as Diagnostic[]);
           continue;
         }
-        // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
+        // Its types whole, where it is keyed by them: none where their
+        // blob can't be read now, which it then runs without, kept by no one.
+        const packages =
+          keyedBy === undefined
+            ? undefined
+            : // oxlint-disable-next-line no-await-in-loop -- one check at a time, as the checker's isolate runs them
+              await handle?.types();
+        const { packages: _keyed, ...loose } = request;
+        // oxlint-disable-next-line no-await-in-loop -- as above
         const diagnostics = await checkedWithPackages(
           async (checked) => await checkerRun(runner, checked, "pages", runs),
-          request
+          packages === undefined ? loose : { ...request, packages }
         );
         found.push(diagnostics);
-        if (stopOf(diagnostics) === undefined) {
+        if (
+          stopOf(diagnostics) === undefined &&
+          (keyedBy === undefined || packages !== undefined)
+        ) {
           made[key] = JSON.stringify(diagnostics);
         }
       }

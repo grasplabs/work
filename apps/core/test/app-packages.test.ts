@@ -816,6 +816,62 @@ const shown = double("2");`),
     ]);
   });
 
+  it("tell whether the App's package types are kept from their small entry as a gate starts, reading their blob only where a check runs", async () => {
+    const name = await typed();
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    const request = await withTypes(fixture, [name]);
+    const key = await cacheKeyOf("package-types", [request.graphHash]);
+    const blobKey = key.replace(/\.json$/u, ".blob");
+    const { id: chatId } = await startedChat(fixture.owner, "Charts");
+    const writer = await agentWriting(fixture.owner, chatId);
+    /** What of the graph's kept types the gate of a write of `changes` reads. */
+    const readWriting = async (
+      changes: Record<string, string>
+    ): Promise<{ entry: number; blob: number }> => {
+      const read = { entry: 0, blob: 0 };
+      const { FILES: files } = env;
+      env.FILES = new Proxy(files, {
+        get: (target, property): unknown => {
+          if (property === "get") {
+            return async (...args: Parameters<typeof target.get>) => {
+              read.entry += Number(args[0] === key);
+              read.blob += Number(args[0] === blobKey);
+              return await target.get(...args);
+            };
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      try {
+        const { revision } = await draftOf(env, fixture.app);
+        await saveDraft(env, fixture.app, revision, { changes }, writer);
+      } finally {
+        env.FILES = files;
+      }
+      return read;
+    };
+
+    // A page that imports the package: its check reads the blob. Then a
+    // note beside it: every build and every check part kept, the gate
+    // reads the entry alone.
+    const checking = await readWriting({
+      "src/routes/index.tsx":
+        showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double(2);`),
+    });
+    const cached = await readWriting({ "notes.md": "What the chart shows." });
+
+    expect({ checking: checking.blob > 0, cached }).toStrictEqual({
+      checking: true,
+      cached: { entry: 1, blob: 0 },
+    });
+  });
+
   it("check loosely, keeping nothing, where the App's kept package types can't be read now: the check still answers", async () => {
     const name = await typed();
     const files = withPage(

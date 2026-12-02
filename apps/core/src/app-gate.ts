@@ -819,9 +819,10 @@ export const gate = async (
     builds,
     ...(kept === undefined ? {} : { frame: kept }),
     // Nor one whose checks were handed none of the App's pinned package
-    // types, which it has and which weren't ready as it started.
+    // types, which it has: not kept as it started, or their blob unread.
     lasting:
       concluded(builds, registered) &&
-      (packageTypes === undefined || packageTypes.types !== undefined),
+      (packageTypes === undefined ||
+        (packageTypes.entry !== undefined && !packageTypes.missed())),
   };
 };
