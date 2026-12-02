@@ -422,7 +422,8 @@
       "requiredSecrets": [
         "ROUTER_SECRET",
         "BETTER_AUTH_SECRET",
-        "CAPABILITY_SIGNING_KEY"
+        "CAPABILITY_SIGNING_KEY",
+        "ADMIN_CALL_SECRET"
       ],
       "workersDev": true
     }

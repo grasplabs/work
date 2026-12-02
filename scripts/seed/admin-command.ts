@@ -1,7 +1,7 @@
 /**
  * A command to the local stack's onboarding, as Grasp's admin delivers it
  * (apps/admin's src/clients/commands.ts), and the snapshot it reads back:
- * each signed with the key derived from the local core's auth secret,
+ * each signed with the key derived from the local core's admin call secret,
  * which `.dev.vars` holds, for that purpose alone. A local stack takes
  * them without the router's secret. For the seeds and the lab only:
  * nothing but core on this machine is asked.
@@ -34,15 +34,15 @@ const devVars = path.resolve(import.meta.dirname, "../../apps/core/.dev.vars");
 /** The staff member Access would have let into the admin. */
 const defaultStaff = "staff@grasp.test";
 
-/** The local core's auth secret, from its `.dev.vars`. */
-const localAuthSecret = async (): Promise<string> => {
+/** The local core's admin call secret, from its `.dev.vars`. */
+const localAdminCallSecret = async (): Promise<string> => {
   const vars = await readFile(devVars, "utf-8");
   const line = vars
     .split("\n")
-    .find((each) => each.startsWith("BETTER_AUTH_SECRET="));
-  const secret = line?.slice("BETTER_AUTH_SECRET=".length).trim() ?? "";
+    .find((each) => each.startsWith("ADMIN_CALL_SECRET="));
+  const secret = line?.slice("ADMIN_CALL_SECRET=".length).trim() ?? "";
   if (secret === "") {
-    throw new Error(`No BETTER_AUTH_SECRET in ${devVars}`);
+    throw new Error(`No ADMIN_CALL_SECRET in ${devVars}`);
   }
   return secret.replaceAll(/^"|"$/gu, "");
 };
@@ -53,7 +53,9 @@ const signedPost = async (
   purpose: string,
   body: string
 ): Promise<Response> => {
-  const key = await hkdfHmacKey(await localAuthSecret(), purpose, ["sign"]);
+  const key = await hkdfHmacKey(await localAdminCallSecret(), purpose, [
+    "sign",
+  ]);
   const signature = toHex(
     new Uint8Array(
       await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))

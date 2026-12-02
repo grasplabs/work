@@ -190,7 +190,7 @@ describe("the secrets core checks signed requests against", () => {
   });
 
   it("refuses every admin call on a core with no admin call secret, as one on its own premises has", async () => {
-    const { ADMIN_CALL_SECRET: _none, ...withoutAdmin } = env;
+    const withoutAdmin: Env = { ...env, ADMIN_CALL_SECRET: "" };
 
     await expect(
       takes(

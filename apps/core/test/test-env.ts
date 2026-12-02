@@ -29,10 +29,4 @@ export const connectDb = (): D1Database => {
  * The secret the admin's calls are signed from, as vite.config.ts gives
  * core's test env (src/console-signed.ts, `adminSigned`).
  */
-export const adminCallSecret = (): string => {
-  const secret = env.ADMIN_CALL_SECRET;
-  if (secret === undefined) {
-    throw new TypeError("Expected ADMIN_CALL_SECRET in core's test env");
-  }
-  return secret;
-};
+export const adminCallSecret = (): string => env.ADMIN_CALL_SECRET;
