@@ -18,6 +18,7 @@ import { completeOwedRemovals } from "./brain-uploads.ts";
 import { sweepChannelLinks } from "./channels/accounts.ts";
 import { sweepChannelSignals } from "./channels/signals.ts";
 import { sweepStephenRequests } from "./channels/stephen-requests.ts";
+import { tellErasures } from "./chat-erasures.ts";
 import { drainAuditOutboxesNoticing } from "./connector-source-notices.ts";
 import { refreshDailySignals } from "./daily-signals.ts";
 import { readDirectories } from "./directory-people.ts";
@@ -115,6 +116,15 @@ export const clockTasks: readonly ClockTask<Env>[] = [
   },
   { name: "members.disconnects", period: "minute", run: retryDisconnects },
   { name: "members.erasures", period: "minute", run: retryErasures },
+  // Erasures in the Brain told to the chats that read what they took, once
+  // their grace is over (src/chat-erasures.ts).
+  {
+    name: "chats.erasures",
+    period: "minute",
+    run: async (env) => {
+      await tellErasures(env);
+    },
+  },
   // Shared uploads their uploaders removed, whose removal from the Brain,
   // or its record, is still owed (src/brain-uploads.ts).
   {

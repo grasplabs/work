@@ -263,6 +263,14 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.stephen_requests": { erased: "channels" },
   "core.stephen_request_cards": { erased: "channels" },
   "core.agent_held_starts": { erased: "workspace" },
+  // What each of their chats read, by what an erasure is told by
+  // (chat-erasures.ts): theirs alone, gone with their chats.
+  "core.chat_erasure_keys": { erased: "workspace" },
+  // An erasure owed to the chats that read what it took: keys and IDs
+  // only, gone once every chat was told (chat-erasures.ts).
+  "core.erasure_notices": {
+    kept: "an erasure's own record, by ID and key, gone once told",
+  },
   // A source is a pin (history-access.ts): a memory's pin names other
   // people by ID, its writer and the person whose word it is. Their
   // erasure removes neither; the IDs stay, as the company's records keep
@@ -759,6 +767,7 @@ export const reviewedPersonColumns: Readonly<
   "core.sign_in_addresses": ["user_id"],
   "core.action_invocations": ["person_id"],
   "core.agent_held_starts": ["person_id"],
+  "core.chat_erasure_keys": ["person_id"],
   "core.agents": ["changed_by", "made_by", "owner_id"],
   "core.agent_documents": ["added_by"],
   "core.agent_apps": ["changed_by"],

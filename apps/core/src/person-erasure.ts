@@ -42,6 +42,7 @@ import {
 } from "./brain-next.ts";
 import { endHandOversOf } from "./brain-sources.ts";
 import { channelThreadsOf } from "./channel-threads.ts";
+import { dropErasureKeys } from "./chat-erasures.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
 import {
   accounts,
@@ -689,6 +690,8 @@ const workspaceArea: ErasureStep = {
     // The workflow starts their chats' agents asked them to confirm, with
     // what each was asked to run with, in any workspace.
     await dropHeldStarts(env, { personId: userId });
+    // What their chats read, by what an erasure is told by.
+    await dropErasureKeys(env, { personId: userId });
     // The wake-ups that worked for them: no agent wakes for someone gone.
     await dropAgentWakesFor(env, userId);
     // Their own agents, with what each was given to answer from: nobody

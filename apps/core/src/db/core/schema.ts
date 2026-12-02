@@ -3919,6 +3919,44 @@ export const agentHeldStarts = sqliteTable(
 );
 
 /**
+ * What each chat's code read, by what an erasure is told by
+ * (chat-erasures.ts `erasureKeysOf`): `source:`, `writer:` and `person:`
+ * keys, and the chat's person, whose own store an erasure may empty. Only
+ * which chats an erasure may touch, so each is told at once
+ * (`erasure_notices`); whether one did is the chat's own check. The
+ * person's own: goes with the chat and with the person.
+ */
+export const chatErasureKeys = sqliteTable(
+  "chat_erasure_keys",
+  {
+    key: text().notNull(),
+    personId: text("person_id").notNull(),
+    ...chatColumns(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.key, table.personId, table.workspaceId, table.chatId],
+    }),
+    index("chat_erasure_keys_person").on(table.personId),
+    index("chat_erasure_keys_chat").on(table.workspaceId, table.chatId),
+  ]
+);
+
+/**
+ * An erasure of the Brain's, owed to the chats that read what it took
+ * (chat-erasures.ts): kept before the Brain is asked, and gone once every
+ * chat its keys and people find was told. IDs and keys only.
+ */
+export const erasureNotices = sqliteTable("erasure_notices", {
+  id: text().primaryKey(),
+  /** What it took, as `chat_erasure_keys.key`. */
+  keys: text({ mode: "json" }).$type<string[]>().notNull(),
+  /** Whose own store it took from: every chat of theirs that read. */
+  people: text({ mode: "json" }).$type<string[]>().notNull(),
+  createdAt: timestamp("created_at").notNull(),
+});
+
+/**
  * Where an event stands for a connector trigger, or a message for an email
  * trigger, that didn't start its run (src/workflows/connector-triggers.ts,
  * `startOnce`), by the trigger and the event's key: held back at its

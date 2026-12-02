@@ -28,6 +28,7 @@ import type {
 import { audienceOf } from "./chat-audiences.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import { personErasures } from "./db/core/schema.ts";
+import { erasureKey } from "./erasure-notices.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { refusedOr } from "./refused.ts";
 import {
@@ -884,6 +885,40 @@ const memoryPinOf = (source: string): MemoryPin | undefined =>
 /** A pinned version's source, as one string. */
 const sourceKey = ({ producer, id }: SourceVersionRef["source"]): string =>
   JSON.stringify([producer, id]);
+
+/**
+ * What an erasure is told by of the pins in `sourceIds` (`erasedSources`):
+ * `source:` a version's source, or the one a memory was drawn from;
+ * `writer:` a memory's writer; `person:` a person told of, or whose word a
+ * memory is. Only which chats an erasure may touch (chat-erasures.ts):
+ * whether it did is `erasedSources`'.
+ */
+export const erasureKeysOf = (sourceIds: readonly string[]): string[] => [
+  ...new Set(
+    sourceIds.flatMap((source): string[] => {
+      const version = versionPinOf(source);
+      if (version !== undefined) {
+        return [erasureKey.source(version.source)];
+      }
+      const person = brainPersonOf(source);
+      if (person !== undefined) {
+        return [erasureKey.person(person)];
+      }
+      const basis = memoryPinOf(source)?.basis;
+      if (basis === undefined || basis === null) {
+        return [];
+      }
+      const { speaker } = basis;
+      return [
+        ...(basis.source === null ? [] : [erasureKey.source(basis.source)]),
+        ...(basis.writer === null ? [] : [erasureKey.writer(basis.writer)]),
+        ...(speaker.kind === "internal"
+          ? [erasureKey.person(speaker.person)]
+          : []),
+      ];
+    })
+  ),
+];
 
 /**
  * Of the new Brain's pins in `sourceIds`, those whose content an erasure

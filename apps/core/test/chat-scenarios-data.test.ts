@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { withheldResult } from "../src/agent.ts";
 import { addSource, eraseSource } from "../src/brain-next.ts";
 import type { SourceRef } from "../src/brain-next.ts";
+import { erasureGraceMs, tellErasures } from "../src/chat-erasures.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { codeStep, model, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
@@ -129,6 +130,12 @@ const saidIn = (tab: Tab) =>
     .filter(({ role, text }) => role !== "assistant" || text !== "")
     .map(({ role, text }) => ({ role, text }));
 
+/** How many erasures are still owed to the chats that read what they took. */
+const owed = async (): Promise<number> =>
+  await env.DB.prepare("SELECT count(*) AS owed FROM erasure_notices")
+    .first<{ owed: number }>()
+    .then((row) => row?.owed ?? 0);
+
 describe("what a chat read, once erased or no longer readable", slow, () => {
   it("is sent to no tab and no model after, the tab open meanwhile included once the chat is opened again", async () => {
     const ann = await member(idp);
@@ -179,6 +186,56 @@ describe("what a chat read, once erased or no longer readable", slow, () => {
       receivedSince: [false, false],
       sentSince: false,
     });
+  });
+
+  it("is taken from a tab open as it lands, nothing else asked of the chat, once the erasure is told after its grace", async () => {
+    const ann = await member(idp);
+    const chat = await chatThatRead(ann, says("Ok."));
+    const before = resultIn(chat.tab);
+
+    await chat.erase();
+    const noted = await owed();
+    // Not before its grace: a read the Brain answered just before may not
+    // have kept its keys yet.
+    const now = Date.now();
+    await tellErasures(env, now);
+    const inGrace = await owed();
+    await tellErasures(env, now + erasureGraceMs);
+    await vi.waitFor(
+      () => {
+        expect(resultIn(chat.tab)).toBe(withheldResult);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+
+    expect({
+      before: before === withheldResult,
+      inGrace: inGrace >= noted && noted > 0,
+      told: await owed(),
+    }).toStrictEqual({ before: false, inGrace: true, told: 0 });
+  });
+
+  it("keeps what a chat read for an erasure to find it by only as long as the chat", async () => {
+    const ann = await member(idp);
+    const chat = await chatThatRead(ann, says("Ok."));
+    const kept = async () =>
+      await env.DB.prepare(
+        "SELECT count(*) AS kept FROM chat_erasure_keys WHERE chat_id = ?"
+      )
+        .bind(chat.chatId)
+        .first<{ kept: number }>()
+        .then((row) => row?.kept ?? 0);
+    const before = await kept();
+
+    await ann.api.chats.remove(chat.chatId);
+    await vi.waitFor(
+      async () => {
+        await expect(kept()).resolves.toBe(0);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+
+    expect(before).toBeGreaterThan(0);
   });
 
   it("is shown on to its person once their access to it is withdrawn, as they read it while they could, but sent to no model again", async () => {

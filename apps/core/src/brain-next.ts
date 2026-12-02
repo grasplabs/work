@@ -184,6 +184,7 @@ import {
   questionVectorMs,
   questionVectorOf,
 } from "./embedder.ts";
+import { erasureKey, noteErasure } from "./erasure-notices.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { brainSpendByPurpose, spendMonth } from "./model-spend.ts";
 import { defaultModelOf, modelSettings, models } from "./models.ts";
@@ -2258,7 +2259,7 @@ const erasedFromOwnStore = async (
  * the Brain's store can bring the source back.
  */
 export const eraseSource = async (
-  env: BrainEnv,
+  env: BrainEnv & Pick<Env, "DB">,
   erased: {
     source: SourceRef;
     readers: SourceReaders;
@@ -2277,14 +2278,21 @@ export const eraseSource = async (
     erased
   );
   const request = { source: sourceKeyOf(source), reason };
-  if (readers.kind === "owner") {
-    await erasedFromOwnStore(env, readers.personId, {
-      ...request,
-      ...(asGroup === undefined ? {} : { asGroup }),
-    });
-    return;
-  }
-  await brain(env).eraseSource(request);
+  await (readers.kind === "owner"
+    ? erasedFromOwnStore(env, readers.personId, {
+        ...request,
+        ...(asGroup === undefined ? {} : { asGroup }),
+      })
+    : brain(env).eraseSource(request));
+  // Told to the chats that read it once done (chat-erasures.ts): a group's
+  // every source is its person's, whose chats are all told.
+  await noteErasure(env, {
+    keys: [erasureKey.source(source)],
+    people:
+      asGroup === undefined || readers.kind !== "owner"
+        ? []
+        : [readers.personId],
+  });
 };
 
 const sourceRemovalSchema = z.strictObject({
@@ -2377,7 +2385,7 @@ const ownGroupErasureSchema = z.strictObject({
  * be repeated until it answers.
  */
 export const eraseOwnGroup = async (
-  env: BrainEnv,
+  env: BrainEnv & Pick<Env, "DB">,
   erased: { personId: string; group: SourceRef; reason: ErasureReason }
 ): Promise<number> => {
   const { personId, group, reason } = checked(ownGroupErasureSchema, erased);
@@ -2389,6 +2397,7 @@ export const eraseOwnGroup = async (
   if (answered === undefined) {
     throw new Error("A person's own store answers what it erased");
   }
+  await noteErasure(env, { keys: [], people: [personId] });
   return answered.sources;
 };
 
@@ -2427,6 +2436,10 @@ export const erasePerson = async (
   // the row again (the store counts its report as a write under way). A
   // failure throws, and the caller's retry removes it.
   await forgetOwnStoreHealth(env, personId);
+  await noteErasure(env, {
+    keys: [erasureKey.person(personId)],
+    people: [personId],
+  });
   return "erased";
 };
 
@@ -2449,10 +2462,16 @@ const sharedPersonErasureSchema = z.strictObject({
  * answers.
  */
 export const eraseWriter = async (
-  env: BrainEnv,
+  env: BrainEnv & Pick<Env, "DB">,
   erased: { writer: string; reason: ErasureReason; change: string }
-): Promise<Awaited<ReturnType<Brain["eraseWriter"]>>> =>
-  await brain(env).eraseWriter(erased);
+): Promise<Awaited<ReturnType<Brain["eraseWriter"]>>> => {
+  const answered = await brain(env).eraseWriter(erased);
+  await noteErasure(env, {
+    keys: [erasureKey.writer(erased.writer)],
+    people: [],
+  });
+  return answered;
+};
 
 /**
  * Whether a person's erasure asked for at `askedAt` has had their own store
@@ -4400,7 +4419,7 @@ const handOverPriority: HandOverPriority = "conversation";
  * `readers` say holds it.
  */
 const closeKey = async (
-  env: BrainEnv,
+  env: BrainEnv & Pick<Env, "DB">,
   source: SourceRef,
   readers: SourceReaders
 ): Promise<void> => {
@@ -7001,6 +7020,7 @@ export const erasePersonShared = async (
     reason: "person_erased",
     ...(events === undefined ? {} : { events }),
   });
+  await noteErasure(env, { keys: [erasureKey.person(personId)], people: [] });
 };
 
 /** Deletes every event the Brain keeps past its time: core's clock runs it. */

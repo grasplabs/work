@@ -49,7 +49,7 @@ export { removalsMax as runRemovalsMax } from "./brain-next.ts";
  * for it is refused. Safe to repeat.
  */
 export const removeRunSources = async (
-  env: Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">,
+  env: Pick<Env, "BRAIN_STORE" | "DB" | "DURABLE_OBJECT_JURISDICTION">,
   personId: string,
   runIds: readonly string[]
 ): Promise<void> => {
@@ -178,7 +178,7 @@ export const chatTurnOf = (
  * failed, and the chat must stay until a repeat returns. Safe to repeat.
  */
 export const eraseChat = async (
-  env: Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">,
+  env: Pick<Env, "BRAIN_STORE" | "DB" | "DURABLE_OBJECT_JURISDICTION">,
   personId: string,
   chatId: string,
   producer: OwnProducer = "chat"
@@ -217,7 +217,7 @@ export const captureGroupOf = (connectionId: string): SourceRef => {
  * (audit-outbox.ts). Safe to repeat.
  */
 export const eraseCaptures = async (
-  env: Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">,
+  env: Pick<Env, "BRAIN_STORE" | "DB" | "DURABLE_OBJECT_JURISDICTION">,
   personId: string,
   connectionId: string
 ): Promise<number> =>
@@ -241,7 +241,7 @@ export const erasingAtOnce = 8;
  * erased again alike, so whoever retries passes them all again.
  */
 export const eraseSources = async (
-  env: Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">,
+  env: Pick<Env, "BRAIN_STORE" | "DB" | "DURABLE_OBJECT_JURISDICTION">,
   sources: readonly { source: SourceRef; readers: SourceReaders }[],
   reason: ErasureReason
 ): Promise<void> => {

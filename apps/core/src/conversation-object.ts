@@ -25,6 +25,10 @@ export abstract class ConversationObject extends DurableObject<Env> {
   /** The object's conversation, which its agent runs in. */
   protected abstract readonly conversation: AgentConversation;
 
+  async applyErasures() {
+    await this.conversation.applyErasures();
+  }
+
   async holdAppCall(...args: Parameters<AgentConversation["holdAppCall"]>) {
     return await this.conversation.holdAppCall(...args);
   }

@@ -67,6 +67,7 @@ import type {
   RunOutput,
 } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
+import { dropErasureKeys, keepErasureKeys } from "./chat-erasures.ts";
 import type {
   ChatHarness,
   ChatHost,
@@ -1242,6 +1243,9 @@ export class AgentConversation {
     await this.ownedBy(personId);
     const { call } = this.runs.admit(runId);
     if (call === "open") {
+      // Kept for an erasure to find the chat by, before the read is
+      // handed over (chat-erasures.ts).
+      await keepErasureKeys(this.#env, this.ref(), personId, ids);
       const used = this.runs.recordSources(runId, ids, runReads);
       this.#shownProvenance = undefined;
       // What its answers may hold changed: its followers are sent it.
@@ -1265,6 +1269,7 @@ export class AgentConversation {
     await this.ownedBy(personId);
     const { call } = this.runs.admit(runId);
     if (call === "open") {
+      await keepErasureKeys(this.#env, this.ref(), personId, ids);
       await this.#memoriesUsed(this.runs.recordRunReads(runId, ids));
     }
     return call;
@@ -1879,6 +1884,18 @@ export class AgentConversation {
   // (private-reads.ts): for good once set, kept with what the chat is. A
   // chat its object doesn't have answers `undefined`, and whatever asked
   // is refused.
+
+  /**
+   * Takes in what an erasure in the Brain may have taken of what the chat
+   * read (chat-erasures.ts `tellErasures`): checked as when it is opened
+   * (`withholdErased`), its open pages sent what reads otherwise. Nothing
+   * for a chat its object no longer holds.
+   */
+  async applyErasures(): Promise<void> {
+    if ((await this.factsOrNone()) !== undefined && !this.erasing) {
+      await this.withholdErased();
+    }
+  }
 
   /** Whether this object holds its chat, which its turns work in (work-contexts.ts). */
   async holdsChat(): Promise<boolean> {
@@ -3327,4 +3344,5 @@ export const deleteOutside = async (
     "chat_deleted"
   );
   await dropHeldStarts(env, { chat: ref });
+  await dropErasureKeys(env, { chat: ref });
 };
