@@ -10,8 +10,6 @@ import { isDraftFault } from "@grasp-os/shared/functions";
 import {
   appFunctionPath,
   pageErrors,
-  pageFrameMessage,
-  pageFramePath,
   pageLeaseHeader,
   pageLimits,
   pagePersonHeader,
@@ -26,14 +24,8 @@ import { wait as pauseFor, reconnectDelay } from "../core.ts";
 import { answerInWords, codeText, inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { frameActs } from "./frame-acts.ts";
-import {
-  inTime,
-  isMounted,
-  readyOf,
-  stage,
-  StageTimeoutError,
-} from "./frame-stages.ts";
-import type { ExpectedStart } from "./frame-stages.ts";
+import { inTime, StageTimeoutError } from "./frame-stages.ts";
+import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
 import { frameGesture, openFilePort } from "./page-files.ts";
@@ -1150,8 +1142,6 @@ const runFrame = <Bundle extends FrameCode>(
 ): (() => void) => {
   const stopped = new AbortController();
   const cleanups: (() => void)[] = [];
-  const frameWindow = (): unknown => frame.contentWindow;
-
   // How long each stage of the start took, from its start, told once
   // with how it ended (`FrameSource.started`).
   const begun = performance.now();
@@ -1247,10 +1237,6 @@ const runFrame = <Bundle extends FrameCode>(
   );
 
   const start = async (): Promise<void> => {
-    // Made up here for this start, and read back from the frame only to
-    // compare: which load of the frame, and which start of it.
-    const load = crypto.randomUUID();
-    const generation = crypto.randomUUID();
     // The frame's document holds the build core opened, so it loads once
     // core said which.
     const bundle = await inTime(
@@ -1264,100 +1250,68 @@ const runFrame = <Bundle extends FrameCode>(
     if (stopped.signal.aborted) {
       return;
     }
-    // Whether the frame's browser enforces what keeps a page from making
-    // a document of its own (core's page-frame.ts): one that doesn't
-    // starts nothing, and the page says the browser is too old.
-    let supported = true;
-    const ready = stage(
-      "ready",
-      (message) => {
-        const said = readyOf(message, frameWindow, load);
-        supported = said?.supported ?? supported;
-        return said !== undefined;
+    let running: Connected["running"];
+    const started = await startFrame(frame, bundle, stopped.signal, {
+      ready: () => {
+        took.readyMs = since();
       },
-      window,
-      stopped.signal
-    );
-    // Only now: the page listens before the frame can say it's ready.
-    frame.src = `${pageFramePath}?${new URLSearchParams({
-      load,
-      artifact: bundle.artifact,
-      token: bundle.frameToken,
-      // The page's language, which the kit's helpers in the frame speak.
-      lang: document.documentElement.lang,
-    })}`;
-    await ready;
-    took.readyMs = since();
-    if (stopped.signal.aborted) {
-      return;
-    }
-    if (!supported) {
+      ports: () => {
+        // The person's acts in the frame over a port of their own, which
+        // only the frame's bootstrap holds (frame-acts.ts).
+        const actPorts = new MessageChannel();
+        const acts = frameActs(actPorts.port1, () => performance.now());
+        cleanups.push(acts.close);
+        const connected = source.connect(
+          link,
+          bundle,
+          refused,
+          cleanups,
+          acts.take
+        );
+        ({ running } = connected);
+        const { target, files: channel, links } = connected;
+        const { port1, port2 } = new MessageChannel();
+        cleanups.push(
+          openBridge(port1, target, () => {
+            fail({ status: "failed", reason: "disconnected" });
+          })
+        );
+        // The frame's files go over a port of their own, as `Blob`s, never
+        // in the bridge's text (page-files.ts).
+        const files = new MessageChannel();
+        // Asked for by the person in this frame: a click (activation) with
+        // the frame focused, never one elsewhere on the page.
+        const gesture = frameGesture(frame, {
+          events: window,
+          active: () => navigator.userActivation.isActive,
+          focused: () => document.activeElement,
+          now: () => performance.now(),
+        });
+        // Its links over a third port: the page alone decides whether the
+        // person asked, and opens (page-links.ts).
+        const linkPorts = new MessageChannel();
+        cleanups.push(
+          gesture.close,
+          openFilePort(files.port1, channel, gesture.take),
+          openLinkPort(linkPorts.port1, links?.channel, {
+            take: gesture.take,
+            active: () => navigator.userActivation.isActive,
+            confirm: async (asked) =>
+              links === undefined ? false : await links.confirm(asked),
+            open: openOutside,
+          })
+        );
+        return [port2, files.port2, linkPorts.port2, actPorts.port2];
+      },
+      posted: () => {
+        onOpened(bundle.name);
+      },
+    });
+    if (started === "unsupported") {
       fail({ status: "failed", reason: "unsupported" });
       return;
     }
-    const expected: ExpectedStart = {
-      load,
-      artifact: bundle.artifact,
-      generation,
-    };
-    // The person's acts in the frame over a port of their own, which only
-    // the frame's bootstrap holds (frame-acts.ts).
-    const actPorts = new MessageChannel();
-    const acts = frameActs(actPorts.port1, () => performance.now());
-    cleanups.push(acts.close);
-    const {
-      target,
-      running,
-      files: channel,
-      links,
-    } = source.connect(link, bundle, refused, cleanups, acts.take);
-    const { port1, port2 } = new MessageChannel();
-    cleanups.push(
-      openBridge(port1, target, () => {
-        fail({ status: "failed", reason: "disconnected" });
-      })
-    );
-    // The frame's files go over a port of their own, as `Blob`s, never in
-    // the bridge's text (page-files.ts).
-    const files = new MessageChannel();
-    // Asked for by the person in this frame: a click (activation) with the
-    // frame focused, never one elsewhere on the page.
-    const gesture = frameGesture(frame, {
-      events: window,
-      active: () => navigator.userActivation.isActive,
-      focused: () => document.activeElement,
-      now: () => performance.now(),
-    });
-    // Its links over a third port: the page alone decides whether the
-    // person asked, and opens (page-links.ts).
-    const linkPorts = new MessageChannel();
-    cleanups.push(
-      gesture.close,
-      openFilePort(files.port1, channel, gesture.take),
-      openLinkPort(linkPorts.port1, links?.channel, {
-        take: gesture.take,
-        active: () => navigator.userActivation.isActive,
-        confirm: async (asked) =>
-          links === undefined ? false : await links.confirm(asked),
-        open: openOutside,
-      })
-    );
-    const mounted = stage(
-      "mounted",
-      (message) => isMounted(message, frameWindow, expected),
-      window,
-      stopped.signal
-    );
-    frame.contentWindow?.postMessage(
-      { type: pageFrameMessage, ...expected },
-      "*",
-      [port2, files.port2, linkPorts.port2, actPorts.port2]
-    );
-    onOpened(bundle.name);
-    // Running only once the page has rendered, never because its frame
-    // was started.
-    await mounted;
-    if (stopped.signal.aborted) {
+    if (started === "stopped") {
       return;
     }
     took.mountedMs = since();

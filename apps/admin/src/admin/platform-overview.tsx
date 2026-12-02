@@ -9,6 +9,7 @@
  * admin recorded and what each account answers live: names and counts,
  * no person and nothing anyone wrote.
  */
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Empty,
@@ -33,13 +34,12 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
 import type { GridRow, LiveStatus } from "../clients/grid.ts";
-import { formatTime } from "../releases/format.ts";
 import type { ImportFailure } from "../releases/queries.ts";
-import { channelWords } from "../rollout/channel-words.ts";
 import type { ChannelProgress } from "../rollout/progress.ts";
 import { Channels, openWords, RecentChanges } from "./channel-parts.tsx";
 import { LoadingLines, UnreadSection } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";
+import { formatTime } from "./format.ts";
 import { PagePart, PartNote } from "./page-part.tsx";
 import { channelsId } from "./platform-nav.tsx";
 import { needWords, StandingMark } from "./platform-parts.tsx";

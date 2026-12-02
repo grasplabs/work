@@ -11,6 +11,9 @@
  * drift, shared secrets), as the admin's grid read it.
  */
 
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import {
   AlertDialog,
@@ -60,19 +63,16 @@ import type { TeamsBot } from "../clients/teams-bot.ts";
 import { useSettingsAction } from "../clients/use-action.ts";
 import type { StaffWindow } from "../deploy/core-config.ts";
 import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
-import { formatTime } from "../releases/format.ts";
-import { releaseName } from "../releases/version.ts";
 import type { Change } from "../rollout/change.ts";
-import { channelIds } from "../rollout/channel-ids.ts";
-import type { Channel } from "../rollout/channel-ids.ts";
-import { channelWords } from "../rollout/channel-words.ts";
 import type { ClientDriftState } from "../rollout/drift.ts";
 import { pinClientFn, setChannelFn } from "../rollout/functions.ts";
 import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh } from "../use-action.ts";
 import { ChangeDialog } from "./change-dialog.tsx";
+import { formatTime } from "./format.ts";
 import { Actions, Facts, Failure, FormStack, Group } from "./setup-parts.tsx";
 import type { Fact } from "./setup-parts.tsx";
+import { releaseName } from "./version.ts";
 
 const styles = stylex.create({
   // As wide as its longest choice, beside its buttons.

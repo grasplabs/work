@@ -116,6 +116,11 @@ export default defineProject({
           ADMIN_MIGRATIONS: migrations,
           CORE_MIGRATION_FILES: coreMigrationFiles,
         },
+        // The router the admin calls organizations' cores through, which
+        // each test's fake answers in place of (test/cloudflare-api-mock.ts).
+        serviceBindings: {
+          ROUTER: () => new Response("No router in the tests", { status: 502 }),
+        },
         // Where the fake Cloudflare API runs client D1 queries, one for
         // each database it holds at once (test/cloudflare-api-workers.ts).
         d1Databases: {

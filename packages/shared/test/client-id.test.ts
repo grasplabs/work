@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { clientIdProblem } from "../src/provision/client-id.ts";
+import { clientIdProblem } from "../src/deployer/client-id.ts";
 
 describe("a web address the create page checks as it is typed", () => {
   it("is refused, in plain words, where the server would refuse it", () => {

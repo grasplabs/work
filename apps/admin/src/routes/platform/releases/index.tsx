@@ -1,3 +1,6 @@
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Item,
@@ -10,15 +13,12 @@ import {
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { PageLoading } from "../../../admin/failure.tsx";
+import { formatTime } from "../../../admin/format.ts";
 import { EmptyPart, PagePart } from "../../../admin/page-part.tsx";
 import { PlatformPage, platformCrumb } from "../../../admin/platform-nav.tsx";
-import { formatTime } from "../../../releases/format.ts";
+import { releaseTitle } from "../../../admin/version.ts";
 import { fetchReleases } from "../../../releases/functions.ts";
 import type { ReleaseSummary } from "../../../releases/queries.ts";
-import { releaseTitle } from "../../../releases/version.ts";
-import { channelIds } from "../../../rollout/channel-ids.ts";
-import type { Channel } from "../../../rollout/channel-ids.ts";
-import { channelWords } from "../../../rollout/channel-words.ts";
 
 /** One release, a row to its page: when CI built it and what it holds, the channels it has been on at its end. */
 const ReleaseRow = ({

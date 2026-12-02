@@ -283,11 +283,9 @@ export interface AppOverview {
   picture: string | null;
 }
 
-// A picture of each published App version, for the Apps overview's cards:
-// the builder's browser takes it from the preview as they publish and
-// hands it to core (`AppsApi.setVersionPicture`), which keeps it as its
-// bytes say it is, never as a name or a type anyone gives. No SVG: it can
-// carry script. No GIF: a card shows one still picture.
+// One picture of each App's published version, for its card (core's
+// app-pictures.ts). Its type is told by its bytes. No SVG: it can carry
+// script. No GIF: a card shows one still picture.
 
 /** The types an App's picture may be, told by its header. */
 export const appPictureTypes = [
@@ -661,15 +659,13 @@ export interface AppsApi {
    */
   setLink: (app: string, link: string | null) => Promise<App>;
   /**
-   * Keeps `image` as the picture of `version` of the App, a published
-   * one, for whoever may publish the App, in place of any it had: a PNG,
-   * JPEG or WebP, told by its bytes, of at most {@link appPictureMaxBytes}
-   * and {@link appPictureMaxPixels} pixels a side, refused with
-   * `app.picture_invalid` otherwise, and `version.unpublished` for a
-   * version not published. Audited. Answers where it is read
-   * (`appPicturePath`).
+   * Keeps `image` as the picture of the App's current, published
+   * `version` while it has none (`app.conflict` once it has); editors
+   * only. A PNG, JPEG or WebP within {@link appPictureMaxBytes} and
+   * {@link appPictureMaxPixels}, else `app.picture_invalid`. Answers
+   * `appPicturePath`.
    */
-  setVersionPicture: (
+  setPicture: (
     app: string,
     version: number,
     image: Uint8Array

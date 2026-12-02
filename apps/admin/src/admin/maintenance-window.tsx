@@ -1,3 +1,5 @@
+import { weekdays } from "@grasp-os/shared/deployer/weekdays";
+import type { Weekday } from "@grasp-os/shared/deployer/weekdays";
 import {
   Alert,
   AlertAction,
@@ -47,8 +49,6 @@ import { useState } from "react";
 import type { ClientSetup } from "../clients/setup.ts";
 import { deployOutsideWindowFn, setWindowFn } from "../rollout/functions.ts";
 import { useRolloutAction } from "../rollout/use-action.ts";
-import { weekdays } from "../rollout/weekdays.ts";
-import type { Weekday } from "../rollout/weekdays.ts";
 import type { MaintenanceWindow } from "../rollout/windows.ts";
 import { thenRefresh } from "../use-action.ts";
 import type { Refresh } from "./setup-actions.tsx";

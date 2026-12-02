@@ -26,7 +26,7 @@ import type {
 } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
-import type { Api, RouteText, VendorErrors } from "./api.ts";
+import type { Api, ApiConnector, RouteText, VendorErrors } from "./api.ts";
 import { isClosed } from "./closed-schema.ts";
 import { fromBase64 } from "./content.ts";
 import type { ConnectorEvent } from "./event.ts";
@@ -307,17 +307,6 @@ export type ToolDeclaration<
   Routes extends readonly RouteText[] = readonly RouteText[],
 > = ReadTool<Args, Returns, Routes> | WriteTool<Args, Returns, Routes>;
 
-/**
- * What a tool knows of its connector: its name, the hosts it may reach,
- * the path its routes are under, and how its vendor's error answers read.
- */
-interface ToolConnector {
-  title: string;
-  hosts: readonly string[];
-  base?: string;
-  errors?: VendorErrors;
-}
-
 /** A tool, as `tool` declares it and `defineConnector` takes it. */
 export interface ConnectorTool {
   /** Whether it only reads: only such a tool may carry an event. */
@@ -331,7 +320,7 @@ export interface ConnectorTool {
   readonly args: Readonly<Record<string, ValueDescriptor>>;
   readonly returns: ValueDescriptor;
   /** The tool as the runtime's server serves it, named `name` on `connector`. */
-  readonly serve: (name: string, connector: ToolConnector) => Tool;
+  readonly serve: (name: string, connector: ApiConnector) => Tool;
 }
 
 const methodOf = (route: string): string => route.split(" ", 1)[0] ?? "";
@@ -997,7 +986,7 @@ const builtTool = <
   Returns extends AnySchema,
   Routes extends readonly RouteText[],
 >(
-  connector: ToolConnector,
+  connector: ApiConnector,
   name: string,
   declaration: ToolDeclaration<Args, Returns, Routes>
 ): Tool => {
@@ -1098,17 +1087,11 @@ const builtTool = <
         find === undefined
           ? undefined
           : async (data: typeof parsed.value, effect: { key: string }) => {
-              const found = await find(
-                data,
-                apiFor(
-                  connector.title,
-                  connector.hosts,
-                  reads,
-                  connector.base,
-                  connector.errors
-                ).api,
-                { key: effect.key, stamp: meta.stamp, changed }
-              );
+              const found = await find(data, apiFor(connector, reads).api, {
+                key: effect.key,
+                stamp: meta.stamp,
+                changed,
+              });
               return found === null ? null : { output: found };
             },
         parsed.value,
@@ -1119,13 +1102,7 @@ const builtTool = <
       }
       ({ output } = looked);
     } else {
-      const { api, wrote } = apiFor(
-        connector.title,
-        connector.hosts,
-        routes,
-        connector.base,
-        connector.errors
-      );
+      const { api, wrote } = apiFor(connector, routes);
       try {
         output = await handler(parsed.value, api, {
           key: meta.key,
@@ -1227,25 +1204,15 @@ export interface DefinedConnector extends Connector {
  */
 const addressesReaderOf = (
   { routes: declared, handler }: AddressesDeclaration,
-  {
-    title,
-    hosts,
-    base,
-    errors,
-  }: {
-    title: string;
-    hosts: readonly string[];
-    base: string | undefined;
-    errors: VendorErrors | undefined;
-  }
+  connector: ApiConnector
 ): AddressesReader => {
-  const routes = declared.map((route) => routeOf(route, hosts, base));
+  const routes = declared.map((route) =>
+    routeOf(route, connector.hosts, connector.base)
+  );
   return {
     routes,
     read: async () => {
-      const { receives, sends } = await handler(
-        apiFor(title, hosts, routes, base, errors).api
-      );
+      const { receives, sends } = await handler(apiFor(connector, routes).api);
       return { receives: [...receives], sends: [...sends] };
     },
   };
@@ -1281,22 +1248,36 @@ const serveDeclared = (
       }
     }
   }
+  // An MCP server's sign-in is its own, sent by connect's MCP client: no
+  // credential of a connection goes through the egress.
+  const credentialHosts =
+    declaration.mcp === undefined
+      ? (declaration.auth.hosts ?? (hosts.length === 1 ? hosts : undefined))
+      : [];
+  // None is refused below, after its tools and events are served: a route
+  // to a host it doesn't list says so before anything about where its
+  // credential goes, and nothing served is used once it is refused.
+  const connector: ApiConnector = {
+    title,
+    hosts,
+    credentialHosts: credentialHosts ?? [],
+    base,
+    errors,
+  };
   // Each tool by its name, read and built when first served: outside a
   // connector's isolate that is now, so `defineConnector` throws for a tool
-  // that breaks the contract, and its tools first, so a route to a host it
-  // doesn't list says so before anything about where its credential goes
-  // (manifest-check.ts). In the isolate it is when the call reads it: an
-  // isolate serves one call and reads only the tool it calls, or every
-  // tool's description for `tools/list`. A generated connector's tools are
-  // getters (the compiler's openapi-source.ts), so an unread one costs
-  // nothing.
+  // that breaks the contract (manifest-check.ts). In the isolate it is when
+  // the call reads it: an isolate serves one call and reads only the tool
+  // it calls, or every tool's description for `tools/list`. A generated
+  // connector's tools are getters (the compiler's openapi-source.ts), so an
+  // unread one costs nothing.
   const served = Object.keys(tools).map((toolName): Tool => {
     const build = builtOnce(() => {
       const each = tools[toolName];
       if (each === undefined) {
         throw new Error(`${toolName} isn't a tool`);
       }
-      return each.serve(toolName, { title, hosts, base, errors });
+      return each.serve(toolName, connector);
     });
     return {
       name: toolName,
@@ -1322,19 +1303,10 @@ const serveDeclared = (
       );
     }
     return each.serve(eventName, {
-      title,
-      hosts,
-      base,
-      errors,
+      ...connector,
       read: { routes: read.routes, resource: read.resource },
     });
   });
-  // An MCP server's sign-in is its own, sent by connect's MCP client: no
-  // credential of a connection goes through the egress.
-  const credentialHosts =
-    declaration.mcp === undefined
-      ? (declaration.auth.hosts ?? (hosts.length === 1 ? hosts : undefined))
-      : [];
   if (credentialHosts === undefined) {
     throw new Error(
       "The connector has several hosts: its auth names those its credential goes to (hosts)"
@@ -1368,9 +1340,7 @@ const serveDeclared = (
       served,
       nativeSyncs,
       servedEvents,
-      reader === undefined
-        ? undefined
-        : addressesReaderOf(reader, { title, hosts, base, errors })
+      reader === undefined ? undefined : addressesReaderOf(reader, connector)
     ),
     { declaration }
   );

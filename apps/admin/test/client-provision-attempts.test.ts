@@ -1,3 +1,4 @@
+import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
 import { NonRetryableError } from "@grasp-os/workerflow/errors";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -9,7 +10,6 @@ import { MissingStoreSecretError } from "../src/deploy/context.ts";
 import { DeployError } from "../src/deploy/errors.ts";
 import { recordUnstarted } from "../src/hosting/operation.ts";
 import { provisioningProgress } from "../src/hosting/progress.ts";
-import { operationErrorWords } from "../src/hosting/words.ts";
 import { provisionPlacedClient } from "../src/hosting/workflow.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
 import { takeAttempt } from "../src/runners.ts";

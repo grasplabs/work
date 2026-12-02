@@ -15,7 +15,7 @@ import {
   RadioGroupItem,
 } from "@grasp-os/ui/components/radio-group";
 
-import type { OrganizationHosting } from "./organization.ts";
+import type { OrganizationHosting } from "../hosting/organization.ts";
 
 /** The choice itself, controlled by `value`. */
 export const HostingChoice = ({

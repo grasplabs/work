@@ -60,7 +60,8 @@ export interface SpendInput {
           | "agent_builder"
           | "opportunities"
           | "dictation";
-      };
+      }
+    | { platform: "app_picture"; app: string };
   /** The App's model binding the call is made through. */
   binding?: { app: string; alias: string };
 }
@@ -278,6 +279,13 @@ export const chatTurnPurpose = "chat.turn";
  * spend with its turns.
  */
 export const chatTitlePurpose = "chat.title";
+
+/**
+ * What an App card's sample records are made for (app-picture-samples.ts):
+ * counted in the month's total and its day, for the builder who asked,
+ * each call's audit event naming the App.
+ */
+export const appPicturePurpose = "app.picture";
 
 /** The day `at` falls on in `timeZone`, one the runtime knows: `YYYY-MM-DD`. */
 const dayIn = (timeZone: string, at: Date): string =>

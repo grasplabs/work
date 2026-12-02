@@ -26,6 +26,7 @@
  * for an alert.
  */
 import "@tanstack/react-start/server-only";
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import { log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
 import { and, eq, ne, or, sql } from "drizzle-orm";
@@ -39,7 +40,6 @@ import { invocationLeaseMs, withLease } from "../db/lease.ts";
 import { alertChannelIds, alerts, clients } from "../db/schema.ts";
 import type { AlertChannel } from "../db/schema.ts";
 import { importRefusals } from "../releases/import-refusals.ts";
-import { channelIds } from "../rollout/channel-ids.ts";
 import { onChannels, setUpChannels, switchedOn } from "./channels.ts";
 import type { AlertFacts, AlertOrganization } from "./message.ts";
 import { factsOf, messageOf } from "./message.ts";

@@ -27,6 +27,14 @@ import { tallyFiles } from "./tally-app.ts";
 // agent's side of it, and what the preview reports back to it, are core's
 // tests (apps/core/test/preview-repairs.test.ts).
 
+/** A real PNG, 8 by 8 pixels: a card picture already kept. */
+const cardPicture = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAGUlEQVR42mNkYGhQYGDARCwMCgxYweCUAABobwJednxjlwAAAABJRU5ErkJggg=="
+  ),
+  (char) => char.codePointAt(0) ?? 0
+);
+
 /**
  * How long sharing waits after an agent's turn: the turn checks the
  * drafts it wrote as sharing does, building them, and sharing is off
@@ -264,6 +272,9 @@ test("an App's workspace previews its draft over the tab's one connection, and t
   try {
     const app = await api.apps.create({ name });
     await publishApp(api, app.id, tallyFiles("in the App"));
+    // Its version has its card picture: the workspace takes none, so the
+    // preview's frame is the only one to load a document.
+    await api.apps.setPicture(app.id, 1, cardPicture);
     const subject = { kind: "app" as const, id: app.id };
     const unwritten = await api.drafts.get(subject);
     const { revision } = await api.drafts.write(subject, unwritten.revision, {
@@ -329,6 +340,9 @@ test("an App's preview takes a write that adds its page's first chart in place, 
   try {
     const app = await api.apps.create({ name });
     await publishApp(api, app.id, tallyFiles("in the App"));
+    // Its version has its card picture: the workspace takes none, so the
+    // preview's frame is the only one to load a document.
+    await api.apps.setPicture(app.id, 1, cardPicture);
     const subject = { kind: "app" as const, id: app.id };
     const unwritten = await api.drafts.get(subject);
     const { revision } = await api.drafts.write(subject, unwritten.revision, {

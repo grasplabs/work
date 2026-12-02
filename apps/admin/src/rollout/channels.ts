@@ -26,6 +26,8 @@
  * A channel's history is its `channel.promote` events in the audit log.
  */
 import "@tanstack/react-start/server-only";
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { canMove } from "@grasp-os/shared/release-apply";
 import { releaseIdSchema } from "@grasp-os/shared/release-id";
 import {
@@ -59,8 +61,6 @@ import {
 } from "../db/schema.ts";
 import { importedManifest } from "../deploy/release.ts";
 import { notifyChange } from "../live.ts";
-import { channelIds } from "./channel-ids.ts";
-import type { Channel } from "./channel-ids.ts";
 import { previousChannel, promotionRefusal } from "./desired.ts";
 import type { Promotion } from "./desired.ts";
 import { RolloutError } from "./errors.ts";

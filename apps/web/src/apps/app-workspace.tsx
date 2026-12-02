@@ -65,6 +65,7 @@ import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
 import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { takeCardPicture } from "../pages/card-picture.ts";
 import { FrameCover } from "../pages/frame-cover.tsx";
 import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
 import type { FrameFix, FrameStatus } from "../pages/page-frame.tsx";
@@ -1389,6 +1390,14 @@ const Workspace = ({
 }) => {
   const { app } = at;
   const navigate = useNavigate();
+  const core = useCore();
+  // Its current version's card picture, taken in the background while it
+  // has none (card-picture.ts).
+  useEffect(() => {
+    if (app.currentVersion !== null) {
+      takeCardPicture(core, app.id, app.currentVersion);
+    }
+  }, [core, app.id, app.currentVersion]);
   useEffect(() => {
     if (handedOver === undefined) {
       return;

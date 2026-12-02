@@ -8,25 +8,38 @@ import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
 import { generateModules } from "@grasp-os/runtime/host";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { packageLimits } from "@grasp-os/shared/packages";
+import { packageErrors, packageLimits } from "@grasp-os/shared/packages";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { GateStore } from "../src/app-gate.ts";
 import { cacheKeyOf } from "../src/build-cache.ts";
 import { inspectDraft } from "../src/draft-references.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
+import { appPreview } from "../src/durable-objects.ts";
+import { preparePackageTypes } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { buildAppCode, buildPages, checkAppCode } from "../src/pages.ts";
+import {
+  buildAppCode,
+  buildPages,
+  checkAppCode,
+  compiledPreview,
+} from "../src/pages.ts";
 import { savedBuild } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
+import { agentWriting } from "./draft-writers.ts";
 import { makeLive } from "./live-version.ts";
 import {
+  manifestEntry,
   named,
   npmAdvisoriesAnswer,
+  plain as plainOf,
   osvAnswers,
   publish,
   reportToOsv,
@@ -35,7 +48,8 @@ import {
 } from "./npm.ts";
 import { appWith, calledAs, failure, seal, sweptAway } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
-import { outcome } from "./sign-in.ts";
+import { auditedDuring, outcome } from "./sign-in.ts";
+import { startedChat } from "./started-chats.ts";
 
 // An App's approved npm packages, from GRA-1636's threat model: imported
 // in its pages and its server code as any package is, each bundled into
@@ -355,6 +369,16 @@ const approved = async (
   return request;
 };
 
+/**
+ * `packages` approved for App `fixture` (`approved`), and their types made
+ * ready for its checks, as they are in the background once approved.
+ */
+const withTypes = async (fixture: Fixture, packages: string[]) => {
+  const request = await approved(fixture, packages);
+  await preparePackageTypes(env, fixture.app, request.graphHash);
+  return request;
+};
+
 /** Approval `request` was last found clean `ms` ago. */
 const scannedAgo = async (request: string, ms: number): Promise<void> => {
   await env.DB.prepare(
@@ -466,6 +490,108 @@ const pagesSaved = async (app: string, files: Record<string, string>) =>
     async () => await buildPages(env, files, app)
   );
 
+/** A package that ships its types: its `double` takes a number. */
+const typed = async (): Promise<string> => {
+  const name = named("typed");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: {
+      type: "module",
+      main: "index.js",
+      types: "index.d.ts",
+      license: "MIT",
+    },
+    files: {
+      "index.js": "export const double = (n) => n * 2;",
+      "index.d.ts": "export declare const double: (n: number) => number;\n",
+    },
+  });
+  return name;
+};
+
+/** A package that ships no types, with DefinitelyTyped's published for it: its `triple` takes a number. */
+const definitelyTyped = async (): Promise<string> => {
+  const name = named("untyped");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: { type: "module", main: "index.js", license: "MIT" },
+    files: { "index.js": "export const triple = (n) => n * 3;" },
+  });
+  await publish({
+    name: `@types/${name}`,
+    version: "1.0.0",
+    manifest: { types: "index.d.ts", license: "MIT" },
+    files: {
+      "index.d.ts": "export declare const triple: (n: number) => number;\n",
+    },
+  });
+  return name;
+};
+
+/**
+ * A package whose types take a check past its memory ceiling once read:
+ * eight maps, each from 90,000 keys of its own to themselves, about 17 MiB
+ * of the checker's memory each (page-sandbox.test.ts has them as App
+ * code), and a value of each.
+ */
+const heavyTypes = async (): Promise<string> => {
+  const name = named("heavy");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: {
+      type: "module",
+      main: "index.js",
+      types: "index.d.ts",
+      license: "MIT",
+    },
+    files: {
+      "index.js": Array.from(
+        { length: 8 },
+        (_, at) => `export const keys${at} = { k${at}_00001: "k${at}_00001" };`
+      ).join("\n"),
+      "index.d.ts": `type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
+${Array.from(
+  { length: 8 },
+  (
+    _,
+    at
+  ) => `export type Key${at} = \`k${at}_\${Digit}\${Digit}\${Digit}\${Digit}\${Exclude<Digit, "0">}\`;
+export type Keys${at} = { [K in Key${at}]: K };
+export declare const keys${at}: Keys${at};`
+).join("\n")}
+`,
+    },
+  });
+  return name;
+};
+
+/** A build's diagnostics, each as `file:line:column rule`, a warning's message after it. */
+const checkedAs = (built: { ok: boolean; diagnostics?: Diagnostic[] }) =>
+  (built.diagnostics ?? []).map(
+    ({ file, line, column, rule, severity, message }) =>
+      `${file ?? "(App)"}:${line ?? 0}:${column ?? 0} ${rule}${severity === "warning" ? ` ${message}` : ""}`
+  );
+
+/** `files`' pages built for App `app`'s preview as its gate builds them, type-checked. */
+const previewChecked = async (app: string, files: Record<string, string>) =>
+  await runInDurableObject(
+    appPreview(env, appIdSchema.parse(app)),
+    async (_object, state) => {
+      const store = new GateStore(state);
+      const compiled = await compiledPreview(
+        env,
+        app,
+        files,
+        store.previewRecords("module"),
+        store.previewRecords("check")
+      );
+      return await compiled.check();
+    }
+  );
+
 describe("an App's approved packages", () => {
   it("are imported in its pages and server code, a page's from the build's own modules on the kit's React, a server's running in its isolate", async () => {
     const [page, server] = [await chart(), await maths()];
@@ -504,9 +630,8 @@ describe("an App's approved packages", () => {
   });
 
   it("leave the type check of the App's own code as it is: the same mistakes give the same errors with packages and without", async () => {
-    // The host declares each approved entry for the check (the compiler's
-    // `packageDeclarations`), which checks nothing less of the App's own
-    // code for it.
+    // Neither package ships types: each entry is typed loosely, which
+    // checks nothing less of the App's own code.
     const [page, server] = [await chart(), await maths()];
     const withPackages = withFiles(appFiles(page, server), typeMistakes);
     const packaged = await appWith(withPackages, "Charts");
@@ -531,6 +656,597 @@ describe("an App's approved packages", () => {
       withPackages: await typeErrorsOf(packaged, withPackages.files),
       withoutPackages: await typeErrorsOf(plain, withoutPackages.files),
     }).toStrictEqual({ withPackages: errors, withoutPackages: errors });
+  });
+
+  it("type-check the App's code against their own types, or DefinitelyTyped's: a wrong use is an error, a right one none, and one with neither is typed loosely with a warning", async () => {
+    const [own, published, untyped] = [
+      await typed(),
+      await definitelyTyped(),
+      await maths(),
+    ];
+    const files = withPage(
+      showing(`import { double } from ${JSON.stringify(own)};
+import { triple } from ${JSON.stringify(published)};
+import { double as twice } from ${JSON.stringify(untyped)};
+
+const right = [double(1), triple(2), twice("3")];
+const wrong = [double("1"), triple("2")];
+const shown = [...right, ...wrong].length;`)
+    );
+    const fixture = await appWith(files, "Charts");
+    await withTypes(fixture, [own, published, untyped]);
+
+    expect(
+      checkedAs(await buildPages(env, files.files, fixture.app))
+    ).toStrictEqual([
+      "src/routes/index.tsx:7:23 TS2345",
+      "src/routes/index.tsx:7:36 TS2345",
+      `src/routes/index.tsx:4:33 package-types ${untyped} has no types among the App's approved packages, so what this file uses from it isn't type-checked.`,
+    ]);
+  });
+
+  it("check a build against the types of the graph it bundled, never another approved while it compiles", async () => {
+    const name = named("retyped");
+    /** Version `number` of the package, whose `double` takes `takes`. */
+    const version = async (number: string, takes: string) =>
+      await publish({
+        name,
+        version: number,
+        manifest: {
+          type: "module",
+          main: "index.js",
+          types: "index.d.ts",
+          license: "MIT",
+        },
+        files: {
+          "index.js": "export const double = (n) => n;",
+          "index.d.ts": `export declare const double: (n: ${takes}) => ${takes};\n`,
+        },
+      });
+    await version("1.0.0", "number");
+    const files = withPage(
+      showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double("2");`)
+    );
+    const fixture = await appWith(files, "Charts");
+    await withTypes(fixture, [name]);
+    // Once the build has bundled its graph, another is approved, whose
+    // types would pass the page.
+    let approvedAnew = false;
+    const builderOf = (worker: WorkerStub): WorkerStub =>
+      new Proxy(worker, {
+        get: (target, property): unknown =>
+          property === "getEntrypoint"
+            ? (...args: Parameters<WorkerStub["getEntrypoint"]>) =>
+                new Proxy(target.getEntrypoint(...args), {
+                  get: (entrypoint, method): unknown => {
+                    const value: unknown = Reflect.get(entrypoint, method);
+                    return method === "build" && typeof value === "function"
+                      ? async (...called: unknown[]): Promise<unknown> => {
+                          const built: unknown = await Reflect.apply(
+                            value,
+                            entrypoint,
+                            called
+                          );
+                          if (!approvedAnew) {
+                            approvedAnew = true;
+                            await version("1.1.0", "string");
+                            await approved(fixture, [name]);
+                          }
+                          return built;
+                        }
+                      : value;
+                  },
+                })
+            : Reflect.get(target, property),
+      });
+    const switching = {
+      ...env,
+      LOADER: {
+        get: (worker, code) => env.LOADER.get(worker, code),
+        load: (code) =>
+          Object.hasOwn(code.modules, "package-builder.js")
+            ? builderOf(env.LOADER.load(code))
+            : env.LOADER.load(code),
+      } satisfies WorkerLoader,
+    };
+
+    const building = buildPages(switching, files.files, fixture.app);
+    const said = await outcome(building);
+    const built = said === "ok" ? checkedAs(await building) : said;
+
+    expect(approvedAnew).toBeTruthy();
+    // Its own graph's types, which the page fails, or its own graph
+    // refused: never the other's, which would pass it.
+    expect([
+      ["src/routes/index.tsx:4:22 TS2345"],
+      "dependency.approval_required",
+    ]).toContainEqual(built);
+  });
+
+  it("bring the draft's check to its packages' types once their approval is told to the App's object, with no edit: a wrong call written right after the approval is refused once they are ready", async () => {
+    const name = await typed();
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    const request = await approved(fixture, [name]);
+    // Written right after the approval, before its types may be ready.
+    const { id: chatId } = await startedChat(fixture.owner, "Charts");
+    const { revision } = await draftOf(env, fixture.app);
+    const written = await saveDraft(
+      env,
+      fixture.app,
+      revision,
+      {
+        changes: {
+          "src/routes/index.tsx":
+            showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double("2");`),
+        },
+      },
+      await agentWriting(fixture.owner, chatId)
+    );
+
+    // What the approval tells the App's object, awaited here.
+    await appPreview(env, fixture.app).packagesApproved(request.graphHash);
+    // The verdict the object keeps of its draft, read without asking for one.
+    const kept = await runInDurableObject(
+      appPreview(env, fixture.app),
+      (_object, state) =>
+        state.storage.sql
+          .exec<{
+            revision: number;
+            outcome: string;
+            builds: string;
+          }>("SELECT revision, outcome, builds FROM gate_results")
+          .toArray()
+    );
+
+    expect(
+      kept.map(({ revision: at, outcome: verdict, builds }) => ({
+        at,
+        verdict,
+        typeError: builds.includes('"rule":"TS2345"'),
+      }))
+    ).toStrictEqual([
+      { at: written.revision, verdict: "refused", typeError: true },
+    ]);
+  });
+
+  it("tell whether the App's package types are kept from their small entry as a gate starts, reading their blob only where a check runs", async () => {
+    const name = await typed();
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    const request = await withTypes(fixture, [name]);
+    const key = await cacheKeyOf("package-types", [request.graphHash]);
+    const blobKey = key.replace(/\.json$/u, ".blob");
+    const { id: chatId } = await startedChat(fixture.owner, "Charts");
+    const writer = await agentWriting(fixture.owner, chatId);
+    /** What of the graph's kept types the gate of a write of `changes` reads. */
+    const readWriting = async (
+      changes: Record<string, string>
+    ): Promise<{ entry: number; blob: number }> => {
+      const read = { entry: 0, blob: 0 };
+      const { FILES: files } = env;
+      env.FILES = new Proxy(files, {
+        get: (target, property): unknown => {
+          if (property === "get") {
+            return async (...args: Parameters<typeof target.get>) => {
+              read.entry += Number(args[0] === key);
+              read.blob += Number(args[0] === blobKey);
+              return await target.get(...args);
+            };
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      try {
+        const { revision } = await draftOf(env, fixture.app);
+        await saveDraft(env, fixture.app, revision, { changes }, writer);
+      } finally {
+        env.FILES = files;
+      }
+      return read;
+    };
+
+    // A page that imports the package: its check reads the blob. Then a
+    // note beside it: every build and every check part kept, the gate
+    // reads the entry alone.
+    const checking = await readWriting({
+      "src/routes/index.tsx":
+        showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double(2);`),
+    });
+    const cached = await readWriting({ "notes.md": "What the chart shows." });
+
+    expect({ checking: checking.blob > 0, cached }).toStrictEqual({
+      checking: true,
+      cached: { entry: 1, blob: 0 },
+    });
+  });
+
+  it("make the App's package types again where their head is kept but their object is gone: the next check after it has them", async () => {
+    const name = await typed();
+    const files = withPage(
+      showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double("2");`)
+    );
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    const request = await withTypes(fixture, [name]);
+    const key = await cacheKeyOf("package-types", [request.graphHash]);
+    const blobKey = key.replace(/\.json$/u, ".blob");
+    // Their object gone, as storage answers this build; what it writes there
+    // counted.
+    let madeAgain = 0;
+    const gone = {
+      ...env,
+      FILES: new Proxy(env.FILES, {
+        get: (target, property): unknown => {
+          if (property === "get") {
+            return async (...args: Parameters<typeof target.get>) =>
+              await (args[0] === blobKey
+                ? Promise.resolve(null)
+                : target.get(...args));
+          }
+          if (property === "put") {
+            return async (...args: Parameters<typeof target.put>) => {
+              madeAgain += Number(args[0] === blobKey);
+              return await target.put(...args);
+            };
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+
+    // Checked loosely, and their making started by the check itself.
+    const loose = checkedAs(await buildPages(gone, files.files, fixture.app));
+    await vi.waitFor(
+      () => {
+        expect(madeAgain).toBeGreaterThan(0);
+      },
+      { timeout: 30_000, interval: 100 }
+    );
+    const checked = checkedAs(await buildPages(env, files.files, fixture.app));
+
+    expect({ loose, checked }).toStrictEqual({
+      loose: [],
+      checked: ["src/routes/index.tsx:4:22 TS2345"],
+    });
+  });
+
+  it("check loosely, keeping nothing, where the App's kept package types can't be read now: the check still answers", async () => {
+    const name = await typed();
+    const files = withPage(
+      showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double("2");`)
+    );
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    const request = await withTypes(fixture, [name]);
+    const key = await cacheKeyOf("package-types", [request.graphHash]);
+    const blobKey = key.replace(/\.json$/u, ".blob");
+    // Storage failing on the types' blob alone.
+    const failing = {
+      ...env,
+      FILES: new Proxy(env.FILES, {
+        get: (target, property): unknown => {
+          if (property === "get") {
+            return async (...args: Parameters<typeof target.get>) => {
+              if (args[0] === blobKey) {
+                throw new Error("R2 timed out.");
+              }
+              return await target.get(...args);
+            };
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+
+    const loose = checkedAs(
+      await buildPages(failing, files.files, fixture.app)
+    );
+    const checked = checkedAs(await buildPages(env, files.files, fixture.app));
+
+    expect({ loose, checked }).toStrictEqual({
+      loose: [],
+      checked: ["src/routes/index.tsx:4:22 TS2345"],
+    });
+  });
+
+  it("check against types resolved after the approval and pinned for the graph: loosely and silently before they are ready, or while the registry is down, keeping nothing; a newer @types changes nothing", async () => {
+    const name = await definitelyTyped();
+    const files = withPage(
+      showing(`import { triple } from ${JSON.stringify(name)};
+
+const shown = triple("3");`)
+    );
+    // Its draft imports nothing: no build of it is this test's.
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    const request = await withTypes(fixture, [name]);
+    const key = await cacheKeyOf("package-types", [request.graphHash]);
+    /** Forgets what was kept of the graph's types, and with `pin` what was pinned. */
+    const forget = async (pin: boolean) => {
+      await Promise.all([
+        env.FILES.delete(key),
+        env.FILES.delete(key.replace(/\.json$/u, ".blob")),
+        ...(pin
+          ? [
+              env.DB.prepare("DELETE FROM package_types WHERE graph_hash = ?")
+                .bind(request.graphHash)
+                .run(),
+            ]
+          : []),
+      ]);
+    };
+    // The registry down for types alone: the code builds as ever.
+    const down = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, property): unknown =>
+          property === "npmMetadata"
+            ? async (...args: Parameters<typeof target.npmMetadata>) =>
+                String(args[0]).startsWith("@types/")
+                  ? await Promise.reject(
+                      packageErrors.create("package.registry_unavailable")
+                    )
+                  : await target.npmMetadata(...args)
+            : Reflect.get(target, property),
+      }),
+    };
+
+    // Not ready (none kept, as this build sees it, and none pinned), and
+    // the registry down: loose, silent, and kept by no one.
+    await forget(true);
+    const handed: string[][] = [];
+    const checksOf = (worker: WorkerStub): WorkerStub =>
+      new Proxy(worker, {
+        get: (target, property): unknown =>
+          property === "getEntrypoint"
+            ? (...args: Parameters<WorkerStub["getEntrypoint"]>) =>
+                new Proxy(target.getEntrypoint(...args), {
+                  get: (entrypoint, method): unknown => {
+                    const value: unknown = Reflect.get(entrypoint, method);
+                    return method === "check" && typeof value === "function"
+                      ? async (...called: unknown[]): Promise<unknown> => {
+                          const [asked] = called;
+                          handed.push(
+                            typeof asked === "object" && asked !== null
+                              ? Object.keys(asked).toSorted()
+                              : []
+                          );
+                          return await Reflect.apply(value, entrypoint, called);
+                        }
+                      : value;
+                  },
+                })
+            : Reflect.get(target, property),
+      });
+    const notReady = {
+      ...down,
+      FILES: new Proxy(env.FILES, {
+        get: (target, property): unknown => {
+          if (property === "get") {
+            return async (...args: Parameters<typeof target.get>) =>
+              await (args[0].startsWith(key.slice(0, key.lastIndexOf("/")))
+                ? Promise.resolve(null)
+                : target.get(...args));
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+      // What the checker is handed: no sign of types not ready, only none.
+      LOADER: {
+        get: (worker, code) => checksOf(env.LOADER.get(worker, code)),
+        load: (code) => checksOf(env.LOADER.load(code)),
+      } satisfies WorkerLoader,
+    };
+    const loose = checkedAs(
+      await buildPages(notReady, files.files, fixture.app)
+    );
+    const pinned = await preparePackageTypes(
+      env,
+      fixture.app,
+      request.graphHash
+    );
+    const checked = checkedAs(await buildPages(env, files.files, fixture.app));
+    // DefinitelyTyped publishes again, and what was kept goes.
+    await publish({
+      name: `@types/${name}`,
+      version: "1.0.1",
+      manifest: { types: "index.d.ts", license: "MIT" },
+      files: {
+        "index.d.ts": "export declare const triple: (n: string) => string;\n",
+      },
+    });
+    await forget(false);
+    const again = await preparePackageTypes(
+      env,
+      fixture.app,
+      request.graphHash
+    );
+
+    expect({
+      loose,
+      handed:
+        handed.length > 0 &&
+        handed.every(
+          (keys) => keys.includes("files") && !keys.includes("packages")
+        ),
+      checked,
+      pinned: pinned.direct,
+      again: again.direct,
+    }).toStrictEqual({
+      loose: [],
+      handed: true,
+      checked: ["src/routes/index.tsx:4:22 TS2345"],
+      pinned: { [name]: "1.0.0", [`@types/${name}`]: "1.0.0" },
+      again: { [name]: "1.0.0", [`@types/${name}`]: "1.0.0" },
+    });
+  });
+
+  it("resolve an approved graph's types against its code, never changing it, and leave out types found to be malware, audited, never touching the approval", async () => {
+    const [untyped, shared, only, harmful, evil] = [
+      named("untyped"),
+      named("shared"),
+      named("types-only"),
+      named("harmful"),
+      named("evil"),
+    ];
+    await publish(plainOf(shared, "1.0.0"));
+    await publish(plainOf(shared, "1.5.0"));
+    await publish(plainOf(only, "1.0.0"));
+    await publish(plainOf(evil, "1.0.0"));
+    await reportToOsv(evil, "1.0.0", "MAL-2026-40178");
+    await publish(
+      plainOf(untyped, "1.0.0", { dependencies: { [shared]: "^1.0.0" } })
+    );
+    // Its types take an older copy of what its code depends on, and one of
+    // their own.
+    await publish({
+      ...plainOf(`@types/${untyped}`, "1.0.0", {
+        types: "index.d.ts",
+        dependencies: { [shared]: "~1.0.0", [only]: "^1.0.0" },
+      }),
+      files: { "index.d.ts": "export declare const value: number;\n" },
+    });
+    await publish(plainOf(harmful, "1.0.0"));
+    await publish({
+      ...plainOf(`@types/${harmful}`, "1.0.0", {
+        types: "index.d.ts",
+        dependencies: { [evil]: "^1.0.0" },
+      }),
+      files: { "index.d.ts": "export declare const value: number;\n" },
+    });
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+
+    let request: Awaited<ReturnType<typeof approved>> | undefined;
+    let types: Awaited<ReturnType<typeof preparePackageTypes>> | undefined;
+    const events = await auditedDuring(async () => {
+      request = await approved(fixture, [untyped, harmful]);
+      types = await preparePackageTypes(env, fixture.app, request.graphHash);
+    });
+
+    expect({
+      code: Object.keys(request?.lock.packages ?? {}).toSorted(),
+      direct: types?.direct,
+      typesOf: types?.edges[`@types/${untyped}@1.0.0`],
+      loose: types?.loose,
+      audited: events.some(
+        ({ action, detail }) =>
+          action === "dependency.malware_refused" &&
+          detail.package === evil &&
+          detail.at === "types"
+      ),
+    }).toStrictEqual({
+      code: [
+        `${harmful}@1.0.0`,
+        `${shared}@1.5.0`,
+        `${untyped}@1.0.0`,
+      ].toSorted(),
+      direct: {
+        [harmful]: "1.0.0",
+        [untyped]: "1.0.0",
+        [`@types/${untyped}`]: "1.0.0",
+      },
+      typesOf: { [shared]: "1.0.0", [only]: "1.0.0" },
+      loose: [harmful],
+      audited: true,
+    });
+  });
+
+  it("type loosely the largest package's entries, one package at a time, until the others' types fit what one check is handed, before the check, never refusing the App: a warning where it imports each", async () => {
+    const [large, larger] = [named("large-types"), named("larger-types")];
+    for (const [name, extra] of [
+      [large, 0],
+      [larger, 256 * 1024],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one publish at a time
+      await publish({
+        name,
+        version: "1.0.0",
+        entries: [
+          manifestEntry(name, {
+            type: "module",
+            main: "index.js",
+            types: "index.d.ts",
+          }),
+          { path: "package/index.js", content: "export const answer = 42;" },
+          {
+            path: "package/index.d.ts",
+            content: "export declare const answer: number;",
+          },
+          // Each package's within what a version stores of them; the two
+          // together more than one check is handed.
+          {
+            path: "package/more.d.ts",
+            zeros: packageLimits.checkTypesBytes / 2 + 512 * 1024 + extra,
+          },
+        ],
+      });
+    }
+    const files = withPage(
+      showing(`import { answer } from ${JSON.stringify(larger)};
+import { answer as again } from ${JSON.stringify(large)};
+
+const unchecked: string = answer;
+const checked: string = again;
+const shown = unchecked + checked;`)
+    );
+    const fixture = await appWith(files, "Charts");
+    await withTypes(fixture, [large, larger]);
+
+    expect(
+      checkedAs(await buildPages(env, files.files, fixture.app))
+    ).toStrictEqual([
+      // The smaller one's types are checked.
+      "src/routes/index.tsx:6:7 TS2322",
+      `src/routes/index.tsx:2:24 package-types ${larger}'s types are too large to check with the App's other packages, so what this file uses from it isn't type-checked.`,
+    ]);
+  });
+
+  it("type a check past its memory ceiling with their types loosely instead, never refusing the App for them, the same on a write and at publishing", async () => {
+    const heavy = await heavyTypes();
+    const taken = `import { ${Array.from({ length: 8 }, (_, at) => `keys${at}`).join(", ")} } from `;
+    const files = withPage(
+      showing(`${taken}${JSON.stringify(heavy)};
+
+const shown = [${Array.from({ length: 8 }, (_, at) => `keys${at}.k${at}_00001`).join(", ")}].join();`)
+    );
+    const fixture = await appWith(files, "Charts");
+    await withTypes(fixture, [heavy]);
+    const warned = [
+      `src/routes/index.tsx:2:${taken.length + 1} package-types ${heavy}'s types are too large to check with the App's other packages, so what this file uses from it isn't type-checked.`,
+    ];
+
+    expect({
+      published: checkedAs(await buildPages(env, files.files, fixture.app)),
+      written: checkedAs(await previewChecked(fixture.app, files.files)),
+    }).toStrictEqual({ published: warned, written: warned });
   });
 
   it("give a CommonJS package's default import its module.exports, or the default one compiled from an ES module sets, null included", async () => {

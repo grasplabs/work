@@ -5,6 +5,8 @@ import {
 } from "@grasp-os/shared/names";
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
 import { releaseManifestSchema } from "@grasp-os/shared/release";
+import { routerHostKey, routerHostSchema } from "@grasp-os/shared/router";
+import type { RouterHost } from "@grasp-os/shared/router";
 import { env } from "cloudflare:workers";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { expect, vi } from "vite-plus/test";
@@ -21,7 +23,6 @@ import {
   clientRuns,
   clients,
 } from "../src/db/schema.ts";
-import { mappedRoute } from "../src/deploy/router.ts";
 import type { DeploySecrets } from "../src/deploy/secrets.ts";
 import { clientInventory } from "../src/hosting/inventory.ts";
 import {
@@ -499,6 +500,15 @@ export const actionsOf = async (clientId: string): Promise<string[]> => {
       (action) =>
         action.startsWith("provision.") && action !== "provision.progress"
     );
+};
+
+/** The entry the router's map has for `hostname`; null when it has none. */
+export const mappedRoute = async (
+  hosts: KVNamespace,
+  hostname: string
+): Promise<RouterHost | null> => {
+  const stored: unknown = await hosts.get(routerHostKey(hostname), "json");
+  return stored === null ? null : routerHostSchema.parse(stored);
 };
 
 /** Whether the router's map routes the client's hostname anywhere. */

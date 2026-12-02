@@ -1,10 +1,10 @@
+import { notStartedWords } from "@grasp-os/shared/deployer/stop-words";
 import { env } from "cloudflare:workers";
 import { asc, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 
 import { auditEvents, clientProvisions, clients } from "../src/db/schema.ts";
 import { placeAndProvisionFn } from "../src/hosting/functions.ts";
-import { notStartedWords } from "../src/hosting/words.ts";
 import {
   createClient,
   provisionInputSchema,
