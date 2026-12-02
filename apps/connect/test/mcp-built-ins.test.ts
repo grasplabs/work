@@ -62,7 +62,8 @@ const madeForAnotherUrl = async (): Promise<void> => {
 
 /**
  * Parks the built-in Linear's connections the file's earlier tests made:
- * disconnected, with no tokens or owed revokes, so a test counts its own.
+ * disconnected, with no tokens, owed revokes or tool choices, so a test
+ * counts its own.
  */
 const parkEarlierLinears = async (): Promise<void> => {
   const ofLinear =
@@ -73,6 +74,9 @@ const parkEarlierLinears = async (): Promise<void> => {
     ),
     env.DB.prepare(
       `DELETE FROM connection_tokens WHERE connection_id IN (${ofLinear})`
+    ),
+    env.DB.prepare(
+      `DELETE FROM connection_tool_choices WHERE connection_id IN (${ofLinear})`
     ),
     env.DB.prepare(
       `UPDATE connections SET status = 'disconnected' WHERE id IN (${ofLinear})`
@@ -415,6 +419,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
             tokensDropped: 1,
             revokesGivenUp: 1,
             heldDropped: 0,
+            choicesCleared: 0,
           },
         },
       ],
@@ -814,10 +819,19 @@ describe("a built-in connector serving its vendor's MCP server", () => {
 
     await startLinear("linear", someone());
     const after = await exports.default.toolChoices([annas]);
+    const events = await audit.events();
 
-    expect({ before: before[annas], after: after[annas] }).toStrictEqual({
+    expect({
+      before: before[annas],
+      after: after[annas],
+      // The move's event counts the choices it cleared.
+      cleared: events
+        .filter(({ action }) => action === "connector.moved")
+        .map(({ detail }) => detail.choicesCleared),
+    }).toStrictEqual({
       before: { list_issues: "read" },
       after: {},
+      cleared: [1],
     });
   });
 

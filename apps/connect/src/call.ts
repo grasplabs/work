@@ -10,7 +10,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import { connectErrors } from "@grasp-os/shared/connect";
+import { connectErrors, toolClassOf } from "@grasp-os/shared/connect";
 import type {
   ConnectCall,
   ConnectResult,
@@ -80,6 +80,7 @@ import {
 import { markIfGrantLacks, pauseFor } from "./tokens.ts";
 import {
   asChosen,
+  onlyReads,
   requireChosen,
   requireSuiteUnblocked,
 } from "./tool-choices.ts";
@@ -348,7 +349,11 @@ const actionFor = async (
     await requireSuiteUnblocked(env.DB, connection, action);
     const chosen = await chosenNow();
     return {
-      tool: asChosen(native.tool, chosen),
+      tool: asChosen(
+        native.tool,
+        chosen,
+        onlyReads(toolClassOf(native.declared))
+      ),
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
       release: await nativeRelease(native.connector),

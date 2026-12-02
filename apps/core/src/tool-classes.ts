@@ -15,6 +15,7 @@ import type {
   CompanyToolClass,
   ConnectionPerson,
   ConnectionOwner,
+  ConnectionToolChoice,
   ToolClass,
   ToolClassAudience,
   ToolChoice,
@@ -593,6 +594,27 @@ const classOffOf = (
     on.includes(toolClass)
     ? undefined
     : toolClass;
+};
+
+/**
+ * `tools`, the choices connect answered for the connection
+ * `connectionId` (it checked who may read them), each of a suite's whose
+ * class is off for everyone marked with that class (`classOffOf`), so
+ * whoever chooses sees it can't be allowed yet.
+ */
+export const withClassesOff = async (
+  env: Env,
+  connectionId: string,
+  tools: ConnectionToolChoice[]
+): Promise<ConnectionToolChoice[]> => {
+  const [[owner], on] = await Promise.all([
+    env.CONNECT.connectionOwners([connectionId]),
+    classesOn(env),
+  ]);
+  return tools.map((tool) => {
+    const offClass = classOffOf(owner, tool.name, on);
+    return offClass === undefined ? tool : { ...tool, classOff: offClass };
+  });
 };
 
 /**

@@ -630,11 +630,17 @@ describe("the classes a company turned on", setUpTime, () => {
 
     const { allowed } = await admin.api.connections.allowReadTools(id);
     const tools = await admin.api.connections.connectionToolChoices(id);
-    const choiceOf = (name: string) =>
-      tools.find((tool) => tool.name === name)?.choice;
+    const toolOf = (name: string) => tools.find((tool) => tool.name === name);
+    const choiceOf = (name: string) => toolOf(name)?.choice;
 
     expect({
       some: allowed > 0,
+      // What it leaves out is said, by the class that is off.
+      off: {
+        list: toolOf("users.messages.list")?.classOff,
+        drive: toolOf("drives.items.children.list")?.classOff,
+        teams: toolOf("me.chats.list")?.classOff,
+      },
       // Its own mailbox's list is Read own's, on by default.
       list: choiceOf("users.messages.list"),
       // Read the company's and Read others' words are off: never asked.
@@ -644,6 +650,11 @@ describe("the classes a company turned on", setUpTime, () => {
       send: choiceOf("users.sendMail"),
     }).toStrictEqual({
       some: true,
+      off: {
+        list: undefined,
+        drive: "read-company",
+        teams: "read-others",
+      },
       list: "read",
       drive: null,
       teams: null,

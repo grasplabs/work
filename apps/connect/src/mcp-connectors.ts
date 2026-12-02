@@ -10,7 +10,6 @@ import {
 import type { ConnectorManifest, ToolHints } from "@grasp-os/runtime/connector";
 import {
   addBuiltConnectorSchema,
-  blockConnectorToolSchema,
   connectErrors,
   connectionErrors,
   connectionOwnersSchema,
@@ -32,7 +31,7 @@ import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { recordEventIf, recordEvents, recordEventsIf } from "./audit.ts";
+import { recordEvents, recordEventsIf } from "./audit.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import {
   auditRefusal,
@@ -57,7 +56,6 @@ import type { ConnectorRow } from "./connector-providers.ts";
 import { manifestIn, releaseOf } from "./connectors.ts";
 import {
   connections,
-  connectionToolChoices,
   connectionTools,
   connectorBlockedTools,
   connectors,
@@ -1094,7 +1092,7 @@ export const connectorActionShape = async (
 };
 
 /** Connector `id`, or `connect.catalog_entry_not_found` when there's none. */
-const requireConnector = async (env: Env, id: string): Promise<void> => {
+export const requireConnector = async (env: Env, id: string): Promise<void> => {
   if ((await connectorRow(env.DB, id)) === undefined) {
     throw connectErrors.create("connect.catalog_entry_not_found");
   }
@@ -1170,77 +1168,4 @@ export const connectorTools = async (
       blocked: blocked.has(name),
     };
   });
-};
-
-/**
- * Blocks one of a connector's tools by name, or lets it through again
- * (`ConnectApi.blockConnectorTool`), for an admin who isn't staff; a block
- * clears every connection's choice of it, counted in its event. Its
- * event is recorded exactly when it changes something: blocking a tool
- * already blocked records nothing.
- */
-export const blockConnectorTool = async (
-  env: Env,
-  request: unknown
-): Promise<void> => {
-  const { person, connector, tool, blocked } = connectionErrors.parse(
-    "connection.invalid",
-    blockConnectorToolSchema,
-    request
-  );
-  const action = blocked
-    ? "connector.tool.blocked"
-    : "connector.tool.unblocked";
-  const detail = { connector, tool };
-  await refuseStaff(env, person, detail, action);
-  if (!isAdmin(person.role)) {
-    await auditRefusal(env, person, action, {
-      ...detail,
-      outcome: "refused",
-      reason: "role.forbidden",
-    });
-    throw roleErrors.create("role.forbidden");
-  }
-  await requireConnector(env, connector);
-  const db = drizzle(env.DB);
-  const isBlocked = sql`EXISTS (SELECT 1 FROM ${connectorBlockedTools} WHERE ${connectorBlockedTools.connectorId} = ${connector} AND ${connectorBlockedTools.name} = ${tool})`;
-  // A block clears every connection's choice of it (tool-choices.ts), so
-  // letting it through again leaves it on Never until someone chooses it.
-  const choicesOfIt = sql`${connectionToolChoices.tool} = ${tool} AND ${connectionToolChoices.connectionId} IN (SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'connector' AND ${connections.server} = ${connector})`;
-  await recordEventIf(
-    env,
-    connectionEvent(person, action, undefined, { ...detail, outcome: "ok" }),
-    {
-      from: connectors,
-      where: sql`${connectors.id} = ${connector} AND ${blocked ? sql`NOT ${isBlocked}` : isBlocked}`,
-      ...(blocked
-        ? {
-            counted: {
-              choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesOfIt}`,
-            },
-          }
-        : {}),
-    },
-    [
-      ...(blocked ? [db.delete(connectionToolChoices).where(choicesOfIt)] : []),
-      blocked
-        ? db
-            .insert(connectorBlockedTools)
-            .values({
-              connectorId: connector,
-              name: tool,
-              blockedBy: person.userId,
-              blockedAt: new Date(),
-            })
-            .onConflictDoNothing()
-        : db
-            .delete(connectorBlockedTools)
-            .where(
-              and(
-                eq(connectorBlockedTools.connectorId, connector),
-                eq(connectorBlockedTools.name, tool)
-              )
-            ),
-    ]
-  );
 };

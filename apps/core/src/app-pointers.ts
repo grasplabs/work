@@ -1,9 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import {
-  connectionErrors,
-  connectionOwnersMax,
-  pointAppSchema,
-} from "@grasp-os/shared/connect";
+import { connectionErrors, pointAppSchema } from "@grasp-os/shared/connect";
 import type { AppPointerSetting } from "@grasp-os/shared/connect";
 import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -45,34 +41,14 @@ const storedResources = (stored: string): string[] | undefined => {
   return storedTeamsSchema.safeParse(value).data;
 };
 
-/**
- * Every company app an admin pointed Stephen at, and for whom: a
- * Composio app's alone. A pointer set before at a connection to a
- * connector no longer narrows anything (GRA-2383), so it isn't shown.
- */
+/** Every company app an admin pointed Stephen at, and for whom. */
 export const readAppPointers = async (
   env: Env
 ): Promise<AppPointerSetting[]> => {
-  const all = await drizzle(env.DB)
+  const rows = await drizzle(env.DB)
     .select()
     .from(appPointers)
     .orderBy(appPointers.connectionId);
-  const pages: string[][] = [];
-  for (let start = 0; start < all.length; start += connectionOwnersMax) {
-    pages.push(
-      all
-        .slice(start, start + connectionOwnersMax)
-        .map(({ connectionId }) => connectionId)
-    );
-  }
-  const read = await Promise.all(
-    pages.map(async (page) => await env.CONNECT.connectionOwners(page))
-  );
-  const owners = read.flat();
-  const composio = new Set(
-    owners.flatMap(({ id, source }) => (source === "composio" ? [id] : []))
-  );
-  const rows = all.filter(({ connectionId }) => composio.has(connectionId));
   return rows.map((row) => {
     const resources = storedResources(row.resources);
     return {

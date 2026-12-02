@@ -159,7 +159,6 @@ import { createHttpConnection } from "./http-connections.ts";
 import { catalogLogo } from "./logos.ts";
 import {
   addConnector,
-  blockConnectorTool,
   connectorToolClasses,
   connectorTools,
   keepToolList,
@@ -222,6 +221,7 @@ import { microsoftTenantOf } from "./tenant-discovery.ts";
 import { requireUnpaused } from "./tokens.ts";
 import {
   allowReadTools,
+  blockConnectorTool,
   blockSuiteTool,
   setToolChoice,
   suiteTools,

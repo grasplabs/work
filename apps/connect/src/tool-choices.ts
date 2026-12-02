@@ -5,6 +5,7 @@ import {
   connectionErrors,
   connectionOwnersSchema,
   allowReadToolsSchema,
+  blockConnectorToolSchema,
   blockSuiteToolSchema,
   connectionToolChoicesRequestSchema,
   setToolChoiceSchema,
@@ -17,13 +18,16 @@ import type {
   ConnectionToolChoice,
   ConnectorToolView,
   ToolChoice,
+  ToolClass,
 } from "@grasp-os/shared/connect";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
 import { oneRow, recordEventAfter, recordEventIf } from "./audit.ts";
+import type { GuardedChange } from "./audit.ts";
 import {
   nativeConnector,
   nativeConnectors,
@@ -39,9 +43,14 @@ import {
   connections,
   connectionToolChoices,
   connectorBlockedTools,
+  connectors,
   suiteBlockedTools,
 } from "./db/schema.ts";
-import { blockedToolsOf, keptTools } from "./mcp-connectors.ts";
+import {
+  blockedToolsOf,
+  keptTools,
+  requireConnector,
+} from "./mcp-connectors.ts";
 import type { McpTool } from "./mcp.ts";
 
 // What each tool of a connection to a connector (one made from a URL, or a
@@ -174,6 +183,14 @@ export const requireSuiteUnblocked = async (
   }
 };
 
+/** What `blockedOver` reads the blocks of `connection` by: its connector or its suite. */
+const blocksOf = (
+  connection: Pick<Connection, "serverKind" | "server" | "provider">
+): string =>
+  connection.serverKind === "connector"
+    ? `connector:${connection.server}`
+    : `native:${connection.provider}`;
+
 /**
  * The stored choices of the connections to connectors and native suites
  * `request` names (`ConnectApi.toolChoices`), by connection, then tool:
@@ -201,16 +218,27 @@ export const toolChoicesFor = async (
     .from(connections)
     .where(inArray(connections.id, ids));
   const chosenRows = rows.filter(choosesTools);
+  // One read of the blocks of each connector or suite, however many of
+  // its connections are asked for (`blocksOf`).
+  const reads = new Map<string, Promise<Set<string>>>();
+  for (const row of chosenRows) {
+    if (!reads.has(blocksOf(row))) {
+      reads.set(blocksOf(row), blockedOver(env.DB, row));
+    }
+  }
   const [chosen, blocked] = await Promise.all([
     choicesOf(
       env.DB,
       chosenRows.map(({ id }) => id)
     ),
-    Promise.all(chosenRows.map(async (row) => await blockedOver(env.DB, row))),
+    Promise.all(
+      [...reads].map(async ([key, read]) => [key, await read] as const)
+    ).then((read) => new Map(read)),
   ]);
   return Object.fromEntries(
-    chosenRows.map(({ id }, index) => {
-      const over = blocked[index] ?? new Set<string>();
+    chosenRows.map((row) => {
+      const { id } = row;
+      const over = blocked.get(blocksOf(row)) ?? new Set<string>();
       return [
         id,
         Object.fromEntries([
@@ -258,16 +286,28 @@ export const requireChosen = async (
 };
 
 /**
+ * Whether a tool of `toolClass` only reads: the one rule for Read, for a
+ * connector's tool (its class by the rules) and a suite's (by what it
+ * declares) alike, as core's tool-classes.ts reads the class.
+ */
+export const onlyReads = (toolClass: ToolClass): boolean =>
+  toolClass === "read-own" ||
+  toolClass === "read-company" ||
+  toolClass === "read-others";
+
+/**
  * `tool` as its choice lets it run (`requireChosen`): a Read only while
- * the tool only reads now (`connect.tool_not_read_only` otherwise); a
- * Write as a change, whatever the tool says of itself, so a call of it
- * the person is there for waits for them; as it is without a choice.
+ * the tool only reads now (`readOnly`, a suite's by its class:
+ * `onlyReads`; `connect.tool_not_read_only` otherwise); a Write as a
+ * change, whatever the tool says of itself, so a call of it the person is
+ * there for waits for them; as it is without a choice.
  */
 export const asChosen = (
   tool: McpTool,
-  choice: Exclude<ToolChoice, "never"> | undefined
+  choice: Exclude<ToolChoice, "never"> | undefined,
+  readOnly: boolean = tool.readOnly
 ): McpTool => {
-  if (choice === "read" && !tool.readOnly) {
+  if (choice === "read" && !readOnly) {
     throw connectErrors.create("connect.tool_not_read_only");
   }
   return choice === "write" ? { ...tool, readOnly: false } : tool;
@@ -291,13 +331,16 @@ const choosableTools = async (
     const blocked = await suiteBlockedOf(env.DB, connection.provider);
     return Object.entries(connector.manifest.actions)
       .filter(([name]) => !isNeverTool(name))
-      .map(([name, declared]) => ({
-        name,
-        description: declared.description,
-        readOnly: declared.readOnly,
-        class: toolClassOf(declared),
-        blocked: blocked.has(name),
-      }));
+      .map(([name, declared]) => {
+        const toolClass = toolClassOf(declared);
+        return {
+          name,
+          description: declared.description,
+          readOnly: onlyReads(toolClass),
+          class: toolClass,
+          blocked: blocked.has(name),
+        };
+      });
   }
   const [tools, blocked] = await Promise.all([
     keptTools(env.DB, connection.id),
@@ -311,10 +354,7 @@ const choosableTools = async (
           {
             name: tool.name,
             description: tool.description,
-            readOnly:
-              toolClass === "read-own" ||
-              toolClass === "read-company" ||
-              toolClass === "read-others",
+            readOnly: onlyReads(toolClass),
             class: toolClass,
             blocked: blocked.has(tool.name),
           },
@@ -397,9 +437,7 @@ export const toolChoicesView = async (
 
 /**
  * Writing `choice` of `tool` on `connectionId` as `chosenBy` chose it, as
- * long as `guard` holds: a new row, or the stored one changed to it. A
- * one-time writer that must leave every choice someone made would insert
- * with `onConflictDoNothing` instead.
+ * long as `guard` holds: a new row, or the stored one changed to it.
  */
 const choiceWrite = (
   db: ReturnType<typeof drizzle>,
@@ -549,15 +587,6 @@ export const allowReadTools = async (
 };
 
 /**
- * The choices of `tool` on the connections `ids` (SQL selecting their
- * IDs), as SQL: what a block clears, so that letting the tool through
- * again leaves it on Never until someone chooses it anew, rather than
- * bringing back a choice made before the block.
- */
-export const choicesOfTool = (ids: SQL, tool: string): SQL =>
-  sql`${connectionToolChoices.tool} = ${tool} AND ${connectionToolChoices.connectionId} IN (${ids})`;
-
-/**
  * Each tool of the suite `provider` as this release declares it, but what
  * Grasp never runs: its description and class. None for a provider that
  * isn't one of the release's suites (`suiteRecord`).
@@ -618,27 +647,40 @@ export const suiteTools = async (
 };
 
 /**
- * Blocks one of a suite's tools by name over every connection to it, or
- * lets it through again (`ConnectApi.blockSuiteTool`), for an admin who
- * isn't staff: a personal connection's owner can't allow it then. A
- * block clears every connection's choice of it (`choicesOfTool`), counted
- * in its event, so letting it through again leaves it on Never until
- * someone chooses it. Only a tool the suite declares. Its event is
- * recorded exactly when it changes something.
+ * One block of a tool, or letting it through again: what its event
+ * names, the SQL saying whether it is blocked now, the row its event and
+ * write stand on (`from`, with its own condition), the IDs of the
+ * connections it covers (SQL), and the statement that blocks it or lets
+ * it through.
  */
-export const blockSuiteTool = async (
+interface ToolBlock {
+  detail: { tool: string } & Record<string, string>;
+  blocked: boolean;
+  isBlocked: SQL;
+  from: GuardedChange["from"];
+  where?: SQL;
+  connectionIds: SQL;
+  write: BatchItem<"sqlite">;
+}
+
+/**
+ * Blocks a tool over every connection it covers, or lets it through
+ * again, for an admin who isn't staff (`check` refuses what isn't there,
+ * once the role is checked). A block clears each of those connections'
+ * choice of it, counted in its event, so letting it through again leaves
+ * it on Never until someone chooses it. The write, the clearing and the
+ * event are one transaction, and the event is recorded exactly when it
+ * changes something.
+ */
+const blockTool = async (
   env: Env,
-  request: unknown
+  person: ConnectionPerson,
+  check: () => Promise<void> | void,
+  { detail, blocked, isBlocked, from, where, connectionIds, write }: ToolBlock
 ): Promise<void> => {
-  const { person, provider, tool, blocked } = connectionErrors.parse(
-    "connection.invalid",
-    blockSuiteToolSchema,
-    request
-  );
   const action = blocked
     ? "connector.tool.blocked"
     : "connector.tool.unblocked";
-  const detail = { provider, tool };
   await refuseStaff(env, person, detail, action);
   if (!isAdmin(person.role)) {
     await auditRefusal(env, person, action, {
@@ -648,21 +690,16 @@ export const blockSuiteTool = async (
     });
     throw roleErrors.create("role.forbidden");
   }
-  if (!suiteToolsOf(provider).some(({ name }) => name === tool)) {
-    throw connectErrors.create("connect.action_not_found");
-  }
+  await check();
   const db = drizzle(env.DB);
-  const isBlocked = sql`EXISTS (SELECT 1 FROM ${suiteBlockedTools} WHERE ${suiteBlockedTools.provider} = ${provider} AND ${suiteBlockedTools.name} = ${tool})`;
-  const choicesOfIt = choicesOfTool(
-    sql`SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'native' AND ${connections.provider} = ${provider}`,
-    tool
-  );
+  const choicesOfIt = sql`${connectionToolChoices.tool} = ${detail.tool} AND ${connectionToolChoices.connectionId} IN (${connectionIds})`;
+  const changes = blocked ? sql`NOT ${isBlocked}` : isBlocked;
   await recordEventIf(
     env,
     connectionEvent(person, action, undefined, { ...detail, outcome: "ok" }),
     {
-      from: oneRow,
-      where: blocked ? sql`NOT ${isBlocked}` : isBlocked,
+      from,
+      where: where === undefined ? changes : sql`${where} AND ${changes}`,
       ...(blocked
         ? {
             counted: {
@@ -673,7 +710,93 @@ export const blockSuiteTool = async (
     },
     [
       ...(blocked ? [db.delete(connectionToolChoices).where(choicesOfIt)] : []),
-      blocked
+      write,
+    ]
+  );
+};
+
+/**
+ * Blocks one of a connector's tools by name, or lets it through again
+ * (`ConnectApi.blockConnectorTool`), over every connection to it
+ * (`blockTool`). Only a connector that is there.
+ */
+export const blockConnectorTool = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  const { person, connector, tool, blocked } = connectionErrors.parse(
+    "connection.invalid",
+    blockConnectorToolSchema,
+    request
+  );
+  const db = drizzle(env.DB);
+  const it = and(
+    eq(connectorBlockedTools.connectorId, connector),
+    eq(connectorBlockedTools.name, tool)
+  );
+  await blockTool(
+    env,
+    person,
+    async () => {
+      await requireConnector(env, connector);
+    },
+    {
+      detail: { connector, tool },
+      blocked,
+      isBlocked: sql`EXISTS (SELECT 1 FROM ${connectorBlockedTools} WHERE ${it})`,
+      from: connectors,
+      where: sql`${connectors.id} = ${connector}`,
+      connectionIds: sql`SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'connector' AND ${connections.server} = ${connector}`,
+      write: blocked
+        ? db
+            .insert(connectorBlockedTools)
+            .values({
+              connectorId: connector,
+              name: tool,
+              blockedBy: person.userId,
+              blockedAt: new Date(),
+            })
+            .onConflictDoNothing()
+        : db.delete(connectorBlockedTools).where(it),
+    }
+  );
+};
+
+/**
+ * Blocks one of a suite's tools by name, or lets it through again
+ * (`ConnectApi.blockSuiteTool`), over every connection to it, a person's
+ * own too (`blockTool`): its owner can't allow it then. Only a tool the
+ * suite declares.
+ */
+export const blockSuiteTool = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  const { person, provider, tool, blocked } = connectionErrors.parse(
+    "connection.invalid",
+    blockSuiteToolSchema,
+    request
+  );
+  const db = drizzle(env.DB);
+  const it = and(
+    eq(suiteBlockedTools.provider, provider),
+    eq(suiteBlockedTools.name, tool)
+  );
+  await blockTool(
+    env,
+    person,
+    () => {
+      if (!suiteToolsOf(provider).some(({ name }) => name === tool)) {
+        throw connectErrors.create("connect.action_not_found");
+      }
+    },
+    {
+      detail: { provider, tool },
+      blocked,
+      isBlocked: sql`EXISTS (SELECT 1 FROM ${suiteBlockedTools} WHERE ${it})`,
+      from: oneRow,
+      connectionIds: sql`SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'native' AND ${connections.provider} = ${provider}`,
+      write: blocked
         ? db
             .insert(suiteBlockedTools)
             .values({
@@ -683,15 +806,8 @@ export const blockSuiteTool = async (
               blockedAt: new Date(),
             })
             .onConflictDoNothing()
-        : db
-            .delete(suiteBlockedTools)
-            .where(
-              and(
-                eq(suiteBlockedTools.provider, provider),
-                eq(suiteBlockedTools.name, tool)
-              )
-            ),
-    ]
+        : db.delete(suiteBlockedTools).where(it),
+    }
   );
 };
 

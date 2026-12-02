@@ -468,6 +468,12 @@ export interface ConnectionToolChoice {
   class: Exclude<ToolClass, "never">;
   blocked: boolean;
   choice: ToolChoice | null;
+  /**
+   * Set by core on a suite's tool whose class is off for everyone: the
+   * class. Grasp asks the suite for none of its rights, so it can't be
+   * allowed until that class is on (`connection.tool_class_off`).
+   */
+  classOff?: CompanyToolClass;
 }
 
 /** Longest source core generates for a connector made from a URL. */

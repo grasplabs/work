@@ -5,10 +5,10 @@
  */
 import { classByRules } from "@grasp-os/runtime/connector";
 import type { ToolChoice } from "@grasp-os/shared/connect";
+import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { storedSchema } from "../../connect/src/tool-rules.ts";
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
 import { mailControlUrl, mailServerUrl } from "./mail-server.ts";
 import type { MailAnswer } from "./mail-server.ts";
@@ -142,7 +142,7 @@ export const nativeMailConnection = async (): Promise<{ id: string }> => {
  * its kept list, which the chat's agent may use (`agentMayUse`).
  */
 export const connectorConnection = async (
-  tools: readonly { name: string; description: string; inputSchema: unknown }[],
+  tools: readonly { name: string; description: string; inputSchema: Json }[],
   owner?: string
 ): Promise<{ id: string }> => {
   const id = `connection-${crypto.randomUUID()}`;
@@ -179,7 +179,7 @@ export const connectorConnection = async (
         const toolClass = classByRules(
           {
             name: tool.name,
-            inputSchema: storedSchema(JSON.stringify(tool.inputSchema)),
+            inputSchema: tool.inputSchema,
             annotations: {},
           },
           owner === undefined ? "shared" : "personal"

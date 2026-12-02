@@ -167,6 +167,7 @@ import {
   readToolClasses,
   allowReadToolsAs,
   setToolChoiceAs,
+  withClassesOff,
   setToolClass,
 } from "./tool-classes.ts";
 
@@ -1118,10 +1119,11 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     if (!parsed.success) {
       throw connectionErrors.create("connection.invalid");
     }
-    return await this.#env.CONNECT.connectionToolChoices({
+    const tools = await this.#env.CONNECT.connectionToolChoices({
       ...parsed.data,
       person,
     });
+    return await withClassesOff(this.#env, parsed.data.connectionId, tools);
   }
 
   /**
