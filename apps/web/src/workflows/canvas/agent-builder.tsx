@@ -202,7 +202,7 @@ const Count = ({
   const { t } = useLingui();
   return (
     <Item size="xs">
-      <ItemMedia>
+      <ItemMedia variant="icon">
         <Icon icon={icon} />
       </ItemMedia>
       <ItemContent>
@@ -387,7 +387,7 @@ export const AgentBuilder = () => {
             </Field>
             <ItemGroup aria-label={t`What it uses`}>
               <Item size="xs">
-                <ItemMedia>
+                <ItemMedia variant="icon">
                   <AppMark app={providerLogo[chosen.provider]} size="xs" />
                 </ItemMedia>
                 <ItemContent>

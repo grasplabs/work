@@ -94,6 +94,9 @@ export const orbHues: readonly { id: OrbHue; name: MessageDescriptor }[] = [
 
 /** A hue's seven stops, from one colour: paper light at the top, night at the foot. */
 const stopsOf = (base: string) => ({
+  // Damsko's colours are light-dark pairs; an orb always takes the light,
+  // clear one, as mint is, so the family reads the same on paper and on ink.
+  colorScheme: "dark",
   "--o-paper": `color-mix(in oklch, ${base} 8%, white)`,
   "--o-lime": `color-mix(in oklch, ${base} 32%, white)`,
   "--o-sea": `color-mix(in oklch, ${base} 58%, white)`,
@@ -103,7 +106,8 @@ const stopsOf = (base: string) => ({
   "--o-night": `color-mix(in oklch, ${base} 18%, black)`,
 });
 
-// Mint is the brand's own seven stops; the others are drawn from one Damsko colour each.
+// Mint is the brand's own seven stops; the others are drawn from one Damsko
+// colour each, in its dark-scheme (clear) form.
 const hues = stylex.create({
   mint: {
     "--o-paper": colors.brandPaper,
