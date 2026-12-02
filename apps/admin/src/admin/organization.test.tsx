@@ -31,7 +31,6 @@ const acme = gridRow({ id: "acme", name: "Acme" });
 /** What Acme's Setup reads, for a page that opens it: nothing set up yet. */
 const setupAnswers: Answers = {
   fetchClientSetup: null,
-  fetchPinChoices: { releases: [] },
   fetchClientHosting: null,
   fetchProvisioningProgress: null,
   fetchClientAiStatus: null,

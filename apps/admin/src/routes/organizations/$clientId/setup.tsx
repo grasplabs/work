@@ -10,12 +10,10 @@ import {
   fetchClientHosting,
   fetchProvisioningProgress,
 } from "../../../hosting/functions.ts";
-import { fetchPinChoices } from "../../../provision/functions.ts";
 
 const Setup = () => {
   const { clientId } = Route.useParams();
-  const { setup, releases, hosting, progress, aiStatus } =
-    Route.useLoaderData();
+  const { setup, hosting, progress, aiStatus } = Route.useLoaderData();
   const { tab = "status" } = Route.useSearch();
   // Shown whether or not its core answered: being set up, it has none yet.
   return (
@@ -26,7 +24,6 @@ const Setup = () => {
       // Another company's Setup starts anew, its AI read for itself.
       key={clientId}
       progress={progress}
-      releases={releases}
       setup={setup}
       tab={tab}
     />
@@ -47,38 +44,45 @@ export const Route = createFileRoute("/organizations/$clientId/setup")({
     const tab = setupTabs.find((each) => each === search.tab);
     return { tab: tab === "status" ? undefined : tab };
   },
-  loader: async ({ params, preload, cause }) => {
-    // Not awaited: a slow or unreachable core never holds up the Setup. A
-    // read that fails (the database included) shows no section, never the
-    // route's error page in place of the Setup. It doesn't ask the core on
-    // a preload (a link pointed at): that waits until the Setup is opened.
-    // Nor when the Setup open already reads itself again (`stay`), every
-    // few seconds through a deploy: it keeps the answer it opened with.
+  loader: async ({ params, cause }) => {
+    const data = { clientId: params.clientId };
+    // Not awaited: a slow or unreachable core never holds up the Setup,
+    // and a read that fails shows as unknown. Not asked again when the
+    // Setup open reads itself again (`stay`), every few seconds through a
+    // deploy: it keeps the answer it opened with.
     const aiStatus = (async () => {
-      if (preload || cause === "stay") {
+      if (cause === "stay") {
         return null;
       }
       try {
-        return await fetchClientAiStatus({
-          data: { clientId: params.clientId },
-        });
+        return await fetchClientAiStatus({ data });
       } catch {
         return null;
       }
     })();
-    const [setup, { releases }, hosting, progress] = await Promise.all([
-      fetchClientSetup({ data: { clientId: params.clientId } }),
-      fetchPinChoices(),
-      fetchClientHosting({ data: { clientId: params.clientId } }),
-      fetchProvisioningProgress({ data: { clientId: params.clientId } }),
+    // Each on its own: one that fails says so in its place, and the rest
+    // of the Setup shows (src/admin/setup.tsx).
+    const [setup, hosting, progress] = await Promise.allSettled([
+      fetchClientSetup({ data }),
+      fetchClientHosting({ data }),
+      fetchProvisioningProgress({ data }),
     ]);
-    if (setup === null) {
+    if (setup.status === "rejected") {
+      return { setup, hosting, progress, aiStatus };
+    }
+    if (setup.value === null) {
       throw notFound();
     }
-    return { setup, releases, hosting, progress, aiStatus };
+    return {
+      setup: { status: "fulfilled" as const, value: setup.value },
+      hosting,
+      progress,
+      aiStatus,
+    };
   },
-  // A preload holds what the admin recorded alone: opened, the Setup loads
-  // anew and asks its core.
-  preloadStaleTime: 0,
+  // Never preloaded (a link pointed at, or focused): its reads are the
+  // admin's heaviest, and its tabs are links of their own. It loads once
+  // opened.
+  preload: false,
   component: Setup,
 });

@@ -74,7 +74,10 @@ import type { DriftCheck } from "../rollout/functions.ts";
 import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh, useAction } from "../use-action.ts";
 import { aiStatusLine, graspAiLine } from "./ai-status-words.ts";
+import { UnreadSection } from "./failure.tsx";
 import { attentionWords } from "./platform-parts.tsx";
+import { partValue } from "./settled.tsx";
+import type { Part } from "./settled.tsx";
 import { LiveNumbers } from "./setup-actions.tsx";
 import {
   actorWords,
@@ -533,7 +536,7 @@ const statusFacts = (
   clientId: string,
   setup: ClientSetup,
   needs: PlatformNeed[],
-  progress: ProvisioningProgress | null
+  progress: ProvisioningProgress | null | undefined
 ): KeyValueItem[] => {
   const { provisioning, deploy } = setup;
   const { client } = provisioning;
@@ -566,7 +569,8 @@ const statusFacts = (
     },
     { id: "release", label: "Release", value: release },
     { id: "deploy", label: "Last deploy", value: lastDeployWords(deploy) },
-    setUpFact(client, progress),
+    // Left out while its steps couldn't be read: their part says so.
+    ...(progress === undefined ? [] : [setUpFact(client, progress)]),
   ];
 };
 
@@ -986,13 +990,15 @@ export const Status = ({
   needs: PlatformNeed[];
   /** Its AI as its core reports it, read live and not awaited; null when unknown. */
   aiStatus: Promise<AiStatusReport | null>;
-  progress: ProvisioningProgress | null;
+  /** Its setting up, line by line; null when there's no such client. */
+  progress: Part<ProvisioningProgress | null>;
 }) => {
   const { provisioning } = setup;
   const active = provisioning.client?.status === "active";
   const { hostname } = provisioning;
-  const shown = progress !== null && showsProgress(progress);
-  const going = shown && progress.state !== "ready";
+  const lines = partValue(progress);
+  const shown = lines !== undefined && lines !== null && showsProgress(lines);
+  const going = shown && lines.state !== "ready";
   return (
     <div {...stylex.props(styles.parts)}>
       <div {...stylex.props(active && styles.facts)}>
@@ -1007,7 +1013,7 @@ export const Status = ({
         >
           <KeyValueList
             divided
-            items={statusFacts(clientId, setup, needs, progress)}
+            items={statusFacts(clientId, setup, needs, lines)}
             orientation="horizontal"
           />
           {/* For a day once every step is done, its steps and who is invited, folded. */}
@@ -1016,7 +1022,7 @@ export const Status = ({
               <CollapsibleTrigger>Its steps</CollapsibleTrigger>
               <CollapsibleContent asChild>
                 <div>
-                  <ReadySteps progress={progress} />
+                  <ReadySteps progress={lines} />
                 </div>
               </CollapsibleContent>
             </Collapsible>
@@ -1026,9 +1032,12 @@ export const Status = ({
       </div>
       <NeedsPart clientId={clientId} needs={needs} />
       {going ? (
-        <ProvisioningProgressView progress={progress}>
+        <ProvisioningProgressView progress={lines}>
           <StoppedAction clientId={clientId} needs={needs} setup={setup} />
         </ProvisioningProgressView>
+      ) : null}
+      {lines === undefined ? (
+        <UnreadSection id="steps" title="Its steps" />
       ) : null}
       {active ? (
         // Read again once what it runs changed: a deploy that ended.

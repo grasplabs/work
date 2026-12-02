@@ -948,7 +948,6 @@ describe("an organization's page and a new one", () => {
           ? unread(platform, "not_deployed")
           : answeredAdmin({ client: acme }),
       fetchClientSetup: null,
-      fetchPinChoices: { releases: [] },
       fetchClientHosting: null,
       fetchProvisioningProgress: null,
       fetchClientAiStatus: null,

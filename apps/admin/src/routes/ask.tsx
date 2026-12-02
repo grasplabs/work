@@ -41,10 +41,11 @@ const AskPage = () => {
   const { about } = Route.useSearch();
   const { admins } = Route.useLoaderData();
   const [chat, setChat] = useState(0);
+  // Its name, while the frame could read the organizations.
   const name =
-    about === undefined
+    about === undefined || clients.status === "rejected"
       ? undefined
-      : clients.find(({ id }) => id === about)?.name;
+      : clients.value.find(({ id }) => id === about)?.name;
   return (
     <>
       <AdminHeader

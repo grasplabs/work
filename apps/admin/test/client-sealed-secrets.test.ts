@@ -36,7 +36,6 @@ import {
   fetchProvisioningProgress,
 } from "../src/hosting/functions.ts";
 import { fetchPlatformSpend } from "../src/platform-ai-functions.ts";
-import { fetchPinChoices } from "../src/provision/functions.ts";
 import { targetClient } from "../src/rollout/targets.ts";
 import { mockAccess } from "./access.ts";
 import type { AccountState } from "./cloudflare-api-kit.ts";
@@ -190,7 +189,6 @@ const sentToBrowser = async (clientId: string): Promise<string> => {
     await callServerFn(fetchClientSummaries, undefined, caller),
     await callServerFn(fetchClientAdmin, client, caller),
     await callServerFn(fetchClientSetup, client, caller),
-    await callServerFn(fetchPinChoices, undefined, caller),
     await callServerFn(fetchClientHosting, client, caller),
     await callServerFn(fetchProvisioningProgress, client, caller),
     await callServerFn(fetchClientAiStatus, client, caller),

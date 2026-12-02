@@ -113,6 +113,11 @@ export interface ClientSetup {
     notes: string;
     builtAt: Date;
   }[];
+  /**
+   * The imported releases it can be pinned to, newest first: those whose
+   * bundle is kept, read with `releases` from the same list.
+   */
+  pinChoices: { id: string; notes: string }[];
   /** The newest release of all, whether or not it is listed. */
   newestReleaseId: string | null;
   /** Whether the admin has older releases than those. */
@@ -408,6 +413,9 @@ export const getClientSetup = async (
     releases: listed.releases
       .slice(0, setupReleaseLimit)
       .map(({ id, notes, builtAt }) => ({ id, notes, builtAt })),
+    pinChoices: listed.releases
+      .filter(({ bundleDeletedAt }) => bundleDeletedAt === null)
+      .map(({ id, notes }) => ({ id, notes })),
     newestReleaseId: listed.releases[0]?.id ?? null,
     moreReleases:
       listed.releases.length > setupReleaseLimit || listed.older !== null,
