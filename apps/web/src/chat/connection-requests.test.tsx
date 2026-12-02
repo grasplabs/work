@@ -152,7 +152,7 @@ const Waiting = () => {
                         item,
                       }))
                     : [],
-                appWritesMore: 0,
+                more: {},
                 refused:
                   "refused" in requests
                     ? [{ kind: "connection", stop: requests.refused }]

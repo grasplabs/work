@@ -17476,6 +17476,7 @@ msgstr "Stakeholder benannt: {role}"
 msgid "Starry night"
 msgstr "Sternennacht"
 
+#: src/chat/approvals.tsx
 #: src/inbox/items.ts
 msgid "Start {name}?"
 msgstr "{name} starten?"

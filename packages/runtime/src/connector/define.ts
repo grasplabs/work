@@ -27,7 +27,9 @@ import type {
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
 import type { Api, RouteText, VendorErrors } from "./api.ts";
+import { isClosed } from "./closed-schema.ts";
 import { fromBase64 } from "./content.ts";
+import type { ConnectorEvent } from "./event.ts";
 import type {
   ActionManifest,
   ConnectorCatalogInput,
@@ -46,8 +48,8 @@ import {
   checkOneWrite,
   contractSchemaOf,
   failure,
-  isClosed,
   isWriteMethod,
+  issuesText,
   lookUp,
   recoveryOf,
   runFailure,
@@ -55,6 +57,7 @@ import {
   ToolError,
 } from "./server.ts";
 import type {
+  AddressesReader,
   CallMeta,
   CallResult,
   Connector,
@@ -317,6 +320,10 @@ interface ToolConnector {
 
 /** A tool, as `tool` declares it and `defineConnector` takes it. */
 export interface ConnectorTool {
+  /** Whether it only reads: only such a tool may carry an event. */
+  readonly readOnly: boolean;
+  /** The argument that names the record it acts on, if it has one. */
+  readonly resource: string | undefined;
   readonly scopes: readonly string[];
   /** Its routes as declared, under the connector's `base`. */
   readonly routes: readonly RouteText[];
@@ -333,50 +340,19 @@ const methodOf = (route: string): string => route.split(" ", 1)[0] ?? "";
 export const page = <const Item extends AnySchema>(item: Item) =>
   v.object({ items: v.array(item), next: v.string().nullable() });
 
-/** A checkpoint a sync or an event's poll keeps between reads. */
+/** A checkpoint a sync keeps between reads. */
 export type Checkpoint = Readonly<
   Record<string, string | number | boolean | null>
 >;
 
 /**
- * An event type: what a workflow can start on. Declared and typed here;
- * connect reads it from Phase 3 of the connector layer on.
- */
-export interface EventDeclaration<
-  Filter extends ValueShape,
-  Payload extends AnySchema,
-> {
-  description: string;
-  filter: Filter;
-  payload: Payload;
-  /** The same for one occurrence however it arrives, so it's passed on once. */
-  id: (payload: Infer<Payload>) => string;
-  poll: {
-    routes: readonly `GET ${string}`[];
-    handler: (
-      filter: ObjectOutput<Filter>,
-      cursor: string | null,
-      api: Api
-    ) => Promise<{ events: InferInput<Payload>[]; cursor: string | null }>;
-  };
-}
-
-/**
- * An event or a sync, as `event` and `sync` declare it and
- * `defineConnector` takes it: the routes it reads, so far. Its own types
- * stay where it is declared, as a tool's do (`ConnectorTool`).
+ * A sync, as `sync` declares it and `defineConnector` takes it: the
+ * routes it reads, so far. Its own types stay where it is declared, as a
+ * tool's do (`ConnectorTool`).
  */
 export interface ConnectorReader {
   readonly routes: readonly `GET ${string}`[];
 }
-
-/** An event type (`EventDeclaration`). */
-export const event = <
-  const Filter extends ValueShape,
-  const Payload extends AnySchema,
->(
-  declaration: EventDeclaration<Filter, Payload>
-): ConnectorReader => ({ routes: declaration.poll.routes });
 
 /**
  * Records kept in step with the vendor's: one page at a time from a
@@ -413,6 +389,8 @@ export interface ConnectorAuth {
    * several names them.
    */
   readonly hosts?: readonly string[];
+  /** How an OAuth sign-in reads the account's own addresses. */
+  readonly addresses?: AddressesDeclaration;
 }
 
 type DistributiveOmit<Value, Key extends PropertyKey> = Value extends unknown
@@ -488,10 +466,29 @@ export type OAuth2Declaration = {
    * template before any request goes there.
    */
   hostsFrom?: Readonly<Record<string, string>>;
+  /** How connect reads the account's own mail addresses as it connects. */
+  addresses?: AddressesDeclaration;
 } & (
   | { account: AccountDeclaration; idToken?: never }
   | { idToken: IdTokenDeclaration; account?: never }
 );
+
+/**
+ * How a sign-in reads the account's own mail addresses, which connect runs
+ * with the token it just got, each time the account connects: those mail
+ * is delivered to it at (`receives`), and those it may send as (`sends`),
+ * only those the vendor vouches are the account's. Core counts mail at
+ * them as the account's own. `routes` are the reads it sends, on the
+ * hosts the credential goes to. Only a connector with a mail tool may
+ * declare it, and only one of this release is read: connect reads none of
+ * a connector added from a URL.
+ */
+export interface AddressesDeclaration {
+  routes: readonly `GET ${string}`[];
+  handler: (
+    api: Api
+  ) => Promise<{ receives: readonly string[]; sends: readonly string[] }>;
+}
 
 /**
  * A sign-in with a call (`auth.login`): the fields the person gives, each a
@@ -534,9 +531,11 @@ export const auth = Object.freeze({
     renewalRequires,
     scopeAliases,
     hosts,
+    addresses,
     ...rest
   }: OAuth2Declaration & Pick<ConnectorAuth, "hosts">): ConnectorAuth => ({
     ...(hosts === undefined ? {} : { hosts }),
+    ...(addresses === undefined ? {} : { addresses }),
     signIn: {
       kind: "oauth2",
       authorizationEndpoint: authorizeUrl,
@@ -621,7 +620,8 @@ interface DeclarationBase {
   name: string;
   /** Its vendor's name, as people read it: `Pipedrive`. */
   title: string;
-  events?: Readonly<Record<string, ConnectorReader>>;
+  /** What a workflow can start on, by name (`event`). */
+  events?: Readonly<Record<string, ConnectorEvent>>;
   syncs?: Readonly<Record<string, ConnectorReader>>;
 }
 
@@ -693,16 +693,6 @@ interface McpConnectorDeclaration extends DeclarationBase {
 export type ConnectorDeclaration =
   | ApiConnectorDeclaration
   | McpConnectorDeclaration;
-
-/** Where a value didn't fit, without the value. */
-const issuesText = (
-  issues: readonly { code: string; path: readonly PropertyKey[] }[]
-): string =>
-  issues
-    .map(({ code, path }) =>
-      path.length === 0 ? code : `${code} at ${path.map(String).join(".")}`
-    )
-    .join("; ");
 
 const asJsonObject = (schema: Record<string, JsonValue>): JsonObject => schema;
 
@@ -1239,6 +1229,8 @@ export const tool = <
     }
   }
   return {
+    readOnly: declaration.readOnly,
+    resource: declaration.resource,
     scopes: declaration.scopes ?? [],
     routes: declaration.routes,
     args: Object.fromEntries(
@@ -1258,6 +1250,36 @@ export interface DefinedConnector extends Connector {
   readonly declaration: ConnectorDeclaration;
 }
 
+/**
+ * A sign-in's reader of the account's addresses (`AddressesDeclaration`),
+ * as its connector's server runs it. Throws for a route off its hosts.
+ */
+const addressesReaderOf = (
+  { routes: declared, handler }: AddressesDeclaration,
+  {
+    title,
+    hosts,
+    base,
+    errors,
+  }: {
+    title: string;
+    hosts: readonly string[];
+    base: string | undefined;
+    errors: VendorErrors | undefined;
+  }
+): AddressesReader => {
+  const routes = declared.map((route) => routeOf(route, hosts, base));
+  return {
+    routes,
+    read: async () => {
+      const { receives, sends } = await handler(
+        apiFor(title, hosts, routes, base, errors).api
+      );
+      return { receives: [...receives], sends: [...sends] };
+    },
+  };
+};
+
 /** A declared connector served with `nativeSyncs` (`defineConnector`). */
 const serveDeclared = (
   declaration: ConnectorDeclaration,
@@ -1273,20 +1295,17 @@ const serveDeclared = (
     events = {},
     syncs = {},
   } = declaration;
-  for (const { routes } of [
-    ...Object.values(events),
-    ...Object.values(syncs),
-  ]) {
+  for (const { routes } of Object.values(syncs)) {
     for (const route of routes) {
       const { method, path } = routeOf(route, hosts, base);
       if (method !== "GET") {
-        throw new Error(`"${route}": an event or a sync only reads, by GET`);
+        throw new Error(`"${route}": a sync only reads, by GET`);
       }
       // Delivery only, as a sync's manifest is checked: never or change words
       // would refuse real reads (a drive item's permissions, a start token).
       if (isDeliveringPath(path)) {
         throw new Error(
-          `"${route}": an event or a sync runs on its own, so its path may not deliver to people`
+          `"${route}": a sync runs on its own, so its path may not deliver to people`
         );
       }
     }
@@ -1297,6 +1316,26 @@ const serveDeclared = (
   const served = Object.entries(tools).map(([toolName, each]) =>
     each.serve(toolName, { title, hosts, base, errors })
   );
+  // An event reads through its read action alone, so on its own it reads
+  // only what that tool's rules let it (tool-rules.ts): never a write,
+  // never a path that delivers to people.
+  const servedEvents = Object.entries(events).map(([eventName, each]) => {
+    const read = Object.hasOwn(tools, each.action)
+      ? tools[each.action]
+      : undefined;
+    if (read === undefined || !read.readOnly) {
+      throw new Error(
+        `${eventName}: an event is carried by one of the connector's own read-only tools, which ${each.action} isn't`
+      );
+    }
+    return each.serve(eventName, {
+      title,
+      hosts,
+      base,
+      errors,
+      read: { routes: read.routes, resource: read.resource },
+    });
+  });
   // An MCP server's sign-in is its own, sent by connect's MCP client: no
   // credential of a connection goes through the egress.
   const credentialHosts =
@@ -1308,6 +1347,8 @@ const serveDeclared = (
       "The connector has several hosts: its auth names those its credential goes to (hosts)"
     );
   }
+  const reader =
+    declaration.mcp === undefined ? declaration.auth.addresses : undefined;
   // Assigned, not spread: spreading would read the manifest, which an
   // isolate builds only when it is read.
   return Object.assign(
@@ -1327,7 +1368,11 @@ const serveDeclared = (
         credentialHosts,
       },
       served,
-      nativeSyncs
+      nativeSyncs,
+      servedEvents,
+      reader === undefined
+        ? undefined
+        : addressesReaderOf(reader, { title, hosts, base, errors })
     ),
     { declaration }
   );
@@ -1336,9 +1381,9 @@ const serveDeclared = (
 /**
  * A connector: its manifest, and the MCP server connect runs it as. Throws
  * if a tool breaks the connector contract (a route to a host it doesn't
- * list, args that aren't strict, a scope its sign-in doesn't ask for), or
- * an event or a sync reads a route off its hosts, or one whose path
- * delivers to people.
+ * list, args that aren't strict, a scope its sign-in doesn't ask for), a
+ * sync reads a route off its hosts or one whose path delivers to people,
+ * or an event isn't carried by one of its own read-only tools.
  */
 export const defineConnector = (
   declaration: ConnectorDeclaration

@@ -25,7 +25,7 @@ import {
 } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { pendingAsk } from "./asked-questions.tsx";
-import { answeredAfterBuild } from "./build-answered.ts";
+import { useAnsweredAfterBuild } from "./build-answered.ts";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import { closeChat, useChatLayout } from "./chat-layout.ts";
@@ -379,7 +379,12 @@ export const useChatToggles = (): boolean => {
  * often its agent wrote drafts (`worked`), which reads the page again,
  * and what the person calls it, its chat's title, which the plan named.
  */
-export const useChatAbout = (subject: Subject | undefined, name: string) => {
+export const useChatAbout = (
+  subject: Subject | undefined,
+  name: string,
+  /** Whether the subject has no version yet: only then does `built` read the chat back. */
+  fresh = false
+) => {
   const chat = useGlobalChat();
   const slot = subject === undefined ? undefined : slotOf(subject);
   useEffect(() => {
@@ -395,12 +400,17 @@ export const useChatAbout = (subject: Subject | undefined, name: string) => {
   }, [slot, name]);
   const ours = slot !== undefined && chat.slot === slot;
   const running = ours && chat.view.running;
+  const answered = useAnsweredAfterBuild(
+    ours ? chat.chatId : undefined,
+    chat.view,
+    subject,
+    fresh
+  );
   return {
     chatId: ours ? chat.chatId : undefined,
     running,
     busy: running || (ours && chat.view.checking),
-    built:
-      ours && subject !== undefined && answeredAfterBuild(chat.view, subject),
+    built: ours && answered,
     worked: chat.view.worked,
     title: ours ? chat.summary?.title : undefined,
   };

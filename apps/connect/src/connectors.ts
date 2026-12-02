@@ -1,5 +1,9 @@
 import { manifestMethod } from "@grasp-os/runtime/connector";
-import type { ActionManifest, SyncManifest } from "@grasp-os/runtime/connector";
+import type {
+  ActionManifest,
+  Route,
+  SyncManifest,
+} from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -135,23 +139,17 @@ export const nativeAction = (
   };
 };
 
-/** A native connector's server in a fresh isolate, its egress held to `routes`. */
-const isolateServer = async (
+/**
+ * A native connector's server in a fresh isolate, its egress `props`,
+ * read up to `maxBytes` an answer within `timeoutMs` in all.
+ */
+const serverWith = (
   env: Env,
-  connection: Connection,
-  { manifest, code }: NativeConnector,
-  egress: Pick<EgressProps, "callId" | "routes" | "values">
-): Promise<NativeMcpServer> => {
-  const props: EgressProps = {
-    connector: manifest.name,
-    connectionId: connection.id,
-    hosts: manifest.hosts,
-    credentialHosts: manifest.credentialHosts,
-    ...egress,
-    ...(await connectorCredentialFor(env, connection.id)),
-    // The egress closes when connect's MCP client gives up on the call.
-    expiresAt: Date.now() + callTimeoutMs,
-  };
+  { code }: NativeConnector,
+  props: EgressProps,
+  maxBytes = nativeResponseBytes,
+  timeoutMs = callTimeoutMs
+): NativeMcpServer => {
   const entrypoint = loadConnector(
     env.LOADER,
     code,
@@ -160,9 +158,77 @@ const isolateServer = async (
   return mcpServer(
     connectorEndpoint,
     async (request) => await entrypoint.fetch(request),
-    nativeResponseBytes
+    maxBytes,
+    timeoutMs
   );
 };
+
+/** A native connector's server in a fresh isolate, its egress held to `routes`. */
+const isolateServer = async (
+  env: Env,
+  connection: Connection,
+  connector: NativeConnector,
+  egress: Pick<EgressProps, "callId" | "routes" | "values">
+): Promise<NativeMcpServer> =>
+  serverWith(env, connector, {
+    connector: connector.manifest.name,
+    connectionId: connection.id,
+    hosts: connector.manifest.hosts,
+    credentialHosts: connector.manifest.credentialHosts,
+    ...egress,
+    ...(await connectorCredentialFor(env, connection.id)),
+    // The egress closes when connect's MCP client gives up on the call.
+    expiresAt: Date.now() + callTimeoutMs,
+  });
+
+/**
+ * The most an answer read for a sign-in's addresses may be, in bytes, the
+ * vendor's and the connector's alike: a profile or a list of addresses,
+ * never a file.
+ */
+const addressesAnswerBytes = 64 * 1024;
+
+/**
+ * How long reading a sign-in's addresses may take in all: the person
+ * waits on it to connect, and a read that takes longer is one that failed.
+ */
+const addressesTimeoutMs = 10_000;
+
+/**
+ * The server that reads the addresses of the account a sign-in just
+ * signed in, with its new `credential`, in a fresh isolate of
+ * `connector`: its egress lets through only the reads its sign-in
+ * declares for them (`addresses` in its manifest), each answer small,
+ * within `addressesTimeoutMs`. It is on no connection: a rate limit the
+ * reads meet pauses none, the account's own either, as a sign-in's
+ * lookup never has.
+ */
+export const addressesServer = (
+  env: Env,
+  connector: NativeConnector,
+  routes: readonly Route[],
+  credential: EgressProps["credential"],
+  connectionHosts: Readonly<Record<string, string>>
+): NativeMcpServer =>
+  serverWith(
+    env,
+    connector,
+    {
+      connector: connector.manifest.name,
+      connectionId: null,
+      callId: `addresses-${crypto.randomUUID()}`,
+      hosts: connector.manifest.hosts,
+      credentialHosts: connector.manifest.credentialHosts,
+      connectionHosts: { ...connectionHosts },
+      routes: [...routes],
+      values: {},
+      credential,
+      expiresAt: Date.now() + addressesTimeoutMs,
+      answerBytes: addressesAnswerBytes,
+    },
+    addressesAnswerBytes,
+    addressesTimeoutMs
+  );
 
 /**
  * The MCP server for one call of a native action, in a fresh isolate of

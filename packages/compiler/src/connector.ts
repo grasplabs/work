@@ -7,11 +7,12 @@
  * it in Node, and core a connector it generates from a URL in the package
  * builder's isolate (packages/worker.ts), so the two never drift.
  *
- * A connector imports `@grasp-os/sdk/connector` and its own files, nothing
- * else: any other import fails its build (GRA-1374). The SDK comes as one
- * module built ahead (build-connectors.ts), under the `connector-isolate`
- * condition and without Zod, which an isolate would evaluate on every
- * call; so a connector's module is that and its own code alone.
+ * A connector imports the SDK's connector entries (`sdkEntries`) and its
+ * own files, nothing else: any other import fails its build (GRA-1374).
+ * The SDK comes as modules built ahead (build-connectors.ts), under the
+ * `connector-isolate` condition and without Zod, which an isolate would
+ * evaluate on every call; so a connector's module is the SDK's modules it
+ * imports and its own code alone.
  */
 import { parse } from "es-module-lexer/js";
 import type { build, Plugin } from "esbuild-wasm";
@@ -19,8 +20,32 @@ import type { build, Plugin } from "esbuild-wasm";
 import { messagesOf, refusalsOf } from "./packages/build.ts";
 import { withinPackage } from "./packages/stored.ts";
 
-/** What a connector imports, besides its own files. */
+/** What a connector is written with. */
 export const sdkConnector = "@grasp-os/sdk/connector";
+
+/**
+ * The readers of standard formats a connector may import too (HTML, XML,
+ * zip): an entry of its own, so only a connector that imports it carries
+ * their parsers.
+ */
+export const sdkFormats = "@grasp-os/sdk/connector/formats";
+
+/** What a connector imports, besides its own files. */
+export const sdkEntries: readonly string[] = [sdkConnector, sdkFormats];
+
+/** Why `importer`, a connector's file, may not import `source`. */
+export const importRefusalOf = (importer: string, source: string): string =>
+  `${importer} imports "${source}": a connector imports ${sdkEntries.join(" or ")} and its own files, nothing else.`;
+
+/**
+ * The SDK's modules (build-connectors.ts): each file of its build by its
+ * name, and the file each of `sdkEntries` is. A file imports the others
+ * it needs by `./` and their names.
+ */
+export interface SdkModules {
+  entries: Readonly<Record<string, string>>;
+  files: Readonly<Record<string, string>>;
+}
 
 /** A connector's own files, by path within its folder. */
 export interface ConnectorFiles {
@@ -77,40 +102,60 @@ const sdk = "sdk";
 const folderOf = (path: string): string =>
   path.slice(0, path.lastIndexOf("/") + 1);
 
-/** Resolves the SDK and the connector's own files alone, and refuses the rest. */
+/**
+ * The SDK's file that `path` names: one of its entries, imported by a
+ * connector's file, or, imported by one of the SDK's files, another of
+ * them by `./` and its name.
+ */
+const sdkFileOf = (
+  { entries, files }: SdkModules,
+  path: string,
+  fromSdk: boolean
+): string | undefined => {
+  let file: string | undefined;
+  if (fromSdk && path.startsWith("./")) {
+    file = path.slice(2);
+  } else if (!fromSdk && Object.hasOwn(entries, path)) {
+    file = entries[path];
+  }
+  return file !== undefined && Object.hasOwn(files, file) ? file : undefined;
+};
+
+/**
+ * Resolves the SDK's entries and the connector's own files alone, and
+ * refuses the rest.
+ */
 const connectorPlugin = (
   { entry, read }: ConnectorFiles,
-  sdkModule: string
+  sdkModules: SdkModules
 ): Plugin => ({
   name: "connector",
   setup: (builder) => {
-    builder.onResolve({ filter: anything }, ({ path, importer, kind }) => {
-      if (kind === "entry-point") {
-        return { path: main, namespace: own };
+    builder.onResolve(
+      { filter: anything },
+      ({ path, importer, kind, namespace }) => {
+        if (kind === "entry-point") {
+          return { path: main, namespace: own };
+        }
+        if (importer === main) {
+          return { path: entry, namespace: own };
+        }
+        const sdkFile = sdkFileOf(sdkModules, path, namespace === sdk);
+        if (sdkFile !== undefined) {
+          return { path: sdkFile, namespace: sdk };
+        }
+        const inside =
+          namespace === own && (path.startsWith("./") || path.startsWith("../"))
+            ? withinPackage(`${folderOf(importer)}${path}`)
+            : undefined;
+        if (inside === undefined || read(inside) === undefined) {
+          return { errors: [{ text: importRefusalOf(importer, path) }] };
+        }
+        return { path: inside, namespace: own };
       }
-      if (importer === main) {
-        return { path: entry, namespace: own };
-      }
-      if (path === sdkConnector) {
-        return { path: sdkConnector, namespace: sdk };
-      }
-      const inside =
-        path.startsWith("./") || path.startsWith("../")
-          ? withinPackage(`${folderOf(importer)}${path}`)
-          : undefined;
-      if (inside === undefined || read(inside) === undefined) {
-        return {
-          errors: [
-            {
-              text: `${importer} imports "${path}": a connector imports ${sdkConnector} and its own files, nothing else.`,
-            },
-          ],
-        };
-      }
-      return { path: inside, namespace: own };
-    });
-    builder.onLoad({ filter: anything, namespace: sdk }, () => ({
-      contents: sdkModule,
+    );
+    builder.onLoad({ filter: anything, namespace: sdk }, ({ path }) => ({
+      contents: sdkModules.files[path],
       loader: "js",
     }));
     builder.onLoad({ filter: anything, namespace: own }, ({ path }) => {
@@ -127,13 +172,13 @@ const connectorPlugin = (
 });
 
 /**
- * Builds the connector of `files` into one ES module, with `sdkModule`
- * (build-connectors.ts) as `@grasp-os/sdk/connector`, by `esbuild`'s
- * `build`, which its caller started.
+ * Builds the connector of `files` into one ES module, with `sdkModules`
+ * (build-connectors.ts) as the SDK's entries, by `esbuild`'s `build`,
+ * which its caller started.
  */
 export const buildConnector = async (
   files: ConnectorFiles,
-  sdkModule: string,
+  sdkModules: SdkModules,
   esbuild: typeof build
 ): Promise<ConnectorBuild> => {
   if (
@@ -152,7 +197,7 @@ export const buildConnector = async (
       minify: true,
       write: false,
       logLevel: "silent",
-      plugins: [connectorPlugin(files, sdkModule)],
+      plugins: [connectorPlugin(files, sdkModules)],
     });
     const [output, ...rest] = result.outputFiles;
     if (output === undefined || rest.length > 0) {

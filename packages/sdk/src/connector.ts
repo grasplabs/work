@@ -21,6 +21,7 @@ export {
 } from "@grasp-os/runtime/connector";
 export type {
   AccountDeclaration,
+  AddressesDeclaration,
   Api,
   ApiRequest,
   AttachedFile,
@@ -28,9 +29,12 @@ export type {
   Checkpoint,
   ConnectorAuth,
   ConnectorDeclaration,
+  ConnectorEvent,
   ConnectorReader,
   ConnectorTool,
   EventDeclaration,
+  EventOccurrence,
+  EventPoll,
   IdTokenDeclaration,
   Infer,
   InferInput,

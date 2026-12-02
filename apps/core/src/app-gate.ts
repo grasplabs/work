@@ -93,7 +93,17 @@ export type GateVerdict = "passed" | "refused" | "unchecked";
  * again.
  */
 export type GateAnswer =
-  | { revision: number; outcome: GateVerdict; builds: GateBuilds }
+  | {
+      revision: number;
+      outcome: GateVerdict;
+      builds: GateBuilds;
+      /**
+       * With a refusal: what the kit's changelog names since the last good
+       * build was built, when a release changed the kit since
+       * (app-preview.ts `checked`).
+       */
+      kitChanges?: string;
+    }
   | {
       revision: number;
       outcome: "superseded";
