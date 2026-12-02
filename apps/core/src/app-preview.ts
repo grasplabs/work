@@ -1593,10 +1593,14 @@ export class AppPreview extends CoreObject {
    * The build kept for the frames, while it may be handed out: its frame
    * still staged (`frameStaged`, at any age), and every package graph it
    * bundles still approved, as its frame's document checks
-   * (`bundlesRevoked`). Every way a kept build leaves this object reads it
+   * (`bundlesRevoked`). Every way a kept build reaches a frame reads it
    * here. One that bundles a graph no longer approved (revoked, or
    * replaced by a newer approval) is let go of, so the draft is built
-   * again, and nothing of it is handed out meanwhile.
+   * again, and none of it reaches a frame meanwhile. What a call runs on
+   * (`run`, `testStore`) is the kept build as it is: a graph its server
+   * code bundles that was revoked since refuses the call in draft-runs.ts
+   * (`requireApprovedPackages`, at every call), and its pages' packages
+   * don't run in a call.
    */
   async #kept(): Promise<PreviewResult | undefined> {
     const kept = this.#results.kept();

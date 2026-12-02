@@ -379,6 +379,39 @@ const withTypes = async (fixture: Fixture, packages: string[]) => {
   return request;
 };
 
+/**
+ * What the owner's call of `points.doubled` on the App's preview answers
+ * once the build it waits for is done: a call while the draft builds
+ * again is answered as still being prepared (`page.build_slow`), and
+ * waits here for that build (`AppPreview.prepare`, which joins the one
+ * under way) before it is made again.
+ */
+const previewed = async ({ owner, app }: Fixture): Promise<unknown> => {
+  const call = JSON.stringify({
+    reference: { name: "points.doubled", kind: "query" },
+    args: { n: 21 },
+  });
+  for (let tries = 1; ; tries += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- again only once the build it waited for is done
+    const { result } = await callDraftOn(env, owner, app, call, {
+      deadline: Date.now() + 60_000,
+    });
+    const error: unknown =
+      typeof result === "object" && result !== null
+        ? Reflect.get(result, "error")
+        : undefined;
+    const slow =
+      typeof error === "object" &&
+      error !== null &&
+      Reflect.get(error, "code") === "page.build_slow";
+    if (!slow || tries === 3) {
+      return result;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await appPreview(env, app).prepare();
+  }
+};
+
 /** Approval `request` was last found clean `ms` ago. */
 const scannedAgo = async (request: string, ms: number): Promise<void> => {
   await env.DB.prepare(
@@ -2360,27 +2393,17 @@ export default appTest(schema, {
     const request = await approved(fixture, [page, server]);
     await seal(fixture);
     await makeLive(env, fixture.owner, fixture.app, 1);
-    const call = JSON.stringify({
-      reference: { name: "points.doubled", kind: "query" },
-      args: { n: 21 },
-    });
-    const preview = async (): Promise<unknown> => {
-      const answered = await callDraftOn(
-        env,
-        fixture.owner,
-        fixture.app,
-        call,
-        { deadline: Date.now() + 60_000 }
-      );
-      return answered.result;
-    };
-    const approvedAnswer = await preview();
+    const approvedAnswer = await previewed(fixture);
     await reportToOsv(server, "1.0.0", "MAL-2026-50003");
     await rescannedUntil(request.id, rescanDue());
+    // The rescan builds the preview again in the background: a call before
+    // that let go of the build was refused by its release's check instead
+    // (`dependency.revoked`). Its build, joined or after it, lets go.
+    await appPreview(env, fixture.app).prepare();
 
     expect({
       approved: approvedAnswer,
-      revoked: await failure(preview),
+      revoked: await failure(async () => await previewed(fixture)),
     }).toStrictEqual({
       approved: { ok: true, value: 42 },
       // The build that bundles it is let go of, and nothing that bundles

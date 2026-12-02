@@ -99,22 +99,30 @@ describe("a chat's code runs in its own object", () => {
   it("keep no more closed leases than they may, however many runs end", async () => {
     const chat = await chatFor();
     const runs = endedRunsKept + 50;
-    const ids: string[] = [];
-    for (let run = 0; run < runs; run += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one run after another, as a turn's
-      const id = await chat.open();
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await chat.object.endTurnRun(chat.userId, id, "completed");
-      ids.push(id);
-    }
-
-    // A late call of each: a closed lease kept answers its first as its
-    // own (`first`); one forgotten answers as ended, unlogged.
-    const late = [];
-    for (const id of ids) {
-      // oxlint-disable-next-line no-await-in-loop -- one run after another
-      late.push(await chat.object.callFromCodeRun(chat.userId, id));
-    }
+    // Inside the object, one call of the test's: over its stub, each a
+    // round trip of its own, they took up to two minutes on a busy runner.
+    const late = await runInDurableObject(chat.object, async (instance) => {
+      const ids: string[] = [];
+      for (let run = 0; run < runs; run += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one run after another, as a turn's
+        const id = await instance.openCodeRun(
+          chat.userId,
+          crypto.randomUUID(),
+          testRunOpening
+        );
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await instance.endTurnRun(chat.userId, id, "completed");
+        ids.push(id);
+      }
+      // A late call of each: a closed lease kept answers its first as its
+      // own (`first`); one forgotten answers as ended, unlogged.
+      const calls = [];
+      for (const id of ids) {
+        // oxlint-disable-next-line no-await-in-loop -- one run after another
+        calls.push(await instance.callFromCodeRun(chat.userId, id));
+      }
+      return calls;
+    });
 
     expect({
       kept: late.filter(({ first }) => first).length,
