@@ -125,6 +125,8 @@ describe("the catalog", () => {
     ).toStrictEqual([
       ["native", "microsoft", "Microsoft 365"],
       ["native", "google", "Google Workspace"],
+      // The tests' sample app whose sign-in pins a tenant is a suite too.
+      ["native", "sample-tenant", "Sample tenant app"],
       ["connector", "linear", "Linear"],
       ["connector", "notion", "Notion"],
       ["connector", "sentry", "Sentry"],
@@ -137,7 +139,7 @@ describe("the catalog", () => {
     // The suites, as their connectors say they are: no other entry.
     expect(
       listed.entries.filter(({ suite }) => suite === true).map(({ id }) => id)
-    ).toStrictEqual(["microsoft", "google"]);
+    ).toStrictEqual(["microsoft", "google", "sample-tenant"]);
     expect(listed.entries.find(({ id }) => id === "hubspot")).toStrictEqual({
       source: "composio",
       id: "hubspot",
@@ -177,6 +179,7 @@ describe("the catalog", () => {
         ["Gmail", "Google Calendar", "Google Drive"],
         "Email and calendar",
       ],
+      ["sample-tenant", null, undefined, "Other"],
       ["linear", null, undefined, "Other"],
       ["notion", null, undefined, "Other"],
       ["sentry", null, undefined, "Other"],
@@ -190,6 +193,19 @@ describe("the catalog", () => {
       ["linear", null, undefined, "Projects and tasks"],
       ["acme_erp", "Acme ERP toolkit", undefined, "Other"],
       ["notion", null, undefined, "Other"],
+    ]);
+  });
+
+  it("names the host of each native provider's sign-in page, as its connector's sign-in declares it", async () => {
+    const { entries } = await exports.default.catalog();
+    expect(
+      entries
+        .filter(({ source }) => source === "native")
+        .map(({ id, signInHost }) => [id, signInHost])
+    ).toStrictEqual([
+      ["microsoft", "login.microsoftonline.com"],
+      ["google", "accounts.google.com"],
+      ["sample-tenant", "login.sample-tenant.test"],
     ]);
   });
 
@@ -210,6 +226,7 @@ describe("the catalog", () => {
     expect(entries.map(({ id, auth }) => [id, auth])).toStrictEqual([
       ["microsoft", "managed"],
       ["google", "managed"],
+      ["sample-tenant", "managed"],
       ["linear", "managed"],
       ["notion", "managed"],
       ["sentry", "managed"],
@@ -265,7 +282,7 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toStrictEqual([true, true]);
+    expect(counts).toStrictEqual([true, true, true]);
   });
 
   it("lists only the native providers while connect has no Composio key", async () => {
@@ -292,7 +309,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 6]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 7]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -305,7 +322,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 6,
+      entries: 7,
       readPastCap: false,
       readAll: false,
     });

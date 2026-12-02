@@ -1,10 +1,5 @@
-import { ToolError } from "@grasp-os/sdk/connector";
-import { defaultTreeAdapter, html as htmlSpec, parse } from "parse5";
-import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
-
-type Node = DefaultTreeAdapterTypes.ChildNode;
-type Element = DefaultTreeAdapterTypes.Element;
-type ParentNode = DefaultTreeAdapterTypes.ParentNode;
+import { htmlNamespace, readHtml } from "@grasp-os/sdk/connector/formats";
+import type { HtmlElement, HtmlNode } from "@grasp-os/sdk/connector/formats";
 
 /**
  * Elements whose content a browser never shows: what a page runs or is
@@ -33,7 +28,7 @@ const unread: ReadonlySet<string> = new Set([
   "rp",
 ]);
 
-const hasAttribute = ({ attrs }: Element, attribute: string): boolean =>
+const hasAttribute = ({ attrs }: HtmlElement, attribute: string): boolean =>
   attrs.some(({ name }) => name === attribute);
 
 /**
@@ -43,8 +38,8 @@ const hasAttribute = ({ attrs }: Element, attribute: string): boolean =>
  * and styles, more than a reader can follow without passing hidden text
  * for shown. What the parser moves out of one is a page's again.
  */
-const isUnread = (element: Element): boolean =>
-  element.namespaceURI !== htmlSpec.NS.HTML ||
+const isUnread = (element: HtmlElement): boolean =>
+  element.namespaceURI !== htmlNamespace ||
   unread.has(element.tagName) ||
   hasAttribute(element, "hidden") ||
   hasAttribute(element, "popover") ||
@@ -54,7 +49,7 @@ const isUnread = (element: Element): boolean =>
  * What a browser shows of what `element` holds: of a closed `details`,
  * only its first `summary`.
  */
-const shownChildren = (element: Element): readonly Node[] => {
+const shownChildren = (element: HtmlElement): readonly HtmlNode[] => {
   if (element.tagName !== "details" || hasAttribute(element, "open")) {
     return element.childNodes;
   }
@@ -103,105 +98,6 @@ const lineEnds: ReadonlySet<string> = new Set([
   "summary",
 ]);
 
-/**
- * The deepest an element may nest, as browsers bound it (Chromium's
- * parser, 512): HTML's tree construction looks through the elements open
- * around each tag, so markup nested deeper costs time by its depth
- * squared.
- */
-const maxDepth = 512;
-
-/**
- * Elements and their attributes per character of the HTML, at most, and
- * a few elements the parser implies (`html`, `head`, `body`, `tbody`):
- * a written element needs a tag of three characters at least, and an
- * attribute a character, so only formatting the parser opens again in
- * each paragraph (unclosed `<b>`s of different attributes), each time
- * with all its attributes, comes near it, at a cost of the square of the
- * HTML's length.
- */
-const maxElements = (html: string): number => html.length + 16;
-
-/**
- * parse5's own tree, but refusing markup past {@link maxDepth} or
- * {@link maxElements}: what keeps the tree it builds, and the memory,
- * linear in the HTML's length. One tag of thousands of attributes still
- * costs parse5's tokenizer their number squared, before any tree sees it:
- * that is left to the connector isolate's CPU limit, which ends the call.
- */
-const boundedTree = (
-  html: string
-): TreeAdapter<DefaultTreeAdapterTypes.DefaultTreeAdapterMap> => {
-  /** Each template's content, by the template: it nests at its depth. */
-  const templates = new WeakMap<object, Element>();
-  let elements = 0;
-  /** Counts `count` elements and attributes against {@link maxElements}. */
-  const built = (count: number): void => {
-    elements += count;
-    if (elements > maxElements(html)) {
-      throw new ToolError("This text's markup is too complex to read", {
-        code: "too_large",
-      });
-    }
-  };
-  /**
-   * Refuses an element placed in `parent` past {@link maxDepth}, counted
-   * where it is now: the tree builder moves whole branches deeper (the
-   * adoption agency), so a depth noted when an element was placed can be
-   * stale by the time it gets children.
-   */
-  const placed = (parent: ParentNode, node: Node): void => {
-    if (!("tagName" in node)) {
-      return;
-    }
-    let depth = 1;
-    for (
-      let at: ParentNode | null = templates.get(parent) ?? parent;
-      at !== null && "tagName" in at;
-      at = templates.get(at.parentNode ?? {}) ?? at.parentNode
-    ) {
-      depth += 1;
-      if (depth > maxDepth) {
-        throw new ToolError("This text's markup nests too deep to read", {
-          code: "too_large",
-        });
-      }
-    }
-  };
-  return {
-    ...defaultTreeAdapter,
-    createElement: (tagName, namespaceURI, attrs) => {
-      built(1 + attrs.length);
-      return defaultTreeAdapter.createElement(tagName, namespaceURI, attrs);
-    },
-    appendChild: (parent, node) => {
-      placed(parent, node);
-      defaultTreeAdapter.appendChild(parent, node);
-    },
-    // Before a table, an element the tree builder fosters there: looking
-    // up its place costs the parent's children each time.
-    insertBefore: (parent, node, before) => {
-      built(parent.childNodes.length);
-      placed(parent, node);
-      defaultTreeAdapter.insertBefore(parent, node, before);
-    },
-    insertTextBefore: (parent, text, before) => {
-      built(parent.childNodes.length);
-      defaultTreeAdapter.insertTextBefore(parent, text, before);
-    },
-    // A `body` or `html` tag again adds its attributes to the element's,
-    // looking through all it has.
-    adoptAttributes: (recipient, attrs) => {
-      built(recipient.attrs.length + attrs.length);
-      defaultTreeAdapter.adoptAttributes(recipient, attrs);
-    },
-    setTemplateContent: (template, content) => {
-      templates.set(content, template);
-      defaultTreeAdapter.setTemplateContent(template, content);
-    },
-  };
-};
-
 /** HTML's whitespace, which a browser shows as one space outside `pre`. */
 const whitespace = /[\t\n\f\r ]+/gu;
 const noBreakSpace = /\u00A0/gu;
@@ -216,19 +112,19 @@ interface Leaving {
 
 /**
  * The text of HTML as Graph gives it (a OneNote page, a Teams message),
- * parsed as a browser parses it (parse5, the HTML standard's own
- * algorithm), so no markup passes for text and no text hides in markup:
- * a line per paragraph, heading, list item and table row, cells apart by
- * a tab, whitespace as a browser shows it (a no-break space as a space),
- * and no blank lines. What a browser never shows is no text of it, nor
- * are images, drawings, ink and attachments. Read in a loop, not by recursion, so
- * markup however deep or wide can't exhaust the stack; markup that would
- * build more than its length is refused (`boundedTree`).
+ * parsed as a browser parses it (`readHtml`), so no markup passes for
+ * text and no text hides in markup: a line per paragraph, heading, list
+ * item and table row, cells apart by a tab, whitespace as a browser shows
+ * it (a no-break space as a space), and no blank lines. What a browser
+ * never shows is no text of it, nor are images, drawings, ink and
+ * attachments. Read in a loop, not by recursion, so markup however deep
+ * or wide can't exhaust the stack; markup that nests too deep, or would
+ * build more than its length, is refused (`readHtml`).
  */
 export const htmlText = (html: string): string => {
   const pieces: string[] = [];
-  const steps: (Node | Leaving)[] = [];
-  const pushChildren = (nodes: readonly Node[]): void => {
+  const steps: (HtmlNode | Leaving)[] = [];
+  const pushChildren = (nodes: readonly HtmlNode[]): void => {
     for (let at = nodes.length - 1; at >= 0; at -= 1) {
       const node = nodes[at];
       if (node !== undefined) {
@@ -236,7 +132,7 @@ export const htmlText = (html: string): string => {
       }
     }
   };
-  pushChildren(parse(html, { treeAdapter: boundedTree(html) }).childNodes);
+  pushChildren(readHtml(html).childNodes);
   let pre = 0;
   let cells = 0;
   let rowCells = 0;
@@ -278,7 +174,7 @@ export const htmlText = (html: string): string => {
       .replaceAll(whitespace, " ");
     push(atBreak || spaced ? collapsed.trimStart() : collapsed);
   };
-  const enter = (element: Element): void => {
+  const enter = (element: HtmlElement): void => {
     const { tagName } = element;
     if (tagName === "br" && cells > 0) {
       space();

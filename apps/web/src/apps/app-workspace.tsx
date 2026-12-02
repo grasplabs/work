@@ -1178,7 +1178,8 @@ const Building = ({
   const testData = useAskForTestData();
   const { chatId, running, busy, built, worked } = useChatAbout(
     { kind: "app", id: app.id },
-    app.name
+    app.name,
+    app.currentVersion === null
   );
   const { draft, revision, reread } = useDraft(
     { kind: "app", id: app.id },

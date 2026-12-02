@@ -113,18 +113,15 @@ describe("a chat as the page shows it", () => {
       update({
         messages: [question(1, "One"), question(2, "Two")],
         older: false,
-        answeredBuilds: [],
         seenUpTo: 2,
       })
     );
-    // Back after more than one update carries: the newest page, and what
-    // the newest Build it made.
+    // Back after more than one update carries: the newest page.
     const back = applyUpdate(
       opened,
       update({
         messages: [question(9, "Nine"), question(10, "Ten")],
         older: true,
-        answeredBuilds: [{ kind: "app", id: "app-1" }],
       })
     );
     const later = applyUpdate(
@@ -135,12 +132,10 @@ describe("a chat as the page shows it", () => {
     expect({
       ids: later.messages.map(({ id }) => id),
       older: later.older,
-      builds: later.answeredBuilds,
       seenUpTo: later.seenUpTo,
     }).toStrictEqual({
       ids: [9, 10, 11],
       older: true,
-      builds: [{ kind: "app", id: "app-1" }],
       seenUpTo: 2,
     });
   });

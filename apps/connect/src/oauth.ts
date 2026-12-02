@@ -924,12 +924,12 @@ const keepAccount = async (
   if (refused !== undefined) {
     return await refusal(refused);
   }
-  // A suite's account's own addresses, read with the token just issued:
-  // core counts mail to and from them as the account's
-  // (account-addresses.ts). An app has none to read.
+  // The account's own addresses, read with the token just issued where
+  // its connector's sign-in declares a reader: core counts mail to and
+  // from them as the account's (account-addresses.ts).
   const addresses =
-    suiteRecord(provider.id) !== undefined && "accessToken" in kept
-      ? await accountAddressesOf(provider.id, kept.accessToken)
+    provider.kind === "oauth" && "accessToken" in kept
+      ? await accountAddressesOf(env, provider, kept)
       : undefined;
   try {
     // Stored as new when there is nothing to reconnect, or no longer:

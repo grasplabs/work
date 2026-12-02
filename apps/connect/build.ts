@@ -22,9 +22,11 @@ import { pathToFileURL } from "node:url";
 import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
 import {
   importsAsItRuns,
+  importRefusalOf,
   importsAsItRunsRefusal,
   isolateEntry,
   sdkConnector,
+  sdkEntries,
 } from "@grasp-os/compiler/connector";
 import type {
   ConnectorBuild,
@@ -357,19 +359,6 @@ const oldKit = [
   ].map((file) => path.join(root, "test/fixtures", file)),
 ];
 
-/**
- * Microsoft 365's readers of HTML and Word's XML, which read those standard
- * formats with their conformant parsers, which the SDK doesn't offer: each
- * may import its own parsers, by name, besides what any declared tool's
- * file may. It is otherwise one of the connector's own files, which its
- * tools import (mail, OneNote, chats, files and drafts): nothing of the
- * runtime or of the old kit's files, so it brings none of it to them.
- */
-const parsersOf: ReadonlyMap<string, readonly string[]> = new Map([
-  [path.join(packages, "microsoft-365/src/text.ts"), ["parse5"]],
-  [path.join(packages, "microsoft-365/src/word.ts"), ["fflate", "saxes"]],
-]);
-
 /** Whether `file` is `folder` or inside it. */
 const isWithin = (folder: string, file: string): boolean =>
   file === folder || file.startsWith(`${folder}${path.sep}`);
@@ -393,12 +382,12 @@ const ownFolderOf = (entry: string): string => {
 /**
  * Why the module `importer` may not import `source`, while a connector on
  * the old kit whose own files are in `folder` is bundled; `undefined` when
- * it may. One of its own files imports `sdkConnector` and its own files but
- * those of the old kit (`oldKit`), and a parser reader its parsers
- * (`parsersOf`), unless it is on the old kit itself: Google Workspace's and
- * Microsoft 365's declared tools are held to what the `connector` target
- * holds a connector to while their native syncs keep them here
- * (GRA-2311). Type-only imports never get here: the transform erased them.
+ * it may. One of its own files imports the SDK's entries (`sdkEntries`)
+ * and its own files but those of the old kit (`oldKit`), unless it is on
+ * the old kit itself: Google Workspace's and Microsoft 365's declared
+ * tools are held to what the `connector` target holds a connector to
+ * while their native syncs keep them here (GRA-2311). Type-only imports
+ * never get here: the transform erased them.
  */
 export const importRefusal = (
   folder: string,
@@ -409,8 +398,7 @@ export const importRefusal = (
     !isWithin(folder, importer) ||
     importer.split(path.sep).includes("node_modules") ||
     onOldKit(importer) ||
-    source === sdkConnector ||
-    (parsersOf.get(importer)?.includes(source) ?? false)
+    sdkEntries.includes(source)
   ) {
     return undefined;
   }
@@ -423,7 +411,7 @@ export const importRefusal = (
   }
   return file !== undefined && onOldKit(file)
     ? `${importer} imports "${source}": only the old kit's own files import it, so a declared tool brings none of the runtime.`
-    : `${importer} imports "${source}": a connector imports ${sdkConnector} and its own files, nothing else.`;
+    : importRefusalOf(importer, source);
 };
 
 /** Refuses, while bundling a connector on the old kit, what `importRefusal` does. */

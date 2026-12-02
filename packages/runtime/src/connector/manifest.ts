@@ -2,6 +2,7 @@ import { auditIdentifierMaxLength } from "@grasp-os/shared/audit";
 import {
   actionShowsSchema,
   appProviderSchema,
+  catalogGroups,
   connectorKeyHeaderSchema,
   connectorTitleSchema,
   connectorUrlMaxLength,
@@ -15,12 +16,19 @@ import { syncCursorSchema, syncItemKindSchema } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
 import { isBatchSegment } from "../common/value-formats.ts";
+import { isClosed } from "./closed-schema.ts";
 import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
   httpMethods,
+  isEventTimestamp,
+  maxEventCursorBytes,
+  maxEventDataBytes,
+  maxEventIdLength,
+  maxPollEvents,
   maxProvenanceItems,
   parameterSegment,
   readAs,
+  utf8Bytes,
 } from "./protocol.ts";
 import { endpointHost, signInSchema } from "./sign-in.ts";
 import { declarationProblem, isDeliveringPath } from "./tool-rules.ts";
@@ -365,6 +373,123 @@ export const syncParamsSchema = z.strictObject({
 export type SyncParams = z.infer<typeof syncParamsSchema>;
 
 /**
+ * An event's name, as `events/list` names it and a poll asks for it:
+ * lowercase words joined by `.`, `_` or `-`, such as `deal.won`; never a
+ * name every object has (`constructor`), which a lookup in a plain object
+ * would find where no event is.
+ */
+export const eventNameSchema = z
+  .string()
+  .max(64)
+  .regex(/^[a-z][a-z\d]*(?:[._-][a-z\d]+)*$/u)
+  .refine((name) => !(name in Object.prototype), "Not an event's name");
+
+/**
+ * An event a connector declares (MCP's Events extension, SEP-3415), as
+ * connect decides by it: what it says happened, the connector's read-only
+ * action (tool) whose permission carries it, and its arguments and data
+ * as JSON Schemas, data only. Only whoever may run that action hears the
+ * event, as they could read what it says with it; a poll of it reaches
+ * exactly the action's routes, and the connection's credential goes only
+ * where a call of the action's would (`credentialHosts`). `input` names
+ * its arguments (filters), among which the action's resource, if it has
+ * one, so a permission held to one resource is held to it in a poll too.
+ */
+export const eventManifestSchema = z.strictObject({
+  description: z.string().min(1),
+  action: permissionActionSchema,
+  input: z.array(z.string().min(1).max(128)).max(128),
+  contract: z
+    .strictObject({ input: jsonSchemaObject, payload: jsonSchemaObject })
+    .refine(
+      ({ input, payload }) =>
+        [input, payload].every(
+          (schema) => schema.type === "object" && isClosed(schema)
+        ),
+      // As the event's definition is refused (event.ts): checked again here
+      // for a manifest connect takes, however it was made.
+      "An event's arguments and payload are closed object schemas: each names its properties and refuses any other, throughout"
+    ),
+});
+export type EventManifest = z.infer<typeof eventManifestSchema>;
+
+/**
+ * Whether a JSON Schema of an object requires `property` as a string, as
+ * a read action's resource must be in an event's arguments.
+ */
+const requiresText = (
+  schema: Readonly<Record<string, unknown>>,
+  property: string
+): boolean => {
+  const properties = isRecord(schema.properties) ? schema.properties : {};
+  const declared = Object.hasOwn(properties, property)
+    ? properties[property]
+    : undefined;
+  return (
+    Array.isArray(schema.required) &&
+    schema.required.includes(property) &&
+    isRecord(declared) &&
+    declared.type === "string"
+  );
+};
+
+/** An event's cursor, opaque: at most `maxEventCursorBytes`. */
+const eventCursorSchema = z
+  .string()
+  .min(1)
+  .refine((cursor) => cursor.isWellFormed(), "Not well-formed text")
+  .refine(
+    (cursor) => utf8Bytes(cursor) <= maxEventCursorBytes,
+    `At most ${maxEventCursorBytes} bytes`
+  );
+
+/**
+ * What a connector answers to `events/poll`, as connect takes it: never
+ * the isolate's word for it. At most `maxPollEvents` events, each with
+ * its ID (its record's version in it), the polled event's name, when it
+ * happened and its data, an object of at most `maxEventDataBytes` of
+ * JSON; and where the next poll goes on from, which a connector always
+ * names (none of Grasp's events is without replay). `hasMore` asks to be
+ * polled again at once: a connector that always says so would keep its
+ * source due, so the caller caps how often in a row it believes it.
+ *
+ * What this schema can't check, and connect must when it reads polls
+ * (step 3 of Phase 3, GRA-2310):
+ *
+ * - each event's `name` is the one it polled;
+ * - a poll from a null cursor answered no events, `hasMore` or
+ *   `truncated` (no backfill);
+ * - each event's `data` fits the payload schema the manifest's event
+ *   declares (`contract.payload`);
+ * - an event is looked up by name with `Object.hasOwn` or in a Map,
+ *   never as a plain object's key;
+ * - `truncated: true` may come with events: those after the skip, which
+ *   are passed on, with the gap recorded.
+ */
+export const eventPollResultSchema = z.strictObject({
+  resultType: z.literal("complete"),
+  events: z
+    .array(
+      z.strictObject({
+        eventId: z.string().min(1).max(maxEventIdLength),
+        name: eventNameSchema,
+        timestamp: z.string().refine(isEventTimestamp, "Not an RFC 3339 time"),
+        data: z
+          .record(z.string(), z.json())
+          .refine(
+            (data) => utf8Bytes(JSON.stringify(data)) <= maxEventDataBytes,
+            `At most ${maxEventDataBytes} bytes of JSON`
+          ),
+      })
+    )
+    .max(maxPollEvents),
+  cursor: eventCursorSchema,
+  hasMore: z.boolean(),
+  truncated: z.boolean(),
+});
+export type EventPollResult = z.infer<typeof eventPollResultSchema>;
+
+/**
  * The vendor's own MCP server a connector serves (`defineConnector`'s
  * `mcp`): its URL, as the URL parser writes it, with no credentials,
  * query or fragment; how Grasp gets a client there; and where it sits.
@@ -405,6 +530,18 @@ export const mcpManifestSchema = z
 export type McpManifest = z.output<typeof mcpManifestSchema>;
 export type McpManifestInput = z.input<typeof mcpManifestSchema>;
 
+/**
+ * How the catalog shows a native connector: its group among Grasp's kinds
+ * of app, its categories, and the products it reaches, by their own names,
+ * which a routine naming one of them is in.
+ */
+const connectorCatalogSchema = z.strictObject({
+  group: z.enum(catalogGroups),
+  categories: z.array(z.string().min(1).max(128)).max(8).default([]),
+  products: z.array(z.string().min(1).max(64)).max(16).default([]),
+});
+export type ConnectorCatalogInput = z.input<typeof connectorCatalogSchema>;
+
 export const connectorManifestSchema = z
   .strictObject({
     name: connectorNameSchema,
@@ -413,6 +550,8 @@ export const connectorManifestSchema = z
      * shows of a connector without a provider record to name it.
      */
     title: connectorTitleSchema.optional(),
+    /** How the catalog shows it; none for one serving an MCP server. */
+    catalog: connectorCatalogSchema.optional(),
     /**
      * Whose token or key a call gets: a connection with this provider's.
      * An app with its own record (a suite's among them: `isSuite`).
@@ -453,7 +592,45 @@ export const connectorManifestSchema = z
      * none for a connector that syncs nothing.
      */
     syncs: z.record(syncNameSchema, syncManifestSchema).optional(),
+    /**
+     * Each event (SEP-3415) by name, and the read action that carries it:
+     * none for a connector that declares none.
+     */
+    events: z.record(eventNameSchema, eventManifestSchema).optional(),
+    /**
+     * How its OAuth sign-in reads the account's own mail addresses with
+     * the token it just got (`accountAddressesMethod`): the only requests
+     * it may send, reads on the hosts the credential goes to.
+     */
+    addresses: z
+      .strictObject({
+        routes: z
+          .array(routeSchema)
+          .min(1)
+          .max(maxRoutes)
+          .refine(
+            (routes) => routes.every(({ method }) => method === "GET"),
+            "Reading the account's addresses only reads: its routes are GETs"
+          ),
+      })
+      .optional(),
   })
+  .refine(
+    ({ signIn, credentialHosts, addresses }) =>
+      addresses === undefined ||
+      (signIn?.kind === "oauth2" &&
+        addresses.routes.every(({ host }) => credentialHosts.includes(host))),
+    // It reads with the token: only an OAuth sign-in's, where it goes.
+    "An OAuth sign-in reads the account's addresses, on hosts the credential goes to"
+  )
+  .refine(
+    ({ addresses, actions }) =>
+      addresses === undefined ||
+      Object.values(actions).some(({ mail }) => mail !== undefined),
+    // Core counts mail at them as the account's own mailbox and senders:
+    // only a connector that reaches a mailbox says which they are.
+    "Only a connector with a mail tool reads the account's addresses"
+  )
   .refine(
     ({ mcp, hosts }) => mcp !== undefined || hosts.length > 0,
     "A connector reaches at least one host, or serves an MCP server"
@@ -478,13 +655,19 @@ export const connectorManifestSchema = z
     "A connector serving an MCP server carries no provider record, as its own provider by an app's name or a URL-made connector's ID, with its title"
   )
   .refine(
-    ({ mcp, hosts, scopes, actions, syncs = {} }) =>
+    ({ mcp, hosts, scopes, actions, syncs = {}, events = {} }) =>
       mcp === undefined ||
       (hosts.length === 0 &&
         scopes.length === 0 &&
         Object.keys(actions).length === 0 &&
-        Object.keys(syncs).length === 0),
-    "A connector serving an MCP server has no hosts, scopes, actions or syncs of its own"
+        Object.keys(syncs).length === 0 &&
+        Object.keys(events).length === 0),
+    "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
+  )
+  .refine(
+    ({ mcp, catalog }) => mcp === undefined || catalog === undefined,
+    // The catalog lists it as a connector, by its title alone.
+    "A connector serving an MCP server has no catalog entry of its own"
   )
   .refine(
     ({ signIn, scopes }) =>
@@ -574,6 +757,24 @@ export const connectorManifestSchema = z
         ({ resource, input }) => resource === null || input.includes(resource)
       ),
     "An action's resource must be one of its input properties"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, input, contract }) => {
+        const read = Object.hasOwn(actions, action)
+          ? actions[action]
+          : undefined;
+        return (
+          read?.readOnly === true &&
+          (read.resource === null ||
+            (input.includes(read.resource) &&
+              requiresText(contract.input, read.resource)))
+        );
+      }),
+    // Whoever may run the action hears the event, so it is one that only
+    // reads, of the connector's own; and a permission held to one of its
+    // resources holds every poll to it too, so no poll leaves it out.
+    "An event is carried by one of the connector's own read-only actions, and requires that action's resource as an argument"
   )
   .refine(
     ({ actions }) =>

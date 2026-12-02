@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { AgentConversation } from "../src/agent-conversation.ts";
 import {
   codeStep,
   model,
@@ -207,6 +208,33 @@ describe("a chat's turn", slow, () => {
   });
 
   it("goes on once its chat's object restarted mid-answer while a tab follows it, without waiting for its alarm", async () => {
+    const ann = await member(idp);
+    const cut = pausedReply(says("Still here."), 5);
+    await fakeProvider(cut.reply, says("Still here."));
+    const chatId = await startChat(ann.api.chats, "Are you there?");
+    const tab = await openTab(ann.api.chats, chatId);
+    await writing(tab, "Still");
+
+    await restartChat(ann, chatId);
+    cut.release();
+    await settled(tab);
+
+    expect(tab.shown().at(-1)).toStrictEqual({
+      role: "assistant",
+      text: "Still here.",
+      end: "done",
+    });
+  });
+
+  it("goes on as its chat opens once its object restarted mid-answer, though nothing else the page reads opens pi", async () => {
+    // What waits is read without pi: only the chat's opening can start
+    // its turn again before its alarm.
+    const held = vi
+      .spyOn(AgentConversation.prototype, "heldStep")
+      .mockResolvedValue(null);
+    onTestFinished(() => {
+      held.mockRestore();
+    });
     const ann = await member(idp);
     const cut = pausedReply(says("Still here."), 5);
     await fakeProvider(cut.reply, says("Still here."));

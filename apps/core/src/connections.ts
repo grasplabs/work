@@ -402,17 +402,12 @@ export const isSuiteProvider = (provider: string): boolean =>
  * The organization's tenant at `provider`, from the sign-in config: its
  * own of the kind the provider's connector pins its sign-in to
  * (`nativeTenants`), its Entra tenant ID or its hosted domain; none for a
- * provider whose sign-in isn't pinned. The `microsoft` branch is
- * redundant now that its connector declares its tenant (`nativeTenants`):
- * GRA-2390 removes it.
+ * provider whose sign-in isn't pinned.
  */
 export const tenantOf = (
   config: SignInConfig,
   provider: string
 ): string | undefined => {
-  if (provider === "microsoft") {
-    return config.entra?.tenantId;
-  }
   const tenants = {
     guid: config.entra?.tenantId,
     domain: config.google?.hostedDomain,

@@ -84,6 +84,7 @@ describe("a catalog entry's logo", () => {
     ).toStrictEqual({
       "native:microsoft": null,
       "native:google": null,
+      "native:sample-tenant": null,
       // The built-ins serving their vendors' MCP servers, the tests' own
       // too, have none: the web draws theirs.
       "connector:linear": null,

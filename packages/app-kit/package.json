@@ -10,7 +10,8 @@
     "./lib/*": "./src/lib/*.ts",
     "./hooks/*": "./src/hooks/*.ts",
     "./styles.css": "./src/styles.css",
-    "./form": "./src/form.tsx"
+    "./form": "./src/form.tsx",
+    "./CHANGELOG.md": "./CHANGELOG.md"
   },
   "dependencies": {
     "@base-ui/react": "catalog:",

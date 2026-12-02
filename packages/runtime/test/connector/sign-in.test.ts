@@ -104,6 +104,7 @@ describe("an app's provider record", () => {
         { ...oauth2, authorizationEndpoint: endpoint },
         { ...oauth2, tokenEndpoint: endpoint },
         { ...oauth2, revocationEndpoint: endpoint },
+        { ...oauth2, revokeByHand: endpoint },
         { ...apiKey, account: { ...apiKey.account, url: endpoint } },
       ]
         .filter((record) => signInSchema.safeParse(record).success)
@@ -602,5 +603,32 @@ describe("a record pinned to a tenant, as a suite's", () => {
         })
       )
     ).toStrictEqual([]);
+  });
+
+  it("AP15: has aliases only of an OpenID scope of its, each another name of that one scope", () => {
+    const uri = "https://login.example.test/auth/userinfo.email";
+    const prefix = "https://api.example.test/";
+    expect(accepts({ scopeAliases: { email: [uri] } })).toBeTruthy();
+    expect(
+      [
+        // Of a scope it doesn't have.
+        { profile: [uri] },
+        // Of one that isn't OpenID's, which connect never reads them for.
+        { "Items.Read": [uri] },
+        // One of its own scopes, in any case: one would stand for another.
+        { email: ["Items.Read"] },
+        { email: ["items.read"] },
+        // One name for two scopes.
+        { email: [uri], openid: [uri.toUpperCase()] },
+      ].filter((scopeAliases) => accepts({ scopeAliases }))
+    ).toStrictEqual([]);
+    // Nor one of its scopes once the prefix is stripped, as connect
+    // compares them: a renewal that lost Items.Read would hold it.
+    expect(
+      accepts({
+        scopePrefix: prefix,
+        scopeAliases: { email: [`${prefix}Items.Read`] },
+      })
+    ).toBeFalsy();
   });
 });

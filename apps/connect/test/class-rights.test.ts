@@ -691,22 +691,34 @@ const owedDue = async (connectionId: string): Promise<void> => {
     .run();
 };
 
+/** Waits, a turn of the event loop at a time, until `done` says so. */
+const until = async (done: () => boolean): Promise<void> => {
+  while (!done()) {
+    // oxlint-disable-next-line no-await-in-loop -- each turn looks again
+    await scheduler.wait(1);
+  }
+};
+
 /**
  * Comes back from Google as `account` consenting at `url`, as `person`, and
  * holds there: the code exchanged, the account's addresses being read with
- * the new token, nothing kept yet. `finish` lets it go on.
+ * the new token, nothing kept yet. `finish` lets it go on. The read goes
+ * through the connector's egress, a request of its own, so the two sides
+ * hand over by flags: a promise resolved there would wake the test in that
+ * request, which ends with the read.
  */
 const comingBack = async (
   person: ConnectionPerson,
   url: URL,
   account: Parameters<typeof providers.authorize>[1]
 ) => {
-  const lookup = Promise.withResolvers<Response>();
-  const lookingUp = Promise.withResolvers<boolean>();
+  let lookingUp = false;
+  let held = true;
   providers.state.profile = async () => {
     providers.state.profile = undefined;
-    lookingUp.resolve(true);
-    return await lookup.promise;
+    lookingUp = true;
+    await until(() => !held);
+    return new Response(null, { status: 503 });
   };
   // In connect itself: the request finishing it is under way.
   const finishing = finishConnection(env, {
@@ -714,10 +726,10 @@ const comingBack = async (
     state: stateOf(url),
     code: providers.authorize(url.href, account),
   });
-  await lookingUp.promise;
+  await until(() => lookingUp);
   return {
     finish: async () => {
-      lookup.resolve(new Response(null, { status: 503 }));
+      held = false;
       return await finishing;
     },
   };

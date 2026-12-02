@@ -110,3 +110,7 @@ export const suiteRecord = (provider: string): AppRecord | undefined => {
   const record = apps.get(provider);
   return record !== undefined && isSuite(record) ? record : undefined;
 };
+
+/** The records of this release's suites. */
+export const suiteRecords = (): readonly AppRecord[] =>
+  appRecords().filter((record) => isSuite(record));

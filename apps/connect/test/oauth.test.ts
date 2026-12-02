@@ -9,8 +9,10 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { accountAddressesOf } from "../src/account-addresses.ts";
 import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
 import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
+import { providerFor } from "../src/providers.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   auditEvents,
@@ -622,6 +624,32 @@ describe("whose account", () => {
     });
   });
 
+  it("reads an account's addresses only with its own provider's reader, never with another's that signs in the same way", async () => {
+    const google = providerFor("google");
+    if (google?.kind !== "oauth") {
+      throw new Error("Google Workspace signs in with OAuth");
+    }
+    providers.state.profile = async () =>
+      await Promise.resolve(
+        Response.json({
+          sendAs: [{ sendAsEmail: "ada@acme.test", isPrimary: true }],
+        })
+      );
+    const tokens = { accessToken: "access-read" };
+    expect({
+      own: await accountAddressesOf(env, google, tokens),
+      // A config that spreads the suite's, server and all, under its own id.
+      another: await accountAddressesOf(
+        env,
+        { ...google, id: "google-directory" },
+        tokens
+      ),
+    }).toStrictEqual({
+      own: { receives: [], sends: ["ada@acme.test"] },
+      another: undefined,
+    });
+  });
+
   it("a personal connection must be to the person's own account", async () => {
     const anna = someone();
     const colleague = someone();
@@ -884,6 +912,24 @@ describe("reconnecting a connection whose access ran out", () => {
       // A new connection whose lookup failed: never read, not none.
       [fresh]: null,
     });
+  });
+
+  it("pauses nothing when the provider throttles reading the account's addresses", async () => {
+    const anna = someone();
+    const account = ownAccount(anna);
+    const connectionId = await connectedThenRanOut(anna, account);
+    providers.state.profile = async () =>
+      await Promise.resolve(
+        new Response(null, { status: 429, headers: { "retry-after": "60" } })
+      );
+    await expect(connectAccount(providers, anna, account)).resolves.toBe(
+      connectionId
+    );
+    const [tokens] = await drizzle(env.DB)
+      .select({ pausedUntil: connectionTokens.pausedUntil })
+      .from(connectionTokens)
+      .where(eq(connectionTokens.connectionId, connectionId));
+    expect(tokens).toStrictEqual({ pausedUntil: null });
   });
 
   it("is refused to anyone but the owner of a personal one, whatever they sign in to", async () => {
