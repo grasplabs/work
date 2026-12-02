@@ -19292,6 +19292,10 @@ msgid "These code packages are too large together."
 msgstr "Ces paquets de code sont trop volumineux ensemble."
 
 #: src/error-words.ts
+msgid "These code packages need versions that can't work together. Ask Grasp in the chat to pick versions that do."
+msgstr "Ces paquets de code ont besoin de versions qui ne peuvent pas fonctionner ensemble. Demandez à Grasp dans le chat de choisir des versions compatibles."
+
+#: src/error-words.ts
 msgid "These files aren't in the account your company signs in to Grasp with."
 msgstr "Ces fichiers ne sont pas dans le compte avec lequel votre entreprise se connecte à Grasp."
 

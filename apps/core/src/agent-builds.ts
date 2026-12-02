@@ -21,7 +21,7 @@ import { delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import type { PreviewProblem } from "@grasp-os/shared/chat";
 import type { DefinitionPlan } from "@grasp-os/shared/data-model";
-import type { DependencyRequest } from "@grasp-os/shared/dependencies";
+import type { ResolvedDependencyRequest } from "@grasp-os/shared/dependencies";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -1541,7 +1541,7 @@ export class BuildApi extends RunApi {
   async resolveDependencies(
     app: unknown,
     intent: unknown
-  ): Promise<DependencyRequest> {
+  ): Promise<ResolvedDependencyRequest> {
     return await this.#build(
       "build.resolveDependencies",
       async (by) => {
@@ -2175,6 +2175,24 @@ build: {
     graphHash: string;
     /** The exact version each dependency resolved to, by name, among the rest of the lock. */
     lock: { direct: Record<string, string> };
+    /** Present when a package's peer range excludes a kit-provided version, or when a direct request was lowered below the newest version its own range allows. */
+    peerNotes?: (
+      | {
+          kind: "kit";
+          package: string;
+          peer: string;
+          range: string;
+          provided: string;
+        }
+      | {
+          kind: "lowered";
+          package: string;
+          requested: string;
+          newest: string;
+          resolved: string;
+          requiredBy: { package: string; range: string }[];
+        }
+    )[];
   }>;
 };`;
 

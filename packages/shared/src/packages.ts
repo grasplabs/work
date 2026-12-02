@@ -233,6 +233,8 @@ export const packageErrors = defineErrorFamily({
     "Packages come from the npm registry by version range only: no repository, file, URL, alias or tag.",
   "package.unresolvable":
     "No version of a code package fits and is at least three days old. Ask Grasp in the chat to use another, or try again later.",
+  "package.conflict":
+    "These code packages need versions that can't work together. Ask Grasp in the chat to pick versions that do.",
   "package.quota": "These code packages are too large together.",
   "package.refused":
     "The code packages couldn't be set up. Ask Grasp in the chat to try another way.",
@@ -245,6 +247,31 @@ export const packageErrors = defineErrorFamily({
  * the repo's own rule for its dependencies (pnpm's `minimumReleaseAge`).
  */
 export const packageMaturityMs = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * Most pared-down registry metadata held in memory across one resolution:
+ * kept well under core's 128 MB Worker isolate limit alongside idle overhead.
+ * Past this, resolving refuses with `package.quota`.
+ */
+export const resolveMetadataMaxBytes = 48 * 1024 * 1024;
+
+/**
+ * Most semver work performed across one resolution (each comparator in a range
+ * counts as 1 per test and 32 when first compiled, plus lazy version parsing
+ * and sorting): keeps worst-case CPU well under 2 s on any input shape while
+ * real requests use under 1%. Past this, resolving refuses with `package.quota`.
+ */
+export const resolveMaxRangeTests = 3_500_000;
+
+/**
+ * Most unification passes after walking the dependency graph: each repeat only
+ * runs when the prior pass removed at least one copy, so unification is
+ * monotone; reaching the cap stops early and keeps the surviving copies rather
+ * than refusing. Kept at 8: real and fuzzed graphs use at most 4 passes, while
+ * dense 500-package graphs cost ~16-35 ms CPU per pass so higher caps (32, 64)
+ * would add 0.5-1.7 s on top of walking and verifying.
+ */
+export const resolveMaxUnifyPasses = 8;
 
 /**
  * What one package version may store, and what one build loads, in the
@@ -357,6 +384,23 @@ export const entryPackage = (entry: string): string => {
     ? segments.slice(0, 2).join("/")
     : (segments[0] ?? entry);
 };
+
+/**
+ * The modules of React and React DOM the kit provides, by specifier: a
+ * page's packages import these from the kit, never a copy of their own.
+ */
+export const kitPeers: readonly string[] = [
+  "react",
+  "react/jsx-runtime",
+  "react/compiler-runtime",
+  "react-dom",
+  "react-dom/client",
+];
+
+/** The package names whose versions the kit fixes in App pages, derived from {@link kitPeers}. */
+export const kitPeerPackages: ReadonlySet<string> = new Set(
+  kitPeers.map(entryPackage)
+);
 
 /** What the source asks for: its dependencies, and why. */
 export const dependencyIntentSchema = z
