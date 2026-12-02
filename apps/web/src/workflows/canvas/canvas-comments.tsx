@@ -303,9 +303,14 @@ const styles = stylex.create({
     marginBlockStart: `calc(-1 * ${space[1]})`,
   },
   headerTitle: { flexGrow: 1, minWidth: 0 },
+  // The messages scroll in their own room, so the reply field below always shows inside
+  // Damsko's popover height.
   messages: {
     display: "grid",
     rowGap: space[4],
+    maxHeight: "11rem",
+    overflowY: "auto",
+    overscrollBehavior: "contain",
     margin: 0,
     padding: 0,
     listStyle: "none",
