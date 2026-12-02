@@ -163,23 +163,34 @@ const serverWith = (
   );
 };
 
-/** A native connector's server in a fresh isolate, its egress held to `routes`. */
+/**
+ * A native connector's server in a fresh isolate, its egress held to
+ * `routes`, read up to `maxBytes` an answer within `timeoutMs` in all.
+ */
 const isolateServer = async (
   env: Env,
   connection: Connection,
   connector: NativeConnector,
-  egress: Pick<EgressProps, "callId" | "routes" | "values">
+  egress: Pick<EgressProps, "callId" | "routes" | "values">,
+  maxBytes = nativeResponseBytes,
+  timeoutMs = callTimeoutMs
 ): Promise<NativeMcpServer> =>
-  serverWith(env, connector, {
-    connector: connector.manifest.name,
-    connectionId: connection.id,
-    hosts: connector.manifest.hosts,
-    credentialHosts: connector.manifest.credentialHosts,
-    ...egress,
-    ...(await connectorCredentialFor(env, connection.id)),
-    // The egress closes when connect's MCP client gives up on the call.
-    expiresAt: Date.now() + callTimeoutMs,
-  });
+  serverWith(
+    env,
+    connector,
+    {
+      connector: connector.manifest.name,
+      connectionId: connection.id,
+      hosts: connector.manifest.hosts,
+      credentialHosts: connector.manifest.credentialHosts,
+      ...egress,
+      ...(await connectorCredentialFor(env, connection.id)),
+      // The egress closes when connect's MCP client gives up on the call.
+      expiresAt: Date.now() + timeoutMs,
+    },
+    maxBytes,
+    timeoutMs
+  );
 
 /**
  * The most an answer read for a sign-in's addresses may be, in bytes, the
@@ -252,6 +263,40 @@ export const nativeServer = async (
         ? {}
         : { [declared.resource]: claims.resource },
   });
+
+/**
+ * The server for one poll of an event `action` carries
+ * (declared-events.ts), in a fresh isolate of `connector`, as
+ * `nativeServer` opens one for a call of the action: the egress lets
+ * through only the action's routes, with its resource's path segment
+ * bound to `resource`, and adds the connection's credential only where a
+ * call's would get it. Both close after `timeoutMs`, and it reads answers
+ * of `maxBytes` at most.
+ */
+export const eventServer = async (
+  env: Env,
+  connection: Connection,
+  connector: NativeConnector,
+  action: ActionManifest,
+  resource: string | null,
+  maxBytes: number,
+  timeoutMs: number
+): Promise<NativeMcpServer> =>
+  await isolateServer(
+    env,
+    connection,
+    connector,
+    {
+      callId: `event-${crypto.randomUUID()}`,
+      routes: action.routes,
+      values:
+        action.resource === null || resource === null
+          ? {}
+          : { [action.resource]: resource },
+    },
+    maxBytes,
+    timeoutMs
+  );
 
 /**
  * The server for one sync page of `connector` (sync.ts), in a fresh

@@ -2856,6 +2856,28 @@ const recordLiveVersions = async (
 };
 
 /**
+ * Records how many members may use the client's deployment, as its core answered
+ * the probe (`people`): the order a rollout takes organizations in
+ * (src/rollout/plan.ts). A core that didn't count them, from a release
+ * before it, leaves the last count as it was. Only while the runner holds
+ * the client.
+ */
+const recordPeople = async (
+  context: ProvisionContext,
+  loaded: Loaded,
+  people: number | undefined
+): Promise<void> => {
+  if (people === undefined) {
+    return;
+  }
+  const { held } = loaded;
+  await context.db
+    .update(clients)
+    .set({ people })
+    .where(and(eq(clients.id, held.clientId), stillHolds(held)));
+};
+
+/**
  * The version a namespace connect answers as after this run's upload of
  * it, read twice in a row the same: `first`, what it named in the probe,
  * then asked again (`connectVersionOf`) after a wait, until two reads in a
@@ -2958,6 +2980,8 @@ const reachableCore = (
  * operation's release and its schema (a core from before it says neither,
  * and is taken as it is), each of its private bindings answering and both
  * clocks armed, reached as the router will reach it (`reachableCore`).
+ * What it answers of how many members may use it is recorded, for
+ * the order a rollout takes organizations in.
  */
 const probe = async (
   context: ProvisionContext,
@@ -3039,6 +3063,7 @@ const probe = async (
     core: version,
     connect,
   });
+  await recordPeople(context, loaded, answer.people);
   // What this run superseded is forgotten only once a version is recorded
   // in its place: a retry after a later step fails still refuses it.
   const settled = connect === null ? [] : ["connect"];

@@ -12,7 +12,7 @@ import {
 import { staffLetIn } from "./admin-kickoff.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
-import { consoleSigned } from "./console-signed.ts";
+import { adminSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { deckSourcesFor } from "./onboarding/opportunity-deck.ts";
 import { onboardingStore } from "./onboarding/store.ts";
@@ -54,7 +54,7 @@ export const adminDeckResponse = async (
       requestId
     );
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: adminDeckPurpose,
     schema: adminDeckRequestSchema,
     maxBytes: adminDeckMaxBytes,

@@ -38,6 +38,7 @@ export const adminSecrets = (tokens: {
   [env.DEPLOYER_API_TOKEN, tokens.deployer],
   [env.ROUTER_KEY, "test-router-key"],
   [env.CLIENT_KEY, "test-client-key"],
+  [env.ADMIN_KEY, "test-admin-key"],
   [env.ENTRA_CLIENT_SECRET, "entra-secret"],
   [env.MICROSOFT_CLIENT_SECRET, "microsoft-secret"],
   [env.GOOGLE_CLIENT_SECRET, "google-secret"],

@@ -46,7 +46,6 @@ import {
   clientProvisions,
   clientRuns,
   clients,
-  clientWatch,
   rollouts,
 } from "../db/schema.ts";
 import { clientDomain } from "../deploy/context.ts";
@@ -90,18 +89,14 @@ const pageSize = 200;
  */
 const passLeaseMs = 2 * 60 * 1000;
 
-/** The people on the client's roster, as the hourly watch last read them (src/clients/watch.ts); 0 while unknown. */
-const sizeSql = sql<number>`COALESCE((SELECT CASE WHEN json_valid(${clientWatch.signals}) THEN json_extract(${clientWatch.signals}, '$.people') END FROM ${clientWatch} WHERE ${clientWatch.clientId} = ${clients.id}), 0)`;
-
 /** What a page of clients is read as. */
 const factColumns = {
   id: clients.id,
   channel: clients.channel,
   pinnedReleaseId: clients.pinnedReleaseId,
-  group: clients.rolloutGroup,
   window: clients.maintenanceWindow,
   outsideWindowReleaseId: clients.outsideWindowReleaseId,
-  size: sizeSql,
+  people: clients.people,
   running: runningSql,
   progress: clientProvisions.progress,
   deployRelease: clientDeploys.releaseId,
@@ -141,11 +136,10 @@ const clientRows = async (
     id: row.id,
     channel: row.channel,
     pinnedReleaseId: row.pinnedReleaseId,
-    group: row.group,
     window: windowOf(row.window),
     outsideWindowReleaseId: row.outsideWindowReleaseId,
     platformFaults: row.deployPlatformFaults ?? 0,
-    size: row.size,
+    size: row.people ?? 0,
     running: row.running,
     secretsBehind: isSecretsBehind(deliveredShared(row.progress), desired),
     deploy:

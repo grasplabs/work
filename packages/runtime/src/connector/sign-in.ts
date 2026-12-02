@@ -3,8 +3,8 @@ import { z } from "zod";
 
 import { hostPattern, hostTemplateOf } from "./hosts.ts";
 
-// How a person signs in to an app that isn't one of the suites connect
-// handles itself (Microsoft 365, Google Workspace): its provider record.
+// How a person signs in to an app that isn't one of the suites whose
+// sign-in connect handles itself: its provider record.
 // A native connector for such an app carries the record in its manifest,
 // so a new app is one connector package, its record included, and never a
 // change to connect: connect runs one generic OAuth 2.0 flow, and one
@@ -61,7 +61,7 @@ const tenantPlaceholder = "{tenant}";
 
 /**
  * The kinds of tenant a sign-in may be pinned to, as connect gets them
- * (lowercase): an Entra tenant ID (a GUID), or a hosted domain (a DNS
+ * (lowercase): a tenant ID that is a GUID, or a hosted domain (a DNS
  * name). Neither holds a `/`, `?`, `#`, `@`, `:` or `%`, or is a dot
  * segment, so filled into a path or a parameter it stays one segment, or
  * one value.
@@ -223,7 +223,8 @@ export type AccountLookup = z.infer<typeof accountLookupSchema>;
 
 /**
  * An OpenID issuer: an HTTPS URL on a DNS name, with no query or fragment,
- * or a bare DNS name (as Google also names itself), compared exactly.
+ * or a bare DNS name (as some issuers also name themselves), compared
+ * exactly.
  * `{tenant}` may stand in its path, never in its host.
  */
 const isIssuer = (value: string): boolean => {

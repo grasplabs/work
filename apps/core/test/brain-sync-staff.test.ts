@@ -34,6 +34,7 @@ import {
 } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
 import { auditedDuring, routed, signedInApi, unique } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 mockIdpWith(idp);
 
@@ -71,7 +72,7 @@ const readReport = async (): Promise<{
     sentAt: new Date().toISOString(),
     staff: { email: staffEmail },
   });
-  const key = await hkdfHmacKey(env.BETTER_AUTH_SECRET, brainReportPurpose, [
+  const key = await hkdfHmacKey(adminCallSecret(), brainReportPurpose, [
     "sign",
   ]);
   const signature = toHex(

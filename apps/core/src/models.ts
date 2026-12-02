@@ -1814,8 +1814,9 @@ const parseCall = <Schema extends z.ZodType>(
  *   opportunity-map.ts), Grasp's own feature: its one model, with
  *   Grasp's key, whatever the organization chose.
  * - `small`: a small call of core's own (a chat's title, chat-titles.ts),
- *   to its default's small model (`smallModelOf`) alone, with no fallback:
- *   of the default's maker, on the same key, and cheaper. Only core's own
+ *   to the model for small tasks (`smallModelOf`) alone, with no fallback:
+ *   the one the admins chose for them, or the cheapest of the default's
+ *   provider, each with its provider's key. Only core's own
  *   code goes this way (`models(env).small`): a call that merely names
  *   that model, such as a chat turn's, goes as `chosen` and is refused
  *   unless the admins chose it.
@@ -2037,7 +2038,7 @@ const routedBy = async (env: Env, via: Via) => {
   const [routes, settings] = await Promise.allSettled([
     routesOrFailed(env),
     via.kind === "test"
-      ? { choice: null, source: "own" as const }
+      ? { choice: null, source: "own" as const, small: null }
       : readAiSettings(env),
   ]);
   if (routes.status === "rejected") {
@@ -2069,11 +2070,11 @@ const routingOf = async (
   ) {
     throw modelErrors.create("model.invalid_call");
   }
-  const { routes, choice, source } = await routedBy(env, via);
+  const { routes, choice, source, small } = await routedBy(env, via);
   const chosen = usableModels(routes, choice, source);
   const model =
     via.kind === "small"
-      ? smallModelOf(routes, choice, source)
+      ? smallModelOf(routes, choice, source, small)
       : (asked.model ?? chosen[0]);
   if (model === undefined) {
     throw modelErrors.create("model.no_provider");
@@ -4130,9 +4131,9 @@ export const models = (env: Env) => ({
   ): Promise<ModelAnswer<Output>> => await callModel(env, call),
   /**
    * A small call of core's own, such as a chat's title: to the
-   * organization's default's small model (`smallModelOf`), the only route
-   * that model takes when the admins didn't choose it, and with no
-   * fallback to their other, dearer models.
+   * organization's model for small tasks (`smallModelOf`), the only route
+   * that model takes when it isn't one of the models the admins chose for
+   * everything else, and with no fallback to their other, dearer models.
    */
   small: async <Output = undefined>(
     call: Omit<CallFields<Output>, "model">

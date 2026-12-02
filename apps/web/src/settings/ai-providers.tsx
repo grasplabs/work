@@ -9,6 +9,7 @@ import type {
   AiProviderListed,
   AiProvidersListing,
   AiProviderStatus,
+  AiSmallModelListed,
   AiSource,
   OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
@@ -100,13 +101,19 @@ import { useSaveWords } from "./workspace-name.tsx";
 // added (an endpoint's once a model it serves is named). A key is pasted
 // once into a password field, goes straight to core and on to connect,
 // which seals it, and is never back on the page. Then the default model
-// and its fallbacks, the providers' main models first. The organization's
+// and its fallbacks, the providers' main models first, and the model for
+// small tasks such as a chat's title: Automatic, the cheapest of the
+// default's provider, or one an admin chose, said with a warning while
+// it can't be used and Automatic's runs instead. The organization's
 // own admins change it; Grasp staff only read it. While nothing is
 // connected and nothing answers, the Providers card is where the first
 // provider is connected: the library's Connect a service block, the
 // providers as tiles, an OpenAI-compatible endpoint on one quiet line under
 // them, and the key in the same card, added and tested in one step (Ruben,
 // 19 Nov 2026).
+
+/** Automatic's value in the list of models for small tasks: never a model's, as each is `<provider>/<model>`. */
+const automaticValue = "automatic";
 
 /** The most fallbacks a choice may have, as core takes it. */
 const fallbacksMax = 5;
@@ -258,7 +265,7 @@ const chosenOf = (choice: AiModelChoiceNow | null): string[] => {
 /** A model's name for people: the catalog's, or a custom endpoint's own. */
 const nameOf = (
   model: string,
-  providers: readonly AiProviderListed[]
+  providers: readonly Pick<AiProviderListed, "models">[]
 ): string => {
   for (const provider of providers) {
     const found = provider.models.find((each) => each.model === model);
@@ -857,18 +864,152 @@ const Fallbacks = ({
   );
 };
 
-/** The default model and its fallbacks, in order, saved as they are chosen. */
-const Models = ({
+/**
+ * The model for small tasks, saved as it is chosen: Automatic, named by
+ * the model it goes to now, or one of the connected providers' models.
+ * One chosen that can't be used now (its provider removed, or the model
+ * no longer offered) stays in the field, not to be chosen again, with a
+ * warning that Automatic's is used meanwhile, for whoever reads the row.
+ * On Grasp's AI, Grasp's one model, which every call goes to: shown, not
+ * offered, as what was chosen waits for the organization's own keys.
+ */
+const SmallModel = ({
   providers,
-  choice,
+  named,
+  defaultModel,
+  small,
+  offered,
+  automatic,
+  onGrasp,
   editable,
   onChoose,
 }: {
   providers: readonly AiProviderListed[];
+  /** The custom endpoint's models named so far. */
+  named: readonly string[];
+  defaultModel: string | null;
+  small: AiSmallModelListed;
+  /** Every provider an admin can add: what names a model of one removed. */
+  offered: AiProvidersListing["offered"];
+  /** The model Automatic goes to now: none, and no row, until there is a default. */
+  automatic: string | null;
+  /** Grasp's AI's model while the organization runs on it, which its small tasks go to whatever was chosen. */
+  onGrasp: string | undefined;
+  editable: boolean;
+  onChoose: (model: string | null) => Promise<boolean>;
+}) => {
+  const { t } = useLingui();
+  const words = useSaveWords();
+  const [status, setStatus] = useState<SettingRowState>("idle");
+  const [last, setLast] = useState<string | null>();
+  const save = (next: string | null): void => {
+    setLast(next);
+    setStatus("saving");
+    void (async () => {
+      setStatus((await onChoose(next)) ? "saved" : "failed");
+    })();
+  };
+  if (automatic === null) {
+    return null;
+  }
+  const modelName = nameOf(automatic, providers);
+  const automaticName =
+    automatic === defaultModel
+      ? t`Automatic: same as the default model`
+      : t`Automatic: ${modelName}`;
+  const unusable =
+    small.chosen !== null && !small.usable ? small.chosen : undefined;
+  const label = t`Model for small tasks`;
+  const help = t`Used for chat titles and other short background text`;
+  return (
+    <>
+      {editable && onGrasp === undefined ? (
+        <SettingRow
+          help={help}
+          label={label}
+          onRetry={() => {
+            if (last !== undefined) {
+              save(last);
+            }
+          }}
+          status={status}
+          {...words}
+        >
+          <Combobox
+            disabled={status === "saving"}
+            items={[
+              { value: automaticValue, label: automaticName },
+              ...(unusable === undefined
+                ? []
+                : [
+                    {
+                      value: unusable,
+                      label: nameOf(unusable, offered),
+                      disabled: true,
+                    },
+                  ]),
+              ...modelItems(
+                providers,
+                named,
+                unusable === undefined ? [] : [unusable],
+                t`Recommended`
+              ),
+            ]}
+            style={styles.control}
+            onValueChange={(model) => {
+              if (model !== null && model !== "") {
+                save(model === automaticValue ? null : model);
+              }
+            }}
+            placeholder={t`Search models`}
+            size="sm"
+            value={small.chosen ?? automaticValue}
+          >
+            <ComboboxEmpty>{t`No model has that name`}</ComboboxEmpty>
+          </Combobox>
+        </SettingRow>
+      ) : (
+        <ReadOnlyRow
+          help={onGrasp === undefined ? help : t`Your AI runs on Grasp’s AI`}
+          label={label}
+          value={
+            onGrasp ??
+            (small.chosen === null
+              ? automaticName
+              : nameOf(small.chosen, offered))
+          }
+        />
+      )}
+      {unusable !== undefined && onGrasp === undefined ? (
+        <RowAlert variant="warning">
+          {t`The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic.`}
+        </RowAlert>
+      ) : null}
+    </>
+  );
+};
+
+/** The default model and its fallbacks, in order, saved as they are chosen, and the model for small tasks. */
+const Models = ({
+  providers,
+  offered,
+  onGrasp,
+  choice,
+  small,
+  editable,
+  onChoose,
+  onChooseSmall,
+}: {
+  providers: readonly AiProviderListed[];
+  offered: AiProvidersListing["offered"];
+  /** Grasp's AI's model while the organization runs on it. */
+  onGrasp: string | undefined;
   /** As core read it: never a model of a provider no longer connected. */
   choice: AiModelChoiceNow | null;
+  small: AiSmallModelListed;
   editable: boolean;
   onChoose: (choice: AiModelChoice) => Promise<boolean>;
+  onChooseSmall: (model: string | null) => Promise<boolean>;
 }) => {
   const { t } = useLingui();
   const words = useSaveWords();
@@ -879,7 +1020,10 @@ const Models = ({
   const defaultModel = choice?.defaultModel ?? null;
   const chosen = chosenOf(choice);
   const [namedHere, setNamedHere] = useState<string[]>([]);
-  const named = namedOf(chosen, namedHere);
+  const named = namedOf(
+    small.chosen !== null && small.usable ? [...chosen, small.chosen] : chosen,
+    namedHere
+  );
   const custom = providers.some(
     ({ provider }) => provider === "openai-compatible"
   );
@@ -990,6 +1134,17 @@ const Models = ({
             </Combobox>
           </SettingRow>
         ) : null}
+        <SmallModel
+          automatic={small.automatic}
+          defaultModel={defaultModel}
+          editable={editable}
+          named={named}
+          offered={offered}
+          onChoose={onChooseSmall}
+          onGrasp={onGrasp}
+          providers={providers}
+          small={small}
+        />
       </FieldGroup>
     </SettingsGroup>
   );
@@ -1349,7 +1504,17 @@ export const AiProvidersSettings = ({
               await session.aiProviders.setModels(next);
             })
           }
+          onChooseSmall={async (model) =>
+            await change(async (session) => {
+              await session.aiProviders.setSmallModel(model);
+            })
+          }
+          offered={offered}
+          onGrasp={
+            listing.source === "grasp" ? listing.grasp.model.name : undefined
+          }
           providers={providers}
+          small={listing.small}
         />
       )}
     </>

@@ -1,5 +1,6 @@
 import {
   aiModelChoiceNowSchema,
+  aiSmallModelSchema,
   aiSourceSchema,
   graspAi,
 } from "@grasp-os/shared/ai-providers";
@@ -15,7 +16,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { orgSettings } from "./db/core/schema.ts";
-import { parseModelRef, smallModelFor } from "./model-catalog.ts";
+import {
+  catalogModelsOf,
+  parseModelRef,
+  smallModelFor,
+} from "./model-catalog.ts";
 
 // The organization's own AI providers, as core's model gateway routes by
 // them (models.ts): which providers it connected, from connect, which holds
@@ -25,7 +30,10 @@ import { parseModelRef, smallModelFor } from "./model-catalog.ts";
 // A provider's removal drops its models from the choice (ai-providers.ts),
 // and the choice is read as it stands, each model of a provider still
 // connected (`choiceNow`), so a removed one is never offered, saved again
-// or called.
+// or called. Beside them, the model they chose for small tasks
+// (`org_settings`, kind `ai_small_model`), none for Automatic: kept as
+// they chose it, as a provider comes and goes, and used only while it is
+// usable (`smallModelOf`).
 
 /** The setting's kind in `org_settings`. */
 export const aiModelsKind = "ai_models";
@@ -79,20 +87,36 @@ export const aiSourceKind = "ai_source";
 
 const storedSourceSchema = z.strictObject({ source: aiSourceSchema });
 
+/** The setting's kind in `org_settings` for the model of small tasks. */
+export const aiSmallModelKind = "ai_small_model";
+
+/** The model for small tasks as stored: none for Automatic. */
+const storedSmallModelSchema = z.strictObject({
+  model: aiSmallModelSchema,
+});
+
 /**
  * The models the organization's admins chose (none until they chose, or
  * when it no longer parses) and whose key its AI runs on, in one query.
  * Its AI runs on its own key until its admins chose Grasp's AI, and on its
  * own again when what is stored no longer parses: never Grasp's key by
- * default or by mistake, as Grasp pays for every call on it.
+ * default or by mistake, as Grasp pays for every call on it. And the
+ * model they chose for small tasks: Automatic until they chose one, or
+ * when it no longer parses.
  */
 export const readAiSettings = async (
   env: Pick<Env, "DB">
-): Promise<{ choice: AiModelChoiceNow | null; source: AiSource }> => {
+): Promise<{
+  choice: AiModelChoiceNow | null;
+  source: AiSource;
+  small: string | null;
+}> => {
   const rows = await drizzle(env.DB)
     .select({ kind: orgSettings.kind, value: orgSettings.value })
     .from(orgSettings)
-    .where(inArray(orgSettings.kind, [aiModelsKind, aiSourceKind]));
+    .where(
+      inArray(orgSettings.kind, [aiModelsKind, aiSourceKind, aiSmallModelKind])
+    );
   const valueOf = (kind: string) =>
     rows.find((row) => row.kind === kind)?.value;
   const choice = valueOf(aiModelsKind);
@@ -102,9 +126,16 @@ export const readAiSettings = async (
   if (source !== undefined && stored === undefined) {
     log.warn("ai_source.unreadable", {});
   }
+  const small = valueOf(aiSmallModelKind);
+  const storedSmall =
+    small === undefined ? undefined : storedAs(small, storedSmallModelSchema);
+  if (small !== undefined && storedSmall === undefined) {
+    log.warn("ai_small_model.unreadable", {});
+  }
   return {
     choice: choice === undefined ? null : storedChoiceOf(choice),
     source: stored?.source ?? "own",
+    small: storedSmall?.model ?? null,
   };
 };
 
@@ -207,16 +238,58 @@ export const usableModels = (
 };
 
 /**
- * The model a small call of core's own (a chat's title) goes to now: on
- * the organization's own key, its default's small model (`smallModelFor`),
- * which the gateway lets through beside the models its admins chose; on
- * Grasp's AI, its one model. None while it has no model to use.
+ * Whether `model`, chosen for small tasks, can be called now: of a
+ * provider the organization still has connected and, where the provider
+ * has a catalog, still in it, so a model the provider retired is never
+ * asked. A custom endpoint's, which the organization names, while the
+ * endpoint is connected.
+ */
+export const isUsableSmallModel = (
+  routes: AiProviderRoutes,
+  model: string
+): boolean => {
+  const ref = parseModelRef(model);
+  return (
+    ref !== undefined &&
+    isConnectedModel(routes, model) &&
+    (ref.provider === "openai-compatible" ||
+      catalogModelsOf(ref.provider).some((each) => each.model === model))
+  );
+};
+
+/**
+ * Automatic's model for small tasks now: the cheapest of the
+ * organization's default's provider (`smallModelFor`). None until it
+ * has a default to use.
+ */
+export const automaticSmallModelOf = (
+  routes: AiProviderRoutes,
+  choice: AiModelChoiceNow | null
+): string | undefined => {
+  const [main] = chosenModels(routes, choice);
+  return main === undefined ? undefined : smallModelFor(main);
+};
+
+/**
+ * The model every small call of core's own (a chat's title) goes to now,
+ * the one place that decides it: on the organization's own key, the
+ * model its admins chose for small tasks (`small`) while it is usable
+ * (`isUsableSmallModel`), and otherwise Automatic's
+ * (`automaticSmallModelOf`); the gateway lets either through beside the
+ * models its admins chose. On Grasp's AI, its one model. None while it
+ * has no model to use.
  */
 export const smallModelOf = (
   routes: AiProviderRoutes,
   choice: AiModelChoiceNow | null,
-  source: AiSource
+  source: AiSource,
+  small: string | null
 ): string | undefined => {
   const [main] = usableModels(routes, choice, source);
-  return main === undefined || source === "grasp" ? main : smallModelFor(main);
+  if (main === undefined || source === "grasp") {
+    return main;
+  }
+  return small !== null && isUsableSmallModel(routes, small)
+    ? small
+    : automaticSmallModelOf(routes, choice);
 };

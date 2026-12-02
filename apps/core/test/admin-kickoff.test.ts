@@ -20,6 +20,7 @@ import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signInConfig } from "./sign-in-config.ts";
 import { auditedDuring, routed, signedInApi, withSignIn } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // The kickoff brought in from Grasp's admin (src/admin-kickoff.ts,
 // GRA-1099). The ways it can fail, tried first:
@@ -90,7 +91,7 @@ const answer: ProviderReply = {
 /** `body`'s signature as the admin makes it, with the key `secret` gives for `purpose`. */
 const signatureOf = async (
   body: string,
-  secret = env.BETTER_AUTH_SECRET,
+  secret = adminCallSecret(),
   purpose = adminKickoffPurpose
 ): Promise<string> => {
   const key = await hkdfHmacKey(secret, purpose, ["sign"]);
@@ -214,7 +215,7 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
           send(fresh, {
             signature: await signatureOf(
               fresh,
-              env.BETTER_AUTH_SECRET,
+              adminCallSecret(),
               adminSnapshotPurpose
             ),
           }),
