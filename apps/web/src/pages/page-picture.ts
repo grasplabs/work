@@ -4,7 +4,6 @@ import { functionErrors } from "@grasp-os/shared/functions";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { RpcStub } from "capnweb";
 
-import type { CoreConnection } from "../core-connection.ts";
 import { unlessAborted, wait } from "../core.ts";
 import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
@@ -31,9 +30,6 @@ const batches = 2;
 
 /** Lets the page's charts finish their entrances before it is drawn. */
 const settleMs = 2000;
-
-/** The whole picture, from opening the frame to its bytes: past it, no picture. */
-const pictureMs = 60_000;
 
 /** A PNG's signature, or a WebP's RIFF. */
 const isPicture = (bytes: Uint8Array): boolean =>
@@ -225,25 +221,25 @@ const pictureFrame = (): HTMLIFrameElement => {
 
 /**
  * The picture of `capture`'s build, its reads answered by `write`;
- * undefined however it fails or once {@link pictureMs} pass. The frame is
- * gone after either way.
+ * undefined however it fails or once `signal` stops it. The frame is gone
+ * after either way.
  */
 export const takePicture = async (
   capture: PreviewCapture,
-  write: WriteSamples
+  write: WriteSamples,
+  signal: AbortSignal
 ): Promise<Uint8Array | undefined> => {
   const reads = pictureReads(write);
   let problem = false;
   const frame = pictureFrame();
-  const stopped = new AbortController();
-  const timer = setTimeout(() => {
-    stopped.abort();
-  }, pictureMs);
+  // Stopped by `signal`, or by the frame closing its bridge.
+  const closed = new AbortController();
+  const stopped = AbortSignal.any([signal, closed.signal]);
   const cleanups: (() => void)[] = [];
   const picture = new MessageChannel();
   const taken = async (): Promise<Uint8Array | undefined> => {
     document.body.append(frame);
-    const started = await startFrame(frame, capture, stopped.signal, {
+    const started = await startFrame(frame, capture, stopped, {
       ports: () => {
         const bridge = new MessageChannel();
         const files = new MessageChannel();
@@ -256,7 +252,7 @@ export const takePicture = async (
               problem = true;
             }),
             () => {
-              stopped.abort();
+              closed.abort();
             }
           ),
           openFilePort(files.port1),
@@ -282,13 +278,13 @@ export const takePicture = async (
     if (started !== "mounted") {
       return undefined;
     }
-    await wait(settleMs, stopped.signal);
+    await wait(settleMs, stopped);
     for (let round = 0; round < batches; round += 1) {
       const begun = reads.calls();
       // oxlint-disable-next-line no-await-in-loop -- one batch after the other
       await reads.settled();
       // oxlint-disable-next-line no-await-in-loop -- its render after its answers
-      await wait(settleMs, stopped.signal);
+      await wait(settleMs, stopped);
       if (reads.calls() === begun) {
         break;
       }
@@ -306,47 +302,15 @@ export const takePicture = async (
     return problem ? undefined : bytes;
   };
   try {
-    return await unlessAborted(taken(), stopped.signal);
+    return await unlessAborted(taken(), stopped);
   } catch {
     return undefined;
   } finally {
-    clearTimeout(timer);
-    stopped.abort();
+    closed.abort();
     for (const cleanup of cleanups) {
       cleanup();
     }
     picture.port1.close();
     frame.remove();
-  }
-};
-
-/** Takes the picture of `capture` and hands it to core. Never rejects. */
-export const pictureCard = async (
-  core: CoreConnection,
-  capture: PreviewCapture
-): Promise<void> => {
-  const { app, version } = capture;
-  const language = document.documentElement.lang;
-  try {
-    const bytes = await takePicture(
-      capture,
-      async (names) =>
-        await core.withSession(
-          async (session) =>
-            await session.apps.preview.pictureSamples(
-              app,
-              version,
-              names,
-              language
-            )
-        )
-    );
-    if (bytes !== undefined) {
-      await core.withSession(
-        async (session) => await session.apps.setPicture(app, version, bytes)
-      );
-    }
-  } catch {
-    // The card keeps what it shows; a later open tries again.
   }
 };
