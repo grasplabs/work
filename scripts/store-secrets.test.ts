@@ -74,6 +74,7 @@ const required = [
   "MICROSOFT_CLIENT_SECRET",
   "GOOGLE_CLIENT_SECRET",
   "COMPOSIO_API_KEY",
+  "RELAY_SIGNING_KEY",
 ];
 const optional = [...optionalSecrets];
 

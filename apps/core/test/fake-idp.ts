@@ -19,6 +19,8 @@ interface Grant {
   redirectUri: string;
   codeChallenge: string;
   issuer: string;
+  /** The authorization request's `nonce`, which the ID token carries back. */
+  nonce: string | null;
 }
 
 const encoder = new TextEncoder();
@@ -65,7 +67,8 @@ const signIdToken = async (claims: Claims): Promise<string> => {
   return `${header}.${payload}.${base64url(signature)}`;
 };
 
-const secrets = new Map([
+/** The OAuth apps the IdPs know, by client id: their secrets. */
+const testApps: ReadonlyMap<string, string> = new Map([
   [entraClient.id, entraClient.secret],
   [googleClient.id, googleClient.secret],
 ]);
@@ -102,8 +105,13 @@ const oauthError = (error: string): Response =>
  * An IdP with Entra and Google at their own URLs, unless it stands in for
  * both at the local address `localOrigin`: Entra under the tenant's path,
  * Google under `/google`, as core's config.ts points a local stack there.
+ * It knows the OAuth apps `apps` (client id to secret): the tests' own
+ * unless told otherwise.
  */
-export const createIdp = (localOrigin?: string) => {
+export const createIdp = (
+  localOrigin?: string,
+  apps: ReadonlyMap<string, string> = testApps
+) => {
   const grants = new Map<string, Grant>();
   const entraOrigin = localOrigin ?? microsoftOrigin;
   const google = googleAt(localOrigin);
@@ -182,7 +190,7 @@ export const createIdp = (localOrigin?: string) => {
       grant.issuer !== issuer ||
       field("grant_type") !== "authorization_code" ||
       field("client_id") !== grant.clientId ||
-      field("client_secret") !== secrets.get(grant.clientId) ||
+      field("client_secret") !== apps.get(grant.clientId) ||
       field("redirect_uri") !== grant.redirectUri ||
       challenge !== grant.codeChallenge
     ) {
@@ -195,6 +203,7 @@ export const createIdp = (localOrigin?: string) => {
       iat: now,
       nbf: now,
       exp: now + 3600,
+      ...(grant.nonce === null ? {} : { nonce: grant.nonce }),
       ...grant.claims,
     });
     return Response.json({
@@ -227,6 +236,7 @@ export const createIdp = (localOrigin?: string) => {
         redirectUri,
         clientId: searchParams.get("client_id") ?? "",
         codeChallenge: searchParams.get("code_challenge") ?? "",
+        nonce: searchParams.get("nonce"),
       });
       const callback = new URL(redirectUri);
       callback.searchParams.set("code", code);
