@@ -116,16 +116,16 @@ const kinds: Readonly<Record<string, EventKind>> = {
   ...googleEventKinds,
 };
 
-/**
- * The types whose sources are primed before they're read: those of
- * connect's own that are, and every declared event's, which a poll from
- * no cursor answers from now.
- */
+/** Connect's own types whose sources are primed before they're read. */
 const primedTypes = Object.entries(kinds).flatMap(([type, kind]) =>
   kind.primed ? [type] : []
 );
 
-/** An unprimed source of a type that is primed first, as SQL. */
+/**
+ * An unprimed source of a type that is primed first, as SQL: one of
+ * `primedTypes`, or any declared event's (a type with its separator),
+ * which a poll from no cursor answers from now.
+ */
 const unprimedSql =
   and(
     isNull(eventSources.cursor),

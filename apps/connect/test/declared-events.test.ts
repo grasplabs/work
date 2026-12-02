@@ -1,5 +1,6 @@
 import { maxEventCursorBytes } from "@grasp-os/runtime/connector";
 import type { EventListener } from "@grasp-os/shared/connect";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -147,7 +148,7 @@ const connected = async (provider = "sample-deals") => {
     scope: "shared",
     key: "a-deals-key",
   });
-  return { id: connectionId, person };
+  return { id: connectionIdSchema.parse(connectionId), person };
 };
 
 type Connected = Awaited<ReturnType<typeof connected>>;
