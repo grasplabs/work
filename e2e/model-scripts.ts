@@ -624,6 +624,19 @@ export const scriptedTitle = (body: unknown): Answer | undefined => {
   return title === undefined ? undefined : says(title);
 };
 
+/** How core's request for an App card's sample records begins its instructions (core's app-picture-samples.ts). */
+const pictureOpening = "You write sample data for a picture of a business app";
+
+/**
+ * The made-up records for a request for an App card's samples: the tally
+ * App's count (tally-app.ts), whatever queries it names; a page that reads
+ * nothing else answers nothing else.
+ */
+export const pictureSamples = (body: unknown): Answer | undefined =>
+  (JSON.stringify(body) ?? "").includes(pictureOpening)
+    ? says(JSON.stringify({ "tally.count": "7 in the picture" }))
+    : undefined;
+
 /**
  * The scripted answer to a provider request's `body`: the next of the
  * replies of the script its chat opened with, by the words its person

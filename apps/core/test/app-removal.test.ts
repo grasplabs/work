@@ -59,7 +59,7 @@ const archivedApp = async (
 ): Promise<string> => {
   const { id } = await owner.api.apps.create({ name: `Desk ${unique()}` });
   await published(id);
-  await owner.api.apps.setVersionPicture(id, 1, realPng);
+  await owner.api.apps.setPicture(id, 1, realPng);
   for (const { person, role } of members) {
     // oxlint-disable-next-line no-await-in-loop -- one share at a time
     await owner.api.apps.members.add(id, {

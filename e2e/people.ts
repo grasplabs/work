@@ -9,7 +9,7 @@ import { mapConcurrently } from "@grasp-os/shared/release";
 import type { Role } from "@grasp-os/shared/roles";
 import type { CoreApi } from "@grasp-os/shared/rpc";
 import { test } from "@playwright/test";
-import type { BrowserContext } from "@playwright/test";
+import type { BrowserContext, Route } from "@playwright/test";
 import { RpcSession, WebSocketTransport } from "capnweb";
 import type { RpcTransport } from "capnweb";
 import { z } from "zod";
@@ -577,6 +577,7 @@ const cast = {
   chartPackages: { builder: "builder" },
   inbox: { admin: "admin" },
   chatPreview: { builder: "builder" },
+  cardPictures: { builder: "builder" },
   blueprints: { owner: "builder", maker: "builder" },
   appBuilt: { builder: "builder", user: "user" },
   dataModel: { builder: "builder" },
@@ -800,8 +801,9 @@ export const peopleIn = <S extends Scene>(
 };
 
 /**
- * Carries a page's `/rpc` connection, and its pages' function calls
- * (`/api/app-functions/`, plain requests, not the socket), through Node,
+ * Carries a page's `/rpc` connection, its pages' function calls
+ * (`/api/app-functions/`) and the Apps' pictures (`/api/app-pictures/`),
+ * plain requests, not the socket, through Node,
  * which adds the person's session cookie. Only for WebKit, which keeps a
  * Secure cookie from `http://localhost` where Chromium and Firefox send
  * it: the stack runs without TLS, so its pages would be signed out there.
@@ -811,7 +813,7 @@ const carrySession = async (
   context: BrowserContext,
   person: Person
 ): Promise<void> => {
-  await context.route("**/api/app-functions/**", async (route) => {
+  const withSession = async (route: Route): Promise<void> => {
     const response = await route.fetch({
       headers: {
         ...route.request().headers(),
@@ -819,7 +821,9 @@ const carrySession = async (
       },
     });
     await route.fulfill({ response });
-  });
+  };
+  await context.route("**/api/app-functions/**", withSession);
+  await context.route("**/api/app-pictures/**", withSession);
   await context.routeWebSocket("**/rpc", (page) => {
     const core = rpcSocket(person);
     const waiting: string[] = [];

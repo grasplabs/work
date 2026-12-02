@@ -2189,8 +2189,15 @@
     {
       "idx": 312,
       "version": "6",
-      "when": 1796237528160,
-      "tag": "0312_trigger_event_actions",
+      "when": 1796226859687,
+      "tag": "0312_version_pictures_cleared",
+      "breakpoints": true
+    },
+    {
+      "idx": 313,
+      "version": "6",
+      "when": 1796247887884,
+      "tag": "0313_trigger_event_actions",
       "breakpoints": true
     }
   ]

@@ -21,6 +21,8 @@ import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
 import { currentApproval, gate, GateStore, refusalOf } from "./app-gate.ts";
 import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
+import { generatedSamples } from "./app-picture-samples.ts";
+import type { SamplesAsked } from "./app-picture-samples.ts";
 import type { Release } from "./app-releases.ts";
 import { appKind } from "./apps.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
@@ -65,6 +67,7 @@ import {
   frameStaged,
 } from "./page-frame.ts";
 import { withinBuildWait } from "./pages.ts";
+import type { AppAnswer } from "./plain-data.ts";
 import { buildFailed, refreshOf } from "./preview-build.ts";
 import { PreviewReports } from "./preview-reports.ts";
 import type { Reports } from "./preview-reports.ts";
@@ -109,6 +112,22 @@ import { watcherHandlers } from "./socket-watchers.ts";
 
 /** How often a check waiting for the preview reads its reports again. */
 const pollMs = 100;
+
+/** Where the newest version's card picture tries are kept (`pictureTry`). */
+const triesKey = "pictureTries";
+
+/** How many captures a version's card picture gets. */
+const pictureTries = 3;
+
+/** How many model calls one capture's samples take: its page's first reads, and those they lead to. */
+const callsPerTry = 2;
+
+/** The newest version's card picture captures, and the model calls their samples took. */
+interface PictureTries {
+  readonly version: number;
+  readonly tries: number;
+  readonly calls: number;
+}
 
 /** Where the test stores the preview named are kept, by ID. */
 const storesKey = "stores";
@@ -274,6 +293,7 @@ export class AppPreview extends CoreObject {
     | undefined;
   /** The draft's seals running here, and its recent failures (draft-seals.ts). */
   readonly #seals = new DraftSeals();
+
   /** The draft's builds for its frames (preview-results.ts). */
   readonly #results = new PreviewResults<Prepared>(
     this.ctx.storage.kv,
@@ -942,6 +962,43 @@ export class AppPreview extends CoreObject {
         ...errorFields(error),
       });
     }
+  }
+
+  /** Counts a capture of `version`'s card picture: false when none is left. */
+  pictureTry(version: number): boolean {
+    const kept = this.#pictureTries(version);
+    if (kept.tries >= pictureTries) {
+      return false;
+    }
+    this.ctx.storage.kv.put<PictureTries>(triesKey, {
+      ...kept,
+      tries: kept.tries + 1,
+    });
+    return true;
+  }
+
+  /**
+   * The made-up records of the queries `asked.version`'s picture read
+   * (app-picture-samples.ts): undefined when they couldn't be written, or
+   * its captures have spent their {@link callsPerTry} calls each.
+   */
+  async pictureSamples(
+    asked: SamplesAsked
+  ): Promise<Record<string, AppAnswer> | undefined> {
+    const kept = this.#pictureTries(asked.version);
+    if (kept.calls >= kept.tries * callsPerTry) {
+      return undefined;
+    }
+    this.ctx.storage.kv.put<PictureTries>(triesKey, {
+      ...kept,
+      calls: kept.calls + 1,
+    });
+    return await generatedSamples(this.env, asked);
+  }
+
+  #pictureTries(version: number): PictureTries {
+    const kept = this.ctx.storage.kv.get<PictureTries>(triesKey);
+    return kept?.version === version ? kept : { version, tries: 0, calls: 0 };
   }
 
   /**

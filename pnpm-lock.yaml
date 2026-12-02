@@ -268,6 +268,9 @@ catalogs:
     happy-dom:
       specifier: 21.0.4
       version: 21.0.4
+    html-to-image:
+      specifier: 1.11.13
+      version: 1.11.13
     input-otp:
       specifier: 1.5.0
       version: 1.5.0
@@ -1457,6 +1460,9 @@ importers:
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
+      html-to-image:
+        specifier: 'catalog:'
+        version: 1.11.13
       parse5:
         specifier: 'catalog:'
         version: 8.1.0
@@ -8197,6 +8203,9 @@ packages:
 
   html-escaper@3.0.3:
     resolution: {integrity: sha512-RuMffC89BOWQoY0WKGpIhn5gX3iI54O6nRA0yC124NYVtzjmFWBIiFd8M0x+ZdX0P9R4lADg1mgP8C7PxGOWuQ==}
+
+  html-to-image@1.11.13:
+    resolution: {integrity: sha512-cuOPoI7WApyhBElTTb9oqsawRvZ0rHhaHwghRLlTuffoD1B2aDemlCruLeZrUIIdvG7gs9xeELEPm6PhuASqrg==}
 
   html-url-attributes@3.0.1:
     resolution: {integrity: sha512-ol6UPyBWqsrO6EJySPz2O7ZSr856WDrEzM5zMqp+FJJLGMW35cLYmmZnl0vztAZxRUoNZJFTCohfjuIJ8I4QBQ==}
@@ -17727,6 +17736,8 @@ snapshots:
       lru-cache: 11.5.3
 
   html-escaper@3.0.3: {}
+
+  html-to-image@1.11.13: {}
 
   html-url-attributes@3.0.1: {}
 
