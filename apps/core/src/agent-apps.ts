@@ -83,20 +83,26 @@ const markIfReadsPrivate = async (
   }
 };
 
+/** `ids` in a fixed order. */
+const byId = (ids: readonly string[]): string[] =>
+  ids.toSorted((one, other) => one.localeCompare(other));
+
 /**
  * What an App's answer is noted with as outside data (code-mode.ts
  * `describeRun`), each once: the connections the call read (`read`)
  * first, then every other its sources name, and what they can't place,
- * naming no connection.
+ * naming no connection; each kind by ID, so the same call notes the same
+ * order (its sources come in no order of their own), and the first few
+ * the result names are the same each time.
  */
 const appNotesOf = (
   { connections, unresolved }: AppSources,
   read: readonly string[]
 ): OutsideTextNote[] => {
   const connectionIds = new Set([
-    ...read,
-    ...connections.map(({ id }) => id),
-    ...unresolved.map((source) => unresolvedConnectionOf(source)),
+    ...byId(read),
+    ...byId(connections.map(({ id }) => id)),
+    ...byId(unresolved).map((source) => unresolvedConnectionOf(source)),
   ]);
   return [...connectionIds].map((connectionId) => ({
     connectionId,

@@ -545,13 +545,11 @@ export const inboxOnceTold = action({
   returns: v.string(),
   handler: async (ctx) => {
     await ctx.runMutation(create, { title: "started" });
-    for (let polls = 0; polls < 250; polls += 1) {
-      if ((await ctx.runQuery(titles, {})).includes("go")) {
-        return JSON.stringify(await ctx.connections.mail.list({ mailbox: "team@acme.test" }));
-      }
+    // As long as the call may run: its deadline alone ends the wait.
+    while (!(await ctx.runQuery(titles, {})).includes("go")) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    return "Nobody said go.";
+    return JSON.stringify(await ctx.connections.mail.list({ mailbox: "team@acme.test" }));
   },
 });
 `,
@@ -772,27 +770,31 @@ export const closed = query({
       const { chat, ask: question } = await chats.newChat();
 
       const asked = question("What is in the team inbox?");
-      await vi.waitFor(
-        async () => {
-          await expect(notesOf()).resolves.toContain("started");
-        },
-        { timeout: 30_000, interval: 50 }
-      );
-      // While the call runs: the grant, and the binding, approved.
-      await admin.api.permissions.grant(requested.id, { version: 1 });
-      await admin.api.resourceBindings.approve({
-        app,
-        alias: "mail",
-        target: { kind: "connector", permissionId: requested.id },
-        reviewed: { version: 1 },
-      });
-      await callAppFunction(
-        env,
-        asBuilder,
-        app,
-        callOf(release, "mail.create", { title: "go" })
-      );
-      await asked;
+      try {
+        await vi.waitFor(
+          async () => {
+            await expect(notesOf()).resolves.toContain("started");
+          },
+          { timeout: 30_000, interval: 50 }
+        );
+        // While the call runs: the grant, and the binding, approved.
+        await admin.api.permissions.grant(requested.id, { version: 1 });
+        await admin.api.resourceBindings.approve({
+          app,
+          alias: "mail",
+          target: { kind: "connector", permissionId: requested.id },
+          reviewed: { version: 1 },
+        });
+      } finally {
+        // The call let go and the turn ended, whatever happened above.
+        await callAppFunction(
+          env,
+          asBuilder,
+          app,
+          callOf(release, "mail.create", { title: "go" })
+        );
+        await asked;
+      }
 
       const ok: unknown = expect.objectContaining({ ok: true });
       const read: unknown = expect.objectContaining({ result: ok });
@@ -840,17 +842,12 @@ export const closed = query({
       await question("Which notes are there?");
 
       const [step] = await codeReads(chats.stub, chat.id);
-      const ids = new Set(mailboxes.map(({ id }) => id));
-      const named = (step?.readFrom ?? []).map((label) => {
-        const id = /connection (?<id>\S+)$/u.exec(label)?.groups?.id;
-        return id !== undefined && ids.has(id)
-          ? fromApp("a connection of the App's")
-          : label;
-      });
-      expect(named).toStrictEqual([
-        ...Array.from({ length: 5 }, () =>
-          fromApp("a connection of the App's")
-        ),
+      // The first five by ID, whatever order the grants were read in.
+      const ids = mailboxes
+        .map(({ id }) => id)
+        .toSorted((one, other) => one.localeCompare(other));
+      expect(step?.readFrom).toStrictEqual([
+        ...ids.slice(0, 5).map((id) => fromApp(`connection ${id}`)),
         fromApp("2 more connections"),
       ]);
     });
@@ -1023,9 +1020,7 @@ export const closed = query({
       // Recalled before the question, and searched by the model.
       expect({
         recall: named(recall?.text),
-        searched: searched
-          .filter(({ tool }) => tool === "searchBrain")
-          .map(({ tool, text }) => ({ tool, ...named(text) })),
+        searched: searched.map(({ tool, text }) => ({ tool, ...named(text) })),
       }).toStrictEqual({
         recall: found,
         searched: [{ tool: "searchBrain", ...found }],
