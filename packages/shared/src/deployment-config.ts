@@ -29,6 +29,12 @@ const isOrigin = (value: string): boolean => {
   return secure && url.origin === value;
 };
 
+/** A Google Workspace, pinned by its primary domain (`hd`), and the OAuth app it signs in through. */
+const googleWorkspaceSchema = z.object({
+  hostedDomain: domainSchema,
+  clientId: z.string().min(1),
+});
+
 /**
  * How people sign in to a deployment: the `SIGN_IN` var. A compromised
  * admin session can't add a tenant, widen the domains or open staff
@@ -71,9 +77,7 @@ export const signInConfigSchema = z
       .object({ tenantId: z.guid(), clientId: z.string().min(1) })
       .optional(),
     /** The client's Google Workspace, pinned by its primary domain (`hd`). */
-    google: z
-      .object({ hostedDomain: domainSchema, clientId: z.string().min(1) })
-      .optional(),
+    google: googleWorkspaceSchema.optional(),
     /**
      * Grasp staff access, off unless the admin opens a window. While it is
      * open, Grasp's admin may act here; and when it names Grasp's Google
@@ -83,15 +87,13 @@ export const signInConfigSchema = z
      */
     staff: z
       .object({
-        /*
-         * Who may sign in as Grasp's staff, with Google: through Grasp's
-         * OAuth app, the people of its Workspace (pinned by its primary
-         * domain, `hd`). Both, or neither. Without them the window still
-         * lets Grasp's admin act here (its kickoff and commands, signed
-         * with this company's key), but nobody signs in as staff.
+        /**
+         * Grasp's own Google Workspace, whose people sign in as Grasp's
+         * staff with Google. Without it the window still lets Grasp's
+         * admin act here (its kickoff and commands, signed with this
+         * company's key), but nobody signs in as staff.
          */
-        clientId: z.string().min(1).optional(),
-        hostedDomain: domainSchema.optional(),
+        google: googleWorkspaceSchema.optional(),
         role: roleSchema,
         /**
          * What they reach: everything their role allows (`full`), or the
@@ -103,11 +105,6 @@ export const signInConfigSchema = z
         opened: z.iso.datetime({ offset: true }),
         until: z.iso.datetime({ offset: true }),
       })
-      .refine(
-        ({ clientId, hostedDomain }) =>
-          (clientId === undefined) === (hostedDomain === undefined),
-        { message: "Staff sign-in names Grasp's app and Workspace, or neither" }
-      )
       .optional(),
   })
   .refine(({ entra, google }) => entra !== undefined || google !== undefined, {

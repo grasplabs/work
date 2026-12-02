@@ -143,8 +143,7 @@ const staffSignInOf = (
     return window;
   }
   return {
-    clientId: apps.googleClientId,
-    hostedDomain: graspWorkspace,
+    google: { hostedDomain: graspWorkspace, clientId: apps.googleClientId },
     ...window,
   };
 };

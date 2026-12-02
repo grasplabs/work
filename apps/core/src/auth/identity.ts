@@ -157,10 +157,10 @@ export const staffRole = async (
   userId: string
 ): Promise<Role | undefined> => {
   const config = signInConfig(env);
-  if (!(config?.staff && staffWindowOpen(config, Date.now()))) {
+  if (!(config?.staff?.google && staffWindowOpen(config, Date.now()))) {
     return undefined;
   }
-  const { scope, opened, hostedDomain } = config.staff;
+  const { scope, opened, google } = config.staff;
   if (!(await staffMayStay(env, opened, scope))) {
     return undefined;
   }
@@ -175,7 +175,7 @@ export const staffRole = async (
     );
   // Signed in through the Workspace the config names now (`hd`, kept at
   // every sign-in): one that names another stops counting at once.
-  return hostedDomain !== undefined && account?.verifiedTenant === hostedDomain
+  return account?.verifiedTenant === google.hostedDomain
     ? config.staff.role
     : undefined;
 };

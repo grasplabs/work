@@ -170,9 +170,9 @@ export const oidcProviders = (
   // Staff sign in with Google, through Grasp's own Workspace, on the same
   // app. Only for a window that names it: one without lets Grasp's admin
   // act, and nobody sign in as staff.
-  const clientId = config.staff?.clientId;
+  const staffGoogle = config.staff?.google;
   if (
-    clientId !== undefined &&
+    staffGoogle !== undefined &&
     isSet(googleSecret) &&
     staffWindowOpen(config, now)
   ) {
@@ -181,7 +181,7 @@ export const oidcProviders = (
         devIdp,
         providerIds.staff,
         "Grasp staff",
-        clientId,
+        staffGoogle.clientId,
         googleSecret
       )
     );

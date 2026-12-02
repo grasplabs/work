@@ -161,8 +161,7 @@ describe("a client's sign-in", () => {
         staffWindow: window,
       });
       expect(signInConfigSchema.parse(config.SIGN_IN).staff).toStrictEqual({
-        clientId: googleClientId,
-        hostedDomain: "joingrasp.com",
+        google: { hostedDomain: "joingrasp.com", clientId: googleClientId },
         role: "admin",
         scope: "onboarding",
         opened: "2026-11-06T09:00:00.000Z",

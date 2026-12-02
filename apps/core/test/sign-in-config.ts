@@ -29,8 +29,7 @@ export const signInConfig = {
   entra: { tenantId: acmeTenant, clientId: entraClient.id },
   google: { hostedDomain: "acme.test", clientId: googleClient.id },
   staff: {
-    clientId: googleClient.id,
-    hostedDomain: staffDomain,
+    google: { hostedDomain: staffDomain, clientId: googleClient.id },
     role: "admin",
     opened: new Date(Date.now() - day).toISOString(),
     until: new Date(Date.now() + 3 * day).toISOString(),
@@ -71,8 +70,7 @@ export const localSignIn = (origin: string, idpOrigin = localIdpOrigin) => ({
     admins: [localAdmin],
     entra: { tenantId: acmeTenant, clientId: entraClient.id },
     staff: {
-      clientId: googleClient.id,
-      hostedDomain: staffDomain,
+      google: { hostedDomain: staffDomain, clientId: googleClient.id },
       role: "admin",
       opened: new Date(Date.now() - day).toISOString(),
       until: new Date(Date.now() + 3 * day).toISOString(),

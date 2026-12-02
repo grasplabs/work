@@ -476,8 +476,7 @@ const closedWindow = staffWindow(
 );
 
 describe("Grasp staff access", () => {
-  it("lets Grasp's Workspace in with Google, for eight hours at most, and logs it", async () => {
-    const startedAt = Date.now();
+  it("lets Grasp's Workspace in with Google, and logs it", async () => {
     let session = "";
     const audited = await auditedDuring(async () => {
       session = await signedIn(idp, "grasp-staff", staffPerson());
@@ -485,9 +484,6 @@ describe("Grasp staff access", () => {
     const identity = await whoami(session);
 
     expect(identity).toMatchObject({ staff: true, role: "admin", teams: [] });
-    expect(Date.parse(identity.expiresAt)).toBeLessThanOrEqual(
-      startedAt + 8 * 60 * 60 * 1000 + 1000
-    );
     expect(audited).toContainEqual(
       expect.objectContaining({
         action: "staff.session.started",
@@ -515,7 +511,13 @@ describe("Grasp staff access", () => {
   it("ends a staff session once the window names another Workspace", async () => {
     const session = await signedIn(idp, "grasp-staff", staffPerson());
     const moved = withSignIn({
-      staff: { ...signInConfig.staff, hostedDomain: "elsewhere.test" },
+      staff: {
+        ...signInConfig.staff,
+        google: {
+          ...signInConfig.staff.google,
+          hostedDomain: "elsewhere.test",
+        },
+      },
     });
     const refusal = await whoami(session, moved).catch(
       (error: unknown) => error
@@ -523,14 +525,27 @@ describe("Grasp staff access", () => {
     expect(authErrors.codeOf(refusal)).toBe("auth.unauthenticated");
   });
 
-  it("never lets a staff session outlive the window", async () => {
-    const until = Date.now() + 10 * 60 * 1000;
-    const shortWindow = staffWindow(Date.now() - 60 * 1000, until);
-    const session = await signedIn(idp, "grasp-staff", staffPerson(), {
-      coreEnv: shortWindow,
-    });
-    const identity = await whoami(session, shortWindow);
-    expect(Date.parse(identity.expiresAt)).toBeLessThanOrEqual(until);
+  it("ends a staff session eight hours after it starts, or when the window ends if that is sooner", async () => {
+    const start = Date.parse("2026-06-01T09:00:00.000Z");
+    const hours = (count: number) => start + count * 60 * 60 * 1000;
+    const longWindow = staffWindow(start - day, start + 3 * day);
+    const shortWindow = staffWindow(start - day, hours(2));
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    try {
+      const endOf = async (coreEnv: Env) => {
+        const session = await signedIn(idp, "grasp-staff", staffPerson(), {
+          coreEnv,
+        });
+        const { expiresAt } = await whoami(session, coreEnv);
+        return Date.parse(expiresAt);
+      };
+      expect({
+        long: await endOf(longWindow),
+        short: await endOf(shortWindow),
+      }).toStrictEqual({ long: hours(8), short: hours(2) });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ends staff sessions when the window closes", async () => {

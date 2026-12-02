@@ -98,15 +98,11 @@ export const checkClaims = (
       (inDomains(claims, config.domains) ? undefined : "domain_not_allowed")
     );
   }
-  if (providerId === providerIds.staff && config.staff) {
+  if (providerId === providerIds.staff && config.staff?.google) {
     if (!staffWindowOpen(config, now)) {
       return "staff_window_closed";
     }
-    const { hostedDomain } = config.staff;
-    // A window for Grasp's admin alone offers no staff sign-in (config.ts).
-    return hostedDomain === undefined
-      ? "provider_unknown"
-      : checkGoogle(claims, hostedDomain);
+    return checkGoogle(claims, config.staff.google.hostedDomain);
   }
   return "provider_unknown";
 };
