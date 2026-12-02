@@ -44,9 +44,9 @@ export const deployErrorCodes = [
   /** A Worker's required secret has no value. */
   "missing_secret",
   /**
-   * A secret staff set for the client (src/deploy/sealed-secrets.ts)
-   * doesn't open under `CLIENT_KEY`: it is set again before the Worker
-   * deploys without it.
+   * A secret staff set for the client
+   * (apps/admin/src/deploy/sealed-secrets.ts) doesn't open under
+   * `CLIENT_KEY`: it is set again before the Worker deploys without it.
    */
   "sealed_secret_unreadable",
   /** The release has a Worker the admin doesn't deploy. */
@@ -61,7 +61,7 @@ export const deployErrorCodes = [
   "generation_behind",
   /** The router's map has an entry for the hostname the router can't read. */
   "router_entry_invalid",
-  /** A Worker's static files didn't finish uploading in time (src/hosting/operation.ts). */
+  /** A Worker's static files didn't finish uploading in time (apps/admin/src/hosting/operation.ts). */
   "assets_upload_timed_out",
   /**
    * Cloudflare refused a Worker's upload as its startup went over the CPU
@@ -202,13 +202,13 @@ export const provisionOperationErrorCodes = [
    * A release that failed once it started installing, and whose restore
    * to the release before was refused (`canMove`): past a Durable Object
    * migration, or chats the release before can't read. The client stays
-   * on the release that failed (src/rollout/org-rollout.ts).
+   * on the release that failed (apps/admin/src/rollout/org-rollout.ts).
    */
   "restore_refused",
   /**
    * A release that failed once it started installing, and whose restore
    * to the release before failed too, its probe or before: the client may
-   * serve nothing (src/rollout/org-rollout.ts).
+   * serve nothing (apps/admin/src/rollout/org-rollout.ts).
    */
   "restore_failed",
   /**

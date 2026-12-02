@@ -1,5 +1,3 @@
-import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
-import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 /**
  * An organization's Setup, its first two tabs: how its own Grasp stands
  * (Status) and what the admin's audit log keeps of it (History), set on
@@ -12,6 +10,8 @@ import { channelWords } from "@grasp-os/shared/deployer/channel-words";
  * other sections it reads the admin's own records (src/clients/setup.ts),
  * so it shows whether or not the company's core answers.
  */
+import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import {
   notStartedWords,
   operationErrorWords,

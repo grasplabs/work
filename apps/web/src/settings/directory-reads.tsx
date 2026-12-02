@@ -17,11 +17,11 @@ import { useEffect, useState } from "react";
 
 import { formatDateTime } from "../format.ts";
 import { loadFromCore } from "../load-from-core.tsx";
+import { SettingsGroup } from "../settings/section.tsx";
 import { useCore } from "../use-core.ts";
 import { adviceOf } from "./directory-read-advice.ts";
 import type { ReadAdvice } from "./directory-read-advice.ts";
 import { DirectoryReconnect } from "./directory-reconnect.tsx";
-import { SettingsGroup } from "./section.tsx";
 
 // Where the directory's daily read stands (GRA-2056, slice 4; GRA-2144),
 // for admins in Settings › Members: when it was last applied, and what an

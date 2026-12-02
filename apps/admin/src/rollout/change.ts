@@ -1,4 +1,3 @@
-import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 /**
  * A change to what Stable's organizations run, as staff choose it: Stable
  * moved to a release, an organization on Stable pinned or unpinned, or an
@@ -8,6 +7,7 @@ import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
  * one batch (src/rollout/channels.ts). Plain data, for the pages and the
  * server alike.
  */
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import { releaseIdSchema } from "@grasp-os/shared/release-id";
 import { z } from "zod";
 

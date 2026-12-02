@@ -1,4 +1,3 @@
-import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 /**
  * The release channels on Platform, derived live (src/rollout/progress.ts),
  * set on the page as the product sets its parts: each channel a part of its
@@ -8,6 +7,7 @@ import { channelWords } from "@grasp-os/shared/deployer/channel-words";
  * one a row to its Setup. Then the latest changes of a channel's release,
  * from the audit log.
  */
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import {
   AlertDialog,
   AlertDialogAction,

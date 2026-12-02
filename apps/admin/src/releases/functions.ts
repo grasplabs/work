@@ -1,9 +1,9 @@
-import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 /**
  * The release pages' server functions: read-only, behind the Access check
  * every request passes (src/access.ts). Each release comes with the
  * channels it has been on, from the audit log (src/rollout/channels.ts).
  */
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { releaseIdSchema } from "@grasp-os/shared/release-id";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";

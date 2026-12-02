@@ -1,4 +1,3 @@
-import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 /**
  * Placed clients as the admin's tests start from them: a release a placed
  * client runs, imported, and a client provisioned on it in the stage's
@@ -6,6 +5,7 @@ import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
  * API), live, as staff leave it once its operation is done
  * (src/hosting/operation.ts).
  */
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";

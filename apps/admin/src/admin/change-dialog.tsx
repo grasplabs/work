@@ -1,4 +1,3 @@
-import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 /**
  * The confirmation before a change to what Stable's organizations run
  * (src/rollout/change.ts): it reads what the change does when it opens
@@ -7,6 +6,7 @@ import { channelWords } from "@grasp-os/shared/deployer/channel-words";
  * the release compared with what runs now, its first few changes. Cancel,
  * or the change itself, under a quiet line that it's recorded and alerted.
  */
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import {
   Alert,
   AlertDescription,
