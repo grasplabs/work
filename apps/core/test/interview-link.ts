@@ -376,7 +376,8 @@ const leftDueMax = 200;
  * test's `drawNext` or `intakeNext` took (GRA-1974). Each is tried once
  * here, as by a clock a day on, with no model answering: it fails and
  * waits past the test, or is done or given up. From then on only what the
- * test makes due is drawn or taken in.
+ * test makes due is drawn or taken in. A failed run of the company's
+ * opinions is forgotten too: its wait held up the next test's run.
  */
 export const aloneInTheStore = async (): Promise<void> => {
   await holdAlarm();
@@ -398,4 +399,7 @@ export const aloneInTheStore = async (): Promise<void> => {
   if (!settled.result) {
     throw new Error(`Earlier tests left more than ${leftDueMax} things due.`);
   }
+  await runInDurableObject(store, (_instance, state) => {
+    state.storage.sql.exec("DELETE FROM draw_failures WHERE item = 'opinions'");
+  });
 };
