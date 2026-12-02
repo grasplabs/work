@@ -401,8 +401,6 @@ export const rpcParamNames: ParamNames = {
     "open": ["app"],
     "opensApps": [],
     "report": ["app","at","problem"],
-    "sidebar": [],
-    "surfaces": ["app"],
     "watchVersion": ["app","onVersion"],
   },
   "PendingActionsRpc": {

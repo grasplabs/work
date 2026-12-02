@@ -123,7 +123,7 @@ import oxcWasm from "./oxc.wasm";
 import { problem, pageRefusals, strayProblems } from "./refusals.ts";
 import type { Location } from "./refusals.ts";
 import { routeTree } from "./route-tree.ts";
-import type { RouteTree, SurfaceManifest } from "./route-tree.ts";
+import type { RouteTree } from "./route-tree.ts";
 import { callbackParameters, readsStandIns } from "./stand-ins.ts";
 import { directivesIn, referencedPath, referenceError } from "./steering.ts";
 import type { DirectiveSite } from "./steering.ts";
@@ -146,8 +146,8 @@ export interface PageClosure {
 
 /**
  * An App's modules by flat name, what its pages load of them and of the
- * kit's from their route tree's module, the surfaces they declare and the
- * CSS they use; or why it failed. Errors fail a build; warnings don't.
+ * kit's from their route tree's module and the CSS they use; or why it
+ * failed. Errors fail a build; warnings don't.
  */
 export type PageBuild =
   | {
@@ -160,7 +160,6 @@ export type PageBuild =
       entry: string;
       /** What the frame loads, from `entry`. */
       closure: PageClosure;
-      surfaces: SurfaceManifest[];
       css: string;
       /** The App's functions each page file calls, by its path (index-uses.ts). */
       calls: Record<string, string[]>;
@@ -1014,7 +1013,6 @@ export const buildPagesIncrementally = async (
       ...(await addressModules(modules)),
       entry,
       closure: pageClosure(entry, imports, preview),
-      surfaces: tree.surfaces,
       css,
       calls,
       diagnostics: errors,
