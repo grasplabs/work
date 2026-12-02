@@ -887,7 +887,8 @@ export const preparedInBackground = async (
  * again: whether they are kept, from their small entry alone
  * (`keptTypesEntry`), which keys a check; and the blob of their files,
  * read once should a check run, and only then. Their preparation started
- * where they aren't kept (`preparePackageTypes`), should their start at
+ * where they aren't kept, or their object can't be read as their head
+ * names it (`preparePackageTypes`), should their start at
  * the approval not have made them (app-preview.ts `packagesApproved`).
  * A check never waits for, or fails on, types: handed none, it checks as
  * one of an App without them does, and what it finds is never kept.
@@ -925,7 +926,13 @@ export const packageTypesOf = async (
         entry === undefined
           ? Promise.resolve(notKept)
           : withKeptBlob(env, graphHash, entry));
-      missed ||= entry !== undefined && read === undefined;
+      if (entry !== undefined && read === undefined && !missed) {
+        // Their object gone, or not the one their head names: made again
+        // in the background, as for no head at all (`preparePackageTypes`
+        // reads them whole, and makes what it can't read).
+        missed = true;
+        waitUntil(preparedInBackground(env, app, graphHash));
+      }
       return read;
     },
     missed: () => missed,

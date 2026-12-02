@@ -872,6 +872,61 @@ const shown = double(2);`),
     });
   });
 
+  it("make the App's package types again where their head is kept but their object is gone: the next check after it has them", async () => {
+    const name = await typed();
+    const files = withPage(
+      showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double("2");`)
+    );
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    const request = await withTypes(fixture, [name]);
+    const key = await cacheKeyOf("package-types", [request.graphHash]);
+    const blobKey = key.replace(/\.json$/u, ".blob");
+    // Their object gone, as storage answers this build; what it writes there
+    // counted.
+    let madeAgain = 0;
+    const gone = {
+      ...env,
+      FILES: new Proxy(env.FILES, {
+        get: (target, property): unknown => {
+          if (property === "get") {
+            return async (...args: Parameters<typeof target.get>) =>
+              await (args[0] === blobKey
+                ? Promise.resolve(null)
+                : target.get(...args));
+          }
+          if (property === "put") {
+            return async (...args: Parameters<typeof target.put>) => {
+              madeAgain += Number(args[0] === blobKey);
+              return await target.put(...args);
+            };
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+
+    // Checked loosely, and their making started by the check itself.
+    const loose = checkedAs(await buildPages(gone, files.files, fixture.app));
+    await vi.waitFor(
+      () => {
+        expect(madeAgain).toBeGreaterThan(0);
+      },
+      { timeout: 30_000, interval: 100 }
+    );
+    const checked = checkedAs(await buildPages(env, files.files, fixture.app));
+
+    expect({ loose, checked }).toStrictEqual({
+      loose: [],
+      checked: ["src/routes/index.tsx:4:22 TS2345"],
+    });
+  });
+
   it("check loosely, keeping nothing, where the App's kept package types can't be read now: the check still answers", async () => {
     const name = await typed();
     const files = withPage(
