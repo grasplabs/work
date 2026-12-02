@@ -1,6 +1,10 @@
 import { chatHistoryPage } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -686,30 +690,91 @@ const piRowsOf = async (
     return { rows, opened: conversationIn(instance).shownUpTo() > 0 };
   });
 
+/** A chat of `turns` turns stored, as its object holds them after a restart, with their messages' IDs. */
+const storedChat = async (turns: number) => {
+  const { userId } = await signedInWithRole(idp, "user");
+  const chat = await chatOf(userId, says("Noted."));
+  await chat.ask("Remember the gate code.");
+  const ids = await storedInChat(
+    chat.stub,
+    chat.chat.id,
+    userId,
+    Array.from({ length: turns }, (_, at) => storedTurn(at)).flat()
+  );
+  return { userId, object: objectOf(chat), ids };
+};
+
+/** The IDs of messages `shown`, in order. */
+const idsOf = (shown: readonly { id: number }[]): number[] =>
+  shown.map(({ id }) => id);
+
+/** Puts the chat's object to sleep, as the runtime does once nothing calls it. */
+const asleep = async (object: ReturnType<typeof chatSession>) => {
+  try {
+    await evictDurableObject(object);
+  } catch (error) {
+    // Asleep already: nothing woke it since it was stored.
+    if (!String(error).includes("not currently running")) {
+      throw error;
+    }
+  }
+};
+
 describe("a chat's transcript read on an object just woken", () => {
-  it("reads an older page of a long chat with as many rows of pi's log as one of a short chat, and never opens pi to read it", async () => {
-    /** An older page of a chat of `turns` turns, read as its object wakes. */
-    const olderPage = async (turns: number) => {
-      const { userId } = await signedInWithRole(idp, "user");
-      const chat = await chatOf(userId, says("Noted."));
-      await chat.ask("Remember the gate code.");
-      const ids = await storedInChat(
-        chat.stub,
-        chat.chat.id,
-        userId,
-        Array.from({ length: turns }, (_, at) => storedTurn(at)).flat()
-      );
-      // Stored: the object restarted, and nothing woke it since.
-      return await piRowsOf(
-        objectOf(chat),
-        async (instance) => await instance.history(userId, ids[6] ?? 0)
-      );
+  it("reads as many rows of pi's log for a page, the newest or an older one, and a search snippet of a long chat as of a shorter one, and never opens pi to read them", async () => {
+    /** What each read of a chat of `turns` turns reads, each as its object wakes. */
+    const readsOf = async (turns: number) => {
+      const { userId, object, ids } = await storedChat(turns);
+      const older = ids[6] ?? 0;
+      const reads = {
+        newest: async (instance: ChatSession) =>
+          await instance.history(userId, Number.MAX_SAFE_INTEGER),
+        older: async (instance: ChatSession) =>
+          await instance.history(userId, older),
+        snippet: async (instance: ChatSession) =>
+          await instance.saidAround(older, "report"),
+      };
+      const read: Record<string, { rows: number; opened: boolean }> = {};
+      for (const [name, each] of Object.entries(reads)) {
+        // oxlint-disable-next-line no-await-in-loop -- one read at a time, each on an object just woken
+        await asleep(object);
+        // oxlint-disable-next-line no-await-in-loop -- one read at a time, each on an object just woken
+        read[name] = await piRowsOf(object, each);
+      }
+      return read;
     };
 
-    const [short, long] = [await olderPage(10), await olderPage(400)];
-    expect({ long, opened: short.opened }).toStrictEqual({
-      long: short,
-      opened: false,
+    // Long enough for a whole newest page, and four times as long.
+    const [shorter, longer] = [await readsOf(100), await readsOf(400)];
+    expect({
+      longer,
+      opened: Object.values(shorter).some(({ opened }) => opened),
+    }).toStrictEqual({ longer: shorter, opened: false });
+  });
+
+  it("reads a chat through pages to its end when pi opens in full between two of them, as it would undisturbed", async () => {
+    const { object } = await storedChat(400);
+    await asleep(object);
+
+    const { disturbed, undisturbed } = await runInDurableObject(
+      object,
+      async (instance) => {
+        const conversation = conversationIn(instance);
+        // The whole chat, many pages, read from pi's log only for reading,
+        // while a call that runs pi opens it in full.
+        const reading = conversation.transcript.between();
+        await conversation.turnUnderWay();
+        const first = idsOf(await reading);
+        return {
+          disturbed: first,
+          undisturbed: idsOf(await conversation.transcript.between()),
+        };
+      }
+    );
+
+    expect({ length: disturbed.length > 800, disturbed }).toStrictEqual({
+      length: true,
+      disturbed: undisturbed,
     });
   });
 });

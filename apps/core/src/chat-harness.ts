@@ -1392,23 +1392,12 @@ export const openViewer = async (
     );
     const shown = await harness.snapshot(ShownDoc, context);
     const through = conversation === undefined ? null : (shown?.after ?? null);
-    // The reads under way, which a close waits for.
-    const reading = new Set<Promise<unknown>>();
     return {
-      shown: async (range, limit) => {
-        if (conversation === undefined) {
-          return [];
-        }
-        const read = shownIn(conversation, through, range, limit);
-        reading.add(read);
-        try {
-          return await read;
-        } finally {
-          reading.delete(read);
-        }
-      },
+      shown: async (range, limit) =>
+        conversation === undefined
+          ? []
+          : await shownIn(conversation, through, range, limit),
       close: async () => {
-        await Promise.allSettled(reading);
         await harness.close(context);
       },
     };

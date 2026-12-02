@@ -274,6 +274,14 @@ const failedOpensKey = "failedOpens";
  */
 let harnessClass: typeof ChatHarness | undefined;
 
+/** pi's log open for reading only (`openViewer`), and the pages that hold it. */
+interface Viewer {
+  opened: ReturnType<typeof openViewer>;
+  reads: number;
+  /** Let go as pi opened: closed once no page holds it. */
+  retired: boolean;
+}
+
 /**
  * How a chat's turn ended (`ChatSession.run`), with what its runs gathered
  * for it, for its asker (chat-code-runs.ts `gathered`): the calls its code
@@ -438,11 +446,12 @@ export class AgentConversation {
   #current: ChatHarness | undefined;
 
   /**
-   * pi's log read for reading only (`openViewer`), while pi isn't open:
-   * the transcript's reads go through it, never through an open of pi.
-   * Let go as pi opens, which reads from then on (`#retireViewer`).
+   * pi's log read for reading only (`openViewer`), while pi isn't open,
+   * with how many reads hold it now: the transcript's reads go through it,
+   * never through an open of pi. Let go as pi opens, which reads from then
+   * on, and closed once the last read holding it ends (`#retireViewer`).
    */
-  #viewer: ReturnType<typeof openViewer> | undefined;
+  #viewer: Viewer | undefined;
 
   /** Settles once the last Harness dropped has closed: none opens over it. */
   #lastClosed: Promise<unknown> = Promise.resolve();
@@ -489,7 +498,7 @@ export class AgentConversation {
     this.transcript = new ChatTranscript(
       this.#db,
       ctx.storage.kv,
-      async () => await this.#reader()
+      async () => await Promise.resolve(this.#log)
     );
     this.shown = {
       partial: null,
@@ -2104,53 +2113,105 @@ export class AgentConversation {
   }
 
   /**
-   * What the transcript reads pi's log through: the Harness open, or
-   * being set up, as `#open` sets it before anything it awaits after pi's
-   * own open; else pi's log opened for reading only (`#viewer`), which
-   * resumes nothing and reads only the rows it shows. Never one that waits
-   * on an open: a read made while pi opens (the check of what an erasure
-   * took as the turn a restart cut short is set up, say) is part of that
-   * open, and waiting on it would wait on itself. None once the erase
-   * began, nor for a chat this object doesn't hold.
+   * What the transcript reads pi's log through, a page at a time: the
+   * Harness open, or being set up, as `#open` sets it before anything it
+   * awaits after pi's own open; else pi's log opened for reading only
+   * (`#viewer`), which resumes nothing and reads only the rows it shows.
+   * Each page takes the one there is as it is asked for, so a read whose
+   * pi opens in full between two pages reads on from it. Never one that
+   * waits on an open: a read made while pi opens (the check of what an
+   * erasure took as the turn a restart cut short is set up, say) is part
+   * of that open, and waiting on it would wait on itself. None once the
+   * erase began, nor for a chat this object doesn't hold.
    */
-  async #reader(): Promise<TranscriptLog> {
-    if (this.erasing || (await this.factsOrNone()) === undefined) {
-      throw agentErrors.create("agent.chat_not_found");
+  readonly #log: TranscriptLog = {
+    shown: async (range, limit) => {
+      if (this.erasing || (await this.factsOrNone()) === undefined) {
+        throw agentErrors.create("agent.chat_not_found");
+      }
+      if (this.#current !== undefined) {
+        return await this.#current.shown(range, limit);
+      }
+      // Held from here, with nothing awaited before: a retire meanwhile
+      // waits for this page.
+      this.#viewer ??= {
+        opened: (async () => {
+          const { openViewer: open } = await import("./chat-harness.ts");
+          return await open(await this.#host.storage());
+        })(),
+        reads: 0,
+        retired: false,
+      };
+      const viewer = this.#viewer;
+      viewer.reads += 1;
+      try {
+        const open = await viewer.opened;
+        return await open.shown(range, limit);
+      } catch (error) {
+        if (this.#viewer === viewer) {
+          this.#viewer = undefined;
+        }
+        throw error;
+      } finally {
+        viewer.reads -= 1;
+        if (viewer.retired && viewer.reads === 0) {
+          this.#closeViewer(viewer);
+        }
+      }
+    },
+  };
+
+  /**
+   * Opens pi in full, never awaited, when the chat's turn runs from before
+   * this object woke (`runningKey`) and pi isn't open: a turn a restart cut
+   * short goes on as its chat opens, not at its alarm. A read only shows
+   * the transcript (`#log`): this is the one place a page's follow
+   * starts the turn again. One that fails is the alarm's to try again.
+   */
+  resumeUnderWay(): void {
+    if (!this.shown.running || this.#opened !== undefined) {
+      return;
     }
-    if (this.#current !== undefined) {
-      return this.#current;
-    }
-    this.#viewer ??= (async () => {
-      const { openViewer: open } = await import("./chat-harness.ts");
-      return await open(await this.#host.storage());
-    })();
-    try {
-      return await this.#viewer;
-    } catch (error) {
-      this.#viewer = undefined;
-      throw error;
-    }
+    this.#ctx.waitUntil(
+      (async () => {
+        try {
+          await this.#harness();
+        } catch {
+          // Counted and armed by the open (`#open`): its alarm tries again.
+        }
+      })()
+    );
   }
 
   /**
    * Lets the read-only viewer of pi's log go (`#viewer`), if one is open:
-   * no read takes it from now on, and it closes once those under way end.
+   * no page takes it from now on, and it closes once the pages that hold
+   * it end.
    */
   #retireViewer(): void {
     const viewer = this.#viewer;
     this.#viewer = undefined;
-    if (viewer !== undefined) {
-      this.#ctx.waitUntil(
-        (async () => {
-          try {
-            const open = await viewer;
-            await open.close();
-          } catch {
-            // One that failed to open, or to close, reads nothing more.
-          }
-        })()
-      );
+    if (viewer === undefined) {
+      return;
     }
+    viewer.retired = true;
+    if (viewer.reads === 0) {
+      this.#closeViewer(viewer);
+    }
+  }
+
+  /** Closes `viewer`, which no page holds any more. */
+  #closeViewer(viewer: Viewer): void {
+    this.#ctx.waitUntil(
+      (async () => {
+        try {
+          const open = await viewer.opened;
+          await open.close();
+        } catch {
+          // One that failed to open, or to close, reads nothing more.
+        }
+      })()
+    );
   }
 
   /**

@@ -1149,6 +1149,8 @@ export class ChatSession extends ConversationObject {
     }
     // Its list shows its turn as it is now: one a restart ended too.
     this.#tellList();
+    // A turn under way goes on as its chat opens, beside the reads below.
+    this.conversation.resumeUnderWay();
     // Read from pi's log, with awaits: whatever the chat shows meanwhile
     // goes in a flush after the accept below (`#changes`).
     const changes = this.#changes;
