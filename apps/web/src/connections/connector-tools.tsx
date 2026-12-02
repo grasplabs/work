@@ -13,11 +13,13 @@ import { toast } from "@grasp-os/ui/components/toast";
 import { useLingui } from "@lingui/react/macro";
 
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
+import type { Session } from "../core.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { SectionCard } from "./section-card.tsx";
 import { useChange } from "./use-change.ts";
 
-// A connector made from a URL, as an admin sees its tools (GRA-2347): each
+// A connector made from a URL, or Google Workspace or Microsoft 365
+// (GRA-2383), as an admin sees its tools (GRA-2347): each
 // by the name its server lists it under, what kind of tool it is by its
 // class, the server's own description (its words, shown as text alone and
 // cut to a line), and a switch that lets it through or blocks it. A
@@ -55,14 +57,17 @@ const useKindOf = () => {
   };
 };
 
+/** Blocks `tool`, or lets it through again, as the signed-in admin. */
+type Block = (session: Session, tool: string, blocked: boolean) => Promise<void>;
+
 /** One tool: its name, its kind and description, and whether Grasp may use it. */
 const ToolRow = ({
-  connector,
+  block,
   tool,
   busy,
   change,
 }: {
-  connector: string;
+  block: Block;
   tool: ConnectorToolView;
   busy: boolean;
   change: ReturnType<typeof useChange>["change"];
@@ -89,11 +94,7 @@ const ToolRow = ({
           onCheckedChange={(on) => {
             void change(
               async (session) => {
-                await session.connections.blockConnectorTool({
-                  connector,
-                  tool: name,
-                  blocked: !on,
-                });
+                await block(session, name, !on);
               },
               (reason) => {
                 toast.error(reason);
@@ -109,11 +110,17 @@ const ToolRow = ({
 /** A connector's tools for an admin, each to block or let through; nothing for anyone else. */
 export const ConnectorTools = ({
   connector,
+  suite = false,
   signInHost,
   tools,
 }: {
-  /** The connector's id. */
+  /** The connector's id, or a suite's provider (`google`, `microsoft`). */
   connector: string;
+  /**
+   * Google Workspace or Microsoft 365, whose tools are this release's
+   * (connect's `suite_blocked_tools`): blocked by its provider.
+   */
+  suite?: boolean;
   /** Where its people sign in (`CatalogEntry.signInHost`), seen as soon as it is added. */
   signInHost: string | undefined;
   /** The read of its tools; none for someone who isn't an admin. */
@@ -124,7 +131,16 @@ export const ConnectorTools = ({
   if (tools === undefined) {
     return null;
   }
-  const title = t`Tools its server lists`;
+  const block: Block = async (session, tool, blocked) => {
+    await (suite
+      ? session.connections.blockSuiteTool({
+          provider: connector,
+          tool,
+          blocked,
+        })
+      : session.connections.blockConnectorTool({ connector, tool, blocked }));
+  };
+  const title = suite ? t`Its tools` : t`Tools its server lists`;
   const host = signInHost;
   const signsInAt =
     host === undefined ? undefined : t`People sign in at ${host}.`;
@@ -141,7 +157,9 @@ export const ConnectorTools = ({
       </>
     );
   }
-  const blocking = t`Turn a tool off to block it: Grasp offers it to nobody and refuses every call to it.`;
+  const blocking = suite
+    ? t`Turn a tool off to block it on every connection, a person's own too: nobody can allow it in chats, and Grasp refuses every call to it.`
+    : t`Turn a tool off to block it: Grasp offers it to nobody and refuses every call to it.`;
   const description =
     signsInAt === undefined ? blocking : `${signsInAt} ${blocking}`;
   if (tools.data.length === 0) {
@@ -158,9 +176,9 @@ export const ConnectorTools = ({
       <ItemGroup separated>
         {tools.data.map((tool) => (
           <ToolRow
+            block={block}
             busy={busy}
             change={change}
-            connector={connector}
             key={tool.name}
             tool={tool}
           />

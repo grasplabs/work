@@ -1371,6 +1371,10 @@ msgstr "{read} actions, all view only"
 msgid "{read} view, {asks} ask first"
 msgstr "{read} view, {asks} ask first"
 
+#: src/connections/tool-choice-rows.tsx
+msgid "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
+msgstr "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
+
 #. How many of an app's tools only read, and how many change something.
 #: src/connections/app/words.ts
 msgid "{reads} read · {writes} change"
@@ -4039,6 +4043,10 @@ msgstr "Bindings"
 msgid "Bindings of version {version}"
 msgstr "Bindings of version {version}"
 
+#: src/connections/tool-choice-rows.tsx
+msgid "Blocked by an admin"
+msgstr "Blocked by an admin"
+
 #: src/brain/brain.ts
 msgid "Blocker"
 msgstr "Blocker"
@@ -4580,6 +4588,7 @@ msgstr "Changed who reaches Stephen in a place"
 
 #: src/connections/app/words.ts
 #: src/connections/connector-tools.tsx
+#: src/connections/tool-choice-rows.tsx
 msgid "Changes"
 msgstr "Changes"
 
@@ -4663,7 +4672,6 @@ msgid "Chat name"
 msgstr "Chat name"
 
 #: src/chat/chat-window.tsx
-#: src/connections/chat-reads.tsx
 #: src/frame/app-sidebar.tsx
 #: src/projects/project-view.tsx
 msgid "Chats"
@@ -7475,7 +7483,6 @@ msgid "Everyone in it · {shownRole}"
 msgstr "Everyone in it · {shownRole}"
 
 #: src/agents/new-agent.tsx
-#: src/connections/chat-reads.tsx
 #: src/connections/connection-audience.tsx
 msgid "Everyone in the company"
 msgstr "Everyone in the company"
@@ -10129,6 +10136,14 @@ msgid "Its tokens are deleted, every App and agent loses it, and actions waiting
 msgstr "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
 
 #: src/connections/connector-tools.tsx
+msgid "Its tools"
+msgstr "Its tools"
+
+#: src/connections/tool-choice-rows.tsx
+msgid "Its tools show here once its list is read."
+msgstr "Its tools show here once its list is read."
+
+#: src/connections/connector-tools.tsx
 msgid "Its tools show here once someone connects it."
 msgstr "Its tools show here once someone connects it."
 
@@ -11663,6 +11678,10 @@ msgctxt "state of one app"
 msgid "Needs you"
 msgstr "Needs you"
 
+#: src/connections/tool-choice-rows.tsx
+msgid "Never"
+msgstr "Never"
+
 #: src/connections/app/words.ts
 msgctxt "what a tool may do"
 msgid "Never"
@@ -12286,7 +12305,6 @@ msgid "No: it was changed, or doesn't link to the event before it."
 msgstr "No: it was changed, or doesn't link to the event before it."
 
 #: src/apps/access-view.tsx
-#: src/connections/chat-reads.tsx
 #: src/connections/connection-audience.tsx
 msgid "Nobody"
 msgstr "Nobody"
@@ -12852,6 +12870,10 @@ msgstr "Nothing has run yet."
 #: src/onboarding/place-picker.tsx
 msgid "Nothing here"
 msgstr "Nothing here"
+
+#: src/connections/tool-choice-rows.tsx
+msgid "Nothing in {label} can be used in chats yet: every tool is on Never until it is allowed here."
+msgstr "Nothing in {label} can be used in chats yet: every tool is on Never until it is allowed here."
 
 #: src/brain/sources-page.tsx
 msgid "Nothing in the Brain you may read yet"
@@ -14670,6 +14692,7 @@ msgid "Reaches other people"
 msgstr "Reaches other people"
 
 #: src/activity/type-labels.ts
+#: src/connections/tool-choice-rows.tsx
 msgid "Read"
 msgstr "Read"
 
@@ -14868,6 +14891,7 @@ msgstr "Reading what changed at a connection failed"
 
 #: src/connections/app/words.ts
 #: src/connections/connector-tools.tsx
+#: src/connections/tool-choice-rows.tsx
 msgid "Reads"
 msgstr "Reads"
 
@@ -17179,7 +17203,6 @@ msgid "Some of their connections are still being disconnected. Grasp finishes er
 msgstr "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 
 #: src/agents/setup/words.ts
-#: src/connections/chat-reads.tsx
 msgid "Some teams"
 msgstr "Some teams"
 
@@ -18026,7 +18049,6 @@ msgstr "Team"
 
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/connections/chat-reads.tsx
 #: src/connections/connection-audience.tsx
 msgid "Team {name}"
 msgstr "Team {name}"
@@ -19206,10 +19228,6 @@ msgstr "The workflow stopped with an error of its own."
 #: src/settings/event-sources.tsx
 msgid "The workflows couldn't be loaded. Reload the page to try again."
 msgstr "The workflows couldn't be loaded. Reload the page to try again."
-
-#: src/connections/chat-reads.tsx
-msgid "Their assistant reads in all of {label} for them. Anything it changes there waits for them to confirm it."
-msgstr "Their assistant reads in all of {label} for them. Anything it changes there waits for them to confirm it."
 
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
@@ -20813,6 +20831,10 @@ msgstr "Tools allowed: {tools}"
 msgid "Tools allowed: none recorded"
 msgstr "Tools allowed: none recorded"
 
+#: src/connections/tool-choice-rows.tsx
+msgid "Tools in chats"
+msgstr "Tools in chats"
+
 #: src/connections/connector-tools.tsx
 msgid "Tools its server lists"
 msgstr "Tools its server lists"
@@ -20917,6 +20939,10 @@ msgstr "Trying again…"
 #: src/agents/agent-templates.ts
 msgid "Turn a full inbox into a short list of what needs a person today."
 msgstr "Turn a full inbox into a short list of what needs a person today."
+
+#: src/connections/connector-tools.tsx
+msgid "Turn a tool off to block it on every connection, a person's own too: nobody can allow it in chats, and Grasp refuses every call to it."
+msgstr "Turn a tool off to block it on every connection, a person's own too: nobody can allow it in chats, and Grasp refuses every call to it."
 
 #: src/connections/connector-tools.tsx
 msgid "Turn a tool off to block it: Grasp offers it to nobody and refuses every call to it."
@@ -21863,6 +21889,10 @@ msgstr "went to people"
 msgid "What {alias} reaches"
 msgstr "What {alias} reaches"
 
+#: src/connections/tool-choice-rows.tsx
+msgid "What {name} may do in chats"
+msgstr "What {name} may do in chats"
+
 #: src/drafts/draft-history.tsx
 msgid "What <0/> changed"
 msgstr "What <0/> changed"
@@ -22145,6 +22175,10 @@ msgstr "What starts it"
 #: src/apps/app-access-requests.tsx
 msgid "What the App may do with it"
 msgstr "What the App may do with it"
+
+#: src/connections/tool-choice-rows.tsx
+msgid "What the assistant may do with each tool of {label} in a chat. Read runs without asking; each use of Write waits for its person to confirm."
+msgstr "What the assistant may do with each tool of {label} in a chat. Read runs without asking; each use of Write waits for its person to confirm."
 
 #: src/settings/erasures.tsx
 msgid "What the Brain keeps that only they may read"
@@ -22655,10 +22689,6 @@ msgstr "whoever added the row"
 msgid "Whoever you let use {label} will be able to read everything in the places you pick, whatever their permissions in {label}."
 msgstr "Whoever you let use {label} will be able to read everything in the places you pick, whatever their permissions in {label}."
 
-#: src/connections/chat-reads.tsx
-msgid "Whose chats read in it"
-msgstr "Whose chats read in it"
-
 #: src/apps/release-controls.tsx
 msgid "Why"
 msgstr "Why"
@@ -22934,6 +22964,10 @@ msgstr "Workspace"
 #: src/projects/project-dialog.tsx
 msgid "Wrench"
 msgstr "Wrench"
+
+#: src/connections/tool-choice-rows.tsx
+msgid "Write"
+msgstr "Write"
 
 #: src/connections/app/words.ts
 #: src/connections/permissions/action-list.tsx

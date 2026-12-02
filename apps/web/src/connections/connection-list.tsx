@@ -46,7 +46,7 @@ import { holderName } from "../activity/pending.tsx";
 import { formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { FactRow, RowAlert, SettingsRows } from "./app/rows.tsx";
-import { ChatReads } from "./chat-reads.tsx";
+import { ToolChoices, choosesTools } from "./tool-choice-rows.tsx";
 import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import {
   AudienceChoice,
@@ -572,7 +572,9 @@ export const AccountActions = ({
  * What each of an app's connections holds beyond its row on the app's
  * page: why one whose access ran out can't be signed in to again by this
  * person; the consent a Composio one was made with; for the company's
- * admins on a shared one, who may use it (its audience); and, for admins and builders, the Apps and agents holding a
+ * admins on a shared one, who may use it (its audience); for whoever
+ * chooses them on a connector's or a suite's, what its tools may do in chats
+ * (tool-choice-rows.tsx); and, for admins and builders, the Apps and agents holding a
  * permission for it. A card for each connection with any of these, named
  * by its account where there are several; nothing for the rest.
  */
@@ -602,11 +604,11 @@ export const ConnectionsAccess = ({
       !canReconnect(connection, integration.offered, identity);
     const consented = connection.source === "composio";
     const chooses = choosesAudience(connection, identity);
-    // A connector's shared connection: an admin chooses for whom chats read in it.
-    const points = chooses && connection.source === "connector";
+    // A connector's or a suite's: what each tool may do in chats.
+    const tools = choosesTools(connection, identity);
     const holding =
       holders === undefined ? [] : holdingOf(holders, connection.id);
-    if (!stuck && !consented && !chooses && holding.length === 0) {
+    if (!stuck && !consented && !chooses && !tools && holding.length === 0) {
       return null;
     }
     return (
@@ -640,7 +642,7 @@ export const ConnectionsAccess = ({
             onChanged={onChanged}
           />
         ) : null}
-        {points ? <ChatReads connection={connection} label={label} /> : null}
+        {tools ? <ToolChoices connection={connection} label={label} /> : null}
         {holders === undefined || holding.length === 0 ? null : (
           <Holders
             appNames={holders.appNames}

@@ -1,7 +1,9 @@
 import type {
+  ConnectionToolChoice,
   ConnectorToolView,
   ListedConnection,
   OfferedCatalog,
+  ToolChoice,
 } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 // @vitest-environment happy-dom
@@ -125,6 +127,57 @@ const linearTools = (): ConnectorToolView[] => {
   ];
 };
 
+/** What core was asked of a connection's tool choices, and the choices it holds. */
+const choiceAsks: {
+  sets: { connectionId: string; tool: string; choice: ToolChoice }[];
+  allows: string[];
+  choices: Map<string, ToolChoice>;
+} = { sets: [], allows: [], choices: new Map() };
+
+/** A person's own Linear connection's tools, as connect has them: one an admin blocked. */
+const chosenTools = (): ConnectionToolChoice[] =>
+  [
+    {
+      name: "create_issue",
+      description: "Creates an issue in a team.",
+      readOnly: false,
+      class: "change-own" as const,
+      blocked: false,
+    },
+    {
+      name: "list_issues",
+      description: "Lists the issues of a team.",
+      readOnly: true,
+      class: "read-own" as const,
+      blocked: false,
+    },
+    {
+      name: "list_teams",
+      description: "Lists the teams.",
+      readOnly: true,
+      class: "read-own" as const,
+      blocked: true,
+    },
+  ].map((tool) => ({
+    ...tool,
+    choice: choiceAsks.choices.get(tool.name) ?? null,
+  }));
+
+/** Ada's own connection to Linear. */
+const ownLinear: ListedConnection = {
+  id: "c-linear",
+  source: "connector",
+  provider: linear.id,
+  name: "Linear",
+  scope: "personal",
+  status: "active",
+  ownerUserId: "u1",
+  connectedBy: "u1",
+  connectedByName: "Ada",
+  accountName: "ada@example.com",
+  createdAt: "2026-10-01T00:00:00.000Z",
+};
+
 /** HubSpot's shared connection that stopped working: a Composio one names no account. */
 const stopped: ListedConnection = {
   id: "c-stopped",
@@ -237,6 +290,30 @@ const coreOf = (
       }): Promise<void> => {
         toolAsks.blocks.push(request);
         await Promise.resolve();
+      },
+      connectionToolChoices: async (): Promise<ConnectionToolChoice[]> =>
+        await Promise.resolve(chosenTools()),
+      setToolChoice: async (request: {
+        connectionId: string;
+        tool: string;
+        choice: ToolChoice;
+      }): Promise<void> => {
+        choiceAsks.sets.push(request);
+        choiceAsks.choices.set(request.tool, request.choice);
+        await Promise.resolve();
+      },
+      allowReadTools: async (
+        connectionId: string
+      ): Promise<{ allowed: number }> => {
+        choiceAsks.allows.push(connectionId);
+        const reads = chosenTools().filter(
+          ({ readOnly, blocked, choice }) =>
+            readOnly && !blocked && choice === null
+        );
+        for (const { name } of reads) {
+          choiceAsks.choices.set(name, "read");
+        }
+        return await Promise.resolve({ allowed: reads.length });
       },
       disconnect: async (id: string): Promise<{ revoked: boolean }> => {
         disconnected.push(id);
@@ -361,7 +438,14 @@ const unmounted = (): void => {
   document.body.innerHTML = "";
   toolAsks.blocks = [];
   toolAsks.reads = 0;
+  choiceAsks.sets = [];
+  choiceAsks.allows = [];
+  choiceAsks.choices = new Map();
 };
+
+/** The words of the section on what a connection's tools may do in chats. */
+const choicesShown = (): string | undefined =>
+  section("Tools in chats")?.textContent ?? undefined;
 
 /** The section titled `title`, by its heading. */
 const section = (title: string): Element | undefined =>
@@ -649,6 +733,45 @@ describe("the Connectors pages, back from a sign-in", () => {
       section: section("Tools its server lists"),
       reads: toolAsks.reads,
     }).toStrictEqual({ section: undefined, reads: 0 });
+  });
+
+  it("says plainly that nothing of a person's own connection works in chats until they allow it, and allows every read in one press", async () => {
+    await shown(`/connectors/connector:${linear.id}`, [ownLinear], person({ role: "user" }));
+    const before = choicesShown();
+    await press(button("Allow the 1 tool that only reads"));
+    const after = choicesShown();
+
+    expect({
+      saysNothing: before?.includes(
+        "can be used in chats yet: every tool is on Never until it is allowed here."
+      ),
+      blockedSaysSo: before?.includes("list_teamsBlocked by an admin"),
+      allows: choiceAsks.allows,
+      // Read again from core: allowed now, and nothing left to allow.
+      saysNothingAfter: after?.includes("can be used in chats yet"),
+      allowButtonAfter: button("Allow the 1 tool that only reads"),
+    }).toStrictEqual({
+      saysNothing: true,
+      blockedSaysSo: true,
+      allows: ["c-linear"],
+      saysNothingAfter: false,
+      allowButtonAfter: undefined,
+    });
+  });
+
+  it("shows a shared connection's tool choices to an admin alone, never to a member", async () => {
+    const shared = { ...ownLinear, scope: "shared" as const, ownerUserId: null };
+    await shown(`/connectors/connector:${linear.id}`, [shared], person({ role: "user" }));
+    const member = choicesShown();
+    unmounted();
+    await shown(`/connectors/connector:${linear.id}`, [shared]);
+
+    expect({
+      member,
+      admin: choicesShown()?.includes("Tools in chats"),
+      // "Whose chats read in it" is gone: the choices are the gate.
+      chatReads: document.body.textContent.includes("Whose chats read in it"),
+    }).toStrictEqual({ member: undefined, admin: true, chatReads: false });
   });
 
   it("says where a connector made from a URL signs people in, as they connect it", async () => {

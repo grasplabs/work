@@ -1,3 +1,5 @@
+import { oauthProviderSchema } from "@grasp-os/shared/connect";
+import type { ConnectorToolView } from "@grasp-os/shared/connect";
 import { isMemberAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
@@ -164,6 +166,7 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
           <ConnectorTools
             connector={integration.id}
             signInHost={integration.signInHost}
+            suite={integration.source === "native"}
             tools={blockable}
           />
         </IntegrationAppPage>
@@ -248,14 +251,24 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
           );
     // A connector's tools as its admin blocks them (connector-tools.tsx),
     // not awaited either.
-    const connectorTools =
-      parsed?.source === "connector" && isMemberAdmin(identity)
-        ? loadFromCore(
-            core,
-            async (session) =>
-              await session.connections.connectorTools(parsed.id)
-          )
-        : undefined;
+    const suite =
+      parsed?.source === "native" &&
+      oauthProviderSchema.safeParse(parsed.id).success;
+    let connectorTools: Promise<Loaded<ConnectorToolView[]>> | undefined;
+    if (parsed?.source === "connector" && isMemberAdmin(identity)) {
+      connectorTools = loadFromCore(
+        core,
+        async (session) => await session.connections.connectorTools(parsed.id)
+      );
+    }
+    // A suite's tools as its admin blocks them over every connection to it,
+    // a person's own too (GRA-2383).
+    if (parsed !== undefined && suite && isMemberAdmin(identity)) {
+      connectorTools = loadFromCore(
+        core,
+        async (session) => await session.connections.suiteTools(parsed.id)
+      );
+    }
     const read = await loadIntegrations(core, identity, { held: true });
     return { ...read, tools, connectorTools };
   },
