@@ -600,16 +600,18 @@ An event is what a workflow can start on, such as a deal won or an item added. A
 `event` declares one event:
 
 - `description`: what happened, for whoever picks an event.
-- `action`: one of the connector's own read-only tools, which carries the event. Only an App or a workflow whose permission allows that tool hears the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built.
-- `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event takes it too, as a string argument, so a permission held to one board holds the event's polls to it.
-- `payload`: what each occurrence says, an object. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
+- `action`: one of the connector's own read-only tools, which carries the event. Once connect and core read declared events (in a later release), only an App or a workflow whose permission allows that tool will hear the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built.
+- `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event requires it too, as a string argument, so a permission held to one board holds every poll of the event to it.
+- `payload`: what each occurrence says, a strict object that spells out every field: no free-form `v.json()`. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
 - `poll`: one poll, as `({ cursor, args }, api)`. It answers `{ events, cursor, hasMore }`, and `truncated: true` when it goes on from later than its cursor, skipping what happened in between (the vendor no longer has it).
 
-A poll holds nothing from one poll to the next: everything it needs is in its `cursor`, a string of at most 4 KiB that only the connector reads, which connect keeps and sends back. A `null` cursor asks for nothing that happened before: the poll answers no events, and a cursor for now. Each occurrence has the record's `id`, when it happened (`timestamp`, an RFC 3339 time) and its `data`. Where a record changes and each change is an occurrence, the occurrence names the record's `version` too, such as its update time: an occurrence with the same `id` and `version` as one passed on already is the same one, and isn't passed on again, but a later version is a new one. `hasMore` asks connect to poll again at once, from the new cursor; a poll answers at most 100 events. What a poll answers is checked against what its event declares, and a poll that answers anything else fails.
+A poll holds nothing from one poll to the next: everything it needs is in its `cursor`, a string of at most 4 KiB that only the connector reads, which connect keeps and sends back. A `null` cursor asks for nothing that happened before: the poll answers no events, and a cursor past everything there already is, so that nothing from before is ever passed on. A vendor that lists "since a time" lists what happened at that very time again, so the cursor holds the time and what it passed on at that time: the next poll skips those, and passes on another of the same time, never skipping or repeating one. Each occurrence has the record's `id`, when it happened (`timestamp`, an RFC 3339 time) and its `data`. Where a record changes and each change is an occurrence, the occurrence names the record's `version` too, such as its update time: an occurrence with the same `id` and `version` as one passed on already is the same one, and isn't passed on again, but a later version is a new one. `hasMore` asks connect to poll again at once, from the new cursor; a poll answers at most 100 events. What a poll answers is checked against what its event declares, and a poll that answers anything else fails.
 
 ```ts events.ts
 import { event, v } from "@grasp-os/sdk/connector";
+import type { Api, Infer } from "@grasp-os/sdk/connector";
 
+/** A board never has this many items created in one instant. */
 const limit = 100;
 
 const Items = v.object({
@@ -617,6 +619,52 @@ const Items = v.object({
     v.object({ id: v.string(), title: v.string(), created_at: v.string() })
   ),
 });
+type Item = Infer<typeof Items>["data"][number];
+
+/** Where a poll goes on from: a time, and the items of that time passed. */
+interface Position {
+  since: string;
+  seen: string[];
+}
+
+const cursorOf = ({ since, seen }: Position): string =>
+  [since, ...seen].map(encodeURIComponent).join(" ");
+
+const positionOf = (cursor: string): Position => {
+  const [since = "", ...seen] = cursor.split(" ").map(decodeURIComponent);
+  return { since, seen };
+};
+
+/** A board's items created at `since` or later, oldest first. */
+const createdSince = async (api: Api, board: string, since: string) => {
+  const { data } = await api.get("/v1/boards/{board}/items", {
+    path: { board },
+    query: { created_since: since, sort: "created_at", limit },
+    returns: Items,
+  });
+  return data;
+};
+
+/**
+ * The items a poll at `position` hasn't passed on yet, and where it goes
+ * on from after them. The vendor writes every time alike, so times
+ * compare as text.
+ */
+const past = (position: Position, items: readonly Item[]) => {
+  let { since, seen } = position;
+  const fresh: Item[] = [];
+  for (const item of items) {
+    if (item.created_at > since) {
+      since = item.created_at;
+      seen = [];
+    }
+    if (item.created_at === since && !seen.includes(item.id)) {
+      seen = [...seen, item.id];
+      fresh.push(item);
+    }
+  }
+  return { fresh, position: { since, seen } };
+};
 
 /** An item added to a board, read through `items.list`. */
 export const added = event({
@@ -625,29 +673,32 @@ export const added = event({
   args: { board: v.string().segment() },
   payload: v.object({ id: v.string(), title: v.string() }),
   poll: async ({ cursor, args }, api) => {
-    // The cursor is the time of the last item passed on.
-    const { data } = await api.get("/v1/boards/{board}/items", {
-      path: { board: args.board },
-      query:
-        cursor === null
-          ? { sort: "-created_at", limit: 1 }
-          : { created_after: cursor, sort: "created_at", limit },
-      returns: Items,
-    });
     if (cursor === null) {
-      // From now: the newest item's time, or the start of time on an
-      // empty board.
-      const newest = data[0]?.created_at ?? "1970-01-01T00:00:00Z";
-      return { events: [], cursor: newest, hasMore: false };
+      // From now: past the newest item and every other of its time.
+      const {
+        data: [newest],
+      } = await api.get("/v1/boards/{board}/items", {
+        path: { board: args.board },
+        query: { sort: "-created_at", limit: 1 },
+        returns: Items,
+      });
+      const start = newest?.created_at ?? "1970-01-01T00:00:00Z";
+      const items =
+        newest === undefined ? [] : await createdSince(api, args.board, start);
+      const { position } = past({ since: start, seen: [] }, items);
+      return { events: [], cursor: cursorOf(position), hasMore: false };
     }
+    const from = positionOf(cursor);
+    const items = await createdSince(api, args.board, from.since);
+    const { fresh, position } = past(from, items);
     return {
-      events: data.map((item) => ({
+      events: fresh.map((item) => ({
         id: item.id,
         timestamp: item.created_at,
         data: { id: item.id, title: item.title },
       })),
-      cursor: data.at(-1)?.created_at ?? cursor,
-      hasMore: data.length === limit,
+      cursor: cursorOf(position),
+      hasMore: items.length === limit,
     };
   },
 });
