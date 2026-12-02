@@ -877,6 +877,202 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
       lib1: { engine: "1.0.0" },
     });
   });
+
+  it("ignores constraints from discarded copies during unification in both forward and mirror name orders, including transitive-only and cyclic discarded subgraphs", async () => {
+    // Original finding: `a` sorts before `y`; lowering `a` to 1.0.0 discards
+    // `a@2.0.0` (which depended on `y: ^2`), unblocking `y` to lower to 1.0.0.
+    const forwardCatalog = new Map<string, NpmMetadata>([
+      [
+        "a",
+        metaOf("a", [
+          release("1.0.0"),
+          release("2.0.0", { dependencies: { y: "^2" } }),
+        ]),
+      ],
+      [
+        "p",
+        metaOf("p", [
+          release("1.0.0", { peerDependencies: { a: "^1", y: "^1" } }),
+        ]),
+      ],
+      ["y", metaOf("y", [release("1.0.0"), release("2.0.0")])],
+    ]);
+
+    // Mirror image: dependent `b` sorts before `z` whose discarded copy `z@2`
+    // depends on `b: ^2`; topological order still unifies `z` before `b`.
+    const mirrorCatalog = new Map<string, NpmMetadata>([
+      ["b", metaOf("b", [release("1.0.0"), release("2.0.0")])],
+      [
+        "p",
+        metaOf("p", [
+          release("1.0.0", { peerDependencies: { b: "^1", z: "^1" } }),
+        ]),
+      ],
+      [
+        "z",
+        metaOf("z", [
+          release("1.0.0"),
+          release("2.0.0", { dependencies: { b: "^2" } }),
+        ]),
+      ],
+    ]);
+
+    // Transitive-only helper: `z@2` -> `h@1` -> `b: ^2` (so `h@1` is only
+    // reachable through the discarded `z@2`, and `b` sorts before both).
+    const transitiveCatalog = new Map<string, NpmMetadata>([
+      ["b", metaOf("b", [release("1.0.0"), release("2.0.0")])],
+      ["h", metaOf("h", [release("1.0.0", { dependencies: { b: "^2" } })])],
+      [
+        "p",
+        metaOf("p", [
+          release("1.0.0", { peerDependencies: { b: "^1", z: "^1" } }),
+        ]),
+      ],
+      [
+        "z",
+        metaOf("z", [
+          release("1.0.0"),
+          release("2.0.0", { dependencies: { h: "^1" } }),
+        ]),
+      ],
+    ]);
+
+    // Discarded cyclic subgraph: `z@2` -> `x@1` <-> `w@1` -> `b: ^2`; once
+    // `z@2` is discarded, the unreachable cycle `{x@1, w@1}` must also die
+    // before `b` is decided.
+    const cyclicCatalog = new Map<string, NpmMetadata>([
+      ["b", metaOf("b", [release("1.0.0"), release("2.0.0")])],
+      [
+        "p",
+        metaOf("p", [
+          release("1.0.0", { peerDependencies: { b: "^1", z: "^1" } }),
+        ]),
+      ],
+      [
+        "w",
+        metaOf("w", [release("1.0.0", { dependencies: { b: "^2", x: "^1" } })]),
+      ],
+      ["x", metaOf("x", [release("1.0.0", { dependencies: { w: "^1" } })])],
+      [
+        "z",
+        metaOf("z", [
+          release("1.0.0"),
+          release("2.0.0", { dependencies: { x: "^1" } }),
+        ]),
+      ],
+    ]);
+
+    const matureBefore = Date.parse(fixedNow) - packageMaturityMs;
+    const [forward, mirror, mirrorRev, transitive, cyclic] = await withFixedNow(
+      fixedNow,
+      async () => [
+        await resolveGraph(
+          registryOf(forwardCatalog).connect,
+          { a: "*", p: "^1", y: "*" },
+          ["a", "p", "y"]
+        ),
+        await resolveGraph(
+          registryOf(mirrorCatalog).connect,
+          { b: "*", p: "^1", z: "*" },
+          ["b", "p", "z"]
+        ),
+        await resolveGraph(
+          reversedFetchRegistryOf(mirrorCatalog).connect,
+          { z: "*", p: "^1", b: "*" },
+          ["b", "p", "z"]
+        ),
+        await resolveGraph(
+          registryOf(transitiveCatalog).connect,
+          { b: "*", p: "^1", z: "*" },
+          ["b", "p", "z"]
+        ),
+        await resolveGraph(
+          registryOf(cyclicCatalog).connect,
+          { b: "*", p: "^1", z: "*" },
+          ["b", "p", "z"]
+        ),
+      ]
+    );
+
+    expect({
+      forwardDirect: forward.lock.direct,
+      forwardPkgs: Object.keys(forward.lock.packages).toSorted(),
+      forwardNotes: forward.peerNotes,
+      forwardViolations: invariantsOf(
+        forward.lock,
+        forwardCatalog,
+        matureBefore
+      ),
+      mirrorDirect: mirror.lock.direct,
+      mirrorPkgs: Object.keys(mirror.lock.packages).toSorted(),
+      mirrorNotes: mirror.peerNotes,
+      mirrorDeterministic:
+        JSON.stringify(mirrorRev.lock) === JSON.stringify(mirror.lock) &&
+        JSON.stringify(mirrorRev.peerNotes) ===
+          JSON.stringify(mirror.peerNotes),
+      mirrorViolations: invariantsOf(mirror.lock, mirrorCatalog, matureBefore),
+      transitiveDirect: transitive.lock.direct,
+      transitivePkgs: Object.keys(transitive.lock.packages).toSorted(),
+      transitiveViolations: invariantsOf(
+        transitive.lock,
+        transitiveCatalog,
+        matureBefore
+      ),
+      cyclicDirect: cyclic.lock.direct,
+      cyclicPkgs: Object.keys(cyclic.lock.packages).toSorted(),
+      cyclicViolations: invariantsOf(cyclic.lock, cyclicCatalog, matureBefore),
+    }).toStrictEqual({
+      forwardDirect: { a: "1.0.0", p: "1.0.0", y: "1.0.0" },
+      forwardPkgs: ["a@1.0.0", "p@1.0.0", "y@1.0.0"],
+      forwardNotes: [
+        {
+          kind: "lowered",
+          package: "a",
+          requested: "*",
+          newest: "2.0.0",
+          resolved: "1.0.0",
+          requiredBy: [{ package: "p@1.0.0", range: "^1" }],
+        },
+        {
+          kind: "lowered",
+          package: "y",
+          requested: "*",
+          newest: "2.0.0",
+          resolved: "1.0.0",
+          requiredBy: [{ package: "p@1.0.0", range: "^1" }],
+        },
+      ],
+      forwardViolations: [],
+      mirrorDirect: { b: "1.0.0", p: "1.0.0", z: "1.0.0" },
+      mirrorPkgs: ["b@1.0.0", "p@1.0.0", "z@1.0.0"],
+      mirrorNotes: [
+        {
+          kind: "lowered",
+          package: "b",
+          requested: "*",
+          newest: "2.0.0",
+          resolved: "1.0.0",
+          requiredBy: [{ package: "p@1.0.0", range: "^1" }],
+        },
+        {
+          kind: "lowered",
+          package: "z",
+          requested: "*",
+          newest: "2.0.0",
+          resolved: "1.0.0",
+          requiredBy: [{ package: "p@1.0.0", range: "^1" }],
+        },
+      ],
+      mirrorDeterministic: true,
+      mirrorViolations: [],
+      transitiveDirect: { b: "1.0.0", p: "1.0.0", z: "1.0.0" },
+      transitivePkgs: ["b@1.0.0", "p@1.0.0", "z@1.0.0"],
+      transitiveViolations: [],
+      cyclicDirect: { b: "1.0.0", p: "1.0.0", z: "1.0.0" },
+      cyclicPkgs: ["b@1.0.0", "p@1.0.0", "z@1.0.0"],
+      cyclicViolations: [],
+    });
+  });
 });
 
 describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
@@ -966,11 +1162,62 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     );
 
     const { connect, reads } = registryOf(catalog);
+    const metrics = { unifyEdgeVisits: 0 };
     const { result, rangeTests } = await countingRangeTests(
       async () =>
         await withFixedNow(
           "2026-06-01T00:00:00.000Z",
-          async () => await resolveGraph(connect, { hub: "^1.0.0" }, ["hub"])
+          async () =>
+            await resolveGraph(connect, { hub: "^1.0.0" }, ["hub"], metrics)
+        )
+    );
+    const linkedEdges =
+      Object.keys(result.lock.direct).length +
+      Object.values(result.lock.packages).reduce(
+        (sum, pkg) => sum + Object.keys(pkg.dependencies).length,
+        0
+      );
+
+    // Dense cascading unification in reverse name order: 120 multi-copy names
+    // `n000..n119` where each `n{i}@2.0.0` depends on all earlier `n{j}: ^2`,
+    // and `p@1.0.0` peers on every `n{i}: ^1`. One topological pass unifies all
+    // 120 linearly in walked edges (`<= 5E + 3D`), never O(N * E).
+    const cascadeCount = 120;
+    const cascadeCatalog = new Map<string, NpmMetadata>();
+    const cascadeRequested: Record<string, string> = { p: "^1" };
+    const cascadePeers: Record<string, string> = {};
+    // Count direct `p` + direct `n000..n119`, then each `v2Deps` + peer edge from `p`.
+    let cascadeWalkedEdges = 1 + cascadeCount;
+    for (let i = 0; i < cascadeCount; i += 1) {
+      const name = `n${String(i).padStart(3, "0")}`;
+      cascadeRequested[name] = "*";
+      cascadePeers[name] = "^1";
+      const v2Deps: Record<string, string> = {};
+      for (let j = 0; j < i; j += 1) {
+        v2Deps[`n${String(j).padStart(3, "0")}`] = "^2";
+      }
+      cascadeWalkedEdges += i + 1;
+      cascadeCatalog.set(
+        name,
+        metaOf(name, [
+          release("1.0.0"),
+          release("2.0.0", { dependencies: v2Deps }),
+        ])
+      );
+    }
+    cascadeCatalog.set(
+      "p",
+      metaOf("p", [release("1.0.0", { peerDependencies: cascadePeers })])
+    );
+    const cascadeMetrics = { unifyEdgeVisits: 0 };
+    const cascade = await withFixedNow(
+      "2026-06-01T00:00:00.000Z",
+      async () =>
+        await resolveGraph(
+          registryOf(cascadeCatalog).connect,
+          cascadeRequested,
+          Object.keys(cascadeRequested),
+          cascadeMetrics
         )
     );
 
@@ -978,10 +1225,24 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
       packages: Object.keys(result.lock.packages).length,
       reads: reads.length,
       boundedRangeTests: rangeTests < 150_000,
+      boundedUnifyEdges:
+        metrics.unifyEdgeVisits > 0 &&
+        metrics.unifyEdgeVisits <= 5 * linkedEdges,
+      cascadePackages: Object.keys(cascade.lock.packages).length,
+      cascadeAllV1: Object.values(cascade.lock.direct).every(
+        (ver) => ver === "1.0.0"
+      ),
+      cascadeBoundedEdges:
+        cascadeMetrics.unifyEdgeVisits > 0 &&
+        cascadeMetrics.unifyEdgeVisits <= 5 * cascadeWalkedEdges,
     }).toStrictEqual({
       packages: 491,
       reads: 391,
       boundedRangeTests: true,
+      boundedUnifyEdges: true,
+      cascadePackages: cascadeCount + 1,
+      cascadeAllV1: true,
+      cascadeBoundedEdges: true,
     });
   });
 

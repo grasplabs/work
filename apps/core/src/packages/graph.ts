@@ -63,6 +63,24 @@ interface ResolvedGraph {
   peerNotes: PeerNote[];
 }
 
+export interface ResolveMetrics {
+  unifyEdgeVisits: number;
+}
+
+interface UnifyLiveness {
+  alive: Set<string>;
+  inCount: Map<string, number>;
+  nameOut: Map<string, Set<string>>;
+  selfLoop: Set<string>;
+}
+
+interface LoweredRecord {
+  name: string;
+  previous: string;
+  resolved: string;
+  edges: Edge[];
+}
+
 // By code unit, never a locale's collation: the same order everywhere.
 const byCode = (a: string, b: string): number => Number(a > b) - Number(a < b);
 
@@ -361,113 +379,426 @@ const walkGraph = async (
   return state;
 };
 
-const pruneUnreachable = (
-  direct: Record<string, string>,
-  packages: Map<string, LockedPackage>
-): void => {
-  const reachable = new Set<string>();
-  const queue = Object.entries(direct).map(([n, v]) => `${n}@${v}`);
-  while (queue.length > 0) {
-    const key = queue.pop();
-    if (key === undefined || reachable.has(key) || !packages.has(key)) {
-      continue;
-    }
-    reachable.add(key);
-    for (const [dep, ver] of Object.entries(
-      packages.get(key)?.dependencies ?? {}
-    )) {
-      queue.push(`${dep}@${ver}`);
+/**
+ * Builds initial package liveness, non-self incoming edge counts, and the
+ * name-level dependency graph in one linear pass (`D + E` edge visits).
+ */
+const buildLiveness = (
+  state: GraphState,
+  visit: (count: number) => void
+): UnifyLiveness => {
+  const alive = new Set<string>(state.packages.keys());
+  const inCount = new Map<string, number>();
+  const nameOut = new Map<string, Set<string>>();
+  const selfLoop = new Set<string>();
+
+  for (const [name, ver] of Object.entries(state.direct)) {
+    visit(1);
+    const key = `${name}@${ver}`;
+    inCount.set(key, (inCount.get(key) ?? 0) + 1);
+  }
+  for (const [fromKey, pkg] of state.packages) {
+    for (const [dep, ver] of Object.entries(pkg.dependencies)) {
+      visit(1);
+      const toKey = `${dep}@${ver}`;
+      if (toKey !== fromKey) {
+        inCount.set(toKey, (inCount.get(toKey) ?? 0) + 1);
+      }
+      if (dep === pkg.name) {
+        selfLoop.add(pkg.name);
+      } else {
+        let outs = nameOut.get(pkg.name);
+        if (outs === undefined) {
+          outs = new Set();
+          nameOut.set(pkg.name, outs);
+        }
+        outs.add(dep);
+      }
     }
   }
-  for (const key of packages.keys()) {
-    if (!reachable.has(key)) {
-      packages.delete(key);
+  return { alive, inCount, nameOut, selfLoop };
+};
+
+/**
+ * Iterative Tarjan's SCC over package names in topological order (parents
+ * before children), visiting each deduplicated name edge once (`<= E`).
+ */
+const topologicalSccs = (
+  names: readonly string[],
+  nameOut: ReadonlyMap<string, ReadonlySet<string>>,
+  visit: (count: number) => void
+): string[][] => {
+  const indexOf = new Map<string, number>();
+  const lowOf = new Map<string, number>();
+  const onStack = new Set<string>();
+  const tarjanStack: string[] = [];
+  const sccs: string[][] = [];
+  let nextIndex = 0;
+
+  const neighborsOf = (name: string): string[] => {
+    const outs = nameOut.get(name);
+    return outs === undefined ? [] : [...outs].toSorted(byCode);
+  };
+
+  for (const root of names) {
+    if (indexOf.has(root)) {
+      continue;
+    }
+    const frames: { node: string; neighbors: string[]; cursor: number }[] = [
+      { node: root, neighbors: neighborsOf(root), cursor: 0 },
+    ];
+    indexOf.set(root, nextIndex);
+    lowOf.set(root, nextIndex);
+    nextIndex += 1;
+    tarjanStack.push(root);
+    onStack.add(root);
+
+    while (frames.length > 0) {
+      const top = frames.at(-1);
+      if (top === undefined) {
+        break;
+      }
+      const next = top.neighbors[top.cursor];
+      if (next !== undefined) {
+        top.cursor += 1;
+        visit(1);
+        const nextIdx = indexOf.get(next);
+        if (nextIdx === undefined) {
+          indexOf.set(next, nextIndex);
+          lowOf.set(next, nextIndex);
+          nextIndex += 1;
+          tarjanStack.push(next);
+          onStack.add(next);
+          frames.push({
+            node: next,
+            neighbors: neighborsOf(next),
+            cursor: 0,
+          });
+        } else if (onStack.has(next)) {
+          lowOf.set(
+            top.node,
+            Math.min(lowOf.get(top.node) ?? nextIdx, nextIdx)
+          );
+        }
+        continue;
+      }
+      frames.pop();
+      const nodeLow = lowOf.get(top.node) ?? 0;
+      const parent = frames.at(-1);
+      if (parent !== undefined) {
+        lowOf.set(
+          parent.node,
+          Math.min(lowOf.get(parent.node) ?? nodeLow, nodeLow)
+        );
+      }
+      if (nodeLow === indexOf.get(top.node)) {
+        const component: string[] = [];
+        for (;;) {
+          const member = tarjanStack.pop();
+          if (member === undefined) {
+            break;
+          }
+          onStack.delete(member);
+          component.push(member);
+          if (member === top.node) {
+            break;
+          }
+        }
+        sccs.push(component.toSorted(byCode));
+      }
+    }
+  }
+  return sccs.toReversed();
+};
+
+/** Removes `seeds` and cascades to any alive package whose `inCount` reaches 0. */
+const killCopies = (
+  state: GraphState,
+  liveness: UnifyLiveness,
+  seeds: readonly string[],
+  visit: (count: number) => void
+): void => {
+  const queue = [...seeds];
+  while (queue.length > 0) {
+    const key = queue.pop();
+    if (key === undefined || !liveness.alive.has(key)) {
+      continue;
+    }
+    liveness.alive.delete(key);
+    const pkg = state.packages.get(key);
+    if (pkg === undefined) {
+      continue;
+    }
+    for (const [dep, ver] of Object.entries(pkg.dependencies)) {
+      visit(1);
+      const target = `${dep}@${ver}`;
+      if (target !== key && liveness.alive.has(target)) {
+        const next = (liveness.inCount.get(target) ?? 0) - 1;
+        liveness.inCount.set(target, next);
+        if (next <= 0) {
+          queue.push(target);
+        }
+      }
     }
   }
 };
 
 /**
- * Step 2: collapses any non-kit multi-copy package when one existing copy fits
- * every linked range, prunes unreachable copies, and emits `lowered` notes
- * with `requiredBy` computed directly where winner and loser are known.
+ * Kills copies inside a cyclic name SCC that are no longer reachable from
+ * `direct` or from alive packages outside `sccSet`.
+ */
+const pruneCyclicScc = (
+  state: GraphState,
+  liveness: UnifyLiveness,
+  scc: readonly string[],
+  sccSet: ReadonlySet<string>,
+  visit: (count: number) => void
+): void => {
+  const reached = new Set<string>();
+  const queue: string[] = [];
+  const seed = (key: string): void => {
+    if (liveness.alive.has(key) && !reached.has(key)) {
+      reached.add(key);
+      queue.push(key);
+    }
+  };
+
+  for (const name of scc) {
+    for (const edge of state.linked.get(name) ?? []) {
+      visit(1);
+      if (edge.from === undefined) {
+        const directVer = ownOf(state.direct, name);
+        if (directVer !== undefined) {
+          seed(`${name}@${directVer}`);
+        }
+      } else if (
+        !sccSet.has(edge.from.name) &&
+        liveness.alive.has(packageKey(edge.from))
+      ) {
+        const ver = ownOf(edge.from.dependencies, name);
+        if (ver !== undefined) {
+          seed(`${name}@${ver}`);
+        }
+      }
+    }
+  }
+
+  while (queue.length > 0) {
+    const key = queue.pop();
+    const pkg = key === undefined ? undefined : state.packages.get(key);
+    if (pkg === undefined) {
+      continue;
+    }
+    for (const [dep, ver] of Object.entries(pkg.dependencies)) {
+      visit(1);
+      if (sccSet.has(dep)) {
+        seed(`${dep}@${ver}`);
+      }
+    }
+  }
+
+  const dead: string[] = [];
+  for (const name of scc) {
+    for (const copy of state.copies.get(name) ?? []) {
+      const key = packageKey(copy);
+      if (liveness.alive.has(key) && !reached.has(key)) {
+        dead.push(key);
+      }
+    }
+  }
+  if (dead.length > 0) {
+    killCopies(state, liveness, dead, visit);
+  }
+};
+
+const adjustInCount = (
+  inCount: Map<string, number>,
+  key: string,
+  delta: number
+): void => {
+  inCount.set(key, (inCount.get(key) ?? 0) + delta);
+};
+
+const redirectEdges = (
+  liveness: UnifyLiveness,
+  edges: readonly Edge[],
+  name: string,
+  winner: LockedPackage,
+  visit: (count: number) => void
+): void => {
+  const winnerKey = packageKey(winner);
+  for (const edge of edges) {
+    visit(1);
+    if (edge.from === undefined) {
+      continue;
+    }
+    const prevVer = ownOf(edge.from.dependencies, name);
+    if (prevVer === undefined || prevVer === winner.version) {
+      continue;
+    }
+    const fromKey = packageKey(edge.from);
+    const prevKey = `${name}@${prevVer}`;
+    edge.from.dependencies[name] = winner.version;
+    if (fromKey !== prevKey) {
+      adjustInCount(liveness.inCount, prevKey, -1);
+    }
+    if (fromKey !== winnerKey) {
+      adjustInCount(liveness.inCount, winnerKey, 1);
+    }
+  }
+};
+
+/** Attempts to unify one non-kit name using only currently alive copies and edges. */
+const unifyName = (
+  state: GraphState,
+  liveness: UnifyLiveness,
+  name: string,
+  taggedOf: (name: string) => string | undefined,
+  matcher: RangeMatcher,
+  visit: (count: number) => void
+): { unified: boolean; lowered?: LoweredRecord } => {
+  const named = state.copies.get(name);
+  if (named === undefined || named.length < 2 || kitPeerPackages.has(name)) {
+    return { unified: false };
+  }
+  const aliveCopies = named.filter((c) => liveness.alive.has(packageKey(c)));
+  if (aliveCopies.length < 2) {
+    return { unified: false };
+  }
+  const edges: Edge[] = [];
+  for (const edge of state.linked.get(name) ?? []) {
+    visit(1);
+    if (edge.from === undefined || liveness.alive.has(packageKey(edge.from))) {
+      edges.push(edge);
+    }
+  }
+  const ranges = [...new Set(edges.map((e) => e.range))];
+  const tag = taggedOf(name);
+  const winner = aliveCopies.find((c) =>
+    ranges.every((range) => pickable(c.version, range, tag, matcher))
+  );
+  if (winner === undefined) {
+    return { unified: false };
+  }
+
+  const previous = ownOf(state.direct, name);
+  let lowered: LoweredRecord | undefined;
+  if (previous !== undefined && previous !== winner.version) {
+    state.direct[name] = winner.version;
+    adjustInCount(liveness.inCount, packageKey(winner), 1);
+    adjustInCount(liveness.inCount, `${name}@${previous}`, -1);
+    if (rcompare(winner.version, previous) > 0) {
+      lowered = {
+        name,
+        previous,
+        resolved: winner.version,
+        edges: edges.filter(
+          (e) =>
+            e.from !== undefined && !pickable(previous, e.range, tag, matcher)
+        ),
+      };
+    }
+  }
+  redirectEdges(liveness, edges, name, winner, visit);
+  killCopies(
+    state,
+    liveness,
+    aliveCopies.filter((c) => c !== winner).map((c) => packageKey(c)),
+    visit
+  );
+  return lowered === undefined ? { unified: true } : { unified: true, lowered };
+};
+
+/**
+ * Step 2: collapses any non-kit multi-copy package when one alive copy fits
+ * every surviving linked range, in one topological pass over name SCCs with
+ * incremental liveness pruning (no fixed-point loop; at most `5E + 3D` edge
+ * visits on acyclic graphs and `9E + 5D` with cycles, where `E` is package
+ * edges and `D` is direct edges), and emits `lowered` notes.
  */
 const unifyCopies = (
   state: GraphState,
   requested: Record<string, string>,
   taggedOf: (name: string) => string | undefined,
-  matcher: RangeMatcher
+  matcher: RangeMatcher,
+  metrics?: ResolveMetrics
 ): PeerNote[] => {
-  let unified = false;
-  const lowered: {
-    name: string;
-    previous: string;
-    resolved: string;
-    edges: Edge[];
-  }[] = [];
+  const hasMultiCopy = [...state.copies.entries()].some(
+    ([name, named]) => named.length >= 2 && !kitPeerPackages.has(name)
+  );
+  if (!hasMultiCopy) {
+    return [];
+  }
 
-  for (const name of [...state.copies.keys()].toSorted(byCode)) {
-    const named = state.copies.get(name);
-    if (named === undefined || named.length < 2 || kitPeerPackages.has(name)) {
-      continue;
+  const visit = (count: number): void => {
+    if (metrics !== undefined) {
+      metrics.unifyEdgeVisits += count;
     }
-    const edges = state.linked.get(name) ?? [];
-    const ranges = [...new Set(edges.map((e) => e.range))];
-    const tag = taggedOf(name);
-    const winner = named.find((c) =>
-      ranges.every((range) => pickable(c.version, range, tag, matcher))
-    );
-    if (winner === undefined) {
-      continue;
+  };
+  const liveness = buildLiveness(state, visit);
+  const sccs = topologicalSccs(
+    [...state.copies.keys()].toSorted(byCode),
+    liveness.nameOut,
+    visit
+  );
+
+  let unified = false;
+  const lowered: LoweredRecord[] = [];
+  for (const scc of sccs) {
+    const isCyclic =
+      scc.length > 1 || (scc[0] !== undefined && liveness.selfLoop.has(scc[0]));
+    const sccSet = isCyclic ? new Set(scc) : undefined;
+    if (unified && sccSet !== undefined) {
+      pruneCyclicScc(state, liveness, scc, sccSet, visit);
     }
-    const previous = ownOf(state.direct, name);
-    if (previous !== undefined) {
-      state.direct[name] = winner.version;
-      if (rcompare(winner.version, previous) > 0) {
-        lowered.push({
-          name,
-          previous,
-          resolved: winner.version,
-          edges: edges.filter(
-            (e) =>
-              e.from !== undefined && !pickable(previous, e.range, tag, matcher)
-          ),
-        });
+    let sccUnified = false;
+    for (const name of scc) {
+      const result = unifyName(state, liveness, name, taggedOf, matcher, visit);
+      if (result.unified) {
+        unified = true;
+        sccUnified = true;
+      }
+      if (result.lowered !== undefined) {
+        lowered.push(result.lowered);
       }
     }
-    for (const entry of state.packages.values()) {
-      if (Object.hasOwn(entry.dependencies, name)) {
-        entry.dependencies[name] = winner.version;
-      }
+    if (sccUnified && sccSet !== undefined) {
+      pruneCyclicScc(state, liveness, scc, sccSet, visit);
     }
-    unified = true;
   }
   if (unified) {
-    pruneUnreachable(state.direct, state.packages);
+    for (const key of state.packages.keys()) {
+      if (!liveness.alive.has(key)) {
+        state.packages.delete(key);
+      }
+    }
   }
 
   // Each `(from, name)` pair is linked at most once, so blockers need no deduping.
-  return lowered.map(({ name, previous, resolved, edges }) => ({
-    kind: "lowered",
-    package: name,
-    requested: (ownOf(requested, name) ?? "").slice(0, 128),
-    newest: previous,
-    resolved,
-    requiredBy: edges
-      .flatMap((edge) =>
-        edge.from !== undefined && isAlive(edge, state.packages)
-          ? [
-              {
-                package: packageKey(edge.from),
-                range: edge.range.slice(0, 128),
-              },
-            ]
-          : []
-      )
-      .toSorted(
-        (a, b) => byCode(a.package, b.package) || byCode(a.range, b.range)
-      )
-      .slice(0, 8),
-  }));
+  return lowered
+    .toSorted((a, b) => byCode(a.name, b.name))
+    .map(({ name, previous, resolved, edges }) => ({
+      kind: "lowered",
+      package: name,
+      requested: (ownOf(requested, name) ?? "").slice(0, 128),
+      newest: previous,
+      resolved,
+      requiredBy: edges
+        .flatMap((edge) =>
+          edge.from !== undefined && isAlive(edge, state.packages)
+            ? [
+                {
+                  package: packageKey(edge.from),
+                  range: edge.range.slice(0, 128),
+                },
+              ]
+            : []
+        )
+        .toSorted(
+          (a, b) => byCode(a.package, b.package) || byCode(a.range, b.range)
+        )
+        .slice(0, 8),
+    }));
 };
 
 /**
@@ -572,7 +903,8 @@ const kitPeerNotes = (state: GraphState, matcher: RangeMatcher): PeerNote[] => {
 export const resolveGraph = async (
   connect: MetadataSource,
   requested: Record<string, string>,
-  entries: string[]
+  entries: string[],
+  metrics?: ResolveMetrics
 ): Promise<ResolvedGraph> => {
   const matcher = createRangeMatcher();
   const reader = createMetadataReader(
@@ -586,7 +918,13 @@ export const resolveGraph = async (
   } finally {
     await reader.drain();
   }
-  const lowered = unifyCopies(state, requested, reader.tagged, matcher);
+  const lowered = unifyCopies(
+    state,
+    requested,
+    reader.tagged,
+    matcher,
+    metrics
+  );
   verifyGraph(state, requested);
 
   return {
