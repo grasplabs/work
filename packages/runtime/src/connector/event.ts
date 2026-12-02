@@ -21,10 +21,17 @@ import {
   maxEventDataBytes,
   maxEventIdLength,
   maxPollEvents,
+  maxRetryAfterSeconds,
   utf8Bytes,
 } from "./protocol.ts";
 import { contractSchemaOf, isClosed, issuesText, ToolError } from "./server.ts";
-import type { Event, JsonObject, PollAnswer, RpcError } from "./server.ts";
+import type {
+  JsonObject,
+  PollAnswer,
+  RpcError,
+  ServedEvent,
+  ToolErrorDetails,
+} from "./server.ts";
 
 // An event a connector declares (MCP's Events extension, SEP-3415): what
 // a workflow can start on, read by polling. Connect polls it as it calls
@@ -87,7 +94,15 @@ export interface EventDeclaration<
   payload: Payload;
   /**
    * One poll: what happened since `cursor`. A null cursor asks for none
-   * of it: the poll answers no events, and where to go on from now.
+   * of it: the poll answers no events, and where to go on from now, past
+   * everything there already is (no backfill).
+   *
+   * Mail and file events move onto connector polls in step 5 of Phase 3
+   * (GRA-2310) with no change to this declaration: connect primes each
+   * source with a null poll as soon as its listener exists, and the mail
+   * connector keeps the time it last caught up to inside its cursor, so a
+   * vendor's 410 for a history position too old restarts the listing
+   * from that time and answers its events, rather than `truncated`.
    */
   poll: (
     request: { cursor: string | null; args: ObjectOutput<Args> },
@@ -110,7 +125,7 @@ export interface ConnectorEvent {
   /** The tool whose permission carries it (`EventDeclaration.action`). */
   readonly action: string;
   /** The event as the runtime's server serves it, named `name`. */
-  readonly serve: (name: string, connector: EventConnector) => Event;
+  readonly serve: (name: string, connector: EventConnector) => ServedEvent;
 }
 
 /** JSON-RPC's own codes for a request that can't be taken, or failed. */
@@ -127,8 +142,13 @@ const eventIdOf = (id: string, version: string | undefined): string =>
     ? encodeURIComponent(id)
     : `${encodeURIComponent(id)}@${encodeURIComponent(version)}`;
 
+/**
+ * Whether `value` is non-empty text, well-formed: a lone surrogate is no
+ * text, and couldn't be percent-encoded into an event ID or kept as JSON
+ * that reads back the same.
+ */
 const isNonEmptyString = (value: unknown): value is string =>
-  typeof value === "string" && value.length > 0;
+  typeof value === "string" && value.length > 0 && value.isWellFormed();
 
 /** Whether `value` is a cursor an event takes or answers. */
 const isCursor = (value: unknown): value is string =>
@@ -140,6 +160,23 @@ const refused = (code: number, message: string, data?: JsonObject) => ({
 });
 
 /**
+ * A `ToolError`'s details as a poll's error passes them on: its wait, if
+ * it names one, a whole number of seconds from none to the most any
+ * provider's wait is taken for (`maxRetryAfterSeconds`). The connector's
+ * code makes these, so a wait it can't mean is dropped.
+ */
+const detailsOf = ({ code, retryAfterSeconds }: ToolErrorDetails) =>
+  retryAfterSeconds === undefined || !Number.isFinite(retryAfterSeconds)
+    ? { code }
+    : {
+        code,
+        retryAfterSeconds: Math.min(
+          Math.max(Math.ceil(retryAfterSeconds), 0),
+          maxRetryAfterSeconds
+        ),
+      };
+
+/**
  * What a failed poll answers: the vendor's rate limit as SEP-3415's
  * ResourceExhausted, with how long it asks to wait; its refusal of the
  * connection's access as Forbidden; anything else as an internal error,
@@ -149,7 +186,8 @@ const pollFailure = (error: unknown): { error: RpcError } => {
   if (!(error instanceof ToolError)) {
     return refused(internalError, "The poll failed");
   }
-  const { details } = error;
+  const details =
+    error.details === undefined ? undefined : detailsOf(error.details);
   if (details?.code === "throttled") {
     return refused(eventErrorCodes.resourceExhausted, error.message, {
       limit: "vendor_rate",
@@ -161,7 +199,7 @@ const pollFailure = (error: unknown): { error: RpcError } => {
       ? eventErrorCodes.forbidden
       : internalError,
     error.message,
-    details === undefined ? undefined : { ...details }
+    details
   );
 };
 
@@ -263,7 +301,7 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
   connector: EventConnector,
   name: string,
   declaration: EventDeclaration<Payload, Args>
-): Event => {
+): ServedEvent => {
   // SAFETY: an event without `args` takes none: its `Args` is the default,
   // no properties, which the empty shape is.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -279,6 +317,13 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
   if (!isClosed(inputSchema)) {
     throw new Error(`${name}: its args must be strict objects throughout`);
   }
+  // What an event says is held to its shape too: a free-form blob would
+  // carry whatever the vendor sends, where SEP-3415 asks for little.
+  if (!isClosed(payloadSchema)) {
+    throw new Error(
+      `${name}: its payload must spell out its fields throughout, with no free-form value`
+    );
+  }
   const properties = isRecord(inputSchema.properties)
     ? inputSchema.properties
     : {};
@@ -287,12 +332,19 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
     resource !== undefined && Object.hasOwn(properties, resource)
       ? properties[resource]
       : undefined;
+  const required = Array.isArray(inputSchema.required)
+    ? inputSchema.required
+    : [];
   if (
     resource !== undefined &&
-    !(isRecord(resourceProperty) && resourceProperty.type === "string")
+    !(
+      isRecord(resourceProperty) &&
+      resourceProperty.type === "string" &&
+      required.includes(resource)
+    )
   ) {
     throw new Error(
-      `${name}: its read action is held to its ${resource}, so the event takes it as a string argument`
+      `${name}: its read action is held to its ${resource}, so the event takes it as a required string argument`
     );
   }
   const routes = connector.read.routes.map((route) =>
@@ -345,7 +397,14 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
     } catch (error) {
       return pollFailure(error);
     }
-    const result = answerOf(name, payload, answer, cursor === null);
+    // Reading the answer runs the connector's own schemas and whatever its
+    // values are: anything that throws there is an answer not declared.
+    let result: JsonObject | undefined;
+    try {
+      result = answerOf(name, payload, answer, cursor === null);
+    } catch {
+      result = undefined;
+    }
     return result === undefined ? notDeclared : { result };
   };
   return {
@@ -366,7 +425,8 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
 /**
  * An event (`EventDeclaration`). `defineConnector` throws for one whose
  * action isn't one of its own read-only tools, whose args aren't strict
- * or lack that tool's resource, or whose payload isn't an object.
+ * or don't require that tool's resource, or whose payload isn't a strict
+ * object.
  */
 export const event = <
   const Payload extends AnySchema,

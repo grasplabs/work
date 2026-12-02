@@ -193,7 +193,7 @@ export interface RpcError {
 export type PollAnswer = { result: JsonObject } | { error: RpcError };
 
 /** An event (event.ts), as the server lists and polls it. */
-export interface Event {
+export interface ServedEvent {
   name: string;
   /** What connect decides the event's polls and listeners by. */
   readonly manifest: EventManifest;
@@ -556,7 +556,7 @@ export const serveConnector = (
   base: ConnectorBase,
   toolList: readonly Tool[],
   syncList: readonly Sync[] = [],
-  eventList: readonly Event[] = []
+  eventList: readonly ServedEvent[] = []
 ): Connector => {
   const tools = byName("tools", toolList);
   const syncs = byName("syncs", syncList);

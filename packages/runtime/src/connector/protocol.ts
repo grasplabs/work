@@ -268,14 +268,40 @@ export const maxPollEvents = 100;
 export const maxEventIdLength = 512;
 
 const rfc3339DateTime =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/u;
+  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})T(?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2})(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u;
 
 /**
  * Whether `text` is when an event happened as SEP-3415 has it: an RFC
- * 3339 date and time, with its offset or `Z`.
+ * 3339 date and time, with its offset or `Z`, on a day the calendar has
+ * (no February 30th) and at a time of day there is (no hour 24). A leap
+ * second is refused too: no vendor's record changes in one.
  */
-export const isEventTimestamp = (text: string): boolean =>
-  rfc3339DateTime.test(text) && !Number.isNaN(Date.parse(text));
+export const isEventTimestamp = (text: string): boolean => {
+  const parts = rfc3339DateTime.exec(text)?.groups;
+  if (parts === undefined) {
+    return false;
+  }
+  const [year, month, day, hour, minute, second] = [
+    parts.year,
+    parts.month,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second,
+  ].map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year ?? 0, (month ?? 0) - 1, day);
+  date.setUTCHours(hour ?? 0, minute, second);
+  // A part out of its range rolls the date over, so it reads back other.
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === (month ?? 0) - 1 &&
+    date.getUTCDate() === day &&
+    date.getUTCHours() === hour &&
+    date.getUTCMinutes() === minute &&
+    date.getUTCSeconds() === second
+  );
+};
 
 /** How many bytes `text` takes as UTF-8. */
 export const utf8Bytes = (text: string): number =>

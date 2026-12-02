@@ -374,12 +374,15 @@ export type SyncParams = z.infer<typeof syncParamsSchema>;
 
 /**
  * An event's name, as `events/list` names it and a poll asks for it:
- * lowercase words joined by `.`, `_` or `-`, such as `deal.won`.
+ * lowercase words joined by `.`, `_` or `-`, such as `deal.won`; never a
+ * name every object has (`constructor`), which a lookup in a plain object
+ * would find where no event is.
  */
 export const eventNameSchema = z
   .string()
   .max(64)
-  .regex(/^[a-z][a-z\d]*(?:[._-][a-z\d]+)*$/u);
+  .regex(/^[a-z][a-z\d]*(?:[._-][a-z\d]+)*$/u)
+  .refine((name) => !(name in Object.prototype), "Not an event's name");
 
 /**
  * An event a connector declares (MCP's Events extension, SEP-3415), as
@@ -403,10 +406,15 @@ export const eventManifestSchema = z.strictObject({
 });
 export type EventManifest = z.infer<typeof eventManifestSchema>;
 
+/** The properties a JSON Schema of an object requires. */
+const requiredOf = (schema: Readonly<Record<string, unknown>>): unknown[] =>
+  Array.isArray(schema.required) ? schema.required : [];
+
 /** An event's cursor, opaque: at most `maxEventCursorBytes`. */
 const eventCursorSchema = z
   .string()
   .min(1)
+  .refine((cursor) => cursor.isWellFormed(), "Not well-formed text")
   .refine(
     (cursor) => utf8Bytes(cursor) <= maxEventCursorBytes,
     `At most ${maxEventCursorBytes} bytes`
@@ -421,6 +429,19 @@ const eventCursorSchema = z
  * names (none of Grasp's events is without replay). `hasMore` asks to be
  * polled again at once: a connector that always says so would keep its
  * source due, so the caller caps how often in a row it believes it.
+ *
+ * What this schema can't check, and connect must when it reads polls
+ * (step 3 of Phase 3, GRA-2310):
+ *
+ * - each event's `name` is the one it polled;
+ * - a poll from a null cursor answered no events, `hasMore` or
+ *   `truncated` (no backfill);
+ * - each event's `data` fits the payload schema the manifest's event
+ *   declares (`contract.payload`);
+ * - an event is looked up by name with `Object.hasOwn` or in a Map,
+ *   never as a plain object's key;
+ * - `truncated: true` may come with events: those after the skip, which
+ *   are passed on, with the gap recorded.
  */
 export const eventPollResultSchema = z.strictObject({
   resultType: z.literal("complete"),
@@ -663,19 +684,21 @@ export const connectorManifestSchema = z
   )
   .refine(
     ({ actions, events = {} }) =>
-      Object.values(events).every(({ action, input }) => {
+      Object.values(events).every(({ action, input, contract }) => {
         const read = Object.hasOwn(actions, action)
           ? actions[action]
           : undefined;
         return (
           read?.readOnly === true &&
-          (read.resource === null || input.includes(read.resource))
+          (read.resource === null ||
+            (input.includes(read.resource) &&
+              requiredOf(contract.input).includes(read.resource)))
         );
       }),
     // Whoever may run the action hears the event, so it is one that only
     // reads, of the connector's own; and a permission held to one of its
-    // resources holds a poll to it too.
-    "An event is carried by one of the connector's own read-only actions, and takes that action's resource as an argument"
+    // resources holds every poll to it too, so no poll leaves it out.
+    "An event is carried by one of the connector's own read-only actions, and requires that action's resource as an argument"
   )
   .refine(
     ({ actions }) =>

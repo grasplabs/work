@@ -13,6 +13,7 @@ import {
   maxPollEvents,
   serveConnector,
   tool,
+  ToolError,
   v,
 } from "../../src/connector/connector.ts";
 import type { Connector, EventPoll } from "../../src/connector/connector.ts";
@@ -104,7 +105,9 @@ const pollErrorCode = async (params: Record<string, unknown>) => {
   return error?.code;
 };
 
-const since = (time: string) => JSON.stringify({ since: time });
+/** A cursor of `deal.won`: past deals up to `time`, those of `seen` at it. */
+const at = (time: string, ...seen: string[]) =>
+  JSON.stringify({ since: time, seen });
 
 const dealWonInput = {
   type: "object",
@@ -222,25 +225,55 @@ describe("an event's definition", () => {
         })
         .error?.issues.map(({ message: text }) => text);
     const refusal = [
-      "An event is carried by one of the connector's own read-only actions, and takes that action's resource as an argument",
+      "An event is carried by one of the connector's own read-only actions, and requires that action's resource as an argument",
     ];
+    const contract = manifest.events?.["item.added"]?.contract;
     expect(refusalOf({})).toBeUndefined();
     expect(refusalOf({ action: "items.add" })).toStrictEqual(refusal);
     expect(refusalOf({ action: "items.get" })).toStrictEqual(refusal);
     // Without the board, a permission held to one couldn't hold its polls.
     expect(refusalOf({ input: [] })).toStrictEqual(refusal);
+    expect(
+      refusalOf({
+        contract: { ...contract, input: { ...contract?.input, required: [] } },
+      })
+    ).toStrictEqual(refusal);
   });
 
-  it("takes its read action's resource as a string argument, so a permission held to one board holds its polls to it", () => {
+  it("refuses events beside a vendor's MCP server, as it refuses tools there", () => {
+    const { manifest } = defineConnector({
+      name: "tracker",
+      title: "Tracker",
+      mcp: {
+        url: "https://mcp.tracker.test/mcp",
+        registration: { header: "X-Api-Key" },
+      },
+    });
+    const refusals = connectorManifestSchema
+      .safeParse({ ...manifest, events: deals.manifest.events })
+      .error?.issues.map(({ message: text }) => text);
+    expect(refusals).toContain(
+      "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
+    );
+  });
+
+  it("requires its read action's resource as a string argument, so a permission held to one board holds every poll to it", () => {
     expect(() => boards({ "item.added": itemEvent("items.list", {}) })).toThrow(
-      "item.added: its read action is held to its board, so the event takes it as a string argument"
+      "item.added: its read action is held to its board, so the event takes it as a required string argument"
     );
     expect(() =>
       boards({ "item.added": itemEvent("items.list", { board: v.number() }) })
-    ).toThrow("takes it as a string argument");
+    ).toThrow("takes it as a required string argument");
+    expect(() =>
+      boards({
+        "item.added": itemEvent("items.list", {
+          board: v.string().optional(),
+        }),
+      })
+    ).toThrow("takes it as a required string argument");
   });
 
-  it("refuses args that let any key through, a payload that isn't an object, and a name that isn't lowercase words", () => {
+  it("refuses args that let any key through, a payload that isn't a strict object, and a name that isn't lowercase words", () => {
     expect(() =>
       boards({
         "item.added": itemEvent("items.list", { ...onBoard, extra: v.json() }),
@@ -259,8 +292,27 @@ describe("an event's definition", () => {
       })
     ).toThrow("item.added: an event's payload is an object");
     expect(() =>
+      boards({
+        "item.added": event({
+          description: "An item is added",
+          action: "items.list",
+          args: onBoard,
+          // A free-form value is what payload minimality refuses.
+          payload: v.object({ id: v.string(), raw: v.json() }),
+          poll: async () =>
+            await Promise.resolve({ events: [], cursor: "c", hasMore: false }),
+        }),
+      })
+    ).toThrow(
+      "item.added: its payload must spell out its fields throughout, with no free-form value"
+    );
+    expect(() =>
       boards({ "Item Added": itemEvent("items.list", onBoard) })
     ).toThrow("Invalid string");
+    // A name every object has, which a lookup by key would find anywhere.
+    expect(() =>
+      boards({ constructor: itemEvent("items.list", onBoard) })
+    ).toThrow("Not an event's name");
   });
 
   it("refuses two events of one name", () => {
@@ -350,47 +402,78 @@ describe("its MCP server's events", () => {
 describe("a poll", () => {
   afterEach(forgetVendor);
 
-  it("from a null cursor answers no events and where to go on from now, reading nothing before it", async () => {
-    vendorAnswers(dealsPage([wonAt(7, "2026-11-30T10:00:00Z")]));
+  it("from a null cursor answers no events and where to go on from now, past every deal there is", async () => {
+    // Deal 7 and 8 were won at the newest time there is when the listener
+    // starts: neither is ever passed on.
+    vendorAnswers(
+      dealsPage([wonAt(8, "2026-11-30T10:00:00Z")]),
+      dealsPage([
+        wonAt(7, "2026-11-30T10:00:00Z"),
+        wonAt(8, "2026-11-30T10:00:00Z"),
+      ])
+    );
     const { result } = await poll({ cursor: null });
     expect(result).toStrictEqual({
       resultType: "complete",
       events: [],
-      cursor: since("2026-11-30T10:00:00Z"),
+      cursor: at("2026-11-30T10:00:00Z", "7", "8"),
       hasMore: false,
       truncated: false,
     });
     expect(asked).toStrictEqual([
-      `GET https://${dealsHost}/api/v2/deals?sort_by=update_time&sort_direction=desc&limit=1`,
+      `GET https://${dealsHost}/api/v2/deals?status=won&sort_by=update_time&sort_direction=desc&limit=1`,
+      `GET https://${dealsHost}/api/v2/deals?status=won&updated_since=2026-11-30T10%3A00%3A00Z&sort_by=update_time&sort_direction=asc&limit=50`,
     ]);
-    // An absent cursor is a null one.
+    // The first poll after it: listed again from that time, they stay
+    // passed; deal 9, won at that same time once the listener started,
+    // isn't.
+    vendorAnswers(
+      dealsPage([
+        wonAt(7, "2026-11-30T10:00:00Z"),
+        wonAt(8, "2026-11-30T10:00:00Z"),
+        wonAt(9, "2026-11-30T10:00:00Z"),
+      ])
+    );
+    const next = await poll({ cursor: result?.cursor });
+    expect(next.result?.events).toStrictEqual([
+      {
+        eventId: "9@2026-11-30T10%3A00%3A00Z",
+        name: "deal.won",
+        timestamp: "2026-11-30T10:00:00Z",
+        data: { id: 9, title: "Deal 9", wonAt: "2026-11-30T10:00:00Z" },
+      },
+    ]);
+    // An absent cursor is a null one; with no won deal, from the start.
     vendorAnswers(dealsPage([]));
     const absent = await poll({});
-    expect(absent.result?.events).toStrictEqual([]);
+    expect(absent.result).toMatchObject({
+      events: [],
+      cursor: at("1970-01-01T00:00:00Z"),
+    });
   });
 
   it("answers what happened since its cursor, each event's ID carrying its record's version: a repeat is the same event, a later win a new one", async () => {
     vendorAnswers(
       dealsPage([
         wonAt(7, "2026-11-30T10:00:00Z"),
-        { ...wonAt(8, "2026-11-30T11:00:00Z"), status: "open", won_time: null },
+        wonAt(8, "2026-11-30T11:00:00Z"),
       ])
     );
     const first = await poll({
-      cursor: since("2026-11-30T10:00:00Z"),
+      cursor: at("2026-11-30T10:00:00Z", "7"),
       arguments: { pipeline_id: 1 },
     });
     expect(first.result).toStrictEqual({
       resultType: "complete",
       events: [
         {
-          eventId: "7@2026-11-30T10%3A00%3A00Z",
+          eventId: "8@2026-11-30T11%3A00%3A00Z",
           name: "deal.won",
-          timestamp: "2026-11-30T10:00:00Z",
-          data: { id: 7, title: "Deal 7", wonAt: "2026-11-30T10:00:00Z" },
+          timestamp: "2026-11-30T11:00:00Z",
+          data: { id: 8, title: "Deal 8", wonAt: "2026-11-30T11:00:00Z" },
         },
       ],
-      cursor: since("2026-11-30T11:00:00Z"),
+      cursor: at("2026-11-30T11:00:00Z", "8"),
       hasMore: false,
       truncated: false,
     });
@@ -398,7 +481,12 @@ describe("a poll", () => {
       `GET https://${dealsHost}/api/v2/deals?status=won&pipeline_id=1&updated_since=2026-11-30T10%3A00%3A00Z&sort_by=update_time&sort_direction=asc&limit=50`,
     ]);
     // Deal 7 reopened and won again: the same record, a new event.
-    vendorAnswers(dealsPage([wonAt(7, "2026-12-01T09:00:00Z")]));
+    vendorAnswers(
+      dealsPage([
+        wonAt(8, "2026-11-30T11:00:00Z"),
+        wonAt(7, "2026-12-01T09:00:00Z"),
+      ])
+    );
     const again = await poll({ cursor: first.result?.cursor });
     expect(again.result?.events).toStrictEqual([
       {
@@ -410,35 +498,65 @@ describe("a poll", () => {
     ]);
   });
 
-  it("says hasMore while the vendor has another page, and goes on from that page", async () => {
+  it("says hasMore while the vendor has another page, and neither skips nor repeats a deal of the time a page ends at", async () => {
     vendorAnswers(dealsPage([wonAt(7, "2026-11-30T10:05:00Z")], "page-2"));
-    const first = await poll({ cursor: since("2026-11-30T10:00:00Z") });
+    const first = await poll({ cursor: at("2026-11-30T10:00:00Z") });
     expect(first.result).toMatchObject({
       hasMore: true,
-      cursor: JSON.stringify({ since: "2026-11-30T10:00:00Z", page: "page-2" }),
+      cursor: JSON.stringify({
+        since: "2026-11-30T10:05:00Z",
+        seen: ["7"],
+        listing: { since: "2026-11-30T10:00:00Z", page: "page-2" },
+      }),
     });
-    vendorAnswers(dealsPage([wonAt(9, "2026-11-30T10:09:00Z")]));
+    // The next page starts at the time the last ended at: deal 7 again,
+    // which isn't passed on twice, and deal 9, which isn't skipped.
+    vendorAnswers(
+      dealsPage([
+        wonAt(7, "2026-11-30T10:05:00Z"),
+        wonAt(9, "2026-11-30T10:05:00Z"),
+        wonAt(11, "2026-11-30T10:09:00Z"),
+      ])
+    );
     const second = await poll({ cursor: first.result?.cursor });
     expect(second.result).toMatchObject({
       hasMore: false,
-      cursor: since("2026-11-30T10:09:00Z"),
+      cursor: at("2026-11-30T10:09:00Z", "11"),
     });
-    expect(asked[1]).toContain("cursor=page-2");
+    expect(
+      [first, second].flatMap(({ result }) =>
+        z
+          .array(z.object({ eventId: z.string() }))
+          .parse(result?.events)
+          .map(({ eventId }) => eventId)
+      )
+    ).toStrictEqual([
+      "7@2026-11-30T10%3A05%3A00Z",
+      "9@2026-11-30T10%3A05%3A00Z",
+      "11@2026-11-30T10%3A09%3A00Z",
+    ]);
+    // The same listing, from the time it started at, on its next page.
+    expect(asked[1]).toBe(
+      `GET https://${dealsHost}/api/v2/deals?status=won&updated_since=2026-11-30T10%3A00%3A00Z&sort_by=update_time&sort_direction=asc&limit=50&cursor=page-2`
+    );
   });
 
   it("says truncated when it goes on from later than its cursor, skipping what lay between", async () => {
-    vendorAnswers(dealsPage([wonAt(9, "2026-12-01T08:00:00Z")]));
+    vendorAnswers(
+      dealsPage([wonAt(9, "2026-12-01T08:00:00Z")]),
+      dealsPage([wonAt(9, "2026-12-01T08:00:00Z")])
+    );
     const { result } = await poll({ cursor: "not a position" });
     expect(result).toStrictEqual({
       resultType: "complete",
       events: [],
-      cursor: since("2026-12-01T08:00:00Z"),
+      cursor: at("2026-12-01T08:00:00Z", "9"),
       hasMore: false,
       truncated: true,
     });
   });
 
-  it("refuses a cursor that isn't a string of at most 4 KiB, and arguments its event doesn't take, sending nothing", async () => {
+  it("refuses a cursor that isn't well-formed text of at most 4 KiB, and arguments its event doesn't take, sending nothing", async () => {
     vendorAnswers();
     const fits = "x".repeat(maxEventCursorBytes);
     // Counted in bytes: three-byte characters fill it sooner.
@@ -448,6 +566,8 @@ describe("a poll", () => {
       7,
       "",
       { since: "now" },
+      // Not text: a lone surrogate.
+      "c\uD800",
     ];
     const argumentSets = [{ pipeline_id: "1" }, { owner: 1 }, "all"];
     const refused = await Promise.all([
@@ -486,7 +606,7 @@ describe("a poll", () => {
   });
 
   it("passes the vendor's rate limit and its refusal of the connection on as SEP-3415's errors", async () => {
-    const cursor = since("2026-11-30T10:00:00Z");
+    const cursor = at("2026-11-30T10:00:00Z");
     vendorAnswers(
       new Response(null, { status: 429, headers: { "retry-after": "120" } }),
       new Response(null, { status: 401 }),
@@ -535,6 +655,20 @@ const hostile = boards({
     payload: Item,
     poll: async ({ args }) =>
       await Promise.resolve(hostileAnswers.get(args.board) ?? quiet()),
+  }),
+  "item.limited": event({
+    description: "An item is limited",
+    action: "items.list",
+    args: onBoard,
+    payload: Item,
+    // The connector's own error, with the wait its board names.
+    poll: async ({ args }) => {
+      await Promise.resolve();
+      throw new ToolError("Slow down", {
+        code: "throttled",
+        retryAfterSeconds: Number(args.board),
+      });
+    },
   }),
   "item.seen": event({
     description: "An item is seen",
@@ -595,6 +729,13 @@ describe("a poll's answer, never taken on the connector's word", () => {
       { events: [occurrence({ version: "" })] },
       { events: [occurrence({ timestamp: "yesterday" })] },
       { events: [occurrence({ timestamp: "2026-13-01T09:00:00Z" })] },
+      { events: [occurrence({ timestamp: "2026-02-30T09:00:00Z" })] },
+      { events: [occurrence({ timestamp: "2026-12-01T24:00:00Z" })] },
+      { events: [occurrence({ timestamp: "2026-12-01T09:00:00+24:00" })] },
+      // Not text: a lone surrogate, which no event ID can carry.
+      { events: [occurrence({ id: "i\uD800" })] },
+      { events: [occurrence({ version: "\uDC00v" })] },
+      { cursor: "c\uD800" },
       { events: [occurrence({ data: { id: 1 } })] },
       { events: [occurrence({ data: { id: "i1", body: "undeclared" } })] },
       { events: [occurrence({ data: "i1" })] },
@@ -612,6 +753,17 @@ describe("a poll's answer, never taken on the connector's word", () => {
     expect(answered).toStrictEqual(
       changes.map((change) => ({ change, error: notDeclared }))
     );
+    // A value that throws as it is read is an answer not declared too.
+    const throwing = await pollHostile("throwing", {
+      events: [
+        Object.defineProperty(occurrence(), "data", {
+          get: () => {
+            throw new Error("Read me not");
+          },
+        }),
+      ],
+    });
+    expect(throwing.error).toStrictEqual(notDeclared);
     const { result } = await pollHostile("good", {
       events: [occurrence({ version: "v2" })],
     });
@@ -655,6 +807,29 @@ describe("a poll's answer, never taken on the connector's word", () => {
     expect(answered).toStrictEqual([true, true, true]);
   });
 
+  it("passes on a wait the connector's own error names as whole seconds, none to an hour, and none it can't mean", async () => {
+    const waits = ["120", "2.5", "1e12", "-5", "Infinity", "x"];
+    const answered = await Promise.all(
+      waits.map(async (board) => {
+        const { error } = await rpc(hostile, "events/poll", {
+          name: "item.limited",
+          arguments: { board },
+          cursor: "c",
+        });
+        return error?.data;
+      })
+    );
+    const throttled = { limit: "vendor_rate", code: "throttled" };
+    expect(answered).toStrictEqual([
+      { ...throttled, retryAfterSeconds: 120 },
+      { ...throttled, retryAfterSeconds: 3 },
+      { ...throttled, retryAfterSeconds: 3600 },
+      { ...throttled, retryAfterSeconds: 0 },
+      throttled,
+      throttled,
+    ]);
+  });
+
   it("sends a poll only on its read action's routes, refusing any other before it is sent", async () => {
     vendorAnswers();
     const { error } = await rpc(hostile, "events/poll", {
@@ -671,7 +846,7 @@ describe("a poll's answer, never taken on the connector's word", () => {
 
   it("is taken by connect only as the poll result schema says, whatever the isolate answers", async () => {
     vendorAnswers(dealsPage([wonAt(7, "2026-11-30T10:00:00Z")]));
-    const { result } = await poll({ cursor: since("2026-11-30T10:00:00Z") });
+    const { result } = await poll({ cursor: at("2026-11-30T10:00:00Z") });
     expect(eventPollResultSchema.safeParse(result).success).toBeTruthy();
     const won = {
       eventId: "7",
