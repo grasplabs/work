@@ -4,8 +4,8 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
+import { Separator } from "@grasp-os/ui/components/separator";
 import {
-  AppWindowIcon,
   CalendarIcon,
   CircleCheckIcon,
   ClockIcon,
@@ -25,10 +25,8 @@ import {
   TagIcon,
   TextIcon,
   TriangleAlertIcon,
-  UserSparklesIcon,
   UsersIcon,
   WandSparklesIcon,
-  WorkflowIcon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -62,11 +60,10 @@ import type { PaletteProps, StageStep } from "./canvas-stage.tsx";
 
 // The steps to add (concept/workflow-canvas only): one compact panel after
 // the Nodes panel the person pointed to. A search on top, then the groups,
-// each a quiet label with its count and a row per step: its line icon or
+// each a quiet label with its count and a hairline to the row's end, and a row per step: its line icon or
 // its app's own mark, and its name, one line. Only steps the workflow format
-// and core have (.concept-shots/24-palettes/inventory.md); what needs a
-// change says "Coming" and can't be dragged; Grasp never pays, so no
-// payment step. A press adds a step at the end; a drag carries its compact
+// and core have today (.concept-shots/24-palettes/inventory.md); what would
+// need a change is left out. Grasp never pays, so no payment step. A press adds a step at the end; a drag carries its compact
 // card onto a line. Arrow keys move between the rows.
 //
 // Concentric: the panel is xl; its rows stand space-2 in, so their hover is
@@ -77,7 +74,6 @@ interface Offer {
   step: StageStep;
   /** One line on what it does, under the pointer. */
   line: string;
-  soon?: boolean;
 }
 
 /** A group of offers. */
@@ -128,11 +124,8 @@ const styles = stylex.create({
     margin: 0,
     paddingInline: 0,
     borderInlineWidth: 0,
-    borderBlockEndWidth: 0,
+    borderBlockWidth: 0,
     paddingBlock: space["2"],
-    borderBlockStartWidth: { default: 0, ":not(:first-child)": size.hairline },
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
   },
   label: {
     display: "flex",
@@ -146,11 +139,12 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     fontWeight: font.weightMedium,
-    letterSpacing: "0.04em",
     textTransform: "uppercase",
     color: colors.mutedForeground,
   },
-  count: { fontVariantNumeric: "tabular-nums", opacity: 0.7 },
+  count: { fontVariantNumeric: "tabular-nums" },
+  // The rest of the label's row: Damsko's hairline through the words' middle.
+  rule: { flexGrow: 1, flexBasis: 0, alignSelf: "center" },
   row: {
     display: "flex",
     alignItems: "center",
@@ -179,7 +173,6 @@ const styles = stylex.create({
       [media.reducedMotion]: "0s",
     },
   },
-  rowSoon: { color: colors.mutedForeground },
   mark: {
     display: "grid",
     placeItems: "center",
@@ -195,12 +188,6 @@ const styles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-  },
-  soon: {
-    flexShrink: 0,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    color: colors.mutedForeground,
   },
   foot: {
     paddingInline: space["2"],
@@ -266,16 +253,6 @@ const useGroups = (): Group[] => {
           }),
           line: t`Someone starts it, here or by asking Grasp.`,
         },
-        {
-          step: cardOf(
-            "app-event",
-            t`From another app`,
-            t`Start · Connector event`,
-            { icon: AppWindowIcon }
-          ),
-          line: t`Linear, Notion and other connectors' own events.`,
-          soon: true,
-        },
       ],
     },
     {
@@ -305,13 +282,6 @@ const useGroups = (): Group[] => {
             icon: TextIcon,
           }),
           line: t`A short version of a long text.`,
-        },
-        {
-          step: cardOf("agent", t`Hand to an agent`, t`Agent`, {
-            icon: UserSparklesIcon,
-          }),
-          line: t`An agent with its own tools takes over a task.`,
-          soon: true,
         },
       ],
     },
@@ -354,13 +324,6 @@ const useGroups = (): Group[] => {
             icon: TriangleAlertIcon,
           }),
           line: t`Tries again, or does something else when a step fails.`,
-        },
-        {
-          step: cardOf("sub", t`Another workflow`, t`Logic · Workflow`, {
-            icon: WorkflowIcon,
-          }),
-          line: t`Runs a workflow of yours as one step.`,
-          soon: true,
         },
       ],
     },
@@ -457,12 +420,8 @@ const arrows = (event: ReactKeyboardEvent<HTMLElement>) => {
 
 /** One row: its mark and its name; a press adds it, a drag carries its card. */
 const Row = ({ offer, palette }: { offer: Offer; palette: PaletteProps }) => {
-  const { t } = useLingui();
   const { step } = offer;
   const carry = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (offer.soon === true) {
-      return;
-    }
     palette.handleCarry({
       step,
       x: event.clientX,
@@ -473,14 +432,13 @@ const Row = ({ offer, palette }: { offer: Offer; palette: PaletteProps }) => {
   return (
     <button
       data-offer={step.id}
-      disabled={offer.soon}
       onClick={() => {
         palette.handleAdd(step);
       }}
       onPointerDown={carry}
       title={offer.line}
       type="button"
-      {...stylex.props(styles.row, offer.soon === true && styles.rowSoon)}
+      {...stylex.props(styles.row)}
     >
       <span {...stylex.props(styles.mark)}>
         {step.logo === undefined ? (
@@ -490,9 +448,6 @@ const Row = ({ offer, palette }: { offer: Offer; palette: PaletteProps }) => {
         )}
       </span>
       <span {...stylex.props(styles.name)}>{step.title}</span>
-      {offer.soon === true ? (
-        <span {...stylex.props(styles.soon)}>{t`Coming`}</span>
-      ) : null}
     </button>
   );
 };
@@ -555,6 +510,7 @@ export const NodesPanel = ({ palette }: { palette: PaletteProps }) => {
               <span {...stylex.props(styles.count)}>
                 {count.format(group.offers.length)}
               </span>
+              <Separator decorative style={styles.rule} />
             </legend>
             {group.offers.map((offer) => (
               <Row key={offer.step.id} offer={offer} palette={palette} />

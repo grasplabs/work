@@ -2963,7 +2963,6 @@ msgstr "Nach Schritt {position} gehen manche zu {system}: {step}"
 #: src/routes/_shell.agents.$agent.tsx
 #: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/nodes-panel.tsx
 msgid "Agent"
 msgstr "Agent"
 
@@ -3253,10 +3252,6 @@ msgstr "Ein Admin hat diese Version widerrufen, daher kann sie nicht erneut gete
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "Ein Admin hat sie von Hand festgelegt, und das Verzeichnis lässt sie so."
 
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "An agent with its own tools takes over a task."
-msgstr "Ein Agent mit eigenen Werkzeugen übernimmt eine Aufgabe."
-
 #: src/brain/sources-page.tsx
 msgid "An agent's word"
 msgstr "Die Aussage eines Agenten"
@@ -3436,10 +3431,6 @@ msgstr "Seit diese Liste geladen wurde, ist eine andere Version dieser App verö
 #: src/workflows/canvas/condition-panel.tsx
 msgid "Another way has this name."
 msgstr "Ein anderer Weg hat diesen Namen."
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Another workflow"
-msgstr "Ein anderer Workflow"
 
 #: src/brain/brain.ts
 #: src/chat/brain-questions.tsx
@@ -5598,10 +5589,6 @@ msgstr "Spalten"
 #: src/workflows/canvas/step-panel.tsx
 msgid "Comes after"
 msgstr "Kommt nach"
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Coming"
-msgstr "Bald"
 
 #: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/canvas-comments.tsx
@@ -9027,10 +9014,6 @@ msgstr "Von einer App"
 msgid "From an upload, version {version}"
 msgstr "Aus einem Upload, Version {version}"
 
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "From another app"
-msgstr "Aus einer anderen App"
-
 #: src/onboarding/place-picker.tsx
 msgid "From Google Drive. I read only the files you add."
 msgstr "Aus Google Drive. Ich lese nur die Dateien, die Sie hinzufügen."
@@ -9603,10 +9586,6 @@ msgstr "Haarlinie"
 #: src/onboarding/about-story.tsx
 msgid "Half my Monday goes on invoices. Most miss an order number, so I’m emailing around to ask."
 msgstr "Mein halber Montag geht für Rechnungen drauf. Meist fehlt die Bestellnummer, also frage ich per Mail nach."
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Hand to an agent"
-msgstr "An einen Agenten geben"
 
 #: src/activity/audit-words.ts
 msgid "Handed a file to a run"
@@ -11612,10 +11591,6 @@ msgstr "Zeile nachher"
 msgid "Line before"
 msgstr "Zeile vorher"
 
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Linear, Notion and other connectors' own events."
-msgstr "Eigene Ereignisse von Linear, Notion und anderen Connectoren."
-
 #: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "Lines"
@@ -11866,10 +11841,6 @@ msgstr "Logik · Versuchen"
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Logic · Wait for"
 msgstr "Logik · Warten auf"
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Logic · Workflow"
-msgstr "Logik · Workflow"
 
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Logic · Yes or no"
@@ -17267,10 +17238,6 @@ msgctxt "activity of a workflow: what ran"
 msgid "Runs"
 msgstr "Läufe"
 
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Runs a workflow of yours as one step."
-msgstr "Führt einen deiner Workflows als einen Schritt aus."
-
 #: src/routes/_shell.workflows.$workflow.tsx
 msgctxt "a workflow's builder view"
 msgid "Runs and tests"
@@ -19010,10 +18977,6 @@ msgstr "Anfangen"
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Start · By hand"
 msgstr "Start · Von Hand"
-
-#: src/workflows/canvas/nodes-panel.tsx
-msgid "Start · Connector event"
-msgstr "Start · Connector-Ereignis"
 
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Start · Google or Microsoft 365"
