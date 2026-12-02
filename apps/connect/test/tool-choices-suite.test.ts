@@ -309,22 +309,22 @@ describe("a tool's choice", () => {
   });
 });
 
-describe("a suite's tool an admin blocked", () => {
-  /** Blocks `tool` of Microsoft's suite as `person`, or lets it through. */
-  const block = async (
-    person: ConnectionPerson,
-    tool: string,
-    blocked = true
-  ): Promise<string> =>
-    await outcome(
-      exports.default.blockSuiteTool({
-        person,
-        provider: "microsoft",
-        tool,
-        blocked,
-      })
-    );
+/** Blocks `tool` of Microsoft's suite as `person`, or lets it through. */
+const block = async (
+  person: ConnectionPerson,
+  tool: string,
+  blocked = true
+): Promise<string> =>
+  await outcome(
+    exports.default.blockSuiteTool({
+      person,
+      provider: "microsoft",
+      tool,
+      blocked,
+    })
+  );
 
+describe("a suite's tool an admin blocked", () => {
   it("is refused whatever its personal connection's owner chose, for every caller, and they can't allow it", async () => {
     const connection = await connectionTo("sample");
     const owner = connection.person;
@@ -335,8 +335,8 @@ describe("a suite's tool an admin blocked", () => {
     const chosenFirst = await set(owner, connection.id, "items.list", "read");
     const blocked = await block(anAdmin, "items.list");
     const before = api.sent.length;
-    const read = (authority: Parameters<typeof callAsIs>[0]) =>
-      outcome(
+    const read = async (authority: Parameters<typeof callAsIs>[0]) =>
+      await outcome(
         callAsIs(authority, {
           connectionId: connection.id,
           action: "items.list",

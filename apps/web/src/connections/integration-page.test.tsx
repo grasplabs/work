@@ -443,15 +443,15 @@ const unmounted = (): void => {
   choiceAsks.choices = new Map();
 };
 
-/** The words of the section on what a connection's tools may do in chats. */
-const choicesShown = (): string | undefined =>
-  section("Tools in chats")?.textContent ?? undefined;
-
 /** The section titled `title`, by its heading. */
 const section = (title: string): Element | undefined =>
   [...document.querySelectorAll("section h2")]
     .find((heading) => heading.textContent === title)
     ?.closest("section") ?? undefined;
+
+/** The words of the section on what a connection's tools may do in chats. */
+const choicesShown = (): string | undefined =>
+  section("Tools in chats")?.textContent ?? undefined;
 
 /** The rows of the connector's tools, each its words and whether its switch lets it through. */
 const toolRows = (): { words: string; on: string | null }[] =>

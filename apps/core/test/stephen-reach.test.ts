@@ -71,7 +71,6 @@ describe("Settings › Stephen", setUpTime, () => {
       on: settings.on,
       audience: settings.audience,
       places: settings.places,
-      microsoft: settings.apps.find(({ app }) => app === "microsoft")?.classes,
     }).toStrictEqual({
       on: true,
       audience: { who: "everyone" },
@@ -84,19 +83,6 @@ describe("Settings › Stephen", setUpTime, () => {
           changedAt: null,
         },
       ],
-      microsoft: [
-        "read-own",
-        "read-company",
-        "change-own",
-        "change-company",
-        "reach-others",
-        "read-others",
-      ].map((toolClass) => ({
-        toolClass,
-        audience: { who: "asClass" },
-        changedBy: null,
-        changedAt: null,
-      })),
     });
   });
 

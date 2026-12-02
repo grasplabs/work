@@ -161,10 +161,11 @@ export const requireSuiteUnblocked = async (
   connection: Pick<Connection, "serverKind" | "server" | "provider">,
   action: string
 ): Promise<void> => {
-  if (
-    connection.serverKind === "native" &&
-    (await suiteBlockedOf(db, connection.provider)).has(action)
-  ) {
+  if (connection.serverKind !== "native") {
+    return;
+  }
+  const blocked = await suiteBlockedOf(db, connection.provider);
+  if (blocked.has(action)) {
     throw connectErrors.create("connect.tool_blocked");
   }
 };

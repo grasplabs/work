@@ -594,9 +594,10 @@ describe("a connector made from a URL", slow, () => {
     await chat.ask("And now?");
 
     const results = await codeResults(chats.stub, chat.chat.id);
-    const [before, after] = results.map(({ text }) =>
+    const [before, after] = results.map(({ text }): unknown =>
       JSON.parse(String(readResult(text).returned))
     );
+    const someAccount: unknown = expect.any(String);
     const closed = {
       name: "Linear",
       provider: id,
@@ -613,13 +614,13 @@ describe("a connector made from a URL", slow, () => {
         listed: [
           {
             name: connectionId,
-            account: expect.any(String),
+            account: someAccount,
             resource: null,
             tools: { "read-company": 1 },
           },
         ],
         closed: [],
-        offered: [{ account: expect.any(String) }],
+        offered: [{ account: someAccount }],
       },
     });
   });
