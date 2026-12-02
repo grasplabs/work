@@ -18,8 +18,7 @@
  * (src/rollout/scheduler.ts). Every fifth minute the cron also resumes
  * provisioning that isn't getting anywhere (src/hosting/reconcile.ts).
  * Each minute's run ends by telling staff of what failed or recovered
- * (src/alerts/alert.ts); the watch's own cron reads how Stephen fares
- * at every client every hour (src/clients/watch.ts).
+ * (src/alerts/alert.ts).
  * `AdminRuns` holds the admin's runs on Workerflow (src/workflow-runs.ts):
  * applying a client's settings now
  * (src/clients/apply.ts), attempts at provisioning a client placed in a
@@ -40,7 +39,6 @@ import type { Staff } from "./access.ts";
 import { adminHostRedirect } from "./admin-host.ts";
 import { adminMcp, adminMcpPath } from "./admin/mcp.ts";
 import { deliverAlerts } from "./alerts/alert.ts";
-import { watchCron, watchStephen } from "./clients/watch.ts";
 import { adminDatabase } from "./db/act.ts";
 import { invocationLeaseMs, withLease } from "./db/lease.ts";
 import { errorCode } from "./deploy/errors.ts";
@@ -106,10 +104,6 @@ export default {
     await withStaff(request, env, () => adminHostRedirect(request, env)),
   scheduled: async (controller, env) => {
     const at = new Date(controller.scheduledTime);
-    if (controller.cron === watchCron) {
-      await watchStephen(env, at);
-      return;
-    }
     // Every minute, the import, then the rollout pass, Edge's new release
     // among what it deploys; every fifth, provisioning's resumes. An
     // import that fails, or that another run holds, never keeps the rest

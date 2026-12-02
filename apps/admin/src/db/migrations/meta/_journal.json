@@ -463,6 +463,13 @@
       "when": 1796227763427,
       "tag": "0065_rollout_people_no_group",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "6",
+      "when": 1796247751310,
+      "tag": "0066_drop_stored_answers",
+      "breakpoints": true
     }
   ]
 }

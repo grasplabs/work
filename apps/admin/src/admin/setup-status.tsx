@@ -57,7 +57,8 @@ import type { ReactNode } from "react";
 
 import type { HistoryEntry } from "../clients/queries.ts";
 import type { ClientSetup } from "../clients/setup.ts";
-import { overBars } from "../clients/watch-signals.ts";
+import { overBars, signalsOf } from "../clients/stephen-signals.ts";
+import type { StephenSignals } from "../clients/stephen-signals.ts";
 import { retryProvisioningFn } from "../hosting/functions.ts";
 import type { ClientHostingView } from "../hosting/placement.ts";
 import type { ProvisioningProgress } from "../hosting/progress.ts";
@@ -71,6 +72,7 @@ import { thenRefresh, useAction } from "../use-action.ts";
 import { aiStatusLine, graspAiLine } from "./ai-status-words.ts";
 import { UnreadSection } from "./failure.tsx";
 import { formatTime } from "./format.ts";
+import { useOrgReadNow } from "./organization.tsx";
 import { attentionWords } from "./platform-parts.tsx";
 import { ProvisioningProgressView, ReadySteps } from "./progress-view.tsx";
 import { partValue } from "./settled.tsx";
@@ -82,7 +84,7 @@ import {
   errorOf,
   shownEntries,
 } from "./setup-history.ts";
-import { Actions, ErrorCode, Failure, Group } from "./setup-parts.tsx";
+import { Actions, ErrorCode, Failure, Group, Quiet } from "./setup-parts.tsx";
 import { formatDate } from "./words.ts";
 
 /** A day as the section says it: "2 Sep 2026". */
@@ -143,19 +145,42 @@ const botSecretWords = (days: number): string => {
     : "Its Teams bot's secret has expired: Stephen can't answer in Teams.";
 };
 
-/** What a live company's chat apps need: a new bot secret soon, a look at Stephen. */
+/** What a live company's chat apps need: a new bot secret soon. */
 const chatNeedsOf = (setup: ClientSetup): PlatformNeed[] => {
-  const needs: PlatformNeed[] = [];
   const days = setup.teamsBotSecretDays;
-  if (days !== null && days <= botSecretWarnDays) {
-    needs.push({ kind: "teams_bot_secret", days });
+  return days !== null && days <= botSecretWarnDays
+    ? [{ kind: "teams_bot_secret", days }]
+    : [];
+};
+
+/**
+ * How a live company's Stephen fares: his signals; `waiting` while its
+ * core is asked; `unread` while it doesn't answer or refuses the read;
+ * null for a company not live, or a core that doesn't count Stephen yet.
+ */
+type Stephen = StephenSignals | "waiting" | "unread" | null;
+
+/** How a live company's Stephen fares, as its core answers its page now (`useOrgReadNow`). */
+const useStephen = (setup: ClientSetup): Stephen => {
+  const read = useOrgReadNow();
+  if (setup.provisioning.client?.status !== "active") {
+    return null;
   }
+  if (read === null) {
+    return "waiting";
+  }
+  return read.admin.state === "answered"
+    ? signalsOf(read.admin.snapshot)
+    : "unread";
+};
+
+/** A look at Stephen, when one of his signals is over its bar. */
+const stephenNeedsOf = (stephen: Stephen): PlatformNeed[] => {
   const over =
-    setup.watched === null ? 0 : overBars(setup.watched.signals).size;
-  if (over > 0) {
-    needs.push({ kind: "stephen", over });
-  }
-  return needs;
+    stephen === null || typeof stephen === "string"
+      ? 0
+      : overBars(stephen).size;
+  return over > 0 ? [{ kind: "stephen", over }] : [];
 };
 
 /** Whether its secrets rotated and no deploy has made them live since. */
@@ -528,16 +553,19 @@ const setUpFact = (
   return { id: "setup", label: "Set up", value };
 };
 
-/** Its address, health, release and channel, last deploy and setting up, as facts. */
+/**
+ * Its address, health, release and channel, last deploy and setting up,
+ * as facts: its health as `standing`, or `waiting` while that waits on its
+ * core's answer.
+ */
 const statusFacts = (
   clientId: string,
   setup: ClientSetup,
-  needs: PlatformNeed[],
+  standing: Standing | "waiting",
   progress: ProvisioningProgress | null | undefined
 ): KeyValueItem[] => {
   const { provisioning, deploy } = setup;
   const { client } = provisioning;
-  const standing = standingOf(setup, needs);
   const runs = releaseOf(setup);
   const pinned = client?.pinnedReleaseId ?? null;
   let release = runs ?? "Nothing live yet";
@@ -548,15 +576,17 @@ const statusFacts = (
         : `${runs} on ${channelWords[client.channel]}${pinned === null ? "" : ", pinned"}`;
   }
   return [
-    {
-      id: "health",
-      label: "Health",
-      value: (
-        <Badge dot variant={standingTones[standing]}>
-          {standingWords[standing]}
-        </Badge>
-      ),
-    },
+    standing === "waiting"
+      ? { id: "health", label: "Health", value: "", loading: true }
+      : {
+          id: "health",
+          label: "Health",
+          value: (
+            <Badge dot variant={standingTones[standing]}>
+              {standingWords[standing]}
+            </Badge>
+          ),
+        },
     {
       id: "address",
       label: "Address",
@@ -635,7 +665,10 @@ const AiPart = ({ status }: { status: Promise<AiStatusReport | null> }) => (
   </Group>
 );
 
-/** What needs someone at Grasp, each a row with what to do about it. */
+/**
+ * What needs someone at Grasp, each a row with what to do about it: a look
+ * at its Stephen added last, as its core answers, so no row shown moves.
+ */
 const NeedsPart = ({
   clientId,
   needs,
@@ -660,23 +693,43 @@ const NeedsPart = ({
     </Group>
   );
 
+/** How its Stephen fares, while its core is asked. */
+const StephenLoading = () => (
+  <Group id="stephen" title="Stephen">
+    <KeyValueList
+      divided
+      items={[{ id: "answered", label: "Answered", value: "", loading: true }]}
+      orientation="horizontal"
+    />
+  </Group>
+);
+
 /**
- * How its Stephen fares in the chat apps, as the admin's watch last read
- * it (src/clients/watch.ts): a fact a signal, the ones over their bar
- * marked, as staff were told of them.
+ * How its Stephen fares in the chat apps, as its core answers its page
+ * now: a fact a signal, the ones over their bar marked; waiting while its
+ * core is asked; that they can't be read while it doesn't answer or
+ * refuses.
  */
-const StephenPart = ({ setup }: { setup: ClientSetup }) => {
-  const { watched } = setup;
-  if (watched === null) {
+const StephenPart = ({ signals }: { signals: Stephen }) => {
+  if (signals === null) {
     return null;
   }
-  const { signals, readAt } = watched;
+  if (signals === "waiting") {
+    return <StephenLoading />;
+  }
+  if (signals === "unread") {
+    return (
+      <Group id="stephen" title="Stephen">
+        <Quiet>Stephen’s numbers can’t be read right now.</Quiet>
+      </Group>
+    );
+  }
   const over = overBars(signals);
   const marked = (value: string, signal: Parameters<typeof over.has>[0]) =>
     over.has(signal) ? <Badge variant="warning">{value}</Badge> : value;
   return (
     <Group
-      description={`Over the last ${signals.hours} hours, as the admin's hourly watch read it at ${formatTime(readAt)}.`}
+      description={`Over the last ${signals.hours} hours.`}
       id="stephen"
       title="Stephen"
     >
@@ -996,6 +1049,14 @@ export const Status = ({
   const lines = partValue(progress);
   const shown = lines !== undefined && lines !== null && showsProgress(lines);
   const going = shown && lines.state !== "ready";
+  const stephen = useStephen(setup);
+  const shownNeeds = [...needs, ...stephenNeedsOf(stephen)];
+  // Healthy by what the admin knows waits for how its Stephen fares, which
+  // may still say it needs a look: never green, then amber. While his
+  // numbers can't be read, as the admin knows it: his part says so.
+  const known = standingOf(setup, shownNeeds);
+  const health =
+    known === "healthy" && stephen === "waiting" ? "waiting" : known;
   return (
     <div {...stylex.props(styles.parts)}>
       <div {...stylex.props(active && styles.facts)}>
@@ -1010,7 +1071,7 @@ export const Status = ({
         >
           <KeyValueList
             divided
-            items={statusFacts(clientId, setup, needs, lines)}
+            items={statusFacts(clientId, setup, health, lines)}
             orientation="horizontal"
           />
           {/* For a day once every step is done, its steps and who is invited, folded. */}
@@ -1027,7 +1088,7 @@ export const Status = ({
         </Group>
         {active ? <AiPart status={aiStatus} /> : null}
       </div>
-      <NeedsPart clientId={clientId} needs={needs} />
+      <NeedsPart clientId={clientId} needs={shownNeeds} />
       {going ? (
         <ProvisioningProgressView progress={lines}>
           <StoppedAction clientId={clientId} needs={needs} setup={setup} />
@@ -1040,7 +1101,7 @@ export const Status = ({
         // Read again once what it runs changed: a deploy that ended.
         <LiveNumbers clientId={clientId} key={liveKeyOf(setup)} />
       ) : null}
-      <StephenPart setup={setup} />
+      <StephenPart signals={stephen} />
       <WorkersPart clientId={clientId} setup={setup} />
     </div>
   );

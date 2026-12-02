@@ -106,10 +106,9 @@
   // Every minute, imports newly published releases (src/releases/import.ts),
   // should the queue below not bring one, and every fifth minute runs the
   // rest of the admin's tick after it (src/server.ts): the reconciler and
-  // provisioning; every hour, watches Stephen at every
-  // client (src/clients/watch.ts, `watchCron`).
+  // provisioning.
   "triggers": {
-    "crons": ["* * * * *", "45 * * * *"],
+    "crons": ["* * * * *"],
   },
   // R2 says on this queue when a manifest is written under releases/ in
   // the releases bucket, and the admin imports at once (src/server.ts),

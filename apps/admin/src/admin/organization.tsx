@@ -59,8 +59,15 @@ import {
   useChildMatches,
   useRouter,
 } from "@tanstack/react-router";
-import { createContext, Fragment, Suspense, use, useState } from "react";
-import type { ReactNode } from "react";
+import {
+  createContext,
+  Fragment,
+  Suspense,
+  use,
+  useEffect,
+  useState,
+} from "react";
+import type { PropsWithChildren, ReactNode } from "react";
 
 import type { ClientAdmin } from "../clients/admin.ts";
 import type { GridRow } from "../clients/grid.ts";
@@ -120,6 +127,14 @@ const OrganizationContext = createContext<AnsweredOrganization | null>(null);
 /** What the page read of its organization's core, or will. */
 const OrgReadContext = createContext<Deferred<OrgRead> | null>(null);
 
+/** Its page's read of its organization's core, for the parts under it that wait on it (`useOrgRead`). */
+export const OrgReadScope = ({
+  read,
+  children,
+}: PropsWithChildren<{ read: Deferred<OrgRead> }>) => (
+  <OrgReadContext value={read}>{children}</OrgReadContext>
+);
+
 /**
  * What the page read of its organization's core, once it is in: the
  * part that asks waits under its own Suspense until then, and the rest
@@ -134,6 +149,59 @@ export const useOrgRead = (): OrgRead => {
     );
   }
   return useSettled(read);
+};
+
+/** Whether `read` is still a read, rather than its answer. */
+const isUnderWay = (read: Deferred<OrgRead>): read is PromiseLike<OrgRead> =>
+  typeof Reflect.get(read, "then") === "function";
+
+/** Whether React marked `read` settled, as it does a thenable it read (`use`). */
+const isMarkedIn = (
+  read: PromiseLike<OrgRead>
+): read is PromiseLike<OrgRead> & { status: "fulfilled"; value: OrgRead } =>
+  Reflect.get(read, "status") === "fulfilled";
+
+/** `read` when it is in already: its answer, or a read React marked settled; else null. */
+const inAlready = (read: Deferred<OrgRead>): OrgRead | null => {
+  if (!isUnderWay(read)) {
+    return read;
+  }
+  return isMarkedIn(read) ? read.value : null;
+};
+
+/**
+ * What the page read of its organization's core as it stands now: null
+ * until it is in, never waiting for it, so a part that shows at once (a
+ * Setup) says what it can and adds the rest as the answer comes, without
+ * being swapped for anything. A newer read shows once it is in; until
+ * then, the one before.
+ */
+export const useOrgReadNow = (): OrgRead | null => {
+  const read = use(OrgReadContext);
+  if (read === null) {
+    throw new Error(
+      "What its core answers shows only on its organization's page."
+    );
+  }
+  const [now, setNow] = useState(() => inAlready(read));
+  useEffect(() => {
+    let current = true;
+    const answered = async () => {
+      try {
+        const answer = await read;
+        if (current) {
+          setNow(answer);
+        }
+      } catch {
+        // A read that fails is told by the page itself (`ReadNotes`).
+      }
+    };
+    void answered();
+    return () => {
+      current = false;
+    };
+  }, [read]);
+  return now;
 };
 
 /** The organization a section is of: only ever rendered under its page. */
@@ -389,16 +457,7 @@ const StatusLine = ({
     standing = "not_deployed";
     facts = ["Its first release isn’t live yet", release];
   } else {
-    facts = [
-      admin.lastAnsweredAt === null ? (
-        "It has never answered"
-      ) : (
-        <>
-          Last answered <Ago at={admin.lastAnsweredAt} />
-        </>
-      ),
-      release,
-    ];
+    facts = [release];
   }
   const shown = facts.filter((fact) => fact !== null);
   return (
@@ -466,7 +525,7 @@ export const OrganizationPage = ({
   const { section, withoutCore } = useShownSection();
   const { title, about } = sectionWords[section];
   return (
-    <OrgReadContext value={read}>
+    <OrgReadScope read={read}>
       <AppShellHeader
         breadcrumb={
           section === "overview"
@@ -512,7 +571,7 @@ export const OrganizationPage = ({
           </Suspense>
         )}
       </AppShellPage>
-    </OrgReadContext>
+    </OrgReadScope>
   );
 };
 
