@@ -616,6 +616,22 @@ export type ChangeKind = NonNullable<
   (typeof clientProvisions.$inferSelect)["what"]
 >;
 
+/**
+ * Whether `operation` has, for each of `workers`, an upload on record as
+ * live (`uploads`): none sent whose outcome no one saw, or that landed
+ * before what the client runs was recorded (`uploadCountedAsRun`). Only
+ * then do the client's recorded Workers say what it runs.
+ */
+export const uploadsSeen = (
+  operation: { progress: string | null },
+  workers: readonly string[]
+): boolean => {
+  const { uploads } = progressSchema.parse(
+    JSON.parse(operation.progress ?? "{}")
+  );
+  return workers.every((worker) => uploads[worker] !== undefined);
+};
+
 /** Client `clientId`'s operation, if it has one. */
 export const provisionOf = async (db: AdminDatabase, clientId: string) =>
   await db
@@ -1933,14 +1949,18 @@ const recordMigrated = async (
 
 /**
  * Sends Worker `app`'s upload (`send`) with its migrations counted as run
- * from just before: an upload whose answer is lost may have run them, so
- * what's recorded moves forward to the release's last (`laterMigration`)
- * and is trusted lower again only once observed. An upload Cloudflare
- * never took puts back what was recorded before, so it never blocks a
- * rollback it couldn't have made unsafe: one that never went out whole
- * (`send` calls `sent` once it has: its files are read as it goes, and
- * one that can't be read stops it), or one the API refused outright (a
- * 4xx: nothing of it ran).
+ * from just before, and the upload on record as live (`uploads`, `live`,
+ * `startupTimes`) cleared: an upload whose answer is lost may have run
+ * them and replaced it, so what's recorded moves forward to the release's
+ * last migration (`laterMigration`) and is trusted lower again only once
+ * observed. An upload Cloudflare never took puts back what was recorded
+ * before, as nothing of it ran: one that never went out whole (`send`
+ * calls `sent` once it has: its files are read as it goes, and one that
+ * can't be read stops it), or one the API refused outright
+ * (`isRefusedOutright`). So it never blocks a rollback it couldn't have
+ * made unsafe, and the upload on record goes on counting as live: a
+ * Worker with none on record has an upload whose outcome no one saw
+ * (`uploadsSeen`).
  */
 const uploadCountedAsRun = async (
   db: AdminDatabase,
@@ -1953,10 +1973,18 @@ const uploadCountedAsRun = async (
   send: (sent: () => void) => Promise<void>
 ): Promise<void> => {
   const { [app]: recorded, ...others } = progress.migrated;
+  const live = {
+    uploads: progress.uploads[app],
+    live: progress.live[app],
+    startupTimes: progress.startupTimes[app],
+  };
   progress.migrated = {
     ...others,
     [app]: laterMigration(recorded, history.at(-1)?.tag ?? null, history),
   };
+  progress.uploads = withoutApps(progress.uploads, [app]);
+  progress.live = withoutApps(progress.live, [app]);
+  progress.startupTimes = withoutApps(progress.startupTimes, [app]);
   await recordProgress(db, loaded, progress);
   let wentOut = false;
   try {
@@ -1970,6 +1998,14 @@ const uploadCountedAsRun = async (
     if (!wentOut || isRefusedOutright(error)) {
       progress.migrated =
         recorded === undefined ? others : { ...others, [app]: recorded };
+      const putBack = <T>(
+        map: Record<string, T>,
+        value: T | undefined
+      ): Record<string, T> =>
+        value === undefined ? map : { ...map, [app]: value };
+      progress.uploads = putBack(progress.uploads, live.uploads);
+      progress.live = putBack(progress.live, live.live);
+      progress.startupTimes = putBack(progress.startupTimes, live.startupTimes);
       await recordProgress(db, loaded, progress);
     }
     throw error;
@@ -2267,10 +2303,6 @@ const sendUpload = async (
   if (revoked.length > 0) {
     progress.revoking = { ...progress.revoking, [app]: [...revoked] };
   }
-  // Recorded with the upload counted as run, before it's sent.
-  progress.uploads = withoutApps(progress.uploads, [app]);
-  progress.live = withoutApps(progress.live, [app]);
-  progress.startupTimes = withoutApps(progress.startupTimes, [app]);
   let startupTimeMs: number | null = null;
   try {
     await uploadCountedAsRun(

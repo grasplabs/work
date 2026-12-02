@@ -1368,6 +1368,44 @@ describe("an organization's rollout", () => {
     }
   });
 
+  it("names no release the organization still runs when an upload landed unrecorded, its read-back refused, and the restore stopped on a refused read too", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { connect } = await scriptsOf(client.clientId);
+    const readsConnect = (call: ApiCall) =>
+      call.method === "GET" && call.path.endsWith(`/scripts/${connect}`);
+    // Connect's upload lands; reading it back is refused, before what the
+    // organization runs is recorded. The restore's first read of it is
+    // refused too.
+    // oxlint-disable require-await -- the fake waits on these; nothing to wait for
+    cloudflare.afterAnswering(uploading(connect), async () => {
+      cloudflare.failNext(readsConnect, 400);
+      cloudflare.afterAnswering(readsConnect, async () => {
+        cloudflare.failNext(readsConnect, 400);
+      });
+    });
+    // oxlint-enable require-await
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      await ended(rollouts, runId);
+
+      expect({
+        ...(await deployOf(client.clientId)),
+        // Recorded on the release before, though connect's upload landed.
+        releases: await releasesOf(client.clientId),
+        alert: await alertOf(client.clientId),
+      }).toStrictEqual({
+        deploy: { releaseId: to, status: "failed", error: "restore_failed" },
+        runner: null,
+        releases: on(from),
+        alert: { failing: true, kind: "restore_failed" },
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("names no release the organization still runs when the restore's refusal leaves its Workers on two releases", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
     const { connect, core } = await scriptsOf(client.clientId);

@@ -18,6 +18,7 @@ import {
   hasGoneLive,
   lostAttemptOf,
   provisionOf,
+  uploadsSeen,
 } from "../hosting/operation.ts";
 import { releaseRun, stillHolds } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
@@ -109,13 +110,12 @@ const doneOutsideWindow = (
 
 /**
  * The release client `clientId` still runs whole after run `runId`'s
- * restore failed (`runs`), as recorded: every Worker recorded on one
- * release, not `releaseId` (the one that failed), and the restore stopped
- * on Cloudflare refusing a call outright (`ranNothing`), so nothing it
- * sent took the place of what was recorded. None otherwise: it may serve
- * nothing. An upload whose answer was lost and that landed unseen is
- * beyond what the records show, as everywhere else (src/hosting/operation.ts,
- * `sendSettleMs`).
+ * restore failed (`runs`): every Worker recorded on one release, not
+ * `releaseId` (the one that failed); the restore stopped on Cloudflare
+ * refusing a call outright (`ranNothing`); and no upload of the deploy or
+ * the restore went out without being seen (`uploadsSeen`), so nothing
+ * took the place of what was recorded. None otherwise, which says it may
+ * serve nothing: the urgent case is the one to fall back to.
  */
 const stillRunning = async (
   db: AdminDatabase,
@@ -134,7 +134,8 @@ const stillRunning = async (
     operation.error !== null &&
     ranNothing(operation.error) &&
     running !== null &&
-    running !== releaseId
+    running !== releaseId &&
+    uploadsSeen(operation, client?.workers.map(({ worker }) => worker) ?? [])
     ? { runs: running }
     : {};
 };

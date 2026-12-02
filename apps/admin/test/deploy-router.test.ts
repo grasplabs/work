@@ -49,24 +49,53 @@ describe("the smoke check", () => {
     expect(attempts).toBe(2);
   });
 
-  it("keeps trying while the version it replaced goes on answering, as an earlier version's isolates do for a while after an upload", async () => {
-    let tries = 0;
-    // Its old version answers at once, many times over.
+  /**
+   * A core whose every answer comes 5 s after the one before on a clock
+   * the check reads (`now`), as its default wait between tries spaces
+   * them: version-1, the one it replaced, until `oldUntilMs`, then
+   * version-2. When each try started, on that clock.
+   */
+  const spacedCore = (oldUntilMs: number) => {
+    let clock = 0;
+    const started: number[] = [];
     const core = acmeCore(async () => {
-      tries += 1;
-      return await Promise.resolve(
-        Response.json({
-          ok: true,
-          version: tries <= 20 ? "version-1" : "version-2",
-        })
-      );
+      started.push(clock);
+      const version = clock < oldUntilMs ? "version-1" : "version-2";
+      clock += 5000;
+      return await Promise.resolve(Response.json({ ok: true, version }));
     });
+    return { core, started, now: () => clock };
+  };
+
+  it("keeps trying while the version it replaced goes on answering for over 72 s, as staging's core did after an upload, and takes the new one inside its 2 minutes", async () => {
+    const { core, started, now } = spacedCore(75_000);
     const answered = await smokeAnswering(core, "secret", {
       retryDelayMs: 0,
+      now,
       refuses: "version-1",
     });
 
-    expect(answered).toStrictEqual({ version: "version-2", attempts: 21 });
+    expect({ answered, at: started.at(-1) }).toStrictEqual({
+      answered: { version: "version-2", attempts: 16 },
+      at: 75_000,
+    });
+  });
+
+  it("tries no more once its window is up, however quickly each try is refused", async () => {
+    const { core, started, now } = spacedCore(Infinity);
+
+    await expect(
+      smokeAnswering(core, "secret", {
+        retryDelayMs: 0,
+        now,
+        refuses: "version-1",
+      })
+    ).rejects.toMatchObject({ code: "smoke_check_failed" });
+    // A try every 5 s from 0 for its 120 s: the last at 115 s, none at 120.
+    expect({ tries: started.length, last: started.at(-1) }).toStrictEqual({
+      tries: 24,
+      last: 115_000,
+    });
   });
 
   it("fails as smoke_check_failed when every try stalls until its time is up", async () => {
