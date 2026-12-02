@@ -11,7 +11,7 @@ A connector is written on `@grasp-os/sdk/connector`. This guide shows how.
 
 ## What a connector may do
 
-A connector runs in connect, each call of a tool in an isolate of its own, and holds nothing from one call to the next. Three rules hold for all its code:
+A connector runs in connect, each call of a tool in an isolate of its own, and holds nothing from one call to the next. In that isolate a tool is read from `tools` only when it is served: a call reads the tool it calls, and the list of tools reads every one. Three rules hold for all its code:
 
 - It imports only `@grasp-os/sdk/connector`, the SDK's readers of standard formats in `@grasp-os/sdk/connector/formats` (see [Standard formats](#standard-formats)), and its own files.
 - It never sees a token or a key. Connect adds the connection's credential to each request on its way out, after the connector's code is done with it, and only for the hosts the sign-in names. The answers it reads carry no cookies, and no exact copy of the credential in their headers.
