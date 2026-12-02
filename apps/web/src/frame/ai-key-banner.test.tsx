@@ -71,6 +71,7 @@ const listingWith = (
   ],
   offered: [],
   choice: null,
+  small: { chosen: null, usable: false, automatic: null },
   platform: [],
 });
 
