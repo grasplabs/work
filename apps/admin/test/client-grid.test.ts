@@ -175,6 +175,40 @@ describe("the client grid", () => {
     });
   });
 
+  it("reads the admin key from Secrets Store as often for three clients' cores as for one", async () => {
+    const release = await importedRelease("feat(core): one key a page");
+    const placed = [
+      await liveClient(release),
+      await liveClient(release),
+      await liveClient(release),
+    ];
+    // The admin's env, its ADMIN_KEY counting each read.
+    let reads = 0;
+    const counted: SecretsStoreSecret = {
+      get: async () => {
+        reads += 1;
+        return await env.ADMIN_KEY.get();
+      },
+    };
+    const counting = new Proxy(env, {
+      get: (target, name): unknown =>
+        name === "ADMIN_KEY" ? counted : Reflect.get(target, name),
+    });
+
+    await gridLive(counting, uncached, placed[0]?.clientId);
+    const forOne = reads;
+    reads = 0;
+    const live = await gridLive(counting, uncached);
+
+    expect({
+      reads,
+      reach: placed.map(({ clientId }) => live[clientId]?.reach),
+    }).toStrictEqual({
+      reads: forOne,
+      reach: ["reachable", "reachable", "reachable"],
+    });
+  });
+
   it("reads a few clients at a time, stops one that takes too long, aborting its requests, keeps each whole answer a minute, and reads one with anything unknown again", async () => {
     const release = await importedRelease("feat(core): many live");
     const all = [];

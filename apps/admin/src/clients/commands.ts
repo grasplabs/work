@@ -7,7 +7,7 @@
  * the page reads the snapshot again to show what changed.
  *
  * Only one delivery is built: straight to the company's core, through
- * the router (src/clients/client-core.ts), as the kickoff and the
+ * the router (src/clients/admin-call.ts), as the kickoff and the
  * snapshot are asked (src/clients/kickoff.ts). An on-prem core, which
  * only connects out, will fetch its pending commands instead; that is a
  * second delivery behind `deliverCommand`, with the same envelope.
@@ -32,7 +32,7 @@ import { z } from "zod";
 
 import type { Staff } from "../access.ts";
 import type { ClientCore } from "./admin-call.ts";
-import { clientCore } from "./client-core.ts";
+import { adminCallOf } from "./admin-call.ts";
 
 /** How long the company's core may take to apply a command: drawing a piece of work again only queues it. */
 export const commandTimeoutMs = 30_000;
@@ -173,7 +173,7 @@ export const deliverCommand = async (
   clientId: string,
   envelope: AdminCommandEnvelopeInput
 ): Promise<CommandAnswer> => {
-  const core = await clientCore(env, clientId);
+  const core = await adminCallOf(env, clientId);
   if (core === null) {
     return { refused: "not_deployed" };
   }

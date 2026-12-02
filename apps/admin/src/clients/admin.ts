@@ -3,10 +3,10 @@
  * chat and its MCP all read the same organizations from here. Each client's
  * core answers what it holds at `adminSnapshotPath` (core's
  * src/admin-snapshot.ts), asked as the grid asks for the onboarding summary
- * (onboarding.ts): through the router (src/clients/client-core.ts),
- * signed with the key both derive from the client's admin call secret, here for
- * the admin's purpose alone, and naming the staff member Access let in,
- * whom core's audit log records as the reader.
+ * (onboarding.ts): through the router (src/clients/admin-call.ts),
+ * signed with the key both derive from the client's admin call secret,
+ * here for the admin's purpose alone, and naming the staff member Access
+ * let in, whom core's audit log records as the reader.
  *
  * Every client the admin knows is read, the live set from D1 each time,
  * so one added since shows up at once; a few at a time, as the grid reads
@@ -58,7 +58,8 @@ import type { AdminDatabase } from "../db/act.ts";
 import { clientAdminReads } from "../db/schema.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
-import { adminCallOf } from "./admin-call.ts";
+import { adminCaller } from "./admin-call.ts";
+import type { AdminCaller } from "./admin-call.ts";
 import { answeredByCore } from "./core-address.ts";
 import type { CoreAddress } from "./core-address.ts";
 import { clientGrid, healthTimeoutMs } from "./grid.ts";
@@ -188,7 +189,8 @@ export const adminSnapshotOf = async ({
 
 /** What reading one client takes, read once for every client. */
 interface ReadSources {
-  env: Env;
+  /** The clients' cores, as the admin calls them; null when none can be. */
+  coreOf: AdminCaller | null;
   staff: Staff;
   timeoutMs: number;
 }
@@ -203,7 +205,7 @@ export type ReadOutcome =
  * this is called, never throwing.
  */
 const readClient = async (
-  { env, staff, timeoutMs }: ReadSources,
+  { coreOf, staff, timeoutMs }: ReadSources,
   row: GridRow
 ): Promise<ReadOutcome> => {
   if (row.status !== "active") {
@@ -213,7 +215,7 @@ const readClient = async (
   try {
     return await Promise.race([
       (async (): Promise<ReadOutcome> => {
-        const call = await adminCallOf(env, row.id);
+        const call = coreOf === null ? null : await coreOf(row.id);
         if (call === null) {
           return { error: "unconfigured" };
         }
@@ -363,16 +365,18 @@ export const clientAdmins = async (
   const db = adminDatabase(env.DB);
   const grid = await clientGrid(env, only);
   const known = grid.filter(({ status }) => status !== "offboarded");
-  const [lastAnswered, key, links, attio, companyLinks] = await Promise.all([
-    lastAnswers(db),
-    stripeKey(env),
-    stripeLinks(db),
-    attioKey(env),
-    attioLinks(db),
-  ]);
+  const [lastAnswered, key, links, attio, companyLinks, coreOf] =
+    await Promise.all([
+      lastAnswers(db),
+      stripeKey(env),
+      stripeLinks(db),
+      attioKey(env),
+      attioLinks(db),
+      adminCaller(env, only),
+    ]);
   const askedAt = new Date();
   const sources: ReadSources = {
-    env,
+    coreOf,
     staff,
     timeoutMs: options.timeoutMs,
   };
@@ -448,7 +452,7 @@ export const clientSnapshots = async (
   const active = grid.filter(({ status }) => status === "active");
   const askedAt = new Date();
   const sources: ReadSources = {
-    env,
+    coreOf: await adminCaller(env),
     staff,
     timeoutMs: options.timeoutMs,
   };

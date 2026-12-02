@@ -3,7 +3,7 @@
  * each core answers at `adminSummaryPath` (core's src/admin-summary.ts),
  * counts and dates only, beside what its Stripe customer says is overdue.
  * Asked as the grid asks for the onboarding summary (onboarding.ts):
- * through the router (src/clients/client-core.ts), signed with the key
+ * through the router (src/clients/admin-call.ts), signed with the key
  * both derive from the client's admin call secret, here for the summary's
  * purpose alone. Unlike the admin snapshot (admin.ts) it names nobody, so
  * no staff member is named and no core audits the read: the frame can
@@ -39,7 +39,8 @@ import type { Billing } from "../billing/billing.ts";
 import { adminDatabase } from "../db/act.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { eachLimited, within } from "../live-reads.ts";
-import { adminCallOf } from "./admin-call.ts";
+import { adminCaller } from "./admin-call.ts";
+import type { AdminCaller } from "./admin-call.ts";
 import { clientAdmins, defaultAdminReadOptions } from "./admin.ts";
 import type { AdminReadOptions, ClientAdmin } from "./admin.ts";
 import { answeredByCore } from "./core-address.ts";
@@ -193,14 +194,14 @@ const keep = async (
  * be asked or doesn't answer with one. Never throws.
  */
 const askedSummary = async (
-  env: Env,
+  coreOf: AdminCaller | null,
   row: GridRow,
   timeoutMs: number
 ): Promise<AdminSummary | "older" | null> =>
   await within(
     timeoutMs,
     async (signal) => {
-      const call = await adminCallOf(env, row.id);
+      const call = coreOf === null ? null : await coreOf(row.id);
       if (call === null) {
         return null;
       }
@@ -252,7 +253,7 @@ const askedSummary = async (
  * can't be asked or doesn't answer with one. Never throws.
  */
 const summaryOf = async (
-  env: Env,
+  coreOf: AdminCaller | null,
   row: GridRow,
   timeoutMs: number
 ): Promise<AdminSummary | "older" | null> => {
@@ -261,7 +262,7 @@ const summaryOf = async (
     return kept;
   }
   const askedAt = Date.now();
-  const read = await askedSummary(env, row, timeoutMs);
+  const read = await askedSummary(coreOf, row, timeoutMs);
   if (read !== null && read !== "older") {
     await keep(row.id, read, askedAt);
   }
@@ -281,7 +282,11 @@ export const clientSummaries = async (
   const db = adminDatabase(env.DB);
   const grid = await clientGrid(env);
   const known = grid.filter(({ status }) => status !== "offboarded");
-  const [key, links] = await Promise.all([stripeKey(env), stripeLinks(db)]);
+  const [key, links, coreOf] = await Promise.all([
+    stripeKey(env),
+    stripeLinks(db),
+    adminCaller(env),
+  ]);
   // Each client's deadline starts inside its turn, not here.
   return await eachLimited(
     known,
@@ -291,7 +296,7 @@ export const clientSummaries = async (
         return { client, state: "not_deployed" };
       }
       const [summary, billing] = await Promise.all([
-        summaryOf(env, client, options.timeoutMs),
+        summaryOf(coreOf, client, options.timeoutMs),
         billingOf({
           key,
           customerId: links.get(client.id) ?? null,

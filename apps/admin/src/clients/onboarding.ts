@@ -2,8 +2,9 @@
  * A client's onboarding, as its card on the grid shows it: what its core
  * answers at `onboardingSummaryPath`, numbers only (core's
  * src/onboarding/summary.ts). Only the admin may ask: the request is
- * signed with the key both derive from the client's admin call secret, and goes
- * through the router (src/clients/client-core.ts), as the health check does.
+ * signed with the key both derive from the client's admin call secret,
+ * and goes through the router (src/clients/admin-call.ts), as the health
+ * check does.
  */
 import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";

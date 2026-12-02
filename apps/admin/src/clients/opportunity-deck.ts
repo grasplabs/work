@@ -5,7 +5,7 @@
  * where it stands until it is in; then the page draws it as one HTML file
  * (src/clients/deck-html.ts) to present or print. The admin asks as it
  * asks for the kickoff (src/clients/kickoff.ts): through the router
- * (src/clients/client-core.ts), signed with the key both derive from that
+ * (src/clients/admin-call.ts), signed with the key both derive from that
  * client's admin call secret for this purpose alone, naming the staff member
  * Access let in, whom core's audit log records.
  *
@@ -32,7 +32,7 @@ import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change"
 import { z } from "zod";
 
 import type { Staff } from "../access.ts";
-import { clientCore } from "./client-core.ts";
+import { adminCallOf } from "./admin-call.ts";
 
 /** How long the company's core may take: an ask is only owed, a read only read. */
 export const deckTimeoutMs = 30_000;
@@ -87,7 +87,7 @@ export const askDeck = async (
   input: z.input<typeof deckInputSchema>
 ): Promise<DeckAnswer> => {
   const { clientId, ask } = deckInputSchema.parse(input);
-  const core = await clientCore(env, clientId);
+  const core = await adminCallOf(env, clientId);
   if (core === null) {
     return refusal("not_deployed");
   }

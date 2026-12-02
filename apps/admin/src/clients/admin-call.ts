@@ -1,10 +1,11 @@
 /**
- * How the admin calls one client's core: through the router, over its
+ * How the admin calls clients' cores: through the router, over its
  * service binding (`ROUTER`, `routedCore`), as everyone's request reaches
- * a core, signing with that client's admin call secret for one purpose.
+ * a core, signing with each client's admin call secret for one purpose.
  * The router finds the client's core by its hostname and adds the router
  * secret itself, so the admin holds none of what routes (the snapshot,
- * the summary, the reports, kickoff, commands, the grid's health).
+ * the summary, the reports, kickoff, commands, the deck, the grid's
+ * health and onboarding).
  */
 import "@tanstack/react-start/server-only";
 import { eq } from "drizzle-orm";
@@ -23,40 +24,67 @@ export interface ClientCore {
   callSecret: string;
 }
 
+/** Active client `clientId`'s core; null when it isn't active, or isn't known. */
+export type AdminCaller = (clientId: string) => Promise<ClientCore | null>;
+
 /**
- * Client `clientId`'s core as the admin calls it, signing with its admin
- * call secret at the generation its core runs (`liveGeneration`); null
- * when it can't be: no client domain, no `ADMIN_KEY` in Secrets Store, or
- * no such client.
+ * The cores of the active clients one request calls, each signed for at
+ * the generation it runs (`liveGeneration`): the client domain,
+ * `ADMIN_KEY` and every client's generation read once, here, whatever
+ * the number of calls. With `only`, that client alone. Null when no core
+ * can be called: no client domain, or no `ADMIN_KEY` in Secrets Store.
  */
-export const adminCallOf = async (
+export const adminCaller = async (
   env: Env,
-  clientId: string
-): Promise<ClientCore | null> => {
+  only?: string
+): Promise<AdminCaller | null> => {
   const domain = clientDomain(env);
+  if (domain === null) {
+    return null;
+  }
   const adminKey = await ifStored(
     async () => await storeSecret(env, "ADMIN_KEY")
   );
-  if (domain === null || adminKey === null) {
+  if (adminKey === null) {
     return null;
   }
-  const client = await adminDatabase(env.DB)
+  const rows = await adminDatabase(env.DB)
     .select({
+      id: clients.id,
+      status: clients.status,
       generation: clients.generation,
       rotationLiveAt: clients.rotationLiveAt,
     })
     .from(clients)
-    .where(eq(clients.id, clientId))
-    .get();
-  if (client === undefined) {
-    return null;
-  }
-  return {
-    address: routedCore(env.ROUTER, `${clientId}.${domain}`),
-    callSecret: await clientAdminCallSecret(
+    .where(only === undefined ? undefined : eq(clients.id, only));
+  const generations = new Map(
+    rows
+      .filter(({ status }) => status === "active")
+      .map((row) => [row.id, liveGeneration(row)])
+  );
+  const coreOf: AdminCaller = async (clientId) => {
+    const generation = generations.get(clientId);
+    if (generation === undefined) {
+      return null;
+    }
+    const callSecret = await clientAdminCallSecret(
       { adminKey },
       clientId,
-      liveGeneration(client)
-    ),
+      generation
+    );
+    return {
+      address: routedCore(env.ROUTER, `${clientId}.${domain}`),
+      callSecret,
+    };
   };
+  return coreOf;
+};
+
+/** Active client `clientId`'s core, for a request that calls it alone (`adminCaller`). */
+export const adminCallOf = async (
+  env: Env,
+  clientId: string
+): Promise<ClientCore | null> => {
+  const caller = await adminCaller(env, clientId);
+  return caller === null ? null : await caller(clientId);
 };

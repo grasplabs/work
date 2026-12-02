@@ -34,7 +34,7 @@ import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change"
 import { z } from "zod";
 
 import type { Staff } from "../access.ts";
-import { clientCore } from "./client-core.ts";
+import { adminCallOf } from "./admin-call.ts";
 
 /**
  * How long the company's core may take: reading a long conversation takes
@@ -127,7 +127,7 @@ export const askKickoff = async (
   input: z.input<typeof kickoffInputSchema>
 ): Promise<KickoffAnswer> => {
   const { clientId, ask } = kickoffInputSchema.parse(input);
-  const core = await clientCore(env, clientId);
+  const core = await adminCallOf(env, clientId);
   if (core === null) {
     return refusal("not_deployed");
   }

@@ -376,9 +376,9 @@ const noOnboarding: OnboardingSummary = {
 /**
  * What a client's core answers the admin's onboarding summary request
  * with, as core does (core's src/onboarding/summary.ts): the account's
- * summary once the signature checks out, with the key its live version's
- * admin call secret gives, and the request parses; 403 otherwise; 404 from a
- * core from before the summary.
+ * summary once the signature checks out, with the key its live
+ * version's admin call secret gives, and the request parses; 403
+ * otherwise; 404 from a core from before the summary.
  */
 const answerSummary = async (
   { core }: CoreHost,
@@ -638,10 +638,10 @@ const answerAdmin = async (
 /**
  * What a client's core answers the admin's kickoff request with, as core
  * does (core's src/admin-kickoff.ts): the account's kickoff once the
- * signature checks out, with the key its live version's admin call secret gives
- * for the kickoff's purpose, and the request parses, keeping it; 401 for
- * a request signed otherwise, 403 for one that doesn't parse or a company
- * that keeps Grasp's staff out.
+ * signature checks out, with the key its live version's admin call
+ * secret gives for the kickoff's purpose, and the request parses, keeping
+ * it; 401 for a request signed otherwise, 403 for one that doesn't parse
+ * or a company that keeps Grasp's staff out.
  */
 const answerKickoff = async (
   { core }: CoreHost,
@@ -680,9 +680,9 @@ const answerKickoff = async (
 /**
  * What a client's core answers a command from the admin with, as core does
  * (core's src/admin-command.ts): applied once the signature checks out,
- * with the key its live version's admin call secret gives for commands, and the
- * envelope parses, keeping it; 401 for one signed otherwise, 403 for one
- * that doesn't parse; its core's refusal when it has one.
+ * with the key its live version's admin call secret gives for commands,
+ * and the envelope parses, keeping it; 401 for one signed otherwise, 403
+ * for one that doesn't parse; its core's refusal when it has one.
  */
 const answerCommand = async (
   { core }: CoreHost,

@@ -50,7 +50,8 @@ import { sharedSecretsStatus, storeCheck } from "../rollout/shared-secrets.ts";
 import type { StoreCheck } from "../rollout/shared-secrets.ts";
 import { channelReleases } from "../rollout/targets.ts";
 import { currentRun, isReplaceable } from "../runners.ts";
-import { adminCallOf } from "./admin-call.ts";
+import { adminCaller } from "./admin-call.ts";
+import type { AdminCaller } from "./admin-call.ts";
 import { answeredByCore } from "./core-address.ts";
 import { onboardingSummaryOf } from "./onboarding.ts";
 import type { OnboardingCell } from "./onboarding.ts";
@@ -379,16 +380,16 @@ const rolloutOf = (
 /**
  * Whether the router reaches client `clientId`'s core, as everyone's
  * request does: its health check answering through the router
- * (`adminCallOf`) within `healthTimeoutMs`; `no_route` when the router
+ * (`adminCaller`) within `healthTimeoutMs`; `no_route` when the router
  * answers itself that its map doesn't route the hostname; `unknown` when
  * the client can't be asked from here.
  */
 const reachOf = async (
-  env: Env,
+  coreOf: AdminCaller | null,
   clientId: string,
   signal: AbortSignal
 ): Promise<Reach> => {
-  const call = await adminCallOf(env, clientId);
+  const call = coreOf === null ? null : await coreOf(clientId);
   if (call === null) {
     return "unknown";
   }
@@ -408,11 +409,11 @@ const reachOf = async (
 
 /** Client `clientId`'s onboarding, as its core answers the admin through the router. */
 const onboardingOf = async (
-  env: Env,
+  coreOf: AdminCaller | null,
   clientId: string,
   signal: AbortSignal
 ): Promise<OnboardingCell> => {
-  const call = await adminCallOf(env, clientId);
+  const call = coreOf === null ? null : await coreOf(clientId);
   return call === null
     ? null
     : await onboardingSummaryOf({
@@ -430,6 +431,8 @@ interface LiveSources {
   secrets: DeploySecrets | null;
   /** What Secrets Store holds, to check clients against; null when it can't be read. */
   store: StoreCheck | null;
+  /** The clients' cores, as the admin calls them; null when none can be. */
+  coreOf: AdminCaller | null;
   /** Release manifests, each read once. */
   manifestOf: ManifestOf;
 }
@@ -454,7 +457,7 @@ const orElse = async <T>(
  * Its requests stop when `signal` aborts.
  */
 const liveOf = async (
-  { env, db, secrets, store }: LiveSources,
+  { env, db, secrets, store, coreOf }: LiveSources,
   row: { id: string; hostname: string | null },
   signal: AbortSignal
 ): Promise<LiveStatus> => {
@@ -481,13 +484,13 @@ const liveOf = async (
           row.id
         ),
     orElse(
-      async () => await reachOf(env, row.id, signal),
+      async () => await reachOf(coreOf, row.id, signal),
       "unknown" as const,
       "grid.health_unread",
       row.id
     ),
     orElse(
-      async () => await onboardingOf(env, row.id, signal),
+      async () => await onboardingOf(coreOf, row.id, signal),
       null,
       "grid.onboarding_unread",
       row.id
@@ -659,6 +662,7 @@ export const gridLive = async (
       db,
       secrets,
       store: secrets === null ? null : await storeCheck(secrets),
+      coreOf: await adminCaller(env, only),
       manifestOf: async (id) => {
         const known =
           manifests.get(id) ?? importedManifest(db, env.RELEASES, id);
