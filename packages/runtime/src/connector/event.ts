@@ -11,7 +11,7 @@ import type {
 } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
-import type { Api, RouteText, VendorErrors } from "./api.ts";
+import type { Api, ApiConnector, RouteText } from "./api.ts";
 import { isClosed } from "./closed-schema.ts";
 import type { EventManifest } from "./manifest.ts";
 import {
@@ -112,11 +112,7 @@ export interface EventDeclaration<
 }
 
 /** What an event knows of its connector, and of the tool that carries it. */
-export interface EventConnector {
-  title: string;
-  hosts: readonly string[];
-  base?: string;
-  errors?: VendorErrors;
+export interface EventConnector extends ApiConnector {
   /** The event's read action: its routes, and its resource argument. */
   read: { routes: readonly RouteText[]; resource: string | undefined };
 }
@@ -386,13 +382,7 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
         `Not a cursor: a string of at most ${maxEventCursorBytes} bytes, or null for now`
       );
     }
-    const { api } = apiFor(
-      connector.title,
-      connector.hosts,
-      routes,
-      connector.base,
-      connector.errors
-    );
+    const { api } = apiFor(connector, routes);
     let answer: unknown;
     try {
       answer = await declaration.poll({ cursor, args: parsed.value }, api);

@@ -34,6 +34,7 @@ export interface ParedRelease {
   readonly publishedAt: string;
   readonly license: string | null;
   readonly deprecated: boolean;
+  readonly typed: boolean;
   readonly dependencies: Record<string, string>;
   readonly optionalDependencies: Record<string, string>;
   readonly peerDependencies: Record<string, string>;
@@ -142,6 +143,7 @@ export const pareMeta = (
       publishedAt: v.publishedAt,
       license: v.license,
       deprecated: v.deprecated,
+      typed: v.typed,
       dependencies: deps === 0 ? emptyMap : v.dependencies,
       optionalDependencies: opt === 0 ? emptyMap : v.optionalDependencies,
       peerDependencies: peer === 0 ? emptyMap : v.peerDependencies,

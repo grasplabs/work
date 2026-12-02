@@ -98,8 +98,9 @@ export const planStoreSecrets = (
  * unreadable for good; each client's admin call secret is derived from
  * `ADMIN_KEY`, so a new one leaves the admin unable to read or command
  * any organization until every client is redeployed. Changing any is a
- * rotation: a procedure of its own, never a side effect of a copy. `DEPLOYER_API_TOKEN` is not one:
- * nothing is derived from it, so a new token simply replaces the old.
+ * rotation: a procedure of its own, never a side effect of a copy.
+ * `DEPLOYER_API_TOKEN` is not one: nothing is derived from it, so a new
+ * token simply replaces the old.
  */
 export const masterKeys: ReadonlySet<string> = new Set([
   "ROUTER_KEY",

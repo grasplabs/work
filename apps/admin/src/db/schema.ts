@@ -10,6 +10,7 @@
  * marked either.
  */
 
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import { flowPresetNames } from "@grasp-os/shared/onboarding-flow";
 import { sql } from "drizzle-orm";
 import {
@@ -20,8 +21,6 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-
-import { channelIds } from "../rollout/channel-ids.ts";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 

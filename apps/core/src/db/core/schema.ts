@@ -17,7 +17,10 @@ import {
 } from "@grasp-os/shared/directory";
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import type { StoredPackage } from "@grasp-os/shared/packages";
+import type {
+  PackageTypesLock,
+  StoredPackage,
+} from "@grasp-os/shared/packages";
 import type {
   BlueprintWorkflow,
   DeclaredPermission,
@@ -1567,6 +1570,19 @@ export const storedPackages = sqliteTable(
   },
   (table) => [index("stored_packages_seal_id").on(table.sealId)]
 );
+
+/**
+ * Each approved graph's types-only part (`PackageTypesLock`), resolved
+ * once after its approval and pinned by the graph's hash, so every check
+ * of the graph reads the same types, a draft's write as its publish. The
+ * graph's code, its request and its approval never have it. Kept as a
+ * stored package is: it names public packages, nothing personal.
+ */
+export const packageTypes = sqliteTable("package_types", {
+  graphHash: text("graph_hash").primaryKey(),
+  types: text({ mode: "json" }).notNull().$type<PackageTypesLock>(),
+  createdAt: timestamp("created_at").notNull(),
+});
 
 /**
  * What keeps a sealed release past its retention (spec 16.3): an open

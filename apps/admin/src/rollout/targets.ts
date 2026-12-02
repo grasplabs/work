@@ -5,6 +5,7 @@
  * from the rollout pass, so the hosting code imports it without it.
  */
 import "@tanstack/react-start/server-only";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -15,7 +16,6 @@ import {
   clients,
   clientWorkers,
 } from "../db/schema.ts";
-import type { Channel } from "./channel-ids.ts";
 import { targetOf } from "./desired.ts";
 import type { ChannelReleases } from "./desired.ts";
 

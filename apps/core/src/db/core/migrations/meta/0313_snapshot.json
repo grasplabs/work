@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "137360e0-6172-455e-926e-d7b783d9b718",
+  "id": "8858cf56-df1a-447e-8df6-72ec1b36e8e0",
   "prevId": "f9dfcad3-441e-43f9-82cf-82352449b32b",
   "tables": {
     "access_revocations": {
@@ -7462,6 +7462,37 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "package_types": {
+      "name": "package_types",
+      "columns": {
+        "graph_hash": {
+          "name": "graph_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "types": {
+          "name": "types",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "screen_policies": {
       "name": "screen_policies",
       "columns": {
@@ -10773,20 +10804,6 @@
         },
         "input_mapping": {
           "name": "input_mapping",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "event_action": {
-          "name": "event_action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "event_description": {
-          "name": "event_description",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

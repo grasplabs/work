@@ -401,6 +401,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.sdk_resource_bindings": noPerson,
   // Public npm package versions, stored once for every App: no person.
   "core.stored_packages": noPerson,
+  // An approved graph's pinned types-only part: public packages, no person.
+  "core.package_types": noPerson,
   "core.workflow_resource_run_control_keys": noPerson,
   "core.workflow_resource_run_terminations": noPerson,
   "core.workflow_run_wakes": noPerson,

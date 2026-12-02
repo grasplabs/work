@@ -1,3 +1,4 @@
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { clientsNamespace } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 /**
@@ -17,7 +18,6 @@ import {
   rollouts,
 } from "../src/db/schema.ts";
 import { placeClient } from "../src/hosting/inventory.ts";
-import type { Channel } from "../src/rollout/channel-ids.ts";
 import { liveRolloutStatuses } from "../src/rollout/plan.ts";
 import { buildRelease } from "./releases.ts";
 

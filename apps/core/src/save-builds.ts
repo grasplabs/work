@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import type { DraftInspection } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
+import type { PackageTypesNow } from "./packages/build.ts";
 import { checkAppCode } from "./pages.ts";
 
 /** What a check says of a build that couldn't run; nothing of App code. */
@@ -235,13 +236,17 @@ const inspectionProblem = (
 const checkedDraftCode = async (
   env: Env,
   { app, files }: Pick<SavedSource, "app" | "files">,
-  inspection: () => Promise<DraftInspection>
+  inspection: () => Promise<DraftInspection>,
+  packageTypes: PackageTypesNow | undefined
 ): Promise<{ ok: boolean; diagnostics?: Diagnostic[] }> => {
   // Whatever the draft holds under `.grasp/` is the host's to generate.
   const code = Object.fromEntries(
     Object.entries(files).filter(([path]) => !isGeneratedPath(path))
   );
-  const options = { profile: "preview" } as const;
+  const options = {
+    profile: "preview",
+    ...(packageTypes === undefined ? {} : { packageTypes }),
+  } as const;
   const inspected = await inspection();
   if ("failed" in inspected) {
     const { failed: error } = inspected;
@@ -311,11 +316,13 @@ const checkedDraftCode = async (
 export const draftServerBuild = async (
   env: Env,
   source: Pick<SavedSource, "app" | "version" | "files">,
-  inspection: () => Promise<DraftInspection>
+  inspection: () => Promise<DraftInspection>,
+  /** The App's package types as its gate read them as it started. */
+  packageTypes?: PackageTypesNow
 ): Promise<SavedBuild> =>
   await savedBuild(
     "server",
     source,
     appCodeFiles,
-    async () => await checkedDraftCode(env, source, inspection)
+    async () => await checkedDraftCode(env, source, inspection, packageTypes)
   );

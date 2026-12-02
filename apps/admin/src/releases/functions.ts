@@ -3,6 +3,7 @@
  * every request passes (src/access.ts). Each release comes with the
  * channels it has been on, from the audit log (src/rollout/channels.ts).
  */
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { releaseIdSchema } from "@grasp-os/shared/release-id";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
@@ -11,7 +12,6 @@ import { z } from "zod";
 
 import { adminDatabase } from "../db/act.ts";
 import { clients, clientWorkers } from "../db/schema.ts";
-import type { Channel } from "../rollout/channel-ids.ts";
 import { channelsOfReleases, promotionHistory } from "../rollout/channels.ts";
 import { getRelease, importFailures, listReleases } from "./queries.ts";
 

@@ -1068,7 +1068,7 @@ const previewsNoBuildReaches = (previews: Env["APP_PREVIEWS"]) =>
           new Proxy(Reflect.apply(value, target, [name]), {
             get: (stub, method): unknown => {
               const answered: unknown = Reflect.get(stub, method);
-              if (method === "prepare") {
+              if (method === "prepare" || method === "packagesApproved") {
                 return async (): Promise<void> => {
                   await Promise.resolve();
                 };

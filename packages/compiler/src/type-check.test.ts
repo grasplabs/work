@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { tsrsWasmModule } from "../tsrs-wasm/wasm.ts";
 import {
@@ -8,7 +8,7 @@ import {
   typeCheck,
   typeCheckRequest,
 } from "./type-check.ts";
-import type { TscRun, TypeTarget } from "./type-check.ts";
+import type { PackageTypes, TscRun, TypeTarget } from "./type-check.ts";
 
 // The type check on its own: tsrs's WebAssembly, run in memory over a kit
 // of two packages, one the App is given and one it isn't. Whatever syntax
@@ -548,5 +548,293 @@ export const total = (ctx: number, row: number, spare: number): number => {
     ).diagnostics;
 
     expect(found).toStrictEqual([]);
+  });
+});
+
+/**
+ * The types of an App's packages as core hands a check them: `files` by
+ * `<name@version>/<path>`, each package.json added from its key.
+ */
+const packageTypes = (
+  files: Record<string, string>,
+  links: Pick<PackageTypes, "entries" | "direct" | "edges"> &
+    Partial<Pick<PackageTypes, "loose" | "tooLarge">>
+): PackageTypes => {
+  const keys = new Set(
+    Object.keys(files).map(
+      (file) => /^(?:@[^/]+\/)?[^/]+/u.exec(file)?.[0] ?? file
+    )
+  );
+  const manifests = Object.fromEntries(
+    [...keys].map((key) => [
+      `${key}/package.json`,
+      JSON.stringify({
+        name: key.slice(0, key.lastIndexOf("@")),
+        types: "index.d.ts",
+      }),
+    ])
+  );
+  const texts = Object.entries({ ...manifests, ...files }).map(
+    ([file, text]) => [file, encoder.encode(text)] as const
+  );
+  const blob = new Uint8Array(
+    texts.reduce((total, [, bytes]) => total + bytes.byteLength, 0)
+  );
+  let offset = 0;
+  for (const [, bytes] of texts) {
+    blob.set(bytes, offset);
+    offset += bytes.byteLength;
+  }
+  return {
+    loose: [],
+    tooLarge: [],
+    ...links,
+    files: texts.map(([file, bytes]) => [file, bytes.byteLength] as const),
+    size: blob.byteLength,
+    // Read by core alone, to key a check.
+    sha256: "0".repeat(64),
+    blob,
+  };
+};
+
+/** `files` checked for `given` with `packages`, as `file:line:column rule`, and a warning's message after it. */
+const checkedWith = (
+  files: Record<string, string>,
+  packages: PackageTypes
+): string[] =>
+  typeCheck(tsrs, kit, {
+    ...typeCheckRequest(files, given),
+    packages,
+  }).diagnostics.map(
+    ({ file, line, column, rule, severity, message }) =>
+      `${file ?? "(App)"}:${line ?? 0}:${column ?? 0} ${rule}${severity === "warning" ? ` ${message}` : ""}`
+  );
+
+/**
+ * Packages as npm lays them out: charts depends on units 2, whose Unit is
+ * a number, while the App's own units is 1, whose Unit is a string, and
+ * on heights, which nothing else has (hoisted); plain ships no types, and
+ * DefinitelyTyped's are in the lock beside it.
+ */
+const linked = packageTypes(
+  {
+    "charts@1.0.0/index.d.ts":
+      'import type { Unit } from "units";\nimport type { Height } from "heights";\nexport declare const bar: (height: Unit) => string;\nexport declare const tall: (height: Height) => string;\n',
+    "heights@1.0.0/index.d.ts": "export type Height = number;\n",
+    "units@1.0.0/index.d.ts": "export type Unit = string;\n",
+    "units@2.0.0/index.d.ts": "export type Unit = number;\n",
+    "@types/plain@1.0.0/index.d.ts":
+      "export declare const pad: (text: string) => string;\n",
+  },
+  {
+    entries: ["charts", "units", "plain"],
+    direct: {
+      charts: "1.0.0",
+      units: "1.0.0",
+      plain: "1.0.0",
+      "@types/plain": "1.0.0",
+    },
+    edges: {
+      "charts@1.0.0": { units: "2.0.0", heights: "1.0.0" },
+      "heights@1.0.0": {},
+      "units@1.0.0": {},
+      "units@2.0.0": {},
+      "@types/plain@1.0.0": {},
+    },
+  }
+);
+
+describe("an App's packages in its type check", () => {
+  it("are typed by their own types, or DefinitelyTyped's, each package's dependency at the version the lock links, in place of the compiler's loose declarations: a wrong use an error, a right one none", () => {
+    expect(
+      checkedWith(
+        {
+          // What the compiler declares of every approved entry, which a
+          // check handed their types replaces.
+          ".grasp/packages.d.ts":
+            'declare module "charts";\ndeclare module "units";\ndeclare module "plain";\n',
+          "src/components/uses.ts": `import { bar, tall } from "charts";
+import { pad } from "plain";
+import type { Unit } from "units";
+
+export const right = [bar(1), pad("a"), tall(2)];
+export const mine: Unit = "a";
+export const wrongBar = bar("1");
+export const wrongPad = pad(1);
+export const wrongTall = tall("2");
+`,
+        },
+        linked
+      )
+    ).toStrictEqual([
+      "src/components/uses.ts:7:29 TS2345",
+      "src/components/uses.ts:8:29 TS2345",
+      "src/components/uses.ts:9:31 TS2345",
+    ]);
+  });
+
+  it("keep TypeScript's own resolution wherever a typed package's types cover an import, and type one they don't cover loosely with a warning, never an error: a subpath they leave out, an import for what it does as it loads, an entry a DefinitelyTyped package lacks", () => {
+    const covering = packageTypes(
+      {
+        "typed@1.0.0/package.json": JSON.stringify({
+          name: "typed",
+          exports: {
+            ".": { types: "./index.d.ts" },
+            "./covered": { types: "./covered.d.ts" },
+            "./extra": "./extra.js",
+          },
+        }),
+        "typed@1.0.0/index.d.ts":
+          "export declare const main: (n: number) => number;\n",
+        "typed@1.0.0/covered.d.ts":
+          "export declare const covered: (n: number) => number;\n",
+        "@types/prismjs@1.0.0/index.d.ts":
+          "export declare const highlight: (text: string) => string;\n",
+        "@types/prismjs@1.0.0/components/index.d.ts":
+          "export declare const loadLanguages: () => void;\n",
+        // Types for a subpath alone, none for the package's own entry.
+        "@types/parts@1.0.0/package.json": JSON.stringify({
+          name: "@types/parts",
+        }),
+        "@types/parts@1.0.0/sub.d.ts":
+          "export declare const part: (text: string) => string;\n",
+      },
+      {
+        entries: [
+          "parts",
+          "parts/sub",
+          "prismjs",
+          "prismjs/components/prism-jsx",
+          "typed",
+          "typed/covered",
+          "typed/extra",
+        ],
+        direct: {
+          typed: "1.0.0",
+          prismjs: "1.0.0",
+          "@types/prismjs": "1.0.0",
+          parts: "1.0.0",
+          "@types/parts": "1.0.0",
+        },
+        edges: {
+          "typed@1.0.0": {},
+          "@types/prismjs@1.0.0": {},
+          "@types/parts@1.0.0": {},
+        },
+      }
+    );
+
+    expect(
+      checkedWith(
+        {
+          "src/components/uses.ts": `import { main } from "typed";
+import { covered } from "typed/covered";
+import { extra } from "typed/extra";
+import "prismjs/components/prism-jsx";
+import { highlight } from "prismjs";
+import { whole } from "parts";
+import { part } from "parts/sub";
+
+export const right = [main(1), covered(2), extra("any", 3), highlight("a"), whole(1), part("b")];
+export const wrong = [covered("2"), highlight(1), part(2)];
+`,
+        },
+        covering
+      )
+    ).toStrictEqual([
+      ...[
+        [3, 23, "typed", "typed/extra"],
+        [4, 8, "prismjs", "prismjs/components/prism-jsx"],
+        [6, 23, "parts", "parts"],
+      ].map(
+        ([line, column, name, entry]) =>
+          `src/components/uses.ts:${line}:${column} package-types ${name}'s types don't cover ${entry}, so what this file uses from it isn't type-checked.`
+      ),
+      // What the types cover is checked against them.
+      "src/components/uses.ts:10:31 TS2345",
+      "src/components/uses.ts:10:47 TS2345",
+      "src/components/uses.ts:10:56 TS2345",
+    ]);
+  });
+
+  it("type an entry loosely, with a warning in each file that imports it, where its package has no types or they are too large to check", () => {
+    const files = {
+      "src/components/uses.ts": `import { anything } from "untyped";
+
+export const fine = anything(1, "a");
+`,
+      "src/components/other.ts": `export const other = async () => await import("untyped");
+`,
+    };
+    const loose = { entries: ["untyped"], direct: {}, edges: {} };
+
+    expect({
+      untyped: checkedWith(
+        files,
+        packageTypes({}, { ...loose, loose: ["untyped"] })
+      ),
+      tooLarge: checkedWith(
+        files,
+        packageTypes({}, { ...loose, tooLarge: ["untyped"] })
+      ),
+    }).toStrictEqual({
+      untyped: [
+        "src/components/uses.ts:1:26 package-types untyped has no types among the App's approved packages, so what this file uses from it isn't type-checked.",
+        "src/components/other.ts:1:47 package-types untyped has no types among the App's approved packages, so what this file uses from it isn't type-checked.",
+      ],
+      tooLarge: [
+        "src/components/uses.ts:1:26 package-types untyped's types are too large to check with the App's other packages, so what this file uses from it isn't type-checked.",
+        "src/components/other.ts:1:47 package-types untyped's types are too large to check with the App's other packages, so what this file uses from it isn't type-checked.",
+      ],
+    });
+  });
+
+  it("are all typed loosely, without a warning, in a check of the App's own declaration files, which checks every declaration file it reads, as the compiler declares each approved entry", () => {
+    expect(
+      checkedWith(
+        {
+          // The compiler's declaration of every approved entry (worker.ts
+          // `packageDeclarations`), which such a check keeps.
+          ".grasp/packages.d.ts": 'declare module "charts";\n',
+          "src/types.d.ts": "export type Height = number;\n",
+          "src/components/uses.ts": `import { bar } from "charts";
+
+export const unchecked = bar("1");
+`,
+        },
+        linked
+      )
+    ).toStrictEqual([]);
+  });
+});
+
+describe("a check's memory", () => {
+  it("is the same from one run to the next: tsrs asks the host for no random bytes, so nothing it allocates is seeded from them", () => {
+    const random = vi.spyOn(crypto, "getRandomValues");
+    const files = {
+      "src/components/uses.ts": `import { bar } from "charts";
+import type { Unit } from "units";
+
+export const used: Unit = "a";
+export const charted = bar(1);
+`,
+    };
+    try {
+      const peaks = Array.from(
+        { length: 3 },
+        () =>
+          typeCheck(tsrs, kit, {
+            ...typeCheckRequest(files, given),
+            packages: linked,
+          }).memoryBytes
+      );
+
+      expect({
+        random: random.mock.calls.length,
+        peaks: new Set(peaks).size,
+      }).toStrictEqual({ random: 0, peaks: 1 });
+    } finally {
+      random.mockRestore();
+    }
   });
 });
