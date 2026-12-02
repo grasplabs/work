@@ -77,8 +77,8 @@ const literalSegment = /^[A-Za-z0-9._~-]+$/u;
 
 /**
  * A parameter segment: one plain name, maybe after a literal prefix that
- * ends in a colon, which the value never holds (`19:{chat}`, as every Teams
- * chat's ID starts, the template's own as the SDK has it).
+ * ends in a colon, which the value never holds (`19:{chat}`, as some IDs
+ * start, the template's own as the SDK has it).
  */
 const parameterSegment =
   /^(?:[A-Za-z0-9._~-]+:)?\{(?<name>[A-Za-z_]\w{0,63})\}$/u;

@@ -23,6 +23,7 @@ import { mockIdp } from "./idp.ts";
 import { team } from "./onboarding-team.ts";
 import { signInConfig } from "./sign-in-config.ts";
 import { auditedDuring, outcome, signedInApi, withSignIn } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // Commands from Grasp's admin (src/admin-command.ts): every change staff
 // make to a company's onboarding, from the admin. The ways it can fail,
@@ -112,7 +113,7 @@ describe("commands from Grasp's admin", { timeout: 60_000 }, () => {
     );
     const noId = JSON.stringify({ ...envelopeOf(pause), id: "again" });
     const signedFor = async (purpose: string) =>
-      await commandSignature(body, env.BETTER_AUTH_SECRET, purpose);
+      await commandSignature(body, adminCallSecret(), purpose);
     const tries: { body: string; signature: string | null; method?: string }[] =
       [
         { body, signature: null },

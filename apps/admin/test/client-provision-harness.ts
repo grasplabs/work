@@ -58,6 +58,7 @@ export const api = cloudflareApi({ token, retryDelayMs: 0 });
 export const secrets: DeploySecrets = {
   routerKey: "test-router-key",
   clientKey: "test-client-key",
+  adminKey: "test-admin-key",
   shared: {
     connect: {
       COMPOSIO_API_KEY: "composio",
@@ -506,7 +507,12 @@ export const routed = async (clientId: string): Promise<boolean> =>
 
 /** The secrets each Worker runs with: derived for the client, and connect's shared one. */
 export const wanted = {
-  core: ["ROUTER_SECRET", "BETTER_AUTH_SECRET", "CAPABILITY_SIGNING_KEY"],
+  core: [
+    "ROUTER_SECRET",
+    "BETTER_AUTH_SECRET",
+    "CAPABILITY_SIGNING_KEY",
+    "ADMIN_CALL_SECRET",
+  ],
   connect: [
     "CAPABILITY_SIGNING_KEY",
     "TOKEN_ENCRYPTION_KEY",

@@ -185,6 +185,11 @@
       "secret_name": "CLIENT_KEY",
     },
     {
+      "binding": "ADMIN_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "ADMIN_KEY",
+    },
+    {
       "binding": "ENTRA_CLIENT_SECRET",
       "store_id": "account-secrets-store",
       "secret_name": "ENTRA_CLIENT_SECRET",
@@ -389,6 +394,11 @@
           "binding": "CLIENT_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "CLIENT_KEY_STAGING",
+        },
+        {
+          "binding": "ADMIN_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "ADMIN_KEY_STAGING",
         },
         {
           "binding": "ENTRA_CLIENT_SECRET",

@@ -89,6 +89,7 @@ const standInsForLookups = () => {
 const secrets: DeploySecrets = {
   routerKey: "test-router-key",
   clientKey: "test-client-key",
+  adminKey: "test-admin-key",
   shared: { connect: { COMPOSIO_API_KEY: "composio" } },
 };
 

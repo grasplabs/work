@@ -11,7 +11,7 @@ import {
 } from "@grasp-os/shared/onboarding-summary";
 import type { OnboardingSummary } from "@grasp-os/shared/onboarding-summary";
 
-import { consoleSigned } from "../console-signed.ts";
+import { adminSigned } from "../console-signed.ts";
 import { errorResponse } from "../errors.ts";
 import { gateView } from "./gate.ts";
 import { closesOn } from "./rules.ts";
@@ -91,7 +91,7 @@ export const onboardingSummaryResponse = async (
       requestId
     );
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: onboardingSummaryPurpose,
     schema: onboardingSummaryRequestSchema,
     maxBytes: onboardingSummaryMaxBytes,

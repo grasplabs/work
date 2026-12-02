@@ -13,6 +13,10 @@ ROUTER_SECRET=
 # people in through a local fake IdP (scripts/dev.ts): any email at
 # acme.test, and admin@acme.test as an admin.
 BETTER_AUTH_SECRET=
+# What the admin's signed calls are checked against: the seeds sign their
+# admin commands with it (scripts/seed/admin-command.ts). Any random value
+# of at least 32 characters, e.g. `openssl rand -base64 32`.
+ADMIN_CALL_SECRET=
 # Signs the capability each call to connect carries. The same value as in
 # apps/connect/.dev.vars; at least 32 characters, e.g. `openssl rand -base64 32`.
 CAPABILITY_SIGNING_KEY=

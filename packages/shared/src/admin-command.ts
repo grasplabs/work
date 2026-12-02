@@ -25,7 +25,7 @@ import {
 //
 // A command is delivered, not called: today the admin posts it straight to
 // the company's core, signed with the key both derive from the client's
-// auth secret for this purpose alone, as it asks for the snapshot. An
+// admin call secret for this purpose alone, as it asks for the snapshot. An
 // on-prem core that only connects out will fetch its pending commands
 // instead and hand them to the same handler. So a command never answers
 // with data: what changed shows in the next snapshot, and it applies once

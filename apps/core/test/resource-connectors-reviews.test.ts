@@ -34,7 +34,7 @@ import {
   withOutput,
 } from "./resource-connectors-harness.ts";
 import type { Mailer } from "./resource-connectors-harness.ts";
-import { connectDb } from "./test-env.ts";
+import { adminCallSecret, connectDb } from "./test-env.ts";
 
 // An App's connector resources reach an outside system only through
 // connect, under a binding an admin approved and the App's own connection
@@ -206,6 +206,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     const secrets = [
       env.CAPABILITY_SIGNING_KEY,
       env.BETTER_AUTH_SECRET,
+      adminCallSecret(),
       "access.",
       "refresh.",
       "Bearer",

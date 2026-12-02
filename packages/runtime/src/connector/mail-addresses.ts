@@ -5,7 +5,7 @@ import { decodeWords } from "postal-mime";
 // (4.4) and UTF-8 text (RFC 6532). They decide whose mail counts as a
 // run's own and who a message reaches, so nothing is guessed: a header the
 // grammar doesn't read names no mailbox at all. Here, not in a connector,
-// so connect reads the headers of the mail it watches (google-events.ts)
+// so connect's event watch reads the headers of the mail it watches
 // without running any connector's code outside its isolate.
 //
 // A hand-written reader, not a package's: the mail parsers that run on

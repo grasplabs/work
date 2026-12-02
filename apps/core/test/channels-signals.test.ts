@@ -7,7 +7,6 @@ import type { AdminStephenSignals } from "@grasp-os/shared/admin-snapshot";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { says } from "./agent-chat.ts";
@@ -21,6 +20,7 @@ import {
   uninstalledFor,
   watched,
 } from "./teams-door.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // How Stephen fares in the chat apps, as Grasp's admin reads it in the
 // admin snapshot (src/channels/signals.ts, src/admin-snapshot.ts): each
@@ -43,7 +43,7 @@ const snapshotNow = async () => {
     sentAt: new Date().toISOString(),
     staff: { email: "watch@grasp.test" },
   });
-  const key = await hkdfHmacKey(env.BETTER_AUTH_SECRET, adminSnapshotPurpose, [
+  const key = await hkdfHmacKey(adminCallSecret(), adminSnapshotPurpose, [
     "sign",
   ]);
   const signature = toHex(
