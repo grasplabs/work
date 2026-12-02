@@ -1469,15 +1469,28 @@ const othersSettled = async (
  * claim, so a call answered after its runner lost the client still clears
  * its own mark, never another's. A call with no answer (aborted, or the
  * connection lost) may still land, so its mark stays until it ages out.
+ *
+ * A removal of a Worker's stray secrets (`removal`, `removeStrays`) is
+ * marked under a key of its own for that Worker: an attempt goes on past
+ * one with no answer, and its next upload, another Worker's, must not
+ * take that mark's place. A later upload of that Worker that gives a
+ * secret back (another fingerprint) waits for it, so the removal can't
+ * land after it and take the secret away.
  */
 const sendHolding = async (
   context: ProvisionContext,
   { operation, held }: Loaded,
   send: (signal: AbortSignal) => Promise<void>,
-  { upload, same }: { upload: MarkedUpload; same: boolean }
+  {
+    upload,
+    same,
+    removal = false,
+  }: { upload: MarkedUpload; same: boolean; removal?: boolean }
 ): Promise<void> => {
   const { db } = context;
-  const sender = senderOf(held);
+  const sender = removal
+    ? `${senderOf(held)}:removal:${upload.script}`
+    : senderOf(held);
   await othersSettled(context, { operation, held }, same ? upload : undefined);
   const marked = await db
     .update(clientProvisions)
@@ -2286,18 +2299,21 @@ const removeStrays = async (
       async (signal) => {
         await removeTargetSecrets(api, target, strays, signal);
       },
-      mark
+      { ...mark, removal: true }
     );
   } catch (error) {
-    if (!(error instanceof CloudflareApiError)) {
+    // Only losing the client stops the attempt.
+    if (error instanceof ProvisionOperationError) {
       throw error;
     }
-    // A cleanup never fails a deploy whose upload is live: the strays stay
-    // noted, and on record with the step (`unremovedNames`), for the next
-    // run to remove.
+    // A cleanup never fails a deploy whose upload is live: refused, not
+    // answered or past its time, the strays stay noted, and on record with
+    // the step (`unremovedNames`), for the next run to remove; one that may
+    // still land stays marked (`sendHolding`).
     log.warn("deploy.secrets_unremoved", {
       script: target.scriptName,
       code: errorCode(error),
+      error: errorName(error),
       names: strays.join(","),
     });
     return { strays, removed: false, settings };

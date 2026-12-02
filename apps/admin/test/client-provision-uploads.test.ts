@@ -73,6 +73,20 @@ import { useStoreSecrets } from "./secrets-store.ts";
 
 mockCloudflareApi(token, cloudflare);
 
+/** The scripts the calls marked on client `clientId`'s operation still change. */
+const markedScripts = async (clientId: string): Promise<string[]> => {
+  const row = await db
+    .select({ sending: clientProvisions.sending })
+    .from(clientProvisions)
+    .where(eq(clientProvisions.clientId, clientId))
+    .get();
+  return Object.values(
+    z
+      .record(z.string(), z.object({ script: z.string().optional() }).loose())
+      .parse(JSON.parse(row?.sending ?? "{}"))
+  ).flatMap(({ script }) => (script === undefined ? [] : [script]));
+};
+
 describe("provisioning a placed client", () => {
   useStoreSecrets({ deployer: token });
 
@@ -1497,6 +1511,78 @@ describe("provisioning a placed client", () => {
     }).toStrictEqual({
       afterDeath: { onCore: false, recorded: [] },
       recorded: ["STRAY_KEY"],
+    });
+  });
+
+  it("keeps a removal of connect's secrets that got no answer marked past core's upload, as it may still land, and finishes the deploy", async () => {
+    const manifest = await importRelease();
+    const { account, clientId, held } = await setUp(manifest);
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    const { connect, core } = await scriptsOf(clientId);
+    // A stray on each: core is uploaded again after connect.
+    for (const script of [connect, core]) {
+      account.namespaces
+        .get(namespace)
+        ?.get(script)
+        ?.versions.at(-1)
+        ?.secrets.set("STRAY_KEY", "stray-value");
+    }
+    // Every try of connect's removal loses its connection.
+    for (let tried = 0; tried < 4; tried += 1) {
+      cloudflare.failNext(
+        (call) =>
+          call.method === "PATCH" &&
+          call.path.endsWith(`/scripts/${connect}/secrets-bulk`),
+        "network"
+      );
+    }
+
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+
+    await expect(markedScripts(clientId)).resolves.toStrictEqual([connect]);
+  });
+
+  it("finishes a deploy whose secrets' removal outlasted its time, keeping it marked as it may still land", async () => {
+    const manifest = await importRelease();
+    const { account, clientId, held } = await setUp(manifest);
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    const { connect } = await scriptsOf(clientId);
+    const onConnect = (): Map<string, string> =>
+      account.namespaces.get(namespace)?.get(connect)?.versions.at(-1)
+        ?.secrets ?? new Map<string, string>();
+    onConnect().set("STRAY_KEY", "stray-value");
+    // The removal goes unanswered until the test ends.
+    const answered = Promise.withResolvers<boolean>();
+    cloudflare.beforeAnswering(
+      (call) =>
+        call.method === "PATCH" &&
+        call.path.endsWith(`/scripts/${connect}/secrets-bulk`),
+      async () => {
+        await answered.promise;
+      }
+    );
+    let after: unknown;
+    try {
+      const stopped = await failing(held, { ...unbound, sendTimeoutMs: 50 });
+      after = {
+        stopped,
+        held: onConnect().has("STRAY_KEY"),
+        marked: await markedScripts(clientId),
+      };
+    } finally {
+      answered.resolve(true);
+    }
+
+    expect(after).toMatchObject({
+      stopped: { code: "probe_unqualified" },
+      held: true,
+      marked: [connect],
     });
   });
 
