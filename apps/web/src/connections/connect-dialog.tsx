@@ -63,7 +63,7 @@ import type { AllowedTool } from "./tool-choices.ts";
 // Connecting an app, in one dialog wherever it opens (onboarding, the
 // Integrations page and panel, an app's page): the app's logo and name, what
 // happens, the one choice it takes, a trust line, and the main action pinned
-// in the footer. A native provider (Microsoft, Google) asks an admin who
+// in the footer. A native provider (a suite's connector) asks an admin who
 // uses it, then signs in. A connector an admin made from a URL is connected
 // as a native suite is: signing in at its server, or typing the key it
 // takes; one whose server is inside the company's own network only by an
