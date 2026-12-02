@@ -89,10 +89,19 @@ export const IntegrationAppPage = ({
     blockable,
     audiences,
   });
+  // In the catalog's order, as the card shows them before anything is
+  // picked, so the groups keep their places from one connection to the
+  // next; a tool the catalog doesn't list goes last.
+  const rank = new Map((app.tools ?? []).map(({ id }, index) => [id, index]));
+  const rankOf = (id: string): number => rank.get(id) ?? rank.size;
   const shown =
     chosen?.tools === undefined
       ? app
-      : { ...app, tools: chosen.tools, chosen: true };
+      : {
+          ...app,
+          tools: chosen.tools.toSorted((a, b) => rankOf(a.id) - rankOf(b.id)),
+          chosen: true,
+        };
   const { actions, dialogs } = useAppActions({
     integration,
     identity,

@@ -385,6 +385,19 @@ export interface AppPageProps extends AppActions {
 }
 
 /** One tool's control: its switch in the block view, its choice, or why it has none. */
+/** Why a tool, or every tool of a group, can't be chosen: blocked, or its kind of access off. */
+const Unavailable = ({
+  blocked,
+  words,
+}: {
+  blocked: boolean;
+  words: AppIntegrationWords;
+}) => (
+  <span {...stylex.props(styles.help)}>
+    {blocked ? words.blockedWord : words.unavailableWord}
+  </span>
+);
+
 const ToolControl = ({
   tool,
   editable,
@@ -416,11 +429,7 @@ const ToolControl = ({
   }
   if (tool.unavailable !== undefined) {
     return (
-      <span {...stylex.props(styles.help)}>
-        {tool.unavailable === "blocked"
-          ? words.blockedWord
-          : words.unavailableWord}
-      </span>
+      <Unavailable blocked={tool.unavailable === "blocked"} words={words} />
     );
   }
   return editable ? (
@@ -525,12 +534,22 @@ const GroupLine = ({
   ) : (
     <ChoiceWord choice={groupChoice(group)} words={words} />
   );
-  // Before it is connected nothing is set: the counts alone. A group none
-  // of whose tools can be chosen, and the block view's, have no choice.
-  const choice =
-    connected && onBlock === undefined && group.open.length > 0
-      ? control
-      : null;
+  // Before it is connected nothing is set: the counts alone, as in the
+  // block view. A group none of whose tools can be chosen says why.
+  let choice: ReactNode = null;
+  if (connected && onBlock === undefined) {
+    choice =
+      group.open.length > 0 ? (
+        control
+      ) : (
+        <Unavailable
+          blocked={group.tools.every(
+            ({ unavailable }) => unavailable === "blocked"
+          )}
+          words={words}
+        />
+      );
+  }
   const toolsId = useId();
   return (
     <div

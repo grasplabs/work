@@ -132,6 +132,9 @@ const linearTools = (): ConnectorToolView[] => {
   ];
 };
 
+/** The tools the catalog lists for Linear, in its order; none unless a test sets it. */
+const catalogOrder: { linear?: string[] } = {};
+
 /** What core was asked of a connection's tool choices, and the choices it holds. */
 const choiceAsks: {
   sets: {
@@ -291,15 +294,24 @@ const coreOf = (
       catalog,
       list: async (): Promise<ListedConnection[]> =>
         await Promise.resolve(connections),
-      catalogTools: async () =>
-        await Promise.resolve([
-          {
-            name: "HUBSPOT_LIST_CONTACTS",
-            description: null,
-            inputs: [],
-            readOnly: true,
-          },
-        ]),
+      catalogTools: async (_source: string, id: string) =>
+        await Promise.resolve(
+          id === linear.id && catalogOrder.linear !== undefined
+            ? catalogOrder.linear.map((name) => ({
+                name,
+                description: null,
+                inputs: [],
+                readOnly: true,
+              }))
+            : [
+                {
+                  name: "HUBSPOT_LIST_CONTACTS",
+                  description: null,
+                  inputs: [],
+                  readOnly: true,
+                },
+              ]
+        ),
       audiences: async () => await Promise.resolve(choiceAsks.audiences),
       connectorTools: async (): Promise<ConnectorToolView[]> => {
         toolAsks.reads += 1;
@@ -474,6 +486,7 @@ const unmounted = (): void => {
   choiceAsks.reads = [];
   choiceAsks.choices = new Map();
   choiceAsks.audiences = [];
+  catalogOrder.linear = undefined;
 };
 
 /** What a reader hears of `element`: its text, leaving out what is hidden from them. */
@@ -538,6 +551,12 @@ const openGroup = async (name: string): Promise<void> => {
     )
   );
 };
+
+/** The card's group lines, each as a reader hears it, while none is open. */
+const groupLines = (): string[] =>
+  [...document.querySelectorAll('[data-slot="app-group"]')].map((each) =>
+    wordsOf(each)
+  );
 
 /** The card's tool lines, each as a reader hears it. */
 const toolLines = (): string[] =>
@@ -857,12 +876,13 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("shows a blocked tool and one whose kind of access is off with no choice, and tells only an admin where to turn the kind on", async () => {
+  it("shows a blocked tool and one whose kind of access is off with no choice, says why for a group with nothing to choose, and tells only an admin where to turn the kind on", async () => {
     await shown(
       `/connectors/connector:${linear.id}`,
       [ownLinear],
       person({ role: "user" })
     );
+    const groups = groupLines();
     await openGroup("Issues");
     await openGroup("Other");
     const lines = toolLines();
@@ -870,9 +890,14 @@ describe("the Connectors pages, back from a sign-in", () => {
     await shown(`/connectors/connector:${linear.id}`, [sharedLinear]);
 
     expect({
+      groups,
       lines,
       admin: notes().at(-1),
     }).toStrictEqual({
+      groups: [
+        "Issues2 read · 1 changeNever",
+        "Other1 read · 0 changeBlocked by an admin",
+      ],
       lines: [
         "Create issueNever",
         "List issuesNever",
@@ -882,6 +907,22 @@ describe("the Connectors pages, back from a sign-in", () => {
       admin:
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need. You can turn it on under Agents, on the company's first agent's page, under Access.",
     });
+  });
+
+  it("keeps a connection's tools, and so its groups, in the catalog's order, as they stand before it is picked", async () => {
+    catalogOrder.linear = ["get_issue", "list_issues", "create_issue"];
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      [ownLinear],
+      person({ role: "user" })
+    );
+    await openGroup("Issues");
+
+    expect(toolLines()).toStrictEqual([
+      "Get issueNot available yet",
+      "List issuesNever",
+      "Create issueNever",
+    ]);
   });
 
   it("shows a signed-out connection's tools as counts, with nothing to choose or allow until it is signed in to again", async () => {
