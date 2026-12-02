@@ -416,6 +416,13 @@ export default defineConfig({
         rules: { "grasp/no-unbounded-rpc-target": "error" },
       },
       {
+        // A Durable Object of core's uses its own env, which refuses a stub
+        // of the object itself (apps/core/src/durable-objects.ts
+        // `objectEnv`): never its constructor's raw one, nor a copy.
+        files: ["apps/core/src/**"],
+        rules: { "grasp/object-own-env": "error" },
+      },
+      {
         // Core's imports: RpcTarget only through the bounded base, and the
         // Brain's only as the patterns above allow.
         files: ["apps/core/src/**"],

@@ -1600,7 +1600,7 @@ export class Onboarding extends CoreObject {
     // it is first made it takes the flow staff chose when they added the
     // company (`ONBOARDING_START`), so that is in place before anyone
     // signs in; from then on the flow is only what staff set (`setFlow`).
-    const start = startingFlowOf(env.ONBOARDING_START);
+    const start = startingFlowOf(this.env.ONBOARDING_START);
     this.#db
       .insert(onboarding)
       .values({ id: 1, flow: start === null ? null : JSON.stringify(start) })

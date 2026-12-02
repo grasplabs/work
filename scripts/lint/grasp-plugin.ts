@@ -74,6 +74,9 @@
  * the feature's own and the file's: never to an element of the page
  * (`div`, which takes `stylex.props`) or a component of another package
  * (the kit's, the router's `Link`), whose `style` is an inline style.
+ *
+ * object-own-env: a Durable Object of core's uses its own env, never the
+ * runtime's shared one or a copy (object-own-env.ts).
  */
 import shadcnLint from "@shadcn/lint";
 
@@ -85,6 +88,7 @@ import {
 } from "./layout-style.ts";
 import type { StyleContext, StyleNode } from "./layout-style.ts";
 import { findScrollbar } from "./no-scrollbars.ts";
+import { objectOwnEnv } from "./object-own-env.ts";
 import { findOldProductName } from "./old-product-name.ts";
 import { durationMs, findSlowClass, LIMIT_MS } from "./slow-motion.ts";
 import type { MotionUnit } from "./slow-motion.ts";
@@ -1010,5 +1014,6 @@ export default {
     "no-slow-motion": noSlowMotion,
     "no-class-strings": noClassStrings,
     "no-unexplained-json": noUnexplainedJson,
+    "object-own-env": objectOwnEnv,
   },
 };
