@@ -3,7 +3,6 @@ import type { BlueprintId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { CatalogContractDefinition } from "@grasp-os/shared/workflow-resources";
-import { DurableObject } from "cloudflare:workers";
 
 import type { BuiltinBlueprint } from "#blueprints";
 import blueprintsDigest from "#blueprints-digest";
@@ -15,7 +14,7 @@ import {
 } from "./app-blueprints.ts";
 import { installShippedSkills } from "./brain-skills.ts";
 import coreMigrations from "./db/core/migrations/meta/_journal.json" with { type: "json" };
-import { inJurisdiction } from "./durable-objects.ts";
+import { CoreObject, inJurisdiction } from "./durable-objects.ts";
 import { releaseContracts } from "./release-contracts.ts";
 import { shippedSkills } from "./shipped-skills.ts";
 import type { ShippedSkill } from "./shipped-skills.ts";
@@ -243,7 +242,7 @@ export const installBuiltins = async (
 };
 
 /** The singleton that installs the release's built-ins. */
-export class Builtins extends DurableObject<Env> {
+export class Builtins extends CoreObject {
   #installing: Promise<boolean> | undefined;
 
   /**

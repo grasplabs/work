@@ -17,7 +17,6 @@ import type {
 import { jsonVar } from "@grasp-os/shared/config";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { DurableObject } from "cloudflare:workers";
 import {
   and,
   asc,
@@ -50,7 +49,7 @@ import type {
 import migrations from "./db/audit-log/migrations/migrations.js";
 import { activeWeeks, archives, events } from "./db/audit-log/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
-import { inJurisdiction } from "./durable-objects.ts";
+import { CoreObject, inJurisdiction } from "./durable-objects.ts";
 
 /** How many entries one read returns at most. */
 const pageSize = 500;
@@ -424,7 +423,7 @@ const entryColumns =
  * appended again (an outbox removes an event once the log has it, long
  * before retention).
  */
-export class AuditLog extends DurableObject<Env> {
+export class AuditLog extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
 
   /** Whether this instance found the retention alarm set, or set it. */
