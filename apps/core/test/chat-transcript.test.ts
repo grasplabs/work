@@ -4,6 +4,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import type { ChatSession } from "../src/chat-session.ts";
 import { ChatTranscript } from "../src/chat-transcript.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
@@ -599,6 +600,116 @@ describe("what a chat is, in its own object", () => {
       state: false,
       asked: "agent.chat_not_found",
       files: "agent.chat_not_found",
+    });
+  });
+});
+
+/** Turn `at` of a chat as it is stored: a question, and its answer. */
+const storedTurn = (at: number) => [
+  {
+    message: {
+      role: "user",
+      content: [{ type: "text", text: `Question ${at} about the report` }],
+      timestamp: 1,
+    },
+  },
+  {
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: `Answer ${at}: by region.` }],
+      api: "grasp",
+      provider: "grasp",
+      model: "grasp",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: 1,
+    },
+  },
+];
+
+/**
+ * The rows of pi's log (its `pi_` tables) the chat's object's storage
+ * hands back while `read` runs in it, and whether it opened pi for it
+ * (`AgentConversation.shownUpTo`, 0 while pi isn't open).
+ */
+const piRowsOf = async (
+  object: ReturnType<typeof chatSession>,
+  read: (instance: ChatSession) => Promise<unknown>
+) =>
+  await runInDurableObject(object, async (instance, state) => {
+    const { sql } = state.storage;
+    const exec = sql.exec.bind(sql);
+    let rows = 0;
+    const counted = <T extends Record<string, SqlStorageValue>>(
+      query: string,
+      ...bindings: unknown[]
+    ): SqlStorageCursor<T> => {
+      const cursor = exec<T>(query, ...bindings);
+      if (!query.includes("pi_")) {
+        return cursor;
+      }
+      return new Proxy(cursor, {
+        get: (target, key) => {
+          if (key === "next") {
+            return () => {
+              const next = target.next();
+              rows += next.done === true ? 0 : 1;
+              return next;
+            };
+          }
+          if (key === "toArray") {
+            return () => {
+              const all = target.toArray();
+              rows += all.length;
+              return all;
+            };
+          }
+          // pi reads its rows by `next` and `toArray` alone.
+          const value: unknown = Reflect.get(target, key, target);
+          return value;
+        },
+      });
+    };
+    Object.defineProperty(sql, "exec", { configurable: true, value: counted });
+    try {
+      await read(instance);
+    } finally {
+      Object.defineProperty(sql, "exec", { configurable: true, value: exec });
+    }
+    return { rows, opened: conversationIn(instance).shownUpTo() > 0 };
+  });
+
+describe("a chat's transcript read on an object just woken", () => {
+  it("reads an older page of a long chat with as many rows of pi's log as one of a short chat, and never opens pi to read it", async () => {
+    /** An older page of a chat of `turns` turns, read as its object wakes. */
+    const olderPage = async (turns: number) => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const chat = await chatOf(userId, says("Noted."));
+      await chat.ask("Remember the gate code.");
+      const ids = await storedInChat(
+        chat.stub,
+        chat.chat.id,
+        userId,
+        Array.from({ length: turns }, (_, at) => storedTurn(at)).flat()
+      );
+      // Stored: the object restarted, and nothing woke it since.
+      return await piRowsOf(
+        objectOf(chat),
+        async (instance) => await instance.history(userId, ids[6] ?? 0)
+      );
+    };
+
+    const [short, long] = [await olderPage(10), await olderPage(400)];
+    expect({ long, opened: short.opened }).toStrictEqual({
+      long: short,
+      opened: false,
     });
   });
 });

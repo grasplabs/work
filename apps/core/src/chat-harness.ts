@@ -17,6 +17,7 @@ import {
   defineDocFamily,
   Harness,
   LiveDoc,
+  ROOT_CONVERSATION_ID,
   ToolResultEntry,
 } from "@earendil-works/pi-durable";
 import type {
@@ -1261,6 +1262,162 @@ const decidedOf = (
   };
 };
 
+/** Which of a chat's entries a read of its transcript takes (`shownIn`). */
+interface ShownRange {
+  after?: number;
+  before?: number;
+  order: "ascending" | "descending";
+}
+
+/**
+ * Whether `entry`, one the chat shows up to `through`, is a response a
+ * restart cut short that pi asked for again (`cutAttempt`), judged by the
+ * entries after it up to there, as the sync judged it.
+ */
+const cutShort = async (
+  conversation: Conversation,
+  through: EntryId,
+  entry: EntryRecord
+): Promise<boolean> => {
+  const [message] = entry.model ?? [];
+  if (
+    entry.kind !== "pi.assistant" ||
+    message?.role !== "assistant" ||
+    message.stopReason !== "aborted"
+  ) {
+    return false;
+  }
+  let cursor: Cursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- page after page, rare
+    const page = await conversation.entries(
+      {
+        order: "ascending",
+        minEntryId: idOf(entry.id + 1),
+        maxEntryId: through,
+      },
+      20,
+      cursor,
+      context
+    );
+    const cut = cutAttempt(entry, page.items, false);
+    if (page.items.some(({ kind }) => turnKinds.has(kind))) {
+      return cut === true;
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return false;
+};
+
+/**
+ * What the chat of `conversation` shows of its entries after entry `after`
+ * and before entry `before` (each bound left out, none for no bound), up
+ * to the last it shows (`through`, `ShownDoc`), in `order`: each entry's
+ * messages, in order (`shownOf`), at most `limit` entries that show any.
+ * Read from pi's own history (`Conversation.entries`), never a copy of it.
+ */
+const shownIn = async (
+  conversation: Conversation,
+  through: EntryId | null,
+  range: ShownRange,
+  limit: number
+): Promise<ShownMessage[][]> => {
+  const newest =
+    through === null
+      ? undefined
+      : Math.min(through, (range.before ?? Number.POSITIVE_INFINITY) - 1);
+  if (
+    through === null ||
+    newest === undefined ||
+    (range.after ?? 0) >= newest
+  ) {
+    return [];
+  }
+  const shown: ShownMessage[][] = [];
+  let cursor: Cursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- page after page
+    const page = await conversation.entries(
+      {
+        order: range.order,
+        ...(range.after === undefined
+          ? {}
+          : { minEntryId: idOf(range.after + 1) }),
+        maxEntryId: idOf(newest),
+      },
+      Math.min(Math.max(limit, 4), 100),
+      cursor,
+      context
+    );
+    for (const entry of page.items) {
+      const messages =
+        // oxlint-disable-next-line no-await-in-loop -- rare: a response cut short
+        (await cutShort(conversation, through, entry)) ? [] : shownOf(entry);
+      if (messages.length > 0) {
+        shown.push(messages);
+        if (shown.length >= limit) {
+          return shown;
+        }
+      }
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return shown;
+};
+
+/**
+ * The chat's transcript as its pi's log holds it, read by a Harness open
+ * for reading only (pi's `readOnly`): it recovers, resumes and writes
+ * nothing, so a read of a chat whose pi isn't open never starts its turn
+ * again, and reads only the rows it shows. What it shows is what the
+ * chat's own pi last showed (`ShownDoc`), which nothing moves until that
+ * pi opens again.
+ */
+export const openViewer = async (
+  storage: Storage
+): Promise<{
+  shown: (range: ShownRange, limit: number) => Promise<ShownMessage[][]>;
+  close: () => Promise<void>;
+}> => {
+  const harness = await Harness.open(
+    storage,
+    { models: createModels(), registry: createRegistry(), readOnly: true },
+    context
+  );
+  try {
+    // None yet for a chat pi never ran: it shows nothing.
+    const conversation = await harness.conversation(
+      ROOT_CONVERSATION_ID,
+      context
+    );
+    const shown = await harness.snapshot(ShownDoc, context);
+    const through = conversation === undefined ? null : (shown?.after ?? null);
+    // The reads under way, which a close waits for.
+    const reading = new Set<Promise<unknown>>();
+    return {
+      shown: async (range, limit) => {
+        if (conversation === undefined) {
+          return [];
+        }
+        const read = shownIn(conversation, through, range, limit);
+        reading.add(read);
+        try {
+          return await read;
+        } finally {
+          reading.delete(read);
+        }
+      },
+      close: async () => {
+        await Promise.allSettled(reading);
+        await harness.close(context);
+      },
+    };
+  } catch (error) {
+    await harness.close(context);
+    throw error;
+  }
+};
+
 export class ChatHarness {
   readonly #host: ChatHost;
   /** Its host's name for it, in what it logs. */
@@ -1563,96 +1720,9 @@ export class ChatHarness {
     return this.#shownThrough;
   }
 
-  /**
-   * What the chat shows of its entries after entry `after` and before
-   * entry `before` (each bound left out, none for no bound), up to the
-   * last it shows (`shownThrough`), in `order`: each entry's messages, in
-   * order (`shownOf`), at most `limit` entries that show any. Read from
-   * pi's own history (`Conversation.entries`), never a copy of it.
-   */
-  async shown(
-    range: {
-      after?: number;
-      before?: number;
-      order: "ascending" | "descending";
-    },
-    limit: number
-  ): Promise<ShownMessage[][]> {
-    const through = this.#shownThrough;
-    const newest =
-      through === null
-        ? undefined
-        : Math.min(through, (range.before ?? Number.POSITIVE_INFINITY) - 1);
-    if (newest === undefined || (range.after ?? 0) >= newest) {
-      return [];
-    }
-    const shown: ShownMessage[][] = [];
-    let cursor: Cursor | undefined;
-    do {
-      // oxlint-disable-next-line no-await-in-loop -- page after page
-      const page = await this.#conversation.entries(
-        {
-          order: range.order,
-          ...(range.after === undefined
-            ? {}
-            : { minEntryId: idOf(range.after + 1) }),
-          maxEntryId: idOf(newest),
-        },
-        Math.min(Math.max(limit, 4), 100),
-        cursor,
-        context
-      );
-      for (const entry of page.items) {
-        // oxlint-disable-next-line no-await-in-loop -- rare: a response cut short
-        const messages = (await this.#cutShort(entry)) ? [] : shownOf(entry);
-        if (messages.length > 0) {
-          shown.push(messages);
-          if (shown.length >= limit) {
-            return shown;
-          }
-        }
-      }
-      cursor = page.next;
-    } while (cursor !== undefined);
-    return shown;
-  }
-
-  /**
-   * Whether `entry`, one the chat shows up to (`shownThrough`), is a
-   * response a restart cut short that pi asked for again (`cutAttempt`),
-   * judged by the entries after it up to there, as the sync judged it.
-   */
-  async #cutShort(entry: EntryRecord): Promise<boolean> {
-    const [message] = entry.model ?? [];
-    const through = this.#shownThrough;
-    if (
-      entry.kind !== "pi.assistant" ||
-      message?.role !== "assistant" ||
-      message.stopReason !== "aborted" ||
-      through === null
-    ) {
-      return false;
-    }
-    let cursor: Cursor | undefined;
-    do {
-      // oxlint-disable-next-line no-await-in-loop -- page after page, rare
-      const page = await this.#conversation.entries(
-        {
-          order: "ascending",
-          minEntryId: idOf(entry.id + 1),
-          maxEntryId: through,
-        },
-        20,
-        cursor,
-        context
-      );
-      const cut = cutAttempt(entry, page.items, false);
-      if (page.items.some(({ kind }) => turnKinds.has(kind))) {
-        return cut === true;
-      }
-      cursor = page.next;
-    } while (cursor !== undefined);
-    return false;
+  /** What the chat shows of its entries (`shownIn`), up to the last it shows (`shownThrough`). */
+  async shown(range: ShownRange, limit: number): Promise<ShownMessage[][]> {
+    return await shownIn(this.#conversation, this.#shownThrough, range, limit);
   }
 
   /**
