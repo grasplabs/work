@@ -156,8 +156,12 @@ const responseHeadersDropped = new Set([
 const egressPropsSchema = z.strictObject({
   /** Which connector, for the log: its name and version. */
   connector: z.string().min(1),
-  /** The connection the call is on, which a rate limit pauses. */
-  connectionId: z.string().min(1),
+  /**
+   * The connection the call is on, which a rate limit pauses; null for a
+   * sign-in's read of its account's addresses, which is on no connection
+   * yet and pauses none, the account's connection either.
+   */
+  connectionId: z.string().min(1).nullable(),
   /** Which call, for the log: its capability's ID. */
   callId: z.string().min(1),
   /** The connector's hosts, as declared: templates unfilled. */
@@ -469,7 +473,7 @@ const sentWithSession = async (
     session,
     companyNetwork,
     connectionHosts,
-  }: EgressProps & { session: number },
+  }: EgressProps & { session: number; connectionId: string },
   method: string,
   send: (sent: EgressProps["credential"]) => Promise<Response | undefined>,
   credentials: EgressProps["credential"][]
@@ -586,10 +590,14 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
     };
     const credentials = [credential];
     let response =
-      carries && call.session !== undefined
+      carries && call.session !== undefined && call.connectionId !== null
         ? await sentWithSession(
             this.env,
-            { ...call, session: call.session },
+            {
+              ...call,
+              connectionId: call.connectionId,
+              session: call.session,
+            },
             method,
             send,
             credentials
@@ -650,12 +658,13 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
       return egressAnswer(egressKind.failed);
     }
     // The provider's answer, or its storage host's for a download.
-    const pausedSeconds = await pauseAsked(
-      this.env.DB,
-      call.connectionId,
-      response,
-      { connector, callId }
-    );
+    const pausedSeconds =
+      call.connectionId === null
+        ? undefined
+        : await pauseAsked(this.env.DB, call.connectionId, response, {
+            connector,
+            callId,
+          });
     return capped(
       response,
       answerHeaders(response, credentials),

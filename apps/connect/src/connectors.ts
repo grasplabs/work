@@ -139,11 +139,16 @@ export const nativeAction = (
   };
 };
 
-/** A native connector's server in a fresh isolate, its egress `props`. */
+/**
+ * A native connector's server in a fresh isolate, its egress `props`,
+ * read up to `maxBytes` an answer within `timeoutMs` in all.
+ */
 const serverWith = (
   env: Env,
   { code }: NativeConnector,
-  props: EgressProps
+  props: EgressProps,
+  maxBytes = nativeResponseBytes,
+  timeoutMs = callTimeoutMs
 ): NativeMcpServer => {
   const entrypoint = loadConnector(
     env.LOADER,
@@ -153,7 +158,8 @@ const serverWith = (
   return mcpServer(
     connectorEndpoint,
     async (request) => await entrypoint.fetch(request),
-    nativeResponseBytes
+    maxBytes,
+    timeoutMs
   );
 };
 
@@ -176,40 +182,53 @@ const isolateServer = async (
   });
 
 /**
- * The most an answer read for a sign-in's addresses may be, in bytes: a
- * profile or a list of addresses, never a file.
+ * The most an answer read for a sign-in's addresses may be, in bytes, the
+ * vendor's and the connector's alike: a profile or a list of addresses,
+ * never a file.
  */
 const addressesAnswerBytes = 64 * 1024;
+
+/**
+ * How long reading a sign-in's addresses may take in all: the person
+ * waits on it to connect, and a read that takes longer is one that failed.
+ */
+const addressesTimeoutMs = 10_000;
 
 /**
  * The server that reads the addresses of the account a sign-in just
  * signed in, with its new `credential`, in a fresh isolate of
  * `connector`: its egress lets through only the reads its sign-in
- * declares for them (`addresses` in its manifest), each answer small.
- * `connectionId` is the connection the account has, if it has one yet,
- * which a rate limit the reads meet pauses.
+ * declares for them (`addresses` in its manifest), each answer small,
+ * within `addressesTimeoutMs`. It is on no connection: a rate limit the
+ * reads meet pauses none, the account's own either, as a sign-in's
+ * lookup never has.
  */
 export const addressesServer = (
   env: Env,
   connector: NativeConnector,
   routes: readonly Route[],
   credential: EgressProps["credential"],
-  connectionHosts: Readonly<Record<string, string>>,
-  connectionId: string
+  connectionHosts: Readonly<Record<string, string>>
 ): NativeMcpServer =>
-  serverWith(env, connector, {
-    connector: connector.manifest.name,
-    connectionId,
-    callId: `addresses-${crypto.randomUUID()}`,
-    hosts: connector.manifest.hosts,
-    credentialHosts: connector.manifest.credentialHosts,
-    connectionHosts: { ...connectionHosts },
-    routes: [...routes],
-    values: {},
-    credential,
-    expiresAt: Date.now() + callTimeoutMs,
-    answerBytes: addressesAnswerBytes,
-  });
+  serverWith(
+    env,
+    connector,
+    {
+      connector: connector.manifest.name,
+      connectionId: null,
+      callId: `addresses-${crypto.randomUUID()}`,
+      hosts: connector.manifest.hosts,
+      credentialHosts: connector.manifest.credentialHosts,
+      connectionHosts: { ...connectionHosts },
+      routes: [...routes],
+      values: {},
+      credential,
+      expiresAt: Date.now() + addressesTimeoutMs,
+      answerBytes: addressesAnswerBytes,
+    },
+    addressesAnswerBytes,
+    addressesTimeoutMs
+  );
 
 /**
  * The MCP server for one call of a native action, in a fresh isolate of

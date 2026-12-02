@@ -35,10 +35,17 @@ export const accountAddressesMax = 50;
 
 const address = z.email().max(256);
 
+/**
+ * Most entries a reader's answer may list in each list, before its
+ * addresses are checked and the most kept are taken: an answer with more
+ * is no answer.
+ */
+const answerEntriesMax = 1000;
+
 /** A reader's answer, before its addresses are checked. */
 const answerSchema = z.strictObject({
-  receives: z.array(z.string()),
-  sends: z.array(z.string()),
+  receives: z.array(z.string().max(1024)).max(answerEntriesMax),
+  sends: z.array(z.string().max(1024)).max(answerEntriesMax),
 });
 
 /** An account's addresses: those it receives mail at, those it sends as. */
@@ -61,23 +68,27 @@ const addressesIn = (listed: readonly string[]): string[] => {
  * reader `provider`'s connector declares reads them: those it receives
  * mail at and those it sends as. Undefined where it declares none, and
  * when the read fails, so a reconnect keeps what was read before and a
- * new connection records that nothing was read. `connectionId` is the
- * connection the account has already, if any.
+ * new connection records that nothing was read.
  */
 export const accountAddressesOf = async (
   env: Env,
   provider: OAuthProviderConfig,
-  { accessToken, hosts = {} }: Pick<TokenSet, "accessToken" | "hosts">,
-  connectionId: string | undefined
+  { accessToken, hosts = {} }: Pick<TokenSet, "accessToken" | "hosts">
 ): Promise<AccountAddresses | undefined> => {
   // The release's own connector for the provider, never one added from a
-  // URL (`provider.connector`).
+  // URL (`provider.connector`), and only one whose connections are this
+  // provider's: a config that signs in as another's, with its server, has
+  // a token of its own that the other's reader never gets.
   const connector =
     provider.connector === undefined
       ? nativeConnector(provider.server)
       : undefined;
   const routes = connector?.manifest.addresses?.routes;
-  if (connector === undefined || routes === undefined) {
+  if (
+    connector === undefined ||
+    connector.manifest.provider !== provider.id ||
+    routes === undefined
+  ) {
     return undefined;
   }
   try {
@@ -86,9 +97,7 @@ export const accountAddressesOf = async (
       connector,
       routes,
       { ...bearer(accessToken), secret: accessToken },
-      hosts,
-      // Not stored yet: a rate limit it meets pauses nothing.
-      connectionId ?? `signing-in-${crypto.randomUUID()}`
+      hosts
     );
     const { receives, sends } = answerSchema.parse(
       await server.send(accountAddressesMethod, {})
