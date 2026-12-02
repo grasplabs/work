@@ -15,7 +15,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { useVoice } from "../voice/voice.ts";
+import { TopErrorBar } from "../frame/top-error.tsx";
+import { stopSpeaking, useVoice } from "../voice/voice.ts";
 import { SetupStepBody } from "./setup-steps.tsx";
 import type { SetupData } from "./setup-steps.tsx";
 import { steps } from "./setup.ts";
@@ -103,7 +104,17 @@ let root: Root | undefined;
  * and a way to read the page again, which draws the step anew.
  */
 const shown = async (
-  given: SetupData
+  given: SetupData,
+  {
+    at = "/",
+    readDirectory = async () =>
+      await Promise.reject(new Error("No directory here")),
+  }: {
+    /** Where the page opens: back from a sign-in, the connection in its address. */
+    at?: string;
+    /** What core answers when asked to read the directory. */
+    readDirectory?: () => Promise<never>;
+  } = {}
 ): Promise<{
   kept: RosterInput[];
   onward: () => number;
@@ -133,6 +144,8 @@ const shown = async (
       action: (session: {
         onboarding: {
           saveRoster: (roster: RosterInput) => Promise<OnboardingView>;
+          readDirectory: () => Promise<never>;
+          readDirectoryAccount: (connection: string) => Promise<never>;
         };
       }) => Promise<T>
     ): Promise<T> =>
@@ -142,6 +155,8 @@ const shown = async (
             kept.push(roster);
             return await Promise.resolve(view);
           },
+          readDirectory,
+          readDirectoryAccount: async () => await readDirectory(),
         },
       }),
   };
@@ -165,11 +180,13 @@ const shown = async (
   );
   const router = createRouter({
     routeTree: createRootRoute({ component: page }),
-    history: createMemoryHistory(),
+    history: createMemoryHistory({ initialEntries: [at] }),
     context: { core },
   });
   const tree = () => (
     <I18nProvider i18n={i18n}>
+      {/* The bar at the top, as the setup's frame shows it, with what went wrong. */}
+      <TopErrorBar />
       <RouterProvider router={router} />
       <Heard />
     </I18nProvider>
@@ -228,6 +245,8 @@ describe("the staff step's voice", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
+      // A line still being read when the test ends is no line of the next test's.
+      stopSpeaking();
     });
     root = undefined;
     document.body.replaceChildren();
@@ -273,5 +292,37 @@ describe("the staff step's voice", () => {
       ],
       onward: 0,
     });
+  });
+
+  it("shows what went wrong back from a sign-in whose directory can't be read, and never says the step's own line after it", async () => {
+    // Google's: a line Stephen said on arrival isn't said again in the visit, and the test
+    // before has him say Microsoft's.
+    const step = await shown(
+      {
+        ...data,
+        suites: ["google"],
+        directoryAccounts: [
+          {
+            id: "connection-1",
+            suite: "google",
+            tenant: "acme-tenant",
+            own: true,
+            status: "active",
+          },
+        ],
+      },
+      { at: "/?connection=connection-1" }
+    );
+    await after(10_000);
+    await step.drawAgain();
+    await after(10_000);
+
+    expect({
+      shows: document.body.textContent?.includes(
+        "I could not read Google just now."
+      ),
+      said,
+      onward: step.onward(),
+    }).toStrictEqual({ shows: true, said: [], onward: 0 });
   });
 });
