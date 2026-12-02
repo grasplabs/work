@@ -13,6 +13,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { cacheKeyOf } from "../src/build-cache.ts";
 import { inspectDraft } from "../src/draft-references.ts";
@@ -32,6 +33,7 @@ import { savedBuild } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
+import { agentWriting } from "./draft-writers.ts";
 import { makeLive } from "./live-version.ts";
 import {
   manifestEntry,
@@ -47,6 +49,7 @@ import {
 import { appWith, calledAs, failure, seal, sweptAway } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { auditedDuring, outcome } from "./sign-in.ts";
+import { startedChat } from "./started-chats.ts";
 
 // An App's approved npm packages, from GRA-1636's threat model: imported
 // in its pages and its server code as any package is, each bundled into
@@ -762,6 +765,61 @@ const shown = double("2");`)
     ]).toContainEqual(built);
   });
 
+  it("bring the draft's check to its packages' types within moments of their approval, with no edit: a wrong call written right after it is reported once they are ready", async () => {
+    const name = await typed();
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    await approved(fixture, [name]);
+    // Written right after the approval, before its types may be ready.
+    const { id: chatId } = await startedChat(fixture.owner, "Charts");
+    const { revision } = await draftOf(env, fixture.app);
+    const written = await saveDraft(
+      env,
+      fixture.app,
+      revision,
+      {
+        changes: {
+          "src/routes/index.tsx":
+            showing(`import { double } from ${JSON.stringify(name)};
+
+const shown = double("2");`),
+        },
+      },
+      await agentWriting(fixture.owner, chatId)
+    );
+
+    // The verdict the App's object keeps of its draft, read without
+    // asking for one: what its own build, once the types are ready, made.
+    await vi.waitFor(
+      async () => {
+        const kept = await runInDurableObject(
+          appPreview(env, fixture.app),
+          (_object, state) =>
+            state.storage.sql
+              .exec<{
+                revision: number;
+                outcome: string;
+                builds: string;
+              }>("SELECT revision, outcome, builds FROM gate_results")
+              .toArray()
+        );
+
+        expect(
+          kept.map(({ revision: at, outcome: verdict, builds }) => ({
+            at,
+            verdict,
+            typeError: builds.includes('"rule":"TS2345"'),
+          }))
+        ).toStrictEqual([
+          { at: written.revision, verdict: "refused", typeError: true },
+        ]);
+      },
+      { timeout: 60_000, interval: 250 }
+    );
+  });
+
   it("check against types resolved after the approval and pinned for the graph: loosely and silently before they are ready, or while the registry is down, keeping nothing; a newer @types changes nothing", async () => {
     const name = await definitelyTyped();
     const files = withPage(
@@ -809,6 +867,30 @@ const shown = triple("3");`)
     // Not ready (none kept, as this build sees it, and none pinned), and
     // the registry down: loose, silent, and kept by no one.
     await forget(true);
+    const handed: string[][] = [];
+    const checksOf = (worker: WorkerStub): WorkerStub =>
+      new Proxy(worker, {
+        get: (target, property): unknown =>
+          property === "getEntrypoint"
+            ? (...args: Parameters<WorkerStub["getEntrypoint"]>) =>
+                new Proxy(target.getEntrypoint(...args), {
+                  get: (entrypoint, method): unknown => {
+                    const value: unknown = Reflect.get(entrypoint, method);
+                    return method === "check" && typeof value === "function"
+                      ? async (...called: unknown[]): Promise<unknown> => {
+                          const [asked] = called;
+                          handed.push(
+                            typeof asked === "object" && asked !== null
+                              ? Object.keys(asked).toSorted()
+                              : []
+                          );
+                          return await Reflect.apply(value, entrypoint, called);
+                        }
+                      : value;
+                  },
+                })
+            : Reflect.get(target, property),
+      });
     const notReady = {
       ...down,
       FILES: new Proxy(env.FILES, {
@@ -823,6 +905,11 @@ const shown = triple("3");`)
           return typeof value === "function" ? value.bind(target) : value;
         },
       }),
+      // What the checker is handed: no sign of types not ready, only none.
+      LOADER: {
+        get: (worker, code) => checksOf(env.LOADER.get(worker, code)),
+        load: (code) => checksOf(env.LOADER.load(code)),
+      } satisfies WorkerLoader,
     };
     const loose = checkedAs(
       await buildPages(notReady, files.files, fixture.app)
@@ -851,11 +938,17 @@ const shown = triple("3");`)
 
     expect({
       loose,
+      handed:
+        handed.length > 0 &&
+        handed.every(
+          (keys) => keys.includes("files") && !keys.includes("packages")
+        ),
       checked,
       pinned: pinned.direct,
       again: again.direct,
     }).toStrictEqual({
       loose: [],
+      handed: true,
       checked: ["src/routes/index.tsx:4:22 TS2345"],
       pinned: { [name]: "1.0.0", [`@types/${name}`]: "1.0.0" },
       again: { [name]: "1.0.0", [`@types/${name}`]: "1.0.0" },

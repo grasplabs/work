@@ -594,7 +594,6 @@ const packageTypes = (
     // Read by core alone, to key a check.
     sha256: "0".repeat(64),
     blob,
-    pending: false,
   };
 };
 
@@ -646,10 +645,14 @@ const linked = packageTypes(
 );
 
 describe("an App's packages in its type check", () => {
-  it("are typed by their own types, or DefinitelyTyped's, each package's dependency at the version the lock links: a wrong use an error, a right one none", () => {
+  it("are typed by their own types, or DefinitelyTyped's, each package's dependency at the version the lock links, in place of the compiler's loose declarations: a wrong use an error, a right one none", () => {
     expect(
       checkedWith(
         {
+          // What the compiler declares of every approved entry, which a
+          // check handed their types replaces.
+          ".grasp/packages.d.ts":
+            'declare module "charts";\ndeclare module "units";\ndeclare module "plain";\n',
           "src/components/uses.ts": `import { bar, tall } from "charts";
 import { pad } from "plain";
 import type { Unit } from "units";
@@ -786,10 +789,13 @@ export const fine = anything(1, "a");
     });
   });
 
-  it("are all typed loosely, without a warning, in a check of the App's own declaration files, which checks every declaration file it reads", () => {
+  it("are all typed loosely, without a warning, in a check of the App's own declaration files, which checks every declaration file it reads, as the compiler declares each approved entry", () => {
     expect(
       checkedWith(
         {
+          // The compiler's declaration of every approved entry (worker.ts
+          // `packageDeclarations`), which such a check keeps.
+          ".grasp/packages.d.ts": 'declare module "charts";\n',
           "src/types.d.ts": "export type Height = number;\n",
           "src/components/uses.ts": `import { bar } from "charts";
 

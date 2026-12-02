@@ -171,6 +171,24 @@ export const filesOf = async (
 };
 
 /**
+ * Tells App `id`'s object its packages were approved (graph
+ * `graphHash`): it builds its draft anew, makes their types ready and
+ * builds it again with them (app-preview.ts `packagesApproved`). Logged,
+ * never thrown: for `waitUntil`, off the approving person's way.
+ */
+export const packagesApproved = async (
+  env: Env,
+  id: string,
+  graphHash: string
+): Promise<void> => {
+  try {
+    await appPreview(env, appIdSchema.parse(id)).packagesApproved(graphHash);
+  } catch (error) {
+    log.warn("preview.unprepared", { appId: id, ...errorFields(error) });
+  }
+};
+
+/**
  * Has App `id`'s preview build its draft as it is now through its gate
  * (app-preview.ts `prepare`), so whoever opens, calls, updates or checks
  * it next finds it built: after any change of what decides its build,

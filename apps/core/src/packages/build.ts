@@ -8,8 +8,6 @@ import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
-  entryPackage,
-  kitTyped,
   packageBuildAnswerSchema,
   packageErrors,
   packageTypesAnswerSchema,
@@ -748,30 +746,8 @@ const keptTypesOf = async (
   }
   const types = packageTypesSchema.parse(JSON.parse(text));
   const blob = await typesBlobOf(env, blobKey, types);
-  return blob === undefined ? undefined : { ...types, blob, pending: false };
+  return blob === undefined ? undefined : { ...types, blob };
 };
-
-/** The SHA-256 of no bytes: the blob of types not ready. */
-const emptySha256 =
-  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-
-/**
- * What a check is handed of approved `entries` while their graph's types
- * aren't ready (`appPackageTypes`): each typed loosely, without a warning,
- * and the check's result kept by no one.
- */
-const pendingTypes = (entries: readonly string[]): PackageTypes => ({
-  entries: entries.filter((entry) => !kitTyped(entryPackage(entry))),
-  direct: {},
-  edges: {},
-  loose: [],
-  tooLarge: [],
-  files: [],
-  size: 0,
-  sha256: emptySha256,
-  blob: new Uint8Array(),
-  pending: true,
-});
 
 /** How many times making a graph's types is tried, and the pause before the second (doubled before each after). */
 const typesTries = 3;
@@ -849,20 +825,20 @@ export const preparedInBackground = async (
 /**
  * The types App `app`'s check of its approved graph `graphHash`, the one
  * its build bundled (`appPackageModules`), is handed: the graph's, once
- * ready; until then every approved entry typed loosely, silently, a
- * result no one keeps (`pending`), while they are made in the background
- * (`preparePackageTypes`). A check never waits for, or fails on, types.
+ * ready; none until then, while they are made in the background
+ * (`preparePackageTypes`), should their start at its approval not have
+ * made them (app-preview.ts `packagesApproved`). A check never waits for,
+ * or fails on, types: handed none, it checks as one of an App without
+ * them does, and what it finds is never kept (pages.ts `pinnedTypes`).
  */
 export const appPackageTypes = async (
   env: PackageBuildEnv,
   app: string,
   graphHash: string
-): Promise<PackageTypes> => {
+): Promise<PackageTypes | undefined> => {
   const kept = await keptTypesOf(env, graphHash);
-  if (kept !== undefined) {
-    return kept;
+  if (kept === undefined) {
+    waitUntil(preparedInBackground(env, app, graphHash));
   }
-  waitUntil(preparedInBackground(env, app, graphHash));
-  const { lock } = await approvedLock(env, { type: "app", id: app }, graphHash);
-  return pendingTypes(lock.entries);
+  return kept;
 };

@@ -254,12 +254,6 @@ export interface PackageTypes {
   readonly size: number;
   readonly sha256: string;
   readonly blob: Uint8Array;
-  /**
-   * Whether the graph's types aren't ready yet (core's
-   * `appPackageTypes`): every entry is then typed loosely, without a
-   * warning, and no one keeps what the check finds.
-   */
-  readonly pending: boolean;
 }
 
 /**
@@ -754,33 +748,29 @@ const coveredOrWarned = (
 };
 
 /**
- * Adds the App's packages to a check's `memory`: their types where the
- * check reads them (`typed`, a check whose App files resolve names only
- * through `paths`, as the packages sit where any lookup would find
- * them), and the entries it types loosely declared as modules of no
- * types. A check of the App's own declaration files, which checks every
- * declaration file it reads, types them all loosely: theirs too would
- * take it past the ceiling, and the App code's parts check them.
+ * Adds the App's packages' types to a check's `memory` where the check
+ * reads them (a check whose App files resolve names only through `paths`,
+ * as the packages sit where any lookup would find them), and declares
+ * only the entries it types loosely as modules of no types, in place of
+ * the compiler's declaration of every approved entry (worker.ts
+ * `packageDeclarations`), which a check handed no types keeps as it is. A
+ * check of the App's own declaration files, which checks every
+ * declaration file it reads, keeps it too: their types would take it
+ * past the ceiling, and the App code's parts check them.
  */
 const withPackages = (
   memory: Record<string, Uint8Array | string>,
   packages: PackageTypes | undefined,
   typesRead: boolean
-): { typed: PackageTypes | undefined; loose: readonly string[] } => {
+): PackageTypes | undefined => {
   const typed = typesRead ? packages : undefined;
-  const loose =
-    typed === undefined
-      ? (packages?.entries ?? [])
-      : [...typed.loose, ...typed.tooLarge];
   if (typed !== undefined) {
     Object.assign(memory, placedPackages(typed));
-  }
-  if (loose.length > 0) {
-    memory[`/${looseDeclarations}`] = loose
+    memory[`/${looseDeclarations}`] = [...typed.loose, ...typed.tooLarge]
       .map((entry) => `declare module ${JSON.stringify(entry)};`)
       .join("\n");
   }
-  return { typed, loose };
+  return typed;
 };
 
 /** One run of tsc as `typeCheck` reads it: its exit, its JSON reply, what it said on stderr and the memory it grew to. */
@@ -970,10 +960,10 @@ export const typeCheck = (
   const declarationsChecked = (part ?? app).some((path) =>
     isAppDeclaration(path)
   );
-  const { typed, loose } = withPackages(
+  const typed = withPackages(
     memory,
     packages,
-    allowed !== undefined && !declarationsChecked && packages?.pending !== true
+    allowed !== undefined && !declarationsChecked
   );
   memory["/tsconfig.json"] = JSON.stringify({
     compilerOptions: {
@@ -992,7 +982,9 @@ export const typeCheck = (
     },
     files: [
       ...app.filter((path) => !typesOnly.has(path)),
-      ...(loose.length > 0 ? [looseDeclarations] : []),
+      ...(typed !== undefined && !app.includes(looseDeclarations)
+        ? [looseDeclarations]
+        : []),
     ].map((path) => `./${path}`),
   });
   const errors: string[] = [];

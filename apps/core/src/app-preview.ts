@@ -61,12 +61,13 @@ import { CoreObject, inJurisdiction } from "./durable-objects.ts";
 import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
+import { preparePackageTypes } from "./packages/build.ts";
 import {
   deletePreviewBuilds,
   deletePreviewModules,
   frameStaged,
 } from "./page-frame.ts";
-import { withinBuildWait } from "./pages.ts";
+import { pinnedTypes, withinBuildWait } from "./pages.ts";
 import type { AppAnswer } from "./plain-data.ts";
 import { buildFailed, refreshOf } from "./preview-build.ts";
 import { PreviewReports } from "./preview-reports.ts";
@@ -1097,6 +1098,37 @@ export class AppPreview extends CoreObject {
    * App's approved packages, which its builds bundle: built anew at the
    * draft's revision, every verdict before forgotten.
    */
+  /**
+   * Builds the draft anew once its App's packages were approved (graph
+   * `graphHash`), as their change asks, then, where it checked without
+   * their types, makes them ready (packages/build.ts
+   * `preparePackageTypes`) and builds it again with them: the draft's
+   * check converges to the typed verdict within moments of the approval,
+   * with no edit. Run in the background, never on the approving person's
+   * way; a preparation that fails is logged, and the next check starts it
+   * again.
+   */
+  async packagesApproved(graphHash: string): Promise<void> {
+    const { pinned } = await pinnedTypes(
+      async () => await this.prepare({ packages: true })
+    );
+    if (pinned) {
+      // Nothing it checked needed them, or they were ready.
+      return;
+    }
+    try {
+      await preparePackageTypes(this.env, this.#app, graphHash);
+    } catch (error) {
+      log.warn("packages.types_not_ready", {
+        appId: this.#app,
+        graphHash,
+        ...errorFields(error),
+      });
+      return;
+    }
+    await this.prepare({ packages: true });
+  }
+
   async prepare({ packages }: { packages?: true } = {}): Promise<
     Prepared | undefined
   > {
@@ -1284,12 +1316,17 @@ export class AppPreview extends CoreObject {
   ): Promise<GateAnswer> {
     const { revision } = draft;
     const shown = await this.#shownOf(draft);
-    const run = await this.#gateOf(shown);
+    // A verdict made before the App's package types were ready is never
+    // kept: the next to ask, and the build once they are, checks again.
+    const { value: run, pinned } = await pinnedTypes(
+      async () => await this.#gateOf(shown)
+    );
     const { outcome, builds, frame } = run;
     Object.assign(line, { outcome });
     if (
       outcome !== "unchecked" &&
       run.lasting &&
+      pinned &&
       this.#results.holds(generation)
     ) {
       this.#gate.keepVerdict(revision, base, approval, outcome, builds);
