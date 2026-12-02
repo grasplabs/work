@@ -597,8 +597,8 @@ const unstartedSql = () =>
  * keep their input and were never admitted, lapsed or not: deleted with
  * that input, which may come from what the chat can no longer read, each
  * recorded (`workflow.start.withdrawn`), as a held App write is withdrawn
- * (`ChatHeldCalls.withdraw`), all in one batch. Asked again, the same
- * start is held afresh. The IDs it withdrew.
+ * (`ChatHeldCalls.withdraw`), all in one batch, its chat told. Asked
+ * again, the same start is held afresh. The IDs it withdrew.
  */
 export const withdrawHeldStarts = async (
   env: Env,
@@ -634,10 +634,16 @@ export const withdrawHeldStarts = async (
     return [];
   }
   const results = await auditedBatch(env, db, [first, ...rest]);
-  return results.flatMap(
+  const withdrawn = results.flatMap(
     (result) =>
       withdrawnSchema.safeParse(result).data?.map(({ id: gone }) => gone) ?? []
   );
+  // Its page reads what waits again, without them.
+  const [row] = rows;
+  if (row !== undefined && withdrawn.length > 0) {
+    await tellChat(env, row);
+  }
+  return withdrawn;
 };
 
 /** Most lapsed held starts emptied at once. */
