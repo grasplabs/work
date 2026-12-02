@@ -16,9 +16,10 @@ import { styles } from "./styles.ts";
 // window, cropped by the frame's foot so it reads as a peek into the App; under it the App's
 // title (the link that opens it), a description of two lines at most, and where it stands. A "…"
 // at the title's end opens the card's own actions. The window shows the picture core keeps of the
-// App's current version (app-pictures.ts), read from where core serves it to those who may open
-// the App; with none, or one that won't load, it shows the App's mark and that there is no picture
-// yet. A running App per card was a whole second Grasp, so a picture stands in for it.
+// App (app-pictures.ts: taken of its draft over made-up records, pages/card-picture.ts; its
+// builders see the draft's, everyone else the live version's), read from where core serves it to
+// those who may see it; with none, or one that won't load, it shows the App's mark and that there
+// is no picture yet. A running App per card was a whole second Grasp, so a picture stands in for it.
 //
 // The card is one press (the title's link reaches over it) and one tab stop, with the "…" a
 // second; the link's focus rings the frame.
@@ -92,7 +93,7 @@ export const AppCard = ({
   description?: string;
   /** Where it stands, in one line. */
   meta: string;
-  /** Where its current version's picture is read (`AppOverview.picture`); null while it has none. */
+  /** Where its picture is read (`AppOverview.picture`); null while it has none. */
   picture: string | null;
   /** The scene its ground is drawn from, and the hue it is turned to (`appCardGroundOf`). */
   scene: Scene;

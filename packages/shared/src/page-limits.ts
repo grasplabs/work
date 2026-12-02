@@ -244,10 +244,13 @@ export const pageLimits = {
 export const pageFrameReady = "grasp:page-ready";
 
 /**
- * What the page posts the frame, with a `MessagePort`, to start the
- * page: `{ type, load, artifact, generation }`. The frame's document
- * holds the page's code already (core's page-frame.ts), for the build
- * its address named; it starts only if `artifact` is that build.
+ * What the page posts the frame to start the page: `{ type, load,
+ * artifact, generation }`, with four ports (its calls, its files, its
+ * links, the person's acts), or five for a frame started for an App's
+ * card picture (the fifth that picture's: the web app's page-picture.ts),
+ * whose clock stands still. The frame's document holds the page's code
+ * already (core's page-frame.ts), for the build its address named; it
+ * starts only if `artifact` is that build.
  */
 export const pageFrameMessage = "grasp:page";
 

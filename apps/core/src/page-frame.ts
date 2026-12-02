@@ -6,6 +6,7 @@ import {
   kitPreviewFiles,
   unbrotli,
 } from "@grasp-os/compiler";
+import { standInNow } from "@grasp-os/runtime/host";
 import {
   fromBase64Url,
   fromHex,
@@ -2241,6 +2242,23 @@ const reportActs = (port) => {
   apply(listen, window, ["pointerdown", pressed, true]);
   apply(listen, window, ["keydown", keyed, true]);
 };
+// A frame started for an App's card picture (five ports, the fifth the
+// picture's: the web app's page-picture.ts) draws its page at one moment,
+// the one its made-up records count back from, never the time it is taken.
+const standStill = () => {
+  const Clock = Date;
+  const at = ${standInNow};
+  const Still = function (...args) {
+    return new.target === undefined
+      ? apply(Clock.prototype.toString, new Clock(at), [])
+      : Reflect.construct(Clock, args.length === 0 ? [at] : args, new.target);
+  };
+  Still.prototype = Clock.prototype;
+  Still.now = () => at;
+  Still.parse = Clock.parse;
+  Still.UTC = Clock.UTC;
+  lock(window, "Date", { value: Still, writable: false });
+};
 const start = (event) => {
   const { data, ports } = event;
   if (
@@ -2248,11 +2266,14 @@ const start = (event) => {
     data?.type !== "${pageFrameMessage}" ||
     data.load !== load ||
     data.artifact !== bundle.artifact ||
-    ports.length !== 4
+    (ports.length !== 4 && ports.length !== 5)
   ) {
     return;
   }
   apply(unlisten, window, ["message", start]);
+  if (ports.length === 5) {
+    standStill();
+  }
   reportActs(ports[3]);
   const style = document.createElement("style");
   style.textContent = bundle.css;
@@ -2263,7 +2284,8 @@ const start = (event) => {
       bundle.entry,
       { load, artifact: bundle.artifact, generation: data.generation },
       ports[1],
-      ports[2]
+      ports[2],
+      ports[4]
     )
   );
 };

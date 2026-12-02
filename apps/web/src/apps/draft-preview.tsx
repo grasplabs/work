@@ -1,8 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 
+import { takeCardPicture } from "../pages/card-picture.ts";
 import { FrameLoading } from "../pages/frame-cover.tsx";
 import { PreviewFrame } from "../pages/page-frame.tsx";
 import type { FrameFix, FrameStatus, PageEnded } from "../pages/page-frame.tsx";
+import { useCore } from "../use-core.ts";
 import type { ReadOnlyShown } from "./app-workspace.tsx";
 import { PreviewCanvas } from "./preview-canvas.tsx";
 import type { PreviewWidth } from "./preview-controls.tsx";
@@ -74,10 +76,19 @@ export const DraftPreview = ({
   onStatus?: (status?: FrameStatus) => void;
 }) => {
   const { t } = useLingui();
+  const core = useCore();
   const point =
     shown !== undefined && "point" in shown ? shown.point : undefined;
   const version =
     shown !== undefined && "version" in shown ? shown.version : undefined;
+  // The draft as it is now runs, or took a change: its card's picture is
+  // taken in the background (card-picture.ts), never of a checkpoint or
+  // version opened read-only.
+  const pictured = (): void => {
+    if (shown === undefined) {
+      takeCardPicture(core, app, revision);
+    }
+  };
   return (
     <PreviewCanvas label={t`${name}, your version`} width={width ?? "desktop"}>
       <PreviewFrame
@@ -88,10 +99,18 @@ export const DraftPreview = ({
         version={version}
         revision={revision}
         {...(onEnded === undefined ? {} : { onEnded })}
-        {...(onRunning === undefined ? {} : { onRunning })}
+        onRunning={() => {
+          pictured();
+          onRunning?.();
+        }}
         {...(onReload === undefined ? {} : { onReload })}
         {...(onFix === undefined ? {} : { onFix })}
-        {...(onStatus === undefined ? {} : { onStatus })}
+        onStatus={(status) => {
+          if (status === "updated") {
+            pictured();
+          }
+          onStatus?.(status);
+        }}
       />
     </PreviewCanvas>
   );

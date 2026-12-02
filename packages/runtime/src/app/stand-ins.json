@@ -1,0 +1,396 @@
+{
+  "strings": {
+    "firstName": [
+      "Alex",
+      "Sam",
+      "Jamie",
+      "Robin",
+      "Kim",
+      "Noa",
+      "Lou",
+      "Charlie"
+    ],
+    "lastName": [
+      "Morgan",
+      "Rivera",
+      "Chen",
+      "Patel",
+      "Jansen",
+      "de Vries",
+      "Okafor",
+      "Lindqvist"
+    ],
+    "fullName": [
+      "Alex Morgan",
+      "Sam Rivera",
+      "Jamie Chen",
+      "Robin Patel",
+      "Kim Jansen",
+      "Noa de Vries",
+      "Lou Okafor",
+      "Charlie Lindqvist"
+    ],
+    "jobTitle": [
+      "Account manager",
+      "Office manager",
+      "Project lead",
+      "Controller",
+      "Support specialist",
+      "Buyer",
+      "HR advisor",
+      "Planner"
+    ],
+    "department": [
+      "Finance",
+      "Sales",
+      "Operations",
+      "Customer service",
+      "HR",
+      "Purchasing",
+      "IT",
+      "Marketing"
+    ],
+    "role": ["Owner", "Reviewer", "Approver", "Member", "Lead", "Viewer"],
+    "company": [
+      "Northwind Supplies",
+      "Bluebird Studio",
+      "Harbor & Co",
+      "Maple Logistics",
+      "Summit Partners",
+      "Riverside Foods",
+      "Cobalt Engineering",
+      "Fernway Health"
+    ],
+    "industry": [
+      "Logistics",
+      "Construction",
+      "Healthcare",
+      "Retail",
+      "Manufacturing",
+      "Professional services",
+      "Hospitality",
+      "Education"
+    ],
+    "costCentre": [
+      "CC-100 Head office",
+      "CC-210 Sales",
+      "CC-320 Warehouse",
+      "CC-410 Service",
+      "CC-520 Projects",
+      "CC-630 IT"
+    ],
+    "phone": [
+      "+1 202 555 0143",
+      "+1 202 555 0178",
+      "+1 202 555 0112",
+      "+1 202 555 0191",
+      "+1 202 555 0127",
+      "+1 202 555 0165"
+    ],
+    "website": [
+      "https://example.com",
+      "https://example.org",
+      "https://example.net",
+      "https://shop.example.com",
+      "https://www.example.org",
+      "https://portal.example.net"
+    ],
+    "street": [
+      "12 Canal Street",
+      "48 Market Lane",
+      "7 Station Road",
+      "103 Harbour Way",
+      "21 Mill Square",
+      "66 Orchard Avenue"
+    ],
+    "postcode": [
+      "1011 AB",
+      "2511 CD",
+      "3511 EF",
+      "5611 GH",
+      "9711 JK",
+      "6211 LM"
+    ],
+    "city": [
+      "Amsterdam",
+      "Rotterdam",
+      "Utrecht",
+      "Eindhoven",
+      "Groningen",
+      "Maastricht",
+      "Antwerp",
+      "Cologne"
+    ],
+    "country": [
+      "Netherlands",
+      "Belgium",
+      "Germany",
+      "France",
+      "Spain",
+      "Denmark"
+    ],
+    "currency": ["EUR", "USD", "GBP", "CHF", "SEK", "DKK"],
+    "paymentTerms": [
+      "14 days",
+      "30 days",
+      "Net 30",
+      "On receipt",
+      "60 days",
+      "21 days"
+    ],
+    "period": [
+      "January 2026",
+      "February 2026",
+      "March 2026",
+      "Q1 2026",
+      "Q4 2025",
+      "Week 11"
+    ],
+    "task": [
+      "Send the quote",
+      "Check the delivery",
+      "Update the planning",
+      "Call back the customer",
+      "Approve the invoice",
+      "Prepare the meeting",
+      "Review the contract",
+      "Order new stock"
+    ],
+    "project": [
+      "Office move",
+      "Website refresh",
+      "New warehouse",
+      "Customer portal",
+      "Year-end close",
+      "Fleet renewal",
+      "Onboarding plan",
+      "Supplier review"
+    ],
+    "priority": ["Low", "Normal", "Medium", "High", "Urgent", "Critical"],
+    "status": ["Open", "In progress", "Waiting", "Done", "Planned", "On hold"],
+    "tag": ["urgent", "follow-up", "internal", "customer", "q1", "review"],
+    "note": [
+      "Waiting for approval",
+      "Sent on Monday",
+      "Needs a second look",
+      "All set",
+      "Follow up next week",
+      "Checked and filed",
+      "Called, no answer",
+      "Agreed by phone"
+    ],
+    "description": [
+      "Quarterly maintenance of the main production line, including a safety check.",
+      "Replacement of the laptops in the sales team before the new season.",
+      "Monthly delivery of office supplies to all three locations.",
+      "Review of the service contract ahead of the renewal date.",
+      "Setup of the new customer portal with single sign-on.",
+      "Inventory count at the central warehouse after the stock move."
+    ],
+    "product": [
+      "Standing desk",
+      "Office chair",
+      "Laptop stand",
+      "Safety boots",
+      "Pallet wrap",
+      "Coffee beans 1 kg",
+      "LED panel",
+      "Label printer"
+    ],
+    "service": [
+      "Monthly maintenance",
+      "Cleaning service",
+      "IT support",
+      "Consulting hours",
+      "Installation",
+      "Training session"
+    ],
+    "unit": ["pcs", "hours", "boxes", "kg", "pallets", "m2"],
+    "warehouse": [
+      "Central warehouse",
+      "North depot",
+      "South depot",
+      "Store room A",
+      "Overflow hall",
+      "Returns bay"
+    ],
+    "asset": [
+      "Van 03",
+      "Forklift 2",
+      "Laptop 114",
+      "Printer 7",
+      "Truck 12",
+      "Drill set 4"
+    ],
+    "location": [
+      "Head office",
+      "Rotterdam site",
+      "North depot",
+      "Client site",
+      "Remote",
+      "Showroom"
+    ],
+    "leaveType": [
+      "Holiday",
+      "Sick leave",
+      "Parental leave",
+      "Special leave",
+      "Training",
+      "Compensation hours"
+    ],
+    "contractType": [
+      "Permanent",
+      "Fixed term",
+      "Freelance",
+      "Internship",
+      "Part-time",
+      "On call"
+    ],
+    "ticketSubject": [
+      "Cannot log in",
+      "Invoice not received",
+      "Delivery is late",
+      "Wrong item shipped",
+      "Request for a quote",
+      "Printer offline",
+      "Change of address",
+      "Question about my order"
+    ],
+    "channel": ["Email", "Phone", "Chat", "Web form", "Teams", "In person"],
+    "severity": ["Low", "Minor", "Medium", "Major", "High", "Critical"],
+    "ledgerAccount": [
+      "Office supplies",
+      "Travel",
+      "Software",
+      "Rent",
+      "Marketing",
+      "Consultancy",
+      "Utilities",
+      "Training"
+    ],
+    "budgetLine": [
+      "Hardware 2026",
+      "Events",
+      "Recruitment",
+      "Facilities",
+      "Licences",
+      "Fleet"
+    ],
+    "fileName": [
+      "contract-2026-03.pdf",
+      "quote-1042.pdf",
+      "photo-site-visit.jpg",
+      "timesheet-week-11.xlsx",
+      "minutes-board.docx",
+      "price-list-2026.pdf"
+    ],
+    "documentType": [
+      "Invoice",
+      "Contract",
+      "Quote",
+      "Report",
+      "Policy",
+      "Receipt"
+    ],
+    "label": [
+      "Alpha",
+      "Beta",
+      "Gamma",
+      "Delta",
+      "Epsilon",
+      "Zeta",
+      "Eta",
+      "Theta"
+    ]
+  },
+  "codes": {
+    "invoice": "INV",
+    "order": "ORD",
+    "quote": "QUO",
+    "ticket": "TCK",
+    "sku": "SKU",
+    "project": "PRJ",
+    "asset": "AST",
+    "employee": "EMP",
+    "code": "REF"
+  },
+  "stringNames": [
+    ["first name|given name|voornaam", "firstName"],
+    ["last name|surname|family name|achternaam", "lastName"],
+    ["job title|function|position|functie", "jobTitle"],
+    ["department|team|afdeling", "department"],
+    ["role|rol", "role"],
+    [
+      "company|organi[sz]ation|customer|client|supplier|vendor|account|klant|leverancier|bedrijf|relatie",
+      "company"
+    ],
+    ["industry|sector|branche", "industry"],
+    ["cost cent(?:re|er)|kostenplaats", "costCentre"],
+    ["phone|mobile|tel|telefoon", "phone"],
+    ["website|homepage|site url", "website"],
+    ["street|address|adres|straat", "street"],
+    ["postcode|postal code|zip", "postcode"],
+    ["city|town|plaats|stad", "city"],
+    ["country|land", "country"],
+    ["currency|valuta", "currency"],
+    ["payment terms?|terms|betaaltermijn", "paymentTerms"],
+    ["period|month|quarter|periode|maand", "period"],
+    ["ticket subject|subject|onderwerp|issue", "ticketSubject"],
+    ["task|todo|action|taak", "task"],
+    ["project", "project"],
+    ["priority|prioriteit", "priority"],
+    ["status|stage|state|fase", "status"],
+    ["tags?|labels?", "tag"],
+    ["description|details|omschrijving|beschrijving|body", "description"],
+    ["note|comment|remark|reason|message|opmerking|notitie", "note"],
+    ["product|item|article|artikel", "product"],
+    ["service|dienst", "service"],
+    ["unit|uom|eenheid", "unit"],
+    ["warehouse|depot|magazijn", "warehouse"],
+    ["asset|vehicle|machine|equipment|voertuig", "asset"],
+    ["location|site|office|locatie|vestiging", "location"],
+    ["leave type|absence|verlof", "leaveType"],
+    ["contract type|employment|dienstverband", "contractType"],
+    ["channel|source|kanaal", "channel"],
+    ["severity|impact|urgency|ernst", "severity"],
+    ["ledger|gl account|grootboek", "ledgerAccount"],
+    ["budget", "budgetLine"],
+    ["file ?name|attachment|bestand", "fileName"],
+    ["document type|doc type|kind|type", "documentType"],
+    [
+      "owner|assignee|contact|person|employee|manager|author|requester|medewerker|naam|name",
+      "fullName"
+    ],
+    ["title|label|heading|titel", "task"]
+  ],
+  "codeNames": [
+    ["invoice (?:number|no|nr|id)|invoice|factuur", "invoice"],
+    ["order (?:number|no|nr)|order|bestelling", "order"],
+    ["quote|offerte", "quote"],
+    ["ticket (?:number|no|nr)|ticket", "ticket"],
+    ["sku|article number|artikelnummer", "sku"],
+    ["project (?:number|code)", "project"],
+    ["asset (?:number|tag)", "asset"],
+    ["employee (?:number|id)|personeelsnummer", "employee"],
+    ["code|reference|ref|number|nummer|nr", "code"]
+  ],
+  "dateNames": "date|day|due|deadline|created|updated|start|end|from|until|at|on|datum|vervaldatum|van|tot",
+  "numberNames": [
+    [
+      "amount|total|price|cost|fee|value|revenue|salary|subtotal|bedrag|prijs|totaal|kosten",
+      25,
+      5000,
+      2
+    ],
+    ["vat|tax|btw", 0, 21, 0],
+    ["percent|percentage|rate|progress|share|discount|korting", 0, 100, 0],
+    ["quantity|qty|stock|units|pieces|aantal|voorraad", 1, 40, 0],
+    ["hours|uren|duration", 1, 40, 1],
+    ["days|dagen", 1, 25, 0],
+    ["score|rating|cijfer", 1, 10, 0],
+    ["probability|kans", 10, 90, 0],
+    ["count|number|total items", 0, 50, 0],
+    ["age|leeftijd", 21, 64, 0]
+  ],
+  "defaultNumber": [1, 100, 0]
+}
