@@ -31,6 +31,7 @@ import { z } from "zod";
 import bundled from "#connectors";
 
 import { connectionTokens } from "../src/db/schema.ts";
+import { sessionCredential } from "../src/session-login.ts";
 import { agentFor, callAs, someone } from "./connect.ts";
 import { smokeConnection } from "./smoke.ts";
 
@@ -178,16 +179,17 @@ const withOutputs = async (
 
 /**
  * The fixtures of connector `name`, recorded with `credential` (its API
- * key, or an access token taken as is) for each case `plan` lists, its
- * personal fields as `plan` names them, against `vendor`: where every
- * request that leaves connect goes. Only tools that only read are
- * recorded, so a recording run changes nothing at the vendor. A call that
- * doesn't end as its case says (one that fails where no error is named,
- * or an error case that succeeds) stops the run with why.
+ * key, an access token taken as is, or the fields its login asks for) for
+ * each case `plan` lists, its personal fields as `plan` names them,
+ * against `vendor`: where every request that leaves connect goes. Only
+ * tools that only read are recorded, so a recording run changes nothing
+ * at the vendor. A call that doesn't end as its case says (one that fails
+ * where no error is named, or an error case that succeeds) stops the run
+ * with why.
  */
 export const recordFixtures = async (
   name: string,
-  credential: string,
+  credential: string | Readonly<Record<string, string>>,
   plan: Fixtures,
   vendor: (request: Request) => Response | Promise<Response>
 ): Promise<Fixtures> => {
@@ -199,6 +201,16 @@ export const recordFixtures = async (
       );
     }
   }
+  const { signIn } = manifest;
+  // The connection's own credentials, which a recording never keeps: the
+  // key or token given; for a login, every field but the account, and
+  // each session connect logged in for, at the start or within a case,
+  // as the requests carried it.
+  const credentials: string[] = [];
+  const sessions = new Set<string>();
+  /** The header a login's session goes in, and what precedes it there. */
+  const sessionSent =
+    signIn?.kind === "login" ? sessionCredential(signIn.token, "") : undefined;
   const captured: Captured[] = [];
   // The vendor itself while recording; what is kept of it while outputs
   // are made, when nothing more is captured.
@@ -209,6 +221,12 @@ export const recordFixtures = async (
       const request = new Request(input, init);
       if (answering !== undefined) {
         return await answering(request);
+      }
+      if (sessionSent !== undefined) {
+        const carried = request.headers.get(sessionSent.header);
+        if (carried?.startsWith(sessionSent.value) === true) {
+          sessions.add(carried.slice(sessionSent.value.length));
+        }
       }
       const body = textOf(await request.clone().arrayBuffer());
       const response = await vendor(request);
@@ -224,13 +242,32 @@ export const recordFixtures = async (
     });
   try {
     const person = someone("admin");
-    const { signIn } = manifest;
-    // A key is connected as a person connects one, so whose account it is
-    // is recorded too; a token is taken as is.
+    // A key or a login's fields are connected as a person gives them, a
+    // key's account lookup recorded too; a token is taken as is.
     let connectionId: string;
     let onBehalfOf: string = person.userId;
     let account: Captured | undefined;
-    if (signIn?.kind === "api_key") {
+    if (signIn?.kind === "login") {
+      if (typeof credential === "string") {
+        throw new TypeError(`${name} signs in with a login: give its fields`);
+      }
+      credentials.push(
+        ...Object.entries(credential).flatMap(([field, value]) =>
+          field === signIn.account ? [] : [value]
+        )
+      );
+      ({ connectionId } = await exports.default.connectWithKey({
+        person,
+        provider: name,
+        scope: "shared",
+        fields: credential,
+      }));
+    } else if (typeof credential !== "string") {
+      throw new TypeError(
+        `${name} doesn't sign in with a login: give its key or token`
+      );
+    } else if (signIn?.kind === "api_key") {
+      credentials.push(credential);
       ({ connectionId } = await exports.default.connectWithKey({
         person,
         provider: name,
@@ -240,6 +277,7 @@ export const recordFixtures = async (
       const lookup = new URL(signIn.account.url).href;
       account = captured.find(({ url }) => new URL(url).href === lookup);
     } else {
+      credentials.push(credential);
       connectionId = await smokeConnection(manifest.provider, name, credential);
       onBehalfOf = "user-smoke";
     }
@@ -285,7 +323,11 @@ export const recordFixtures = async (
     }
     const { fixtures: kept, refuseKnownIn } = recordedFixtures(
       { ...(account === undefined ? {} : { account }), cases },
-      { credential, personal: plan.personal, secret: plan.secret ?? [] }
+      {
+        credentials: [...credentials, ...sessions],
+        personal: plan.personal,
+        secret: plan.secret ?? [],
+      }
     );
     const answerWith = (answer: (request: Request) => Promise<Response>) => {
       answering = answer;

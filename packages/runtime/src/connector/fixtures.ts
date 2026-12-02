@@ -15,9 +15,10 @@ import type { ToolErrorCode } from "./server.ts";
 // every form it shows in, and every string under a field the fixtures name
 // as personal, and every email address, is replaced by a stand-in, the
 // same one wherever it shows, so a recording still links what the vendor
-// linked. The connection's own credential, anywhere in any form, refuses
-// the recording, as does what the rule can't replace (a personal value
-// inside something encoded).
+// linked. The connection's own credentials (its key or token, or a
+// login's secret fields and every session it was given), anywhere in any
+// form, refuse the recording, as does what the rule can't replace (a
+// personal value inside something encoded).
 //
 // This is the second guard, and a denylist: it finds only the encodings
 // it knows. The first is that only tools that read are recorded, from an
@@ -349,9 +350,11 @@ const vendorDataOf = (exchange: Exchange): unknown[] => [
  *
  * Refused, rather than kept, when a case's arguments hold a personal
  * value (they're written by hand and sent as written, so call by an id),
- * or when what is kept carries the connection's `credential` in any form
- * at all (a vendor that echoes it is recorded from no case), or a secret
- * or personal value within base64 or percent-encoding. It records no output: the recorder
+ * or when what is kept carries any of the connection's `credentials` in
+ * any form at all (a vendor that echoes one is recorded from no case):
+ * its key or token, or a login's secret fields and every session the
+ * recording's requests went with; or a secret or personal value within
+ * base64 or percent-encoding. It records no output: the recorder
  * gets each call's by calling the tool again with what is kept as its
  * vendor, so an output holds only stand-ins, whatever the tool makes of
  * them, and refuses those outputs by `refuseKnownIn` as well, for a tool
@@ -360,7 +363,7 @@ const vendorDataOf = (exchange: Exchange): unknown[] => [
 export const recordedFixtures = (
   seen: Seen,
   rule: {
-    credential: string;
+    credentials: readonly string[];
     personal: readonly string[];
     secret: readonly string[];
   }
@@ -393,9 +396,11 @@ export const recordedFixtures = (
       exchanges: calls.flatMap(({ exchanges }) => exchanges),
     })),
   ];
-  // The connection's own credential, in any form, in what would be kept
-  // refuses the recording: it is never replaced, not even within a secret.
-  const credentialForms = formsOf(rule.credential);
+  // The connection's own credentials, in any form, in what would be kept
+  // refuse the recording: never replaced, not even within a secret. An
+  // empty one is none.
+  const credentials = rule.credentials.filter((value) => value !== "");
+  const credentialForms = credentials.flatMap(formsOf);
   const carriesCredential = (each: Captured): boolean =>
     decodedIn([
       each.url,
@@ -606,7 +611,7 @@ export const recordedFixtures = (
     ]),
   ]);
   const keptSecretForms = [
-    ...new Set([...longSecrets, rule.credential].flatMap(formsOf)),
+    ...new Set([...longSecrets, ...credentials].flatMap(formsOf)),
   ];
   const refuseSecretsIn = (texts: readonly string[]): void => {
     if (
