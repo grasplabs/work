@@ -3047,20 +3047,38 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("shows a new App once Grasp's turn is over, however it is opened, and asks again in the chat when its preview failed, its Build it on an earlier page too", async () => {
-    const seen: Record<string, unknown> = {};
-    for (const [state, refusal] of [
-      ["runs", undefined],
-      ["fails", "page.build_failed"],
-      ["failsEarlier", "page.build_failed"],
-      ["failsNotBuiltHere", "page.build_failed"],
-      ["failsDeciding", "page.build_failed"],
-      ["failsPastCap", "page.build_failed"],
-      ["failsUnread", "page.build_failed"],
-    ] as const) {
+  /** A new App shown as its normal page, Reload and all. */
+  const shownReady = {
+    settingUp: false,
+    notReady: false,
+    controls: true,
+    asked: [],
+  };
+  /** A new App shown as not ready, its Try again asking in the chat. */
+  const shownNotReady = {
+    settingUp: false,
+    notReady: true,
+    controls: false,
+    asked: ["Try again to set up Invoices."],
+  };
+
+  it.each([
+    ["runs", undefined, shownReady],
+    ["fails", "page.build_failed", shownNotReady],
+    ["failsEarlier", "page.build_failed", shownNotReady],
+    // No Build it of it in the whole chat: not set up here, so shown as
+    // ready, never "isn't ready yet".
+    ["failsNotBuiltHere", "page.build_failed", shownReady],
+    // Not decided yet, its Build it past the most read back, or the read
+    // back failed: "isn't ready yet", never a broken preview.
+    ["failsDeciding", "page.build_failed", shownNotReady],
+    ["failsPastCap", "page.build_failed", shownNotReady],
+    ["failsUnread", "page.build_failed", shownNotReady],
+  ] as const)(
+    "shows a new App once Grasp's turn is over, however it is opened, and asks again in the chat when its preview failed, its Build it on an earlier page too (%s)",
+    async (state, refusal, expected) => {
       const core = new PreviewingCore(refusal);
       socketsTo(core);
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
       const { sent } = await opened(
         fakeApps({ currentVersion: null }).apps,
         identityOf(false),
@@ -3136,16 +3154,13 @@ describe(AppWorkspace, () => {
         undefined,
         earlierFor(state)
       );
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await act(async () => {
         await core.reached;
       });
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
       if (state === "failsNotBuiltHere") {
         // Not ready while it reads back, until the chat's start shows no
         // Build it of it.
-        // oxlint-disable-next-line no-await-in-loop -- one page at a time
         await vi.waitFor(
           () => {
             if (says("Invoices isn't ready yet")) {
@@ -3159,65 +3174,22 @@ describe(AppWorkspace, () => {
       if (notReady) {
         const again = reachable("Try again");
         if (again !== undefined) {
-          // oxlint-disable-next-line no-await-in-loop -- one page at a time
           await press(again);
         }
       }
-      seen[state] = {
+      const shown = {
         settingUp: says("Setting up Invoices…"),
         notReady,
         controls: document.querySelector('[aria-label="Reload"]') !== null,
         asked: sent.map(({ question }) => question.text),
       };
       takenDown();
-      // Each its own chat: nothing of the last carried to the next.
+      // Each its own chat: nothing of this one carried to the next.
       forgetActiveChats();
-    }
 
-    expect(seen).toStrictEqual({
-      runs: { settingUp: false, notReady: false, controls: true, asked: [] },
-      fails: {
-        settingUp: false,
-        notReady: true,
-        controls: false,
-        asked: ["Try again to set up Invoices."],
-      },
-      failsEarlier: {
-        settingUp: false,
-        notReady: true,
-        controls: false,
-        asked: ["Try again to set up Invoices."],
-      },
-      // No Build it of it in the whole chat: not set up here, so shown
-      // as ready, never "isn't ready yet".
-      failsNotBuiltHere: {
-        settingUp: false,
-        notReady: false,
-        controls: true,
-        asked: [],
-      },
-      // Not decided yet, its Build it past the most read back, or the read
-      // back failed: "isn't ready yet", never a broken preview.
-      failsDeciding: {
-        settingUp: false,
-        notReady: true,
-        controls: false,
-        asked: ["Try again to set up Invoices."],
-      },
-      failsPastCap: {
-        settingUp: false,
-        notReady: true,
-        controls: false,
-        asked: ["Try again to set up Invoices."],
-      },
-      failsUnread: {
-        settingUp: false,
-        notReady: true,
-        controls: false,
-        asked: ["Try again to set up Invoices."],
-      },
-    });
-  });
+      expect(shown).toStrictEqual(expected);
+    }
+  );
 
   it("shows a new App whose preview failed as not ready while the tab shows its chat as kept from before its Build it, until the chat's own watch answers", async () => {
     const chatId = "chat-kept";
