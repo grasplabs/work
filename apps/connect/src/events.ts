@@ -1,4 +1,3 @@
-import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   connectErrors,
@@ -21,6 +20,7 @@ import {
   lte,
   not,
   notExists,
+  or,
   sql,
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -29,9 +29,15 @@ import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
-import { recordEventIf, recordEvents } from "./audit.ts";
+import { provenanceGroups, recordEventIf, recordEvents } from "./audit.ts";
 import type { Connection } from "./connections.ts";
 import { connections, connectorEvents, eventSources } from "./db/schema.ts";
+import {
+  declaredEventOf,
+  declaredTypeSeparator,
+  mayListenDeclared,
+  pollDeclared,
+} from "./declared-events.ts";
 import { ownerErased } from "./erased-people.ts";
 import {
   SourceError,
@@ -73,16 +79,22 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // shaped like MCP's `events/poll`: event-kinds.ts), from the cursor the
 // last one left, or without one (`PollRequest.cursor`). Connect keeps each
 // source's cursor, when it's due, its failures and the outbox; the poll
-// only reads. A poll that answers `truncated` loses its cursor, as one
-// whose cursor the provider no longer has does: it starts again without
-// one (`PollAnswer`).
+// only reads. A poll that answers `truncated` with no fresh cursor loses
+// its cursor, as one whose cursor the provider no longer has does: it
+// starts again without one; one with a fresh cursor keeps it, and the
+// audit log records the possible gap (`PollAnswer`).
+//
+// Besides connect's own types, a release's connector's declared events
+// (declared-events.ts), each polled in a fresh isolate of the connector,
+// held to the event's read action as a call of it is, and its answer
+// checked as outside input.
 //
 // Reads use the connection's token, which never leaves connect. A read
 // stops once it has `readMaxItems` items (at most a page more); more waits
 // for the next read (`hasMore`), which is due at once, so the next sync
-// reads it: a sync reads each source that is due once. A source primed in
-// a sync can be read in it too, so polled twice: from now, then on from
-// the cursor that took. A read that fails, or whose result can't be kept,
+// reads it: a sync polls each source that is due once, priming one that
+// has no position yet (a poll from now), reading it from the next sync on.
+// A read that fails, or whose result can't be kept,
 // waits longer after each failure, up to an hour, or as long as the
 // provider asks; a source that failed `failedLimit` times in a row is
 // recorded in the audit log, and, when it was refused access (401, 403,
@@ -91,9 +103,12 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // `outboxMax` events: the sources' cursors keep their place meanwhile,
 // and nothing is lost. Events of a connection disconnected before core
 // took them are never delivered, and are dropped. One sync sends at most
-// `requestsPerSync` requests to providers, of every source together: once
-// too few are left for another read, it stops, and the sources still due
-// are read by the next.
+// `requestsPerSync` requests to providers, of every source together, and
+// starts polls only for `syncTimeMs`, in the order they fell due, with
+// places of their own for sources to prime and sources to read: once too
+// few requests or no time is left, it stops, and the sources still due
+// are polled by the next, before every source of their kind this one
+// polled (`pollDue`).
 
 /** Every event type connect reports, by type. */
 const kinds: Readonly<Record<string, EventKind>> = {
@@ -101,18 +116,27 @@ const kinds: Readonly<Record<string, EventKind>> = {
   ...googleEventKinds,
 };
 
-/** The types whose sources are primed before they're read. */
-const primedTypes = Object.entries(kinds).flatMap(([type, kind]) =>
-  kind.primed ? [type] : []
-);
+/**
+ * A source that has no position yet and is primed before it is read, as
+ * SQL: one of connect's own types that reads on from a position
+ * (`EventKind.primed`), or any declared event's (its type has the
+ * separator), which a poll from no cursor answers from now.
+ */
+const unprimedSql =
+  and(
+    isNull(eventSources.cursor),
+    or(
+      inArray(
+        eventSources.type,
+        Object.entries(kinds).flatMap(([type, kind]) =>
+          kind.primed ? [type] : []
+        )
+      ),
+      sql`instr(${eventSources.type}, ${declaredTypeSeparator}) > 0`
+    )
+  ) ?? sql`0`;
 
-/** An unprimed source of a type that is primed first, as SQL. */
-const unprimedSql = and(
-  isNull(eventSources.cursor),
-  inArray(eventSources.type, primedTypes)
-);
-
-/** The type `type` names, if connect reports it. */
+/** The type `type` names, if it is one of connect's own. */
 const kindOf = (type: string): EventKind | undefined =>
   Object.hasOwn(kinds, type) ? kinds[type] : undefined;
 
@@ -124,6 +148,16 @@ const actionOf = (type: string): string | undefined =>
 const readMaxPages = 5;
 /** How often a source is read, at most. */
 export const pollIntervalMs = 60_000;
+/**
+ * How long a sync goes on starting polls, from when it begins polling
+ * (after it has reconciled where it listens and dropped what core will
+ * never get): it starts none after. A poll begun just before overruns
+ * it: a declared event's by reading, and maybe refreshing, the
+ * connection's credential and then its own `pollTimeoutMs`
+ * (declared-events.ts); one of connect's own types' by its token and each
+ * of its requests' `requestTimeoutMs` (event-kinds.ts).
+ */
+export const syncTimeMs = 45_000;
 /** How long a read holds its source, so no other reads it at once. */
 const readLeaseMs = 2 * 60_000;
 /** How long a source of a connection that isn't active waits. */
@@ -180,22 +214,123 @@ const sameCursor = (source: EventSource) =>
 const keyOf = (connectionId: string, type: string, resource: string): string =>
   JSON.stringify([connectionId, type, resource]);
 
-/** Whether `listener` may have connect listen on `connection` for it. */
+/** Goes through a provider's pages, as `PollContext.pages` says. */
+const pagesWith =
+  (access: ProviderAccess): PollContext["pages"] =>
+  async (page, start) => {
+    const items: Awaited<ReturnType<typeof page>>["items"] = [];
+    let url = start;
+    for (let read = 0; read < readMaxPages; read += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each page names the next
+      const { items: found, next, end } = await page(access, url);
+      items.push(...found);
+      if (end !== undefined) {
+        return { items, cursor: end, hasMore: false };
+      }
+      if (next === undefined) {
+        throw new SourceError("The provider handed back no link to go on");
+      }
+      url = next;
+      if (items.length >= readMaxItems) {
+        break;
+      }
+    }
+    return { items, cursor: url, hasMore: true };
+  };
+
+/** What a poll found, when it could read on from its cursor or a fresh one. */
+type Polled = PollAnswer & { cursor: string };
+
+/**
+ * The poll of `source` from where it stands: its cursor, or none
+ * (`PollRequest.cursor`).
+ */
+const pollRequestOf = (source: EventSource): PollRequest => ({
+  cursor: source.cursor,
+  resource: source.resource,
+  startedAt: source.createdAt,
+  caughtUpAt: source.readAt,
+});
+
+/** How connect listens for an event type, and polls its sources. */
+interface Listened {
+  /** The read action whose data its events carry. */
+  action: string;
+  /** Whether its sources are primed before they're read (`EventKind.primed`). */
+  primed: boolean;
+  /** Whether `listener` may have connect listen for it on `connection`, as the type says. */
+  mayListen: (listener: EventListener, connection: Connection) => boolean;
+  /** Polls `source`, counted against the sync's `budget`. */
+  poll: (
+    env: Env,
+    source: EventSource,
+    connection: Connection,
+    budget: RequestBudget
+  ) => Promise<PollAnswer>;
+}
+
+/** How connect listens for `type`, if it does: one of its own, or a declared event. */
+const listenedOf = (type: string): Listened | undefined => {
+  const kind = kindOf(type);
+  if (kind !== undefined) {
+    return {
+      action: actionOf(type) ?? "",
+      primed: kind.primed,
+      mayListen: (listener, connection) =>
+        connection.serverKind === "native" &&
+        connection.provider === kind.provider &&
+        connection.server === kind.server &&
+        (listener.resource === null
+          ? kind.wholeConnection
+          : kind.isResource(listener.resource)),
+      poll: async (env, source, connection, budget) => {
+        // The token may be refreshed: a request of its own.
+        budget.spend();
+        const access = {
+          token: await accessTokenFor(env, connection.id),
+          budget,
+        };
+        return await kind.poll(pollRequestOf(source), {
+          connection,
+          access,
+          pages: pagesWith(access),
+        });
+      },
+    };
+  }
+  const event = declaredEventOf(type);
+  return event === undefined
+    ? undefined
+    : {
+        action: event.declared.action,
+        primed: true,
+        mayListen: (listener, connection) =>
+          mayListenDeclared(listener, event, connection),
+        poll: async (env, source, connection, budget) =>
+          await pollDeclared(
+            env,
+            event,
+            pollRequestOf(source),
+            connection,
+            budget
+          ),
+      };
+};
+
+/**
+ * Whether `listener` may have connect listen on `connection` for its
+ * type: one not disconnected, shared or its own, as the type says.
+ */
 const mayListen = (
   listener: EventListener,
-  kind: EventKind,
+  listened: Listened,
   connection: Connection | undefined
 ): connection is Connection =>
   connection !== undefined &&
   connection.status !== "disconnected" &&
-  connection.serverKind === "native" &&
-  connection.provider === kind.provider &&
-  connection.server === kind.server &&
   (connection.scope === "shared" ||
     connection.ownerUserId === listener.owner) &&
-  (listener.resource === null
-    ? kind.wholeConnection
-    : kind.isResource(listener.resource));
+  listened.mayListen(listener, connection);
 
 /**
  * `column IN (...ids)`, the IDs bound as one JSON parameter however many
@@ -225,7 +360,8 @@ const sourceEntry = (
     | "connection.events.stopped"
     | "connection.events.refused"
     | "connection.events.failed"
-    | "connection.events.primed_late",
+    | "connection.events.primed_late"
+    | "connection.events.truncated",
   { connectionId, type, resource }: SourceKey,
   detail: Record<string, number> = {}
 ): AuditEntry => ({
@@ -250,9 +386,9 @@ const reconcile = async (
   ]);
   const wanted = new Map<string, SourceKey>();
   for (const listener of listeners) {
-    const kind = kindOf(listener.type);
+    const listened = listenedOf(listener.type);
     const connection = found.get(listener.connection);
-    if (kind !== undefined && mayListen(listener, kind, connection)) {
+    if (listened !== undefined && mayListen(listener, listened, connection)) {
       const resource = listener.resource ?? "";
       wanted.set(keyOf(connection.id, listener.type, resource), {
         connectionId: connection.id,
@@ -347,75 +483,30 @@ const takeSource = async (
   return taken.length > 0;
 };
 
-/** Goes through a provider's pages, as `PollContext.pages` says. */
-const pagesWith =
-  (access: ProviderAccess): PollContext["pages"] =>
-  async (page, start) => {
-    const items: Awaited<ReturnType<typeof page>>["items"] = [];
-    let url = start;
-    for (let read = 0; read < readMaxPages; read += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- each page names the next
-      const { items: found, next, end } = await page(access, url);
-      items.push(...found);
-      if (end !== undefined) {
-        return { items, cursor: end, hasMore: false };
-      }
-      if (next === undefined) {
-        throw new SourceError("The provider handed back no link to go on");
-      }
-      url = next;
-      if (items.length >= readMaxItems) {
-        break;
-      }
-    }
-    return { items, cursor: url, hasMore: true };
-  };
-
-/** What a poll found, when it could read on from its cursor. */
-type Polled = Exclude<PollAnswer, { truncated: true }>;
-
 /**
- * The poll of `source` from where it stands: its cursor, or none
- * (`PollRequest.cursor`).
- */
-const pollRequestOf = (source: EventSource): PollRequest => ({
-  cursor: source.cursor,
-  resource: source.resource,
-  startedAt: source.createdAt,
-  caughtUpAt: source.readAt,
-});
-
-/**
- * Polls `source` as its type does, in connect, with the connection's
- * token, counted against the sync's budget. A `truncated` answer is
- * thrown as a cursor the provider no longer has is (`SourceError.resync`),
- * so the two are taken alike: the source loses its cursor, and its next
- * poll has none. A fresh cursor such an answer carries is dropped
- * until step 3 of GRA-2310 keeps it (`PollAnswer`); none of connect's own
- * types gives one.
+ * Polls `source` as its type does, counted against the sync's budget. A
+ * `truncated` answer with no fresh cursor is thrown as a cursor the
+ * provider no longer has is (`SourceError.resync`), so the two are taken
+ * alike: the source loses its cursor, and its next poll has none. One
+ * with a fresh cursor is a poll that succeeded (`PollAnswer`).
  */
 const pollSource = async (
   env: Env,
-  kind: EventKind,
+  listened: Listened,
   source: EventSource,
   connection: Connection,
   budget: RequestBudget
 ): Promise<Polled> => {
-  // The token may be refreshed: a request of its own.
-  budget.spend();
-  const access = { token: await accessTokenFor(env, connection.id), budget };
-  const answer = await kind.poll(pollRequestOf(source), {
-    connection,
-    access,
-    pages: pagesWith(access),
-  });
-  if (answer.truncated === true) {
+  const answer = await listened.poll(env, source, connection, budget);
+  const { cursor } = answer;
+  if (cursor === null) {
     throw new SourceError(
-      answer.reason ?? "The poll can't read on from the source's cursor",
+      (answer.truncated === true ? answer.reason : undefined) ??
+        "The poll can't read on from the source's cursor",
       { resync: true }
     );
   }
-  return answer;
+  return { ...answer, cursor };
 };
 
 /** Longest ID an event takes (core's `connectorEventSchema`). */
@@ -425,32 +516,36 @@ const eventIdMaxLength = 200;
  * The ID `event` is delivered under: the provider's ID of the item, or,
  * when that is longer than an event's ID may be, its hash. Either is the
  * same for the same item read again, which is all the ID is for (the
- * outbox's key, core's trigger key, the audit log's provenance); the
- * payload carries the provider's ID in full whichever it is.
+ * outbox's key, core's trigger key, the audit log's provenance). The
+ * payload of connect's own types carries the provider's ID in full
+ * whichever it is; a declared event's carries what its connector put in
+ * it.
  */
 const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
   id.length <= eventIdMaxLength ? id : `sha256:${await sha256Hex(id)}`;
 
 /**
  * What a read found, kept: the events in the outbox, where to read on
- * from and when, in one batch with its audit events, one per hundred
- * events, so each names every item it read.
+ * from and when, in one batch with its audit events, as many as its
+ * events' IDs fill (`provenanceGroups`), so they name every item it read.
  *
  * `read_at` moves only with a read that reached the end of what the
  * provider had: a read that stopped with more to come leaves it, so the
  * reads that take the rest still count as new what arrived since the last
  * one that caught up (`newSince`), however long ago that was. An item
  * read twice meanwhile is the same event (the outbox's key, and core's).
+ * A read whose cursor was truncated records the possible gap in the same
+ * batch (`connection.events.truncated`).
  */
 const keepRead = async (
   env: Env,
   source: EventSource,
   connection: Connection,
+  action: string,
   found: Polled,
   readAt: Date
 ): Promise<number> => {
   const db = drizzle(env.DB);
-  const action = actionOf(source.type) ?? "";
   const events = await Promise.all(
     found.events.map(async (event) => ({
       id: await eventIdOf(event),
@@ -492,14 +587,17 @@ const keepRead = async (
       )
       .onConflictDoNothing()
   );
-  const entries: AuditEntry[] = [];
-  for (let at = 0; at < events.length; at += auditProvenanceMaxItems) {
-    const group = events.slice(at, at + auditProvenanceMaxItems);
+  const entries: AuditEntry[] =
+    found.truncated === true
+      ? [sourceEntry("connection.events.truncated", source)]
+      : [];
+  const ids = events.map(({ id }) => id);
+  for (const group of ids.length === 0 ? [] : provenanceGroups(ids)) {
     entries.push({
       actor: { type: "system" },
       action: "connection.events.read",
       target: { type: "connection", id: connection.id },
-      provenance: group.map(({ id }) => id),
+      provenance: group,
       detail: {
         type: source.type,
         ...(source.resource === "" ? {} : { resource: source.resource }),
@@ -610,10 +708,12 @@ const failRead = async (
 /**
  * Reads one source that is due, and keeps what it found, if the outbox
  * has `room` for it: how many events it kept, or `null` when it had no
- * room (the source is left as it was, due, for a later sync).
+ * room or the sync's budget ran out (the source is left as it was, due,
+ * for a later sync).
  */
 const readSource = async (
   env: Env,
+  listened: Listened,
   source: EventSource,
   connection: Connection,
   room: number,
@@ -621,24 +721,11 @@ const readSource = async (
 ): Promise<number | null> => {
   const db = drizzle(env.DB);
   const now = Date.now();
-  const kind = kindOf(source.type);
-  // An unprimed source is primed first (`primeSources`), and read once
-  // it has a position; `readDue` never picks one.
-  if (kind?.primed === true && source.cursor === null) {
-    return 0;
-  }
-  if (kind === undefined || connection.status !== "active") {
-    await db
-      .update(eventSources)
-      .set({ pollAt: new Date(now + inactiveWaitMs) })
-      .where(eq(eventSources.id, source.id));
-    return 0;
-  }
   if (!(await takeSource(env.DB, source, now))) {
     return 0;
   }
   try {
-    const found = await pollSource(env, kind, source, connection, budget);
+    const found = await pollSource(env, listened, source, connection, budget);
     if (found.events.length > room) {
       // Kept nothing, nor moved on: read again once there's room.
       await db
@@ -647,7 +734,14 @@ const readSource = async (
         .where(eq(eventSources.id, source.id));
       return null;
     }
-    return await keepRead(env, source, connection, found, new Date(now));
+    return await keepRead(
+      env,
+      source,
+      connection,
+      listened.action,
+      found,
+      new Date(now)
+    );
   } catch (error) {
     if (error instanceof SourceError && error.spent) {
       // Not the source's failure: read again by the next sync.
@@ -667,6 +761,14 @@ const readSource = async (
 
 /** Most sources one sync primes. */
 const primesPerSync = 25;
+/**
+ * Requests a prime takes: its token and one request (a poll from now
+ * reads no pages), or a declared event's two (declared-events.ts). A
+ * source is primed only while this much of the sync's budget is left; one
+ * that would take more stops at the budget's hard bound
+ * (`RequestBudget.spend`) and is primed by the next sync.
+ */
+const requestsPerPrime = 2;
 
 /**
  * The longest a source waits to be primed again after a failure that
@@ -676,102 +778,76 @@ const primesPerSync = 25;
 export const primeMaxWaitMs = 5 * 60_000;
 
 /**
- * Takes where each new source of a type that reads on from a position
+ * Takes where a new source of a type that reads on from a position
  * (`EventKind.primed`) stands now, as its first cursor, by a poll from now
- * (`cursor: null`, which answers no events): a request each,
- * on top of the reads, and before them, so it marks when the source
- * started however late its first read comes. The longest due first,
- * each under the same lease as a read, so two syncs never prime one
- * source at once.
+ * (`cursor: null`, which answers no events), under the same lease as a
+ * read, so two syncs never prime one source at once. It is read from the
+ * next sync on. Whether the sync goes on: not once its budget is spent.
  *
  * Such a provider can't replay what arrived before its position was
  * taken. So a prime that fails is tried again after at most
  * `primeMaxWaitMs` (a refusal still waits daily, as a read does), and one
  * that succeeds after failing records the gap, how long the source went
- * without a position, as `connection.events.primed_late`. A failing
- * source never holds up the others, and reads nothing meanwhile.
+ * without a position, as `connection.events.primed_late`.
  */
-const primeSources = async (env: Env, budget: RequestBudget): Promise<void> => {
-  if (primedTypes.length === 0) {
-    return;
-  }
+const primeSource = async (
+  env: Env,
+  listened: Listened,
+  source: EventSource,
+  connection: Connection,
+  budget: RequestBudget
+): Promise<boolean> => {
   const db = drizzle(env.DB);
-  const due = await db
-    .select({ source: eventSources, connection: connections })
-    .from(eventSources)
-    .innerJoin(connections, eq(connections.id, eventSources.connectionId))
-    .where(
-      and(
-        unprimedSql,
-        eq(connections.status, "active"),
-        lte(eventSources.pollAt, new Date())
-      )
-    )
-    .orderBy(eventSources.pollAt)
-    .limit(primesPerSync);
-  for (const { source, connection } of due) {
-    const kind = kindOf(source.type);
-    const now = Date.now();
-    if (
-      kind?.primed !== true ||
-      budget.left < 1 ||
-      // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
-      !(await takeSource(env.DB, source, now))
-    ) {
-      continue;
+  const now = Date.now();
+  if (!(await takeSource(env.DB, source, now))) {
+    return true;
+  }
+  try {
+    const { cursor } = await pollSource(
+      env,
+      listened,
+      source,
+      connection,
+      budget
+    );
+    const primed = db
+      .update(eventSources)
+      .set({
+        cursor,
+        failures: 0,
+        lostAt: null,
+        pollAt: new Date(now),
+        updatedAt: new Date(),
+      })
+      .where(sameCursor(source));
+    if (source.failures === 0) {
+      await primed;
+      return true;
     }
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
-      const { cursor } = await pollSource(
-        env,
-        kind,
-        source,
-        connection,
-        budget
-      );
-      const primed = db
+    // Since it lost its cursor, or, never primed, since it started.
+    const since = (source.lostAt ?? source.createdAt).getTime();
+    await recordEventIf(
+      env,
+      sourceEntry("connection.events.primed_late", source, {
+        failures: source.failures,
+        delayMs: now - since,
+      }),
+      { from: eventSources, where: sameCursor(source) ?? sql`0` },
+      [primed]
+    );
+    return true;
+  } catch (error) {
+    if (error instanceof SourceError && error.spent) {
+      await db
         .update(eventSources)
-        .set({
-          cursor,
-          failures: 0,
-          lostAt: null,
-          pollAt: new Date(now),
-          updatedAt: new Date(),
-        })
-        .where(sameCursor(source));
-      if (source.failures === 0) {
-        // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
-        await primed;
-        continue;
-      }
-      // Since it lost its cursor, or, never primed, since it started.
-      const since = (source.lostAt ?? source.createdAt).getTime();
-      // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
-      await recordEventIf(
-        env,
-        sourceEntry("connection.events.primed_late", source, {
-          failures: source.failures,
-          delayMs: now - since,
-        }),
-        { from: eventSources, where: sameCursor(source) ?? sql`0` },
-        [primed]
-      );
-    } catch (error) {
-      if (error instanceof SourceError && error.spent) {
-        // oxlint-disable-next-line no-await-in-loop -- once, then stop
-        await db
-          .update(eventSources)
-          .set({ pollAt: source.pollAt })
-          .where(eq(eventSources.id, source.id));
-        return;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
-      if (await waitedOutPause(env, source, error)) {
-        continue;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
+        .set({ pollAt: source.pollAt })
+        .where(eq(eventSources.id, source.id));
+      return false;
+    }
+    if (!(await waitedOutPause(env, source, error))) {
       await failRead(env, source, error, primeMaxWaitMs);
     }
+    return true;
   }
 };
 
@@ -795,41 +871,98 @@ const outboxHeld = async (db: D1Database): Promise<number> => {
 };
 
 /**
- * Reads the sources that are due, the longest due first, each only while
+ * Polls the sources that are due, in the order they fell due: the
+ * longest due `primesPerSync` of those that have no position yet, each
+ * primed (`primeSource`), and the longest due `readsPerSync` of the rest,
+ * each read (`readSource`). Each kind has its own places, so new sources
+ * are primed however many others are due, and a source is read however
+ * many new ones wait, their first polls hanging or not. Reads only while
  * the outbox has room for all a read can find, so it never holds more
- * than `outboxMax`, and while the sync's request budget lasts.
+ * than `outboxMax`, and while the sync's request budget has a read's
+ * worth left; primes go on meanwhile. Every poll only until `until`.
+ *
+ * A source a sync doesn't poll keeps its place: it is due longer than
+ * every source of its kind the sync polled, each of which now waits for
+ * its next poll, so the next sync comes to it before any of them. A slow
+ * or failing source is polled at most once a sync, never ahead of one of
+ * its kind due longer.
  */
-const readDue = async (env: Env, budget: RequestBudget): Promise<void> => {
+const pollDue = async (
+  env: Env,
+  budget: RequestBudget,
+  until: number
+): Promise<void> => {
+  const db = drizzle(env.DB);
   let room = outboxMax - (await outboxHeld(env.DB));
-  const due = await drizzle(env.DB)
-    .select({ source: eventSources, connection: connections })
-    .from(eventSources)
-    .innerJoin(connections, eq(connections.id, eventSources.connectionId))
-    .where(
-      and(
-        lte(eventSources.pollAt, new Date()),
-        primedTypes.length === 0 ? undefined : not(unprimedSql ?? sql`0`)
-      )
-    )
-    .orderBy(eventSources.pollAt)
-    .limit(readsPerSync);
+  let reading = room >= eventsPerRead;
+  if (!reading) {
+    log.warn("events.outbox_full", { room });
+  }
+  const dueOf = async (where: SQL | undefined, places: number) =>
+    await db
+      .select({ source: eventSources, connection: connections })
+      .from(eventSources)
+      .innerJoin(connections, eq(connections.id, eventSources.connectionId))
+      .where(and(lte(eventSources.pollAt, new Date()), where))
+      .orderBy(eventSources.pollAt)
+      .limit(places);
+  const due = [
+    ...(await dueOf(
+      and(unprimedSql, eq(connections.status, "active")),
+      primesPerSync
+    )),
+    ...(reading ? await dueOf(not(unprimedSql), readsPerSync) : []),
+  ].toSorted(
+    (one, other) => one.source.pollAt.getTime() - other.source.pollAt.getTime()
+  );
   for (const { source, connection } of due) {
-    if (room < eventsPerRead) {
-      log.warn("events.outbox_full", { room });
-      return;
-    }
-    if (budget.left < requestsPerRead) {
+    if (budget.left < requestsPerPrime) {
       log.info("events.budget_spent", { left: budget.left });
       return;
     }
+    if (Date.now() >= until) {
+      log.info("events.time_spent", { left: budget.left });
+      return;
+    }
+    const listened = listenedOf(source.type);
     try {
-      // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
-      const kept = await readSource(env, source, connection, room, budget);
-      if (kept === null) {
-        log.warn("events.read_stopped", { room, left: budget.left });
-        return;
+      if (listened === undefined || connection.status !== "active") {
+        // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
+        await db
+          .update(eventSources)
+          .set({ pollAt: new Date(Date.now() + inactiveWaitMs) })
+          .where(eq(eventSources.id, source.id));
+      } else if (listened.primed && source.cursor === null) {
+        if (
+          // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
+          !(await primeSource(env, listened, source, connection, budget))
+        ) {
+          log.info("events.budget_spent", { left: budget.left });
+          return;
+        }
+      } else if (reading && budget.left < requestsPerRead) {
+        reading = false;
+        log.info("events.budget_spent", { left: budget.left });
+      } else if (reading) {
+        // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
+        const kept = await readSource(
+          env,
+          listened,
+          source,
+          connection,
+          room,
+          budget
+        );
+        if (kept === null) {
+          log.warn("events.read_stopped", { room, left: budget.left });
+          return;
+        }
+        room -= kept;
+        if (room < eventsPerRead) {
+          reading = false;
+          log.warn("events.outbox_full", { room });
+        }
       }
-      room -= kept;
     } catch (error) {
       log.error("events.source_failed", {
         type: source.type,
@@ -891,8 +1024,7 @@ export const syncEventSources = async (
   await reconcile(env, listeners);
   await dropDisconnected(env);
   const budget = requestBudget(requestsPerSync);
-  await primeSources(env, budget);
-  await readDue(env, budget);
+  await pollDue(env, budget, Date.now() + syncTimeMs);
 };
 
 /**

@@ -504,6 +504,27 @@ export const aiModelChoiceNowSchema = z.strictObject({
 });
 export type AiModelChoiceNow = z.output<typeof aiModelChoiceNowSchema>;
 
+/**
+ * The model its admins chose for small tasks of core's own (a chat's
+ * title), one of a provider it connected; none for Automatic: the
+ * cheapest model of its default's provider (core's `smallModelOf`).
+ */
+export const aiSmallModelSchema =
+  aiModelChoiceSchema.shape.defaultModel.nullable();
+
+/** The model for small tasks, as an organization's admins see it. */
+export interface AiSmallModelListed {
+  /** The one its admins chose; none for Automatic. */
+  chosen: string | null;
+  /**
+   * Whether the one chosen is still of a provider it has connected and
+   * still offered: while it isn't, Automatic's model is used instead.
+   */
+  usable: boolean;
+  /** The model Automatic goes to now; none until a default is chosen. */
+  automatic: string | null;
+}
+
 /** A key connect keeps, as it shows it: never the key, only its mask. */
 export interface AiProviderKey {
   provider: OrganizationProviderId;
@@ -692,6 +713,8 @@ export interface AiProvidersListing {
   }[];
   /** The models its calls use, as they stand; none until an admin chose. */
   choice: AiModelChoiceNow | null;
+  /** The model its small tasks, such as a chat's title, go to. */
+  small: AiSmallModelListed;
   /**
    * Who handles Grasp's own AI features (transcription, speech), on
    * Grasp's keys.
@@ -737,6 +760,8 @@ export interface AiProvidersApi {
   ) => Promise<AiProviderTest>;
   /** Sets the default model and its fallbacks, each a connected provider's. */
   setModels: (choice: z.input<typeof aiModelChoiceSchema>) => Promise<void>;
+  /** Sets the model for small tasks, a connected provider's; none for Automatic. */
+  setSmallModel: (model: string | null) => Promise<void>;
   /**
    * Removes the provider's key; connect deletes it. With `savedAt` (the
    * `updatedAt` its `add` returned), only while that save is still the

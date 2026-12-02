@@ -10,7 +10,8 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { modelUsage } from "../src/db/core/schema.ts";
+import { aiSmallModelKind } from "../src/ai-model-choice.ts";
+import { modelUsage, orgSettings } from "../src/db/core/schema.ts";
 import { isRouteApi, parseModelRef } from "../src/model-catalog.ts";
 import { spendMonth } from "../src/model-spend.ts";
 import { model, pausedReply, says } from "./agent-chat.ts";
@@ -110,6 +111,25 @@ const titleUsage = async ({ userId }: Person) =>
 /** Queues `replies` as `provider`'s answers to the titles it is asked for. */
 const titlesAnswer = (provider: FakeProvider, ...replies: ProviderReply[]) => {
   provider.titleReplies.push(...replies);
+};
+
+/**
+ * The model `provider` is asked a new chat's title of, as `someone` asks
+ * `question` in one, once its turn answered.
+ */
+const titleModel = async (
+  someone: Person,
+  provider: FakeProvider,
+  question: string
+) => {
+  const before = provider.titles.length;
+  const list = await followList(someone);
+  const chat = await askNew(someone, question);
+  await until(() => {
+    expect(list.answered(chat)).toBeTruthy();
+    expect(provider.titles).toHaveLength(before + 1);
+  });
+  return modelOf(provider.titles[before]?.body);
 };
 
 describe("a new chat's title", () => {
@@ -363,6 +383,77 @@ describe("a new chat's title", () => {
         return { provider, own: has, priced: has, text: has, routed: has };
       })
     );
+  });
+
+  it("goes to the model an admin chose for small tasks, another provider's; back on Automatic, to the cheapest of the default's provider, following the default to another", async () => {
+    const ann = await person();
+    const { api: admin } = await signedInApi(idp, "admin");
+    const provider = await fakeProviderFor(
+      [model, "openai/gpt-6.2-sol"],
+      says("One."),
+      says("Two."),
+      says("Three.")
+    );
+    try {
+      await admin.aiProviders.setSmallModel("openai/gpt-6-luna");
+      const chosen = await titleModel(ann, provider, "Who books the venue?");
+      await admin.aiProviders.setSmallModel(null);
+      const automatic = await titleModel(ann, provider, "Who pays the venue?");
+      await admin.aiProviders.setModels({
+        defaultModel: "openai/gpt-6.2-sol",
+        fallbacks: [model],
+      });
+      const followed = await titleModel(ann, provider, "Who opens the venue?");
+
+      expect({ chosen, automatic, followed }).toStrictEqual({
+        chosen: "gpt-6-luna",
+        automatic: "claude-haiku-5-5",
+        followed: "gpt-6-luna",
+      });
+    } finally {
+      await admin.aiProviders.setSmallModel(null);
+    }
+  });
+
+  it("goes to Automatic's model, and the admins are told, while the one chosen for small tasks can't be used: its provider removed, or no longer offered", async () => {
+    const ann = await person();
+    const { api: admin } = await signedInApi(idp, "admin");
+    const provider = await fakeProviderFor(
+      [model, "openai/gpt-6.2-sol"],
+      says("One."),
+      says("Two.")
+    );
+    try {
+      await admin.aiProviders.setSmallModel("openai/gpt-6-luna");
+      await admin.aiProviders.remove("openai");
+      const removed = await titleModel(ann, provider, "Who keeps the keys?");
+      const { small: listedRemoved } = await admin.aiProviders.list();
+      // A model the provider retired since it was chosen: gone from its catalog.
+      const value = JSON.stringify({ model: "anthropic/claude-retired-0" });
+      await drizzle(env.DB)
+        .update(orgSettings)
+        .set({ value })
+        .where(eq(orgSettings.kind, aiSmallModelKind));
+      const retired = await titleModel(ann, provider, "Who has the spare?");
+      const { small: listedRetired } = await admin.aiProviders.list();
+
+      expect({ removed, listedRemoved, retired, listedRetired }).toStrictEqual({
+        removed: "claude-haiku-5-5",
+        listedRemoved: {
+          chosen: "openai/gpt-6-luna",
+          usable: false,
+          automatic: "anthropic/claude-haiku-5-5",
+        },
+        retired: "claude-haiku-5-5",
+        listedRetired: {
+          chosen: "anthropic/claude-retired-0",
+          usable: false,
+          automatic: "anthropic/claude-haiku-5-5",
+        },
+      });
+    } finally {
+      await admin.aiProviders.setSmallModel(null);
+    }
   });
 
   it("is never asked for past the organization's limit of Grasp's AI: the question is refused, and the chat keeps its seed", async () => {

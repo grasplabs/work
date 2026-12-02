@@ -194,7 +194,7 @@ interface ToolBase<
   returns: Returns;
   /**
    * The answer's field that names what it read, where the vendor's isn't
-   * `id` (a Google spreadsheet's `spreadsheetId`): its string is a read's
+   * `id` (a spreadsheet's `spreadsheetId`): its string is a read's
    * own provenance.
    */
   idField?: string;
@@ -440,9 +440,10 @@ export type OAuth2Declaration = {
   /** Parameters the authorization request adds; values may hold `{tenant}`. */
   params?: Readonly<Record<string, string>>;
   /**
-   * The kind of the organization's own tenant at the vendor (`guid`, an
-   * Entra tenant ID; `domain`, a hosted domain): the flow is pinned to it.
-   * Only a provider the deployment has a tenant for can be pinned.
+   * The kind of the organization's own tenant at the vendor (`guid`, a
+   * tenant ID that is a GUID; `domain`, a hosted domain): the flow is
+   * pinned to it. Only a provider the deployment has a tenant for can be
+   * pinned.
    */
   tenant?: TenantKind;
   rights?: RightsDeclaration;
@@ -618,7 +619,7 @@ export interface McpDeclaration {
 interface DeclarationBase {
   /** Its name: lowercase, as permissions and the catalogue name it. */
   name: string;
-  /** Its vendor's name, as people read it: `Pipedrive`. */
+  /** Its vendor's name, as people read it: `Acme CRM`. */
   title: string;
   /** What a workflow can start on, by name (`event`). */
   events?: Readonly<Record<string, ConnectorEvent>>;
@@ -1388,7 +1389,7 @@ export const defineConnector = (
 
 /**
  * `connector` serving the runtime's own native syncs besides (sync.ts),
- * as connect's Brain sync reads them today: Google Workspace's, kept on
+ * as connect's Brain sync reads them today: a suite's, kept on
  * `defineSync` until Phase 4 of the connector layer rewrites them as
  * declared syncs. GRA-2311 removes this. It isn't part of
  * `@grasp-os/sdk/connector`, and only the connector files the import

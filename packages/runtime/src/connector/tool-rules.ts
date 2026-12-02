@@ -426,7 +426,7 @@ const neverParts: readonly string[] = [
  * What Grasp never does, as the start of a word: words too short to find
  * inside others (`acl` in `oracle`, `eras` in `cameras`) are matched
  * where a word starts, however it goes on, so `dropTable`, `getACLs`,
- * `shared`, `payee` and `sharefile` are refused, but for the few words
+ * `shared`, `payee` and `sharelink` are refused, but for the few words
  * in `otherWordStarts`.
  */
 const neverStarts: readonly string[] = [
@@ -454,8 +454,9 @@ const neverStarts: readonly string[] = [
 
 /**
  * What, after one of `neverStarts`, makes a word another one that names
- * none of it: `sharepoint`, `shareholder`, `payload`, `dropbox`,
- * `dropdown`, `droplet`. Anything else after it is refused.
+ * none of it: words such as `shareholder`, `payload`, `dropdown` and
+ * `droplet`, and `point` and `box` for the product names that start with a
+ * never-word and come in tools' names. Anything else after it is refused.
  */
 const otherWordStarts: readonly string[] = [
   "box",
@@ -1128,7 +1129,7 @@ const writesConversation = (
  * to `paths`: a server's tool has none. A declared mail tool's mailbox
  * is no one a change acts on (`withoutMailbox`), and one that mails no one
  * writes no conversation: it sorts its mailbox's mail
- * (`gmail.users.messages.modify`), whatever its name's words.
+ * (`users.messages.modify`), whatever its name's words.
  */
 const findingsOf = (
   name: string,
@@ -1261,7 +1262,7 @@ export const classByRules = (
 
 /**
  * Parts of a word that say what is read is mail, found anywhere in it
- * (`email`, `mailbox`, `inboxes`, a server called `Gmail`): no vendor's
+ * (`email`, `mailbox`, `inboxes`, a server called `Webmail`): no vendor's
  * name, which is never one of the rules.
  */
 const mailParts: readonly string[] = ["inbox", "mail"];

@@ -22,7 +22,7 @@ import type { z } from "zod";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
-import { consoleSigned } from "./console-signed.ts";
+import { adminSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { staffMayStay } from "./onboarding/gate.ts";
 import { readKickoff, transcriptOf } from "./onboarding/kickoff.ts";
@@ -146,7 +146,7 @@ export const adminKickoffResponse = async (
       requestId
     );
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: adminKickoffPurpose,
     schema: adminKickoffRequestSchema,
     maxBytes: adminKickoffMaxBytes,

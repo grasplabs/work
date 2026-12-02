@@ -45,6 +45,7 @@ import { fakeProviderFor, testModel } from "./model-provider.ts";
 import { usageRows } from "./model-usage.ts";
 import { noProducers } from "./no-producers.ts";
 import { auditedDuring, routed, signedInWithRole } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's staff's view of this client's Brain (src/brain-report.ts),
 // asked as the admin asks: through the router, signed for its purpose,
@@ -139,7 +140,7 @@ const isParked = async (id: number): Promise<boolean> => {
 /** `body`'s signature as the admin makes it, with the key `secret` gives. */
 const signatureOf = async (
   body: string,
-  secret = env.BETTER_AUTH_SECRET,
+  secret = adminCallSecret(),
   purpose = brainReportPurpose
 ): Promise<string> => {
   const key = await hkdfHmacKey(secret, purpose, ["sign"]);
@@ -214,11 +215,7 @@ const act = async (
 ): Promise<{ status: number; answer: unknown }> => {
   const body = bodyOf({ action });
   const response = await post(brainActionPath, body, {
-    signature: await signatureOf(
-      body,
-      env.BETTER_AUTH_SECRET,
-      brainActionPurpose
-    ),
+    signature: await signatureOf(body, adminCallSecret(), brainActionPurpose),
     coreEnv,
   });
   const text = await response.text();
@@ -280,7 +277,7 @@ describe("who reads and acts on the Brain's report", () => {
         post(brainReportPath, read, {
           signature: await signatureOf(
             read,
-            env.BETTER_AUTH_SECRET,
+            adminCallSecret(),
             adminSnapshotPurpose
           ),
         }),
@@ -299,7 +296,7 @@ describe("who reads and acts on the Brain's report", () => {
         post(brainActionPath, requeue, {
           signature: await signatureOf(
             requeue,
-            env.BETTER_AUTH_SECRET,
+            adminCallSecret(),
             adminSnapshotPurpose
           ),
         }),
@@ -310,7 +307,7 @@ describe("who reads and acts on the Brain's report", () => {
         post(brainReportPath, read, {
           signature: await signatureOf(
             read,
-            env.BETTER_AUTH_SECRET,
+            adminCallSecret(),
             brainActionPurpose
           ),
         }),
@@ -318,7 +315,7 @@ describe("who reads and acts on the Brain's report", () => {
         post(brainActionPath, read, {
           signature: await signatureOf(
             read,
-            env.BETTER_AUTH_SECRET,
+            adminCallSecret(),
             brainActionPurpose
           ),
         }),

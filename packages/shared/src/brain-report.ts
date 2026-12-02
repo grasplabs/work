@@ -12,7 +12,7 @@ import { identifierMaxLength } from "./identifier.ts";
 // queue, rebuild the word indexes, and re-embed; and whether one source
 // or one person, named as the client gave it, was erased. The admin asks as it asks for the snapshot: through the
 // router's route with the router secret, signed with a key both derive
-// from the client's auth secret for each purpose alone (a read's, an
+// from the client's admin call secret for each purpose alone (a read's, an
 // action's), naming the staff member Cloudflare Access let in, whom
 // core's audit log records for every read and every action before it
 // answers.

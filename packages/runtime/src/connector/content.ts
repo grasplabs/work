@@ -33,7 +33,7 @@ export const toBase64 = (bytes: Uint8Array): string => {
   return btoa(parts.join(""));
 };
 
-/** Bytes from base64, or from base64url as Google sends it. */
+/** Bytes from base64, or from base64url as some APIs send it. */
 export const fromBase64 = (base64: string): Uint8Array =>
   Uint8Array.from(
     atob(base64.replaceAll("-", "+").replaceAll("_", "/")),

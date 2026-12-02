@@ -137,7 +137,7 @@ const postDirectly = async (
   signal: AbortSignal
 ): Promise<CommandAnswer> => {
   const body = JSON.stringify(envelope);
-  const key = await hkdfHmacKey(core.authSecret, adminCommandPurpose, ["sign"]);
+  const key = await hkdfHmacKey(core.callSecret, adminCommandPurpose, ["sign"]);
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );

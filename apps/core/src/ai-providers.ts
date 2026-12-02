@@ -4,6 +4,7 @@ import {
   aiModelChoiceSchema,
   aiProviderAddSchema,
   aiProviderErrors,
+  aiSmallModelSchema,
   aiSourceSchema,
   graspAi,
   organizationProviderIdSchema,
@@ -28,6 +29,7 @@ import type {
   GraspAiListed,
 } from "@grasp-os/shared/ai-providers";
 import { actorOf } from "@grasp-os/shared/audit";
+import type { AuditEntry } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
@@ -39,12 +41,15 @@ import { z } from "zod";
 import {
   aiModelsKind,
   aiRoutesOf,
+  aiSmallModelKind,
   aiSourceKind,
+  automaticSmallModelOf,
   choiceNow,
   choiceOf,
   graspAiAvailable,
   graspAiOf,
   isConnectedModel,
+  isUsableSmallModel,
   readAiSettings,
   readStoredChoice,
 } from "./ai-model-choice.ts";
@@ -254,7 +259,7 @@ const graspListed = (
 
 /** The organization's providers, as its admins see them. */
 const listing = async (env: Env): Promise<AiProvidersListing> => {
-  const [keys, health, { choice, source }, routes, month] = await Promise.all([
+  const [keys, health, settings, routes, month] = await Promise.all([
     env.CONNECT.aiProviderKeys(),
     providerHealthOf(env),
     readAiSettings(env),
@@ -262,7 +267,7 @@ const listing = async (env: Env): Promise<AiProvidersListing> => {
     graspAiMonth(env, spendMonth(env)),
   ]);
   return {
-    source,
+    source: settings.source,
     grasp: graspListed(env, routes, month),
     providers: keys.map((key) => listed(key, health)),
     offered: organizationProviderIds.map((provider) => ({
@@ -274,8 +279,14 @@ const listing = async (env: Env): Promise<AiProvidersListing> => {
     // As it stands: never a model of a provider no longer connected.
     choice: choiceOf(
       keys.map(({ provider }) => provider),
-      choice
+      settings.choice
     ),
+    small: {
+      chosen: settings.small,
+      usable:
+        settings.small !== null && isUsableSmallModel(routes, settings.small),
+      automatic: automaticSmallModelOf(routes, settings.choice) ?? null,
+    },
     platform: platformUses(env),
   };
 };
@@ -380,24 +391,25 @@ const testProvider = async (
 };
 
 /**
- * Keeps `choice` as the organization's models while `by` is still one of
- * its admins: the write and its audit event in one batch, recorded only
- * when it changed.
+ * Keeps `value` as the organization's setting of `kind` while `by` is
+ * still one of its admins: the write and its audit event (`event`, in
+ * their name) in one batch, recorded only when it changed. Whether it
+ * changed.
  */
-const writeChoice = async (
+const writeSetting = async (
   env: Env,
   by: Identity,
-  choice: AiModelChoiceNow
-): Promise<void> => {
-  const { defaultModel, fallbacks } = choice;
-  const value = JSON.stringify(choice);
+  kind: string,
+  value: string,
+  event: Pick<AuditEntry, "action" | "detail">
+): Promise<boolean> => {
   const now = Date.now();
   const db = drizzle(env.DB);
   // A row only while they are still an admin; written only while it
-  // differs, so the same choice twice records one change.
+  // differs, so the same setting twice records one change.
   const whileAdmin = db
     .select({
-      kind: sql<string>`${aiModelsKind}`.as("kind"),
+      kind: sql<string>`${kind}`.as("kind"),
       value: sql<string>`${value}`.as("value"),
       updatedAt: sql<Date>`${now}`.as("updated_at"),
     })
@@ -413,20 +425,34 @@ const writeChoice = async (
         setWhere: sql`${orgSettings.value} <> ${value}`,
       }),
     outboxedIfChanged(db, {
+      ...event,
       actor: actorOf(by),
-      action: "ai_provider.models_set",
-      target: { type: "organization_ai", id: aiModelsKind },
-      detail: { defaultModel, fallbacks: fallbacks.join(" ") },
+      target: { type: "organization_ai", id: kind },
     }),
   ]);
-  if (written.meta.changes === 0) {
-    const still = await db.get<{ admin: number }>(
-      sql`SELECT ${activeMember(by.userId, ["admin"])} AS admin`
-    );
-    if (still.admin !== 1) {
-      throw roleErrors.create("role.forbidden");
-    }
+  if (written.meta.changes > 0) {
+    return true;
   }
+  const still = await db.get<{ admin: number }>(
+    sql`SELECT ${activeMember(by.userId, ["admin"])} AS admin`
+  );
+  if (still.admin !== 1) {
+    throw roleErrors.create("role.forbidden");
+  }
+  return false;
+};
+
+/** Keeps `choice` as the organization's models (`writeSetting`). */
+const writeChoice = async (
+  env: Env,
+  by: Identity,
+  choice: AiModelChoiceNow
+): Promise<void> => {
+  const { defaultModel, fallbacks } = choice;
+  await writeSetting(env, by, aiModelsKind, JSON.stringify(choice), {
+    action: "ai_provider.models_set",
+    detail: { defaultModel, fallbacks: fallbacks.join(" ") },
+  });
 };
 
 /** How often a prune is tried while other writes keep getting there first. */
@@ -583,45 +609,43 @@ const setSource = async (
   if (source === "grasp" && !graspAiAvailable(await aiRoutesOf(env))) {
     throw aiProviderErrors.create("ai_provider.grasp_unavailable");
   }
-  const value = JSON.stringify({ source });
-  const now = Date.now();
-  const db = drizzle(env.DB);
-  // A row only while they are still an admin; written only while it
-  // differs, so the same source twice records one change.
-  const whileAdmin = db
-    .select({
-      kind: sql<string>`${aiSourceKind}`.as("kind"),
-      value: sql<string>`${value}`.as("value"),
-      updatedAt: sql<Date>`${now}`.as("updated_at"),
-    })
-    .from(sql`(SELECT 1)`)
-    .where(activeMember(by.userId, ["admin"]));
-  const [written] = await auditedBatch(env, db, [
-    db
-      .insert(orgSettings)
-      .select(whileAdmin)
-      .onConflictDoUpdate({
-        target: orgSettings.kind,
-        set: { value, updatedAt: new Date(now) },
-        setWhere: sql`${orgSettings.value} <> ${value}`,
-      }),
-    outboxedIfChanged(db, {
-      actor: actorOf(by),
-      action: "ai_provider.source_set",
-      target: { type: "organization_ai", id: aiSourceKind },
-      detail: { source },
-    }),
-  ]);
-  if (written.meta.changes === 0) {
-    const still = await db.get<{ admin: number }>(
-      sql`SELECT ${activeMember(by.userId, ["admin"])} AS admin`
-    );
-    if (still.admin !== 1) {
-      throw roleErrors.create("role.forbidden");
-    }
-    return;
+  const changed = await writeSetting(
+    env,
+    by,
+    aiSourceKind,
+    JSON.stringify({ source }),
+    { action: "ai_provider.source_set", detail: { source } }
+  );
+  if (changed) {
+    await wakeAiWaits(env);
   }
-  await wakeAiWaits(env);
+};
+
+/**
+ * Sets the model for small tasks of core's own (a chat's title), while
+ * `by` is one of its own admins: one of a provider it connected and still
+ * offered (`isUsableSmallModel`), or none for Automatic. Kept as chosen as
+ * providers come and go: while it isn't usable, Automatic's model is used
+ * (`smallModelOf`). Audited, recorded only when it changed.
+ */
+const setSmallModel = async (
+  env: Env,
+  by: Identity,
+  input: unknown
+): Promise<void> => {
+  requireOwnAdmin(by);
+  const parsed = aiSmallModelSchema.safeParse(input);
+  if (!parsed.success) {
+    throw aiProviderErrors.create("ai_provider.invalid");
+  }
+  const model = parsed.data;
+  if (model !== null && !isUsableSmallModel(await aiRoutesOf(env), model)) {
+    throw aiProviderErrors.create("ai_provider.model_unavailable");
+  }
+  await writeSetting(env, by, aiSmallModelKind, JSON.stringify({ model }), {
+    action: "ai_provider.small_model_set",
+    detail: { model: model ?? "automatic" },
+  });
 };
 
 /** The organization's AI providers over `/rpc`, for admins. */
@@ -659,6 +683,12 @@ export class AiProvidersRpc extends CoreRpcTarget implements AiProvidersApi {
   async setModels(choice: z.input<typeof aiModelChoiceSchema>): Promise<void> {
     await withPerson(this.#check, async (person) => {
       await setModels(this.#env, person, choice);
+    });
+  }
+
+  async setSmallModel(model: string | null): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await setSmallModel(this.#env, person, model);
     });
   }
 
