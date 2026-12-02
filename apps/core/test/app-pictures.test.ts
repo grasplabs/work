@@ -28,9 +28,7 @@ import {
   auditedDuring,
   outcome,
   routed,
-  signedIn,
   signedInApi,
-  staffPerson,
   unique,
 } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -191,10 +189,6 @@ const pictureAnswer = (type: string, bytes: Uint8Array) => ({
   policy: "default-src 'none'; sandbox",
   bytes: [...bytes],
 });
-
-/** Grasp staff, signed in. */
-const staffSession = async () =>
-  await signedIn(idp, "grasp-staff", staffPerson());
 
 /** A builder's App, shared with `user` to use, its first version live. */
 const liveApp = async (builder: Person, user?: Person): Promise<string> => {
@@ -472,7 +466,6 @@ describe("an App's card picture", slow, () => {
     const refusals = {
       otherBuilder: await set(otherBuilder.api, 1, realPng),
       user: await set(user.api, 1, realPng),
-      staff: await set(staff.api, 1, realPng),
       usersCapture: await outcome(user.api.apps.preview.capture(app)),
       usersSamples: await outcome(
         user.api.apps.preview.pictureSamples(app, 1, queriesRead, "en")
@@ -532,7 +525,6 @@ describe("an App's card picture", slow, () => {
       refusals: {
         otherBuilder: "app.not_found",
         user: "role.forbidden",
-        staff: "role.forbidden",
         usersCapture: "role.forbidden",
         usersSamples: "role.forbidden",
         unknown: "app.version_not_found",

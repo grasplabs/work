@@ -63,7 +63,6 @@ import {
   setChannelFn,
 } from "./deployer-acts.ts";
 import { fetchClientLive, fetchTeamsPackageFn } from "./deployer-reads.ts";
-import { formatTime } from "./format.ts";
 import { Actions, Facts, Failure, FormStack, Group } from "./setup-parts.tsx";
 import type { Fact } from "./setup-parts.tsx";
 import { SignInFields, signInOf, textOf } from "./sign-in-fields.tsx";
