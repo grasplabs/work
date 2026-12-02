@@ -86,6 +86,10 @@ describe("the admin's Worker for cf", () => {
         bindingOf(production, "DISPATCHER")?.namespace,
         bindingOf(staging, "DISPATCHER")?.namespace,
       ],
+      routers: [
+        bindingOf(production, "ROUTER")?.worker,
+        bindingOf(staging, "ROUTER")?.worker,
+      ],
       routerKeys: [
         bindingOf(production, "ROUTER_KEY")?.secretName,
         bindingOf(staging, "ROUTER_KEY")?.secretName,
@@ -118,6 +122,7 @@ describe("the admin's Worker for cf", () => {
         { type: "d1", name: "grasp-admin-staging" },
       ],
       namespaces: ["grasp-clients", "grasp-clients-staging"],
+      routers: ["grasp-router", "grasp-router-staging"],
       routerKeys: ["ROUTER_KEY", "ROUTER_KEY_STAGING"],
       deployers: ["DEPLOYER_API_TOKEN", "DEPLOYER_API_TOKEN_STAGING"],
       runs: ["grasp-admin", "grasp-admin-staging"],

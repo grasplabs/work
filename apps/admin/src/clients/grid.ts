@@ -15,7 +15,6 @@
 import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
 import { onboardingSummarySchema } from "@grasp-os/shared/onboarding-summary";
-import { deriveRouterSecret, routerTargetOf } from "@grasp-os/shared/router";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
@@ -32,19 +31,11 @@ import {
 import { clientDomain, deploySecrets, ifStored } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { importedManifest } from "../deploy/release.ts";
-import { answeringVersion, mappedRoute } from "../deploy/router.ts";
-import type { RouterHosts } from "../deploy/router.ts";
-import { clientAdminCallSecret } from "../deploy/secrets.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
 import type { AttentionReason } from "../hosting/attention.ts";
 import type { NotStarted } from "../hosting/placement.ts";
-import {
-  defaultLiveReadLimits,
-  eachLimited,
-  stoppedBy,
-  within,
-} from "../live-reads.ts";
+import { defaultLiveReadLimits, eachLimited, within } from "../live-reads.ts";
 import type { LiveReadLimits } from "../live-reads.ts";
 import { notStartedOf } from "../provision/queries.ts";
 import type { Channel } from "../rollout/channel-ids.ts";
@@ -59,8 +50,9 @@ import { sharedSecretsStatus, storeCheck } from "../rollout/shared-secrets.ts";
 import type { StoreCheck } from "../rollout/shared-secrets.ts";
 import { channelReleases } from "../rollout/targets.ts";
 import { currentRun, isReplaceable } from "../runners.ts";
-import { coreAddressOf } from "./core-address.ts";
-import type { ClientDispatcher, CoreAddress } from "./core-address.ts";
+import { adminCaller } from "./admin-call.ts";
+import type { AdminCaller } from "./admin-call.ts";
+import { answeredByCore } from "./core-address.ts";
 import { onboardingSummaryOf } from "./onboarding.ts";
 import type { OnboardingCell } from "./onboarding.ts";
 
@@ -386,96 +378,66 @@ const rolloutOf = (
 });
 
 /**
- * What the router knows of client `clientId`'s core: where it answers (its
- * script through `dispatcher`: `coreAddressOf`), and the secret the router
- * sends. An entry the namespace can't reach (no dispatcher, or no script)
- * is `unknown`, never another client's core or a request over the internet.
- */
-export const routeOf = async (
-  hosts: RouterHosts,
-  routerKey: string | null,
-  clientId: string,
-  hostname: string | null,
-  dispatcher: ClientDispatcher | undefined
-): Promise<
-  | { core: CoreAddress; generation: number; secret: string }
-  | "no_route"
-  | "unknown"
-> => {
-  if (hostname === null || routerKey === null) {
-    return "unknown";
-  }
-  const route = await mappedRoute(hosts, hostname);
-  if (route === null || route.clientId !== clientId) {
-    return "no_route";
-  }
-  const core = coreAddressOf(routerTargetOf(route), hostname, dispatcher);
-  if (core === undefined) {
-    return "unknown";
-  }
-  return {
-    core,
-    generation: route.generation,
-    secret: await deriveRouterSecret(routerKey, clientId, route.generation),
-  };
-};
-
-/**
- * Whether the router reaches client `clientId`'s core by `route`: core's
- * health check answering a request with the router secret the router
- * would send.
+ * Whether the router reaches client `clientId`'s core, as everyone's
+ * request does: its health check answering through the router
+ * (`adminCaller`) within `healthTimeoutMs`; `no_route` when the router
+ * answers itself that its map doesn't route the hostname; `unreachable`
+ * for any other answer, one that doesn't come in time, or one that can't
+ * be read; `unknown` only when the client can't be asked from here.
  */
 const reachOf = async (
-  route: Awaited<ReturnType<typeof routeOf>>,
+  coreOf: AdminCaller | null,
+  clientId: string,
   signal: AbortSignal
 ): Promise<Reach> => {
-  if (typeof route === "string") {
-    return route;
+  const call = coreOf === null ? null : await coreOf(clientId);
+  if (call === null) {
+    return "unknown";
   }
-  const version = await answeringVersion(
-    stoppedBy(signal, route.core.fetch),
-    route.core.origin,
-    route.secret,
-    healthTimeoutMs
-  );
-  return version === undefined ? "unreachable" : "reachable";
+  try {
+    const response = await call.address.fetch(`${call.address.origin}/health`, {
+      redirect: "manual",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(healthTimeoutMs)]),
+    });
+    if (response.status === 404 && !answeredByCore(response)) {
+      await response.body?.cancel();
+      return "no_route";
+    }
+    const health = z
+      .object({ ok: z.literal(true), version: z.string() })
+      .safeParse(response.ok ? await response.json() : null);
+    return health.success ? "reachable" : "unreachable";
+  } catch {
+    return "unreachable";
+  }
 };
 
-/** Client `clientId`'s onboarding by `route`, as its core answers the admin. */
+/** Client `clientId`'s onboarding, as its core answers the admin through the router. */
 const onboardingOf = async (
-  route: Awaited<ReturnType<typeof routeOf>>,
-  secrets: DeploySecrets | null,
+  coreOf: AdminCaller | null,
   clientId: string,
   signal: AbortSignal
 ): Promise<OnboardingCell> => {
-  if (route === "no_route") {
-    return "unreachable";
-  }
-  if (route === "unknown" || secrets === null) {
-    return null;
-  }
-  return await onboardingSummaryOf({
-    core: route.core,
-    routerSecret: route.secret,
-    callSecret: await clientAdminCallSecret(
-      secrets,
-      clientId,
-      route.generation
-    ),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(healthTimeoutMs)]),
-  });
+  const call = coreOf === null ? null : await coreOf(clientId);
+  return call === null
+    ? null
+    : await onboardingSummaryOf({
+        core: call.address,
+        callSecret: call.callSecret,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(healthTimeoutMs)]),
+      });
 };
 
 /** What reading a client's live status takes, read once for every client: each part may be missing. */
 interface LiveSources {
   env: Env;
   db: AdminDatabase;
-  /** The router key; null when Secrets Store doesn't have it. */
-  routerKey: string | null;
   /** The keys clients' secrets derive from; null when Secrets Store doesn't have them. */
   secrets: DeploySecrets | null;
   /** What Secrets Store holds, to check clients against; null when it can't be read. */
   store: StoreCheck | null;
+  /** The clients' cores, as the admin calls them; null when none can be. */
+  coreOf: AdminCaller | null;
   /** Release manifests, each read once. */
   manifestOf: ManifestOf;
 }
@@ -500,7 +462,7 @@ const orElse = async <T>(
  * Its requests stop when `signal` aborts.
  */
 const liveOf = async (
-  { env, db, routerKey, secrets, store }: LiveSources,
+  { env, db, secrets, store, coreOf }: LiveSources,
   row: { id: string; hostname: string | null },
   signal: AbortSignal
 ): Promise<LiveStatus> => {
@@ -517,19 +479,6 @@ const liveOf = async (
     "grid.drift_unread",
     row.id
   );
-  const route = await orElse(
-    async () =>
-      await routeOf(
-        env.ROUTER_HOSTS,
-        routerKey,
-        row.id,
-        row.hostname,
-        env.DISPATCHER
-      ),
-    "unknown" as const,
-    "grid.route_unread",
-    row.id
-  );
   const [sharedSecretsCurrent, reach, onboarding] = await Promise.all([
     store === null
       ? null
@@ -540,13 +489,13 @@ const liveOf = async (
           row.id
         ),
     orElse(
-      async () => await reachOf(route, signal),
+      async () => await reachOf(coreOf, row.id, signal),
       "unknown" as const,
       "grid.health_unread",
       row.id
     ),
     orElse(
-      async () => await onboardingOf(route, secrets, row.id, signal),
+      async () => await onboardingOf(coreOf, row.id, signal),
       null,
       "grid.onboarding_unread",
       row.id
@@ -716,9 +665,9 @@ export const gridLive = async (
     const sources: LiveSources = {
       env,
       db,
-      routerKey: secrets?.routerKey ?? null,
       secrets,
       store: secrets === null ? null : await storeCheck(secrets),
+      coreOf: await adminCaller(env, only),
       manifestOf: async (id) => {
         const known =
           manifests.get(id) ?? importedManifest(db, env.RELEASES, id);

@@ -1,8 +1,9 @@
 /**
  * The fake Cloudflare API (test/cloudflare-api.ts) in place of `fetch` for
- * each test in a file, emptied after each, and its dispatch namespace in
- * place of the admin's `DISPATCHER`: Grasp's account's namespace for the
- * tests' stage, where every client's scripts run. Every run a test starts
+ * each test in a file, emptied after each, its dispatch namespace in
+ * place of the admin's `DISPATCHER` (Grasp's account's namespace for the
+ * tests' stage, where every client's scripts run), and its router in
+ * place of the admin's `ROUTER`. Every run a test starts
  * (a deploy the reconciler starts after a staff change, say) is settled
  * before they go (`settleRuns`): one still going would meet the real
  * bindings, which workerd can't serve.
@@ -38,6 +39,7 @@ export const mockCloudflareApi = (
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
         namespace.get(name) as Fetcher
     );
+    vi.spyOn(env.ROUTER, "fetch").mockImplementation(fake.router);
   });
   afterEach(async () => {
     try {

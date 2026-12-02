@@ -149,6 +149,55 @@ describe("the router on Workers for Platforms", () => {
     });
   });
 
+  it("forwards the admin's calls, as its service binding sends them: the client's hostname in the URL, no client address, never limited", async () => {
+    await mapHost("acme.wfp.test", acme);
+    const limiters = [
+      env.AUTH_RATE_LIMIT,
+      env.CHANNELS_RATE_LIMIT,
+      env.INTERVIEW_RATE_LIMIT,
+      env.WEBHOOK_RATE_LIMIT,
+      env.WEBHOOK_SOURCE_RATE_LIMIT,
+    ].map((limiter) => vi.spyOn(limiter, "limit"));
+
+    // A service binding's request carries no `cf-connecting-ip`: only
+    // Cloudflare's edge sets it.
+    const answers = await Promise.all(
+      ["/platform/admin", "/platform/summary", "/health"].map(
+        async (path) =>
+          await exports.default.fetch(`https://acme.wfp.test${path}`, {
+            method: path === "/health" ? "GET" : "POST",
+            body: path === "/health" ? null : "{}",
+          })
+      )
+    );
+
+    expect({
+      statuses: answers.map(({ status }) => status),
+      dispatched: namespace.received
+        .map(({ script, url, headers }) => ({
+          script,
+          path: new URL(url).pathname,
+          secret: headers.get(routerSecretHeader),
+          clientIp: headers.get(routerClientIpHeader),
+        }))
+        .toSorted((a, b) => a.path.localeCompare(b.path)),
+      limited: limiters.reduce((sum, spy) => sum + spy.mock.calls.length, 0),
+    }).toStrictEqual({
+      statuses: [200, 200, 200],
+      dispatched: await Promise.all(
+        ["/health", "/platform/admin", "/platform/summary"].map(
+          async (path) => ({
+            script: "grasp-core-acme",
+            path,
+            secret: await secretOf("acme", 3),
+            clientIp: null,
+          })
+        )
+      ),
+      limited: 0,
+    });
+  });
+
   it("replaces what a caller made up: a router secret, a client IP, a Host and mail ingress headers", async () => {
     await mapHost("spoof.wfp.test", acme);
 
