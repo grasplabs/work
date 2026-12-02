@@ -144,7 +144,7 @@ describe("the admin's Worker for cf", () => {
           },
         ],
       ],
-      crons: 2,
+      crons: 1,
       redacted: true,
     });
   });
