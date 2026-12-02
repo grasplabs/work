@@ -3142,6 +3142,16 @@ describe(AppWorkspace, () => {
       });
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
+      if (state === "failsNotBuiltHere") {
+        // Not ready while it reads back, until the chat's start shows no
+        // Build it of it.
+        // oxlint-disable-next-line no-await-in-loop -- one page at a time
+        await vi.waitFor(() => {
+          if (says("Invoices isn't ready yet")) {
+            throw new Error("Not decided yet");
+          }
+        });
+      }
       const notReady = says("Invoices isn't ready yet");
       if (notReady) {
         const again = reachable("Try again");
