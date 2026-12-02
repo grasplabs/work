@@ -301,6 +301,7 @@ const shown = async (
   const carriedOn: string[] = [];
   let appsHeld = apps;
   let startsHeld = starts;
+  let appsMore = moreApps;
   // The starts confirmed, by ID with the args' hash, and declined.
   const started: string[] = [];
   let held = actions;
@@ -341,7 +342,7 @@ const shown = async (
           : appsHeld.map((item) => ({ kind: "appWrite" as const, item }))),
         ...startsHeld.map((item) => ({ kind: "start" as const, item })),
       ],
-      more: moreApps === 0 ? {} : { appWrite: moreApps },
+      more: appsMore === 0 ? {} : { appWrite: appsMore },
       refused,
     };
   };
@@ -461,8 +462,12 @@ const shown = async (
     hold: (next: readonly PendingAction[]) => {
       held = next;
     },
-    holdApps: (next: HeldAppCall[]) => {
+    holdApps: (next: HeldAppCall[], more = appsMore) => {
       appsHeld = next;
+      appsMore = more;
+    },
+    holdStarts: (next: HeldStart[]) => {
+      startsHeld = next;
     },
     refuse: (what: "actions" | "apps", why?: string) => {
       refusing[what] = why;
@@ -1184,6 +1189,44 @@ describe("a step's held calls", () => {
         after: [],
       }
     );
+  });
+
+  it("hold every answer a moment when only the line of how many more App writes wait goes, as the writes under it move up", async () => {
+    const writes = [{ ...note, expiresAt: tomorrow() }];
+    const page = await shown([], { apps: writes, moreApps: 1 });
+    // The last one beyond the card was decided elsewhere.
+    page.holdApps(writes, 0);
+    await page.changed();
+
+    expect({
+      line: pageText().includes("and 1 more"),
+      usable: approves().map(({ usable }) => usable),
+    }).toStrictEqual({ line: false, usable: [false] });
+  });
+
+  it("name a start core sends again by what its workflow is called now", async () => {
+    const start: HeldStart = {
+      id: "start-held-1",
+      workflow: "workflow-1",
+      workflowName: "Month-end close",
+      args: { month: "November" },
+      argsHash: "a".repeat(64),
+      chatId: "chat-1",
+      requestedAt: "2026-11-15T10:00:00.000Z",
+      expiresAt: tomorrow(),
+    };
+    const page = await shown([], { starts: [start] });
+    const before = answersOf();
+    page.holdStarts([{ ...start, workflowName: "Quarter close" }]);
+    await page.changed();
+
+    expect({ before, after: answersOf() }).toStrictEqual({
+      before: [
+        "Decline: Start Month-end close?",
+        "Approve: Start Month-end close?",
+      ],
+      after: ["Decline: Start Quarter close?", "Approve: Start Quarter close?"],
+    });
   });
 
   it("say in one plain line how many more App writes wait than core sent", async () => {

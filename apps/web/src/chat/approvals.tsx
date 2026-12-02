@@ -831,9 +831,18 @@ const seenAfter = <T extends { id: string; expiresAt: string }>(
   );
   const known = new Set(before.map(({ id }) => id));
   return [
-    ...before.map(({ id, kept, expiresAt }): Listed<T> => {
-      const item = listed.get(id);
-      return { id, kept, expiresAt, ...(item === undefined ? {} : { item }) };
+    // What shows of one listed again is read from it again: a workflow
+    // renamed since shows by its new name.
+    ...before.map((was): Listed<T> => {
+      const item = listed.get(was.id);
+      return item === undefined
+        ? { id: was.id, kept: was.kept, expiresAt: was.expiresAt }
+        : {
+            id: item.id,
+            kept: keptFor(item),
+            expiresAt: item.expiresAt,
+            item,
+          };
     }),
     ...[...listed.values()]
       .filter(({ id }) => !known.has(id))
@@ -1188,8 +1197,15 @@ export const useApprovals = ({
     // Every change of shape may move an answer under the pointer, the
     // card's first coming too (it pushes down what stands under it).
     shape: cards
-      .map(({ calls, refused }) =>
-        [shapeOf(calls), refused === undefined ? "" : "refused"].join("|")
+      .map(({ calls, kind, refused }) =>
+        [
+          shapeOf(calls),
+          // The line under a card that says how many more wait.
+          calls.length === 0 || kind === undefined
+            ? ""
+            : String(taken?.more[kind] ?? 0),
+          refused === undefined ? "" : "refused",
+        ].join("|")
       )
       .join("|"),
     view: (
