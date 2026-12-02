@@ -1,3 +1,4 @@
+import changelog from "@grasp-os/app-kit/CHANGELOG.md";
 import { graphsOfModules } from "@grasp-os/compiler";
 import { definitionText } from "@grasp-os/runtime/definition";
 import { GraspClient } from "@grasp-os/runtime/host";
@@ -12,11 +13,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { checkedDraft } from "../src/agent-builds.ts";
 import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { appPreview, draftWatch } from "../src/durable-objects.ts";
+import { kitEntries } from "../src/kit-changes.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -3143,6 +3146,59 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
+  it("names what the kit's changelog added since the last good build to a refusal after a release changed the kit, and nothing while the kit is the same", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await builder.api.apps.preview.open(app);
+    const broken = {
+      "src/routes/index.tsx": "export default function Desk( {",
+    };
+    // Refused on the kit the last good build was built with.
+    const sameKit = await previewOf(app).checked(
+      await writeDraft(builder, app, broken)
+    );
+    // As a release before left it: built when the kit's changelog had
+    // one entry fewer than this release's.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", { ...kept, kitEntries: kitEntries - 1 });
+    });
+    await evictDurableObject(previewOf(app));
+    const revision = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {\n",
+    });
+    const afterRelease = await previewOf(app).checked(revision);
+    const checked = await checkedDraft(env, app, revision);
+    const newest = changelog
+      .split(/^(?=## )/mu)
+      .find((part) => part.startsWith("## "))
+      ?.trim();
+    const fixed = await previewOf(app).checked(
+      await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskSaying("Fixed"),
+      })
+    );
+
+    expect({
+      sameKit: {
+        outcome: sameKit.outcome,
+        kitChanges: "kitChanges" in sameKit,
+      },
+      afterRelease: {
+        outcome: afterRelease.outcome,
+        kitChanges: "kitChanges" in afterRelease && afterRelease.kitChanges,
+      },
+      checked: checked.kitChanges,
+      fixed: { outcome: fixed.outcome, kitChanges: "kitChanges" in fixed },
+    }).toStrictEqual({
+      sameKit: { outcome: "refused", kitChanges: false },
+      // The entry this release added.
+      afterRelease: { outcome: "refused", kitChanges: newest },
+      checked: newest,
+      fixed: { outcome: "passed", kitChanges: false },
+    });
+  });
+
   it("keeps the draft's last good build of the release before running while this release's gate refuses the draft as it was, says why, and takes the next build that passes; with that build's frame gone, opens on the App's version", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
@@ -3252,6 +3308,55 @@ export const Route = createFileRoute("/")({ component: Desk });
       fixed: fixedAt,
       reopened: { revision: fixedAt, fallback: undefined, behind: undefined },
     });
+  });
+
+  it("names what a release added to the kit's changelog to every check of a draft that changes nothing whose pages this release refuses, though its refused build is kept", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await builder.api.apps.preview.open(app);
+    // The last good build, as the release before built it: when the
+    // kit's changelog had one entry fewer than this release's.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", { ...kept, kitEntries: kitEntries - 1 });
+    });
+    // A version gone live with no write of the draft, which follows it
+    // changing nothing: its page compiles, and fails this release's type
+    // check, so its refused build is kept all the same.
+    const { version } = await commitApp(builder.api, app, {
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+const count: number = "many";
+
+const Desk = () => <main>Released {count}</main>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+    });
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
+      ).bind(app, version),
+      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
+        version,
+        app
+      ),
+    ]);
+    const drafted = await appDraftedAt(env, app);
+    await drafted.object().activated(drafted.live);
+    await previewOf(app).prepare();
+    const revision = await revisionOf(builder, app);
+    const first = await previewOf(app).checked(revision);
+    const second = await previewOf(app).checked(revision);
+    const newest = changelog
+      .split(/^(?=## )/mu)
+      .find((part) => part.startsWith("## "))
+      ?.trim();
+
+    expect({
+      first: "kitChanges" in first ? first.kitChanges : first.outcome,
+      second: "kitChanges" in second ? second.kitChanges : second.outcome,
+    }).toStrictEqual({ first: newest, second: newest });
   });
 
   it("keeps the last good build running for a draft that changes nothing while this release's gate refuses the App's version, and builds nothing again once restarted", async () => {
