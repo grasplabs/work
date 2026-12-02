@@ -4,7 +4,7 @@ import type { ChatMessage } from "@grasp-os/shared/chat";
 import { readRelayRequest } from "@grasp-os/shared/oauth-relay";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import {
   linearCopyOrigin,
@@ -106,7 +106,13 @@ const backFromLinear = async (
     { headers: { cookie: person.session } }
   );
 
-/** Connects `person` to `connector` end to end: the connection's ID. */
+/**
+ * Connects `person` to `connector` end to end: the connection's ID. The
+ * company's shared connection to a connector is one account
+ * (connector-providers.ts `ownAccount`), so connect refuses a second while
+ * one is live: a shared one is disconnected once its test is done, for
+ * the next test to connect its own.
+ */
 const connect = async (
   person: Person,
   connector: string,
@@ -119,7 +125,18 @@ const connect = async (
   });
   const back = await backFromLinear(person, await consentAt(url));
   const location = new URL(back.headers.get("location") ?? "");
-  return location.searchParams.get("connection") ?? "";
+  const connectionId = location.searchParams.get("connection");
+  if (connectionId === null) {
+    throw new Error(
+      `Connecting failed: ${location.searchParams.get("connectionError") ?? location.toString()}`
+    );
+  }
+  if (scope === "shared") {
+    onTestFinished(async () => {
+      await person.api.connections.disconnect(connectionId);
+    });
+  }
+  return connectionId;
 };
 
 /**

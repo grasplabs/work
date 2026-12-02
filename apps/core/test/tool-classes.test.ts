@@ -24,7 +24,7 @@ import {
   settledResult,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
-import { allEvents } from "./audit-events.ts";
+import { allEvents, eventsAfter, logHead } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { consentCode, graphSentUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -514,7 +514,11 @@ describe("the classes a company turned on", setUpTime, () => {
     }).toStrictEqual({
       readOfSend: "connection.tool_not_read_only",
       member: "role.forbidden",
-      staff: "connection.staff_not_allowed",
+      // A staff session never reaches the workspace (session-check.ts
+      // `fullAccess`): core refuses it before connect is asked, which
+      // refuses a staff person itself (`connection.staff_not_allowed`,
+      // connect's tool-choices tests).
+      staff: "role.forbidden",
       shown: [
         { name: "users.messages.list", readOnly: true, choice: null },
         { name: "users.sendMail", readOnly: false, choice: null },
@@ -532,32 +536,38 @@ describe("the classes a company turned on", setUpTime, () => {
     // its class, a member's for who they are, first.
     const { id } = await connectShared(admin, readCompanyGrant);
 
-    const events = await auditedDuring(async () => {
-      expect({
-        memberSend: await choose(member, id, "users.sendMail", "write"),
-        memberReads: await outcome(member.api.connections.allowReadTools(id)),
-        staffReads: await outcome(staff.connections.allowReadTools(id)),
-        adminSend: await choose(admin, id, "users.sendMail", "write"),
-      }).toStrictEqual({
-        memberSend: "role.forbidden",
-        memberReads: "role.forbidden",
-        staffReads: "connection.staff_not_allowed",
-        adminSend: "connection.tool_class_off",
-      });
+    // Connect's events too: it records the refusals it makes.
+    const after = await logHead();
+    expect({
+      memberSend: await choose(member, id, "users.sendMail", "write"),
+      memberReads: await outcome(member.api.connections.allowReadTools(id)),
+      staffReads: await outcome(staff.connections.allowReadTools(id)),
+      adminSend: await choose(admin, id, "users.sendMail", "write"),
+    }).toStrictEqual({
+      memberSend: "role.forbidden",
+      memberReads: "role.forbidden",
+      // A staff session never reaches the workspace (session-check.ts
+      // `fullAccess`): refused before connect is asked, and on record as
+      // the staff member's access (staff-audit.ts).
+      staffReads: "role.forbidden",
+      adminSend: "connection.tool_class_off",
     });
+    const events = await eventsAfter(after);
 
-    expect(
-      events
+    expect({
+      refused: events
         .filter(
           ({ action, detail }) =>
             action === "connection.tool.chosen" && detail.outcome === "refused"
         )
-        .map(({ detail }) => detail.reason)
-    ).toStrictEqual([
-      "role.forbidden",
-      "role.forbidden",
-      "connection.staff_not_allowed",
-    ]);
+        .map(({ detail }) => detail.reason),
+      staff: events
+        .filter(({ action }) => action === "staff.accessed")
+        .map(({ detail }) => detail.surface),
+    }).toStrictEqual({
+      refused: ["role.forbidden", "role.forbidden"],
+      staff: ["connections.allowReadTools"],
+    });
   });
 
   it("let an admin block a suite's tool over a person's own connection, which its owner then can't allow, and only an admin", async () => {
