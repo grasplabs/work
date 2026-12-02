@@ -13,14 +13,17 @@ import { alert } from "../alerts/alert.ts";
 import { actIfChanged } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clientDeploys, clientProvisions, clients } from "../db/schema.ts";
+import { ranNothing } from "../deploy/errors.ts";
 import {
   hasGoneLive,
   lostAttemptOf,
   provisionOf,
+  uploadsSeen,
 } from "../hosting/operation.ts";
 import { releaseRun, stillHolds } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import { stopReason } from "../workflow-steps.ts";
+import { runningRelease, targetClient } from "./targets.ts";
 
 /** The code at the front of a stop's reason (`<code>: <words>`). */
 export const codeOf = (reason: string): string =>
@@ -106,6 +109,70 @@ const doneOutsideWindow = (
     );
 
 /**
+ * The release client `clientId` still runs whole after run `runId`'s
+ * restore failed (`runs`): every Worker recorded on one release, not
+ * `releaseId` (the one that failed); the restore stopped on Cloudflare
+ * refusing a call outright (`ranNothing`); and no upload of the deploy or
+ * the restore went out without being seen (`uploadsSeen`), so nothing
+ * took the place of what was recorded. None otherwise, which says it may
+ * serve nothing: the urgent case is the one to fall back to.
+ */
+const stillRunning = async (
+  db: AdminDatabase,
+  {
+    clientId,
+    runId,
+    releaseId,
+  }: { clientId: string; runId: string; releaseId: string }
+): Promise<{ runs?: string }> => {
+  const [operation, client] = await Promise.all([
+    provisionOf(db, clientId),
+    targetClient(db, clientId),
+  ]);
+  const running = client === undefined ? null : runningRelease(client);
+  return operation?.runId === runId &&
+    operation.error !== null &&
+    ranNothing(operation.error) &&
+    running !== null &&
+    running !== releaseId &&
+    uploadsSeen(operation, client?.workers.map(({ worker }) => worker) ?? [])
+    ? { runs: running }
+    : {};
+};
+
+/**
+ * Alerts staff that run `runId`'s deploy of client `clientId` ended, as
+ * `recordEnd` recorded it: a failure, and how its restore went, or the
+ * deploy that worked.
+ */
+const alertEnd = async (
+  db: AdminDatabase,
+  ending: { clientId: string; runId: string; releaseId: string },
+  error: string | null,
+  cause: string | undefined
+): Promise<void> => {
+  const { clientId, releaseId } = ending;
+  if (error === null) {
+    await alert(db, { kind: "deployed", clientId, releaseId });
+  } else if (isUnrestored(error)) {
+    await alert(db, {
+      kind: error,
+      clientId,
+      releaseId,
+      code: codeOf(cause ?? error),
+      ...(error === "restore_failed" ? await stillRunning(db, ending) : {}),
+    });
+  } else {
+    await alert(db, {
+      kind: "deploy_failed",
+      clientId,
+      releaseId,
+      code: codeOf(error),
+    });
+  }
+};
+
+/**
  * Records run `runId`'s deploy of client `clientId` ended, `error` null
  * when it worked, and gives the client back, audited once, and alerted:
  * only while the client's deploy is still this run's. A failure restored
@@ -181,23 +248,7 @@ export const recordEnd = async (
   if (!recorded || (error !== null && restored)) {
     return;
   }
-  if (error === null) {
-    await alert(db, { kind: "deployed", clientId, releaseId });
-  } else if (isUnrestored(error)) {
-    await alert(db, {
-      kind: error,
-      clientId,
-      releaseId,
-      code: codeOf(cause ?? error),
-    });
-  } else {
-    await alert(db, {
-      kind: "deploy_failed",
-      clientId,
-      releaseId,
-      code: codeOf(error),
-    });
-  }
+  await alertEnd(db, { clientId, runId, releaseId }, error, cause);
 };
 
 /**

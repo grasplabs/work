@@ -1490,46 +1490,56 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("keeps what Cloudflare's answer to a refused upload says out of its error, as it may quote the upload's secrets", async () => {
-    const manifest = await importRelease();
-    const { clientId, held } = await setUp(manifest);
-    const quoted = "the-value-it-was-sent";
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const request = new Request(input, init);
-      if (request.method === "PUT" && request.url.endsWith("-core")) {
-        return Response.json(
-          {
-            success: false,
-            errors: [{ code: 10_021, message: `binding text ${quoted}` }],
-            messages: [],
-            result: null,
-          },
-          { status: 400 }
-        );
-      }
-      return await cloudflare.fetch(input, init);
-    });
+  // What Cloudflare says of a Worker it refused to start (10021), and the
+  // code that's recorded: its startup limit by name, anything else (code
+  // that throws as it loads) by Cloudflare's code alone.
+  it.each([
+    ["binding text", "cloudflare_400_10021"],
+    ["Script startup exceeded CPU time limit.", "startup_cpu_exceeded"],
+    ["Script startup exceeded memory limit.", "startup_memory_exceeded"],
+  ])(
+    "keeps what Cloudflare's answer to a refused upload (%s) says out of its error, as it may quote the upload's secrets, and records it as %s",
+    async (said, code) => {
+      const manifest = await importRelease();
+      const { clientId, held } = await setUp(manifest);
+      const quoted = "the-value-it-was-sent";
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const request = new Request(input, init);
+        if (request.method === "PUT" && request.url.endsWith("-core")) {
+          return Response.json(
+            {
+              success: false,
+              errors: [{ code: 10_021, message: `${said} ${quoted}` }],
+              messages: [],
+              result: null,
+            },
+            { status: 400 }
+          );
+        }
+        return await cloudflare.fetch(input, init);
+      });
 
-    const error = await failing(held);
-    const operation = await operationOf(clientId);
-    const recorded = JSON.stringify([
-      await db
-        .select()
-        .from(auditEvents)
-        .where(eq(auditEvents.clientId, clientId)),
-      operation,
-    ]);
+      const error = await failing(held);
+      const operation = await operationOf(clientId);
+      const recorded = JSON.stringify([
+        await db
+          .select()
+          .from(auditEvents)
+          .where(eq(auditEvents.clientId, clientId)),
+        operation,
+      ]);
 
-    expect({
-      code: operation?.error,
-      inError: error instanceof Error && error.message.includes(quoted),
-      inRecords: recorded.includes(quoted),
-    }).toStrictEqual({
-      code: "cloudflare_400_10021",
-      inError: false,
-      inRecords: false,
-    });
-  });
+      expect({
+        code: operation?.error,
+        inError: error instanceof Error && error.message.includes(quoted),
+        inRecords: recorded.includes(quoted),
+      }).toStrictEqual({
+        code,
+        inError: false,
+        inRecords: false,
+      });
+    }
+  );
 
   it("marks a rotated client's generation live once its hostname is published, and audits it", async () => {
     const manifest = await importRelease();

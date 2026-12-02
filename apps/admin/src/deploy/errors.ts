@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
-import { CloudflareApiError } from "../cloudflare/api.ts";
+import { CloudflareApiError, isRefusalStatus } from "../cloudflare/api.ts";
+import type { StartupLimit } from "../cloudflare/api.ts";
 import { ClientDomainUnsetError } from "./client-domain.ts";
 import { MissingStoreSecretError } from "./context.ts";
 
@@ -61,6 +62,16 @@ export const deployErrorCodes = [
   "router_entry_invalid",
   /** A Worker's static files didn't finish uploading in time (src/hosting/operation.ts). */
   "assets_upload_timed_out",
+  /**
+   * Cloudflare refused a Worker's upload as its startup went over the CPU
+   * time limit (`startupRefusal`).
+   */
+  "startup_cpu_exceeded",
+  /**
+   * Cloudflare refused a Worker's upload as its startup went over the
+   * memory limit (`startupRefusal`).
+   */
+  "startup_memory_exceeded",
 ] as const;
 
 export type DeployErrorCode = (typeof deployErrorCodes)[number];
@@ -75,6 +86,29 @@ export class DeployError extends Error {
     this.code = code;
   }
 }
+
+/** The code of a refusal over each startup limit. */
+const startupCodes = {
+  cpu: "startup_cpu_exceeded",
+  memory: "startup_memory_exceeded",
+} as const satisfies Record<StartupLimit, DeployErrorCode>;
+
+/**
+ * `error`, Cloudflare refusing a Worker's upload as its startup went over
+ * a limit, as the deploy fails with it: that limit's code, which a retry
+ * may get past, as Cloudflare's measure of one Worker's startup varies
+ * from upload to upload (staging's core: 315 to 467 ms, its limit 1 s,
+ * and refused about one upload in 25, December 2026). Undefined for any
+ * other error, a Worker whose code throws as it loads among them.
+ */
+export const startupRefusal = (error: unknown): DeployError | undefined =>
+  error instanceof CloudflareApiError && error.startupLimit !== undefined
+    ? new DeployError(
+        startupCodes[error.startupLimit],
+        `Cloudflare refused the Worker as its startup went over the ${error.startupLimit} limit`,
+        { cause: error }
+      )
+    : undefined;
 
 /** What a secret missing from Secrets Store is recorded as, before its name. */
 export const storeSecretMissing = "store_secret_missing";
@@ -100,4 +134,24 @@ export const errorCode = (error: unknown): string => {
     return ["cloudflare", error.status, ...error.codes].join("_");
   }
   return "unexpected";
+};
+
+/** A Cloudflare failure as `errorCode` records it: its status, then its codes. */
+const cloudflareCode = /^cloudflare_(?<status>\d{3})_\d/u;
+const startupCodeSet: ReadonlySet<string> = new Set(
+  Object.values(startupCodes)
+);
+
+/**
+ * Whether a failure recorded as `code` (`errorCode`) is Cloudflare
+ * refusing a call outright, so it ran nothing of it: a refusal with codes
+ * of its own (`isRefusedOutright`, as its recorded status and codes say),
+ * or a Worker over a startup limit (`startupRefusal`).
+ */
+export const ranNothing = (code: string): boolean => {
+  const status = cloudflareCode.exec(code)?.groups?.status;
+  return (
+    (status !== undefined && isRefusalStatus(Number(status))) ||
+    startupCodeSet.has(code)
+  );
 };

@@ -28,11 +28,17 @@ export const quickStep = {
   timeout: "2 minutes",
 } as const;
 
-/** Deploy failures a retry can fix: a new version still starting, a name race, a flaky query, static files part uploaded. */
+/**
+ * Deploy failures a retry can fix: a new version still starting, a name
+ * race, a flaky query, static files part uploaded, a Worker's startup
+ * measured over Cloudflare's limit.
+ */
 const retryableDeployCodes: ReadonlySet<DeployErrorCode> = new Set([
   "smoke_check_failed",
   "d1_migration_failed",
   "assets_upload_timed_out",
+  "startup_cpu_exceeded",
+  "startup_memory_exceeded",
 ]);
 
 /** A failure no retry fixes, as the run stops with it: its code, then what we say of it. */
@@ -130,7 +136,7 @@ export const retryDelay =
 /**
  * The step that runs a client's operation for applying its settings
  * (src/clients/apply.ts) or provisioning it (src/hosting/workflow.ts):
- * uploads, migrations and a smoke check of up to about 80 s. A retry
+ * uploads, migrations and a smoke check of up to about 2 minutes. A retry
  * resumes the same operation, so it's retried less often, and later:
  * 1 minute, then 2, or past a 429's block (`retryDelay`). Its timeout is
  * the longest a Workerflow attempt runs (its 14-minute handler budget).

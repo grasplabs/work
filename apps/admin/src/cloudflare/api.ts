@@ -123,21 +123,52 @@ interface ApiMessage {
   message: string;
 }
 
+/**
+ * The startup limits Cloudflare checks a Worker's upload against, each
+ * with the text its refusal names it by, under the code it gives every
+ * Worker it can't start (10021, which covers code that throws as it
+ * loads too): https://developers.cloudflare.com/workers/observability/errors/#validation-errors-10021.
+ * Fixed texts, which quote nothing the upload sent.
+ */
+const startupLimits = [
+  ["cpu", "Script startup exceeded CPU time limit"],
+  ["memory", "Script startup exceeded memory limit"],
+] as const;
+export type StartupLimit = (typeof startupLimits)[number][0];
+const validationFailed = 10_021;
+
+/** The startup limit `errors` say an upload went over, if they say one. */
+const startupLimitOf = (
+  errors: readonly ApiMessage[]
+): StartupLimit | undefined =>
+  startupLimits.find(([, text]) =>
+    errors.some(
+      ({ code, message }) => code === validationFailed && message.includes(text)
+    )
+  )?.[0];
+
 /** A call Cloudflare refused, or that never got an answer. */
 export class CloudflareApiError extends Error {
   /** The HTTP status; 0 when no response came. */
   readonly status: number;
   /** Cloudflare's error codes, such as 10007 for "not found". */
   readonly codes: readonly number[];
+  /** The startup limit a Worker's upload went over, when that's why it was refused. */
+  readonly startupLimit: StartupLimit | undefined;
 
+  /**
+   * Its message keeps Cloudflare's codes, and its messages unless the
+   * call carried secrets (`ApiCall.carriesSecrets`).
+   */
   constructor(
     method: string,
     path: string,
     status: number,
-    errors: readonly ApiMessage[]
+    errors: readonly ApiMessage[],
+    { carriesSecrets = false }: { carriesSecrets?: boolean } = {}
   ) {
     const reasons = errors.map(({ code, message }) =>
-      message === "" ? String(code) : `${code} ${message}`
+      message === "" || carriesSecrets ? String(code) : `${code} ${message}`
     );
     super(
       `Cloudflare API ${method} ${path} failed (${status === 0 ? "no response" : status})${reasons.length > 0 ? `: ${reasons.join("; ")}` : ""}`
@@ -145,6 +176,7 @@ export class CloudflareApiError extends Error {
     this.name = "CloudflareApiError";
     this.status = status;
     this.codes = errors.map(({ code }) => code);
+    this.startupLimit = startupLimitOf(errors);
   }
 }
 
@@ -196,9 +228,10 @@ export interface ApiCall {
   beforeSend?: () => Promise<void>;
   /**
    * Whether what it sends carries secrets (a script upload's secret
-   * bindings): its error then keeps Cloudflare's codes alone, never its
-   * messages, which may quote what was sent, as an error's message can
-   * reach a log line or a workflow's record of a failed step.
+   * bindings): its error then keeps Cloudflare's codes, and the startup
+   * limit it names (`startupLimit`), never its messages, which may quote
+   * what was sent, as an error's message can reach a log line or a
+   * workflow's record of a failed step.
    */
   carriesSecrets?: boolean;
 }
@@ -424,10 +457,8 @@ export const cloudflareApi = ({
         call.method,
         call.path,
         status,
-        (envelope?.errors ?? []).map(({ code, message }) => ({
-          code,
-          message: call.carriesSecrets === true ? "" : message,
-        }))
+        envelope?.errors ?? [],
+        { carriesSecrets: call.carriesSecrets === true }
       );
     }
     await pause(call, wait);
@@ -491,14 +522,25 @@ export const cloudflareApi = ({
 const transientStatuses: ReadonlySet<number> = new Set([408, 429]);
 
 /**
- * Whether `error` is Cloudflare refusing the call for good: a 4xx other
+ * Whether an answer with `status` refuses the call for good: a 4xx other
  * than a timeout or a rate limit, which trying again won't change.
  */
+export const isRefusalStatus = (status: number): boolean =>
+  status >= 400 && status < 500 && !transientStatuses.has(status);
+
+/** Whether `error` is Cloudflare refusing the call for good (`isRefusalStatus`). */
 export const isRefused = (error: unknown): error is CloudflareApiError =>
-  error instanceof CloudflareApiError &&
-  error.status >= 400 &&
-  error.status < 500 &&
-  !transientStatuses.has(error.status);
+  error instanceof CloudflareApiError && isRefusalStatus(error.status);
+
+/**
+ * Whether `error` is Cloudflare itself refusing the call outright, so
+ * nothing of it ran: refused for good (`isRefused`), with error codes it
+ * wrote. A 4xx with none may come from a proxy in front of it, after the
+ * call was passed on.
+ */
+export const isRefusedOutright = (
+  error: unknown
+): error is CloudflareApiError => isRefused(error) && error.codes.length > 0;
 
 /** Whether `error` is Cloudflare saying the thing doesn't exist. */
 export const isNotFound = (error: unknown): boolean =>

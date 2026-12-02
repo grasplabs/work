@@ -22,6 +22,19 @@ import { liveRolloutStatuses } from "../src/rollout/plan.ts";
 import { buildRelease } from "./releases.ts";
 
 export const db = adminDatabase(env.DB);
+
+let smokeClockMs = 0;
+
+/**
+ * The smoke check as these tests run it: no wait between tries, on a
+ * clock that moves 1 ms each time it's read, so a check that never passes
+ * gives up after about 100 tries, however fast the machine.
+ */
+export const smoke = {
+  retryDelayMs: 0,
+  windowMs: 100,
+  now: () => (smokeClockMs += 1),
+};
 export const staff = { email: "staff@grasp.test", sub: "sub-staff" };
 
 let destinations = 0;

@@ -63,7 +63,8 @@ const failedAtSchema = z.number().int().optional();
  * next), or imported after that;
  * an organization whose deploy of a release failed and wasn't restored to
  * the release before, whose restore was refused (it stays on the release
- * that failed) or failed too (it may serve nothing), or that deployed one
+ * that failed) or failed too (it may serve nothing, or still run the
+ * release before, which it then names), or that deployed one
  * after that; a channel's rollout that halted (`since` it started or was
  * last resumed: each halt its own); a 429 that blocks the deployer token
  * `until` then; an organization set aside after platform faults in a
@@ -104,6 +105,8 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
     clientId: z.string(),
     releaseId: z.string(),
     code: z.string(),
+    /** The release it still runs whole, when that's sure (src/rollout/deploy.ts). */
+    runs: z.string().optional(),
   }),
   z.object({
     kind: z.literal("deployed"),
