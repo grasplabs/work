@@ -29,6 +29,8 @@ import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
 import { and, eq, ne, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
 import { adminDatabase } from "../db/act.ts";
@@ -127,6 +129,25 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
   stableChangeSchema,
   channelOffSchema,
   z.object({
+    kind: z.literal("setup_needs_person"),
+    clientId: z.string(),
+    /**
+     * Why: its tries keep stopping (`stuck`), it stopped for something
+     * Grasp can't fix by itself (`needs_person`), its release can't go
+     * there (`release`: one that can resumes it), or it hasn't started for
+     * what keeps it (`not_started`, src/hosting/placement.ts).
+     */
+    reason: z.enum(["stuck", "needs_person", "release", "not_started"]),
+    code: z.string().optional(),
+    /** When its episode started (src/hosting/attention.ts): each episode is told once. */
+    since: z.number().int(),
+  }),
+  z.object({
+    kind: z.literal("set_up"),
+    clientId: z.string(),
+    failedAt: failedAtSchema,
+  }),
+  z.object({
     kind: z.literal("deploy_set_aside"),
     clientId: z.string(),
     releaseId: z.string(),
@@ -166,7 +187,9 @@ const bounded = (event: AlertEvent): AlertEvent => {
   if (event.kind === "import_failed") {
     return { ...event, message: safeText(event.message) };
   }
-  return "code" in event ? { ...event, code: safeText(event.code) } : event;
+  return "code" in event && event.code !== undefined
+    ? { ...event, code: safeText(event.code) }
+    : event;
 };
 
 /** How many cron runs try a channel that refuses a message before giving up on it. */
@@ -183,6 +206,28 @@ const urgentKinds: ReadonlySet<AlertEvent["kind"]> = new Set([
 ]);
 
 /**
+ * When `event`, a failure, is told though what it's about fails already:
+ * an urgent one unless it's the same, its kind on the same release; one
+ * of an organization's setup in a new episode (`since`). Any failure is
+ * told once what it's about no longer fails.
+ */
+const againWhen = (event: AlertEvent): SQL | undefined => {
+  if (urgentKinds.has(event.kind)) {
+    return or(
+      eq(alerts.failing, false),
+      sql`NOT (json_extract(${alerts.event}, '$.kind') = ${event.kind} AND json_extract(${alerts.event}, '$.releaseId') IS ${"releaseId" in event ? event.releaseId : null})`
+    );
+  }
+  if (event.kind === "setup_needs_person") {
+    return or(
+      eq(alerts.failing, false),
+      sql`json_extract(${alerts.event}, '$.since') IS NOT ${event.since}`
+    );
+  }
+  return eq(alerts.failing, false);
+};
+
+/**
  * What `event` is about, one row a thing, and whether it says that thing
  * fails. A halt and a block are each a thing of their own, told once and
  * never recovered: a rollout halted again after a resume is a new halt.
@@ -197,6 +242,12 @@ const subjectOf = (event: AlertEvent): { key: string; failing: boolean } => {
   if (event.kind === "deploy_set_aside") {
     return { key: `aside:${event.clientId}:${event.since}`, failing: true };
   }
+  if (event.kind === "setup_needs_person" || event.kind === "set_up") {
+    return {
+      key: `setup:${event.clientId}`,
+      failing: event.kind === "setup_needs_person",
+    };
+  }
   if (event.kind === "stable_change" || event.kind === "alerts_off") {
     return { key: noticeKey(event), failing: true };
   }
@@ -209,6 +260,73 @@ const subjectOf = (event: AlertEvent): { key: string; failing: boolean } => {
         key: `import:${event.releaseId}`,
         failing: event.kind === "import_failed",
       };
+};
+
+/**
+ * The statements that record `event` at `now`, only while `when` holds
+ * (always, without it), for a caller to put in the batch that makes what
+ * it says so: a failure for `channels` (those switched on), a recovery
+ * for exactly the channels its failure reached. What changes, as `alert`.
+ */
+export const alertStatements = (
+  db: AdminDatabase,
+  given: AlertEvent,
+  {
+    channels,
+    now = new Date(),
+    when = sql`1`,
+  }: {
+    channels: ReadonlySet<AlertChannel>;
+    now?: Date;
+    when?: SQL;
+  }
+): [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]] => {
+  const event = bounded(given);
+  const { key, failing } = subjectOf(event);
+  if (failing) {
+    const change = {
+      failing,
+      event: JSON.stringify(event),
+      changedAt: now,
+      pending: JSON.stringify([...channels]),
+      attempts: 0,
+      told: "[]",
+    };
+    return [
+      db
+        .insert(alerts)
+        .select(
+          sql`SELECT ${key}, 1, ${change.event}, ${now.getTime()}, ${change.pending}, 0, '[]' WHERE ${when}`
+        )
+        .onConflictDoUpdate({
+          target: alerts.key,
+          // An urgent failure in place of one told already keeps the
+          // channels that took that one: its recovery goes to them too.
+          set: {
+            ...change,
+            told: sql`CASE WHEN ${alerts.failing} THEN ${alerts.told} ELSE '[]' END`,
+          },
+          setWhere: againWhen(event),
+        }),
+    ];
+  }
+  const failed = and(eq(alerts.key, key), eq(alerts.failing, true), when);
+  // The recovery goes to the channels its failure reached; a failure that
+  // reached none goes with it.
+  return [
+    db
+      .update(alerts)
+      .set({
+        failing,
+        // With when it failed, which the recovery tells.
+        event: sql`json_set(${JSON.stringify(event)}, '$.failedAt', ${alerts.changedAt})`,
+        changedAt: now,
+        pending: sql`${alerts.told}`,
+        attempts: 0,
+      })
+      .where(and(failed, ne(alerts.told, "[]"))),
+    db.delete(alerts).where(and(failed, eq(alerts.told, "[]"))),
+  ];
 };
 
 /**
@@ -226,58 +344,13 @@ export const alert = async (
   given: AlertEvent,
   now = new Date()
 ): Promise<void> => {
-  const event = bounded(given);
-  const { key, failing } = subjectOf(event);
   try {
-    if (failing) {
-      const change = {
-        failing,
-        event: JSON.stringify(event),
-        changedAt: now,
-        pending: JSON.stringify([...(await switchedOn(db))]),
-        attempts: 0,
-        told: "[]",
-      };
-      await db
-        .insert(alerts)
-        .values({ key, ...change })
-        .onConflictDoUpdate({
-          target: alerts.key,
-          // An urgent failure in place of one told already keeps the
-          // channels that took that one: its recovery goes to them too.
-          set: {
-            ...change,
-            told: sql`CASE WHEN ${alerts.failing} THEN ${alerts.told} ELSE '[]' END`,
-          },
-          setWhere: urgentKinds.has(event.kind)
-            ? or(
-                eq(alerts.failing, false),
-                sql`NOT (json_extract(${alerts.event}, '$.kind') = ${event.kind} AND json_extract(${alerts.event}, '$.releaseId') IS ${"releaseId" in event ? event.releaseId : null})`
-              )
-            : eq(alerts.failing, false),
-        });
-      return;
-    }
-    const failed = and(eq(alerts.key, key), eq(alerts.failing, true));
-    // One batch: the recovery goes to the channels its failure reached;
-    // a failure that reached none goes with it.
-    await db.batch([
-      db
-        .update(alerts)
-        .set({
-          failing,
-          // With when it failed, which the recovery tells.
-          event: sql`json_set(${JSON.stringify(event)}, '$.failedAt', ${alerts.changedAt})`,
-          changedAt: now,
-          pending: sql`${alerts.told}`,
-          attempts: 0,
-        })
-        .where(and(failed, ne(alerts.told, "[]"))),
-      db.delete(alerts).where(and(failed, eq(alerts.told, "[]"))),
-    ]);
+    await db.batch(
+      alertStatements(db, given, { channels: await switchedOn(db), now })
+    );
   } catch (error) {
     log.error("alerts.not_recorded", {
-      key,
+      key: subjectOf(bounded(given)).key,
       error: error instanceof Error ? error.name : "unknown",
     });
   }

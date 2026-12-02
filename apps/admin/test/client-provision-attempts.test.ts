@@ -3,7 +3,10 @@ import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { CloudflareApiError } from "../src/cloudflare/api.ts";
 import { auditEvents, clients } from "../src/db/schema.ts";
+import { MissingStoreSecretError } from "../src/deploy/context.ts";
+import { DeployError } from "../src/deploy/errors.ts";
 import { recordUnstarted } from "../src/hosting/operation.ts";
 import { provisioningProgress } from "../src/hosting/progress.ts";
 import { operationErrorWords } from "../src/hosting/words.ts";
@@ -11,7 +14,7 @@ import { provisionPlacedClient } from "../src/hosting/workflow.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
 import { takeAttempt } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
-import { endedEarlier } from "../src/workflow-steps.ts";
+import { asStepError, endedEarlier } from "../src/workflow-steps.ts";
 import {
   token,
   cloudflare,
@@ -491,5 +494,62 @@ describe("a try that finds its operation ended by an earlier try of its run", ()
       inventory: "resource_conflict",
       none: false,
     });
+  });
+});
+
+/** Cloudflare answering a call with `status`, and `code` when given, with words never carried on. */
+const answered = (status: number, code?: number) =>
+  new CloudflareApiError(
+    "PUT",
+    "/workers/scripts/x",
+    status,
+    code === undefined ? [] : [{ code, message: "a body never carried" }]
+  );
+
+/** How a step fails with `error`: tried again, or stopped at once, and what it carries. */
+const stepFailure = (error: unknown): string => {
+  const failure = asStepError(error);
+  return `${failure instanceof NonRetryableError ? "stops" : "retries"} ${failure.message}`;
+};
+
+describe("how a step fails with an error", () => {
+  it("tries again what passes and stops at once on what a person or a release must fix, by the one rule", () => {
+    expect([
+      stepFailure(answered(0)),
+      stepFailure(answered(429)),
+      stepFailure(answered(503, 10_013)),
+      stepFailure(answered(403, 10_000)),
+      stepFailure(new DeployError("smoke_check_failed", "still starting")),
+      stepFailure(new DeployError("startup_cpu_exceeded", "over its limit")),
+      stepFailure(new DeployError("hostname_taken", "another client's")),
+      stepFailure(new MissingStoreSecretError("CLIENT_KEY")),
+      stepFailure(
+        new Error("Failed query", {
+          cause: new Error("D1 DB is overloaded. Too many resources consumed"),
+        })
+      ),
+      stepFailure(
+        new Error("Failed query", {
+          cause: new Error("D1_ERROR: D1 DB is overloaded. Requests queued"),
+        })
+      ),
+      stepFailure(new Error("a note quoting D1 DB is overloaded")),
+      stepFailure(new Error("our own words")),
+      stepFailure(new TypeError("a parse error quoting what it read")),
+    ]).toStrictEqual([
+      "retries cloudflare_0",
+      "retries cloudflare_429",
+      "retries cloudflare_503_10013",
+      "stops cloudflare_403_10000",
+      "retries smoke_check_failed: still starting",
+      "retries startup_cpu_exceeded: over its limit",
+      "stops hostname_taken: another client's",
+      "stops store_secret_missing: CLIENT_KEY is missing from Secrets Store",
+      "retries d1_overloaded",
+      "retries d1_overloaded",
+      "retries a note quoting D1 DB is overloaded",
+      "retries our own words",
+      "retries unexpected: TypeError",
+    ]);
   });
 });

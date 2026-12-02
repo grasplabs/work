@@ -11,16 +11,16 @@
  * before it was done, when its attempt still runs but nothing of its
  * operation changed for `staleAfterMs` (the attempt is ended, and it's
  * resumed), or when its operation stopped. Why it stopped
- * (`failureCause`, src/hosting/words.ts) decides what happens:
+ * (`failureKind`, src/failure-kind.ts) decides what happens:
  *
- * - something passing (`retry`): resumed, after 0, 5, 15 and 60 minutes,
+ * - something passing (`passes`: the platform's, or transient): resumed, after 0, 5, 15 and 60 minutes,
  *   then every 4 hours; once it hasn't been set up `attentionAfterMs`
  *   since staff last acted on it, it needs a person's look too, and is
  *   still resumed;
  * - the release (`release`): resumed once another release is promoted
  *   to its channel, as resuming takes its target; until then it needs a
  *   person;
- * - anything a person must look at first (`staff`): nothing is resumed,
+ * - anything a person must look at first (`person`): nothing is resumed,
  *   and it needs a person.
  *
  * One that hasn't started for what keeps it (`notStartedOf`: no
@@ -41,12 +41,15 @@
  */
 import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
+import { alertStatements } from "../alerts/alert.ts";
+import { switchedOn } from "../alerts/channels.ts";
 import { adminDatabase, audit } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
 import { clientProvisions, clients } from "../db/schema.ts";
 import { errorCode } from "../deploy/errors.ts";
+import { failureKind, passes } from "../failure-kind.ts";
 import { ProvisionError } from "../provision/errors.ts";
 import { getProvisioning } from "../provision/queries.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
@@ -55,6 +58,7 @@ import {
   autoResumeAction,
   episodeOf,
   markNeedsAttention,
+  stillProvisioning,
 } from "./attention.ts";
 import type { Episode } from "./attention.ts";
 import { InventoryError } from "./inventory.ts";
@@ -65,8 +69,6 @@ import {
 } from "./operation.ts";
 import { clientHostingOf } from "./organization.ts";
 import { PlacementError, placeAndProvision } from "./placement.ts";
-import { failureCause } from "./words.ts";
-import type { FailureCause } from "./words.ts";
 
 const minute = 60 * 1000;
 
@@ -178,12 +180,14 @@ const causeOf = async (
   db: AdminDatabase,
   clientId: string,
   code: string | null
-): Promise<FailureCause> => {
-  const cause = code === null ? "retry" : failureCause(code);
-  if (cause !== "release") {
-    return cause;
+): Promise<"passes" | "release" | "person"> => {
+  if (code === null || passes(code)) {
+    return "passes";
   }
-  return (await targetMoved(db, clientId)) ? "retry" : "release";
+  if (failureKind(code) === "person") {
+    return "person";
+  }
+  return (await targetMoved(db, clientId)) ? "passes" : "release";
 };
 
 /**
@@ -339,19 +343,43 @@ export const reconcileClient = async (
   if (view.phase === "provisioning" && !stale) {
     return "progressing";
   }
+  const episode = await episodeOf(db, clientId);
   // Nothing to resume until what keeps it is fixed, which Platform lists
-  // as a need: started by itself once it is.
+  // as a need: started by itself once it is. Past its half hour, Discord
+  // is told once (`alert`, src/alerts/alert.ts).
   if (view.phase === "placing" && view.notStarted !== null) {
+    if (now.getTime() - episode.startedAt.getTime() >= attentionAfterMs) {
+      // Only while it's still not started: never once it started since.
+      await db.batch(
+        alertStatements(
+          db,
+          {
+            kind: "setup_needs_person",
+            clientId,
+            reason: "not_started",
+            code: view.notStarted,
+            since: episode.startedAt.getTime(),
+          },
+          {
+            channels: await switchedOn(db),
+            now,
+            when: sql`${stillProvisioning(clientId)} AND NOT EXISTS (SELECT 1 FROM ${clientProvisions} WHERE ${clientProvisions.clientId} = ${clientId})`,
+          }
+        )
+      );
+    }
     return "waiting";
   }
-  const episode = await episodeOf(db, clientId);
   const code = stale ? staleCode : (view.stopped?.error ?? null);
   const cause = await causeOf(db, clientId, code);
-  if (cause !== "retry") {
-    await markNeedsAttention(db, clientId, episode, {
-      reason: "needs_person",
-      code,
-    });
+  if (cause !== "passes") {
+    await markNeedsAttention(
+      db,
+      clientId,
+      episode,
+      { reason: "needs_person", code },
+      cause === "release" ? "release" : "needs_person"
+    );
     return "needs_staff";
   }
   return await resumeIfDue(env, db, clientId, { episode, code, now });

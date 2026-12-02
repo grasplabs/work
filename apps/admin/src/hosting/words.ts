@@ -9,7 +9,7 @@ import type { DiscardErrorCode } from "./discard.ts";
 import type { InventoryErrorCode } from "./inventory.ts";
 import type { OffboardingErrorCode } from "./offboarding.ts";
 import type { ProvisionOperationErrorCode } from "./operation.ts";
-import type { NotStarted, PlaceRefusal } from "./placement.ts";
+import type { PlaceRefusal } from "./placement.ts";
 
 /** Why an operation stopped, by the inventory's code. */
 export const inventoryWords: Readonly<Record<InventoryErrorCode, string>> = {
@@ -119,6 +119,8 @@ const startWords: Readonly<Record<string, string>> = {
   run_errored:
     "Its attempt failed without recording why (it may have crashed or run out of retries): resume it, and look at the attempt's run if it fails again.",
   run_terminated: "Its attempt was stopped before it finished: resume it.",
+  d1_overloaded:
+    "Grasp's own database was too busy for a moment, so this try stopped. It's tried again by itself.",
   run_stale:
     "Its attempt made no progress for half an hour, so it was ended and started again.",
   run_gone:
@@ -226,126 +228,6 @@ export const operationErrorWords = (code: string): string => {
     : "The deploy stopped with a code the admin has no words for yet: the admin Worker's logs in Cloudflare from then say more.";
 };
 
-/**
- * What a provisioning that stopped needs, by the code it stopped with
- * (src/hosting/reconcile.ts):
- * - `retry`: something passing (Cloudflare's lag or a 5xx, a run gone, a
- *   core still starting): the admin resumes it by itself, backing off;
- * - `release`: the release itself can't go there: the admin resumes it
- *   once a newer release is imported, and until then tells staff;
- * - `staff`: a person must look first (a policy or hosting check that
- *   didn't hold, the admin's own setup, a resource someone else has): the
- *   admin tells staff and resumes nothing.
- */
-export type FailureCause = "retry" | "release" | "staff";
-
-/** Every fixed code an operation can stop with, and what it needs. */
-const failureCauses = {
-  // The operation's own.
-  client_unknown: "staff",
-  release_not_imported: "release",
-  operation_release_changed: "release",
-  unknown_worker: "release",
-  wfp_binding_unqualified: "release",
-  destination_other_stage: "staff",
-  stage_unset: "staff",
-  wfp_schedule_unqualified: "release",
-  upload_unobserved: "retry",
-  probe_unqualified: "staff",
-  probe_unanswered: "retry",
-  probe_identity_mismatch: "retry",
-  probe_version_changed: "retry",
-  probe_binding_unanswered: "retry",
-  probe_clock_unarmed: "retry",
-  probe_release_mismatch: "retry",
-  probe_schema_mismatch: "retry",
-  probe_assets_not_ready: "retry",
-  snapshot_unavailable: "retry",
-  phase_out_of_order: "retry",
-  probe_starts_open: "release",
-  runner_replaced: "retry",
-  operation_gone: "retry",
-  client_not_active: "staff",
-  operation_running: "retry",
-  nothing_to_roll_back: "staff",
-  rollback_past_migration: "staff",
-  release_behind_migration: "release",
-  rollback_past_chat_storage: "staff",
-  release_behind_chat_storage: "release",
-  restore_refused: "staff",
-  restore_failed: "staff",
-  attempt_lost: "retry",
-  // The inventory's.
-  destination_unknown: "staff",
-  placement_changed: "staff",
-  not_placed: "retry",
-  bucket_jurisdiction: "release",
-  unsupported_durable_object_migration: "release",
-  resource_conflict: "staff",
-  resource_missing: "retry",
-  foreign_resource: "staff",
-  unsupported_binding: "release",
-  resource_unnamed: "release",
-  durable_object_jurisdiction: "release",
-  unknown_placeholder: "release",
-  destination_unsupported: "staff",
-  unowned_resource: "staff",
-  resource_outside_jurisdiction: "staff",
-  // A deploy's.
-  release_blob_mismatch: "release",
-  migration_lists_differ: "release",
-  database_outside_eu: "staff",
-  bucket_outside_eu: "staff",
-  d1_migration_failed: "release",
-  model_files_unbound: "release",
-  model_files_unreadable: "retry",
-  unknown_migration_tag: "staff",
-  sign_in_incomplete: "staff",
-  binding_name_taken: "staff",
-  reserved_secret_name: "staff",
-  missing_secret: "staff",
-  sealed_secret_unreadable: "staff",
-  service_binding_cycle: "release",
-  smoke_check_failed: "retry",
-  hostname_taken: "staff",
-  generation_behind: "retry",
-  router_entry_invalid: "staff",
-  assets_upload_timed_out: "retry",
-  startup_cpu_exceeded: "retry",
-  startup_memory_exceeded: "retry",
-} as const satisfies Record<
-  ProvisionOperationErrorCode | InventoryErrorCode | DeployErrorCode,
-  FailureCause
->;
-
-const causesByCode: ReadonlyMap<string, FailureCause> = new Map(
-  Object.entries(failureCauses)
-);
-
-/**
- * What a provisioning that stopped with `code` needs (`FailureCause`).
- * Beyond the fixed codes: a run that ended or is gone (`run_<status>`)
- * and anything unexpected are retried; Cloudflare's 429 and 5xx answers
- * are retried, its other refusals need a person, as do a secret missing
- * from Secrets Store and an admin with no client domain.
- */
-export const failureCause = (code: string): FailureCause => {
-  const known = causesByCode.get(
-    attemptLost.test(code) ? "attempt_lost" : code
-  );
-  if (known !== undefined) {
-    return known;
-  }
-  if (code.startsWith("run_") || code === "unexpected") {
-    return "retry";
-  }
-  const status = cloudflareStatus.exec(code)?.groups?.status;
-  if (status !== undefined) {
-    return status === "429" || status.startsWith("5") ? "retry" : "staff";
-  }
-  return "staff";
-};
-
 /** What staff read when placing and provisioning is refused, by its code. */
 export const placeRefusals: Readonly<Record<PlaceRefusal, string>> = {
   ...inventoryWords,
@@ -400,7 +282,7 @@ export const offboardRefusals: Readonly<Record<OffboardingErrorCode, string>> =
   };
 
 /** Why setting it up hasn't started, and the next step, in a sentence. */
-export const notStartedWords = (why: NotStarted | null): string => {
+export const notStartedWords = (why: string | null): string => {
   if (why === "on_prem") {
     return "On-premises: Grasp's cloud sets nothing up for it. On-prem setup arrives with GRA-1291.";
   }

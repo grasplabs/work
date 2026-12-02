@@ -40,6 +40,7 @@
  *   toward a halt.
  */
 import "@tanstack/react-start/server-only";
+import { failureKind } from "../failure-kind.ts";
 import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
 import { stateOf, targetOf } from "./desired.ts";
@@ -184,24 +185,14 @@ export interface PassPlan {
   setAside: { clientId: string; releaseId: string; code: string }[];
 }
 
-/** The platform's failure codes (`isPlatformFault`), besides Cloudflare's rate limit. */
-export const platformFaultCodes = [
-  "run_not_created",
-  "runner_replaced",
-] as const;
-
-/** What a failure code by Cloudflare's rate limit starts with (src/deploy/errors.ts). */
-export const rateLimitedPrefix = "cloudflare_429";
-
 /**
- * Whether a deploy's failure code is the platform's, not the release's:
- * Cloudflare's rate limit, a run the engine couldn't create, or another
- * runner (a staff apply) taking the client over mid-deploy.
+ * Whether a deploy's failure code is the platform's, not the release's
+ * (`failureKind`, src/failure-kind.ts): Cloudflare's rate limit, a run
+ * the engine couldn't create, another runner (a staff apply) taking the
+ * client over mid-deploy, the admin's own database busy.
  */
 export const isPlatformFault = (code: string | null): boolean =>
-  code !== null &&
-  (platformFaultCodes.some((fault) => fault === code) ||
-    code.startsWith(rateLimitedPrefix));
+  code !== null && failureKind(code) === "platform";
 
 /**
  * Whether `organization` may start a run to `releaseId` at `now`: at any

@@ -14,7 +14,7 @@
  * own zone.
  */
 import "@tanstack/react-start/server-only";
-import { operationErrorWords } from "../hosting/words.ts";
+import { notStartedWords, operationErrorWords } from "../hosting/words.ts";
 import { importRefusalWords } from "../releases/import-refusals.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import { isPlatformFault } from "../rollout/plan.ts";
@@ -263,11 +263,16 @@ const codeFields = (code: string | undefined): AlertField[] =>
     ? [{ name: "Code", value: code, code: true }]
     : [];
 
-/** Why a deploy stopped, in a sentence: the Setup page's words for its code, or what it stopped with. */
+/**
+ * Why a deploy stopped, in a sentence: the Setup page's words for its
+ * code (a code with its detail, `store_secret_missing: <name>` or
+ * `attempt_lost: <step>`, as those words name it), never anything else it
+ * stopped with word for word.
+ */
 const deployWhy = (code: string): string =>
-  codeShape.test(code)
-    ? operationErrorWords(code)
-    : `It stopped with this error: ${code}`;
+  operationErrorWords(
+    codeShape.test(code.split(":")[0] ?? "") ? code : "unexpected"
+  );
 
 /** What happens next, when nobody needs to act. */
 const nothingToDo = "Nobody needs to do anything.";
@@ -368,6 +373,93 @@ const channelOffParts = (
     fields: [stageField(stage)],
   };
 };
+
+/** An alert of an organization's setup: that it needs a person, or that it's set up. */
+type SetupEvent = Extract<
+  AlertEvent,
+  { kind: "setup_needs_person" | "set_up" }
+>;
+
+const isSetup = (event: AlertEvent): event is SetupEvent =>
+  event.kind === "setup_needs_person" || event.kind === "set_up";
+
+/**
+ * What an alert of an organization's setup says: that it needs a person,
+ * by why, or that it's set up after that.
+ */
+const setupParts = (
+  event: SetupEvent,
+  name: string,
+  at: Date,
+  fieldsOf: (code?: string) => AlertField[]
+): Parts => {
+  if (event.kind === "set_up") {
+    const after =
+      event.failedAt === undefined
+        ? "after needing a person"
+        : `after needing a person for ${durationWords(at.getTime() - event.failedAt)}`;
+    return {
+      what: ["Set up", "Set up"],
+      about: name,
+      line: say`${name} was set up at ${moment(at)}, ${after}.`,
+      next: [nothingToDo],
+      fields: fieldsOf(),
+    };
+  }
+  const fields = fieldsOf(event.code);
+  const what: Parts["what"] = ["Setup needs a person", "Setups need a person"];
+  const why = event.code === undefined ? "" : ` ${deployWhy(event.code)}`;
+  if (event.reason === "not_started") {
+    return {
+      what,
+      about: name,
+      line: say`${name} hasn't started being set up since ${dated(new Date(event.since))}.`,
+      next: [notStartedWords(event.code ?? null)],
+      fields,
+    };
+  }
+  if (event.reason === "release") {
+    return {
+      what,
+      about: name,
+      line: say`Setting up ${name} stopped at ${moment(at)}: its release can't go there.${why}`,
+      next: [
+        "It resumes by itself once a release that fixes this reaches its channel.",
+      ],
+      fields,
+    };
+  }
+  if (event.reason === "needs_person") {
+    return {
+      what,
+      about: name,
+      line: say`Setting up ${name} stopped at ${moment(at)} for something Grasp can't fix by itself.${why}`,
+      next: [
+        "Someone needs to fix what its Setup page says, then press Retry now.",
+      ],
+      fields,
+    };
+  }
+  return {
+    what,
+    about: name,
+    line: say`${name} still isn't set up, ${durationWords(at.getTime() - event.since)} after it was last started.${why}`,
+    next: [
+      "Grasp keeps trying by itself. Someone needs to look at its Setup page.",
+    ],
+    fields,
+  };
+};
+
+/** How long something failed before it recovered at `at`, in words; `unknown` when it's not known. */
+const failedFor = (
+  failedAt: number | undefined,
+  at: Date,
+  unknown: string
+): string =>
+  failedAt === undefined
+    ? unknown
+    : `after failing for ${durationWords(at.getTime() - failedAt)}`;
 
 /** What `facts` says: what happened and why, what happens next, and its fields. */
 const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
@@ -503,14 +595,13 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
       fields: fields(event.code),
     };
   }
-  const after =
-    event.failedAt === undefined
-      ? "after a failed deploy"
-      : `after failing for ${durationWords(at.getTime() - event.failedAt)}`;
+  if (isSetup(event)) {
+    return setupParts(event, name, at, fields);
+  }
   return {
     what: ["Deploy recovered", "Deploys recovered"],
     about: name,
-    line: say`${name} deployed ${event.releaseId} at ${when}, ${after}.`,
+    line: say`${name} deployed ${event.releaseId} at ${when}, ${failedFor(event.failedAt, at, "after a failed deploy")}.`,
     next: [nothingToDo],
     fields: fields(),
   };
@@ -540,7 +631,9 @@ export const cardOf = (
   const first = partsOf(facts);
   const parts = alerts.map(partsOf);
   const recovered =
-    facts.event.kind === "imported" || facts.event.kind === "deployed";
+    facts.event.kind === "imported" ||
+    facts.event.kind === "deployed" ||
+    facts.event.kind === "set_up";
   let tone: AlertCard["tone"] = recovered ? "recovery" : "failure";
   if (
     facts.event.kind === "stable_change" ||

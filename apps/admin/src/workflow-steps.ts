@@ -10,20 +10,15 @@ import "@tanstack/react-start/server-only";
 import type { WorkflowDelayFunction } from "@grasp-os/workerflow/contracts";
 import { NonRetryableError } from "@grasp-os/workerflow/errors";
 
-import {
-  CloudflareApiError,
-  isRefused,
-  rateLimitBlockMs,
-} from "./cloudflare/api.ts";
+import { rateLimitBlockMs } from "./cloudflare/api.ts";
 import { MissingStoreSecretError } from "./deploy/context.ts";
-import { errorCode, DeployError } from "./deploy/errors.ts";
-import type { DeployErrorCode } from "./deploy/errors.ts";
+import { errorCode, DeployError, storeSecretMissing } from "./deploy/errors.ts";
+import { passes, rateLimitedPrefix } from "./failure-kind.ts";
 import { InventoryError, inventoryErrorCodes } from "./hosting/inventory.ts";
 import {
   ProvisionOperationError,
   provisionOperationErrorCodes,
 } from "./hosting/operation.ts";
-import { rateLimitedPrefix } from "./rollout/plan.ts";
 
 /** Quick steps: a few API calls or a row. */
 export const quickStep = {
@@ -31,56 +26,42 @@ export const quickStep = {
   timeout: "2 minutes",
 } as const;
 
-/**
- * Deploy failures a retry can fix: a new version still starting, a name
- * race, a flaky query, static files part uploaded, a Worker's startup
- * measured over Cloudflare's limit.
- */
-const retryableDeployCodes: ReadonlySet<DeployErrorCode> = new Set([
-  "smoke_check_failed",
-  "d1_migration_failed",
-  "assets_upload_timed_out",
-  "startup_cpu_exceeded",
-  "startup_memory_exceeded",
-]);
-
 /** A failure no retry fixes, as the run stops with it: its code, then what we say of it. */
 export const stop = (code: string, detail?: string): NonRetryableError =>
   new NonRetryableError(detail === undefined ? code : `${code}: ${detail}`);
 
 /**
  * `error` as a step fails with it, carrying its code and our own words,
- * never a response body. One a retry can't fix is a `NonRetryableError`:
- * every deploy failure but the few a retry can fix, a secret missing from
- * Secrets Store, and any API refusal but a timeout or a rate limit
- * (`isRefused`). Anything else is retried, as an `Error` saying what it
- * was: a deploy code, `cloudflare_<status>_<codes>`, our own message, or
- * only the name of an error we didn't throw (a parse error can quote what
- * it parsed).
+ * never a response body: retried when what it was passes
+ * (`passes`, src/failure-kind.ts), and otherwise a
+ * `NonRetryableError` that stops the run at once. Its code is a deploy's,
+ * `cloudflare_<status>_<codes>`, a secret missing from Secrets Store, the
+ * admin's own database busy (`d1_overloaded`), or, for an error with no
+ * code, our own message, retried as it is, or only the name of an error
+ * we didn't throw (a parse error can quote what it parsed), retried too.
  */
 export const asStepError = (error: unknown): Error => {
   if (error instanceof NonRetryableError) {
     return error;
   }
-  if (error instanceof DeployError) {
-    return retryableDeployCodes.has(error.code)
-      ? new Error(`${error.code}: ${error.message}`)
-      : stop(error.code, error.message);
+  const code = errorCode(error);
+  if (code === "unexpected") {
+    return new Error(
+      error instanceof Error && error.name === "Error"
+        ? error.message
+        : `unexpected: ${error instanceof Error ? error.name : typeof error}`
+    );
   }
-  if (error instanceof MissingStoreSecretError) {
-    return stop("store_secret_missing", error.message);
+  const said =
+    error instanceof DeployError || error instanceof MissingStoreSecretError
+      ? error.message
+      : undefined;
+  if (passes(code)) {
+    return new Error(said === undefined ? code : `${code}: ${said}`);
   }
-  if (isRefused(error)) {
-    return stop(errorCode(error));
-  }
-  if (error instanceof CloudflareApiError) {
-    return new Error(errorCode(error));
-  }
-  if (error instanceof Error && error.name === "Error") {
-    return new Error(error.message);
-  }
-  return new Error(
-    `unexpected: ${error instanceof Error ? error.name : typeof error}`
+  return stop(
+    error instanceof MissingStoreSecretError ? storeSecretMissing : code,
+    said
   );
 };
 
