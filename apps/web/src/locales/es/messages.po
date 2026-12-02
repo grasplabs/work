@@ -180,6 +180,10 @@ msgstr "{at} de {whole}"
 msgid "{attempts, plural, one {# attempt} other {# attempts}}"
 msgstr "{attempts, plural, one {# intento} other {# intentos}}"
 
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "{author}, {when}"
+msgstr "{author}, {when}"
+
 #. A field's value before a change, then after it.
 #: src/apps/app-data.tsx
 msgid "{before} → {after}"
@@ -624,10 +628,6 @@ msgstr "{days, plural, one {ejecuciones iniciadas hoy} other {ejecuciones inicia
 msgid "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
 msgstr "{deleted, plural, =0 {No hay conversaciones que eliminar.} one {# conversación eliminada.} other {# conversaciones eliminadas.}}"
 
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "{distinct} text styles on this card."
-msgstr "{distinct} estilos de texto en esta tarjeta."
-
 #: src/onboarding/setup-steps.tsx
 msgid "{documentKinds}, and whatever explains how you work. Share what you have. Drafts are fine too."
 msgstr "{documentKinds}, y todo lo que explique cómo trabajas. Comparte lo que tengas. Los borradores también sirven."
@@ -687,6 +687,10 @@ msgstr "{field}, fin"
 #: src/frame/ui-words.tsx
 msgid "{field}, start"
 msgstr "{field}, inicio"
+
+#: src/workflows/canvas/agent-builder.tsx
+msgid "{fields, plural, one {# field} other {# fields}}"
+msgstr "{fields, plural, one {# campo} other {# campos}}"
 
 #: src/onboarding/document-drop.tsx
 msgid "{file} couldn’t be removed"
@@ -1313,6 +1317,14 @@ msgstr "{others} tienen el mismo código, también en marcha o listas para funci
 msgid "{outCount, plural, one {The link that is out, as a list} other {The # links that are out, as a list}}"
 msgstr "{outCount, plural, one {El enlace disponible, como lista} other {Los # enlaces disponibles, como lista}}"
 
+#: src/workflows/canvas/agent-card.tsx
+msgid "{outputs, plural, one {# field} other {# fields}}"
+msgstr "{outputs, plural, one {# campo} other {# campos}}"
+
+#: src/workflows/canvas/agent-card.tsx
+msgid "{outputs, plural, one {# tool} other {# tools}}"
+msgstr "{outputs, plural, one {# herramienta} other {# herramientas}}"
+
 #: src/brain/activity-page.tsx
 msgid "{owner}: “{answer}”"
 msgstr "{owner}: «{answer}»"
@@ -1413,6 +1425,18 @@ msgstr "{removed, plural, =0 {ninguna quitada} one {# quitada} other {# quitadas
 #: src/frame/ui-words.tsx
 msgid "{removed} removed"
 msgstr "{removed} quitadas"
+
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "{replies, plural, one {{author}, # reply, {when}} other {{author}, # replies, {when}}}"
+msgstr "{replies, plural, one {{author}, # respuesta, {when}} other {{author}, # respuestas, {when}}}"
+
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "{replies, plural, one {Comment by {author}, # reply} other {Comment by {author}, # replies}}"
+msgstr "{replies, plural, one {Comentario de {author}, # respuesta} other {Comentario de {author}, # respuestas}}"
+
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "{replies, plural, one {Resolved comment by {author}, # reply} other {Resolved comment by {author}, # replies}}"
+msgstr "{replies, plural, one {Comentario resuelto de {author}, # respuesta} other {Comentario resuelto de {author}, # respuestas}}"
 
 #: src/frame/ui-words.tsx
 msgid "{rest, plural, one {# other} other {# others}}"
@@ -1551,6 +1575,11 @@ msgstr "{source} → {target}"
 #: src/frame/ui-words.tsx
 msgid "{source} to {target}: {value}, {share}"
 msgstr "De {source} a {target}: {value}, {share}"
+
+#: src/workflows/canvas/agent-builder.tsx
+#: src/workflows/canvas/agent-card.tsx
+msgid "{sources, plural, one {# source} other {# sources}}"
+msgstr "{sources, plural, one {# fuente} other {# fuentes}}"
 
 #: src/brain/brain.ts
 msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source by {teams}.} other {Time-consuming work that could be automated, raised in # sources by {teams}.}}"
@@ -1702,6 +1731,10 @@ msgstr "{title}: mostrar las secciones"
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
 msgstr "{toolCount, plural, one {# herramienta} other {# herramientas}}"
 
+#: src/workflows/canvas/agent-builder.tsx
+msgid "{tools, plural, one {# tool} other {# tools}}"
+msgstr "{tools, plural, one {# herramienta} other {# herramientas}}"
+
 #: src/settings/ai-spend.tsx
 msgid "{top} spent the most this month."
 msgstr "{top} es lo que más gastó este mes."
@@ -1754,6 +1787,10 @@ msgstr "{unknown, plural, one {una conexión} other {# conexiones}}"
 #: src/brain/brain-atlas.ts
 msgid "{unnamed} of {total} seen in use, never named"
 msgstr "{unnamed} de {total} vistas en uso, nunca nombradas"
+
+#: src/workflows/canvas/canvas-stage.tsx
+msgid "{unresolved, plural, one {# comment} other {# comments}}"
+msgstr "{unresolved, plural, one {# comentario} other {# comentarios}}"
 
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
@@ -1935,6 +1972,10 @@ msgstr "{workflow} en {app}"
 msgid "{workflows, plural, one {# workflow} other {# workflows}}"
 msgstr "{workflows, plural, one {# flujo de trabajo} other {# flujos de trabajo}}"
 
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "@ to mention someone"
+msgstr "@ para mencionar a alguien"
+
 #. Who answered, in an exported chat.
 #: src/chat/chat-markdown.ts
 msgid "**Grasp:**"
@@ -1953,29 +1994,19 @@ msgstr "<0>{label}</0>: {held}"
 msgid "✓ {time}"
 msgstr "✓ {time}"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "✓ 318 ms"
-msgstr "✓ 318 ms"
-
 #: src/workflows/canvas/sample-content.ts
 msgid "€1,120.00"
 msgstr "1120,00 €"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "€1,240.00"
-msgstr "1240,00 €"
-
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "€10,000"
 msgstr "10.000 €"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "€12,480.00"
 msgstr "12.480,00 €"
 
-#: src/workflows/canvas/ai-step-lab.tsx
-#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "€2,480.50"
 msgstr "2480,50 €"
@@ -1984,13 +2015,11 @@ msgstr "2480,50 €"
 msgid "€2,480.50, VAT included"
 msgstr "2.480,50 €, IVA incluido"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "€384.00"
 msgstr "384,00 €"
 
-#: src/workflows/canvas/ai-step-lab.tsx
-#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "€430.50"
 msgstr "430,50 €"
@@ -1998,15 +2027,6 @@ msgstr "430,50 €"
 #: src/workflows/canvas/sample-content.ts
 msgid "€5,000.00"
 msgstr "5000,00 €"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "1 · Reference"
-msgstr "1 · Referencia"
-
-#: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/ai-step-lab.tsx
-msgid "1 source"
-msgstr "1 fuente"
 
 #: src/brain/brain.ts
 msgid "1 Vision"
@@ -2019,10 +2039,6 @@ msgstr "1, sobre la misma factura"
 #: src/workflows/canvas/sample-content.ts
 msgid "15 December"
 msgstr "15 de diciembre"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "2 · Ink"
-msgstr "2 · Tinta"
 
 #: src/workflows/canvas/sample-runs.ts
 msgid "2 articles"
@@ -2041,48 +2057,10 @@ msgstr "2 Inventario"
 msgid "2 items, paid by invoice, to ship to Utrecht."
 msgstr "2 artículos, pagados por factura, con envío a Utrecht."
 
-#: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/ai-step-lab.tsx
-msgid "2 sources"
-msgstr "2 fuentes"
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "2 tools"
-msgstr "2 herramientas"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "2.4 kg"
-msgstr "2,4 kg"
-
 #: src/workflows/canvas/sample-lab.ts
 #: src/workflows/canvas/sample-words.ts
 msgid "3 days"
 msgstr "3 días"
-
-#: src/workflows/canvas/ai-step-lab.tsx
-msgid "3 fields"
-msgstr "3 campos"
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "3 sources"
-msgstr "3 fuentes"
-
-#: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/ai-step-lab.tsx
-msgid "3 tools"
-msgstr "3 herramientas"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "3 ways"
-msgstr "3 caminos"
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "4 fields"
-msgstr "4 campos"
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "4 tools"
-msgstr "4 herramientas"
 
 #: src/workflows/canvas/sample-content.ts
 msgid "4410 Printing"
@@ -2097,14 +2075,6 @@ msgstr "4420 Material de oficina"
 msgid "5 days"
 msgstr "5 días"
 
-#: src/workflows/canvas/agent-family.tsx
-msgid "5 sources"
-msgstr "5 fuentes"
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "6 fields"
-msgstr "6 campos"
-
 #: src/workflows/canvas/sample-content.ts
 msgid "8 December"
 msgstr "8 de diciembre"
@@ -2112,22 +2082,6 @@ msgstr "8 de diciembre"
 #: src/workflows/canvas/step-editor.tsx
 msgid "9 of 10 examples right"
 msgstr "9 de 10 ejemplos bien"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "a · Floating bar"
-msgstr "a · Barra flotante"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "A · Kinds of step"
-msgstr "A · Tipos de paso"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "a · List"
-msgstr "a · Lista"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "a · Shelf behind the composer"
-msgstr "a · Estante detrás del compositor"
 
 #: src/connections/http-connections.tsx
 msgid "A bearer token"
@@ -2189,10 +2143,6 @@ msgstr "Un equipo eliminado"
 msgid "A document or an image"
 msgstr "Un documento o una imagen"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "A family of agents, each known by its orb"
-msgstr "Una familia de agentes, cada uno reconocible por su esfera"
-
 #: src/apps/data-model-changes.tsx
 msgid "A field of this kind can't be given a value here. Make it optional, or ask in the chat for a change in code."
 msgstr "A un campo de este tipo no se le puede dar un valor aquí. Hazlo opcional o pide en el chat un cambio en el código."
@@ -2230,21 +2180,9 @@ msgstr "Una clave en un encabezado"
 msgid "A line of mine, removed."
 msgstr "Una intervención mía, eliminada."
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "A long app name"
-msgstr "Un nombre de app largo"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "A long name, cut after two lines"
-msgstr "Un nombre largo, cortado tras dos líneas"
-
 #: src/activity/audit-words.ts
 msgid "A model call was refused"
 msgstr "Se rechazó una llamada a un modelo"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "A named person approves: their face"
-msgstr "Aprueba una persona con nombre: su cara"
 
 #: src/inbox/items.ts
 msgid "A new advisory affects the packages of {name}"
@@ -2258,7 +2196,7 @@ msgstr "Un archivo nuevo en Google Drive"
 msgid "A new file in Microsoft 365"
 msgstr "Un archivo nuevo en Microsoft 365"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "A new message or file in a connected account."
 msgstr "Un mensaje o archivo nuevo en una cuenta conectada."
 
@@ -2299,10 +2237,6 @@ msgstr "Un PDF, una hoja o un documento"
 msgid "A person approves"
 msgstr "Una persona aprueba"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "A pill on the line, in every treatment."
-msgstr "Una píldora en la línea, en cada variante."
-
 #: src/pages/page-files.ts
 msgid "A preview keeps no files."
 msgstr "Una vista previa no guarda archivos."
@@ -2319,17 +2253,9 @@ msgstr "Un recibo por cada pago"
 msgid "A record of another table"
 msgstr "Un registro de otra tabla"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "A repeat over no items"
-msgstr "Una repetición sin elementos"
-
 #: src/agents/agent-templates.ts
 msgid "A report with four parts: Done, Late, Needs a decision, and The three things that matter most."
 msgstr "Un informe en cuatro partes: Hecho, Con retraso, Pendiente de decisión y Las tres cosas más importantes."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "A role's icon in its tile, the question under it; a named person shows their face (F)."
-msgstr "El icono de un rol en su mosaico, la pregunta debajo; una persona con nombre muestra su cara (F)."
 
 #: src/inbox/items.ts
 msgid "A run of {name} waits for your answer. Nothing more happens in it until someone answers, or until it stops waiting."
@@ -2363,7 +2289,7 @@ msgstr "Un secreto en una cabecera"
 msgid "A short answer, then its sources."
 msgstr "Una respuesta breve y, después, sus fuentes."
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "A short version of a long text."
 msgstr "Una versión corta de un texto largo."
 
@@ -2380,13 +2306,13 @@ msgstr "Una skill"
 msgid "A SKILL.md: a name of lowercase letters, digits and hyphens, and a description of when to use it, then the steps. Saving a skill of a name you have already makes its next version."
 msgstr "Un SKILL.md: un nombre de minúsculas, dígitos y guiones, y una descripción de cuándo usarla, después los pasos. Guardar una skill con un nombre que ya tienes crea su siguiente versión."
 
+#: src/workflows/canvas/agent-builder.tsx
+msgid "A soft bloom over deep colour, like a switch turned on."
+msgstr "Una flor suave sobre un color profundo, como un interruptor encendido."
+
 #: src/onboarding/setup-steps.tsx
 msgid "A staff list is the quickest way in: names, email addresses, teams and jobs, as a CSV or Excel file. I only use it to know who to talk to."
 msgstr "Una lista de personal es la vía más rápida: nombres, correos, equipos y puestos, en un archivo CSV o Excel. Solo la uso para saber con quién hablar."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "A status only when something is worth saying, beside the quiet line, never pushed to the edge."
-msgstr "Un estado solo cuando hay algo que decir, junto a la línea tranquila, nunca empujado al borde."
 
 #: src/workflows/workflow-flow.tsx
 msgid "A step is a JSON object."
@@ -2428,7 +2354,7 @@ msgstr "Un tipo que declara el código de la App"
 msgid "A version's definition and source"
 msgstr "Definición y código fuente de una versión"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "A web address an admin approved, nothing else."
 msgstr "Una dirección web aprobada por un administrador, nada más."
 
@@ -2548,7 +2474,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Responsable de la cuenta"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgctxt "a group of workflow actions"
 msgid "Act"
 msgstr "Acciones"
@@ -2556,7 +2482,6 @@ msgstr "Acciones"
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
 #: src/activity/type-labels.ts
-#: src/workflows/canvas/card-lab.tsx
 msgid "Action"
 msgstr "Acción"
 
@@ -2598,7 +2523,7 @@ msgstr "Acciones para {who}"
 msgid "Actions for the version not shared yet"
 msgstr "Acciones para la versión aún no compartida"
 
-#: src/workflows/canvas/ai-step-lab.tsx
+#: src/workflows/canvas/agent-card.tsx
 msgctxt "a workflow step's status"
 msgid "Active"
 msgstr "Activo"
@@ -2627,6 +2552,7 @@ msgstr "Actividad"
 #: src/onboarding/connect-steps.tsx
 #: src/settings/ai-providers.tsx
 #: src/settings/directory-placement.tsx
+#: src/workflows/canvas/agent-builder.tsx
 msgid "Add"
 msgstr "Añadir"
 
@@ -2663,6 +2589,7 @@ msgid "Add a chat"
 msgstr "Añadir un chat"
 
 #: src/inbox/decision-card.tsx
+#: src/workflows/canvas/canvas-comments.tsx
 msgid "Add a comment"
 msgstr "Añadir un comentario"
 
@@ -3022,14 +2949,6 @@ msgstr "Los administradores pueden cambiar el rol de cualquiera, cerrar sus sesi
 msgid "Advisory"
 msgstr "Aviso de seguridad"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "AffectUI's workflow builder at 100%"
-msgstr "El constructor de flujos de AffectUI al 100 %"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "After"
-msgstr "Después"
-
 #: src/frame/ui-words.tsx
 msgctxt "a change's new side"
 msgid "After"
@@ -3042,8 +2961,9 @@ msgstr "Tras el paso {position}, algunos pasan a {system}: {step}"
 #: src/activity/audit-event.tsx
 #: src/connections/app/words.ts
 #: src/routes/_shell.agents.$agent.tsx
-#: src/workflows/canvas/card-lab.tsx
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/agent-builder.tsx
+#: src/workflows/canvas/agent-family.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Agent"
 msgstr "Agente"
 
@@ -3052,7 +2972,7 @@ msgctxt "a workflow step an agent does"
 msgid "Agent"
 msgstr "Agente"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Agent · Mistral Large"
 msgstr "Agent · Mistral Large"
 
@@ -3064,6 +2984,10 @@ msgstr "Agente {agent}"
 msgid "Agent {agentId}"
 msgstr "Agente {agentId}"
 
+#: src/workflows/canvas/playground.tsx
+msgid "Agent builder"
+msgstr "Constructor de agentes"
+
 #: src/apps/app-data.tsx
 msgid "Agent for {person}"
 msgstr "Agente para {person}"
@@ -3072,16 +2996,6 @@ msgstr "Agente para {person}"
 msgid "Agent not found"
 msgstr "Agente no encontrado"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgctxt "the agent card's look"
-msgid "Agent: ink"
-msgstr "Agente: tinta"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgctxt "the agent card's look"
-msgid "Agent: light"
-msgstr "Agente: claro"
-
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
 #: src/brain/sources-page.tsx
@@ -3089,7 +3003,6 @@ msgstr "Agente: claro"
 #: src/routes/_shell.agents.$agent.tsx
 #: src/routes/_shell.agents.index.tsx
 #: src/routes/_shell.agents.new.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Agents"
 msgstr "Agentes"
 
@@ -3127,23 +3040,23 @@ msgctxt "kind of app"
 msgid "AI"
 msgstr "IA"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "AI · Mistral Small"
 msgstr "IA · Mistral Small"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "AI · One answer, in fields"
 msgstr "IA · Una respuesta, en campos"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "AI · Pull out"
 msgstr "IA · Extraer"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "AI · Sort"
 msgstr "IA · Clasificar"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "AI · Summarise"
 msgstr "IA · Resumir"
 
@@ -3157,19 +3070,15 @@ msgstr "IA y gasto"
 msgid "AI spend"
 msgstr "Gasto en IA"
 
-#: src/workflows/canvas/card-lab.tsx
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/agent-builder.tsx
+#: src/workflows/canvas/agent-family.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "AI step"
 msgstr "Paso de IA"
 
 #: src/workflows/canvas/canvas-stage.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "AI step · Mistral Small"
 msgstr "Paso de IA · Mistral Small"
-
-#: src/workflows/canvas/step-palettes.tsx
-msgid "AI step · Sonnet 5.5"
-msgstr "Paso de IA · Sonnet 5.5"
 
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind"
@@ -3214,10 +3123,6 @@ msgstr "Todas las ejecuciones"
 #: src/frame/ui-words.tsx
 msgid "All steps done"
 msgstr "Todos los pasos hechos"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "All three"
-msgstr "Las tres"
 
 #: src/connections/app/words.ts
 msgid "All tools"
@@ -3286,17 +3191,17 @@ msgstr "También trabajó en"
 msgid "Always uses this model"
 msgstr "Usa siempre este modelo"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Always washed in the accent, its apps and model as pills."
-msgstr "Siempre teñido del color de acento, apps y modelo como píldoras."
-
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
 msgid "Amber"
 msgstr "Ámbar"
 
-#: src/workflows/canvas/card-lab.tsx
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/orbs.tsx
+msgctxt "an orb's colour"
+msgid "Amber"
+msgstr "Ámbar"
+
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/resource-params.tsx
@@ -3348,7 +3253,7 @@ msgstr "Un administrador revocó esta versión, así que no se puede volver a co
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "Un administrador los fijó a mano, y el directorio los deja así."
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "An agent with its own tools takes over a task."
 msgstr "Un agente con sus propias herramientas asume una tarea."
 
@@ -3466,8 +3371,7 @@ msgstr "Un archivo subido"
 msgid "An upload into the Brain failed"
 msgstr "Una subida al Brain falló"
 
-#: src/workflows/canvas/card-lab.tsx
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgctxt "a condition's next rule"
 msgid "And"
 msgstr "Y"
@@ -3521,7 +3425,7 @@ msgctxt "how search found a memory"
 msgid "Another side of a disputed fact"
 msgstr "Otra versión de un hecho en disputa"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Another system calls an address an admin made."
 msgstr "Otro sistema llama a una dirección creada por un administrador."
 
@@ -3686,7 +3590,6 @@ msgstr "¿Hay algo que deba saber siempre?"
 #: src/pages/page-frame.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "App"
 msgstr "Aplicación"
@@ -3706,10 +3609,6 @@ msgstr "Aplicación no encontrada"
 msgid "App or workflow"
 msgstr "App o flujo de trabajo"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "App, the suite"
-msgstr "App, la suite"
-
 #: src/frame/person-menu.tsx
 #: src/settings/sections.ts
 msgid "Appearance"
@@ -3727,7 +3626,6 @@ msgstr "Aplicaciones"
 msgid "Apply it if the sender’s domain is {domain}."
 msgstr "Aplícala si el dominio del remitente es {domain}."
 
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Approval"
 msgstr "Aprobación"
@@ -3737,11 +3635,11 @@ msgctxt "a workflow step that asks people"
 msgid "Approval"
 msgstr "Aprobación"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Approval · Sanne de Wit"
 msgstr "Aprobación · Sanne de Wit"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Approval · the CFO"
 msgstr "Aprobación · el CFO"
 
@@ -4118,7 +4016,7 @@ msgstr "Pedir acceso"
 msgid "Ask for access for this App"
 msgstr "Pedir acceso para esta aplicación"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Ask for approval"
 msgstr "Pedir aprobación"
 
@@ -4172,7 +4070,7 @@ msgstr "Preguntar a {role}: {question}"
 msgid "Ask the budget owner to approve"
 msgstr "Pide la aprobación del responsable del presupuesto"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Ask the CFO to approve"
 msgstr "Pide la aprobación del CFO"
@@ -4338,10 +4236,6 @@ msgstr "a las"
 msgid "At"
 msgstr "A las"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "At 100%, as the page draws it. Measured, its cards are small and dense: the premium look comes from the clean-card picture, which Reference follows."
-msgstr "Al 100 %, como las dibuja la página. Medidas, sus tarjetas son pequeñas y densas: el aspecto premium viene de la imagen de tarjetas limpias, que sigue Referencia."
-
 #: src/connections/http-connections.tsx
 msgid "At least {shortest} characters. Grasp keeps it sealed and never shows it again, not even to you. To change it, add another connection and revoke this one."
 msgstr "Al menos {shortest} caracteres. Grasp lo guarda sellado y nunca lo vuelve a mostrar, ni siquiera a ti. Para cambiarlo, añade otra conexión y revoca esta."
@@ -4350,11 +4244,11 @@ msgstr "Al menos {shortest} caracteres. Grasp lo guarda sellado y nunca lo vuelv
 msgid "At most {tokens} tokens an answer"
 msgstr "Como máximo {tokens} tokens por respuesta"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "at most 3 days"
 msgstr "como mucho 3 días"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "At set times, in your time zone."
 msgstr "A horas fijas, en tu zona horaria."
 
@@ -4400,30 +4294,10 @@ msgstr "Disponible, acceso directo"
 msgid "Available, via Composio"
 msgstr "Disponible, a través de Composio"
 
-#: src/workflows/canvas/agent-family.tsx
-msgid "Average"
-msgstr "Media"
-
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
 msgid "Awaiting approval"
 msgstr "Esperando aprobación"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "b · Connectors first"
-msgstr "b · Primero los conectores"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "b · In the composer"
-msgstr "b · En el compositor"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "b · Pill on its edge"
-msgstr "b · Píldora en su borde"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "B · States"
-msgstr "B · Estados"
 
 #: src/agents/agent-section.tsx
 #: src/agents/new-agent.tsx
@@ -4461,14 +4335,6 @@ msgstr "Volver a tu versión"
 msgid "Background"
 msgstr "Fondo"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Badge: a lead mark or face concentric with its round end, and the optical end padding (port from grasplabs/ui and the Inbox's pill)."
-msgstr "Badge: un logo o una cara concéntricos con el extremo redondo, y el margen óptico del final (traer de grasplabs/ui y la píldora de la Bandeja)."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Badge: a value slot, a quiet key and a bolder value."
-msgstr "Badge: un hueco para un valor, una clave tranquila y un valor más marcado."
-
 #: src/onboarding/ai-step.tsx
 msgid "Base URL"
 msgstr "URL base"
@@ -4486,9 +4352,9 @@ msgctxt "an email's field"
 msgid "Bcc"
 msgstr "CCO"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Before"
-msgstr "Antes"
+#: src/workflows/canvas/agent-builder.tsx
+msgid "Beams of light that circle while it works."
+msgstr "Haces de luz que giran mientras trabaja."
 
 #: src/frame/ui-words.tsx
 msgctxt "a change's old side"
@@ -4520,10 +4386,6 @@ msgstr "Antes de hacer este cambio"
 #: src/settings/time-zone-field.tsx
 msgid "Berlin"
 msgstr "Berlín"
-
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Between its rows"
-msgstr "Entre sus filas"
 
 #: src/settings/sections.ts
 msgid "Billing"
@@ -4577,9 +4439,10 @@ msgctxt "an orb: the switch's light"
 msgid "Bloom"
 msgstr "Flor"
 
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Blue: the tile. Green: the words. Red: the tile's middle. The dot: the socket."
-msgstr "Azul: el mosaico. Verde: las palabras. Rojo: el centro del mosaico. El punto: la conexión."
+#: src/workflows/canvas/orbs.tsx
+msgctxt "an orb's colour"
+msgid "Blue"
+msgstr "Azul"
 
 #: src/brain/brain-atlas.ts
 msgid "Board"
@@ -4618,10 +4481,6 @@ msgstr "Reserva la etiqueta de envío"
 msgid "Booking"
 msgstr "Contabilización"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Both"
-msgstr "Ambas"
-
 #: src/apps/app-workflows.tsx
 #: src/apps/resource-bindings.tsx
 msgid "Bound"
@@ -4639,10 +4498,6 @@ msgstr "Vinculado a"
 #: src/workflows/canvas/sample-words.ts
 msgid "Brain"
 msgstr "Cerebro"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Brand marks for Exact, Mollie, Sendcloud and VIES."
-msgstr "Logos para Exact, Mollie, Sendcloud y VIES."
 
 #: src/frame/ui-words.tsx
 msgid "Breadcrumb"
@@ -4751,7 +4606,7 @@ msgctxt "what starts a workflow"
 msgid "By hand"
 msgstr "A mano"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "By hand or from a chat"
 msgstr "A mano o desde un chat"
 
@@ -4783,18 +4638,6 @@ msgctxt "a change's source"
 msgid "by the App"
 msgstr "por la aplicación"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "c · Corners"
-msgstr "c · Esquinas"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "C · Pills"
-msgstr "C · Píldoras"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "c · Search first"
-msgstr "c · Primero buscar"
-
 #: src/frame/ui-words.tsx
 msgctxt "a model's tokens"
 msgid "Cache"
@@ -4805,7 +4648,7 @@ msgctxt "a group of an app's tools"
 msgid "Calendar"
 msgstr "Calendario"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Call an approved address"
 msgstr "Llamar a una dirección aprobada"
 
@@ -4820,6 +4663,10 @@ msgstr "Llamó a otra aplicación"
 #: src/activity/pending.tsx
 msgid "Calls {path} of {app}. Each run can read or change whatever that function reads or changes in the App, as the person it runs for"
 msgstr "Llama a {path} de {app}. Cada ejecución puede leer o cambiar lo que esa función lee o cambia en la app, como la persona para la que se ejecuta"
+
+#: src/workflows/canvas/playground.tsx
+msgid "Calm at rest; under the pointer, Test and Set up take the facts' place."
+msgstr "Tranquila en reposo; bajo el puntero, Probar y Configurar ocupan el lugar de los datos."
 
 #: src/brain/brain.ts
 msgid "Came in"
@@ -4923,11 +4770,6 @@ msgstr "Lienzo"
 msgid "Capital letters, digits and underscores, starting with a letter, such as CRM."
 msgstr "Mayúsculas, dígitos y guiones bajos, empezando por una letra, como CRM."
 
-#: src/workflows/canvas/card-lab.tsx
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Card"
-msgstr "Tarjeta"
-
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Cards"
 msgstr "Tarjetas"
@@ -4935,6 +4777,10 @@ msgstr "Tarjetas"
 #: src/settings/erasures.tsx
 msgid "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset."
 msgstr "Las fichas sobre esa persona sin la dirección con la que iniciaba sesión pueden quedar. Las creadas a partir de documentos desaparecen cuando un administrador borra esos documentos, y las que escribió una App, cuando se restablecen los datos de esa App."
+
+#: src/workflows/canvas/playground.tsx
+msgid "Cards on the canvas"
+msgstr "Tarjetas en el lienzo"
 
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel is"
@@ -4945,7 +4791,6 @@ msgstr "carrusel"
 msgid "Carried out a confirmed write to an App, or failed to"
 msgstr "Llevó a cabo un cambio confirmado en una aplicación, o no lo logró"
 
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "Carrier"
 msgstr "Transportista"
@@ -5028,6 +4873,7 @@ msgstr "Cambiar {name}"
 msgid "Change in the draft"
 msgstr "Cambiar en el borrador"
 
+#: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/step-editor.tsx
 msgid "Change model"
 msgstr "Cambiar modelo"
@@ -5290,7 +5136,7 @@ msgstr "Fondo del chat"
 msgid "Chat box"
 msgstr "Cuadro del chat"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Chat closed"
 msgstr "Chat cerrado"
 
@@ -5298,7 +5144,7 @@ msgstr "Chat cerrado"
 msgid "Chat name"
 msgstr "Nombre del chat"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Chat open"
 msgstr "Chat abierto"
 
@@ -5390,10 +5236,6 @@ msgstr "Comprueba que la respuesta sigue nuestro tono y corrígela si no."
 msgid "Check the stock"
 msgstr "Comprueba el stock"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Check the supplier's payment terms against the framework agreement"
-msgstr "Comprueba las condiciones de pago del proveedor frente al acuerdo marco"
-
 #: src/workflows/canvas/sample-words.ts
 msgid "Check the VAT number"
 msgstr "Comprueba el NIF-IVA"
@@ -5438,7 +5280,6 @@ msgid "Checks"
 msgstr "Comprobaciones"
 
 #: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Checks each invoice's VAT rate and amount against the rules."
 msgstr "Comprueba el tipo y el importe del IVA de cada factura según las reglas."
 
@@ -5463,6 +5304,10 @@ msgstr "Elegir {name}"
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose a connection."
 msgstr "Elige una conexión."
+
+#: src/workflows/canvas/playground.tsx
+msgid "Choose a light and a colour, then say what it does."
+msgstr "Elige una luz y un color, y di qué hace."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose a source."
@@ -5538,19 +5383,13 @@ msgstr "Elige tu lista de personal"
 msgid "Choose…"
 msgstr "Elige…"
 
-#: src/workflows/canvas/ai-step-lab.tsx
 #: src/workflows/canvas/flow-card.tsx
-#: src/workflows/canvas/premium-lab.tsx
 msgid "Chose"
 msgstr "Eligió"
 
 #: src/activity/audit-words.ts
 msgid "Chose between Grasp's AI and the organization's own key"
 msgstr "Eligió entre la IA de Grasp y la clave propia de la organización"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Chosen"
-msgstr "Elegido"
 
 #: src/settings/stephen-audience.tsx
 msgid "Chosen teams"
@@ -5627,7 +5466,7 @@ msgstr "Acantilados"
 #: src/interview/destination.tsx
 #: src/projects/project-chats.tsx
 #: src/settings/erasures.tsx
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 #: src/workflows/start-run.tsx
 msgid "Close"
 msgstr "Cerrar"
@@ -5727,6 +5566,8 @@ msgid "colleagues talked"
 msgstr "compañeros han hablado"
 
 #: src/settings/composer-settings.tsx
+#: src/workflows/canvas/agent-builder.tsx
+#: src/workflows/canvas/step-editor.tsx
 msgid "Colour"
 msgstr "Color"
 
@@ -5754,11 +5595,12 @@ msgstr "Columnas"
 msgid "Comes after"
 msgstr "Viene después de"
 
-#: src/workflows/canvas/step-palettes.tsx
-msgid "Coming · {line}"
-msgstr "Próximamente · {line}"
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Coming"
+msgstr "Próximamente"
 
 #: src/routes/_shell.workflows.concept.tsx
+#: src/workflows/canvas/canvas-comments.tsx
 #: src/workflows/canvas/comment-pins.tsx
 msgid "Comment"
 msgstr "Comentario"
@@ -5780,12 +5622,16 @@ msgstr "Comentario (opcional)"
 msgid "Comment by {author}: {text}"
 msgstr "Comentario de {author}: {text}"
 
+#: src/workflows/canvas/playground.tsx
+msgid "Comments"
+msgstr "Comentarios"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Commerce"
 msgstr "Comercio"
 
-#: src/workflows/canvas/card-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Compact"
 msgstr "Compacto"
 
@@ -5793,10 +5639,6 @@ msgstr "Compacto"
 msgctxt "cards that show only their head"
 msgid "Compact"
 msgstr "Compacto"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Compact keeps only the head, for a long workflow; full shows what it holds. Below, on the canvas with its line."
-msgstr "Compacto deja solo la cabecera, para un flujo largo; completo muestra lo que contiene. Abajo, en el lienzo con su línea."
 
 #: src/brain/brain.ts
 #: src/onboarding/setup-frame.tsx
@@ -5825,7 +5667,6 @@ msgstr "Compara la factura con el pedido"
 msgid "Comparison"
 msgstr "Comparación"
 
-#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
 msgid "Complaint"
@@ -5853,8 +5694,7 @@ msgstr "Completado"
 msgid "Composio's toolkits can't be listed right now. Try again shortly."
 msgstr "No se pueden mostrar los toolkits de Composio ahora mismo. Vuelve a intentarlo en un momento."
 
-#: src/workflows/canvas/card-lab.tsx
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Condition"
 msgstr "Condición"
 
@@ -5863,13 +5703,9 @@ msgctxt "a workflow step that branches"
 msgid "Condition"
 msgstr "Condición"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Condition · 2 ways"
 msgstr "Condición · 2 caminos"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Condition, only the ways' names"
-msgstr "Condición, solo los nombres de los caminos"
 
 #: src/activity/type-labels.ts
 msgid "Configuration"
@@ -5935,7 +5771,6 @@ msgstr "Confirmado. Continúa."
 #: src/onboarding/connect-steps.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
-#: src/workflows/canvas/step-palettes.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Connect"
 msgstr "Conectar"
@@ -6135,7 +5970,6 @@ msgstr "Conector"
 #: src/routes/_shell.connectors.$integration.tsx
 #: src/routes/_shell.connectors.index.tsx
 #: src/workflows/canvas/flow-overview.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Connectors"
 msgstr "Conectores"
 
@@ -6183,10 +6017,6 @@ msgctxt "a table filter"
 msgid "contains"
 msgstr "contiene"
 
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Content"
-msgstr "Contenido"
-
 #: src/frame/ui-words.tsx
 msgctxt "what a model reads"
 msgid "Context"
@@ -6226,7 +6056,6 @@ msgid "Contract end"
 msgstr "Fin del contrato"
 
 #: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Contract reader"
 msgstr "Lector de contratos"
 
@@ -6305,6 +6134,7 @@ msgid "Copy it now: you won't see it again. Lost, it can only be replaced."
 msgstr "Cópialo ahora: no lo volverás a ver. Si se pierde, solo se puede sustituir."
 
 #: src/drafts/share-with-team.tsx
+#: src/workflows/canvas/canvas-comments.tsx
 msgid "Copy link"
 msgstr "Copiar enlace"
 
@@ -6349,9 +6179,12 @@ msgstr "Copiar la URL de {name}"
 msgid "Copying didn't work"
 msgstr "No se ha podido copiar"
 
+#: src/workflows/canvas/orbs.tsx
+msgctxt "an orb's colour"
+msgid "Coral"
+msgstr "Coral"
+
 #: src/activity/audit-event.tsx
-#: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/ai-step-lab.tsx
 msgid "Cost"
 msgstr "Coste"
 
@@ -6499,6 +6332,10 @@ msgstr "No se pudo subir"
 msgid "Create a company"
 msgstr "Crear una empresa"
 
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Create a shipment"
+msgstr "Crear un envío"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Create a supplier"
 msgstr "Crear un proveedor"
@@ -6623,22 +6460,6 @@ msgctxt "cells cut out"
 msgid "Cut"
 msgstr "Cortado"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "d · Agents"
-msgstr "d · Agentes"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "D · Type"
-msgstr "D · Tipografía"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "d · Vertical rail"
-msgstr "d · Barra vertical"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Damsko requests"
-msgstr "Peticiones a Damsko"
-
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
 msgid "Dark"
@@ -6722,7 +6543,7 @@ msgstr "Plazo"
 msgid "Deal keeper"
 msgstr "Guardián de ventas"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "Dear sir or madam, please find our invoice for the printing attached."
 msgstr "Estimados señores, adjuntamos nuestra factura por la impresión."
@@ -6817,6 +6638,10 @@ msgstr "Disminuir"
 #: src/settings/backdrop-settings.tsx
 msgid "Deep"
 msgstr "Profundo"
+
+#: src/workflows/canvas/agent-builder.tsx
+msgid "Deep and calm, with a sheen that passes over it."
+msgstr "Profundo y tranquilo, con un brillo que pasa por encima."
 
 #: src/workflows/resource-params.tsx
 msgid "Default"
@@ -6939,6 +6764,10 @@ msgstr "¿Eliminar este archivo subido?"
 #: src/workflows/delete-workflow.tsx
 msgid "Delete this workflow"
 msgstr "Eliminar este flujo de trabajo"
+
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "Delete thread"
+msgstr "Eliminar hilo"
 
 #: src/settings/chat-accounts.tsx
 msgid "Delete your conversations in chat apps?"
@@ -7120,10 +6949,6 @@ msgctxt "kind of app"
 msgid "Developer tools"
 msgstr "Herramientas de desarrollo"
 
-#: src/workflows/canvas/agent-family.tsx
-msgid "Deviations"
-msgstr "Desviaciones"
-
 #: src/routes/_shell.settings.security.tsx
 msgid "Devices"
 msgstr "Dispositivos"
@@ -7240,10 +7065,6 @@ msgstr "No funcionó"
 msgid "Differs"
 msgstr "Difiere"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Directions shown"
-msgstr "Direcciones mostradas"
-
 #: src/brain/brain-atlas.ts
 #: src/settings/directory-reads.tsx
 msgid "Directory"
@@ -7326,10 +7147,6 @@ msgstr "Hacer algo en una app"
 msgid "Do something outside Grasp"
 msgstr "Hacer algo fuera de Grasp"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Do the ways belong at the condition's foot, or only on its lines?"
-msgstr "¿Los caminos van al pie de la condición o solo en sus líneas?"
-
 #: src/onboarding/setup-steps.tsx
 msgid "Do this later"
 msgstr "Hacerlo más tarde"
@@ -7338,7 +7155,7 @@ msgstr "Hacerlo más tarde"
 msgid "Do we take this client on?"
 msgstr "¿Aceptamos a este cliente?"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Do you approve this invoice?"
 msgstr "¿Apruebas esta factura?"
@@ -7358,6 +7175,10 @@ msgstr "Acoplar junto a la página"
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Docked"
 msgstr "Acoplado"
+
+#: src/workflows/canvas/playground.tsx
+msgid "Docked on the composer; with the chat open it floats."
+msgstr "Acoplada al compositor; con el chat abierto, flota."
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -7385,7 +7206,7 @@ msgstr "no contiene"
 msgid "Does something that needs your yes"
 msgstr "Hace algo que necesita tu sí"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Does the next steps for every item, one by one."
 msgstr "Hace los pasos siguientes para cada elemento, uno a uno."
 
@@ -7464,10 +7285,9 @@ msgctxt "what something known rests on: it happened in a run"
 msgid "Done"
 msgstr "Hecho"
 
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/flow-graph.tsx
 #: src/workflows/canvas/flow-lab.tsx
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/workflow-flow.tsx
 msgctxt "where a workflow ends"
 msgid "Done"
@@ -7489,10 +7309,6 @@ msgstr "Hacerlo bien"
 #: src/workflows/canvas/flow-overview.tsx
 msgid "Done without a person"
 msgstr "Hecho sin nadie"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Done, with its time"
-msgstr "Hecho, con su tiempo"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Door"
@@ -7613,11 +7429,6 @@ msgid "Drafted from your own runs of a workflow that keep succeeding. Only you s
 msgstr "Redactadas a partir de tus propias ejecuciones de un workflow que siguen saliendo bien. Solo tú las ves, y ninguna se usa hasta que la añades a tus skills."
 
 #: src/workflows/canvas/agent-family.tsx
-msgid "Drafts"
-msgstr "Borradores"
-
-#: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Drafts an answer to each customer email for you to send."
 msgstr "Redacta una respuesta a cada correo de cliente para que la envíes."
 
@@ -7632,6 +7443,10 @@ msgstr "Arrastra para traer un paso aquí"
 #: src/workflows/canvas/connectors.tsx
 msgid "Draw a line from the first card's port to the next card. Then drop Read the order onto the line."
 msgstr "Traza una línea desde el puerto de la primera tarjeta hasta la siguiente. Luego suelta Leer el pedido sobre la línea."
+
+#: src/workflows/canvas/playground.tsx
+msgid "Drawing a line"
+msgstr "Trazar una línea"
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -7696,22 +7511,6 @@ msgstr "Duración"
 msgid "Dusk"
 msgstr "Crepúsculo"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "e · Compact rail"
-msgstr "e · Barra compacta"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "e · Docked on the composer"
-msgstr "e · Acoplada al compositor"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "E · Spacing and alignment"
-msgstr "E · Espaciado y alineación"
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "Each"
-msgstr "Cada una"
-
 #: src/connections/http-connections.tsx
 msgid "Each allows everything under it; / allows all paths."
 msgstr "Cada uno permite todo lo que hay debajo; / permite todas las rutas."
@@ -7740,14 +7539,6 @@ msgstr "cada línea de factura"
 msgid "Each invoice to your billing email"
 msgstr "Cada factura a tu correo de facturación"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Each kind is known by its shape and treatment, not only its icon. Three treatments side by side: pick one per kind."
-msgstr "Cada tipo se reconoce por su forma y su variante, no solo por su icono. Tres variantes una al lado de otra: elige una por tipo."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Each kind known by its shape: the agent washed, the repeat stacked, the ways at the foot, the wait short, the end a pill."
-msgstr "Cada tipo reconocible por su forma: el agente teñido, la repetición apilada, los caminos al pie, la espera corta, el final una píldora."
-
 #: src/workflows/canvas/sample-words.ts
 msgid "Each line on the invoice"
 msgstr "Cada línea de la factura"
@@ -7767,10 +7558,6 @@ msgstr "Cada persona que la conecta escribe su propia clave, que va en este enca
 #: src/settings/stephen-settings.tsx
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
 msgstr "Cada lugar solo limita quién lo contacta allí y si hace cosas por las personas o solo responde."
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "Each quarter"
-msgstr "Cada trimestre"
 
 #: src/brain/activity-page.tsx
 msgid "Earlier"
@@ -7808,10 +7595,6 @@ msgstr "Recordatorios anteriores y respuestas del cliente en el buzón."
 #: src/settings/composer-settings.tsx
 msgid "Edge"
 msgstr "Borde"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Edge and lift"
-msgstr "Borde y elevación"
 
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
@@ -7949,20 +7732,16 @@ msgstr "Empleador"
 msgid "Empty"
 msgstr "Vacío"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "End"
-msgstr "Fin"
-
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgctxt "a group of workflow endings"
 msgid "End"
 msgstr "Fin"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "End · Stop"
 msgstr "Fin · Detener"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "End · What it returns"
 msgstr "Fin · Lo que devuelve"
 
@@ -8000,7 +7779,7 @@ msgctxt "where a workflow ends"
 msgid "Ends it"
 msgstr "Termina el flujo"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Ends the run as failed, saying why."
 msgstr "Termina la ejecución como fallida y dice por qué."
 
@@ -8227,10 +8006,6 @@ msgstr "Cada afirmación de la respuesta viene de un artículo encontrado"
 msgid "Every client question or complaint, from the first message until it is solved."
 msgstr "Cada pregunta o queja de un cliente, desde el primer mensaje hasta que se resuelve."
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Every control works: + opens the steps, V H C switch modes, fit and zoom change the drawing, Run plays a test run."
-msgstr "Todo funciona: + abre los pasos, V H C cambian de modo, ajustar y zoom cambian el dibujo, Ejecutar reproduce una prueba."
-
 #: src/agents/agent-wakes.tsx
 #: src/agents/setup/words.ts
 msgid "Every day"
@@ -8300,10 +8075,6 @@ msgstr "Skills de todos los equipos"
 #: src/apps/reset-test-data.tsx
 msgid "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 msgstr "Se borran todos los registros de prueba, para todas las personas que construyen esta App. Los datos reales de la App no se tocan."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Every text style on a card, measured in the page."
-msgstr "Cada estilo de texto de una tarjeta, medido en la página."
 
 #: src/settings/stephen-settings.tsx
 msgid "Every tool he has is of one of these kinds. Each is on for whom you choose, in every app."
@@ -8479,8 +8250,8 @@ msgid "Evidence"
 msgstr "Evidencia"
 
 #: src/workflows/canvas/canvas-stage.tsx
-#: src/workflows/canvas/premium-lab.tsx
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Exact · Action"
 msgstr "Exact · Acción"
 
@@ -8590,10 +8361,6 @@ msgctxt "thinking effort"
 msgid "Extra high"
 msgstr "Muy alto"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "F · Content under stress"
-msgstr "F · Contenido bajo presión"
-
 #: src/inbox/inbox-page.tsx
 msgid "Facts"
 msgstr "Datos"
@@ -8652,10 +8419,6 @@ msgstr "Falló"
 msgctxt "status of a workflow run"
 msgid "Failed"
 msgstr "Fallida"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Failed, with one line why"
-msgstr "Fallido, con una línea del porqué"
 
 #: src/agents/agent-overview.tsx
 msgid "Failing"
@@ -8716,7 +8479,6 @@ msgid "Fewest characters"
 msgstr "Mínimo de caracteres"
 
 #: src/apps/indexes-view.tsx
-#: src/workflows/canvas/card-lab-measure.tsx
 #: src/workflows/canvas/condition-panel.tsx
 msgid "Field"
 msgstr "Campo"
@@ -8743,6 +8505,7 @@ msgctxt "a table's fields"
 msgid "Fields"
 msgstr "Campos"
 
+#: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/step-editor.tsx
 msgid "Fields it returns"
 msgstr "Campos que devuelve"
@@ -8777,7 +8540,7 @@ msgctxt "a group of an app's tools"
 msgid "Files"
 msgstr "Archivos"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Files · Action"
 msgstr "Archivos · Acción"
 
@@ -8824,10 +8587,6 @@ msgstr "Filtrar"
 msgid "Filter {label}"
 msgstr "Filtrar {label}"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Filter builder (port from grasplabs/ui): a condition's rule, field, how it compares, value."
-msgstr "Filter builder (traer de grasplabs/ui): la regla de una condición, campo, comparación, valor."
-
 #: src/frame/ui-words.tsx
 msgid "Filter condition"
 msgstr "Condición del filtro"
@@ -8863,9 +8622,9 @@ msgstr "Finanzas y contabilidad"
 msgid "Find a chat"
 msgstr "Buscar un chat"
 
+#: src/workflows/canvas/nodes-panel.tsx
 #: src/workflows/canvas/sample-words.ts
 #: src/workflows/canvas/step-editor.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Find a contact"
 msgstr "Buscar un contacto"
 
@@ -8937,13 +8696,9 @@ msgstr "Busca lo que es nuevo o ha cambiado desde la última vez."
 msgid "Find what was last agreed with them, and what is still open."
 msgstr "Busca lo último que se acordó con ellos y lo que sigue pendiente."
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Finds a supplier by name or VAT number."
 msgstr "Encuentra un proveedor por nombre o NIF."
-
-#: src/workflows/canvas/step-palettes.tsx
-msgid "Finds messages by sender, words or date."
-msgstr "Encuentra mensajes por remitente, palabras o fecha."
 
 #: src/agents/agent-templates.ts
 msgid "Finds overdue invoices and drafts friendly reminders."
@@ -9049,10 +8804,6 @@ msgstr "Hacer seguimiento de leads"
 msgid "Follows the chat's choice"
 msgstr "Sigue la elección del chat"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Footer chip"
-msgstr "Chip del pie"
-
 #: src/frame/ui-words.tsx
 msgid "Footnote {number}"
 msgstr "Nota al pie {number}"
@@ -9097,7 +8848,7 @@ msgstr "Para un servidor dentro de la red propia de tu empresa, sin dirección p
 msgid "For an address your company gave to someone else. Anyone signing in with it then gets in, {name} too if your sign-in provider still has it for them."
 msgstr "Para una dirección que tu empresa dio a otra persona. Quien inicie sesión con ella podrá entrar, también {name} si tu proveedor de inicio de sesión aún la tiene a su nombre."
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "For each"
 msgstr "Para cada uno"
 
@@ -9209,10 +8960,9 @@ msgid "Forwarded to our team"
 msgstr "Enviada a nuestro equipo"
 
 #: src/inbox/items.ts
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Found"
 msgstr "Encontrado"
 
@@ -9224,16 +8974,12 @@ msgstr "Encontró un nuevo aviso de seguridad sobre paquetes aprobados"
 msgid "Found in {source}"
 msgstr "Se encontró en {source}"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Four text styles: the name, the words, the pills', and a rule's fields in mono."
-msgstr "Cuatro estilos de texto: el nombre, las palabras, el de las píldoras y los campos de una regla en mono."
-
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
 msgstr "Frecuencia"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
 msgid "From"
@@ -9272,14 +9018,6 @@ msgstr "De una aplicación"
 #: src/brain/memories-page.tsx
 msgid "From an upload, version {version}"
 msgstr "De una subida, versión {version}"
-
-#: src/workflows/canvas/ai-step-lab.tsx
-msgid "from factuur-0412.pdf · page 1"
-msgstr "de factuur-0412.pdf · página 1"
-
-#: src/workflows/canvas/ai-step-lab.tsx
-msgid "from factuur-0412.pdf · page 2"
-msgstr "de factuur-0412.pdf · página 2"
 
 #: src/onboarding/place-picker.tsx
 msgid "From Google Drive. I read only the files you add."
@@ -9333,10 +9071,6 @@ msgstr "De tu entrevista, versión {version}"
 msgid "Fuji"
 msgstr "Fuji"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Full"
-msgstr "Completo"
-
 #: src/settings/staff-access.tsx
 msgid "Full access"
 msgstr "Acceso completo"
@@ -9349,10 +9083,6 @@ msgstr "Pantalla completa"
 msgctxt "files of an App"
 msgid "Functions"
 msgstr "Funciones"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "G · Compact, full, and on the canvas"
-msgstr "G · Compacto, completo y en el lienzo"
 
 #: src/brain/brain.ts
 msgid "Gap"
@@ -9457,11 +9187,11 @@ msgctxt "a style of the canvas's lines"
 msgid "Glass"
 msgstr "Cristal"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Gmail · Action"
 msgstr "Gmail · Acción"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Gmail · facturen@noordkade.nl"
 msgstr "Gmail · facturen@noordkade.nl"
 
@@ -9531,7 +9261,7 @@ msgstr "Objetivos"
 msgid "Goes on to"
 msgstr "Sigue con"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Goes one way or the other on a rule."
 msgstr "Va por un camino u otro según una regla."
 
@@ -9566,6 +9296,11 @@ msgstr "Concederlo"
 #: src/activity/audit-words.ts
 msgid "Granted a permission"
 msgstr "Concedió un permiso"
+
+#: src/workflows/canvas/orbs.tsx
+msgctxt "an orb's colour"
+msgid "Graphite"
+msgstr "Grafito"
 
 #: src/apps/app-data.tsx
 msgid "Grasp"
@@ -9885,10 +9620,6 @@ msgstr "Hash"
 msgid "He stops answering everywhere outside Grasp, and says so once to whoever writes. Grasp’s chat keeps working."
 msgstr "Deja de responder en todas partes fuera de Grasp y lo dice una vez a quien escriba. El chat de Grasp sigue funcionando."
 
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Head to panel"
-msgstr "Cabecera al panel"
-
 #: src/connections/add-connector.tsx
 #: src/connections/http-connections.tsx
 msgid "Header name"
@@ -10034,6 +9765,10 @@ msgctxt "an app's settings section"
 msgid "History"
 msgstr "Historial"
 
+#: src/workflows/canvas/agent-builder.tsx
+msgid "Hold the light still"
+msgstr "Detener la luz"
+
 #: src/settings/ai-providers.tsx
 msgid "Hold to delete the key"
 msgstr "Mantén pulsado para eliminar la clave"
@@ -10053,10 +9788,6 @@ msgstr "Horas por semana a mano: {hours}."
 #: src/brain/thinking/work-hours.tsx
 msgid "Hours not known yet"
 msgstr "Horas aún desconocidas"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Hover: point at it"
-msgstr "Hover: señálalo"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -10088,10 +9819,6 @@ msgstr "Cuánto piensa"
 #: src/agents/setup/thinking-step.tsx
 msgid "How hard should {name} think?"
 msgstr "¿Cuánto debe pensar {name}?"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "How it docks"
-msgstr "Cómo se acopla"
 
 #: src/connections/add-connector.tsx
 msgid "How it signs in"
@@ -10127,7 +9854,6 @@ msgid "How should {name} work?"
 msgstr "¿Cómo debe trabajar {name}?"
 
 #: src/brain/work-knowledge.tsx
-#: src/workflows/canvas/ai-step-lab.tsx
 msgid "How sure"
 msgstr "Qué tan seguro"
 
@@ -10203,7 +9929,7 @@ msgctxt "kind of app"
 msgid "HR"
 msgstr "RR. HH."
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "HTTP connection · Action"
 msgstr "Conexión HTTP · Acción"
 
@@ -10215,7 +9941,7 @@ msgstr "Conexiones HTTP"
 msgid "https:// and a public host name, with nothing after it."
 msgstr "https:// y un nombre de host público, sin nada detrás."
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "HubSpot · Action"
 msgstr "HubSpot · Acción"
 
@@ -10371,17 +10097,8 @@ msgstr "Ideas para empezar"
 msgid "Identity"
 msgstr "Identidad"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Identity: chosen, its actions shown"
-msgstr "Identidad: elegida, con sus acciones"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Identity: the anatomy alone"
-msgstr "Identidad: solo la estructura"
-
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/flow-card.tsx
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgctxt "a condition's first rule"
 msgid "If"
 msgstr "Si"
@@ -10411,7 +10128,7 @@ msgctxt "a workflow branch"
 msgid "If false"
 msgstr "Si no"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "If it fails"
 msgstr "Si falla"
@@ -10626,6 +10343,7 @@ msgid "Info"
 msgstr "Info"
 
 #: src/settings/backdrop-settings.tsx
+#: src/workflows/canvas/agent-builder.tsx
 msgid "Ink"
 msgstr "Tinta"
 
@@ -10675,10 +10393,6 @@ msgstr "Instrucciones para la IA"
 #: src/apps/app-settings.tsx
 msgid "Instructions for this App"
 msgstr "Instrucciones para esta App"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Insured"
-msgstr "Asegurado"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Intake"
@@ -10752,7 +10466,7 @@ msgstr "Invitó a alguien"
 msgid "Invoice"
 msgstr "Factura"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "Invoice 2026-0412"
 msgstr "Factura 2026-0412"
@@ -10775,9 +10489,9 @@ msgstr "Fecha de factura"
 msgid "Invoice from Drukkerij Delta booked: €2,480.50, paid on 15 December."
 msgstr "Factura de Drukkerij Delta registrada: 2480,50 €, pagada el 15 de diciembre."
 
-#: src/workflows/canvas/ai-step-lab.tsx
+#: src/workflows/canvas/agent-builder.tsx
+#: src/workflows/canvas/agent-family.tsx
 #: src/workflows/canvas/canvas-stage.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Invoice reader"
 msgstr "Lector de facturas"
 
@@ -11048,10 +10762,6 @@ msgstr "Se ejecuta cuando se decida el resto."
 msgid "It shows here as soon as there is something to see."
 msgstr "Aparece aquí en cuanto haya algo que ver."
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "It stands on a stack of cards."
-msgstr "Está sobre una pila de tarjetas."
-
 #: src/workflows/workflow-triggers.tsx
 msgid "It starts no more runs. Runs it already started go on. This can't be undone."
 msgstr "No inicia más ejecuciones. Las que ya inició continúan. Esto no se puede deshacer."
@@ -11148,19 +10858,11 @@ msgstr "elemento"
 msgid "Item {item}"
 msgstr "Elemento {item}"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Item: a dashed edge for something not set up yet."
-msgstr "Item: un borde discontinuo para algo aún sin configurar."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Item: a tone, a wash of a status colour over the card's ground."
-msgstr "Item: un tono, un velo de un color de estado sobre el fondo de la tarjeta."
-
 #: src/frame/ui-words.tsx
 msgid "items"
 msgstr "elementos"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/step-panel.tsx
 msgid "Items"
@@ -11271,10 +10973,6 @@ msgstr "Su próximo inicio se rechaza hasta que un administrador vuelva a aproba
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
 msgstr "Sus páginas y su código de servidor pueden pasar archivos que las personas pueden leer a los flujos de trabajo que vincula."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Its rule on one row; at its foot each way and the step it goes to."
-msgstr "Su regla en una fila; al pie cada camino y el paso al que lleva."
 
 #: src/workflows/files-and-apps.tsx
 msgid "Its runs have written no file you may see."
@@ -11437,7 +11135,7 @@ msgstr "Lleva el control del cierre de mes: quién hace qué, y avisa a la gente
 msgid "Keep track of the yearly compliance checks: who does each one, by when, and proof that it was done."
 msgstr "Lleva el control de los controles anuales de cumplimiento: quién hace cada uno, para cuándo y la prueba de que se hizo."
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Keeps a file with the run, or from an app."
 msgstr "Guarda un archivo con la ejecución, o de una app."
 
@@ -11514,10 +11212,6 @@ msgstr "Tipo"
 msgid "Kind of email"
 msgstr "Tipo de correo"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Kind tag"
-msgstr "Etiqueta de tipo"
-
 #: src/connections/integrations-sidebar.tsx
 msgid "Kinds of app"
 msgstr "Tipos de app"
@@ -11555,10 +11249,6 @@ msgstr "Idioma"
 #: src/frame/language-button.tsx
 msgid "Language: {name}"
 msgstr "Idioma: {name}"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Large white cards, a white logo tile, colour in the pills, a luminous blue agent."
-msgstr "Tarjetas blancas grandes, un mosaico blanco con el logo, color en las píldoras, un agente azul luminoso."
 
 #: src/frame/ui-words.tsx
 msgid "Last 30 days"
@@ -11598,7 +11288,6 @@ msgstr "Última ejecución: {when}"
 msgid "Last read {lastRead}"
 msgstr "Leído por última vez {lastRead}"
 
-#: src/workflows/canvas/ai-step-lab.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Last run"
 msgstr "Última ejecución"
@@ -11612,17 +11301,9 @@ msgstr "Última ejecución"
 msgid "Last run {since}"
 msgstr "Última ejecución {since}"
 
-#: src/workflows/canvas/canvas-stage.tsx
-msgid "Last run 2 min ago"
-msgstr "Última ejecución hace 2 min"
-
 #: src/agents/agents-overview.tsx
 msgid "Last run failed"
 msgstr "La última ejecución falló"
-
-#: src/workflows/canvas/canvas-stage.tsx
-msgid "Last run just now"
-msgstr "Última ejecución ahora mismo"
 
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/canvas/step-panel.tsx
@@ -11771,7 +11452,7 @@ msgstr "¿Dejar que {workflow} se inicie cuando se llame a su webhook?"
 msgid "Let AI write or decide something"
 msgstr "Que la IA escriba o decida algo"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Let an agent do it"
 msgstr "Que lo haga un agente"
 
@@ -11827,6 +11508,10 @@ msgstr "Que decida el directorio"
 msgid "Let the directory decide whether {who} is in {team}"
 msgstr "Que el directorio decida si {who} está en {team}"
 
+#: src/workflows/canvas/agent-builder.tsx
+msgid "Let the light move"
+msgstr "Dejar que la luz se mueva"
+
 #: src/connections/connection-audience.tsx
 msgid "Let them use {label}?"
 msgstr "¿Dejarles usar {label}?"
@@ -11878,13 +11563,13 @@ msgstr "Luz"
 msgid "Light edge"
 msgstr "Borde claro"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Light field: at rest"
-msgstr "Campo de luz: en reposo"
+#: src/workflows/canvas/agent-builder.tsx
+msgid "Light from one corner, seen through fine pixels."
+msgstr "Luz desde una esquina, vista a través de píxeles finos."
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Light field: running, the light breathes"
-msgstr "Campo de luz: en marcha, la luz respira"
+#: src/workflows/canvas/agent-builder.tsx
+msgid "Light rising from a dark foot, in small squares."
+msgstr "Luz que sube desde un pie oscuro, en pequeños cuadrados."
 
 #: src/brain/atlas-overlays.tsx
 msgid "Light up the dots"
@@ -11915,11 +11600,7 @@ msgstr "Línea después"
 msgid "Line before"
 msgstr "Línea antes"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Line under it"
-msgstr "Línea debajo"
-
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Linear, Notion and other connectors' own events."
 msgstr "Eventos propios de Linear, Notion y otros conectores."
 
@@ -11932,10 +11613,6 @@ msgstr "Líneas"
 msgctxt "a change's lines"
 msgid "lines {start} to {end}"
 msgstr "líneas {start} a {end}"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Lines and sockets"
-msgstr "Líneas y conexiones"
 
 #: src/apps/app-own-link.tsx
 #: src/apps/app-settings.tsx
@@ -12044,7 +11721,7 @@ msgid "Lists what matters today from mail, tasks and the calendar."
 msgstr "Enumera lo que importa hoy del correo, las tareas y el calendario."
 
 #: src/routes/_shell.workflows.concept.tsx
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Live"
 msgstr "Activo"
 
@@ -12079,7 +11756,6 @@ msgstr "Cargado"
 #: src/brain/learned-section.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/place-picker.tsx
-#: src/workflows/canvas/card-lab.tsx
 msgid "Loading"
 msgstr "Cargando"
 
@@ -12154,36 +11830,36 @@ msgctxt "what a code step logged"
 msgid "Logged"
 msgstr "Registrado"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgctxt "a group of workflow steps"
 msgid "Logic"
 msgstr "Lógica"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Logic · Approval"
 msgstr "Lógica · Aprobación"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Logic · For a while or until"
 msgstr "Lógica · Un rato o hasta"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Logic · Repeat"
 msgstr "Lógica · Repetir"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Logic · Try"
 msgstr "Lógica · Intentar"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Logic · Wait for"
 msgstr "Lógica · Esperar a"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Logic · Workflow"
 msgstr "Lógica · Flujo"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Logic · Yes or no"
 msgstr "Lógica · Sí o no"
 
@@ -12200,10 +11876,6 @@ msgstr "Logotipo eliminado"
 msgid "London"
 msgstr "Londres"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Long Dutch words"
-msgstr "Palabras neerlandesas largas"
-
 #: src/agents/agent-look.tsx
 msgid "Look"
 msgstr "Aspecto"
@@ -12218,9 +11890,9 @@ msgstr "Busca al cliente en el registro KvK"
 
 #: src/workflows/canvas/canvas-stage.tsx
 #: src/workflows/canvas/connectors.tsx
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/nodes-panel.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-words.ts
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Look the supplier up in Exact"
 msgstr "Busca el proveedor en Exact"
 
@@ -12257,7 +11929,7 @@ msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Buscando"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Looks a person up by name or email."
 msgstr "Busca a una persona por nombre o correo."
 
@@ -12339,7 +12011,6 @@ msgid "Mail and messages to other people, after they press a card with every rec
 msgstr "Correos y mensajes a otras personas, después de pulsar una tarjeta con cada destinatario."
 
 #: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Mail answerer"
 msgstr "Respondedor de correo"
 
@@ -12351,7 +12022,7 @@ msgstr "Mesa de correo"
 msgid "Mail isn’t available on this hosting yet"
 msgstr "El correo aún no está disponible en este alojamiento"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Mail sent to the workflow's own address starts it."
 msgstr "Un correo a la dirección propia del flujo lo inicia."
 
@@ -12471,6 +12142,10 @@ msgstr "Fabricantes"
 msgid "Makes {table} sensitive: its history keeps no values, and every read is recorded."
 msgstr "Hace sensible {table}: su historial no guarda valores y cada lectura queda registrada."
 
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Makes a label for an order in Sendcloud."
+msgstr "Crea una etiqueta para un pedido en Sendcloud."
+
 #: src/agents/new-agent.tsx
 msgid "Making"
 msgstr "Creando"
@@ -12502,10 +12177,6 @@ msgstr "Responsable directo"
 #: src/settings/roles.ts
 msgid "Manages people, teams and permissions, and can do everything a Builder can."
 msgstr "Gestiona personas, equipos y permisos, y puede hacer todo lo que hace un Creador."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Many values"
-msgstr "Muchos valores"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Mark it approved"
@@ -12644,12 +12315,13 @@ msgstr "Métodos que permite"
 msgid "Microphone: {name}"
 msgstr "Micrófono: {name}"
 
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Middle of its foot, at {middle}"
-msgstr "Centro del pie, a {middle}"
-
 #: src/settings/backdrop-settings.tsx
 #: src/settings/composer-settings.tsx
+msgid "Mint"
+msgstr "Menta"
+
+#: src/workflows/canvas/orbs.tsx
+msgctxt "an orb's colour"
 msgid "Mint"
 msgstr "Menta"
 
@@ -12668,7 +12340,6 @@ msgstr "Modo"
 #: src/agents/setup/thinking-step.tsx
 #: src/apps/resource-bindings.tsx
 #: src/onboarding/ai-step.tsx
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/step-editor.tsx
 msgid "Model"
 msgstr "Modelo"
@@ -12804,6 +12475,7 @@ msgstr "Más sobre tus conversaciones en apps de chat"
 
 #: src/frame/panels/head.tsx
 #: src/frame/ui-words.tsx
+#: src/workflows/canvas/canvas-comments.tsx
 msgid "More actions"
 msgstr "Más acciones"
 
@@ -12984,8 +12656,7 @@ msgstr "Mi versión de la App no arrancó. Averigua por qué y arréglalo:"
 #: src/settings/profile-name.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
-#: src/workflows/canvas/card-lab-measure.tsx
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
@@ -13041,6 +12712,10 @@ msgstr "Mencionadas, sin enlazar"
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Names {title} under {under}"
 msgstr "Nombra a {title} en {under}"
+
+#: src/workflows/canvas/playground.tsx
+msgid "Narrow"
+msgstr "Estrecha"
 
 #: src/workflows/canvas/sample-runs.ts
 #: src/workflows/canvas/sample-words.ts
@@ -13139,12 +12814,9 @@ msgstr "Nuevo"
 #: src/agents/new-agent.tsx
 #: src/routes/_shell.agents.index.tsx
 #: src/routes/_shell.agents.new.tsx
+#: src/workflows/canvas/agent-builder.tsx
 msgid "New agent"
 msgstr "Nuevo agente"
-
-#: src/workflows/canvas/step-palettes.tsx
-msgid "New AI step"
-msgstr "Nuevo paso de IA"
 
 #: src/apps/blueprints.tsx
 msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
@@ -13159,6 +12831,7 @@ msgstr "Nuevo objetivo del consejo"
 msgid "New chat"
 msgstr "Nuevo chat"
 
+#: src/workflows/canvas/canvas-comments.tsx
 #: src/workflows/canvas/comment-pins.tsx
 msgid "New comment"
 msgstr "Comentario nuevo"
@@ -13179,7 +12852,7 @@ msgstr "Correo nuevo en Google"
 msgid "New mail in Microsoft 365"
 msgstr "Correo nuevo en Microsoft 365"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "New mail or a new file"
 msgstr "Correo o archivo nuevo"
 
@@ -13240,6 +12913,10 @@ msgstr "Siguiente"
 msgctxt "what starts a workflow next"
 msgid "Next"
 msgstr "Siguiente"
+
+#: src/workflows/canvas/agent-builder.tsx
+msgid "Next light"
+msgstr "Luz siguiente"
 
 #: src/inbox/report-viewer.tsx
 msgid "Next match"
@@ -13502,10 +13179,6 @@ msgstr "Ya no te espera"
 msgid "No longer where it was"
 msgstr "Ya no está donde estaba"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "No mark for the app: its initials"
-msgstr "Sin logo para la app: sus iniciales"
-
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
 msgid "No matches"
@@ -13546,6 +13219,10 @@ msgstr "Nadie ha compartido todavía una aplicación contigo."
 #: src/settings/teams.tsx
 msgid "No one yet: open it to add people"
 msgstr "Nadie aún: ábrelo para añadir personas"
+
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "No open comments"
+msgstr "Sin comentarios abiertos"
 
 #: src/apps/app-page.tsx
 msgid "No page yet"
@@ -13650,10 +13327,6 @@ msgstr "Aún no hay equipos."
 #: src/settings/time-zone-field.tsx
 msgid "No time zone by that name"
 msgstr "Ninguna zona horaria con ese nombre"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "No tinted version: a grey wash says nothing about this kind. Tints are for a thinking step and a decision."
-msgstr "Sin variante teñida: un velo gris no dice nada de este tipo. Los tintes son para un paso que piensa y una decisión."
 
 #: src/connections/app/words.ts
 msgid "No tool matches"
@@ -13904,11 +13577,9 @@ msgstr "Aún no confirmada por la dirección"
 
 #: src/connections/app/words.ts
 #: src/settings/ai-providers.tsx
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/flow-lab.tsx
 #: src/workflows/canvas/step-palette.tsx
-#: src/workflows/canvas/step-palettes.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Not connected"
 msgstr "No conectada"
@@ -13974,10 +13645,6 @@ msgstr "Nada bien"
 msgctxt "inbox item kind: a mailbox or drive connect stopped hearing"
 msgid "Not hearing"
 msgstr "Sin recepción"
-
-#: src/workflows/canvas/step-palettes.tsx
-msgid "Not here?"
-msgstr "¿No está aquí?"
 
 #: src/settings/directory-placement.tsx
 msgid "Not in a team"
@@ -14113,10 +13780,6 @@ msgstr "Sin servir"
 msgid "Not set"
 msgstr "Sin definir"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Not set up"
-msgstr "Sin configurar"
-
 #: src/projects/project-view.tsx
 msgid "Not shared with the project"
 msgstr "No compartido con el proyecto"
@@ -14230,14 +13893,6 @@ msgstr "Anotado: {name}. La conectaremos contigo. Mientras tanto, comprueba qui�
 msgid "Noted. We’ll get in touch to put it on the laptops with you."
 msgstr "Anotado. Nos pondremos en contacto para instalarlo contigo en los portátiles."
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Notes"
-msgstr "Notas"
-
-#: src/workflows/canvas/step-palettes.tsx
-msgid "Nothing by that name. Ask Grasp below instead."
-msgstr "Nada con ese nombre. Pregunta a Grasp abajo."
-
 #: src/drafts/share-with-team.tsx
 msgid "Nothing changed since the live version."
 msgstr "Nada ha cambiado desde la versión publicada."
@@ -14269,10 +13924,6 @@ msgstr "Todavía no se ha ejecutado nada."
 #: src/onboarding/place-picker.tsx
 msgid "Nothing here"
 msgstr "Aquí no hay nada"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Nothing in it yet"
-msgstr "Aún no tiene nada"
 
 #: src/brain/sources-page.tsx
 msgid "Nothing in the Brain you may read yet"
@@ -14498,10 +14149,6 @@ msgstr "Ofrecido el {since}"
 msgid "Offered to the company"
 msgstr "Ofrecidos a la empresa"
 
-#: src/workflows/canvas/step-palettes.tsx
-msgid "Often after this step"
-msgstr "A menudo después de este paso"
-
 #: src/inbox/report-view.tsx
 msgid "Often corrected"
 msgstr "Corregido a menudo"
@@ -14571,7 +14218,7 @@ msgid "On a later day"
 msgstr "Un día más adelante"
 
 #: src/agents/setup/schedule-step.tsx
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "On a schedule"
 msgstr "Según un horario"
 
@@ -14610,6 +14257,10 @@ msgstr "Con la IA de Grasp: {grasp}"
 #: src/settings/stephen-settings.tsx
 msgid "On in {name}"
 msgstr "Activado en {name}"
+
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "On it. I'll put a condition right after the trigger."
+msgstr "Me pongo. Pondré una condición justo después del disparador."
 
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
@@ -14667,9 +14318,9 @@ msgstr "En cuanto tenga una versión, se puede copiar."
 msgid "One briefing per meeting, starting with its time and title."
 msgstr "Un briefing por reunión, empezando por su hora y su título."
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "One card for every kind: Damsko's Item, the mark centred on the whole block of words."
-msgstr "Una tarjeta para cada tipo: el Item de Damsko, el logo centrado en todo el bloque de texto."
+#: src/workflows/canvas/playground.tsx
+msgid "One card for every agent, told apart by the colour of its orb."
+msgstr "Una tarjeta para cada agente, distinguida por el color de su esfera."
 
 #: src/agents/agent-templates.ts
 msgid "One message that starts with \"Leads to follow up:\", then a line per draft: name, company, days quiet."
@@ -14687,10 +14338,6 @@ msgstr "Un mensaje con el correo urgente primero, luego por hacer y luego para l
 msgid "One message: The three things first, then meetings, then tasks."
 msgstr "Un mensaje: primero las tres cosas, luego las reuniones y luego las tareas."
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "One model call: what it chose, how sure it was."
-msgstr "Una llamada al modelo: qué eligió, con qué seguridad."
-
 #: src/interview/voice-bar.tsx
 msgid "One moment"
 msgstr "Un momento"
@@ -14702,14 +14349,6 @@ msgstr "Una de una lista de opciones"
 #: src/frame/ui-words.tsx
 msgid "one of its options"
 msgstr "una de sus opciones"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "One pill, taken from the Inbox: a value, a mark or face leading it, or a status tone."
-msgstr "Una píldora, tomada de la Bandeja: un valor, un logo o una cara delante, o un tono de estado."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "One pill, three uses: a value (a quiet label, the value bolder), led by a mark or a face, or a status tone. A flat tint, no edge; the mark concentric with the round end."
-msgstr "Una píldora, tres usos: un valor (una etiqueta tranquila, el valor más marcado), con un logo o una cara delante, o un tono de estado. Un tinte plano, sin borde; el logo concéntrico con el extremo redondo."
 
 #: src/interview/words.ts
 msgid "One real case"
@@ -14775,10 +14414,6 @@ msgstr "Solo sus creadores cambian estos ajustes."
 msgid "Only its builders open it, and its triggers don't fire, until it is shared with the team."
 msgstr "Solo quienes lo construyen lo abren, y sus disparadores no se activan, hasta que se comparte con el equipo."
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Only its head: a short card."
-msgstr "Solo la cabecera: una tarjeta corta."
-
 #: src/settings/ai-providers.tsx
 msgid "Only its last four characters are shown again."
 msgstr "Solo se volverán a mostrar sus últimos cuatro caracteres."
@@ -14786,10 +14421,6 @@ msgstr "Solo se volverán a mostrar sus últimos cuatro caracteres."
 #: src/brain/sources-page.tsx
 msgid "Only me"
 msgstr "Solo yo"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Only steps the platform has; what needs a change is marked as coming. Press one to add it, or drag it onto a line. + or / opens it."
-msgstr "Solo pasos que la plataforma tiene; lo que necesita un cambio aparece como próximamente. Pulsa uno para añadirlo o arrástralo a una línea. + o / lo abre."
 
 #: src/apps/access-view.tsx
 #: src/apps/app-data-model.tsx
@@ -15135,7 +14766,6 @@ msgid "Optional"
 msgstr "Opcional"
 
 #: src/apps/field-editor.tsx
-#: src/workflows/canvas/ai-step-lab.tsx
 msgid "Options"
 msgstr "Opciones"
 
@@ -15144,7 +14774,7 @@ msgctxt "the settings an app offers itself"
 msgid "Options"
 msgstr "Opciones"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Or ask Grasp"
 msgstr "O pregunta a Grasp"
 
@@ -15170,7 +14800,7 @@ msgstr "O escríbelo tú"
 msgid "Orb"
 msgstr "Esfera"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "Order"
 msgstr "Pedido"
@@ -15183,20 +14813,11 @@ msgstr "Pedido #10482"
 msgid "Order it from the supplier"
 msgstr "Pídelo al proveedor"
 
-#: src/workflows/canvas/agent-family.tsx
-msgid "Ordered"
-msgstr "Pedido"
-
 #: src/workflows/canvas/sample-content.ts
 msgid "Orders"
 msgstr "Pedidos"
 
 #: src/workflows/canvas/agent-family.tsx
-msgid "Orders today"
-msgstr "Pedidos hoy"
-
-#: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Orders what runs low and asks before it spends over €1,000."
 msgstr "Pide lo que se agota y pregunta antes de gastar más de 1.000 €."
 
@@ -15259,7 +14880,6 @@ msgid "Otherwise"
 msgstr "Si no"
 
 #: src/routes/_shell.workflows.concept.tsx
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/flow-graph.tsx
 msgctxt "a workflow branch"
 msgid "Otherwise"
@@ -15289,7 +14909,7 @@ msgstr "Nuestra primera conversación está borrada. Todavía estoy borrando lo 
 msgid "Our tone of voice"
 msgstr "Nuestro tono"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Outlook · facturen@noordkade.nl"
 msgstr "Outlook · facturen@noordkade.nl"
 
@@ -15408,14 +15028,6 @@ msgstr "Paquetes"
 msgid "Packages of {name} were revoked as malware"
 msgstr "Se han revocado paquetes de {name} por malware"
 
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Padding, start and top"
-msgstr "Margen, inicio y arriba"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Padding, the tile, the gaps and the socket, measured; the mark centred on its words."
-msgstr "Márgenes, mosaico, huecos y conexión, medidos; el logo centrado en sus palabras."
-
 #: src/apps/preview-controls.tsx
 msgid "Page"
 msgstr "Página"
@@ -15427,10 +15039,6 @@ msgstr "Página {current} de {count}"
 #: src/frame/ui-words.tsx
 msgid "Page {page}"
 msgstr "Página {page}"
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "Pages"
-msgstr "Páginas"
 
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
@@ -15462,14 +15070,6 @@ msgstr "Paginación"
 msgid "Pair in orbit"
 msgstr "Pareja en órbita"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Palette shown"
-msgstr "Paleta mostrada"
-
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Panel's padding"
-msgstr "Margen del panel"
-
 #: src/workflows/resource-params.tsx
 msgid "Parameters"
 msgstr "Parámetros"
@@ -15478,10 +15078,6 @@ msgstr "Parámetros"
 msgctxt "a workflow's settings section"
 msgid "Parameters"
 msgstr "Parámetros"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Parcels"
-msgstr "Paquetes"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -15665,6 +15261,7 @@ msgstr "personas"
 #: src/projects/project-people.tsx
 #: src/projects/project-view.tsx
 #: src/settings/team-members-dialog.tsx
+#: src/workflows/canvas/canvas-comments.tsx
 #: src/workflows/start-run.tsx
 msgid "People"
 msgstr "Personas"
@@ -15742,7 +15339,6 @@ msgid "person"
 msgstr "persona"
 
 #: src/activity/audit-event.tsx
-#: src/workflows/canvas/card-lab.tsx
 msgid "Person"
 msgstr "Persona"
 
@@ -15791,6 +15387,10 @@ msgstr "Elige una o escríbelo en una línea."
 msgid "Pick out the main points, the decisions and the deadlines."
 msgstr "Extrae los puntos principales, las decisiones y los plazos."
 
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "Pick the comment tool and press anywhere on the canvas to start one."
+msgstr "Elige la herramienta de comentarios y pulsa en el lienzo para empezar uno."
+
 #: src/agents/agent-templates.ts
 msgid "Pick the three things that matter most, and say why."
 msgstr "Elige las tres cosas más importantes y explica por qué."
@@ -15814,10 +15414,6 @@ msgstr "Se levantó {name}, posición {position} de {total}."
 #: src/onboarding/interviews-progress.tsx
 msgid "pieces of work found"
 msgstr "trabajos encontrados"
-
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Pill"
-msgstr "Píldora"
 
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
@@ -15889,6 +15485,10 @@ msgstr "Reproducir"
 msgid "Play it again"
 msgstr "Reproducir otra vez"
 
+#: src/workflows/canvas/playground.tsx
+msgid "Playground"
+msgstr "Zona de pruebas"
+
 #: src/settings/workspace-name.tsx
 msgid "PNG, JPEG or WebP, up to {most}."
 msgstr "PNG, JPEG o WebP, de hasta {most}."
@@ -15932,10 +15532,6 @@ msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Preferencia"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Premium cards"
-msgstr "Tarjetas premium"
-
 #: src/agents/agent-templates.ts
 msgid "Prepare meetings"
 msgstr "Preparar reuniones"
@@ -15950,6 +15546,10 @@ msgctxt "ranges of dates to pick"
 msgid "Presets"
 msgstr "Rangos rápidos"
 
+#: src/workflows/canvas/playground.tsx
+msgid "Press + or / for the steps; drag one onto a line."
+msgstr "Pulsa + o / para los pasos; arrastra uno a una línea."
+
 #: src/interview/read-back.tsx
 msgid "Press a line to change it, take out what is wrong, or type what is missing. Choose where each line goes. What you leave in is what counts."
 msgstr "Pulsa una línea para cambiarla, quita lo que esté mal o escribe lo que falte. Elige adónde va cada línea. Lo que dejes es lo que cuenta."
@@ -15957,6 +15557,10 @@ msgstr "Pulsa una línea para cambiarla, quita lo que esté mal o escribe lo que
 #: src/frame/ui-words.tsx
 msgid "Press and hold: {words}"
 msgstr "Mantén pulsado: {words}"
+
+#: src/workflows/canvas/playground.tsx
+msgid "Press C, then a place on the canvas; a pin opens its thread."
+msgstr "Pulsa C y luego un punto del lienzo; un pin abre su hilo."
 
 #: src/frame/ui-words.tsx
 msgid "Press Enter to add it."
@@ -16011,6 +15615,10 @@ msgstr "Anterior"
 #: src/activity/audit-event.tsx
 msgid "Previous hash"
 msgstr "Hash anterior"
+
+#: src/workflows/canvas/agent-builder.tsx
+msgid "Previous light"
+msgstr "Luz anterior"
 
 #: src/inbox/report-viewer.tsx
 msgid "Previous match"
@@ -16120,7 +15728,11 @@ msgstr "Publicar de nuevo"
 msgid "Published a version"
 msgstr "Publicó una versión"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/playground.tsx
+msgid "Pull a line from a port to the next card; it snaps on."
+msgstr "Tira una línea de un puerto a la siguiente tarjeta; encaja sola."
+
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Pull out data"
 msgstr "Extraer datos"
 
@@ -16128,7 +15740,7 @@ msgstr "Extraer datos"
 msgid "Pull out the company name, KvK number, VAT number and signatory."
 msgstr "Extrae el nombre de la empresa, el número KvK, el NIF-IVA y el firmante."
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Pull out the supplier, amounts and VAT"
 msgstr "Extrae proveedor, importes e IVA"
@@ -16171,7 +15783,6 @@ msgid "Purchasing"
 msgstr "Compras"
 
 #: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Purchasing agent"
 msgstr "Agente de compras"
 
@@ -16196,21 +15807,13 @@ msgstr "Volver a poner"
 msgid "Put my changes aside"
 msgstr "Apartar mis cambios"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Puts each item in one of the kinds you give."
 msgstr "Pone cada elemento en uno de los tipos que das."
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "Puts the quarter's figures together and writes what stands out."
-msgstr "Reúne las cifras del trimestre y escribe lo que destaca."
 
 #: src/apps/app-settings.tsx
 msgid "Putting it away"
 msgstr "Archivarla"
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "Quarter report"
-msgstr "Informe trimestral"
 
 #: src/activity/pending.tsx
 msgid "Queries of {app}"
@@ -16222,8 +15825,6 @@ msgstr "Consultas, mutaciones y acciones de {app}"
 
 #: src/agents/new-agent.tsx
 #: src/inbox/item-detail.tsx
-#: src/workflows/canvas/ai-step-lab.tsx
-#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
 msgid "Question"
@@ -16249,30 +15850,9 @@ msgstr "En cola"
 msgid "Quick and careful. Good for most jobs."
 msgstr "Rápido y cuidadoso. Bueno para la mayoría de tareas."
 
-#: src/workflows/canvas/card-lab.tsx
-msgctxt "a card treatment"
-msgid "Quiet"
-msgstr "Tranquila"
-
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Quiet line"
-msgstr "Línea tranquila"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Quiet when nothing is wrong: a status only says what matters, in Damsko's status tones."
-msgstr "Tranquila cuando nada va mal: un estado solo dice lo que importa, en los tonos de estado de Damsko."
-
 #: src/agents/agent-templates.ts
 msgid "Quote the document's own words for numbers and dates."
 msgstr "Para cifras y fechas, cita las palabras exactas del documento."
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "Quote writer"
-msgstr "Redactor de presupuestos"
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "Quotes"
-msgstr "Presupuestos"
 
 #: src/chat/thread.tsx
 msgid "Ran a code step"
@@ -16425,10 +16005,6 @@ msgstr "Leer correo, calendarios y archivos"
 msgid "Read only"
 msgstr "Solo lectura"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Read only, in a run"
-msgstr "Solo lectura, en una ejecución"
-
 #: src/settings/stephen-settings.tsx
 msgid "Read others' words"
 msgstr "Leer lo que dicen otros"
@@ -16518,7 +16094,7 @@ msgid "Read the open ticket"
 msgstr "Leyó el ticket abierto"
 
 #: src/workflows/canvas/connectors.tsx
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Read the order"
 msgstr "Lee el pedido"
@@ -16615,16 +16191,15 @@ msgid "Reads"
 msgstr "Lee"
 
 #: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Reads a contract and pulls out the term, notice and prices."
 msgstr "Lee un contrato y extrae la duración, el preaviso y los precios."
 
-#: src/workflows/canvas/ai-step-lab.tsx
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/agent-builder.tsx
+#: src/workflows/canvas/agent-family.tsx
 msgid "Reads the invoice and pulls out the supplier, amounts and VAT."
 msgstr "Lee la factura y extrae el proveedor, los importes y el IVA."
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Reads what came in and answers in the fields you name."
 msgstr "Lee lo que ha llegado y responde en los campos que nombras."
 
@@ -16641,7 +16216,6 @@ msgid "Reads, and asks before each change"
 msgstr "Lee, y pregunta antes de cada cambio"
 
 #: src/onboarding/setup-frame.tsx
-#: src/workflows/canvas/card-lab.tsx
 msgid "Ready"
 msgstr "Listo"
 
@@ -16665,10 +16239,6 @@ msgstr "Recuperó información del Cerebro"
 #: src/inbox/item-detail.tsx
 msgid "Receipt"
 msgstr "Comprobante"
-
-#: src/workflows/canvas/step-palettes.tsx
-msgid "Recent"
-msgstr "Reciente"
 
 #: src/settings/event-sources.tsx
 msgid "Recent runs"
@@ -16766,14 +16336,14 @@ msgctxt "an orb"
 msgid "Reeded glass"
 msgstr "Vidrio acanalado"
 
+#: src/workflows/canvas/agent-builder.tsx
+msgid "Reference"
+msgstr "Referencia"
+
 #: src/connections/part-not-loaded.tsx
 #: src/frame/page-states.tsx
 msgid "Reference for support"
 msgstr "Referencia para soporte"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Reference: AffectUI's workflow builder, measured"
-msgstr "Referencia: el constructor de flujos de AffectUI, medido"
 
 #: src/frame/ui-words.tsx
 msgid "Reject"
@@ -17051,7 +16621,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Renewal date"
 msgstr "Fecha de renovación"
 
-#: src/workflows/canvas/card-lab.tsx
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "Reopen"
+msgstr "Reabrir"
+
 #: src/workflows/canvas/flow-graph.tsx
 msgid "Repeat"
 msgstr "Repetir"
@@ -17094,6 +16667,7 @@ msgstr "Reemplazó una solicitud de paquetes"
 msgid "Replaced an AI provider's key"
 msgstr "Sustituyó la clave de un proveedor de IA"
 
+#: src/workflows/canvas/canvas-comments.tsx
 #: src/workflows/canvas/sample-runs.ts
 #: src/workflows/canvas/sample-words.ts
 msgid "Reply"
@@ -17235,6 +16809,7 @@ msgstr "Cambiar el ancho del panel"
 msgid "Resize the run's panel"
 msgstr "Cambiar el tamaño del panel de la ejecución"
 
+#: src/workflows/canvas/canvas-comments.tsx
 #: src/workflows/canvas/comment-pins.tsx
 msgid "Resolve"
 msgstr "Resolver"
@@ -17285,7 +16860,7 @@ msgctxt "what a piece of work's knowledge rests on: said, written, seen or done"
 msgid "Rests on"
 msgstr "Se basa en"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Result"
 msgstr "Resultado"
 
@@ -17307,10 +16882,6 @@ msgstr "Resultado"
 #: src/brain/brain.ts
 msgid "Result: not measured yet"
 msgstr "Resultado: aún sin medir"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Result: the provider's mark, fields with how sure"
-msgstr "Resultado: la marca del proveedor, campos con su certeza"
 
 #: src/brain/sources-page.tsx
 msgid "Results"
@@ -17541,10 +17112,6 @@ msgstr "Fila"
 msgid "Row {row} {where}: {message}"
 msgstr "Fila {row} {where}: {message}"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Row list (port from grasplabs/ui): a card's rows of inputs and outputs, 44px, actions under the pointer."
-msgstr "Row list (traer de grasplabs/ui): las filas de entradas y salidas de una tarjeta, 44 px, acciones bajo el puntero."
-
 #: src/frame/ui-words.tsx
 msgctxt "a table's rows, many"
 msgid "rows"
@@ -17552,7 +17119,6 @@ msgstr "filas"
 
 #: src/brain/brain.ts
 #: src/interview/words.ts
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/condition-panel.tsx
 msgid "Rule"
 msgstr "Regla"
@@ -17624,7 +17190,6 @@ msgid "running"
 msgstr "en curso"
 
 #: src/routes/_shell.workflows.runs.tsx
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Running"
@@ -17635,8 +17200,7 @@ msgctxt "a tool's state"
 msgid "Running"
 msgstr "En curso"
 
-#: src/workflows/canvas/ai-step-lab.tsx
-#: src/workflows/canvas/canvas-stage.tsx
+#: src/workflows/canvas/agent-card.tsx
 msgctxt "a workflow step's status"
 msgid "Running"
 msgstr "En marcha"
@@ -17691,7 +17255,7 @@ msgctxt "activity of a workflow: what ran"
 msgid "Runs"
 msgstr "Ejecuciones"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Runs a workflow of yours as one step."
 msgstr "Ejecuta uno de tus flujos como un paso."
 
@@ -17784,6 +17348,10 @@ msgstr "Dijiste que ocurrió: {who}."
 msgid "sales-pipeline"
 msgstr "embudo-de-ventas"
 
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "Sales, please. Finance reads it there too."
+msgstr "Ventas, por favor. Finanzas también lo lee ahí."
+
 #: src/apps/access-view.tsx
 msgid "Sam can change a record in {table} as one of these: {who}."
 msgstr "Sam puede cambiar un registro de {table} como uno de estos: {who}."
@@ -17861,8 +17429,8 @@ msgstr "Guardar"
 msgid "Save {name} as a blueprint"
 msgstr "Guardar {name} como blueprint"
 
+#: src/workflows/canvas/nodes-panel.tsx
 #: src/workflows/canvas/sample-words.ts
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Save a file"
 msgstr "Guardar un archivo"
 
@@ -17914,10 +17482,6 @@ msgstr "Guardado"
 msgctxt "a setting saved"
 msgid "Saved"
 msgstr "Guardado"
-
-#: src/workflows/canvas/step-palettes.tsx
-msgid "Saved AI steps"
-msgstr "Pasos de IA guardados"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/field-editor.tsx
@@ -18012,10 +17576,6 @@ msgstr "Di qué debe cambiar"
 msgid "Say what should change here"
 msgstr "Di qué debería cambiar aquí"
 
-#: src/workflows/canvas/step-palettes.tsx
-msgid "Say what should happen; Grasp adds the steps."
-msgstr "Di lo que debe pasar; Grasp añade los pasos."
-
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Say what should start it and what it should do in the box below, and Grasp builds it. Or pick a step on the left."
 msgstr "Di abajo qué debe iniciarlo y qué debe hacer, y Grasp lo construye. O elige un paso a la izquierda."
@@ -18060,6 +17620,7 @@ msgstr "Puntúa el riesgo de 1 a 5 según los datos y el registro."
 
 #: src/apps/apps-overview.tsx
 #: src/brain/sources-page.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Search"
 msgstr "Buscar"
 
@@ -18096,7 +17657,6 @@ msgid "Search connectors"
 msgstr "Buscar conectores"
 
 #: src/workflows/canvas/step-editor.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Search emails"
 msgstr "Buscar correos"
 
@@ -18130,13 +17690,9 @@ msgstr "Buscar personas, equipos y roles"
 msgid "Search providers"
 msgstr "Buscar proveedores"
 
-#: src/workflows/canvas/step-palettes.tsx
-msgid "Search steps, app actions and agents"
-msgstr "Buscar pasos, acciones de apps y agentes"
-
-#: src/workflows/canvas/step-palettes.tsx
-msgid "Search steps, apps, agents"
-msgstr "Buscar pasos, apps, agentes"
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Search steps and apps"
+msgstr "Buscar pasos y apps"
 
 #: src/apps/apps-overview.tsx
 msgid "Search the Apps"
@@ -18223,6 +17779,10 @@ msgstr "Secreto"
 msgid "Secret revoked"
 msgstr "Secreto revocado"
 
+#: src/workflows/canvas/playground.tsx
+msgid "Sections"
+msgstr "Secciones"
+
 #: src/settings/sections.ts
 msgid "Security"
 msgstr "Seguridad"
@@ -18294,11 +17854,8 @@ msgstr "Vistas, nunca mencionadas"
 msgid "Select · V"
 msgstr "Seleccionar · V"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Selected"
-msgstr "Seleccionado"
-
 #: src/chat/draft-card.tsx
+#: src/workflows/canvas/canvas-comments.tsx
 msgid "Send"
 msgstr "Enviar"
 
@@ -18319,8 +17876,8 @@ msgstr "Enviar una encuesta"
 msgid "Send a test event"
 msgstr "Enviar un evento de prueba"
 
+#: src/workflows/canvas/nodes-panel.tsx
 #: src/workflows/canvas/sample-words.ts
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Send an email"
 msgstr "Enviar un correo"
 
@@ -18377,15 +17934,15 @@ msgstr "Envía el correo de bienvenida"
 msgid "Send them a thank-you email"
 msgstr "Envíales un correo de agradecimiento"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Sendcloud, VIES and Mollie: initials too"
-msgstr "Sendcloud, VIES y Mollie: también iniciales"
+#: src/workflows/canvas/nodes-panel.tsx
+msgid "Sendcloud · Action"
+msgstr "Sendcloud · Acción"
 
 #: src/settings/invitations.tsx
 msgid "Sending"
 msgstr "Enviando"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Sends from your account; replies come back to the run."
 msgstr "Envía desde tu cuenta; las respuestas vuelven a la ejecución."
 
@@ -18417,10 +17974,6 @@ msgstr "Envió un evento de prueba a una fuente de webhook"
 #: src/activity/audit-words.ts
 msgid "Sent an App's event to a webhook"
 msgstr "Envió un evento de una aplicación a un webhook"
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "Sent as is"
-msgstr "Enviado tal cual"
 
 #: src/inbox/decision-confirmation.tsx
 msgctxt "what an App's page sends with an answer to a decision"
@@ -18485,7 +18038,7 @@ msgstr "Definir el enlace"
 msgid "Set tool by tool"
 msgstr "Definido herramienta por herramienta"
 
-#: src/workflows/canvas/ai-step-lab.tsx
+#: src/workflows/canvas/agent-card.tsx
 msgctxt "open a workflow step's settings"
 msgid "Set up"
 msgstr "Configurar"
@@ -18562,11 +18115,6 @@ msgstr "Compartir"
 
 #: src/brain/note-actions.tsx
 msgctxt "a Brain page's link"
-msgid "Share"
-msgstr "Compartir"
-
-#: src/workflows/canvas/canvas-stage.tsx
-msgctxt "share a workflow"
 msgid "Share"
 msgstr "Compartir"
 
@@ -18698,7 +18246,7 @@ msgstr "Hojas de cálculo"
 msgid "Shipping"
 msgstr "Envío"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Shopify · Action"
 msgstr "Shopify · Acción"
 
@@ -18706,17 +18254,13 @@ msgstr "Shopify · Acción"
 msgid "Shops and branches; Your plan"
 msgstr "Tiendas y sucursales; Tu plan"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Short and long, no logo, nothing yet, none and many: the card keeps its shape."
-msgstr "Corto y largo, sin logo, aún nada, ninguno y muchos: la tarjeta mantiene su forma."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Should an AI step be washed like an agent, or stay white?"
-msgstr "¿Debe un paso de IA teñirse como un agente o quedarse blanco?"
-
 #: src/agents/new-agent.tsx
 msgid "Should it work on its own?"
 msgstr "¿Debe trabajar por su cuenta?"
+
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "Should this wait for the signed quote before it emails the customer?"
+msgstr "¿Debería esperar al presupuesto firmado antes de escribir al cliente?"
 
 #: src/apps/app-data-model.tsx
 #: src/brain/atlas-overlays.tsx
@@ -18836,6 +18380,10 @@ msgstr "Mostrar contraseña"
 #: src/settings/event-source-activity.tsx
 msgid "Show payload"
 msgstr "Mostrar contenido"
+
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "Show resolved"
+msgstr "Mostrar resueltos"
 
 #: src/projects/file-item-dialog.tsx
 msgid "Show the apps and workflows"
@@ -19125,7 +18673,6 @@ msgstr "Saltar por ahora"
 msgid "Skip leads marked lost or not interested."
 msgstr "Omite los leads marcados como perdidos o no interesados."
 
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Skipped"
@@ -19153,18 +18700,14 @@ msgctxt "the chat box's edge"
 msgid "Smooth"
 msgstr "Suave"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Snapping a line"
-msgstr "Encajar una línea"
-
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Socket"
-msgstr "Conexión"
-
 #: src/routes/_shell.workflows.concept.tsx
 msgctxt "a style of the canvas's lines"
 msgid "Soft corners"
 msgstr "Esquinas suaves"
+
+#: src/workflows/canvas/agent-builder.tsx
+msgid "Soft folds of colour in a grid of dots."
+msgstr "Pliegues suaves de color en una cuadrícula de puntos."
 
 #: src/onboarding/document-drop.tsx
 msgid "Some files weren’t added. I can read PDF, Word, Excel, PowerPoint and text."
@@ -19241,11 +18784,11 @@ msgstr "Alguien guardó una nueva clave de {label} desde que la abriste, así qu
 msgid "Someone saved this file since you started. Put your changes aside to see their version, then make yours again."
 msgstr "Alguien guardó este archivo desde que empezaste. Aparta tus cambios para ver su versión y vuelve a hacer los tuyos."
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Someone says yes or no before it goes on."
 msgstr "Alguien dice sí o no antes de seguir."
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Someone starts it, here or by asking Grasp."
 msgstr "Alguien lo inicia, aquí o pidiéndoselo a Grasp."
 
@@ -19262,7 +18805,7 @@ msgstr "La palabra de alguien"
 msgid "Something else"
 msgstr "Otra cosa"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Something happens in another app"
 msgstr "Pasa algo en otra app"
 
@@ -19316,7 +18859,7 @@ msgstr "Clasifica cada mensaje nuevo como urgente, por hacer o para leer."
 msgid "Sort high to low"
 msgstr "Ordenar de mayor a menor"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Sort into kinds"
 msgstr "Clasificar por tipos"
 
@@ -19324,7 +18867,7 @@ msgstr "Clasificar por tipos"
 msgid "Sort low to high"
 msgstr "Ordenar de menor a mayor"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Sort the email and say what they need"
 msgstr "Clasifica el correo y di qué necesitan"
@@ -19333,8 +18876,7 @@ msgstr "Clasifica el correo y di qué necesitan"
 msgid "Sort the inbox"
 msgstr "Ordenar la bandeja de entrada"
 
-#: src/workflows/canvas/ai-step-lab.tsx
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/agent-family.tsx
 msgid "Sorts each email and says what the customer needs."
 msgstr "Clasifica cada correo y dice qué necesita el cliente."
 
@@ -19352,15 +18894,12 @@ msgctxt "where a citation comes from"
 msgid "Source"
 msgstr "Fuente"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Source and outcome: the invoice beside what was read"
-msgstr "Fuente y resultado: la factura junto a lo leído"
-
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
 #: src/onboarding/setup-frame.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/event-sources.tsx
+#: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/sample-words.ts
 #: src/workflows/canvas/step-editor.tsx
 msgid "Sources"
@@ -19450,7 +18989,7 @@ msgstr "Parte interesada designada: {role}"
 msgid "Starry night"
 msgstr "Noche estrellada"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgctxt "a group of workflow starts"
 msgid "Start"
 msgstr "Inicio"
@@ -19460,27 +18999,27 @@ msgctxt "begin the interview"
 msgid "Start"
 msgstr "Empezar"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Start · By hand"
 msgstr "Inicio · A mano"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Start · Connector event"
 msgstr "Inicio · Evento de conector"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Start · Google or Microsoft 365"
 msgstr "Inicio · Google o Microsoft 365"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Start · Its own address"
 msgstr "Inicio · Su propia dirección"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Start · Schedule"
 msgstr "Inicio · Programación"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Start · Webhook"
 msgstr "Inicio · Webhook"
 
@@ -19492,7 +19031,7 @@ msgstr "¿Iniciar {name}?"
 msgid "Start a run"
 msgstr "Iniciar una ejecución"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Start another workflow"
 msgstr "Iniciar otro flujo"
 
@@ -19574,7 +19113,6 @@ msgstr "Empieza"
 msgid "Starts {starts}"
 msgstr "Empieza el {starts}"
 
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/flow-graph.tsx
 #: src/workflows/canvas/flow-lab.tsx
 msgctxt "a workflow's trigger"
@@ -19607,7 +19145,6 @@ msgstr "Afirmaciones"
 
 #: src/apps/app-settings.tsx
 #: src/routes/_shell.workflows.runs.tsx
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/resource-runs.tsx
 msgid "Status"
@@ -19696,7 +19233,8 @@ msgstr "Stephen fuera de Grasp"
 #: src/connections/connect-dialog.tsx
 #: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/flow-graph.tsx
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Steps"
 msgstr "Pasos"
 
@@ -19791,8 +19329,8 @@ msgstr "Detener la ejecución"
 msgid "Stop this run?"
 msgstr "¿Detener esta ejecución?"
 
+#: src/workflows/canvas/nodes-panel.tsx
 #: src/workflows/canvas/step-kinds.ts
-#: src/workflows/canvas/step-palettes.tsx
 msgid "Stop with a reason"
 msgstr "Parar con un motivo"
 
@@ -19884,7 +19422,7 @@ msgstr "Sugerida para {name}: conéctala primero"
 msgid "Suggestions"
 msgstr "Sugerencias"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Summarise"
 msgstr "Resumir"
 
@@ -19904,8 +19442,6 @@ msgstr "Redactor de resúmenes"
 msgid "Sums up the week's work for the team."
 msgstr "Resume el trabajo de la semana para el equipo."
 
-#: src/workflows/canvas/ai-step-lab.tsx
-#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
 #: src/workflows/canvas/step-editor.tsx
@@ -19920,7 +19456,7 @@ msgstr "Proveedor en Exact"
 msgid "Supplier invoices"
 msgstr "Facturas de proveedores"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "Supplier number"
 msgstr "Número de proveedor"
@@ -19947,11 +19483,6 @@ msgstr "Atención al cliente"
 #: src/workflows/canvas/sample-words.ts
 msgid "Support inbox"
 msgstr "Bandeja de soporte"
-
-#: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/ai-step-lab.tsx
-msgid "Sure"
-msgstr "Seguro"
 
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
@@ -20083,7 +19614,7 @@ msgstr "Quedarme con la suya"
 msgid "Taken off"
 msgstr "Quitada"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Takes names, amounts and dates out of a text or file."
 msgstr "Saca nombres, importes y fechas de un texto o archivo."
 
@@ -20246,7 +19777,7 @@ msgstr "Condiciones"
 msgid "Test"
 msgstr "Probar"
 
-#: src/workflows/canvas/ai-step-lab.tsx
+#: src/workflows/canvas/agent-card.tsx
 #: src/workflows/canvas/step-editor.tsx
 msgctxt "run a workflow step once"
 msgid "Test"
@@ -20487,25 +20018,17 @@ msgstr "El administrador que la conecta escribe su clave, que va en este encabez
 msgid "The agent asks for npm packages for {subject}"
 msgstr "El agente pide paquetes de npm para {subject}"
 
+#: src/workflows/canvas/playground.tsx
+msgid "The agent card"
+msgstr "La tarjeta del agente"
+
 #: src/activity/audit-words.ts
 msgid "The agent looked something up"
 msgstr "El agente consultó algo"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "The agent on the same anatomy"
-msgstr "El agente con la misma estructura"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "The agent's card"
-msgstr "La tarjeta del agente"
-
 #: src/brain/skills-page.tsx
 msgid "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
 msgstr "Los agentes de los miembros de {team} dejan de usar {name}. Sus versiones quedan como historial, y una nueva solicitud aprobada con su nombre para el equipo la recupera."
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "The AI step, four ways"
-msgstr "El paso de IA, de cuatro maneras"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "The answer is certain"
@@ -20583,10 +20106,6 @@ msgstr "Las migraciones de la App no encajan con sus datos. Pide a Grasp que las
 #: src/apps/resource-bindings.tsx
 msgid "The App's next request through it is refused, and actions waiting on it are dropped. Bind it again to use it again."
 msgstr "La siguiente solicitud de la aplicación a través de ella se rechaza, y las acciones que esperan en ella se descartan. Vincúlalo de nuevo para volver a usarlo."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "The app's own mark in its tile."
-msgstr "El logo propio de la app en su mosaico."
 
 #: src/drafts/publish-errors.ts
 msgid "The App's pages don't build. Fix the problems, then share."
@@ -20676,13 +20195,9 @@ msgstr "el responsable del presupuesto"
 msgid "The business process {name} serves"
 msgstr "El proceso de negocio al que sirve {name}"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "The canvas toolbar"
-msgstr "La barra del lienzo"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "The canvas's own card, in every kind, state and size, to choose how it looks."
-msgstr "La propia tarjeta del lienzo, en cada tipo, estado y tamaño, para elegir su aspecto."
+#: src/workflows/canvas/agent-builder.tsx
+msgid "The card's look"
+msgstr "El aspecto de la tarjeta"
 
 #: src/apps/app-integrations.tsx
 msgid "The catalog can’t be read right now, so nothing can be added. Try again in a moment."
@@ -20708,7 +20223,7 @@ msgstr "El cambio va al borrador de la aplicación, que declara lo que tiene la 
 msgid "The change to the App's data can't be applied: a record already holds a value a new field doesn't accept. An admin can see the record in the App's settings."
 msgstr "No se puede aplicar el cambio en los datos de la App: un registro ya tiene un valor que un campo nuevo no acepta. Un administrador puede ver el registro en los ajustes de la App."
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "The chat"
 msgstr "El chat"
 
@@ -20901,6 +20416,10 @@ msgstr "Los datos de ejemplo no encajan con el cambio"
 msgid "The export didn't work. Try again."
 msgstr "La exportación no ha funcionado. Inténtalo de nuevo."
 
+#: src/workflows/canvas/playground.tsx
+msgid "The family"
+msgstr "La familia"
+
 #: src/onboarding/send-plan-form.tsx
 msgid "The first links go out"
 msgstr "Los primeros enlaces salen"
@@ -20974,6 +20493,10 @@ msgstr "La última lectura no pudo listar las cuentas eliminadas en el directori
 msgid "The light around the box while Grasp works"
 msgstr "La luz alrededor del cuadro mientras Grasp trabaja"
 
+#: src/workflows/canvas/agent-builder.tsx
+msgid "The light seen through upright reeds of glass."
+msgstr "La luz vista a través de estrías verticales de vidrio."
+
 #: src/interview/transcript.tsx
 msgid "The line is deleted now, and so is what I marked in it. What I wrote down from it is in what I read back to you at the end: take it out there, and it is deleted for good when our conversation is finished. This can’t be undone."
 msgstr "La intervención se borra ahora, igual que lo que marqué en ella. Lo que anoté de ahí está en lo que te leo al final: quítalo allí y se borrará para siempre cuando terminemos la conversación. No se puede deshacer."
@@ -20989,10 +20512,6 @@ msgstr "No se pudo recuperar el logo"
 #: src/settings/workspace-name.tsx
 msgid "The logo could not be removed"
 msgstr "No se pudo quitar el logotipo"
-
-#: src/workflows/canvas/premium-lab.tsx
-msgid "The marks in the tile. Outlook, Exact, Mollie and Sendcloud are simple stand-ins in their brand's colour until Damsko has their own marks."
-msgstr "Los logos en el mosaico. Outlook, Exact, Mollie y Sendcloud son sustitutos sencillos en el color de su marca hasta que Damsko tenga sus logos propios."
 
 #: src/onboarding/setup-steps.tsx
 msgid "The message"
@@ -21080,10 +20599,6 @@ msgstr "Los administradores de la propia organización conectan aquí su proveed
 msgid "The origin is https:// and a public host name, with nothing after it: https://api.example.com."
 msgstr "El origen es https:// y un nombre de host público, sin nada detrás: https://api.example.com."
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "The other way: only \"If true\" and \"Otherwise\" at its foot, the steps on its lines."
-msgstr "La otra forma: solo «Si se cumple» y «Si no» al pie, los pasos en sus líneas."
-
 #: src/projects/project-view.tsx
 msgid "the owner"
 msgstr "el propietario"
@@ -21091,10 +20606,6 @@ msgstr "el propietario"
 #: src/chat/chat-body.tsx
 msgid "The packages are approved. Carry on."
 msgstr "Los paquetes están aprobados. Continúa."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "The pane of light in its tile: what starts the workflow."
-msgstr "El panel de luz en su mosaico: lo que inicia el flujo."
 
 #: src/brain/sources-page.tsx
 msgid "The passage around it"
@@ -21202,10 +20713,6 @@ msgstr "El mismo problema en más de un equipo"
 msgid "The same pain in other teams"
 msgstr "El mismo problema en otros equipos"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "The same seven steps two ways, at 100%, on a canvas with their lines, under the measured reference."
-msgstr "Los mismos siete pasos de dos maneras, al 100 %, en un lienzo con sus líneas, bajo la referencia medida."
-
 #: src/inbox/items.ts
 msgid "The schedule of {workflowName} stopped"
 msgstr "La programación de {workflowName} se ha detenido"
@@ -21226,13 +20733,17 @@ msgstr "Los archivos fuente de la versión {sourceVersion}"
 msgid "The step, as JSON"
 msgstr "El paso, en JSON"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "The steps to add"
-msgstr "Los pasos para añadir"
+#: src/workflows/canvas/playground.tsx
+msgid "The steps in Referentie and Inkt, joined by their ports."
+msgstr "Los pasos en Referentie e Inkt, unidos por sus puertos."
 
 #: src/interview/words.ts
 msgid "The steps."
 msgstr "Los pasos."
+
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "The summary reads a bit long for Slack. Can we keep it to three lines?"
+msgstr "El resumen es algo largo para Slack. ¿Lo dejamos en tres líneas?"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "The supplier is known"
@@ -21254,11 +20765,7 @@ msgstr "El equipo en {field}"
 msgid "The test data wasn't reset. Try again."
 msgstr "Los datos de prueba no se restablecieron. Inténtalo de nuevo."
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "The thinking steps as deep ink cards with a soft glow; the rest bright white and raised."
-msgstr "Los pasos que piensan como tarjetas de tinta profunda con un brillo suave; el resto blanco brillante y elevado."
-
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "The total is over €10,000"
 msgstr "El total supera los 10.000 €"
@@ -21471,7 +20978,7 @@ msgctxt "a style of the canvas's lines"
 msgid "Thin curve"
 msgstr "Curva fina"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgctxt "a group of AI workflow steps"
 msgid "Think"
 msgstr "Pensar"
@@ -21880,36 +21387,12 @@ msgstr "Marcado"
 msgid "Ticket"
 msgstr "Ticket"
 
-#: src/workflows/canvas/ai-step-lab.tsx
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/agent-family.tsx
 msgid "Ticket triage"
 msgstr "Triaje de tickets"
 
-#: src/workflows/canvas/canvas-stage.tsx
-msgid "Tidy the layout"
-msgstr "Ordenar el diseño"
-
-#: src/workflows/canvas/canvas-stage.tsx
-msgid "Tidy the layout · Shift+L"
-msgstr "Ordenar el diseño · Shift+L"
-
-#: src/workflows/canvas/card-lab-measure.tsx
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Tile"
-msgstr "Mosaico"
-
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Tile to words"
-msgstr "Mosaico a palabras"
-
-#: src/workflows/canvas/card-lab-measure.tsx
-msgid "Tile's middle from the words'"
-msgstr "Centro del mosaico respecto al de las palabras"
-
 #: src/agents/agent-wakes.tsx
 #: src/agents/setup/schedule-step.tsx
-#: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/ai-step-lab.tsx
 msgid "Time"
 msgstr "Hora"
 
@@ -21941,11 +21424,6 @@ msgstr "Zona horaria"
 msgid "Timeline"
 msgstr "Cronología"
 
-#: src/workflows/canvas/card-lab.tsx
-msgctxt "a card treatment"
-msgid "Tinted"
-msgstr "Teñida"
-
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
 msgid "Tip"
@@ -21964,10 +21442,6 @@ msgstr "Para"
 #: src/routes/staff.tsx
 msgid "To act in this workspace, ask its admin to add you as a user, and sign in as one."
 msgstr "Para actuar en este espacio de trabajo, pide a su administrador que te añada como usuario e inicia sesión como tal."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "To decide"
-msgstr "Por decidir"
 
 #: src/onboarding/setup-steps.tsx
 msgid "To everyone"
@@ -22108,12 +21582,13 @@ msgstr "Sacó a alguien de un equipo"
 msgid "Tool"
 msgstr "Herramienta"
 
-#: src/workflows/canvas/premium-lab.tsx
-msgid "Toolbar shown"
-msgstr "Barra mostrada"
+#: src/workflows/canvas/playground.tsx
+msgid "Toolbar"
+msgstr "Barra de herramientas"
 
 #: src/brain/brain.ts
 #: src/onboarding/setup-frame.tsx
+#: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/step-editor.tsx
 msgid "Tools"
 msgstr "Herramientas"
@@ -22139,8 +21614,6 @@ msgstr "Herramientas que ofrece su servidor"
 msgid "Tools to allow"
 msgstr "Herramientas que permitir"
 
-#: src/workflows/canvas/ai-step-lab.tsx
-#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
 #: src/workflows/canvas/step-editor.tsx
@@ -22155,7 +21628,6 @@ msgstr "Coste total"
 msgid "Track the month-end close"
 msgstr "Llevar el cierre de mes"
 
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 msgid "Tracking"
 msgstr "Seguimiento"
@@ -22170,26 +21642,14 @@ msgctxt "a source of the Brain"
 msgid "Transcript"
 msgstr "Transcripción"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Treatment"
-msgstr "Variante"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Treatments shown"
-msgstr "Variantes mostradas"
-
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
 msgid "Triangle"
 msgstr "Triángulo"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Tries again, or does something else when a step fails."
 msgstr "Lo intenta de nuevo, o hace otra cosa si un paso falla."
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Trigger"
-msgstr "Disparador"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -22646,11 +22106,6 @@ msgstr "Usado por"
 msgid "Used by {queries}"
 msgstr "Usado por {queries}"
 
-#: src/workflows/canvas/card-lab.tsx
-msgctxt "the pills table: what a pill is for"
-msgid "Used for"
-msgstr "Se usa para"
-
 #: src/settings/ai-providers.tsx
 msgid "Used in this order when the default's provider is down"
 msgstr "Se usan en este orden si el proveedor del modelo predeterminado no responde"
@@ -22691,7 +22146,6 @@ msgstr "UTC"
 msgid "v{version}"
 msgstr "v{version}"
 
-#: src/workflows/canvas/card-lab.tsx
 #: src/workflows/canvas/condition-panel.tsx
 #: src/workflows/kept-state.tsx
 msgid "Value"
@@ -22731,15 +22185,12 @@ msgctxt "what the Brain remembers about something"
 msgid "Variant"
 msgstr "Variante"
 
-#: src/workflows/canvas/ai-step-lab.tsx
-#: src/workflows/canvas/premium-lab.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/step-editor.tsx
 msgid "VAT"
 msgstr "IVA"
 
 #: src/workflows/canvas/agent-family.tsx
-#: src/workflows/canvas/step-palettes.tsx
 msgid "VAT check"
 msgstr "Control de IVA"
 
@@ -22866,6 +22317,11 @@ msgctxt "a side panel's views"
 msgid "Views"
 msgstr "Vistas"
 
+#: src/workflows/canvas/orbs.tsx
+msgctxt "an orb's colour"
+msgid "Violet"
+msgstr "Violeta"
+
 #: src/brain/brain.ts
 msgid "Vision"
 msgstr "Visión"
@@ -22894,8 +22350,7 @@ msgstr "Volumen"
 msgid "Volume (sound off)"
 msgstr "Volumen (sonido desactivado)"
 
-#: src/workflows/canvas/card-lab.tsx
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Wait"
 msgstr "Espera"
 
@@ -22922,17 +22377,13 @@ msgctxt "a workflow step that waits for an event"
 msgid "Wait for"
 msgstr "Esperar a"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Wait for a reply"
 msgstr "Esperar una respuesta"
 
 #: src/workflows/canvas/step-kinds.ts
 msgid "Wait for something to happen"
 msgstr "Esperar a que pase algo"
-
-#: src/workflows/canvas/agent-family.tsx
-msgid "Wait on you"
-msgstr "Te esperan"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Wait up to 2 days for the parcel to ship"
@@ -22963,7 +22414,7 @@ msgctxt "a step's state"
 msgid "Waiting"
 msgstr "Esperando"
 
-#: src/workflows/canvas/ai-step-lab.tsx
+#: src/workflows/canvas/agent-card.tsx
 msgctxt "a workflow step's status"
 msgid "Waiting"
 msgstr "Esperando"
@@ -23067,15 +22518,11 @@ msgctxt "sidebar: the inbox items that have waited longest"
 msgid "Waiting longest"
 msgstr "Lo que más espera"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Waiting on a person"
-msgstr "Esperando a una persona"
-
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "Waits"
 msgstr "Espera"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Waits for a time, or until a moment."
 msgstr "Espera un tiempo, o hasta un momento."
 
@@ -23088,7 +22535,7 @@ msgctxt "a workflow run's update"
 msgid "Waits for an answer"
 msgstr "Espera una respuesta"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "Waits for an answer to the mail it sent, at most so long."
 msgstr "Espera una respuesta al correo que envió, como mucho tanto tiempo."
 
@@ -23128,6 +22575,10 @@ msgstr "Caminante"
 #: src/workflows/canvas/sample-content.ts
 msgid "Warehouse"
 msgstr "Almacén"
+
+#: src/workflows/canvas/agent-builder.tsx
+msgid "Warm light with a bright core, falling through a door."
+msgstr "Luz cálida con un núcleo brillante, que entra por una puerta."
 
 #: src/workflows/canvas/sample-content.ts
 msgid "Warm, short, names the studio"
@@ -23292,10 +22743,6 @@ msgstr "Resumen semanal"
 msgid "Weekly reporter"
 msgstr "Reportero semanal"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "Weight"
-msgstr "Peso"
-
 #: src/onboarding/setup-frame.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Welcome"
@@ -23448,6 +22895,7 @@ msgid "What it did, in order"
 msgstr "Lo que hizo, en orden"
 
 #: src/agents/new-agent.tsx
+#: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/step-editor.tsx
 msgid "What it does"
 msgstr "Qué hace"
@@ -23532,6 +22980,10 @@ msgstr "Con qué se inicia"
 msgid "What it takes now"
 msgstr "Lo que cuesta ahora"
 
+#: src/workflows/canvas/agent-builder.tsx
+msgid "What it uses"
+msgstr "Lo que usa"
+
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
 msgstr "Qué responden sus llamadas"
@@ -23615,10 +23067,6 @@ msgstr "Qué puede hacer la aplicación con ella"
 msgid "What the Apps spent couldn't be read, so it is left out here. {appsMissing}"
 msgstr "No se pudo leer lo que gastaron las Apps, así que aquí no aparece. {appsMissing}"
 
-#: src/workflows/canvas/card-lab.tsx
-msgid "What the board chose, what to decide, and what Damsko should own."
-msgstr "Lo que eligió el tablero, lo que hay que decidir y lo que debería tener Damsko."
-
 #: src/settings/erasures.tsx
 msgid "What the Brain keeps that only they may read"
 msgstr "Lo que el Brain guarda y solo esa persona puede leer"
@@ -23672,7 +23120,7 @@ msgstr "Qué hizo la ejecución de la versión {version}"
 msgid "What the sender needs: the URL, and the secret it signs with."
 msgstr "Lo que necesita el remitente: la URL y el secreto con el que firma."
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "What the workflow gives back when it is done."
 msgstr "Lo que el flujo devuelve al terminar."
 
@@ -23788,6 +23236,10 @@ msgstr "Lo que se envió ya no se conserva."
 msgid "What was sent is withheld: the run that sent it may no longer read what it read."
 msgstr "Lo que se envió está retenido: la ejecución que lo envió ya no puede leer lo que leyó."
 
+#: src/workflows/canvas/playground.tsx
+msgid "What we chose for the workflow canvas, part by part, to keep building on."
+msgstr "Lo que elegimos para el lienzo de flujos, parte por parte, para seguir construyendo."
+
 #: src/interview/before.tsx
 msgid "What we do"
 msgstr "Qué hacemos"
@@ -23870,7 +23322,7 @@ msgstr "Cuando no se encuentra {field}"
 msgid "When {field} is yes"
 msgstr "Cuando {field} es sí"
 
-#: src/workflows/canvas/step-palettes.tsx
+#: src/workflows/canvas/nodes-panel.tsx
 msgid "When a webhook is called"
 msgstr "Cuando se llama a un webhook"
 
@@ -23882,8 +23334,8 @@ msgstr "Cuando un administrador lo permita"
 msgid "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
 msgstr "Cuando un agente lee para ti a través de una cuenta que conectaste tú mismo, el cerebro guarda lo que leyó solo para ti, mientras esa cuenta siga conectada: un mensaje o un adjunto de Gmail, una página de OneNote, o la respuesta de una lectura en otra app, incluidos los registros de la empresa. Todo lo demás lo buscan los agentes en directo cuando lo pides, y el cerebro no guarda nada de ello."
 
+#: src/workflows/canvas/nodes-panel.tsx
 #: src/workflows/canvas/sample-words.ts
-#: src/workflows/canvas/step-palettes.tsx
 msgid "When an email arrives"
 msgstr "Cuando llega un correo"
 
@@ -23901,7 +23353,7 @@ msgstr "Cuando llega un correo para {localPart}"
 
 #: src/workflows/canvas/canvas-stage.tsx
 #: src/workflows/canvas/connectors.tsx
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "When an invoice arrives"
 msgstr "Cuando llega una factura"
@@ -24056,6 +23508,10 @@ msgstr "Qué Apps y agentes tienen permisos"
 msgid "Which apps can {name} use?"
 msgstr "¿Qué aplicaciones puede usar {name}?"
 
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "Which channel should the report go to?"
+msgstr "¿A qué canal debe ir el informe?"
+
 #: src/agents/new-agent.tsx
 msgid "Which colours should it have?"
 msgstr "¿Qué colores debe tener?"
@@ -24071,10 +23527,6 @@ msgstr "¿En qué idioma quieres hacer esta entrevista?"
 #: src/onboarding/setup-steps.tsx
 msgid "Which tools do people actually use?"
 msgstr "¿Qué herramientas usa realmente la gente?"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Which treatment per kind: quiet, tinted or with a panel?"
-msgstr "¿Qué variante por tipo: tranquila, teñida o con panel?"
 
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Which way the flow reads"
@@ -24243,6 +23695,10 @@ msgstr "Por qué falló"
 msgid "Why now"
 msgstr "Por qué ahora"
 
+#: src/workflows/canvas/playground.tsx
+msgid "Width"
+msgstr "Anchura"
+
 #: src/frame/ui-words.tsx
 msgid "Width of {header}"
 msgstr "Ancho de {header}"
@@ -24268,11 +23724,6 @@ msgstr "Con {person}"
 msgctxt "a change's source: deleted with a record it pointed at"
 msgid "with a record it referred to"
 msgstr "con un registro al que hacía referencia"
-
-#: src/workflows/canvas/card-lab.tsx
-msgctxt "a card treatment"
-msgid "With panel"
-msgstr "Con panel"
 
 #. Folder of the conversations with the board: the vision conversation and its check-ins
 #: src/brain/brain.ts
@@ -24380,10 +23831,6 @@ msgstr "Flujo de trabajo"
 #: src/apps/app-data.tsx
 msgid "Workflow {workflow}"
 msgstr "Flujo de trabajo {workflow}"
-
-#: src/workflows/canvas/card-lab.tsx
-msgid "Workflow card lab"
-msgstr "Laboratorio de tarjetas de flujo"
 
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind: another version of a workflow the person's triggers start went live"
@@ -24588,10 +24035,6 @@ msgstr "Escribir el informe semanal"
 msgid "Writes a model may steer:"
 msgstr "Escrituras que un modelo puede dirigir:"
 
-#: src/workflows/canvas/agent-family.tsx
-msgid "Writes a quote from a call's notes and the price list."
-msgstr "Redacta un presupuesto a partir de las notas de una llamada y la lista de precios."
-
 #: src/chat/thread.tsx
 msgid "Writing"
 msgstr "Escribiendo"
@@ -24630,14 +24073,13 @@ msgstr "Escrito en un documento"
 msgid "Wrote {file}"
 msgstr "Se escribió {file}"
 
-#: src/workflows/canvas/premium-lab.tsx
+#: src/workflows/canvas/playground.tsx
 msgid "yes"
 msgstr "sí"
 
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
 #: src/inbox/json-fields.tsx
-#: src/workflows/canvas/card-lab.tsx
 msgid "Yes"
 msgstr "Sí"
 
@@ -24658,6 +24100,10 @@ msgstr "Sí o no, y por qué"
 #: src/interview/sound-check.tsx
 msgid "Yes, I can hear you"
 msgstr "Sí, te oigo"
+
+#: src/workflows/canvas/canvas-comments.tsx
+msgid "Yes, otherwise they get the welcome mail twice. @Lotte Bakker can you add the check?"
+msgstr "Sí, si no reciben el correo de bienvenida dos veces. @Lotte Bakker, ¿puedes añadir la comprobación?"
 
 #: src/onboarding/connect-steps.tsx
 msgid "Yes, set it up with us"

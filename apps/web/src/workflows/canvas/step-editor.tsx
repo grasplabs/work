@@ -60,10 +60,11 @@ import {
   MistralLogo,
   OpenAILogo,
 } from "../../connections/brand-logos.ts";
-import type { AgentSpec } from "./ai-step-lab.tsx";
-import { ExactMark, OutlookMark } from "./concept-marks.ts";
-import { Orb, orbs } from "./orbs.tsx";
-import type { OrbId } from "./orbs.tsx";
+import type { AgentSpec } from "./agent-card.tsx";
+import { AppMark, apps } from "./app-mark.tsx";
+import type { App } from "./app-mark.tsx";
+import { Orb, orbHues, orbs } from "./orbs.tsx";
+import type { OrbHue, OrbId } from "./orbs.tsx";
 
 // The step editor, simulated (concept/workflow-canvas only): what a press on
 // an AI step or an agent opens, in Damsko's side panel, one column of flat
@@ -93,14 +94,14 @@ interface Model {
 }
 
 /** The providers' marks. */
-const providerLogo = {
+export const providerLogo = {
   mistral: { logo: MistralLogo, name: "Mistral" },
   anthropic: { logo: ClaudeLogo, name: "Anthropic" },
   openai: { logo: OpenAILogo, name: "OpenAI" },
 } as const;
 
 /** The models, with plain hints of speed, cost and quality. */
-const useModels = (): Model[] => {
+export const useModels = (): Model[] => {
   const { t } = useLingui();
   return [
     {
@@ -152,7 +153,7 @@ const useModels = (): Model[] => {
 interface Row {
   id: string;
   icon?: IconData;
-  logo?: { logo: IconData; name: string };
+  logo?: App;
   name: string;
   line?: string;
   detail?: string;
@@ -167,13 +168,7 @@ const Rows = ({ rows, label }: { rows: Row[]; label: string }) => (
           {row.logo === undefined ? (
             <Icon icon={row.icon ?? FileIcon} />
           ) : (
-            <BrandIcon
-              decorative
-              logo={row.logo.logo}
-              name={row.logo.name}
-              size="xs"
-              tile={false}
-            />
+            <AppMark app={row.logo} size="xs" />
           )}
         </ItemMedia>
         <ItemContent>
@@ -228,13 +223,7 @@ const Picker = ({
                 {row.logo === undefined ? (
                   <Icon icon={row.icon ?? FileIcon} />
                 ) : (
-                  <BrandIcon
-                    decorative
-                    logo={row.logo.logo}
-                    name={row.logo.name}
-                    size="sm"
-                    tile={false}
-                  />
+                  <AppMark app={row.logo} size="sm" />
                 )}
               </ItemMedia>
               <ItemContent>
@@ -252,7 +241,7 @@ const Picker = ({
 );
 
 /** The model picker: providers, their models with hints, and thinking first. */
-const ModelPicker = ({
+export const ModelPicker = ({
   open,
   onOpenChange,
   model,
@@ -494,13 +483,13 @@ const useSamples = () => {
     tools: [
       {
         id: "exact",
-        logo: { logo: ExactMark, name: "Exact" },
+        logo: apps.exact,
         name: t`Look up a supplier`,
         line: "Exact",
       },
       {
         id: "outlook",
-        logo: { logo: OutlookMark, name: "Outlook" },
+        logo: apps.outlook,
         name: t`Reply to an email`,
         line: "Outlook",
         detail: t`Asks first`,
@@ -521,7 +510,7 @@ const useSamples = () => {
       },
       {
         id: "exact-book",
-        logo: { logo: ExactMark, name: "Exact" },
+        logo: apps.exact,
         name: t`Book a purchase invoice`,
         line: "Exact",
       },
@@ -581,11 +570,11 @@ export const StepEditor = ({
   const models = useModels();
   const [name, setName] = useState(spec.name);
   const [orb, setOrb] = useState<OrbId>(spec.orb);
+  const [hue, setHue] = useState<OrbHue>(spec.hue);
   const [purpose, setPurpose] = useState(spec.purpose);
   const [model, setModel] = useState(
-    models.find((each) =>
-      spec.meta.some((part) => each.name.endsWith(part.text))
-    )?.id ?? "mistral-small"
+    models.find((each) => each.name.endsWith(spec.model.name))?.id ??
+      "mistral-small"
   );
   const [thinking, setThinking] = useState(false);
   const [sources, setSources] = useState<Row[]>(samples.sources);
@@ -614,7 +603,7 @@ export const StepEditor = ({
             </Button>
           }
           description={purpose}
-          icon={<Orb orb={orb} size="lg" />}
+          icon={<Orb hue={hue} orb={orb} size="lg" />}
           onClose={onClose}
           rename={{ label: t`Step name`, onSubmit: setName }}
           title={name}
@@ -642,7 +631,31 @@ export const StepEditor = ({
                       key={each.id}
                       value={each.id}
                     >
-                      <Orb orb={each.id} size="sm" />
+                      <Orb hue={hue} orb={each.id} size="sm" />
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </Field>
+              <Field name="hue">
+                <FieldLabel>{t`Colour`}</FieldLabel>
+                <ToggleGroup
+                  aria-label={t`Colour`}
+                  onValueChange={(next) => {
+                    const found = orbHues.find((each) => each.id === next[0]);
+                    if (found !== undefined) {
+                      setHue(found.id);
+                    }
+                  }}
+                  size="sm"
+                  value={[hue]}
+                >
+                  {orbHues.map((each) => (
+                    <ToggleGroupItem
+                      aria-label={i18n._(each.name)}
+                      key={each.id}
+                      value={each.id}
+                    >
+                      <Orb hue={each.id} orb={orb} size="sm" />
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>

@@ -1,11 +1,4 @@
 import {
-  CalendarIcon,
-  FileIcon,
-  ListIcon,
-  SparklesIcon,
-  WrenchIcon,
-} from "@grasp-os/ui/lib/icons";
-import {
   colors,
   media,
   radius,
@@ -15,18 +8,12 @@ import {
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import {
-  AgentCard,
-  useFigures,
-  useInvoiceReader,
-  useTicketTriage,
-} from "./ai-step-lab.tsx";
-import type { AgentSpec } from "./ai-step-lab.tsx";
+import { ClaudeLogo, OpenAILogo } from "../../connections/brand-logos.ts";
+import { AgentCard, mistral } from "./agent-card.tsx";
+import type { AgentSpec } from "./agent-card.tsx";
 
-// The family (concept/workflow-canvas only): eight AI steps and agents of
-// one company on one ground, each with its own orb, so a canvas with several
-// agents reads at a glance: who is who by the orb, what each does by its
-// line, how it went by its figures.
+// The family (concept/workflow-canvas only): six AI steps and agents of one
+// company, the same card each, told apart only by the colour of their orb.
 
 const styles = stylex.create({
   ground: {
@@ -34,10 +21,9 @@ const styles = stylex.create({
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
       [media.md]: "repeat(2, minmax(0, 1fr))",
-      [media.xl]: "repeat(3, minmax(0, 23rem))",
+      [media.xl]: "repeat(3, minmax(0, 1fr))",
     },
     alignItems: "start",
-    justifyContent: "start",
     gap: space["6"],
     padding: { default: space["6"], [media.md]: space["10"] },
     borderRadius: radius["2xl"],
@@ -49,126 +35,97 @@ const styles = stylex.create({
   groundInk: { backgroundColor: colors.background },
 });
 
-/** The family's eight, in the page's language. */
+const claude = { name: "Anthropic", logo: ClaudeLogo };
+const openai = { name: "OpenAI", logo: OpenAILogo };
+
+/** The Factuurlezer: the board's AI step. */
+export const useInvoiceReader = (): AgentSpec => {
+  const { t } = useLingui();
+  return {
+    id: "invoice-reader",
+    kind: "ai",
+    orb: "door",
+    hue: "mint",
+    name: t`Invoice reader`,
+    subtitle: t`AI step`,
+    purpose: t`Reads the invoice and pulls out the supplier, amounts and VAT.`,
+    state: "active",
+    model: { name: "Mistral Small", app: mistral },
+    sources: 1,
+    outputs: 3,
+  };
+};
+
+/** The family, in the page's language: one card, one shader, six colours. */
 export const useFamily = (): AgentSpec[] => {
   const { t } = useLingui();
-  const figures = useFigures();
   const reader = useInvoiceReader();
-  const triage = useTicketTriage();
   return [
     reader,
-    triage,
+    {
+      id: "ticket-triage",
+      kind: "agent",
+      orb: "door",
+      hue: "blue",
+      name: t`Ticket triage`,
+      subtitle: t`Agent`,
+      purpose: t`Sorts each email and says what the customer needs.`,
+      state: "waiting",
+      model: { name: "Sonnet 5.5", app: claude },
+      sources: 2,
+      outputs: 3,
+    },
     {
       id: "purchasing",
       kind: "agent",
-      orb: "bloom",
+      orb: "door",
+      hue: "amber",
       name: t`Purchasing agent`,
+      subtitle: t`Agent`,
       purpose: t`Orders what runs low and asks before it spends over €1,000.`,
       state: "running",
-      meta: [
-        { id: "model", icon: SparklesIcon, text: "Mistral Large" },
-        { id: "sources", icon: FileIcon, text: t`3 sources` },
-        { id: "tools", icon: WrenchIcon, text: t`4 tools` },
-      ],
-      strip: [
-        { id: "orders", figure: figures.count(12), label: t`Orders today` },
-        {
-          id: "spent",
-          figure: figures.euros(18_240, 0),
-          label: t`Ordered`,
-        },
-        { id: "waits", figure: "2", label: t`Wait on you` },
-      ],
+      model: { name: "Mistral Large", app: mistral },
+      sources: 3,
+      outputs: 4,
     },
     {
       id: "mail",
       kind: "agent",
-      orb: "working",
+      orb: "door",
+      hue: "violet",
       name: t`Mail answerer`,
+      subtitle: t`Agent`,
       purpose: t`Drafts an answer to each customer email for you to send.`,
       state: "active",
-      meta: [
-        { id: "model", icon: SparklesIcon, text: "Haiku 5.5" },
-        { id: "sources", icon: FileIcon, text: t`2 sources` },
-        { id: "tools", icon: WrenchIcon, text: t`2 tools` },
-      ],
-      strip: [
-        { id: "drafts", figure: figures.count(46), label: t`Drafts` },
-        { id: "kept", figure: figures.percent(0.91), label: t`Sent as is` },
-        { id: "time", figure: figures.seconds(38), label: t`Average` },
-      ],
+      model: { name: "Haiku 5.5", app: claude },
+      sources: 2,
+      outputs: 2,
     },
     {
       id: "vat",
       kind: "ai",
-      orb: "approve",
+      orb: "door",
+      hue: "coral",
       name: t`VAT check`,
+      subtitle: t`AI step`,
       purpose: t`Checks each invoice's VAT rate and amount against the rules.`,
       state: "active",
-      meta: [
-        { id: "model", icon: SparklesIcon, text: "Mistral Small" },
-        { id: "sources", icon: FileIcon, text: t`2 sources` },
-        { id: "fields", icon: ListIcon, text: t`4 fields` },
-      ],
-      strip: [
-        { id: "sure", figure: figures.sure(0.97), label: t`Sure` },
-        { id: "off", figure: "3", label: t`Deviations` },
-        { id: "cost", figure: figures.euros(0.004), label: t`Cost` },
-      ],
+      model: { name: "Mistral Small", app: mistral },
+      sources: 2,
+      outputs: 4,
     },
     {
       id: "contracts",
       kind: "ai",
-      orb: "silk",
+      orb: "door",
+      hue: "graphite",
       name: t`Contract reader`,
+      subtitle: t`AI step`,
       purpose: t`Reads a contract and pulls out the term, notice and prices.`,
       state: "active",
-      meta: [
-        { id: "model", icon: SparklesIcon, text: "Sonnet 5.5" },
-        { id: "source", icon: FileIcon, text: t`1 source` },
-        { id: "fields", icon: ListIcon, text: t`6 fields` },
-      ],
-      strip: [
-        { id: "sure", figure: figures.sure(0.89), label: t`Sure` },
-        { id: "time", figure: figures.seconds(14), label: t`Time` },
-        { id: "cost", figure: figures.euros(0.03), label: t`Cost` },
-      ],
-    },
-    {
-      id: "quotes",
-      kind: "agent",
-      orb: "texture",
-      name: t`Quote writer`,
-      purpose: t`Writes a quote from a call's notes and the price list.`,
-      state: "waiting",
-      meta: [
-        { id: "model", icon: SparklesIcon, text: "GPT-5 mini" },
-        { id: "sources", icon: FileIcon, text: t`2 sources` },
-        { id: "tools", icon: WrenchIcon, text: t`3 tools` },
-      ],
-      strip: [
-        { id: "quotes", figure: "9", label: t`Quotes` },
-        { id: "waits", figure: "2", label: t`Wait on you` },
-        { id: "cost", figure: figures.euros(0.08), label: t`Each` },
-      ],
-    },
-    {
-      id: "quarter",
-      kind: "agent",
-      orb: "embers",
-      name: t`Quarter report`,
-      purpose: t`Puts the quarter's figures together and writes what stands out.`,
-      state: "active",
-      meta: [
-        { id: "model", icon: SparklesIcon, text: "Opus 5.5" },
-        { id: "sources", icon: FileIcon, text: t`5 sources` },
-        { id: "when", icon: CalendarIcon, text: t`Each quarter` },
-      ],
-      strip: [
-        { id: "pages", figure: "6", label: t`Pages` },
-        { id: "time", figure: figures.seconds(52), label: t`Time` },
-        { id: "cost", figure: figures.euros(0.41, 2), label: t`Cost` },
-      ],
+      model: { name: "GPT-5 mini", app: openai },
+      sources: 1,
+      outputs: 6,
     },
   ];
 };

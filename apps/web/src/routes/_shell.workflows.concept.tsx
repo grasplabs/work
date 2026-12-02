@@ -1568,11 +1568,11 @@ const ConceptPage = () => {
 export const Route = createFileRoute("/_shell/workflows/concept")({
   // The chat's bar at the canvas's foot; asked, the chat docks beside it.
   staticData: { chat: chatPresence.canvas },
-  // `?v=lab` is the card lab, a board of its own with no chat over it.
+  // `?v=lab` is the playground, a board of its own with no chat over it.
   beforeLoad: ({ search }) => {
     if (search.v === "lab") {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/workflows/card-lab", replace: true });
+      throw redirect({ to: "/workflows/playground", replace: true });
     }
   },
   validateSearch: (search: Record<string, unknown>) => ({
@@ -1582,7 +1582,7 @@ export const Route = createFileRoute("/_shell/workflows/concept")({
     ...(typeof search.s === "string" ? { s: search.s } : {}),
     // Which way the flow reads: `down`, `rows`, or phases to the right.
     ...(typeof search.l === "string" ? { l: search.l } : {}),
-    // The card lab, a board of its own (`?v=lab`).
+    // The playground, a board of its own (`?v=lab`).
     ...(typeof search.v === "string" ? { v: search.v } : {}),
     // Compact cards, their heads only.
     ...(typeof search.k === "string" ? { k: search.k } : {}),

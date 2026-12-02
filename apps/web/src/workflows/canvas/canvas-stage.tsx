@@ -1,5 +1,3 @@
-import { Badge } from "@grasp-os/ui/components/badge";
-import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
 import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
 import { Progress } from "@grasp-os/ui/components/progress";
@@ -21,14 +19,12 @@ import {
   ArrowLeftRightIcon,
   FloorPlanIcon,
   Icon,
-  LayoutGridIcon,
   MessageCircleIcon,
   MousePointerIcon,
   PanelRightIcon,
   PlayIcon,
   PlusIcon,
   ScanIcon,
-  ShareIcon,
   SquareIcon,
   ZoomInIcon,
   ZoomOutIcon,
@@ -44,22 +40,29 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 
 import { GmailLogo } from "../../connections/brand-logos.ts";
-import { ExactMark } from "./concept-marks.ts";
+import { AppMark, apps } from "./app-mark.tsx";
+import type { App } from "./app-mark.tsx";
+import {
+  CommentLayer,
+  CommentsList,
+  useSampleThreads,
+} from "./canvas-comments.tsx";
+import type { CommentThread } from "./canvas-comments.tsx";
 import { Ends, flowOf } from "./connectors.tsx";
 import type { End } from "./connectors.tsx";
+import { NodesPanel } from "./nodes-panel.tsx";
 import { Orb } from "./orbs.tsx";
 import type { OrbId } from "./orbs.tsx";
-import { StepPalette } from "./step-palettes.tsx";
-import type { PaletteVariant } from "./step-palettes.tsx";
 
 // The canvas stage (concept/workflow-canvas only): a small real canvas at
-// 100% with its composer at the foot, for the toolbar variants (`?tb=`) and
+// 100% with its composer at the foot and its toolbar docked on it, and
 // the step palettes (`?pal=`). Every control works on it: + opens the
 // palette, select and pan are modes, comment drops a pin, fit and zoom
 // change the drawing, Run plays a simulated run step by step (Stop ends
@@ -67,31 +70,15 @@ import type { PaletteVariant } from "./step-palettes.tsx";
 // the two ports, a dashed slot on the column's axis, the cards below easing
 // down; let go, it takes the slot, exactly centred.
 
-/** The four toolbars. */
-export type ToolbarVariant = "balk" | "composer" | "hoeken" | "rail" | "dock";
-
-/** Every toolbar, in the board's order. */
-export const toolbarVariants: readonly ToolbarVariant[] = [
-  "balk",
-  "composer",
-  "hoeken",
-  "rail",
-  "dock",
-];
-
-/** How the docked toolbar sits on the composer: a shelf tucked behind it, or a pill on its edge. */
-export type Dock = "a" | "b";
-
-/** Whether `value` names a toolbar. */
-export const isToolbarVariant = (value: unknown): value is ToolbarVariant =>
-  toolbarVariants.some((each) => each === value);
+/** How wide the docked toolbar is: every tool (compact), or the fewest (narrow). */
+export type Dock = "compact" | "narrow";
 
 /** A step as the stage draws it: compact, its mark and its words. */
 export interface StageStep {
   id: string;
   title: string;
   subtitle: string;
-  logo?: { logo: IconData; name: string };
+  logo?: App;
   orb?: OrbId;
   icon?: IconData;
 }
@@ -330,6 +317,21 @@ const styles = stylex.create({
     translate: "0 -50%",
   },
   // With the palette open the foot stands beside it, never under it.
+  // The comments' list, at the stage's end under its button.
+  list: {
+    position: "absolute",
+    zIndex: 7,
+    insetBlockStart: `calc(${space["4"]} + ${space["10"]})`,
+    insetInlineEnd: space["4"],
+    width: "20rem",
+    maxHeight: "60%",
+    overflowY: "auto",
+    padding: space["2"],
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    backgroundColor: colors.card,
+    boxShadow: shadow.lg,
+  },
   footBeside: { insetInlineStart: `calc(19rem + ${space["8"]})` },
   // In the corners variant the composer stands between the two bottom corners.
   footBetween: {
@@ -353,6 +355,7 @@ const styles = stylex.create({
     position: "relative",
     display: "flex",
     flexDirection: "column",
+    alignItems: "center",
     width: "100%",
     // The composer's own width, so the shelf above it is exactly as wide.
     maxWidth: size.promptInputWidth,
@@ -366,6 +369,9 @@ const styles = stylex.create({
     zIndex: 0,
     display: "flex",
     alignItems: "center",
+    // As wide as its tools, centred on the composer: no stretch of empty shelf.
+    width: "max-content",
+    maxWidth: "100%",
     gap: space["1"],
     paddingInline: space["2"],
     paddingBlockStart: space["2"],
@@ -378,7 +384,7 @@ const styles = stylex.create({
     boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
   },
   // The composer over the shelf's foot.
-  over: { position: "relative", zIndex: 1 },
+  over: { position: "relative", zIndex: 1, alignSelf: "stretch" },
   // b. A pill centred on the composer's top edge, half over it.
   pillDock: {
     position: "absolute",
@@ -453,7 +459,7 @@ const useStartSteps = (): StageStep[] => {
       id: "trigger",
       title: t`When an invoice arrives`,
       subtitle: t`Gmail · Trigger`,
-      logo: { logo: GmailLogo, name: "Gmail" },
+      logo: { name: "Gmail", logo: GmailLogo },
     },
     {
       id: "reader",
@@ -465,7 +471,7 @@ const useStartSteps = (): StageStep[] => {
       id: "exact",
       title: t`Look the supplier up in Exact`,
       subtitle: t`Exact · Action`,
-      logo: { logo: ExactMark, name: "Exact" },
+      logo: apps.exact,
     },
   ];
 };
@@ -480,13 +486,7 @@ const Mark = ({ step }: { step: StageStep }) => {
       {step.logo === undefined ? (
         <Icon icon={step.icon ?? PlusIcon} />
       ) : (
-        <BrandIcon
-          decorative
-          logo={step.logo.logo}
-          name={step.logo.name}
-          size="default"
-          tile={false}
-        />
+        <AppMark app={step.logo} size="md" />
       )}
     </span>
   );
@@ -531,6 +531,10 @@ const gapUnder = (
 
 /** How a run stands: not running, at step `at`, or done. */
 type Run = { at: number } | "done" | null;
+
+/** The step a run is at, or null when none runs. */
+const liveOf = (run: Run): number | null =>
+  run === null || run === "done" ? null : run.at;
 
 /** The run's simulation: one step lit after another. */
 const useRun = (count: number, start: boolean) => {
@@ -716,27 +720,6 @@ const RunButton = ({ tools }: { tools: Tools }) => {
   );
 };
 
-/** The run's state in words: running now, or when it last ran. */
-const RunState = ({ tools }: { tools: Tools }) => {
-  const { t } = useLingui();
-  if (tools.run !== null && tools.run !== "done") {
-    return (
-      <span {...stylex.props(styles.state)}>
-        <Badge loading size="sm" variant="info">
-          {t({ message: "Running", context: "a workflow step's status" })}
-        </Badge>
-      </span>
-    );
-  }
-  return (
-    <span {...stylex.props(styles.state)}>
-      <Badge dot size="sm" variant="success">
-        {tools.run === "done" ? t`Last run just now` : t`Last run 2 min ago`}
-      </Badge>
-    </span>
-  );
-};
-
 /** A divider between two groups, as tall as their icons. */
 const Divide = ({ column = false }: { column?: boolean }) => (
   <Separator
@@ -745,7 +728,7 @@ const Divide = ({ column = false }: { column?: boolean }) => (
   />
 );
 
-/** On a phone the bar keeps + and Run; the rest goes into its menu. */
+/** The narrow bar's menu, and a phone's: the modes, fit and zoom. */
 const More = ({ tools }: { tools: Tools }) => {
   const { t } = useLingui();
   return (
@@ -778,118 +761,22 @@ const More = ({ tools }: { tools: Tools }) => {
           icon: ScanIcon,
           onSelect: tools.handleFit,
         },
+        {
+          label: t`Zoom in · ⌘+`,
+          icon: ZoomInIcon,
+          onSelect: () => {
+            tools.zoomBy(0.1);
+          },
+        },
+        {
+          label: t`Zoom out · ⌘−`,
+          icon: ZoomOutIcon,
+          onSelect: () => {
+            tools.zoomBy(-0.1);
+          },
+        },
       ]}
     />
-  );
-};
-
-/** a. Zwevende balk: one floating bar over the composer, its groups a divider apart. */
-const FloatingBar = ({ tools }: { tools: Tools }) => (
-  <div data-toolbar="balk" {...stylex.props(styles.bar)}>
-    <AddButton tools={tools} />
-    <Divide />
-    <div {...stylex.props(styles.group, styles.wide)}>
-      <Modes tools={tools} />
-      <Divide />
-      <Zoom tools={tools} />
-      <Divide />
-    </div>
-    <div {...stylex.props(styles.group, styles.narrow)}>
-      <More tools={tools} />
-    </div>
-    <RunButton tools={tools} />
-  </div>
-);
-
-/** b. Samengevoegd: + and the modes at the composer bar's start, so the foot is one object. */
-const ComposerStart = ({ tools }: { tools: Tools }) => (
-  <>
-    <AddButton tools={tools} />
-    <div {...stylex.props(styles.group, styles.wide)}>
-      <Modes tools={tools} />
-    </div>
-    <div {...stylex.props(styles.group, styles.narrow)}>
-      <More tools={tools} />
-    </div>
-  </>
-);
-
-/** b. Samengevoegd: zoom and Run at the bar's end, before Send. */
-const ComposerEnd = ({ tools }: { tools: Tools }) => (
-  <div data-toolbar="composer" {...stylex.props(styles.group, styles.pushEnd)}>
-    <div {...stylex.props(styles.group, styles.wide)}>
-      <Zoom tools={tools} />
-      <Divide />
-    </div>
-    <RunButton tools={tools} />
-  </div>
-);
-
-/** c. Hoeken: zoom bottom-left, the run top-right, the composer between. */
-const Corners = ({ tools }: { tools: Tools }) => {
-  const { t } = useLingui();
-  return (
-    <>
-      <div
-        data-toolbar="hoeken"
-        {...stylex.props(styles.corner, styles.bottomStart, styles.wide)}
-      >
-        <div {...stylex.props(styles.bar)}>
-          <Zoom map tools={tools} />
-        </div>
-      </div>
-      <div {...stylex.props(styles.corner, styles.topEnd)}>
-        <div {...stylex.props(styles.bar)}>
-          <RunState tools={tools} />
-          <Button size="sm" variant="ghost">
-            <Icon icon={ShareIcon} />
-            {t({ message: "Share", context: "share a workflow" })}
-          </Button>
-          <RunButton tools={tools} />
-        </div>
-      </div>
-    </>
-  );
-};
-
-/** d. Verticale rail: the tools down the left edge, zoom bottom-right, the run top-right. */
-const Rail = ({ tools }: { tools: Tools }) => {
-  const { t } = useLingui();
-  return (
-    <>
-      <div
-        data-toolbar="rail"
-        {...stylex.props(styles.corner, styles.middleStart)}
-      >
-        <div {...stylex.props(styles.bar, styles.barColumn)}>
-          <AddButton tools={tools} />
-          <Divide column />
-          <Modes column tools={tools} />
-          <Divide column />
-          <Button
-            aria-label={t`Tidy the layout`}
-            disabled={tools.readOnly}
-            onClick={tools.handleLayout}
-            size="icon-sm"
-            tooltip={t`Tidy the layout · Shift+L`}
-            variant="ghost"
-          >
-            <Icon icon={LayoutGridIcon} />
-          </Button>
-        </div>
-      </div>
-      <div {...stylex.props(styles.corner, styles.bottomEnd, styles.wide)}>
-        <div {...stylex.props(styles.bar)}>
-          <Zoom tools={tools} />
-        </div>
-      </div>
-      <div {...stylex.props(styles.corner, styles.topEnd)}>
-        <div {...stylex.props(styles.bar)}>
-          <RunState tools={tools} />
-          <RunButton tools={tools} />
-        </div>
-      </div>
-    </>
   );
 };
 
@@ -1043,19 +930,41 @@ const Ghost = ({ carry }: { carry: Carry }) => (
   </div>
 );
 
-/** The docked toolbar's tools: + and the modes at the start, zoom in the middle, Run at the end. */
-const DockTools = ({ tools }: { tools: Tools }) => (
+/** The zoom as a figure alone, for the narrow bar: tabular, level with the icons. */
+const ZoomFigure = ({ tools }: { tools: Tools }) => {
+  const { i18n } = useLingui();
+  return (
+    <span aria-live="polite" {...stylex.props(styles.zoom)}>
+      {new Intl.NumberFormat(i18n.locale, { style: "percent" }).format(
+        tools.zoom
+      )}
+    </span>
+  );
+};
+
+/** The docked toolbar's tools, close together: compact has every tool, narrow the fewest. */
+const DockTools = ({ tools, dock }: { tools: Tools; dock: Dock }) => (
   <>
     <AddButton tools={tools} />
-    <div {...stylex.props(styles.group, styles.wide)}>
-      <Modes tools={tools} />
-    </div>
-    <div {...stylex.props(styles.group, styles.wide, styles.spread)}>
-      <Zoom tools={tools} />
-    </div>
-    <div {...stylex.props(styles.group, styles.narrow, styles.spread)}>
-      <More tools={tools} />
-    </div>
+    <Divide />
+    {dock === "compact" ? (
+      <>
+        <div {...stylex.props(styles.group, styles.wide)}>
+          <Modes tools={tools} />
+          <Divide />
+          <Zoom tools={tools} />
+        </div>
+        <div {...stylex.props(styles.group, styles.narrow)}>
+          <More tools={tools} />
+        </div>
+      </>
+    ) : (
+      <>
+        <ZoomFigure tools={tools} />
+        <More tools={tools} />
+      </>
+    )}
+    <Divide />
     <RunButton tools={tools} />
   </>
 );
@@ -1070,7 +979,8 @@ const Attach = () => {
   );
 };
 
-/** Gedockt: the toolbar on the composer, a shelf tucked behind it (a) or a pill on its edge (b). */
+/** Gedockt: the toolbar as a shelf on the composer's top edge, as wide as its tools, centred,
+ * its foot tucked behind the composer. */
 const Docked = ({
   dock,
   tools,
@@ -1084,23 +994,10 @@ const Docked = ({
   onComposer: (element: HTMLElement | null) => void;
   onSend: () => void;
 }) => (
-  <div
-    data-dock={dock}
-    {...stylex.props(styles.dockColumn, dock === "b" && styles.pillRoom)}
-  >
-    {dock === "a" ? (
-      <div data-toolbar="dock" ref={onShelf} {...stylex.props(styles.shelf)}>
-        <DockTools tools={tools} />
-      </div>
-    ) : (
-      <div
-        data-toolbar="dock"
-        ref={onShelf}
-        {...stylex.props(styles.bar, styles.pillDock)}
-      >
-        <DockTools tools={tools} />
-      </div>
-    )}
+  <div data-dock={dock} {...stylex.props(styles.dockColumn)}>
+    <div data-toolbar="dock" ref={onShelf} {...stylex.props(styles.shelf)}>
+      <DockTools dock={dock} tools={tools} />
+    </div>
     <div {...stylex.props(styles.over)}>
       <Composer onFocusRef={onComposer} onSend={onSend} start={<Attach />} />
     </div>
@@ -1142,9 +1039,8 @@ const ChatPanel = ({
   );
 };
 
-/** The stage's chrome: its toolbar where the variant puts it, and the composer at the foot. */
+/** The stage's chrome: the toolbar docked on the composer, or, with the chat open, floating. */
 const Chrome = ({
-  toolbar,
   tools,
   beside,
   onComposer,
@@ -1154,79 +1050,49 @@ const Chrome = ({
   onShelf,
 }: {
   dock: Dock;
-  /** The chat stands open at the stage's end (the docked variant). */
+  /** The chat stands open at the stage's end. */
   chat: boolean;
   onChat: (open: boolean) => void;
   onShelf: (element: HTMLElement | null) => void;
   /** The palette stands open at the start edge: the foot moves beside it. */
   beside: boolean;
-  toolbar: ToolbarVariant;
   tools: Tools;
   onComposer: (element: HTMLElement | null) => void;
-}) => {
-  const merged = toolbar === "composer";
-  if (toolbar === "dock") {
-    return (
-      <>
-        {chat ? (
-          <ChatPanel
-            onClose={() => {
-              onChat(false);
-            }}
-            onComposer={onComposer}
-          />
-        ) : null}
-        <div
-          {...stylex.props(
-            styles.foot,
-            beside && styles.footBeside,
-            chat && styles.footBesideChat
-          )}
-        >
-          {chat ? (
-            <div
-              data-toolbar="dock"
-              ref={onShelf}
-              {...stylex.props(styles.bar)}
-            >
-              <DockTools tools={tools} />
-            </div>
-          ) : (
-            <Docked
-              dock={dock}
-              onComposer={onComposer}
-              onSend={() => {
-                onChat(true);
-              }}
-              onShelf={onShelf}
-              tools={tools}
-            />
-          )}
+}) => (
+  <>
+    {chat ? (
+      <ChatPanel
+        onClose={() => {
+          onChat(false);
+        }}
+        onComposer={onComposer}
+      />
+    ) : null}
+    <div
+      {...stylex.props(
+        styles.foot,
+        beside && styles.footBeside,
+        chat && styles.footBesideChat
+      )}
+    >
+      {chat ? (
+        <div data-toolbar="dock" ref={onShelf} {...stylex.props(styles.bar)}>
+          <DockTools dock={dock} tools={tools} />
         </div>
-      </>
-    );
-  }
-  return (
-    <>
-      {toolbar === "hoeken" ? <Corners tools={tools} /> : null}
-      {toolbar === "rail" ? <Rail tools={tools} /> : null}
-      <div
-        {...stylex.props(
-          styles.foot,
-          toolbar === "hoeken" && styles.footBetween,
-          beside && styles.footBeside
-        )}
-      >
-        {toolbar === "balk" ? <FloatingBar tools={tools} /> : null}
-        <Composer
-          end={merged ? <ComposerEnd tools={tools} /> : undefined}
-          onFocusRef={onComposer}
-          start={merged ? <ComposerStart tools={tools} /> : undefined}
+      ) : (
+        <Docked
+          dock={dock}
+          onComposer={onComposer}
+          onSend={() => {
+            onChat(true);
+          }}
+          onShelf={onShelf}
+          tools={tools}
         />
-      </div>
-    </>
-  );
-};
+      )}
+    </div>
+  </>
+);
 
 /** The toolbar's move between the composer and the floating bar: it plays from where it stood
  * (FLIP), with the spring, over Damsko's ui time; with reduced motion it is simply there. The bar
@@ -1262,26 +1128,70 @@ const useFlip = (element: HTMLElement | null) => {
   }, [element]);
 };
 
+/** The comments' button at the stage's corner, its count of open ones, and their list under it. */
+const CommentsCorner = ({
+  threads,
+  onOpen,
+}: {
+  threads: CommentThread[];
+  onOpen: (id: string) => void;
+}) => {
+  const [open, setOpen] = useState(false);
+  if (threads.length === 0) {
+    return null;
+  }
+  const unresolved = threads.filter((each) => !each.resolved).length;
+  return (
+    <>
+      <div {...stylex.props(styles.corner, styles.topEnd)}>
+        <Button
+          aria-expanded={open}
+          onClick={() => {
+            setOpen((now) => !now);
+          }}
+          size="sm"
+          variant={open ? "secondary" : "outline"}
+        >
+          <Icon icon={MessageCircleIcon} />
+          {plural(unresolved, { one: "# comment", other: "# comments" })}
+        </Button>
+      </div>
+      {open ? (
+        <div data-comments-list="" {...stylex.props(styles.list)}>
+          <CommentsList
+            onOpen={(id) => {
+              onOpen(id);
+              setOpen(false);
+            }}
+            threads={threads}
+          />
+        </div>
+      ) : null}
+    </>
+  );
+};
+
 /** The stage: a canvas at 100%, its composer, a toolbar, and a palette when one is given. */
 export const CanvasStage = ({
-  toolbar,
-  palette,
+  palette = false,
   dark = false,
   readOnly = false,
   running = false,
   openPalette = false,
-  dock = "a",
+  dock = "compact",
   chat = false,
   onChat,
+  comments = false,
 }: {
-  /** The docked variant: a shelf (a) or a pill (b). */
+  /** Open with sample comment threads, and their list to open. */
+  comments?: boolean;
+  /** How wide the docked toolbar is. */
   dock?: Dock;
   /** The chat stands open (the docked variant); the board holds it. */
   chat?: boolean;
   onChat?: (open: boolean) => void;
-  toolbar: ToolbarVariant;
-  /** The step palette it opens. */
-  palette?: PaletteVariant;
+  /** Whether + opens the steps panel. */
+  palette?: boolean;
   dark?: boolean;
   /** A run looked at: nothing on the canvas can change. */
   readOnly?: boolean;
@@ -1295,7 +1205,11 @@ export const CanvasStage = ({
   const [mode, setMode] = useState("select");
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<[number, number]>([0, 0]);
-  const [pins, setPins] = useState<[number, number][]>([]);
+  const samples = useSampleThreads();
+  const [threads, setThreads] = useState<CommentThread[]>(
+    comments ? samples : []
+  );
+  const [openThread, setOpenThread] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(openPalette);
   const [carry, setCarry] = useState<Carry | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -1334,7 +1248,9 @@ export const CanvasStage = ({
       setRun(null);
     },
     progress:
-      run === null || run === "done" ? 0 : ((run.at + 1) / steps.length) * 100,
+      liveOf(run) === null
+        ? 0
+        : (((liveOf(run) ?? 0) + 1) / steps.length) * 100,
     readOnly,
     paletteOpen,
     handleTogglePalette: () => {
@@ -1384,19 +1300,34 @@ export const CanvasStage = ({
     setCarry(null);
     setOver(null);
   };
+  const showPalette = paletteOpen && palette;
+  const paletteActs: PaletteProps = {
+    handleClose: () => {
+      setPaletteOpen(false);
+    },
+    handleCarry: setCarry,
+    handleAdd: (step) => {
+      setSteps((now) => [
+        ...now,
+        { ...step, id: `${step.id}-${String(now.length)}` },
+      ]);
+    },
+    handleAsk: () => {
+      composer
+        ?.querySelector<HTMLElement>("[contenteditable], textarea")
+        ?.focus();
+    },
+  };
   const ends = endsOf(steps, over);
   const paths = pathsOf(steps, over);
-  const live = run !== null && run !== "done" ? run.at : null;
+  const live = liveOf(run);
   return (
     <div
-      data-stage={toolbar}
+      data-stage={dock}
       onPointerDown={(event) => {
         if (mode === "pan") {
           grab.current = [event.clientX, event.clientY];
           event.currentTarget.setPointerCapture(event.pointerId);
-        }
-        if (mode === "comment" && event.target === event.currentTarget) {
-          setPins((now) => [...now, inWorld(event.clientX, event.clientY)]);
         }
       }}
       onPointerEnter={() => {
@@ -1447,45 +1378,27 @@ export const CanvasStage = ({
           </div>
         ))}
         <Ends ends={ends} hovered={null} kind="port" />
-        {pins.map(([x, y]) => (
-          <span
-            aria-hidden="true"
-            key={`${String(x)}:${String(y)}`}
-            {...stylex.props(styles.pin, place.at(x, y))}
-          >
-            <Icon icon={MessageCircleIcon} />
-          </span>
-        ))}
+        <CommentLayer
+          me="Sanne de Wit"
+          onOpenChange={setOpenThread}
+          onPlaced={() => {
+            setMode("select");
+          }}
+          onThreadsChange={setThreads}
+          openId={openThread}
+          placing={mode === "comment"}
+          threads={threads}
+        />
       </div>
       {carry === null ? null : <Ghost carry={carry} />}
-      {paletteOpen && palette !== undefined ? (
+      <CommentsCorner onOpen={setOpenThread} threads={threads} />
+      {showPalette ? (
         <div {...stylex.props(styles.palette)}>
-          <StepPalette
-            palette={{
-              handleClose: () => {
-                setPaletteOpen(false);
-              },
-              handleCarry: (next) => {
-                setCarry(next);
-              },
-              handleAdd: (step) => {
-                setSteps((now) => [
-                  ...now,
-                  { ...step, id: `${step.id}-${String(now.length)}` },
-                ]);
-              },
-              handleAsk: () => {
-                composer
-                  ?.querySelector<HTMLElement>("[contenteditable], textarea")
-                  ?.focus();
-              },
-            }}
-            variant={palette}
-          />
+          <NodesPanel palette={paletteActs} />
         </div>
       ) : null}
       <Chrome
-        beside={paletteOpen && palette !== undefined}
+        beside={showPalette}
         chat={chat}
         dock={dock}
         onChat={(open) => {
@@ -1493,7 +1406,6 @@ export const CanvasStage = ({
         }}
         onShelf={setShelf}
         onComposer={setComposer}
-        toolbar={toolbar}
         tools={tools}
       />
     </div>

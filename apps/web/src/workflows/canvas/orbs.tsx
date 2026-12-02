@@ -67,6 +67,60 @@ export const orbs: readonly { id: OrbId; name: MessageDescriptor }[] = [
   { id: "embers", name: msg({ message: "Embers", context: "an orb" }) },
 ];
 
+/** An orb's colour: Grasp's own mint, or another hue drawn the same way. */
+export type OrbHue =
+  | "mint"
+  | "blue"
+  | "violet"
+  | "amber"
+  | "coral"
+  | "graphite";
+
+/** Every colour, in the swatches' order, with its name. */
+export const orbHues: readonly { id: OrbHue; name: MessageDescriptor }[] = [
+  { id: "mint", name: msg({ message: "Mint", context: "an orb's colour" }) },
+  { id: "blue", name: msg({ message: "Blue", context: "an orb's colour" }) },
+  {
+    id: "violet",
+    name: msg({ message: "Violet", context: "an orb's colour" }),
+  },
+  { id: "amber", name: msg({ message: "Amber", context: "an orb's colour" }) },
+  { id: "coral", name: msg({ message: "Coral", context: "an orb's colour" }) },
+  {
+    id: "graphite",
+    name: msg({ message: "Graphite", context: "an orb's colour" }),
+  },
+];
+
+/** A hue's seven stops, from one colour: paper light at the top, night at the foot. */
+const stopsOf = (base: string) => ({
+  "--o-paper": `color-mix(in oklch, ${base} 8%, white)`,
+  "--o-lime": `color-mix(in oklch, ${base} 32%, white)`,
+  "--o-sea": `color-mix(in oklch, ${base} 58%, white)`,
+  "--o-mint": base,
+  "--o-pine": `color-mix(in oklch, ${base} 62%, black)`,
+  "--o-ink": `color-mix(in oklch, ${base} 34%, black)`,
+  "--o-night": `color-mix(in oklch, ${base} 18%, black)`,
+});
+
+// Mint is the brand's own seven stops; the others are drawn from one Damsko colour each.
+const hues = stylex.create({
+  mint: {
+    "--o-paper": colors.brandPaper,
+    "--o-lime": colors.brandLime,
+    "--o-sea": colors.brandSea,
+    "--o-mint": colors.brandMint,
+    "--o-pine": colors.brandPine,
+    "--o-ink": colors.brandInk,
+    "--o-night": colors.brandNight,
+  },
+  blue: stopsOf(colors.info),
+  violet: stopsOf(colors.lavender),
+  amber: stopsOf(colors.warning),
+  coral: stopsOf(colors.destructive),
+  graphite: stopsOf(colors.mutedForeground),
+});
+
 const drift = stylex.keyframes({
   "0%": { transform: "rotate(0deg) scale(1)" },
   "50%": { transform: "rotate(180deg) scale(1.08)" },
@@ -105,6 +159,8 @@ const styles = stylex.create({
   md: { width: 32, height: 32 },
   lg: { width: 48, height: 48 },
   xl: { width: 64, height: 64 },
+  hero: { width: 112, height: 112 },
+  huge: { width: 176, height: 176 },
   // A layer over the ground: the part that drifts while the step runs.
   layer: {
     position: "absolute",
@@ -134,16 +190,16 @@ const styles = stylex.create({
   },
   // ---- Door: the warm light, paper at its core ----
   door: {
-    backgroundImage: `radial-gradient(circle at 50% 36% in oklch, ${colors.brandPaper} 0%, ${colors.brandLime} 22%, ${colors.brandMint} 48%, ${colors.brandPine} 74%, ${colors.brandNight} 100%)`,
+    backgroundImage: `radial-gradient(circle at 50% 36% in oklch, var(--o-paper) 0%, var(--o-lime) 22%, var(--o-mint) 48%, var(--o-pine) 74%, var(--o-night) 100%)`,
   },
   doorGlow: {
-    backgroundImage: `radial-gradient(circle at 50% 40%, color-mix(in oklch, ${colors.brandLime} 90%, transparent) 0%, color-mix(in oklch, ${colors.brandMint} 45%, transparent) 22%, transparent 60%)`,
+    backgroundImage: `radial-gradient(circle at 50% 40%, color-mix(in oklch, var(--o-lime) 90%, transparent) 0%, color-mix(in oklch, var(--o-mint) 45%, transparent) 22%, transparent 60%)`,
     mixBlendMode: "screen",
     opacity: 0.6,
   },
   // ---- Reeded glass: the light through upright reeds ----
   glass: {
-    backgroundImage: `linear-gradient(115deg in oklch, ${colors.brandPaper}, ${colors.brandLime} 26%, ${colors.brandSea} 40%, ${colors.brandMint} 52%, ${colors.brandPine} 69%, ${colors.brandInk} 85%, ${colors.brandNight})`,
+    backgroundImage: `linear-gradient(115deg in oklch, var(--o-paper), var(--o-lime) 26%, var(--o-sea) 40%, var(--o-mint) 52%, var(--o-pine) 69%, var(--o-ink) 85%, var(--o-night))`,
   },
   reeds: {
     backgroundImage:
@@ -152,10 +208,10 @@ const styles = stylex.create({
   },
   // ---- Bloom: the switch's light over mint ----
   bloom: {
-    backgroundImage: `radial-gradient(circle at 50% 60%, ${colors.brandMint}, ${colors.brandPine} 95%)`,
+    backgroundImage: `radial-gradient(circle at 50% 60%, var(--o-mint), var(--o-pine) 95%)`,
   },
   bloomLight: {
-    backgroundImage: colors.switchLight,
+    backgroundImage: `radial-gradient(closest-side, var(--o-lime) 0%, color-mix(in oklch, var(--o-sea) 70%, transparent) 35%, transparent 62%)`,
     backgroundSize: "85% 85%",
     backgroundPosition: "25% 20%",
     backgroundRepeat: "no-repeat",
@@ -163,42 +219,41 @@ const styles = stylex.create({
   },
   // ---- Approve: deep mint to pine, its sheen, no lime ----
   approve: {
-    backgroundColor: colors.successFill,
-    backgroundImage: colors.successLight,
+    backgroundImage: `linear-gradient(180deg in oklch, color-mix(in oklch, var(--o-mint) 62%, var(--o-pine)) 0%, var(--o-pine) 70%, color-mix(in oklch, var(--o-pine) 80%, var(--o-ink)) 100%)`,
     boxShadow: shadow.bevelSuccessFace,
   },
   sheen: {
-    backgroundImage: `linear-gradient(105deg, transparent 20%, color-mix(in oklch, ${colors.brandPaper} 55%, transparent) 50%, transparent 80%)`,
+    backgroundImage: `linear-gradient(105deg, transparent 20%, color-mix(in oklch, var(--o-paper) 55%, transparent) 50%, transparent 80%)`,
     opacity: 0.6,
   },
   // ---- Working light: its beams round a ring of ink ----
-  working: { backgroundColor: colors.brandInk },
+  working: { backgroundColor: "var(--o-ink)" },
   beams: {
-    backgroundImage: `conic-gradient(from 0turn, ${colors.brandMint}, ${colors.brandSea} 12%, transparent 22%, ${colors.brandLime} 34%, ${colors.brandMint} 44%, transparent 54%, ${colors.brandSea} 64%, ${colors.brandLime} 76%, transparent 88%, ${colors.brandMint})`,
+    backgroundImage: `conic-gradient(from 0turn, var(--o-mint), var(--o-sea) 12%, transparent 22%, var(--o-lime) 34%, var(--o-mint) 44%, transparent 54%, var(--o-sea) 64%, var(--o-lime) 76%, transparent 88%, var(--o-mint))`,
     filter: "blur(4px)",
     maskImage: "radial-gradient(closest-side, #000 40%, transparent 100%)",
     opacity: 0.95,
   },
   // ---- Texture: mint from one corner through the pixel grid ----
-  texture: { backgroundColor: colors.brandPine },
+  texture: { backgroundColor: "var(--o-pine)" },
   pixels: {
     maskImage: pixel.mask,
     maskSize: "3px 3px",
   },
   textureLight: {
-    backgroundImage: `radial-gradient(120% 90% at 0% 0%, ${colors.brandMint}, transparent 70%)`,
+    backgroundImage: `radial-gradient(120% 90% at 0% 0%, var(--o-mint), transparent 70%)`,
     opacity: 0.9,
   },
   // ---- Silk: soft folds of pine through the pixels, on paper ----
-  silk: { backgroundColor: colors.brandPaper },
+  silk: { backgroundColor: "var(--o-paper)" },
   silkFolds: {
-    backgroundImage: `radial-gradient(60% 45% at 30% 70%, ${colors.brandPine}, transparent 70%), radial-gradient(50% 60% at 75% 30%, ${colors.brandPine}, transparent 65%)`,
+    backgroundImage: `radial-gradient(60% 45% at 30% 70%, var(--o-pine), transparent 70%), radial-gradient(50% 60% at 75% 30%, var(--o-pine), transparent 65%)`,
     opacity: 0.7,
   },
   // ---- Embers: mint rising through the pixels from a night foot ----
-  embers: { backgroundColor: colors.brandNight },
+  embers: { backgroundColor: "var(--o-night)" },
   embersLight: {
-    backgroundImage: `radial-gradient(90% 80% at 50% 100%, ${colors.brandMint}, transparent 70%)`,
+    backgroundImage: `radial-gradient(90% 80% at 50% 100%, var(--o-mint), transparent 70%)`,
     maskSize: "4px 4px",
   },
 });
@@ -232,12 +287,15 @@ const motionOf = (orb: OrbId) => {
 /** An orb: a face of Grasp's light. Decoration: the name beside it says whose it is. */
 export const Orb = ({
   orb,
+  hue = "mint",
   size = "lg",
   running = false,
   dark = false,
 }: {
   orb: OrbId;
-  size?: "sm" | "md" | "lg" | "xl";
+  /** Its colour. */
+  hue?: OrbHue;
+  size?: "sm" | "md" | "lg" | "xl" | "hero" | "huge";
   /** Its step runs now: its light drifts, slowly. */
   running?: boolean;
   /** On an ink card. */
@@ -249,7 +307,13 @@ export const Orb = ({
     <span
       aria-hidden="true"
       data-orb={orb}
-      {...stylex.props(styles.orb, styles[size], ground, dark && styles.onInk)}
+      {...stylex.props(
+        hues[hue],
+        styles.orb,
+        styles[size],
+        ground,
+        dark && styles.onInk
+      )}
     >
       {layers.map((layer, index) => (
         <span

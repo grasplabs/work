@@ -1,7 +1,5 @@
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
-import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Heading } from "@grasp-os/ui/components/heading";
-import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   ToggleGroup,
@@ -9,10 +7,7 @@ import {
 } from "@grasp-os/ui/components/toggle-group";
 import {
   CheckIcon,
-  CircleAlertIcon,
   Icon,
-  MessageCircleIcon,
-  TagIcon,
   SparklesIcon,
   SplitIcon,
   UserSparklesIcon,
@@ -34,42 +29,25 @@ import * as stylex from "@stylexjs/stylex";
 import { createContext, use, useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import {
-  GmailLogo,
-  HubSpotLogo,
-  ShopifyLogo,
-} from "../../connections/brand-logos.ts";
+import { GmailLogo, ShopifyLogo } from "../../connections/brand-logos.ts";
+import { AgentBuilder } from "./agent-builder.tsx";
+import { AgentCard } from "./agent-card.tsx";
 import { FamilyBoard, useFamily } from "./agent-family.tsx";
-import { AgentCard, AiStepCard } from "./ai-step-lab.tsx";
-import type { AiVariant } from "./ai-step-lab.tsx";
-import { CanvasStage, toolbarVariants } from "./canvas-stage.tsx";
-import type { Dock, ToolbarVariant } from "./canvas-stage.tsx";
-import {
-  ExactMark,
-  MollieMark,
-  OutlookMark,
-  SendcloudMark,
-} from "./concept-marks.ts";
+import { AppMark, apps } from "./app-mark.tsx";
+import type { App } from "./app-mark.tsx";
+import { CanvasStage } from "./canvas-stage.tsx";
+import type { Dock } from "./canvas-stage.tsx";
 import { Ends, flowOf, SnapDemo } from "./connectors.tsx";
-import type { ConnectorStyle, End, Side, SnapPhase } from "./connectors.tsx";
+import type { End, Side } from "./connectors.tsx";
 import { StepEditor } from "./step-editor.tsx";
-import { paletteVariants } from "./step-palettes.tsx";
-import type { PaletteVariant } from "./step-palettes.tsx";
 
-// The premium card board (`/workflows/card-lab?r=3`, concept/workflow-canvas
-// only): the same seven steps drawn two ways, each on a canvas with its
-// lines, under the measured reference. Every value is a Damsko token where
-// one exists; the few that are not are named in the board's notes as Damsko
-// requests. Glas and Stil were dropped (they stay in git history).
-//
-//   Referentie  the clean cards pointed to: large white cards, a white logo
-//               tile, colour in the pills, a luminous blue agent.
-//   Inkt        the thinking steps as deep ink cards with light words and a
-//               glow, every other card bright white and well raised.
-//
-// `?ai=` draws the AI step and the agent anew (ai-step-lab.tsx); `?cn=`
-// draws the connector as part of the card (connectors.tsx); `?snap=` opens
-// the snapping demo in one of its phases.
+// The playground (`/workflows/playground`, concept/workflow-canvas only):
+// only what was chosen, each part in a calm section of its own, to keep
+// building on. The cards on a canvas in Referentie (white) and Inkt (ink)
+// with the seated ports; the agent card; the family, one card in six orb
+// colours; the agent builder; the steps panel; the toolbar docked on the
+// composer; comments on the canvas; and drawing a line. A press on an
+// agent's name opens the step editor. The earlier boards are in git history.
 
 /** The two directions. */
 type Direction = "reference" | "ink";
@@ -415,6 +393,42 @@ const styles = stylex.create({
   },
   variantsInk: { backgroundColor: colors.background },
   variant: { display: "flex", flexDirection: "column", gap: space["3"] },
+  nav: {
+    display: "flex",
+    flexWrap: "wrap",
+    columnGap: space["4"],
+    rowGap: space["1"],
+    paddingBlockStart: space["2"],
+  },
+  navLink: {
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: { default: colors.mutedForeground, ":hover": colors.foreground },
+    textDecoration: "none",
+  },
+  switches: { display: "flex", flexWrap: "wrap", gap: space["3"] },
+  pairs: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      [media.lg]: "repeat(2, minmax(0, 1fr))",
+    },
+    gap: space["6"],
+  },
+  pair: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      [media.md]: "repeat(2, minmax(0, 1fr))",
+    },
+    alignItems: "start",
+    gap: space["6"],
+    padding: space["8"],
+    borderRadius: radius["2xl"],
+    cornerShape: radius.shape,
+    backgroundColor: colors.muted,
+  },
+  pairInk: { backgroundColor: colors.background },
   tools: { display: "flex", flexWrap: "wrap", gap: space["3"] },
 });
 
@@ -456,28 +470,17 @@ const Pill = ({
   </span>
 );
 
-/** An agent's tool or model as a pill led by its mark; on an ink card, in the paper's light. */
-const ToolPill = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
-  <span
-    {...stylex.props(styles.pill, use(OnInk) ? styles.pillInk : styles[tone])}
-  >
-    {children}
-  </span>
-);
-
 /** A card's mark: an app's own logo, a person's face or the kind's icon, on its tile. */
 const Tile = ({
   look,
-  logo,
-  name,
+  app,
   icon,
   person,
   dark,
   kind,
 }: {
   look: Direction;
-  logo?: IconData;
-  name?: string;
+  app?: App;
   icon?: IconData;
   person?: string;
   dark: boolean;
@@ -507,10 +510,10 @@ const Tile = ({
         dark && styles.tileInk
       )}
     >
-      {logo === undefined || name === undefined ? (
+      {app === undefined ? (
         <Icon icon={icon ?? SparklesIcon} />
       ) : (
-        <BrandIcon decorative logo={logo} name={name} size="lg" tile={false} />
+        <AppMark app={app} size="lg" />
       )}
     </span>
   );
@@ -522,8 +525,7 @@ interface Step {
   kind: "trigger" | "action" | "ai" | "agent" | "condition" | "approval";
   title: string;
   subtitle: string;
-  logo?: IconData;
-  app?: string;
+  app?: App;
   icon?: IconData;
   person?: string;
   status?: string;
@@ -574,9 +576,8 @@ const Card = ({
           dark={dark}
           icon={step.icon}
           kind={step.kind}
-          logo={step.logo}
+          app={step.app}
           look={look}
-          name={step.app}
           person={step.person}
         />
         <div {...stylex.props(styles.words)}>
@@ -631,44 +632,6 @@ const Facts = ({ children }: { children: ReactNode }) => (
   <div {...stylex.props(styles.pills)}>{children}</div>
 );
 
-/** An agent's options: each with its icon, its share as a thin bar, the number at the end. */
-const Option = ({
-  icon,
-  name,
-  share,
-  dark,
-}: {
-  icon: IconData;
-  name: string;
-  share: number;
-  dark: boolean;
-}) => {
-  const { i18n } = useLingui();
-  const percent = new Intl.NumberFormat(i18n.locale, {
-    style: "percent",
-  }).format(share);
-  return (
-    <div {...stylex.props(styles.option)}>
-      <span {...stylex.props(styles.optionIcon, dark && styles.onInk)}>
-        <Icon icon={icon} />
-      </span>
-      <span>{name}</span>
-      <span {...stylex.props(styles.number, dark && styles.onInk)}>
-        {percent}
-      </span>
-      <span {...stylex.props(styles.bar)}>
-        <span
-          {...stylex.props(
-            styles.barFill,
-            dark && styles.barInk,
-            at.width(share)
-          )}
-        />
-      </span>
-    </div>
-  );
-};
-
 /** The seven steps' words, in the page's language. */
 const useSteps = (look: Direction) => {
   const { t } = useLingui();
@@ -678,8 +641,7 @@ const useSteps = (look: Direction) => {
       kind: "trigger",
       title: t`When an invoice arrives`,
       subtitle: t`Gmail · facturen@noordkade.nl`,
-      logo: GmailLogo,
-      app: "Gmail",
+      app: { name: "Gmail", logo: GmailLogo },
       status: t`Live`,
     },
     action: {
@@ -687,8 +649,7 @@ const useSteps = (look: Direction) => {
       kind: "action",
       title: t`Read the order`,
       subtitle: t`Shopify · Action`,
-      logo: ShopifyLogo,
-      app: "Shopify",
+      app: { name: "Shopify", logo: ShopifyLogo },
     },
     ai: {
       id: "ai",
@@ -728,15 +689,13 @@ const useSteps = (look: Direction) => {
     trigger: {
       ...steps.trigger,
       subtitle: t`Outlook · facturen@noordkade.nl`,
-      logo: OutlookMark,
-      app: "Outlook",
+      app: apps.outlook,
     },
     action: {
       ...steps.action,
       title: t`Look the supplier up in Exact`,
       subtitle: t`Exact · Action`,
-      logo: ExactMark,
-      app: "Exact",
+      app: apps.exact,
     },
     approval: {
       id: "approval",
@@ -748,74 +707,17 @@ const useSteps = (look: Direction) => {
   } satisfies Record<string, Step>;
 };
 
-/** The agent as first drawn: its choice, the options it weighed, its tools. */
-const AgentAsDrawn = ({
-  look,
-  agentInk,
-  step,
-}: {
-  look: Direction;
-  agentInk: boolean;
-  step: Step;
-}) => {
-  const { t } = useLingui();
-  const darkAgent = look === "ink" || agentInk;
-  return (
-    <Card agentInk={agentInk} look={look} step={step}>
-      <Holds ink={agentInk} kind="agent" look={look}>
-        <div {...stylex.props(styles.choice, darkAgent && styles.choiceInk)}>
-          <span {...stylex.props(styles.key2)}>{t`Chose`}</span>
-          <span {...stylex.props(styles.grow, styles.val2)}>{t`Question`}</span>
-          <Pill round tone="blue" value="0,88" />
-        </div>
-        <Option
-          dark={darkAgent}
-          icon={MessageCircleIcon}
-          name={t`Question`}
-          share={0.88}
-        />
-        <Option
-          dark={darkAgent}
-          icon={CircleAlertIcon}
-          name={t`Complaint`}
-          share={0.09}
-        />
-        <Option dark={darkAgent} icon={TagIcon} name={t`Order`} share={0.03} />
-      </Holds>
-      <Facts>
-        <ToolPill tone="grey">
-          <BrandIcon
-            decorative
-            logo={HubSpotLogo}
-            name="HubSpot"
-            size="xs"
-            tile={false}
-          />
-          HubSpot
-        </ToolPill>
-        <ToolPill tone="purple">
-          <Icon icon={SparklesIcon} />
-          Mistral Large
-        </ToolPill>
-      </Facts>
-    </Card>
-  );
-};
-
 /** The left column: the trigger, the lookup, the AI step and the agent. */
 const LeftColumn = ({
   look,
-  agentInk,
-  ai,
   onOpen,
 }: {
   look: Direction;
-  agentInk: boolean;
-  ai: AiVariant | undefined;
   onOpen: (id: string) => void;
 }) => {
   const { t } = useLingui();
   const steps = useSteps(look);
+  const [reader, triage] = useFamily();
   return (
     <div {...stylex.props(styles.column)}>
       <Card look={look} step={steps.trigger}>
@@ -846,34 +748,23 @@ const LeftColumn = ({
           )}
         </Holds>
       </Card>
-      {ai === undefined ? (
-        <Card look={look} step={steps.ai}>
-          <Holds kind="ai" look={look}>
-            <Facts>
-              <Pill label={t`Supplier`} tone="blue" value="Drukkerij Delta" />
-              <Pill label={t`Total`} tone="green" value={t`€2,480.50`} />
-              <Pill label={t`VAT`} tone="purple" value={t`€430.50`} />
-            </Facts>
-          </Holds>
-        </Card>
-      ) : (
-        <AiStepCard
-          dark={darkOf(look, "ai", agentInk)}
+      {reader === undefined ? null : (
+        <AgentCard
+          dark={look === "ink"}
           onOpen={() => {
-            onOpen("invoice-reader");
+            onOpen(reader.id);
           }}
+          spec={reader}
           step="ai"
-          variant={ai}
         />
       )}
-      {ai === undefined ? (
-        <AgentAsDrawn agentInk={agentInk} look={look} step={steps.agent} />
-      ) : (
+      {triage === undefined ? null : (
         <AgentCard
-          dark={darkOf(look, "agent", agentInk)}
+          dark={look === "ink"}
           onOpen={() => {
-            onOpen("ticket-triage");
+            onOpen(triage.id);
           }}
+          spec={triage}
           step="agent"
         />
       )}
@@ -1096,17 +987,11 @@ const stepUnder = (target: EventTarget | null): string | null =>
     : null;
 
 /** A direction on its canvas: its cards, its lines, their ends. */
-const DirectionCanvas = ({
+export const DirectionCanvas = ({
   look,
-  agentInk = false,
-  ai,
-  cn,
   onOpen,
 }: {
   look: Direction;
-  agentInk?: boolean;
-  ai: AiVariant | undefined;
-  cn: ConnectorStyle | undefined;
   onOpen: (id: string) => void;
 }) => {
   const [canvas, setCanvas] = useState<HTMLDivElement | null>(null);
@@ -1114,9 +999,7 @@ const DirectionCanvas = ({
   // The right column stands down until its first card is level with the last of the left, so the
   // line between the columns is a short S across the gap, never the canvas's height.
   const rightOffset = useStepDown(canvas, true);
-  const lines = useLines(canvas, look, agentInk);
-  const lineLook = look === "reference" ? styles.lineRef : styles.lineInk;
-  const socketLook = look === "reference" ? styles.socketRef : styles.socketInk;
+  const lines = useLines(canvas, look, false);
   return (
     <div
       onPointerLeave={() => {
@@ -1134,514 +1017,249 @@ const DirectionCanvas = ({
     >
       <svg aria-hidden="true" {...stylex.props(styles.lines)}>
         {lines.map((line) => (
-          <g key={line.d}>
-            <path
-              d={line.d}
-              {...stylex.props(
-                styles.line,
-                cn === undefined ? lineLook : styles.lineFlow
-              )}
-            />
-            {cn === undefined
-              ? [line.a, line.b].map((end) => (
-                  <circle
-                    cx={end.x}
-                    cy={end.y}
-                    key={end.id}
-                    r={4}
-                    {...stylex.props(styles.socket, socketLook)}
-                  />
-                ))
-              : null}
-          </g>
+          <path
+            d={line.d}
+            key={line.d}
+            {...stylex.props(styles.line, styles.lineFlow)}
+          />
         ))}
       </svg>
-      {cn === undefined ? null : (
-        <Ends
-          ends={lines.flatMap((line) => [line.a, line.b])}
-          hovered={hovered}
-          kind={cn}
-        />
-      )}
-      <LeftColumn agentInk={agentInk} ai={ai} look={look} onOpen={onOpen} />
+      <Ends
+        ends={lines.flatMap((line) => [line.a, line.b])}
+        hovered={hovered}
+        kind="port"
+      />
+      <LeftColumn look={look} onOpen={onOpen} />
       <RightColumn look={look} rightOffset={rightOffset} />
     </div>
   );
 };
-/** The apps' marks in Referentie's white tile: the brands' own, and stand-ins drawn for the concept. */
-const Marks = () => {
-  const { t } = useLingui();
-  const marks = [
-    { name: "Outlook", logo: OutlookMark, own: false },
-    { name: "Exact", logo: ExactMark, own: false },
-    { name: "Mollie", logo: MollieMark, own: false },
-    { name: "Sendcloud", logo: SendcloudMark, own: false },
-    { name: "Gmail", logo: GmailLogo, own: true },
-    { name: "Shopify", logo: ShopifyLogo, own: true },
-    { name: "HubSpot", logo: HubSpotLogo, own: true },
-  ];
-  return (
-    <div {...stylex.props(styles.section)}>
-      <Text color="muted" size="sm">
-        {t`The marks in the tile. Outlook, Exact, Mollie and Sendcloud are simple stand-ins in their brand's colour until Damsko has their own marks.`}
-      </Text>
-      <div {...stylex.props(styles.marks)}>
-        {marks.map((each) => (
-          <span key={each.name} {...stylex.props(styles.markCell)}>
-            <span {...stylex.props(styles.tile)}>
-              <BrandIcon
-                decorative
-                logo={each.logo}
-                name={each.name}
-                size="lg"
-                tile={false}
-              />
-            </span>
-            <Text color={each.own ? "default" : "muted"} size="sm">
-              {each.name}
-            </Text>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-};
 
-/** The measured reference: the capture, and what it measured. */
-const Reference = () => {
+/** The playground's sections, in order, each with its anchor. */
+const useSections = () => {
   const { t } = useLingui();
-  const items = [
+  return [
     {
-      id: "card",
-      label: t`Card`,
-      value: "245 × 99 px · radius 10 · padding 12 12 4 12",
-    },
-    {
-      id: "edge",
-      label: t`Edge and lift`,
-      value: "0 0 0 0.5px 6% · 0 1px 1px −1px 10% · 0 1px 2px 5%",
-    },
-    { id: "title", label: t`Name`, value: "13 / 20 · 500 · #000" },
-    {
-      id: "subtitle",
-      label: t`Line under it`,
-      value: "12.5 / 18 · 400 · 61% black",
-    },
-    {
-      id: "tag",
-      label: t`Kind tag`,
-      value: "10 / 16 · 500 · own hue on 8–10% of it · radius 5",
-    },
-    {
-      id: "chip",
-      label: t`Footer chip`,
-      value: "12 / 18 · white, radius 7, the card's edge",
-    },
-    { id: "tile", label: t`Tile`, value: "22 px · radius 7 · 4% black" },
-    {
-      id: "line",
-      label: t`Lines and sockets`,
-      value: "1.9 px · 45% black · sockets 7 px, white, 22% ring",
-    },
-  ];
-  return (
-    <section id="measured" {...stylex.props(styles.section)}>
-      <div {...stylex.props(styles.intro)}>
-        <Heading level={2} size="xs">
-          {t`Reference: AffectUI's workflow builder, measured`}
-        </Heading>
-        <Text color="muted" size="sm">
-          {t`At 100%, as the page draws it. Measured, its cards are small and dense: the premium look comes from the clean-card picture, which Reference follows.`}
-        </Text>
-      </div>
-      <img
-        alt={t`AffectUI's workflow builder at 100%`}
-        src="/concept/affect-builder.png"
-        {...stylex.props(styles.capture)}
-      />
-      <div {...stylex.props(styles.spec)}>
-        <KeyValueList items={items} orientation="horizontal" />
-      </div>
-    </section>
-  );
-};
-
-/** The AI step's four variants side by side, at 100%, with the agent on the same anatomy. */
-const AiBoard = ({
-  look,
-  onOpen,
-}: {
-  look: Direction;
-  onOpen: (id: string) => void;
-}) => {
-  const open = () => {
-    onOpen("invoice-reader");
-  };
-  const { t } = useLingui();
-  const dark = look === "ink";
-  const shown: {
-    id: string;
-    name: string;
-    card: ReactNode;
-  }[] = [
-    {
-      id: "resultaat",
-      name: t`Result: the provider's mark, fields with how sure`,
-      card: <AiStepCard dark={dark} onOpen={open} variant="resultaat" />,
-    },
-    {
-      id: "lichtveld",
-      name: t`Light field: at rest`,
-      card: <AiStepCard dark={dark} onOpen={open} variant="lichtveld" />,
-    },
-    {
-      id: "lichtveld-running",
-      name: t`Light field: running, the light breathes`,
-      card: (
-        <AiStepCard dark={dark} onOpen={open} running variant="lichtveld" />
-      ),
-    },
-    {
-      id: "bron",
-      name: t`Source and outcome: the invoice beside what was read`,
-      card: <AiStepCard dark={dark} onOpen={open} variant="bron" />,
-    },
-    {
-      id: "identiteit",
-      name: t`Identity: the anatomy alone`,
-      card: <AiStepCard dark={dark} onOpen={open} variant="identiteit" />,
-    },
-    {
-      id: "identiteit-chosen",
-      name: t`Identity: chosen, its actions shown`,
-      card: (
-        <AiStepCard chosen dark={dark} onOpen={open} variant="identiteit" />
-      ),
+      id: "kaarten",
+      name: t`Cards on the canvas`,
+      line: t`The steps in Referentie and Inkt, joined by their ports.`,
     },
     {
       id: "agent",
-      name: t`The agent on the same anatomy`,
-      card: (
-        <AgentCard
-          dark={dark}
-          onOpen={() => {
-            onOpen("ticket-triage");
-          }}
-        />
-      ),
+      name: t`The agent card`,
+      line: t`Calm at rest; under the pointer, Test and Set up take the facts' place.`,
+    },
+    {
+      id: "familie",
+      name: t`The family`,
+      line: t`One card for every agent, told apart by the colour of its orb.`,
+    },
+    {
+      id: "bouwer",
+      name: t`Agent builder`,
+      line: t`Choose a light and a colour, then say what it does.`,
+    },
+    {
+      id: "stappen",
+      name: t`Steps`,
+      line: t`Press + or / for the steps; drag one onto a line.`,
+    },
+    {
+      id: "werkbalk",
+      name: t`Toolbar`,
+      line: t`Docked on the composer; with the chat open it floats.`,
+    },
+    {
+      id: "opmerkingen",
+      name: t`Comments`,
+      line: t`Press C, then a place on the canvas; a pin opens its thread.`,
+    },
+    {
+      id: "lijnen",
+      name: t`Drawing a line`,
+      line: t`Pull a line from a port to the next card; it snaps on.`,
     },
   ];
+};
+
+/** A section: its name and one line, then what it shows. */
+const Section = ({
+  id,
+  name,
+  line,
+  children,
+}: {
+  id: string;
+  name: string;
+  line: string;
+  children: ReactNode;
+}) => (
+  <section id={id} {...stylex.props(styles.section)}>
+    <div {...stylex.props(styles.intro)}>
+      <Heading level={2} size="xs">
+        {name}
+      </Heading>
+      <Text color="muted" size="sm">
+        {line}
+      </Text>
+    </div>
+    {children}
+  </section>
+);
+
+/** The agent card alone: light and ink, at rest and chosen. */
+const AgentCards = ({ onOpen }: { onOpen: (id: string) => void }) => {
+  const [reader] = useFamily();
+  if (reader === undefined) {
+    return null;
+  }
   return (
-    <div
-      data-ai-board={look}
-      {...stylex.props(styles.variants, dark && styles.variantsInk)}
-    >
-      {shown.map((each) => (
+    <div {...stylex.props(styles.pairs)}>
+      {[false, true].map((dark) => (
         <div
-          data-variant={each.id}
-          key={each.id}
-          {...stylex.props(styles.variant)}
+          key={String(dark)}
+          {...stylex.props(styles.pair, dark && styles.pairInk)}
         >
-          <Text color="muted" size="sm">
-            {each.name}
-          </Text>
-          {each.card}
+          <AgentCard
+            dark={dark}
+            onOpen={() => {
+              onOpen(reader.id);
+            }}
+            spec={reader}
+          />
+          <AgentCard
+            chosen
+            dark={dark}
+            onOpen={() => {
+              onOpen(reader.id);
+            }}
+            spec={reader}
+          />
         </div>
       ))}
     </div>
   );
 };
 
-/** #palette: the step palettes on a real stage, open, a drag from them onto a line opening it. */
-const PaletteSection = ({ pal }: { pal: PaletteVariant | undefined }) => {
+/** The toolbar docked on the composer: two widths, and the chat to open. */
+const Toolbar = ({ chat }: { chat: boolean }) => {
   const { t } = useLingui();
-  const [shown, setShown] = useState<PaletteVariant>(pal ?? "lijst");
-  const names: Record<PaletteVariant, string> = {
-    lijst: t`a · List`,
-    connectoren: t`b · Connectors first`,
-    zoeken: t`c · Search first`,
-    agents: t`d · Agents`,
-    rail: t`e · Compact rail`,
-  };
-  return (
-    <section id="palette" {...stylex.props(styles.section)}>
-      <div {...stylex.props(styles.intro)}>
-        <Heading level={2} size="xs">
-          {t`The steps to add`}
-        </Heading>
-        <Text color="muted" size="sm">
-          {t`Only steps the platform has; what needs a change is marked as coming. Press one to add it, or drag it onto a line. + or / opens it.`}
-        </Text>
-      </div>
-      <ToggleGroup
-        aria-label={t`Palette shown`}
-        onValueChange={(next) => {
-          const value = paletteVariants.find((each) => each === next[0]);
-          if (value !== undefined) {
-            setShown(value);
-          }
-        }}
-        size="sm"
-        value={[shown]}
-      >
-        {paletteVariants.map((each) => (
-          <ToggleGroupItem key={each} value={each}>
-            {names[each]}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      <CanvasStage key={shown} openPalette palette={shown} toolbar="balk" />
-    </section>
-  );
-};
-
-/** #toolbar: the canvas's toolbar on a real stage at 100%, with the composer at its foot. */
-const ToolbarSection = ({
-  tb,
-  st,
-  dock,
-  chat,
-}: {
-  tb: ToolbarVariant | undefined;
-  st: "running" | "readonly" | undefined;
-  dock: Dock | undefined;
-  chat: boolean;
-}) => {
-  const { t } = useLingui();
-  const [shown, setShown] = useState<ToolbarVariant>(tb ?? "balk");
   const [open, setOpen] = useState(chat);
-  const [docked, setDocked] = useState<Dock>(dock ?? "a");
-  const names: Record<ToolbarVariant, string> = {
-    balk: t`a · Floating bar`,
-    composer: t`b · In the composer`,
-    hoeken: t`c · Corners`,
-    rail: t`d · Vertical rail`,
-    dock: t`e · Docked on the composer`,
-  };
+  const [dock, setDock] = useState<Dock>("compact");
   return (
-    <section id="toolbar" {...stylex.props(styles.section)}>
-      <div {...stylex.props(styles.intro)}>
-        <Heading level={2} size="xs">
-          {t`The canvas toolbar`}
-        </Heading>
-        <Text color="muted" size="sm">
-          {t`Every control works: + opens the steps, V H C switch modes, fit and zoom change the drawing, Run plays a test run.`}
-        </Text>
+    <>
+      <div {...stylex.props(styles.switches)}>
+        <ToggleGroup
+          aria-label={t`Width`}
+          onValueChange={(next) => {
+            if (next[0] === "compact" || next[0] === "narrow") {
+              setDock(next[0]);
+            }
+          }}
+          size="sm"
+          value={[dock]}
+        >
+          <ToggleGroupItem value="compact">{t`Compact`}</ToggleGroupItem>
+          <ToggleGroupItem value="narrow">{t`Narrow`}</ToggleGroupItem>
+        </ToggleGroup>
+        <ToggleGroup
+          aria-label={t`The chat`}
+          onValueChange={(next) => {
+            setOpen(next[0] === "open");
+          }}
+          size="sm"
+          value={[open ? "open" : "closed"]}
+        >
+          <ToggleGroupItem value="closed">{t`Chat closed`}</ToggleGroupItem>
+          <ToggleGroupItem value="open">{t`Chat open`}</ToggleGroupItem>
+        </ToggleGroup>
       </div>
-      <ToggleGroup
-        aria-label={t`Toolbar shown`}
-        onValueChange={(next) => {
-          const value = toolbarVariants.find((each) => each === next[0]);
-          if (value !== undefined) {
-            setShown(value);
-          }
-        }}
-        size="sm"
-        value={[shown]}
-      >
-        {toolbarVariants.map((each) => (
-          <ToggleGroupItem key={each} value={each}>
-            {names[each]}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      {shown === "dock" ? (
-        <div {...stylex.props(styles.tools)}>
-          <ToggleGroup
-            aria-label={t`How it docks`}
-            onValueChange={(next) => {
-              if (next[0] === "a" || next[0] === "b") {
-                setDocked(next[0]);
-              }
-            }}
-            size="sm"
-            value={[docked]}
-          >
-            <ToggleGroupItem value="a">{t`a · Shelf behind the composer`}</ToggleGroupItem>
-            <ToggleGroupItem value="b">{t`b · Pill on its edge`}</ToggleGroupItem>
-          </ToggleGroup>
-          <ToggleGroup
-            aria-label={t`The chat`}
-            onValueChange={(next) => {
-              setOpen(next[0] === "open");
-            }}
-            size="sm"
-            value={[open ? "open" : "closed"]}
-          >
-            <ToggleGroupItem value="closed">{t`Chat closed`}</ToggleGroupItem>
-            <ToggleGroupItem value="open">{t`Chat open`}</ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-      ) : null}
-      <CanvasStage
-        chat={open}
-        dock={docked}
-        key={`${shown}-${st ?? "rest"}-${docked}`}
-        onChat={setOpen}
-        readOnly={st === "readonly"}
-        running={st === "running"}
-        toolbar={shown}
-      />
-    </section>
+      <CanvasStage chat={open} dock={dock} onChat={setOpen} palette />
+    </>
   );
 };
 
-/** The premium card board: Referentie and Inkt, their AI step, their connectors. */
-export const PremiumLab = ({
-  ai,
-  cn,
-  snap,
+/** The playground. */
+export const Playground = ({
   ed,
-  tb,
-  st,
-  pal,
-  dock,
-  chat,
+  chat = false,
 }: {
-  /** `?dock=`: how the docked toolbar sits on the composer. */
-  dock?: Dock;
-  /** `?chat=open`: the chat open beside the canvas. */
-  chat?: "open";
-  /** `?pal=`: the step palette shown at #palette. */
-  pal?: PaletteVariant;
-  /** `?tb=`: the canvas toolbar shown at #toolbar. */
-  tb?: ToolbarVariant;
-  /** `?st=`: the stage's state: a run under way, or a run looked at. */
-  st?: "running" | "readonly";
   /** `?ed=`: the agent open in the editor, by its id. */
   ed?: string;
-  /** `?ai=`: the AI step's variant on the canvases. */
-  ai?: AiVariant;
-  /** `?cn=`: how a line meets a card. */
-  cn?: ConnectorStyle;
-  /** `?snap=`: the phase the snapping demo opens in. */
-  snap?: SnapPhase;
+  /** `?chat=open`: the toolbar's chat open. */
+  chat?: boolean;
 }) => {
   const { t } = useLingui();
-  const [shown, setShown] = useState<string>("all");
-  // Referentie's agent: the blue wash, or Inkt's ink card in the same flow.
-  const [agent, setAgent] = useState<string>("light");
+  const sections = useSections();
   const family = useFamily();
   const [editing, setEditing] = useState<string | undefined>(ed);
   const edited = family.find((each) => each.id === editing);
-  const directions: { look: Direction; name: string; about: string }[] = [
-    {
-      look: "reference",
-      name: t`1 · Reference`,
-      about: t`Large white cards, a white logo tile, colour in the pills, a luminous blue agent.`,
-    },
-    {
-      look: "ink",
-      name: t`2 · Ink`,
-      about: t`The thinking steps as deep ink cards with a soft glow; the rest bright white and raised.`,
-    },
-  ];
+  const named = (id: string) => sections.find((each) => each.id === id);
+  const part = (id: string, children: ReactNode) => {
+    const section = named(id);
+    return section === undefined ? null : (
+      <Section id={section.id} line={section.line} name={section.name}>
+        {children}
+      </Section>
+    );
+  };
   return (
     <div {...stylex.props(styles.board)}>
       <div {...stylex.props(styles.intro)}>
         <Heading level={1} size="lg">
-          {t`Premium cards`}
+          {t`Playground`}
         </Heading>
         <Text color="muted">
-          {t`The same seven steps two ways, at 100%, on a canvas with their lines, under the measured reference.`}
+          {t`What we chose for the workflow canvas, part by part, to keep building on.`}
         </Text>
+        <nav aria-label={t`Sections`} {...stylex.props(styles.nav)}>
+          {sections.map((each) => (
+            <a
+              href={`#${each.id}`}
+              key={each.id}
+              {...stylex.props(styles.navLink)}
+            >
+              {each.name}
+            </a>
+          ))}
+        </nav>
       </div>
-      <ToggleGroup
-        aria-label={t`Directions shown`}
-        onValueChange={(next) => {
-          const [value] = next;
-          if (value !== undefined) {
-            setShown(value);
-          }
-        }}
-        size="sm"
-        value={[shown]}
-      >
-        <ToggleGroupItem value="all">{t`Both`}</ToggleGroupItem>
-        {directions.map((each) => (
-          <ToggleGroupItem key={each.look} value={each.look}>
-            {each.name}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      <PaletteSection pal={pal} />
-      <ToolbarSection chat={chat === "open"} dock={dock} st={st} tb={tb} />
-      <Reference />
-      {directions
-        .filter((each) => shown === "all" || each.look === shown)
-        .map((each) => (
-          <section
-            id={each.look}
-            key={each.look}
-            {...stylex.props(styles.section)}
-          >
-            <div {...stylex.props(styles.intro)}>
-              <Heading level={2} size="xs">
-                {each.name}
-              </Heading>
-              <Text color="muted" size="sm">
-                {each.about}
-              </Text>
-            </div>
-            {each.look === "reference" ? (
-              <ToggleGroup
-                aria-label={t`The agent's card`}
-                onValueChange={(next) => {
-                  const [value] = next;
-                  if (value !== undefined) {
-                    setAgent(value);
-                  }
-                }}
-                size="sm"
-                value={[agent]}
-              >
-                <ToggleGroupItem value="light">
-                  {t({
-                    message: "Agent: light",
-                    context: "the agent card's look",
-                  })}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="ink">
-                  {t({
-                    message: "Agent: ink",
-                    context: "the agent card's look",
-                  })}
-                </ToggleGroupItem>
-              </ToggleGroup>
-            ) : null}
-            <DirectionCanvas
-              agentInk={each.look === "reference" && agent === "ink"}
-              ai={ai}
-              cn={cn}
-              look={each.look}
-              onOpen={setEditing}
-            />
-            <div id={`${each.look}-ai`} {...stylex.props(styles.section)}>
-              <Heading level={3} size="xs">
-                {t`The AI step, four ways`}
-              </Heading>
-              <AiBoard look={each.look} onOpen={setEditing} />
-            </div>
-            <div id={`${each.look}-family`} {...stylex.props(styles.section)}>
-              <Heading level={3} size="xs">
-                {t`A family of agents, each known by its orb`}
-              </Heading>
-              <FamilyBoard
-                dark={each.look === "ink"}
-                onOpen={(spec) => {
-                  setEditing(spec.id);
-                }}
-              />
-            </div>
-            <div id={`${each.look}-snap`} {...stylex.props(styles.section)}>
-              <Heading level={3} size="xs">
-                {t`Snapping a line`}
-              </Heading>
-              <SnapDemo ground={each.look} start={snap} kind={cn ?? "port"} />
-            </div>
-            {each.look === "reference" ? <Marks /> : null}
-          </section>
-        ))}
+      {part(
+        "kaarten",
+        <>
+          <DirectionCanvas look="reference" onOpen={setEditing} />
+          <DirectionCanvas look="ink" onOpen={setEditing} />
+        </>
+      )}
+      {part("agent", <AgentCards onOpen={setEditing} />)}
+      {part(
+        "familie",
+        <>
+          <FamilyBoard
+            dark={false}
+            onOpen={(spec) => {
+              setEditing(spec.id);
+            }}
+          />
+          <FamilyBoard
+            dark
+            onOpen={(spec) => {
+              setEditing(spec.id);
+            }}
+          />
+        </>
+      )}
+      {part("bouwer", <AgentBuilder />)}
+      {part("stappen", <CanvasStage openPalette palette />)}
+      {part("werkbalk", <Toolbar chat={chat} />)}
+      {part("opmerkingen", <CanvasStage comments palette />)}
+      {part(
+        "lijnen",
+        <>
+          <SnapDemo ground="reference" kind="port" />
+          <SnapDemo ground="ink" kind="port" />
+        </>
+      )}
       {edited === undefined ? null : (
         <StepEditor
           key={edited.id}

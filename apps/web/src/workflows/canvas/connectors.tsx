@@ -1,7 +1,5 @@
-import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
-import type { IconData } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   duration,
@@ -18,7 +16,8 @@ import { useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { GmailLogo, ShopifyLogo } from "../../connections/brand-logos.ts";
-import { ExactMark } from "./concept-marks.ts";
+import { AppMark, apps } from "./app-mark.tsx";
+import type { App } from "./app-mark.tsx";
 
 // The connector as part of the card (`/workflows/card-lab?r=3&cn=…`,
 // concept/workflow-canvas only). Four ways a line meets a card, every one
@@ -514,24 +513,10 @@ const releaseTo: Partial<Record<SnapPhase, SnapPhase>> = {
 };
 
 /** A small card of the demo. */
-const Mini = ({
-  logo,
-  name,
-  words,
-}: {
-  logo: IconData;
-  name: string;
-  words: string;
-}) => (
+const Mini = ({ app, words }: { app: App; words: string }) => (
   <>
     <span {...stylex.props(styles.miniTile)}>
-      <BrandIcon
-        decorative
-        logo={logo}
-        name={name}
-        size="default"
-        tile={false}
-      />
+      <AppMark app={app} size="md" />
     </span>
     {words}
   </>
@@ -616,8 +601,7 @@ export const SnapDemo = ({
           {...stylex.props(styles.mini, place.at(LEFT, spot.a))}
         >
           <Mini
-            logo={GmailLogo}
-            name="Gmail"
+            app={{ name: "Gmail", logo: GmailLogo }}
             words={t`When an invoice arrives`}
           />
         </div>
@@ -625,11 +609,7 @@ export const SnapDemo = ({
           data-mini="b"
           {...stylex.props(styles.mini, place.at(LEFT, spot.b))}
         >
-          <Mini
-            logo={ExactMark}
-            name="Exact"
-            words={t`Look the supplier up in Exact`}
-          />
+          <Mini app={apps.exact} words={t`Look the supplier up in Exact`} />
         </div>
         <div
           data-mini="c"
@@ -650,7 +630,10 @@ export const SnapDemo = ({
             placeOf(phase, carried, spot.slot)
           )}
         >
-          <Mini logo={ShopifyLogo} name="Shopify" words={t`Read the order`} />
+          <Mini
+            app={{ name: "Shopify", logo: ShopifyLogo }}
+            words={t`Read the order`}
+          />
         </div>
         <Ends
           ends={endsOf(phase, out, into, spot.slot)}
