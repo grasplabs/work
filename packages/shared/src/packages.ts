@@ -267,7 +267,9 @@ export const resolveMaxRangeTests = 3_500_000;
  * Most unification passes after walking the dependency graph: each repeat only
  * runs when the prior pass removed at least one copy, so unification is
  * monotone; reaching the cap stops early and keeps the surviving copies rather
- * than refusing.
+ * than refusing. Kept at 8: real and fuzzed graphs use at most 4 passes, while
+ * dense 500-package graphs cost ~16-35 ms CPU per pass so higher caps (32, 64)
+ * would add 0.5-1.7 s on top of walking and verifying.
  */
 export const resolveMaxUnifyPasses = 8;
 
