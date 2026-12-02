@@ -42,7 +42,11 @@ const requestSchema = z.strictObject({
   unreported: z.array(z.string()).optional(),
   part: z.array(z.string()).optional(),
   packages: packageTypesSchema
-    .extend({ blob: z.instanceof(Uint8Array) })
+    .extend({
+      size: z.number().int().min(0),
+      sha256: z.string().max(64),
+      blob: z.instanceof(Uint8Array),
+    })
     .optional(),
 });
 

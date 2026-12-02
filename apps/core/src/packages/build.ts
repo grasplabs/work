@@ -554,8 +554,9 @@ export const appPackageModules = async (
 };
 
 /**
- * Where the blob of the package types kept under `key` is: the entry
- * there holds all but the blob (`packageTypesSchema`).
+ * Where the object of the package types kept under `key` is (their list,
+ * then their files): the entry there is its head alone, its size and
+ * SHA-256 (`packageTypesBlobSchema`).
  */
 const blobKeyOf = (key: string): string => key.replace(/\.json$/u, ".blob");
 
@@ -627,7 +628,7 @@ const typesOf = async (
   types: PackageTypesLock,
   blobKey: string,
   again = true
-): Promise<z.infer<typeof packageTypesSchema>> => {
+): Promise<z.infer<typeof packageTypesBlobSchema>> => {
   const stored = new Map([
     ...(await storedPackagesOf(env, whose, lock)),
     ...(await storedTypesOnlyOf(env, whose, types)),
@@ -688,14 +689,12 @@ const typesOf = async (
       return await typesOf(env, whose, lock, types, blobKey, false);
     }
     const { ok: _, ...answered } = answer.data;
-    // What the builder says of its blob is checked like any input.
+    // What the builder says of its object is checked like any input.
     if (
       upload === undefined ||
       said?.size !== answered.size ||
       said.sha256 !== answered.sha256 ||
-      received !== answered.size ||
-      answered.files.reduce((total, [, size]) => total + size, 0) !==
-        answered.size
+      received !== answered.size
     ) {
       throw new Error("The package builder's types aren't what it said.");
     }
@@ -709,11 +708,11 @@ const typesOf = async (
   }
 };
 
-/** The blob of `types`, kept at `blobKey`: none where it is gone or isn't the one its SHA-256 names. */
+/** The object `head` names, kept at `blobKey`: none where it is gone or isn't the one its SHA-256 names. */
 const typesBlobOf = async (
   env: PackageBuildEnv,
   blobKey: string,
-  types: z.infer<typeof packageTypesSchema>
+  types: z.infer<typeof packageTypesBlobSchema>
 ): Promise<Uint8Array | undefined> => {
   const object = await env.FILES.get(blobKey);
   if (object === null) {
@@ -735,37 +734,58 @@ const typesKeysOf = async (
 };
 
 /**
- * The small entry graph `graphHash`'s package types are kept under: all
- * but their blob, which names it by its SHA-256 and size. One read, the
- * test of whether they are kept; none where they aren't, or where it
- * can't be read now (logged).
+ * The head graph `graphHash`'s package types are kept under: their
+ * object's size and SHA-256, a hundred bytes or so. One read, the test
+ * of whether they are kept; none where they aren't, or where it can't be
+ * read now (logged).
  */
 const keptTypesEntry = async (
   env: PackageBuildEnv,
   graphHash: string
-): Promise<z.infer<typeof packageTypesSchema> | undefined> => {
+): Promise<z.infer<typeof packageTypesBlobSchema> | undefined> => {
   try {
     const { key } = await typesKeysOf(graphHash);
     const text = await readCache(env, key);
     return text === undefined
       ? undefined
-      : packageTypesSchema.parse(JSON.parse(text));
+      : packageTypesBlobSchema.parse(JSON.parse(text));
   } catch (error) {
     log.warn("packages.types_unread", { graphHash, ...errorFields(error) });
     return undefined;
   }
 };
 
-/** `entry`'s types whole, its blob read beside it: none where it can't be read now, or isn't the one it names (logged). */
+/**
+ * The types `head` names, whole: their object read, its list and then
+ * their files (`packageTypesSchema`), the SHA-256 naming them all. None
+ * where it can't be read now, or isn't the one it names (logged).
+ */
 const withKeptBlob = async (
   env: PackageBuildEnv,
   graphHash: string,
-  entry: z.infer<typeof packageTypesSchema>
+  head: z.infer<typeof packageTypesBlobSchema>
 ): Promise<PackageTypes | undefined> => {
   try {
     const { blobKey } = await typesKeysOf(graphHash);
-    const blob = await typesBlobOf(env, blobKey, entry);
-    return blob === undefined ? undefined : { ...entry, blob };
+    const object = await typesBlobOf(env, blobKey, head);
+    if (object === undefined) {
+      return undefined;
+    }
+    const length = new DataView(
+      object.buffer,
+      object.byteOffset,
+      object.byteLength
+    ).getUint32(0, true);
+    const list = packageTypesSchema.parse(
+      JSON.parse(new TextDecoder().decode(object.subarray(4, 4 + length)))
+    );
+    const blob = object.subarray(4 + length);
+    return {
+      ...list,
+      size: blob.byteLength,
+      sha256: head.sha256,
+      blob,
+    };
   } catch (error) {
     log.warn("packages.types_unread", { graphHash, ...errorFields(error) });
     return undefined;
@@ -874,8 +894,8 @@ export const preparedInBackground = async (
  */
 export interface PackageTypesNow {
   readonly graphHash: string;
-  /** All but their blob, where they are kept: what keys a check. */
-  readonly entry: z.infer<typeof packageTypesSchema> | undefined;
+  /** Their object's head, where they are kept: what keys a check, its SHA-256. */
+  readonly entry: z.infer<typeof packageTypesBlobSchema> | undefined;
   /** Their types whole, the blob read once: none where they aren't kept, or the blob can't be read now. */
   readonly types: () => Promise<PackageTypes | undefined>;
   /** Whether they were kept and yet a check was handed none: the blob couldn't be read. */

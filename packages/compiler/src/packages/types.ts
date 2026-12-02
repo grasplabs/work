@@ -5,7 +5,8 @@
  * pinned types-only part (`PackageTypesLock`), its declaration files as stored
  * (stored.ts) and its package.json, which TypeScript resolves them by,
  * read in the package builder's isolate as builds read packages, and
- * written back as one blob, which core keeps whole. The kit's types for
+ * written back as one object, their list and then their files, which
+ * core keeps whole beside its small head (size and SHA-256). The kit's types for
  * React and React DOM stand in for any copy a package has (`kitTyped`).
  *
  * An entry is typed loosely (`loose`), as a module of no declared types,
@@ -289,24 +290,27 @@ export const packageTypesOf = async (
     const [first, ...rest] = damaged;
     return { ok: false, corrupt: [first ?? "", ...rest] };
   }
-  const blob = joined(parts);
+  // One object: the list, then the files it lists.
+  const list = encoder.encode(
+    JSON.stringify({
+      entries,
+      direct: Object.fromEntries([...kept].flatMap((name) => rootsOf(name))),
+      edges: Object.fromEntries(
+        [...handed].map((key) => [key, packages[key]?.dependencies ?? {}])
+      ),
+      loose,
+      tooLarge,
+      files,
+    })
+  );
+  const length = new Uint8Array(4);
+  new DataView(length.buffer).setUint32(0, list.byteLength, true);
+  const blob = joined([length, list, ...parts]);
   const sha256 = await sha256HexOfBytes(blob);
   await begin({ size: blob.byteLength, sha256 });
   for (let at = 0; at < blob.byteLength; at += chunkBytes) {
     // oxlint-disable-next-line no-await-in-loop -- in order: core streams each piece after the last
     await write(blob.subarray(at, at + chunkBytes));
   }
-  return {
-    ok: true,
-    entries,
-    direct: Object.fromEntries([...kept].flatMap((name) => rootsOf(name))),
-    edges: Object.fromEntries(
-      [...handed].map((key) => [key, packages[key]?.dependencies ?? {}])
-    ),
-    loose,
-    tooLarge,
-    files,
-    size: blob.byteLength,
-    sha256,
-  };
+  return { ok: true, size: blob.byteLength, sha256 };
 };

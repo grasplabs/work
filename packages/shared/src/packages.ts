@@ -715,25 +715,32 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
 export type PackageBuildAnswer = z.infer<typeof packageBuildAnswerSchema>;
 
 /**
- * The blob of a lock's package types the builder writes, said before its
- * first piece: its size and SHA-256, which storage checks it against.
+ * The head of a lock's package types: the size and SHA-256 of their one
+ * object (`[u32 length][the list, packageTypesSchema][each file]`), which
+ * the builder says before its first piece and storage checks it against.
+ * What core keeps beside the object, the one read that tells whether the
+ * types are kept, and what keys a check of them: the SHA-256 names all.
  */
 export const packageTypesBlobSchema = z.strictObject({
-  size: z.number().int().min(0).max(packageLimits.checkTypesBytes),
+  size: z
+    .number()
+    .int()
+    .min(0)
+    .max(packageLimits.checkTypesBytes + packageLimits.indexBytes),
   sha256: z.string().regex(/^[0-9a-f]{64}$/u),
 });
 
 /**
- * The types of a lock's packages, for the type check of the App code that
- * imports them (the compiler's `packages/types.ts`): how the packages
- * link (`direct`, `edges`, as the lock has them), the entries typed
- * loosely, because their package has no types among the App's approved
- * packages (`loose`), or because its types with the others' are more
- * than a check is handed (`tooLarge`), and the blob (`packageTypesBlobSchema`) of each
- * declaration file and package.json, in the order `files` lists them by
- * `<name@version>/<path>` and size.
+ * The list at the start of a lock's package types' object, for the type
+ * check of the App code that imports them (the compiler's
+ * `packages/types.ts`): how the packages link (`direct`, `edges`, as the
+ * lock has them), the entries typed loosely, because their package has
+ * no types among the App's approved packages (`loose`), or because its
+ * types with the others' are more than a check is handed (`tooLarge`),
+ * and each declaration file and package.json after it, in the order
+ * `files` lists them by `<name@version>/<path>` and size.
  */
-export const packageTypesSchema = packageTypesBlobSchema.extend({
+export const packageTypesSchema = z.strictObject({
   entries: z.array(packageEntrySchema).max(256),
   direct: z.record(z.string(), z.string()),
   edges: z.record(z.string(), z.record(z.string(), z.string())),
@@ -745,12 +752,12 @@ export const packageTypesSchema = packageTypesBlobSchema.extend({
 });
 
 /**
- * What the builder answers for the types of a lock's packages: them
- * (`packageTypesSchema`), the blob written piece by piece; or the stored
- * packages it read back other than stored.
+ * What the builder answers for the types of a lock's packages: their
+ * object's head (`packageTypesBlobSchema`), the object written piece by
+ * piece; or the stored packages it read back other than stored.
  */
 export const packageTypesAnswerSchema = z.discriminatedUnion("ok", [
-  packageTypesSchema.extend({ ok: z.literal(true) }),
+  packageTypesBlobSchema.extend({ ok: z.literal(true) }),
   z.strictObject({
     ok: z.literal(false),
     corrupt: z.array(z.string().max(512)).min(1),

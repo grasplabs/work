@@ -276,8 +276,9 @@ const checkAnswerSchema = z.object({
 
 /**
  * `request` as a part of its check's key: each file by its path and its
- * bytes' SHA-256, in the request's order, and its packages' types but for
- * their blob, which their SHA-256 names. Hashing copies a file's bytes,
+ * bytes' SHA-256, in the request's order, and its packages' types by the
+ * SHA-256 of their object, which names them all (packages/build.ts
+ * `PackageTypesNow`). Hashing copies a file's bytes,
  * so it goes one file at a time: at most one file's copy at once, never
  * a copy of the App's text. A file that isn't bytes is refused, never
  * hashed as another (an empty file).
@@ -292,7 +293,7 @@ export const requestKeyPart = async ({
 }): Promise<
   Omit<TypeCheckRequest, "files" | "packages"> & {
     files: [string, string][];
-    packages?: Omit<PackageTypes, "blob">;
+    packages?: string;
   }
 > => {
   const digests: [string, string][] = [];
@@ -303,11 +304,9 @@ export const requestKeyPart = async ({
     // oxlint-disable-next-line no-await-in-loop -- one file's copy at a time
     digests.push([path, await sha256HexOfBytes(bytes)]);
   }
-  if (packages === undefined) {
-    return { ...rest, files: digests };
-  }
-  const { blob: _, ...types } = packages;
-  return { ...rest, files: digests, packages: types };
+  return packages === undefined
+    ? { ...rest, files: digests }
+    : { ...rest, files: digests, packages: packages.sha256 };
 };
 
 /** The SHA-256 of no bytes: a loose check's blob of package types (`loosely`). */
@@ -1397,10 +1396,20 @@ export const compiledPreview = async (
       // Keyed by the types' small entry: their blob is read only should a
       // part run, and a part run without it is kept by no one.
       const handle = await types?.();
-      const keyedBy =
+      const keyedBy: PackageTypes | undefined =
         handle?.entry === undefined
           ? undefined
-          : { ...handle.entry, blob: new Uint8Array() };
+          : {
+              entries: [],
+              direct: {},
+              edges: {},
+              loose: [],
+              tooLarge: [],
+              files: [],
+              size: 0,
+              sha256: handle.entry.sha256,
+              blob: new Uint8Array(),
+            };
       const requests = plan.requests.map((request) =>
         keyedBy === undefined ? request : { ...request, packages: keyedBy }
       );
