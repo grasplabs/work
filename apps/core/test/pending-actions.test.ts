@@ -10,6 +10,7 @@ import { bindingsFor } from "../src/bindings.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { connectionIn, newChat } from "./contexts.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import {
@@ -79,7 +80,7 @@ const setUp = async () => {
 
 /** The one held action waiting for `someone`. */
 const heldFor = async (someone: Person): Promise<PendingAction> => {
-  const [held, ...others] = await someone.api.pendingActions.list();
+  const [held, ...others] = await inboxHeld(someone);
   if (held === undefined || others.length > 0) {
     throw new Error("Expected one held action");
   }
@@ -124,7 +125,7 @@ describe("a side effect an agent asks for in chat", () => {
       again,
       repeat: repeat.output,
       after: await mail.did(),
-      waiting: await owner.api.pendingActions.list(),
+      waiting: await inboxHeld(owner),
     }).toStrictEqual({
       asked: held.id,
       shown: JSON.stringify(invoiceMail),
@@ -162,8 +163,8 @@ describe("a side effect an agent asks for in chat", () => {
     const { core } = await openRpc(staffSession);
     const staff = { api: core.authenticate() };
     const others = {
-      otherList: await other.api.pendingActions.list(),
-      staffList: await outcome(staff.api.pendingActions.list()),
+      otherList: await inboxHeld(other),
+      staffList: await outcome(inboxHeld(staff)),
       other: await confirm(other, held),
       staff: await confirm(staff, held),
       otherDecline: await outcome(other.api.pendingActions.decline(held.id)),
@@ -193,7 +194,7 @@ describe("a side effect an agent asks for in chat", () => {
     const held = await heldFor(owner);
     await admin.api.permissions.revoke(permissionId);
     const revoked = await confirm(owner, held);
-    const stillWaiting = await owner.api.pendingActions.list();
+    const stillWaiting = await inboxHeld(owner);
     expect({
       revoked,
       sent: await mail.did(),
@@ -222,7 +223,7 @@ describe("a side effect an agent asks for in chat", () => {
     const held = await heldFor(owner);
     await owner.api.pendingActions.decline(held.id);
     expect({
-      waiting: await owner.api.pendingActions.list(),
+      waiting: await inboxHeld(owner),
       confirmed: await confirm(owner, held),
       sent: await mail.did(),
     }).toStrictEqual({

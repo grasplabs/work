@@ -3,6 +3,7 @@ import {
   unknownOutcomeListLimit,
 } from "@grasp-os/shared/connect";
 import type {
+  PendingAction,
   UnknownOutcome,
   UnknownOutcomeCursor,
 } from "@grasp-os/shared/connect";
@@ -43,7 +44,8 @@ import type { WorkflowResourcesRpc } from "./workflow-resources-rpc.ts";
 // What waits on a person, in one feed (@grasp-os/shared/waiting). It
 // keeps nothing of its own: each part is read through the namespace the
 // person reaches it by anyway, with that namespace's checks, so the feed
-// can't show anyone more than those do; a verdict is that namespace's own
+// can't show anyone more than those do; what connect holds for them is
+// read as their chats' follows read it (pending-actions.ts `heldInGrasp`); a verdict is that namespace's own
 // call, which checks again and audits as it always does. What the feed
 // decides itself is only whom a kind waits on, where its namespace
 // lists more than that: permission requests (listed for builders too)
@@ -55,7 +57,9 @@ import type { WorkflowResourcesRpc } from "./workflow-resources-rpc.ts";
 
 /** The namespaces the feed is read from and acts through: the session's own. */
 export interface WaitingSources {
-  pendingActions: PendingActionsRpc;
+  /** What connect holds for the person (pending-actions.ts `heldInGrasp`). */
+  held: (person: Identity) => Promise<PendingAction[]>;
+  pendingActions: Pick<PendingActionsRpc, "confirm" | "decline">;
   unknownOutcomes: UnknownOutcomesRpc;
   permissions: PermissionsRpc;
   apps: AppsRpc;
@@ -300,8 +304,8 @@ const connectionItems = async (
 };
 
 const parts: Parts = {
-  held: async ({ pendingActions }, { forMe }) => {
-    const held = await pendingActions.list();
+  held: async (sources, { person, forMe }) => {
+    const held = await sources.held(person);
     return {
       items: held.map((action) => ({
         kind: "heldWrite",

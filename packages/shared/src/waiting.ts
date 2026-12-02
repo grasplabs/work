@@ -281,8 +281,8 @@ export interface WaitingSettled {
 /** What waits on the signed-in person, and their verdicts on it. */
 export interface WaitingApi {
   /**
-   * Everything that waits on the person now, each kind as its own API
-   * lists it for them: permission requests and apps to approve only for
+   * Everything that waits on the person now, each kind as Grasp lists
+   * it for them: permission requests and apps to approve only for
    * the organization's own admins. Reading it marks nothing read.
    */
   list: () => Promise<WaitingFeed>;
