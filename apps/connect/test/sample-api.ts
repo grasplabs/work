@@ -12,6 +12,7 @@ import { beforeEach } from "vite-plus/test";
 
 import { maxEgressResponseBytes } from "../src/egress.ts";
 import { sampleHost, storageHost } from "./fixtures/sample-connector.ts";
+import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
 import {
   sampleCookieHost,
   sampleCookieName,
@@ -208,6 +209,13 @@ export const fakeSampleApi = () => {
         status: 204,
         headers: { "set-cookie": `${sampleCookieName}=a-session` },
       });
+    }
+    // The app that declares events (sample-deals): its account lookup.
+    if (
+      url.hostname === sampleDealsHost &&
+      url.pathname === "/api/v2/users/me"
+    ) {
+      return Response.json({ data: { id: "deals-api" } });
     }
     // An app on a host of its own (sample-host): its account lookup.
     if (url.hostname === sampleHostHost && url.pathname === "/v1/whoami") {
