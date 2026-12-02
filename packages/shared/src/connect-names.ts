@@ -1,15 +1,6 @@
-import { z } from "zod";
-
-// Apart from connect.ts, which re-exports them: the web app checks these in
+// Apart from connect.ts, which re-exports them: the web app reads these in
 // its addresses before a page loads, without the rest of the connector
 // layer's schemas.
-
-/**
- * The suites a person connects through OAuth, pinned to the organization's
- * own tenant: the IdPs people sign in with.
- */
-export const oauthProviderSchema = z.enum(["microsoft", "google"]);
-export type OAuthProvider = z.infer<typeof oauthProviderSchema>;
 
 /**
  * Grasp's kinds of app, in the order the Integrations page lists them. Each

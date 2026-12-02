@@ -82,6 +82,8 @@ const entry = (
   group: "Other",
   auth: "managed",
   offered: true,
+  // A native entry here is a suite's, as connect marks it.
+  ...(source === "native" && { suite: true }),
 });
 
 const person = (change: Partial<Identity> = {}): Identity => ({
@@ -580,6 +582,7 @@ describe("an app's panel", () => {
         id: "c1",
         source: "native",
         provider: "microsoft",
+        suite: true,
         name: "Microsoft 365",
         scope: "personal",
         status: "needs_reauth",
@@ -604,6 +607,7 @@ describe("an app's panel", () => {
         id: "c1",
         source: "native",
         provider: "microsoft",
+        suite: true,
         name: "Microsoft 365",
         scope: "personal",
         status: "active",

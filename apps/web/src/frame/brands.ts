@@ -1,4 +1,3 @@
-import type { OAuthProvider } from "@grasp-os/shared/connect";
 // The marks the product draws itself, other companies' own, in one module
 // for the whole app: Grasp's own connectors (`brands`: core serves no logo
 // for them, their `CatalogEntry.logo` is null, unlike a Composio
@@ -230,7 +229,7 @@ export const placeMarks: Readonly<Record<string, IconData>> = {
 export const brands = {
   microsoft: { logo: BrandMicrosoft, name: "Microsoft" },
   google: { logo: BrandGoogle, name: "Google" },
-} as const satisfies Record<OAuthProvider, { logo: IconData; name: string }>;
+} as const satisfies Record<string, { logo: IconData; name: string }>;
 
 /** A connector with a mark of its own. */
 export type Brand = keyof typeof brands;

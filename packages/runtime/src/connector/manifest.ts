@@ -3,10 +3,8 @@ import {
   actionShowsSchema,
   appProviderSchema,
   connectorKeyHeaderSchema,
-  connectorProviderSchema,
   connectorTitleSchema,
   connectorUrlMaxLength,
-  oauthProviderSchema,
   toolReachSchema,
   urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
@@ -417,13 +415,14 @@ export const connectorManifestSchema = z
     title: connectorTitleSchema.optional(),
     /**
      * Whose token or key a call gets: a connection with this provider's.
-     * A suite (`microsoft`, `google`) or an app with its own record.
+     * An app with its own record (a suite's among them: `isSuite`).
      */
-    provider: z.union([connectorProviderSchema, urlConnectorIdSchema]),
+    provider: z.union([appProviderSchema, urlConnectorIdSchema]),
     /**
      * An app's provider record: how a person signs in to it (sign-in.ts).
-     * Required for an app; a suite's connector may leave it to connect's
-     * own config for the suite, which wins while connect has one.
+     * Required for an app; a connector of the old kit may leave it to the
+     * suite whose connections it runs on, whose connector in the release
+     * carries it (`recordlessConnectors`).
      */
     signIn: signInSchema.optional(),
     /** The OAuth scopes its actions need, all among those connect asks for. */
@@ -462,9 +461,7 @@ export const connectorManifestSchema = z
   .refine(
     ({ name, title, provider, signIn, mcp }) =>
       mcp === undefined
-        ? (signIn !== undefined ||
-            oauthProviderSchema.safeParse(provider).success) &&
-          !urlConnectorIdSchema.safeParse(name).success &&
+        ? !urlConnectorIdSchema.safeParse(name).success &&
           !urlConnectorIdSchema.safeParse(provider).success
         : provider === name &&
           (appProviderSchema.safeParse(name).success ||
@@ -472,11 +469,13 @@ export const connectorManifestSchema = z
           signIn === undefined &&
           title !== undefined,
     // An MCP server's sign-in is its own, learned from it: the connection
-    // is to the connector, by its name, which is never a suite's or
-    // another reserved provider's. A connector made from a URL is one of
-    // these, by its ID, which no other connector takes as its name or
-    // its provider.
-    "An app's connector carries its provider record, and one serving an MCP server none, as its own provider by an app's name or a URL-made connector's ID, with its title"
+    // is to the connector, by its name, which is never a reserved
+    // provider's (nor, in a release, another connector's provider:
+    // `shadowingConnectors`). A connector made from a URL is one of these,
+    // by its ID, which no other connector takes as its name or its
+    // provider. Whether a connector without a record has a suite's to run
+    // on is the release's to say (`recordlessConnectors`).
+    "A connector serving an MCP server carries no provider record, as its own provider by an app's name or a URL-made connector's ID, with its title"
   )
   .refine(
     ({ mcp, hosts, scopes, actions, syncs = {} }) =>
@@ -671,10 +670,51 @@ export const connectorManifestSchema = z
 export type ConnectorManifest = z.infer<typeof connectorManifestSchema>;
 
 /**
+ * Whether `manifest`'s record pins its sign-in to the organization's own
+ * tenant (sign-in.ts `tenant`): its provider is then a suite, the
+ * organization's own place to sign in to, which the platform offers by
+ * that tenant. The release's suites are its connectors that say so, and
+ * no list of the platform's.
+ */
+export const isSuite = ({
+  signIn,
+}: Pick<ConnectorManifest, "signIn">): boolean =>
+  signIn?.kind === "oauth2" && signIn.tenant !== undefined;
+
+/**
+ * The connectors among `manifests` with no provider record that no suite's
+ * record among them signs in for: one of the old kit runs on a suite's
+ * connections, which name it as their server (connect's sample
+ * connectors, until GRA-2329), and any other would have no way to sign
+ * in. A release holds none (connect's build.ts).
+ */
+export const recordlessConnectors = (
+  manifests: readonly ConnectorManifest[]
+): string[] =>
+  manifests
+    .filter(
+      ({ provider, signIn, mcp }) =>
+        signIn === undefined &&
+        mcp === undefined &&
+        !manifests.some(
+          (other) => other.provider === provider && isSuite(other)
+        )
+    )
+    .map(({ name }) => name);
+
+/**
  * The connectors among `manifests` that serve an MCP server under a name
  * another connector has as its provider: a connection to one, by its
  * name, would be taken for a connection to that provider. A release holds
- * none (connect's build.ts).
+ * none (connect's build.ts, and again as connect loads it).
+ *
+ * A suite's name is an app's, and only the release says which names are
+ * suites: a release without a suite's connector holds none of its
+ * connections' provider to compare with, so this can't refuse an MCP
+ * connector taking that name there. No rule without a list of vendors'
+ * names closes that, so it stays a release check: connector code an
+ * organization writes (GRA-1378) must be held to these checks against the
+ * release it runs beside before any of it is loaded.
  */
 export const shadowingConnectors = (
   manifests: readonly ConnectorManifest[]

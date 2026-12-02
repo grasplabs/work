@@ -43,6 +43,7 @@ import {
   connectorManifestSchema,
   fixtureVendor,
   fixturesSchema,
+  recordlessConnectors,
   shadowingConnectors,
   sharedMcpServers,
 } from "@grasp-os/runtime/connector";
@@ -629,6 +630,14 @@ export const buildConnectors = async (
   const [shared] = sharedMcpServers(connectors.map(({ manifest }) => manifest));
   if (shared !== undefined) {
     throw new Error(`${shared.join(" and ")} serve one MCP server`);
+  }
+  const [recordless] = recordlessConnectors(
+    connectors.map(({ manifest }) => manifest)
+  );
+  if (recordless !== undefined) {
+    throw new Error(
+      `${recordless} carries no provider record, and no suite's signs in for it`
+    );
   }
   mkdirSync(path.dirname(outFile), { recursive: true });
   writeFileSync(outFile, `export default ${JSON.stringify(connectors)};\n`);

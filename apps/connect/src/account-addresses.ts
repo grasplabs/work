@@ -1,4 +1,3 @@
-import type { OAuthProvider } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
@@ -70,10 +69,7 @@ export interface AccountAddresses {
 
 /** Where each provider says an account's addresses, and how to read them. */
 const lookups: Readonly<
-  Record<
-    OAuthProvider,
-    { url: string; read: (body: unknown) => AccountAddresses }
-  >
+  Record<string, { url: string; read: (body: unknown) => AccountAddresses }>
 > = {
   microsoft: {
     url: "https://graph.microsoft.com/v1.0/me?$select=mail,proxyAddresses",
@@ -117,13 +113,19 @@ const addressesIn = (listed: readonly string[]): string[] => {
  * The addresses of the account `accessToken` is for, as its provider
  * says: those it receives mail at and those it sends as; undefined when
  * the lookup fails, so a reconnect keeps what was read before and a new
- * connection records that nothing was read.
+ * connection records that nothing was read, and for a provider with no
+ * lookup here.
  */
 export const accountAddressesOf = async (
-  provider: OAuthProvider,
+  provider: string,
   accessToken: string
 ): Promise<AccountAddresses | undefined> => {
-  const lookup = lookups[provider];
+  const lookup = Object.hasOwn(lookups, provider)
+    ? lookups[provider]
+    : undefined;
+  if (lookup === undefined) {
+    return undefined;
+  }
   try {
     const response = await fetch(lookup.url, {
       headers: {

@@ -16,7 +16,6 @@ import {
   finishConnectionSchema,
   flowReturnSchema,
   oauthFlowLifetimeMs,
-  oauthProviderSchema,
   startConnectionSchema,
 } from "@grasp-os/shared/connect";
 import type {
@@ -45,7 +44,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { accountAddressesOf } from "./account-addresses.ts";
 import type { AccountAddresses } from "./account-addresses.ts";
 import { recordEventIf, recordEvents } from "./audit.ts";
-import { nativeConnector } from "./bundled-connectors.ts";
+import { nativeConnector, suiteRecord } from "./bundled-connectors.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
 import {
@@ -928,10 +927,9 @@ const keepAccount = async (
   // A suite's account's own addresses, read with the token just issued:
   // core counts mail to and from them as the account's
   // (account-addresses.ts). An app has none to read.
-  const suite = oauthProviderSchema.safeParse(provider.id);
   const addresses =
-    suite.success && "accessToken" in kept
-      ? await accountAddressesOf(suite.data, kept.accessToken)
+    suiteRecord(provider.id) !== undefined && "accessToken" in kept
+      ? await accountAddressesOf(provider.id, kept.accessToken)
       : undefined;
   try {
     // Stored as new when there is nothing to reconnect, or no longer:
@@ -1857,6 +1855,8 @@ export const listConnections = async (
     id: row.id,
     source: row.serverKind,
     provider: row.provider,
+    ...(row.serverKind === "native" &&
+      suiteRecord(row.provider) !== undefined && { suite: true }),
     name: http.get(row.id)?.name ?? reachedName({ ...row, connectorName }),
     scope: row.scope,
     status: row.status,

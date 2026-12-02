@@ -1,6 +1,5 @@
 import type { Team, Tool } from "@grasp-os/shared/brain";
 import type { AppRequest } from "@grasp-os/shared/connect";
-import type { OAuthProvider } from "@grasp-os/shared/connect-names";
 
 import { beyond, plain } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
@@ -16,7 +15,7 @@ import type { Integration } from "./integrations.ts";
 
 /** Why an app is recommended. */
 export type Reason =
-  | { kind: "suite"; suite: OAuthProvider }
+  | { kind: "suite"; suite: string }
   | { kind: "documents"; teams: string[] }
   | { kind: "asked"; people: number };
 
@@ -27,7 +26,7 @@ export interface Recommendation {
 
 /** What the reasons are read from. */
 export interface Known {
-  suites: readonly OAuthProvider[];
+  suites: readonly string[];
   tools: readonly Pick<Tool, "name" | "teamIds">[];
   teams: readonly Pick<Team, "id" | "name">[];
   requests: readonly Pick<AppRequest, "name" | "askers">[];

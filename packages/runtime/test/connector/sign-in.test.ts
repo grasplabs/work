@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { connectorManifestSchema } from "../../src/connector/manifest.ts";
+import {
+  connectorManifestSchema,
+  isSuite,
+  recordlessConnectors,
+} from "../../src/connector/manifest.ts";
 import { signInSchema, tenantKinds } from "../../src/connector/sign-in.ts";
 import type { SignInInput } from "../../src/connector/sign-in.ts";
 
@@ -28,6 +32,30 @@ const apiKey = {
   name: "Example",
   header: "x-api-key",
   account: { url: `https://${apiHost}/v1/me`, id: "/id" },
+} satisfies SignInInput;
+
+/** A record pinned to the tenant, its account from the ID token, as a suite's. */
+const pinned = {
+  kind: "oauth2",
+  name: "Suite",
+  authorizationEndpoint: "https://login.example.test/{tenant}/oauth2/authorize",
+  tokenEndpoint: "https://login.example.test/{tenant}/oauth2/token",
+  scopes: [
+    "openid",
+    "email",
+    "offline_access",
+    "Items.Read",
+    "Items.ReadWrite",
+  ],
+  authorizationParams: { domain_hint: "{tenant}" },
+  tenant: "guid",
+  idToken: {
+    issuer: "https://login.example.test/{tenant}/v2.0",
+    subject: "oid",
+    email: ["email"],
+    claims: { tid: "{tenant}" },
+    sameIssuer: ["idp"],
+  },
 } satisfies SignInInput;
 
 /** A manifest of an app's connector, with `fields` instead. */
@@ -218,48 +246,37 @@ describe("an app's provider record", () => {
           connectorManifestSchema.safeParse(manifest({ provider })).success
       )
     ).toStrictEqual([]);
-    // An app without its record, which connect couldn't sign in to.
-    expect(
-      connectorManifestSchema.safeParse(manifest({ signIn: undefined })).success
-    ).toBeFalsy();
-    // A suite's connector may carry its own, or leave it to connect's.
-    expect(
-      ["microsoft", "google"].map((provider) => [
-        connectorManifestSchema.safeParse(manifest({ provider })).success,
-        connectorManifestSchema.safeParse(
-          manifest({ provider, signIn: undefined, scopes: [] })
-        ).success,
-      ])
-    ).toStrictEqual([
-      [true, true],
-      [true, true],
+    // An app without its record, which connect couldn't sign in to: no
+    // release holds one. A connector of the old kit may leave its record
+    // to the suite whose connections it runs on, the release's connector
+    // whose record pins its sign-in to the tenant.
+    const parsed = (fields: Record<string, unknown>) =>
+      connectorManifestSchema.parse(manifest(fields));
+    const recordless = parsed({ name: "recordless", signIn: undefined });
+    const app = parsed({});
+    const suite = parsed({ name: "suite", signIn: pinned, scopes: [] });
+    expect({
+      alone: recordlessConnectors([recordless]),
+      besideAnApp: recordlessConnectors([recordless, app]),
+      besideASuite: recordlessConnectors([recordless, suite]),
+      ofAnotherProvider: recordlessConnectors([
+        recordless,
+        { ...suite, provider: "other" },
+      ]),
+    }).toStrictEqual({
+      alone: ["recordless"],
+      besideAnApp: ["recordless"],
+      besideASuite: [],
+      ofAnotherProvider: ["recordless"],
+    });
+    // The suites are the connectors whose record says so, and no others.
+    expect([app, suite, recordless].map(isSuite)).toStrictEqual([
+      false,
+      true,
+      false,
     ]);
   });
 });
-
-/** A record pinned to the tenant, its account from the ID token, as a suite's. */
-const pinned = {
-  kind: "oauth2",
-  name: "Suite",
-  authorizationEndpoint: "https://login.example.test/{tenant}/oauth2/authorize",
-  tokenEndpoint: "https://login.example.test/{tenant}/oauth2/token",
-  scopes: [
-    "openid",
-    "email",
-    "offline_access",
-    "Items.Read",
-    "Items.ReadWrite",
-  ],
-  authorizationParams: { domain_hint: "{tenant}" },
-  tenant: "guid",
-  idToken: {
-    issuer: "https://login.example.test/{tenant}/v2.0",
-    subject: "oid",
-    email: ["email"],
-    claims: { tid: "{tenant}" },
-    sameIssuer: ["idp"],
-  },
-} satisfies SignInInput;
 
 const accepts = (record: Record<string, unknown>): boolean =>
   signInSchema.safeParse({ ...pinned, ...record }).success;

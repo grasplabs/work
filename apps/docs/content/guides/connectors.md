@@ -461,7 +461,7 @@ A login's connections are shared ones, made by an admin: the account it names ha
 
 ### A suite's sign-in
 
-A vendor whose accounts belong to a company's own tenant (a directory, a workspace domain) can say what pins the sign-in to it, and more, in the same `auth.oauth2`. Pinning works only for a provider the deployment has a tenant for: today Grasp has one for `microsoft` (the Entra tenant ID) and `google` (the hosted domain), from the deployment's sign-in, and for no other provider. Microsoft 365's and Google Workspace's connectors declare their own, and their clients are their entries in `APP_OAUTH_CLIENTS`, as an app's are.
+A vendor whose accounts belong to a company's own tenant (a directory, a workspace domain) can say what pins the sign-in to it, and more, in the same `auth.oauth2`. Pinning works only for a provider the deployment has a tenant for: today Grasp has one for `microsoft` (the Entra tenant ID) and `google` (the hosted domain), from the deployment's sign-in, and for no other provider. Microsoft 365's and Google Workspace's connectors declare their own, and their clients are their entries in `APP_OAUTH_CLIENTS`, as an app's are. A connector whose sign-in declares a `tenant` makes its provider a suite: Grasp tells which providers of a release are suites by these declarations.
 
 - `tenant`: the kind of the organization's tenant at the vendor, `"guid"` or `"domain"`. Connect fills `{tenant}` in the endpoints' paths (never their hosts), in `params`, and in the ID token's issuer and claims with the organization's own tenant, in lower case.
 - `params`: parameters the authorization request adds, such as `prompt`. A record may not set the redirect URI, the state, PKCE, the client, the scopes or the response mode.

@@ -1,5 +1,4 @@
 import type { OrganizationProviderId } from "@grasp-os/shared/ai-providers";
-import type { OAuthProvider } from "@grasp-os/shared/connect";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 
 import {
@@ -22,7 +21,7 @@ import {
 const suites = {
   microsoft: { logo: MicrosoftLogo, name: "Microsoft" },
   google: { logo: GoogleLogo, name: "Google" },
-} as const satisfies Record<OAuthProvider, { logo: IconData; name: string }>;
+} as const satisfies Record<string, { logo: IconData; name: string }>;
 
 /**
  * Each mark the product draws, by the connector's or toolkit's id exactly:

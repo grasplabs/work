@@ -5,7 +5,7 @@ import {
   withTenant,
 } from "@grasp-os/runtime/connector";
 import type { AccountLookup, IdTokenCheck } from "@grasp-os/runtime/connector";
-import { connectorProviderSchema } from "@grasp-os/shared/connect";
+import { appProviderSchema } from "@grasp-os/shared/connect";
 import { directoryProviderSchema } from "@grasp-os/shared/directory";
 import type { DirectoryProvider } from "@grasp-os/shared/directory";
 import { placesProviderSchema } from "@grasp-os/shared/document-places";
@@ -985,7 +985,7 @@ export const providerFor = (id: string): ProviderConfig | undefined => {
   if (hr.success) {
     return hrProviders[hr.data];
   }
-  const record = connectorProviderSchema.safeParse(id).success
+  const record = appProviderSchema.safeParse(id).success
     ? appRecord(id)
     : undefined;
   return record === undefined ? undefined : appProvider(record);

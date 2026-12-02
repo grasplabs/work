@@ -134,6 +134,10 @@ describe("the catalog", () => {
       ["composio", "acme_erp", "Acme ERP"],
       ["composio", "notion", "Notion"],
     ]);
+    // The suites, as their connectors say they are: no other entry.
+    expect(
+      listed.entries.filter(({ suite }) => suite === true).map(({ id }) => id)
+    ).toStrictEqual(["microsoft", "google"]);
     expect(listed.entries.find(({ id }) => id === "hubspot")).toStrictEqual({
       source: "composio",
       id: "hubspot",

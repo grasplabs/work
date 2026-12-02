@@ -196,6 +196,8 @@ describe("finishing a connection", () => {
       {
         id: connectionId,
         provider: "microsoft",
+        // A suite's, which its person signs in to again here.
+        suite: true,
         scope: "personal",
         status: "active",
         connectedBy: anna.userId,

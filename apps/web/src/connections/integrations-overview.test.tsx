@@ -52,6 +52,8 @@ const entry = (
   group: "Chat",
   auth: "managed",
   offered: true,
+  // A native entry here is a suite's, as connect marks it.
+  ...(source === "native" && { suite: true }),
 });
 
 const connection = (
@@ -61,6 +63,8 @@ const connection = (
   id: `c-${provider}`,
   source: "native",
   provider,
+  // A native connection here is a suite's, as connect marks it.
+  suite: true,
   name: provider,
   scope: "shared",
   status: "active",

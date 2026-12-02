@@ -2,13 +2,11 @@ import {
   canSignInAgain,
   composioConsentText,
   composioKeyConsentText,
-  oauthProviderSchema,
 } from "@grasp-os/shared/connect";
 import type {
   CatalogTool,
   ConnectionScope,
   ListedConnection,
-  OAuthProvider,
   ToolkitKeyField,
 } from "@grasp-os/shared/connect";
 import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
@@ -93,9 +91,10 @@ export const goTo = (started: { url: string } | undefined): void => {
  * Whether this person can start connecting `integration`: never Grasp
  * staff, never an entry that isn't offered (core refuses admins too), never
  * one that needs the organization's own sign-in app (connect refuses it);
- * a native provider or a connector made from a URL for anyone, a Composio
- * toolkit and a connector reached through the company network for admins
- * (connect takes only a shared connection there, which only admins make).
+ * a native suite's (`suite`) or a connector made from a URL for anyone, a
+ * Composio toolkit and a connector reached through the company network for
+ * admins (connect takes only a shared connection there, which only admins
+ * make).
  */
 export const canConnect = (
   integration: Integration,
@@ -108,7 +107,7 @@ export const canConnect = (
     return isAdmin(identity.role);
   }
   if (integration.source === "native") {
-    return oauthProviderSchema.safeParse(integration.id).success;
+    return integration.suite === true;
   }
   return integration.source === "connector" || isAdmin(identity.role);
 };
@@ -369,7 +368,7 @@ const Parts = ({
  * Where a native provider's sign-in page is, shown as the prototype shows
  * it: the host connect sends the browser to (apps/connect/src/providers.ts).
  */
-const signInHosts: Readonly<Record<OAuthProvider, string>> = {
+const signInHosts: Readonly<Record<string, string>> = {
   microsoft: "login.microsoftonline.com",
   google: "accounts.google.com",
 };
@@ -386,8 +385,9 @@ export const signInHostOf = (integration: Integration): string | undefined => {
   if (integration.source !== "native") {
     return undefined;
   }
-  const provider = oauthProviderSchema.safeParse(integration.id);
-  return provider.success ? signInHosts[provider.data] : undefined;
+  return Object.hasOwn(signInHosts, integration.id)
+    ? signInHosts[integration.id]
+    : undefined;
 };
 
 /** An admin's choice: connect for themselves, or for everyone, on one control. */
