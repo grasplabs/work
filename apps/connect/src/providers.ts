@@ -1,6 +1,7 @@
 import {
   filledHost,
   hostTemplateOf,
+  openIdScopes,
   tenantKinds,
   withTenant,
 } from "@grasp-os/runtime/connector";
@@ -1064,9 +1065,6 @@ export const grantedAsAsked = (
     granted.required.every((each) => scopes.has(rightKey(each)))
   );
 };
-
-/** The OpenID scopes (OpenID Connect Core §5.4, §11). */
-const openIdScopes = ["openid", "profile", "email", "offline_access"];
 
 /**
  * The OpenID scopes, which `provider`'s answer may leave out, by their

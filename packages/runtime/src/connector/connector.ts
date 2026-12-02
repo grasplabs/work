@@ -157,6 +157,7 @@ export {
   endpointHost,
   keyHeaderSchema,
   loginPlaceholderOf,
+  openIdScopes,
   plainEndpointSchema,
   reservedAuthorizationParams,
   scopeToken,

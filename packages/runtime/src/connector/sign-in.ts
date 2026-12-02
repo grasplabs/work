@@ -295,6 +295,17 @@ const idTokenSchema = z.strictObject({
 });
 export type IdTokenCheck = z.infer<typeof idTokenSchema>;
 
+/**
+ * The OpenID scopes (OpenID Connect Core §5.4, §11), which a token
+ * answer may leave out, or name otherwise (`scopeAliases`).
+ */
+export const openIdScopes: readonly string[] = [
+  "openid",
+  "profile",
+  "email",
+  "offline_access",
+];
+
 /** Scopes, each once. */
 const scopeListSchema = z
   .array(scopeSchema)
@@ -400,9 +411,9 @@ const oauth2SignInSchema = z
     /** A prefix a token answer may put on a scope, stripped as they're compared. */
     scopePrefix: endpointSchema.optional(),
     /**
-     * Other names a token answer may give one of its scopes, as a vendor
-     * may name OpenID's `email` by a URI of its own. Connect reads them
-     * only where the scope may be left out of an answer: OpenID's.
+     * Other names a token answer may give an OpenID scope among its
+     * scopes (`openIdScopes`), as a vendor may name `email` by a URI of its
+     * own: connect reads them where an answer may leave the scope out.
      */
     scopeAliases: z.record(scopeSchema, scopeListSchema).optional(),
     /** Scopes a renewal must hold, or its connection is asked to reconnect. */
@@ -533,13 +544,27 @@ const oauth2SignInSchema = z
     "A scope prefix is a URL ending in /, which no scope starts with"
   )
   .refine(
-    ({ scopes, scopeAliases = {} }) => {
+    ({ scopes, scopeAliases = {} }) =>
+      Object.keys(scopeAliases).every(
+        (scope) => openIdScopes.includes(scope) && scopes.includes(scope)
+      ),
+    // Connect reads them where an answer may leave a scope out: OpenID's.
+    "Only an OpenID scope among its scopes has aliases"
+  )
+  .refine(
+    ({ scopes, scopeAliases = {}, scopePrefix = "" }) => {
       const own = new Set(scopes.map((scope) => scope.toLowerCase()));
+      // As connect compares them: without case, and without the prefix.
+      const prefix = scopePrefix.toLowerCase();
       const aliases = Object.values(scopeAliases)
         .flat()
-        .map((alias) => alias.toLowerCase());
+        .map((alias) => {
+          const key = alias.toLowerCase();
+          return prefix !== "" && key.startsWith(prefix)
+            ? key.slice(prefix.length)
+            : key;
+        });
       return (
-        Object.keys(scopeAliases).every((scope) => scopes.includes(scope)) &&
         aliases.every((alias) => !own.has(alias)) &&
         new Set(aliases).size === aliases.length
       );

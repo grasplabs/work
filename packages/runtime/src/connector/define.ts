@@ -471,10 +471,10 @@ export type OAuth2Declaration = {
   /** A prefix the token answer may put on a scope (a URL ending in `/`). */
   scopePrefix?: string;
   /**
-   * Other names the token answer may give one of `scopes`, such as a URI
-   * of the vendor's own for OpenID's `email`: none of them a scope, and
-   * each for one scope only. Connect reads them for OpenID's scopes,
-   * which an answer may also leave out.
+   * Other names the token answer may give an OpenID scope among
+   * `scopes`, which an answer may also leave out, such as a URI of the
+   * vendor's own for `email`: none of them a scope, without case or
+   * `scopePrefix` either, and each for one scope only.
    */
   scopeAliases?: Readonly<Record<string, readonly string[]>>;
   /** Scopes a renewed token must hold, or its connection is asked to reconnect. */
