@@ -794,6 +794,30 @@ describe("Settings › Interviews", () => {
     });
   });
 
+  it("offers no reminder where Grasp sends no email, and says the reminders are the admin's", async () => {
+    await shown(byHand(manyLinks(3)));
+    const why = found('[role="checkbox"]', "Select Sales").getAttribute(
+      "aria-describedby"
+    );
+
+    expect({
+      send: hasButton("Send reminder"),
+      said: groupText("Teams").includes(
+        "Grasp sends no email here, so any reminder goes out by you."
+      ),
+      why:
+        why === null
+          ? null
+          : document.querySelector(`#${CSS.escape(why)}`)?.textContent,
+      reminder: groupText("Activity").includes("Grasp’s reminder"),
+    }).toStrictEqual({
+      send: false,
+      said: true,
+      why: "Grasp sends no email here, so it can't send a reminder.",
+      reminder: false,
+    });
+  });
+
   it("pages the links past 25 of them", async () => {
     await shown(byHand(manyLinks(40)));
     const first = namesOf("Links", 1);

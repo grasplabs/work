@@ -454,7 +454,9 @@ export const InterviewTeams = ({
         (ask) => ask.kind === "quiet" && ask.team === team.id && ask.nudged
       );
     let refused: string | undefined;
-    if (!runs) {
+    if (!view.mailSends) {
+      refused = t`Grasp sends no email here, so it can't send a reminder.`;
+    } else if (!runs) {
       refused = t`A reminder goes only on the days the interviews run.`;
     } else if (team.asked === 0) {
       // Counted as of the start of today: a team asked today shows no one yet.
@@ -512,23 +514,30 @@ export const InterviewTeams = ({
   return (
     <SettingsGroup
       actions={
-        <Button
-          disabled={count === 0}
-          // The press empties the selection: the button keeps the focus all the same.
-          focusableWhenDisabled
-          loadingText={t`Sending`}
-          onClick={send}
-          size="sm"
-        >
-          {count === 0
-            ? t`Send reminder`
-            : plural(count, {
-                one: "Send reminder to # team",
-                other: "Send reminder to # teams",
-              })}
-        </Button>
+        // Grasp's reminder is an email: none to send where it sends none.
+        view.mailSends ? (
+          <Button
+            disabled={count === 0}
+            // The press empties the selection: the button keeps the focus all the same.
+            focusableWhenDisabled
+            loadingText={t`Sending`}
+            onClick={send}
+            size="sm"
+          >
+            {count === 0
+              ? t`Send reminder`
+              : plural(count, {
+                  one: "Send reminder to # team",
+                  other: "Send reminder to # teams",
+                })}
+          </Button>
+        ) : undefined
       }
-      description={t`Tick teams to send Grasp’s reminder to everyone in them who hasn’t finished, once a day at most.`}
+      description={
+        view.mailSends
+          ? t`Tick teams to send Grasp’s reminder to everyone in them who hasn’t finished, once a day at most.`
+          : t`Grasp sends no email here, so any reminder goes out by you.`
+      }
       flush
       info={t`Nobody here sees what anyone said.`}
       title={t`Teams`}

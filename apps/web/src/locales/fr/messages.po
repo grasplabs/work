@@ -8838,6 +8838,10 @@ msgstr "Grasp n’enregistre cette réponse qu’une fois que vous l’avez conf
 msgid "Grasp records your word that it took effect and never sends it again; a run waiting on it goes on without the answer that was lost. Nothing is changed or undone on {connection}."
 msgstr "Grasp enregistre votre parole qu'il a pris effet et ne l'envoie plus jamais ; une exécution qui l'attend continue sans la réponse perdue. Rien n'est modifié ni annulé sur {connection}."
 
+#: src/settings/interview-teams.tsx
+msgid "Grasp sends no email here, so any reminder goes out by you."
+msgstr "Grasp n’envoie pas d’e-mail ici : c’est vous qui envoyez les rappels."
+
 #: src/settings/interview-links.tsx
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
 msgstr "Grasp n’envoie pas d’e-mail ici, donc chaque lien part par vous : copiez-le, envoyez-le, puis marquez-le comme envoyé."
@@ -8845,6 +8849,10 @@ msgstr "Grasp n’envoie pas d’e-mail ici, donc chaque lien part par vous : co
 #: src/error-words.ts
 msgid "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
 msgstr "Grasp n’envoie pas d’e-mail ici et ne peut donc pas vous envoyer de rappel. Ce lien reste ouvert : revenez quand cela vous convient."
+
+#: src/settings/interview-teams.tsx
+msgid "Grasp sends no email here, so it can't send a reminder."
+msgstr "Grasp n’envoie pas d’e-mail ici et ne peut donc pas envoyer de rappel."
 
 #: src/error-words.ts
 msgid "Grasp sends no email here, so it can't send this reminder."
