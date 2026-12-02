@@ -415,7 +415,7 @@ export const recordedFixtures = (
   );
   if (echoing !== undefined) {
     throw new Error(
-      `${echoing.where} carries the connection's credential, which a recording never keeps: record only from a vendor and tools whose answers don't echo it`
+      `${echoing.where} carries the connection's credential (its key or token, a login field other than the account, or a session), which a recording never keeps: record only from a vendor and tools whose answers don't echo it`
     );
   }
   const everyCaptured = sources.flatMap(({ exchanges }) => exchanges);
