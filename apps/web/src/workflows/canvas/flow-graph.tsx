@@ -85,6 +85,9 @@ const place = stylex.create({
   }),
 });
 
+// A step's width, its sentence wrapping, so the line stays short. Damsko has no card width token.
+const CARD_WIDTH = "16rem";
+
 const styles = stylex.create({
   // The + menu's kinds: their groups in two columns, each a column of its own.
   addGrid: {
@@ -145,10 +148,10 @@ const styles = stylex.create({
     cornerShape: radius.shape,
   },
   // A step at one width, its sentence wrapping, so the line stays short.
-  card: { display: "flex", width: "16rem" },
+  card: { display: "flex", width: CARD_WIDTH },
   // A step outside the phase looked at: still there, quietly.
   quiet: {
-    opacity: 0.3,
+    opacity: size.opacityDisabled,
     transitionProperty: "opacity",
     transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,
@@ -170,7 +173,7 @@ const styles = stylex.create({
   line: {
     fill: "none",
     stroke: colors.mutedForeground,
-    strokeWidth: 1.5,
+    strokeWidth: size.lineStrong,
     strokeLinecap: "round",
     strokeLinejoin: "round",
   },

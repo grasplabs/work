@@ -56,6 +56,16 @@ import { ModelPicker, providerLogo, useModels } from "./step-editor.tsx";
 // calm form (name, what it does, model, sources, tools, fields) and the
 // agent card it makes, live, in Referentie or Inkt.
 
+// The chosen orb's size, Orb's "huge" (orbs.tsx: 176px). Damsko has no size
+// token this large (its largest, avatarXl, is 64px).
+const ORB = "176px";
+// The carousel: the orb, its inset above and the room below for the arrows.
+const CAROUSEL = `calc(${ORB} + ${space["4"]} + ${space["10"]})`;
+// The light's line under it, a short measure. Damsko has no measure token this wide.
+const CAPTION_MEASURE = "26rem";
+// Where the orb's centre stands: its inset above plus half the orb.
+const ORB_CENTRE = `calc(${space["4"]} + ${ORB} / 2)`;
+
 const styles = stylex.create({
   board: {
     display: "grid",
@@ -76,25 +86,25 @@ const styles = stylex.create({
     minWidth: 0,
   },
   // The carousel: the orbs in a row, the chosen one in the middle.
-  carousel: { position: "relative", height: 232 },
+  carousel: { position: "relative", height: CAROUSEL },
   // The orbs' track: they fade towards its ends; the controls stand over it, unfaded.
   track: {
     position: "absolute",
     inset: 0,
     overflow: "hidden",
     maskImage:
-      "linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent)",
+      "linear-gradient(90deg, transparent, black 18%, black 82%, transparent)",
   },
   slide: {
     position: "absolute",
-    insetBlockStart: 16,
+    insetBlockStart: space["4"],
     insetInlineStart: "50%",
-    marginInlineStart: -88,
-    width: 176,
-    height: 176,
+    marginInlineStart: `calc(${ORB} / -2)`,
+    width: ORB,
+    height: ORB,
     padding: 0,
     borderWidth: 0,
-    borderRadius: "50%",
+    borderRadius: radius.circle,
     backgroundColor: "transparent",
     cursor: "pointer",
     transitionProperty: "transform, opacity, filter",
@@ -103,7 +113,7 @@ const styles = stylex.create({
   },
   play: {
     position: "absolute",
-    insetBlockStart: `calc(16px + 88px)`,
+    insetBlockStart: ORB_CENTRE,
     insetInlineStart: "50%",
     translate: "-50% -50%",
     zIndex: 5,
@@ -111,7 +121,7 @@ const styles = stylex.create({
   arrows: {
     position: "absolute",
     insetInline: 0,
-    insetBlockStart: `calc(16px + 88px)`,
+    insetBlockStart: ORB_CENTRE,
     display: "flex",
     justifyContent: "space-between",
     translate: "0 -50%",
@@ -131,7 +141,7 @@ const styles = stylex.create({
     fontWeight: font.weightSemibold,
   },
   lightLine: {
-    maxWidth: "26rem",
+    maxWidth: CAPTION_MEASURE,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,

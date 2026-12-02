@@ -65,7 +65,7 @@ const styles = stylex.create({
   pulling: {
     fill: "none",
     stroke: colors.mintDeep,
-    strokeWidth: 1.5,
+    strokeWidth: size.lineStrong,
     strokeDasharray: "5 5",
     vectorEffect: "non-scaling-stroke",
   },

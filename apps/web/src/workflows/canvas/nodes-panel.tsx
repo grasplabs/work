@@ -83,12 +83,16 @@ interface Group {
   offers: Offer[];
 }
 
+// The panel's width: a step's name and its mark at a glance. Wider than Damsko's sidebar (15rem),
+// narrower than its side panel (420px); Damsko has no token between them.
+const PANEL_WIDTH = "17rem";
+
 const styles = stylex.create({
   panel: {
     display: "flex",
     flexDirection: "column",
     boxSizing: "border-box",
-    width: "17rem",
+    width: PANEL_WIDTH,
     maxHeight: "100%",
     paddingBlock: space["2"],
     borderRadius: radius.xl,
@@ -177,10 +181,10 @@ const styles = stylex.create({
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
-    width: 16,
-    height: 16,
+    width: size.iconSm,
+    height: size.iconSm,
     color: colors.mutedForeground,
-    [iconVars.size]: "16px",
+    [iconVars.size]: size.iconSm,
   },
   name: {
     flexGrow: 1,

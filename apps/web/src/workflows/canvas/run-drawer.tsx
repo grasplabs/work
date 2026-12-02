@@ -48,9 +48,14 @@ import { useStepRunWord, whenOf } from "./step-panel.tsx";
 // it came in. Opened by choosing a run; it goes with the run.
 
 const rise = stylex.keyframes({
-  from: { transform: "translateY(1.5rem)", opacity: 0 },
+  from: { transform: `translateY(${space["6"]})`, opacity: 0 },
   to: { transform: "translateY(0)", opacity: 1 },
 });
+
+// The timeline's columns: a step's name and how long it took either side of its bar. Damsko has
+// no token for a column's width.
+const NAME_COLUMN = "14rem";
+const TIME_COLUMN = "6rem";
 
 const styles = stylex.create({
   // It comes up from the foot as it opens; under reduced motion it is there at once.
@@ -68,7 +73,7 @@ const styles = stylex.create({
   // A step's row in the timeline: its name, its bar, how long.
   step: {
     display: "grid",
-    gridTemplateColumns: "14rem minmax(0, 1fr) 6rem",
+    gridTemplateColumns: `${NAME_COLUMN} minmax(0, 1fr) ${TIME_COLUMN}`,
     alignItems: "center",
     gap: space["3"],
     paddingBlock: space["1"],

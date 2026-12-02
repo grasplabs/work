@@ -195,6 +195,9 @@ const PIN_RADIUS = `calc(${size.avatarXs} / 2 + ${space[1]})`;
 const LIST_RADIUS = `max(0px, calc(${radius.xl} - ${space.popoverPadding}))`;
 const OPTION_RADIUS = `max(0px, calc(${LIST_RADIUS} - ${space[1]}))`;
 const HAIRLINE = `0 0 0 ${size.hairline} ${colors.border}`;
+// The messages' room inside Damsko's popover (popupHeight, 20rem), leaving the header and the
+// reply field theirs. Damsko has no token for a scrolling list's room in a popover.
+const MESSAGES_HEIGHT = "11rem";
 const HOVER = media.hover;
 const STILL = media.reducedMotion;
 
@@ -261,7 +264,11 @@ const styles = stylex.create({
     // Under a pointer it lifts a little; with reduced motion it stays put.
     transform: {
       default: "none",
-      ":hover": { default: null, [HOVER]: "translateY(-1px)", [STILL]: null },
+      ":hover": {
+        default: null,
+        [HOVER]: `translateY(calc(-1 * ${size.hairline}))`,
+        [STILL]: null,
+      },
     },
     transitionProperty: "transform, opacity, box-shadow",
     transitionDuration: { default: duration.hover, [STILL]: "0s" },
@@ -274,7 +281,7 @@ const styles = stylex.create({
   // A resolved thread steps back; open or under a pointer it comes forward again.
   pinResolved: {
     opacity: {
-      default: 0.55,
+      default: size.opacityDisabled,
       ":hover": 1,
       ":focus-visible": 1,
     },
@@ -308,7 +315,7 @@ const styles = stylex.create({
   messages: {
     display: "grid",
     rowGap: space[4],
-    maxHeight: "11rem",
+    maxHeight: MESSAGES_HEIGHT,
     overflowY: "auto",
     overscrollBehavior: "contain",
     margin: 0,

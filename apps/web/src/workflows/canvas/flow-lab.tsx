@@ -116,6 +116,16 @@ const travel = stylex.keyframes({
   to: { strokeDashoffset: -1 },
 });
 
+// The lines' widths. Damsko has two line tokens, hairline (1px) and lineStrong (1.5px); the
+// glass's layers and the lab's other looks sit between and above them, so the ones no token holds
+// are named here.
+const GLASS_GLOW = space["2"];
+const GLASS_BODY = "3.5px";
+const FINE = "1.25px";
+const LIGHT = "3px";
+const DOTTED = "1.75px";
+const DROP = "2.5px";
+
 const styles = stylex.create({
   wrap: { position: "relative" },
   slot: {
@@ -199,8 +209,8 @@ const styles = stylex.create({
     display: "flex",
   },
   // A run looked at: a step it did not reach, or a branch it did not take, and their lines, quiet.
-  quiet: { opacity: 0.4 },
-  quietLine: { opacity: 0.25 },
+  quiet: { opacity: size.opacityDisabled },
+  quietLine: { opacity: `calc(${size.opacityDisabled} / 2)` },
   lines: {
     position: "absolute",
     inset: 0,
@@ -214,7 +224,7 @@ const styles = stylex.create({
     fill: "none",
     stroke: colors.mint,
     strokeOpacity: 0.14,
-    strokeWidth: 8,
+    strokeWidth: GLASS_GLOW,
     strokeLinecap: "round",
     strokeLinejoin: "round",
     vectorEffect: "non-scaling-stroke",
@@ -223,7 +233,7 @@ const styles = stylex.create({
     fill: "none",
     stroke: colors.mintDeep,
     strokeOpacity: 0.28,
-    strokeWidth: 3.5,
+    strokeWidth: GLASS_BODY,
     strokeLinecap: "round",
     strokeLinejoin: "round",
     vectorEffect: "non-scaling-stroke",
@@ -231,7 +241,7 @@ const styles = stylex.create({
   core: {
     fill: "none",
     stroke: colors.pine,
-    strokeWidth: 1.25,
+    strokeWidth: FINE,
     strokeLinecap: "round",
     strokeLinejoin: "round",
     vectorEffect: "non-scaling-stroke",
@@ -240,7 +250,7 @@ const styles = stylex.create({
   light: {
     fill: "none",
     stroke: colors.mint,
-    strokeWidth: 3,
+    strokeWidth: LIGHT,
     strokeLinecap: "round",
     strokeDasharray: "0.15 1.3",
     strokeDashoffset: -1,
@@ -254,7 +264,7 @@ const styles = stylex.create({
   port: {
     fill: colors.card,
     stroke: colors.pine,
-    strokeWidth: 1.5,
+    strokeWidth: size.lineStrong,
     vectorEffect: "non-scaling-stroke",
   },
   // The quiet lines (`?ln=`): one thin line in the edge's colour, its
@@ -264,23 +274,27 @@ const styles = stylex.create({
     fill: "none",
     stroke: colors.mutedForeground,
     strokeOpacity: 0.4,
-    strokeWidth: 1.25,
+    strokeWidth: FINE,
     strokeLinecap: "round",
     strokeLinejoin: "round",
     vectorEffect: "non-scaling-stroke",
   },
-  firm: { strokeWidth: 2, stroke: colors.mutedForeground, strokeOpacity: 0.45 },
+  firm: {
+    strokeWidth: size.ringWidth,
+    stroke: colors.mutedForeground,
+    strokeOpacity: 0.45,
+  },
   dotted: {
     stroke: colors.mutedForeground,
     strokeOpacity: 0.7,
-    strokeWidth: 1.75,
+    strokeWidth: DOTTED,
     strokeDasharray: "0 6",
   },
   socket: {
     fill: colors.card,
     stroke: colors.mutedForeground,
     strokeOpacity: 0.55,
-    strokeWidth: 1.25,
+    strokeWidth: FINE,
     vectorEffect: "non-scaling-stroke",
   },
   socketDot: {
@@ -293,7 +307,7 @@ const styles = stylex.create({
     fill: colors.mint,
     fillOpacity: 0.35,
     stroke: colors.mintDeep,
-    strokeWidth: 1.5,
+    strokeWidth: size.lineStrong,
     vectorEffect: "non-scaling-stroke",
   },
   // A + on a line shows only where it is pointed at or focused, or open;
@@ -315,7 +329,7 @@ const styles = stylex.create({
   },
   addShown: { opacity: 1 },
   // The line a dragged step would go on: the accent, firmer.
-  dropOn: { stroke: colors.ring, strokeOpacity: 1, strokeWidth: 2.5 },
+  dropOn: { stroke: colors.ring, strokeOpacity: 1, strokeWidth: DROP },
   end: { fill: colors.pine },
   mark: {
     position: "absolute",

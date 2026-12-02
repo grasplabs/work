@@ -18,6 +18,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { GmailLogo, ShopifyLogo } from "../../connections/brand-logos.ts";
 import { AppMark, apps } from "./app-mark.tsx";
 import type { App } from "./app-mark.tsx";
+import { flowVars } from "./canvas.stylex.ts";
 
 // The connector as part of the card (`/workflows/card-lab?r=3&cn=…`,
 // concept/workflow-canvas only). Four ways a line meets a card, every one
@@ -30,7 +31,7 @@ import type { App } from "./app-mark.tsx";
 //          light on the edge says where
 //   tab    a tiny capsule in the card's own tone, the line out of its middle
 //
-// The line is 1.5px in a soft flow tone, never heavier than the port's ring.
+// The line is ${size.lineStrong} in a soft flow tone, never heavier than the port's ring.
 // Snapping: within 24px the end is pulled to the port, which grows and
 // glows; let go, it settles with a short spring and fills. Damsko has no
 // spring curve yet: the one used here (an overshoot of the ease) is a Damsko
@@ -70,10 +71,23 @@ export interface End {
 /** The look a board draws in: Referentie's light canvas or Inkt's. */
 export type Ground = "reference" | "ink";
 
-// Damsko request: a spring curve; this overshoot stands in for it.
-const SPRING = "cubic-bezier(0.34, 1.56, 0.64, 1)";
+// The sockets' sizes: smaller than any Damsko size token (its smallest dot, severityDot, is 6px;
+// its smallest icon, iconSm, 16px).
 const PORT = 10;
 const NOTCH = 14;
+// A joined port's dot, its radius and the edge it fades over. No Damsko token is a dot this size.
+const DOT = "2px";
+const DOT_EDGE = "2.5px";
+// The flush light and the tab: a bar two hairlines thick, a capsule a space-1 and a hairline each
+// side tall. Damsko has no token for either.
+const BAR = `calc(2 * ${size.hairline})`;
+const TAB = `calc(${space["1"]} + 2 * ${size.hairline})`;
+// The demo's cards: a compact card's width and height (layoutOf reads them too).
+const WIDTH = 260;
+const HEIGHT = 72;
+// The snapping demo's room. Damsko has no size token for a canvas.
+const STAGE_WIDTH = "40rem";
+const STAGE_HEIGHT = "30rem";
 
 const styles = stylex.create({
   end: {
@@ -87,7 +101,7 @@ const styles = stylex.create({
     translate: "-50% -50%",
     transitionProperty: "width, height, box-shadow, background-color, scale",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: SPRING,
+    transitionTimingFunction: duration.switchSpring,
   },
   // Seated port: the card's surface, the card's border, centred on the edge.
   port: {
@@ -95,38 +109,38 @@ const styles = stylex.create({
     height: PORT,
     borderRadius: radius.full,
     backgroundColor: colors.card,
-    boxShadow: `inset 0 0 0 1.5px var(--ring)`,
+    boxShadow: `inset 0 0 0 ${size.lineStrong} ${flowVars.ring}`,
   },
   portInk: {
     backgroundColor: colors.brandInk,
-    boxShadow: `inset 0 0 0 1.5px color-mix(in oklab, ${colors.brandMint} 55%, transparent)`,
+    boxShadow: `inset 0 0 0 ${size.lineStrong} color-mix(in oklab, ${colors.brandMint} 55%, transparent)`,
   },
   // Joined: a dot in its centre in the flow's tone.
   portJoined: {
-    backgroundImage: `radial-gradient(circle, var(--flow) 0 2px, transparent 2.5px)`,
+    backgroundImage: `radial-gradient(circle, ${flowVars.flow} 0 ${DOT}, transparent ${DOT_EDGE})`,
   },
   portHover: {
     scale: 1.3,
-    boxShadow: `inset 0 0 0 1.5px var(--flow)`,
+    boxShadow: `inset 0 0 0 ${size.lineStrong} ${flowVars.flow}`,
   },
   portSnap: {
     scale: 1.6,
-    boxShadow: `inset 0 0 0 1.5px var(--flow), 0 0 0 ${space["1"]} color-mix(in oklab, var(--flow) 22%, transparent), 0 0 ${space["3"]} color-mix(in oklab, var(--flow) 45%, transparent)`,
+    boxShadow: `inset 0 0 0 ${size.lineStrong} ${flowVars.flow}, 0 0 0 ${space["1"]} color-mix(in oklab, ${flowVars.flow} 22%, transparent), 0 0 ${space["3"]} color-mix(in oklab, ${flowVars.flow} 45%, transparent)`,
   },
   // Notch: a bite of the canvas's ground out of the edge, only the card's half of it shown.
   notch: {
     width: NOTCH,
     height: NOTCH,
     borderRadius: radius.full,
-    backgroundColor: "var(--ground)",
-    boxShadow: `inset 0 0 0 ${size.hairline} var(--ring)`,
+    backgroundColor: flowVars.ground,
+    boxShadow: `inset 0 0 0 ${size.hairline} ${flowVars.ring}`,
   },
   notchInk: {
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.brandMint} 40%, transparent)`,
   },
   notchHover: {
     scale: 1.2,
-    boxShadow: `inset 0 0 0 1.5px var(--flow)`,
+    boxShadow: `inset 0 0 0 ${size.lineStrong} ${flowVars.flow}`,
   },
   top: { clipPath: "inset(50% 0 0 0)" },
   bottom: { clipPath: "inset(0 0 50% 0)" },
@@ -135,60 +149,60 @@ const styles = stylex.create({
   // Flush: a short light on the edge.
   flush: {
     width: space["4"],
-    height: 2,
+    height: BAR,
     borderRadius: radius.full,
-    backgroundColor: `color-mix(in oklab, var(--flow) 55%, transparent)`,
+    backgroundColor: `color-mix(in oklab, ${flowVars.flow} 55%, transparent)`,
   },
-  flushSide: { width: 2, height: space["4"] },
+  flushSide: { width: BAR, height: space["4"] },
   flushHover: {
-    backgroundColor: "var(--flow)",
-    boxShadow: `0 0 ${space["2"]} color-mix(in oklab, var(--flow) 50%, transparent)`,
+    backgroundColor: flowVars.flow,
+    boxShadow: `0 0 ${space["2"]} color-mix(in oklab, ${flowVars.flow} 50%, transparent)`,
   },
   // Tab: a tiny capsule in the card's tone, the line out of its middle.
   tab: {
     width: space["4"],
-    height: 6,
+    height: TAB,
     borderRadius: radius.full,
     backgroundColor: colors.card,
-    boxShadow: `inset 0 0 0 ${size.hairline} var(--ring), ${shadow.sm}`,
+    boxShadow: `inset 0 0 0 ${size.hairline} ${flowVars.ring}, ${shadow.sm}`,
   },
-  tabSide: { width: 6, height: space["4"] },
+  tabSide: { width: TAB, height: space["4"] },
   tabInk: {
     backgroundColor: colors.brandInk,
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.brandMint} 50%, transparent)`,
   },
   tabJoined: {
-    backgroundImage: `linear-gradient(var(--flow), var(--flow))`,
-    backgroundSize: "50% 2px",
+    backgroundImage: `linear-gradient(${flowVars.flow}, ${flowVars.flow})`,
+    backgroundSize: `50% ${BAR}`,
     backgroundPosition: "center",
     backgroundRepeat: "no-repeat",
   },
-  tabJoinedSide: { backgroundSize: "2px 50%" },
+  tabJoinedSide: { backgroundSize: `${BAR} 50%` },
   tabHover: {
     scale: 1.25,
-    boxShadow: `inset 0 0 0 ${size.hairline} var(--flow), 0 0 ${space["2"]} color-mix(in oklab, var(--flow) 40%, transparent)`,
+    boxShadow: `inset 0 0 0 ${size.hairline} ${flowVars.flow}, 0 0 ${space["2"]} color-mix(in oklab, ${flowVars.flow} 40%, transparent)`,
   },
   // The flow's tone and the ground the notch bites out of, for each canvas.
   flowReference: {
-    "--flow": `color-mix(in oklab, color-mix(in oklab, ${colors.info} 60%, ${colors.mutedForeground}) 65%, transparent)`,
-    "--ring": `color-mix(in oklab, ${colors.foreground} 22%, transparent)`,
-    "--ground": colors.muted,
+    [flowVars.flow]: `color-mix(in oklab, color-mix(in oklab, ${colors.info} 60%, ${colors.mutedForeground}) 65%, transparent)`,
+    [flowVars.ring]: `color-mix(in oklab, ${colors.foreground} 22%, transparent)`,
+    [flowVars.ground]: colors.muted,
   },
   flowInk: {
-    "--flow": `color-mix(in oklab, color-mix(in oklab, ${colors.mintDeep} 70%, ${colors.mutedForeground}) 70%, transparent)`,
-    "--ring": `color-mix(in oklab, ${colors.foreground} 22%, transparent)`,
-    "--ground": colors.background,
+    [flowVars.flow]: `color-mix(in oklab, color-mix(in oklab, ${colors.mintDeep} 70%, ${colors.mutedForeground}) 70%, transparent)`,
+    [flowVars.ring]: `color-mix(in oklab, ${colors.foreground} 22%, transparent)`,
+    [flowVars.ground]: colors.background,
   },
   // ---- The snapping demo ----
   stage: {
     position: "relative",
     width: "100%",
-    maxWidth: "40rem",
-    height: "30rem",
+    maxWidth: STAGE_WIDTH,
+    height: STAGE_HEIGHT,
     overflow: "hidden",
     borderRadius: radius["2xl"],
     cornerShape: radius.shape,
-    backgroundColor: "var(--ground)",
+    backgroundColor: flowVars.ground,
     backgroundImage: `radial-gradient(${colors.border} ${size.textureDot}, transparent ${size.textureDot})`,
     backgroundSize: `${size.texturePitch} ${size.texturePitch}`,
     touchAction: "none",
@@ -201,8 +215,8 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
     boxSizing: "border-box",
-    width: 260,
-    height: 72,
+    width: WIDTH,
+    height: HEIGHT,
     paddingInline: space["4"],
     // Concentric: the tile (lg) stands space-4 in.
     borderRadius: `calc(${radius.lg} + ${space["4"]})`,
@@ -214,7 +228,7 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
     transitionProperty: "top, left, box-shadow, opacity",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: SPRING,
+    transitionTimingFunction: duration.switchSpring,
   },
   // Carried: it follows the pointer at once, raised.
   carry: {
@@ -232,21 +246,22 @@ const styles = stylex.create({
     position: "absolute",
     zIndex: 0,
     boxSizing: "border-box",
-    width: 260,
-    height: 72,
+    width: WIDTH,
+    height: HEIGHT,
     borderRadius: `calc(${radius.lg} + ${space["4"]})`,
     cornerShape: radius.shape,
-    borderWidth: 1.5,
+    borderWidth: size.lineStrong,
     borderStyle: "dashed",
-    borderColor: "var(--flow)",
-    backgroundColor: `color-mix(in oklab, var(--flow) 6%, transparent)`,
+    borderColor: flowVars.flow,
+    backgroundColor: `color-mix(in oklab, ${flowVars.flow} 6%, transparent)`,
   },
   miniTile: {
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
-    width: 40,
-    height: 40,
+    // The mark's tile, at Avatar's (and BrandIcon's) default size.
+    width: size.avatarDefault,
+    height: size.avatarDefault,
     borderRadius: radius.lg,
     cornerShape: radius.shape,
     backgroundColor: colors.card,
@@ -264,19 +279,19 @@ const styles = stylex.create({
   },
   line: {
     fill: "none",
-    stroke: "var(--flow)",
-    strokeWidth: 1.5,
+    stroke: flowVars.flow,
+    strokeWidth: size.lineStrong,
     strokeLinecap: "round",
     transitionProperty: "d, stroke-width",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: SPRING,
+    transitionTimingFunction: duration.switchSpring,
   },
 
   handle: {
     position: "absolute",
     zIndex: 4,
-    width: 28,
-    height: 28,
+    width: size.controlXs,
+    height: size.controlXs,
     transform: "translate(-50%, -50%)",
     cursor: "crosshair",
     pointerEvents: "auto",
@@ -374,7 +389,7 @@ export const Ends = ({
 export const flowOf = (ground: Ground) =>
   ground === "ink" ? styles.flowInk : styles.flowReference;
 
-/** The line's own look under a connector style: 1.5px, round where it ends flush. */
+/** The line's own look under a connector style: ${size.lineStrong}, round where it ends flush. */
 export const lineStyle = styles.line;
 
 /** A vertical S from one point down to another. */
@@ -412,8 +427,6 @@ export const isSnapPhase = (value: unknown): value is SnapPhase =>
 
 const PULL = 24;
 const LEFT = 40;
-const WIDTH = 260;
-const HEIGHT = 72;
 const MIDDLE = LEFT + WIDTH / 2;
 
 /** Where the demo's cards stand in a phase: the line opens for a carried step, the card below

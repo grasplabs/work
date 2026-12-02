@@ -121,7 +121,7 @@ const useRunWord = () => {
 };
 
 const grow = stylex.keyframes({
-  from: { opacity: 0, transform: "scale(0.96)" },
+  from: { opacity: 0, transform: `scale(${size.popupFromScale})` },
   to: { opacity: 1, transform: "scale(1)" },
 });
 

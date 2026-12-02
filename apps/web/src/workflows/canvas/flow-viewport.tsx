@@ -103,7 +103,8 @@ const styles = stylex.create({
     touchAction: "none",
     userSelect: "none",
     backgroundColor: colors.muted,
-    backgroundImage: `radial-gradient(circle at center, ${colors.border} 1px, transparent 1.4px)`,
+    // A hairline dot with a soft edge, at the zoom's pitch (`dots` above).
+    backgroundImage: `radial-gradient(circle at center, ${colors.border} ${sizes.hairline}, transparent calc(${sizes.hairline} * 1.4))`,
   },
   dragging: { cursor: "grabbing" },
   // The view gliding to a running step; under reduced motion it moves at once.

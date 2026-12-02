@@ -214,9 +214,10 @@ const styles = stylex.create({
   factIcon: {
     display: "grid",
     placeItems: "center",
-    height: 20,
+    height: size.iconDefault,
     color: colors.foreground,
-    [iconVars.size]: "18px",
+    // As large as the model's mark beside it (AppMark xs).
+    [iconVars.size]: size.iconSm,
   },
   factIconInk: { color: colors.brandPaper },
   factText: {

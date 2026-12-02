@@ -2,12 +2,17 @@ import {
   colors,
   duration,
   media,
+  radius,
   shadow,
+  size as sizes,
+  space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { pixel } from "@grasp-os/ui/lib/vars.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import * as stylex from "@stylexjs/stylex";
+
+import { orbVars } from "./canvas.stylex.ts";
 
 // The orbs (concept/workflow-canvas only): an AI step's and an agent's
 // face, a round pane of Grasp's light, so each agent is known by its orb
@@ -92,31 +97,35 @@ export const orbHues: readonly { id: OrbHue; name: MessageDescriptor }[] = [
   },
 ];
 
+// The two orbs larger than any Damsko size token: a hero's and the builder's chosen one.
+const ORB_HERO = "112px";
+const ORB_HUGE = "176px";
+
 /** A hue's seven stops, from one colour: paper light at the top, night at the foot. */
 const stopsOf = (base: string) => ({
   // Damsko's colours are light-dark pairs; an orb always takes the light,
   // clear one, as mint is, so the family reads the same on paper and on ink.
   colorScheme: "dark",
-  "--o-paper": `color-mix(in oklch, ${base} 8%, white)`,
-  "--o-lime": `color-mix(in oklch, ${base} 32%, white)`,
-  "--o-sea": `color-mix(in oklch, ${base} 58%, white)`,
-  "--o-mint": base,
-  "--o-pine": `color-mix(in oklch, ${base} 62%, black)`,
-  "--o-ink": `color-mix(in oklch, ${base} 34%, black)`,
-  "--o-night": `color-mix(in oklch, ${base} 18%, black)`,
+  [orbVars.paper]: `color-mix(in oklch, ${base} 8%, white)`,
+  [orbVars.lime]: `color-mix(in oklch, ${base} 32%, white)`,
+  [orbVars.sea]: `color-mix(in oklch, ${base} 58%, white)`,
+  [orbVars.mint]: base,
+  [orbVars.pine]: `color-mix(in oklch, ${base} 62%, black)`,
+  [orbVars.ink]: `color-mix(in oklch, ${base} 34%, black)`,
+  [orbVars.night]: `color-mix(in oklch, ${base} 18%, black)`,
 });
 
 // Mint is the brand's own seven stops; the others are drawn from one Damsko
 // colour each, in its dark-scheme (clear) form.
 const hues = stylex.create({
   mint: {
-    "--o-paper": colors.brandPaper,
-    "--o-lime": colors.brandLime,
-    "--o-sea": colors.brandSea,
-    "--o-mint": colors.brandMint,
-    "--o-pine": colors.brandPine,
-    "--o-ink": colors.brandInk,
-    "--o-night": colors.brandNight,
+    [orbVars.paper]: colors.brandPaper,
+    [orbVars.lime]: colors.brandLime,
+    [orbVars.sea]: colors.brandSea,
+    [orbVars.mint]: colors.brandMint,
+    [orbVars.pine]: colors.brandPine,
+    [orbVars.ink]: colors.brandInk,
+    [orbVars.night]: colors.brandNight,
   },
   blue: stopsOf(colors.info),
   violet: stopsOf(colors.lavender),
@@ -148,23 +157,22 @@ const styles = stylex.create({
     display: "block",
     flexShrink: 0,
     overflow: "hidden",
-    borderRadius: "50%",
+    borderRadius: radius.circle,
     // The ring every orb wears: a light along its top, a faint edge.
-    boxShadow:
-      "inset 0 0.75px 0 oklch(1 0 0 / 0.22), inset 0 0 0 1px oklch(0 0 0 / 0.12)",
+    boxShadow: `inset 0 ${sizes.hairline} 0 color-mix(in oklch, white 22%, transparent), inset 0 0 0 ${sizes.hairline} color-mix(in oklch, black 12%, transparent)`,
     isolation: "isolate",
   },
   // On an ink card the rim would melt into the card: a faint light edge.
   onInk: {
-    boxShadow:
-      "inset 0 0.75px 0 oklch(1 0 0 / 0.28), inset 0 0 0 1px oklch(1 0 0 / 0.12), 0 0 0 1px oklch(1 0 0 / 0.08)",
+    boxShadow: `inset 0 ${sizes.hairline} 0 color-mix(in oklch, white 28%, transparent), inset 0 0 0 ${sizes.hairline} color-mix(in oklch, white 12%, transparent), 0 0 0 ${sizes.hairline} color-mix(in oklch, white 8%, transparent)`,
   },
-  sm: { width: 24, height: 24 },
-  md: { width: 32, height: 32 },
-  lg: { width: 48, height: 48 },
-  xl: { width: 64, height: 64 },
-  hero: { width: 112, height: 112 },
-  huge: { width: 176, height: 176 },
+  // Avatar's sizes, then two larger than any Damsko size token (its largest, avatarXl, is 64px).
+  sm: { width: sizes.avatarXs, height: sizes.avatarXs },
+  md: { width: sizes.avatarSm, height: sizes.avatarSm },
+  lg: { width: sizes.avatarLg, height: sizes.avatarLg },
+  xl: { width: sizes.avatarXl, height: sizes.avatarXl },
+  hero: { width: ORB_HERO, height: ORB_HERO },
+  huge: { width: ORB_HUGE, height: ORB_HUGE },
   // A layer over the ground: the part that drifts while the step runs.
   layer: {
     position: "absolute",
@@ -194,28 +202,28 @@ const styles = stylex.create({
   },
   // ---- Door: the warm light, paper at its core ----
   door: {
-    backgroundImage: `radial-gradient(circle at 50% 36% in oklch, var(--o-paper) 0%, var(--o-lime) 22%, var(--o-mint) 48%, var(--o-pine) 74%, var(--o-night) 100%)`,
+    backgroundImage: `radial-gradient(circle at 50% 36% in oklch, ${orbVars.paper} 0%, ${orbVars.lime} 22%, ${orbVars.mint} 48%, ${orbVars.pine} 74%, ${orbVars.night} 100%)`,
   },
   doorGlow: {
-    backgroundImage: `radial-gradient(circle at 50% 40%, color-mix(in oklch, var(--o-lime) 90%, transparent) 0%, color-mix(in oklch, var(--o-mint) 45%, transparent) 22%, transparent 60%)`,
+    backgroundImage: `radial-gradient(circle at 50% 40%, color-mix(in oklch, ${orbVars.lime} 90%, transparent) 0%, color-mix(in oklch, ${orbVars.mint} 45%, transparent) 22%, transparent 60%)`,
     mixBlendMode: "screen",
     opacity: 0.6,
   },
   // ---- Reeded glass: the light through upright reeds ----
   glass: {
-    backgroundImage: `linear-gradient(115deg in oklch, var(--o-paper), var(--o-lime) 26%, var(--o-sea) 40%, var(--o-mint) 52%, var(--o-pine) 69%, var(--o-ink) 85%, var(--o-night))`,
+    backgroundImage: `linear-gradient(115deg in oklch, ${orbVars.paper}, ${orbVars.lime} 26%, ${orbVars.sea} 40%, ${orbVars.mint} 52%, ${orbVars.pine} 69%, ${orbVars.ink} 85%, ${orbVars.night})`,
   },
   reeds: {
     backgroundImage:
-      "repeating-linear-gradient(90deg, oklch(1 0 0 / 0.1) 0 1px, oklch(1 0 0 / 0) 1px 3px, oklch(0 0 0 / 0.1) 3px 4px), radial-gradient(circle at 35% 30%, oklch(1 0 0 / 0.35), transparent 55%)",
+      "repeating-linear-gradient(90deg, color-mix(in oklch, white 10%, transparent) 0 1px, transparent 1px 3px, color-mix(in oklch, black 10%, transparent) 3px 4px), radial-gradient(circle at 35% 30%, color-mix(in oklch, white 35%, transparent), transparent 55%)",
     mixBlendMode: "soft-light",
   },
   // ---- Bloom: the switch's light over mint ----
   bloom: {
-    backgroundImage: `radial-gradient(circle at 50% 60%, var(--o-mint), var(--o-pine) 95%)`,
+    backgroundImage: `radial-gradient(circle at 50% 60%, ${orbVars.mint}, ${orbVars.pine} 95%)`,
   },
   bloomLight: {
-    backgroundImage: `radial-gradient(closest-side, var(--o-lime) 0%, color-mix(in oklch, var(--o-sea) 70%, transparent) 35%, transparent 62%)`,
+    backgroundImage: `radial-gradient(closest-side, ${orbVars.lime} 0%, color-mix(in oklch, ${orbVars.sea} 70%, transparent) 35%, transparent 62%)`,
     backgroundSize: "85% 85%",
     backgroundPosition: "25% 20%",
     backgroundRepeat: "no-repeat",
@@ -223,42 +231,43 @@ const styles = stylex.create({
   },
   // ---- Approve: deep mint to pine, its sheen, no lime ----
   approve: {
-    backgroundImage: `linear-gradient(180deg in oklch, color-mix(in oklch, var(--o-mint) 62%, var(--o-pine)) 0%, var(--o-pine) 70%, color-mix(in oklch, var(--o-pine) 80%, var(--o-ink)) 100%)`,
+    backgroundImage: `linear-gradient(180deg in oklch, color-mix(in oklch, ${orbVars.mint} 62%, ${orbVars.pine}) 0%, ${orbVars.pine} 70%, color-mix(in oklch, ${orbVars.pine} 80%, ${orbVars.ink}) 100%)`,
     boxShadow: shadow.bevelSuccessFace,
   },
   sheen: {
-    backgroundImage: `linear-gradient(105deg, transparent 20%, color-mix(in oklch, var(--o-paper) 55%, transparent) 50%, transparent 80%)`,
+    backgroundImage: `linear-gradient(105deg, transparent 20%, color-mix(in oklch, ${orbVars.paper} 55%, transparent) 50%, transparent 80%)`,
     opacity: 0.6,
   },
   // ---- Working light: its beams round a ring of ink ----
-  working: { backgroundColor: "var(--o-ink)" },
+  working: { backgroundColor: orbVars.ink },
   beams: {
-    backgroundImage: `conic-gradient(from 0turn, var(--o-mint), var(--o-sea) 12%, transparent 22%, var(--o-lime) 34%, var(--o-mint) 44%, transparent 54%, var(--o-sea) 64%, var(--o-lime) 76%, transparent 88%, var(--o-mint))`,
-    filter: "blur(4px)",
-    maskImage: "radial-gradient(closest-side, #000 40%, transparent 100%)",
+    backgroundImage: `conic-gradient(from 0turn, ${orbVars.mint}, ${orbVars.sea} 12%, transparent 22%, ${orbVars.lime} 34%, ${orbVars.mint} 44%, transparent 54%, ${orbVars.sea} 64%, ${orbVars.lime} 76%, transparent 88%, ${orbVars.mint})`,
+    filter: `blur(${space["1"]})`,
+    maskImage: "radial-gradient(closest-side, black 40%, transparent 100%)",
     opacity: 0.95,
   },
   // ---- Texture: mint from one corner through the pixel grid ----
-  texture: { backgroundColor: "var(--o-pine)" },
+  texture: { backgroundColor: orbVars.pine },
   pixels: {
     maskImage: pixel.mask,
-    maskSize: "3px 3px",
+    maskSize: `${sizes.texturePitch} ${sizes.texturePitch}`,
   },
   textureLight: {
-    backgroundImage: `radial-gradient(120% 90% at 0% 0%, var(--o-mint), transparent 70%)`,
+    backgroundImage: `radial-gradient(120% 90% at 0% 0%, ${orbVars.mint}, transparent 70%)`,
     opacity: 0.9,
   },
   // ---- Silk: soft folds of pine through the pixels, on paper ----
-  silk: { backgroundColor: "var(--o-paper)" },
+  silk: { backgroundColor: orbVars.paper },
   silkFolds: {
-    backgroundImage: `radial-gradient(60% 45% at 30% 70%, var(--o-pine), transparent 70%), radial-gradient(50% 60% at 75% 30%, var(--o-pine), transparent 65%)`,
+    backgroundImage: `radial-gradient(60% 45% at 30% 70%, ${orbVars.pine}, transparent 70%), radial-gradient(50% 60% at 75% 30%, ${orbVars.pine}, transparent 65%)`,
     opacity: 0.7,
   },
   // ---- Embers: mint rising through the pixels from a night foot ----
-  embers: { backgroundColor: "var(--o-night)" },
+  embers: { backgroundColor: orbVars.night },
   embersLight: {
-    backgroundImage: `radial-gradient(90% 80% at 50% 100%, var(--o-mint), transparent 70%)`,
-    maskSize: "4px 4px",
+    backgroundImage: `radial-gradient(90% 80% at 50% 100%, ${orbVars.mint}, transparent 70%)`,
+    // A coarser pitch than the texture's, a space-1 square.
+    maskSize: `${space["1"]} ${space["1"]}`,
   },
 });
 

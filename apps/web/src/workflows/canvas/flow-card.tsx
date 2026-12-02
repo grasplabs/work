@@ -33,6 +33,7 @@ import type { ReactNode } from "react";
 
 import { formatDuration } from "../../format.ts";
 import { markOf } from "./app-marks.ts";
+import { toneVars } from "./canvas.stylex.ts";
 import { Pill } from "./card-pill.tsx";
 import type { PillTone } from "./card-pill.tsx";
 import { useOps } from "./condition-panel.tsx";
@@ -120,18 +121,18 @@ const styles = stylex.create({
     outlineColor: colors.borderStrongColor,
     outlineOffset: `calc(-1 * ${size.hairline})`,
   },
-  skipped: { opacity: 0.5 },
+  skipped: { opacity: size.opacityDisabled },
   // The tinted treatment, and an agent's card in every treatment: a wash of
   // its kind's tone over the card's ground, its hairline kept.
   wash: {
-    backgroundColor: `color-mix(in oklab, var(--tone) 9%, ${colors.card})`,
+    backgroundColor: `color-mix(in oklab, ${toneVars.tone} 9%, ${colors.card})`,
     boxShadow: size.borderStrong,
   },
-  toneMint: { "--tone": colors.mint },
-  toneWarning: { "--tone": colors.warning },
-  toneInfo: { "--tone": colors.info },
-  toneDestructive: { "--tone": colors.destructive },
-  toneNeutral: { "--tone": colors.mutedForeground },
+  toneMint: { [toneVars.tone]: colors.mint },
+  toneWarning: { [toneVars.tone]: colors.warning },
+  toneInfo: { [toneVars.tone]: colors.info },
+  toneDestructive: { [toneVars.tone]: colors.destructive },
+  toneNeutral: { [toneVars.tone]: colors.mutedForeground },
   // A repeat stands on a stack: two cards' edges under its own.
   // Two cards' edges under it, each a little narrower, in the border's colour: a stack, read at a
   // glance. Drawn as shadows past its foot, into the gap under it: the card is no taller.

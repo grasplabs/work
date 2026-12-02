@@ -1,7 +1,7 @@
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { AppWindowIcon, Icon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { colors } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size as sizes, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -20,30 +20,36 @@ export interface App {
   domain?: string;
 }
 
+// A mark's sizes: Damsko's icon sizes, then Avatar's xs, then one step (space 1) above it,
+// which Damsko has no size token for.
+const LG = `calc(${sizes.avatarXs} + ${space["1"]})`;
+
 const styles = stylex.create({
   image: { display: "block", objectFit: "contain", flexShrink: 0 },
-  xs: { width: 16, height: 16 },
-  sm: { width: 20, height: 20 },
-  md: { width: 24, height: 24 },
-  lg: { width: 28, height: 28 },
+  xs: {
+    width: sizes.iconSm,
+    height: sizes.iconSm,
+    [iconVars.size]: sizes.iconSm,
+  },
+  sm: {
+    width: sizes.iconDefault,
+    height: sizes.iconDefault,
+    [iconVars.size]: sizes.iconDefault,
+  },
+  md: {
+    width: sizes.avatarXs,
+    height: sizes.avatarXs,
+    [iconVars.size]: sizes.avatarXs,
+  },
+  lg: { width: LG, height: LG, [iconVars.size]: LG },
   fallback: {
     display: "inline-flex",
     color: colors.mutedForeground,
   },
-  fallbackXs: { [iconVars.size]: "16px" },
-  fallbackSm: { [iconVars.size]: "20px" },
-  fallbackMd: { [iconVars.size]: "24px" },
-  fallbackLg: { [iconVars.size]: "28px" },
 });
 
 /** BrandIcon's size for a mark's. */
 const brandSize = { xs: "xs", sm: "sm", md: "default", lg: "default" } as const;
-const fallbackSize = {
-  xs: styles.fallbackXs,
-  sm: styles.fallbackSm,
-  md: styles.fallbackMd,
-  lg: styles.fallbackLg,
-};
 
 /** An app's mark, decorative: the words beside it name the app. */
 export const AppMark = ({
@@ -67,10 +73,7 @@ export const AppMark = ({
   }
   if (app.domain === undefined || failed) {
     return (
-      <span
-        aria-hidden="true"
-        {...stylex.props(styles.fallback, fallbackSize[size])}
-      >
+      <span aria-hidden="true" {...stylex.props(styles.fallback, styles[size])}>
         <Icon icon={AppWindowIcon} />
       </span>
     );

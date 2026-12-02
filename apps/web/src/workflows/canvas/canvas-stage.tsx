@@ -54,6 +54,7 @@ import {
   useSampleThreads,
 } from "./canvas-comments.tsx";
 import type { CommentThread } from "./canvas-comments.tsx";
+import { flowVars } from "./canvas.stylex.ts";
 import { Ends, flowOf } from "./connectors.tsx";
 import type { End } from "./connectors.tsx";
 import { NodesPanel } from "./nodes-panel.tsx";
@@ -112,18 +113,34 @@ const GAP = 56;
 const TOP = 32;
 const PULL = 48;
 
-const SPRING = "cubic-bezier(0.34, 1.56, 0.64, 1)";
+// The world's height: room for a long column. Geometry, not a size token.
+const WORLD_H = 1200;
+// The stage's height, and the room beside it its palette (NodesPanel, 17rem), the corners' bars
+// and the chat take. Damsko has no size token for a canvas or these columns.
+const STAGE_H = "40rem";
+const STAGE_H_MD = "44rem";
+const BESIDE_PALETTE = "19rem";
+const BETWEEN_CORNERS = "12rem";
+const CHAT_W = "22rem";
+// A carried card's ghost, a touch see-through. Damsko's one opacity token is the disabled 0.5.
+const GHOST_OPACITY = 0.96;
+
+/** A Damsko token's value now, read from the document (`var(--name)` → its value). */
+const tokenValue = (token: string): string =>
+  getComputedStyle(document.documentElement)
+    .getPropertyValue(token.slice("var(".length, -")".length))
+    .trim();
 
 const styles = stylex.create({
   stage: {
     position: "relative",
     width: "100%",
-    height: { default: "40rem", [media.md]: "44rem" },
+    height: { default: STAGE_H, [media.md]: STAGE_H_MD },
     overflow: "hidden",
     // Concentric: the bars in its corners (xl) stand space-4 in; the chat's composer (24) space-3.
     borderRadius: `calc(${radius.xl} + ${space["4"]})`,
     cornerShape: radius.shape,
-    backgroundColor: "var(--ground)",
+    backgroundColor: flowVars.ground,
     backgroundImage: `radial-gradient(${colors.border} ${size.textureDot}, transparent ${size.textureDot})`,
     backgroundSize: `${size.texturePitch} ${size.texturePitch}`,
     touchAction: "none",
@@ -137,7 +154,7 @@ const styles = stylex.create({
     top: 0,
     left: "50%",
     width: WORLD,
-    height: 1200,
+    height: WORLD_H,
     marginInlineStart: -WORLD / 2,
     transformOrigin: "50% 0",
     transitionProperty: "transform",
@@ -154,8 +171,8 @@ const styles = stylex.create({
   },
   line: {
     fill: "none",
-    stroke: "var(--flow)",
-    strokeWidth: 1.5,
+    stroke: flowVars.flow,
+    strokeWidth: size.lineStrong,
     strokeLinecap: "round",
   },
   card: {
@@ -176,10 +193,10 @@ const styles = stylex.create({
     boxShadow: shadow.md,
     transitionProperty: "top, left, box-shadow",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: SPRING,
+    transitionTimingFunction: duration.switchSpring,
   },
   cardLive: {
-    boxShadow: `${shadow.md}, 0 0 0 2px color-mix(in oklab, ${colors.mint} 55%, transparent)`,
+    boxShadow: `${shadow.md}, 0 0 0 ${size.ringWidth} color-mix(in oklab, ${colors.mint} 55%, transparent)`,
   },
   ghost: {
     position: "fixed",
@@ -187,13 +204,13 @@ const styles = stylex.create({
     boxShadow: shadow.lg,
     transitionProperty: "none",
     pointerEvents: "none",
-    opacity: 0.96,
+    opacity: GHOST_OPACITY,
   },
   // Over a line: the ghost's centre locks to the axis with the spring.
   ghostLocked: {
     transitionProperty: "left",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: SPRING,
+    transitionTimingFunction: duration.switchSpring,
   },
   slot: {
     position: "absolute",
@@ -203,17 +220,18 @@ const styles = stylex.create({
     height: CARD_H,
     borderRadius: `calc(${radius.lg} + ${space["4"]})`,
     cornerShape: radius.shape,
-    borderWidth: 1.5,
+    borderWidth: size.lineStrong,
     borderStyle: "dashed",
-    borderColor: "var(--flow)",
-    backgroundColor: `color-mix(in oklab, var(--flow) 6%, transparent)`,
+    borderColor: flowVars.flow,
+    backgroundColor: `color-mix(in oklab, ${flowVars.flow} 6%, transparent)`,
   },
   tile: {
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
-    width: 40,
-    height: 40,
+    // The mark's tile, at Avatar's (and BrandIcon's) default size.
+    width: size.avatarDefault,
+    height: size.avatarDefault,
     borderRadius: radius.lg,
     cornerShape: radius.shape,
     backgroundColor: colors.card,
@@ -242,19 +260,7 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  pin: {
-    position: "absolute",
-    zIndex: 2,
-    display: "grid",
-    placeItems: "center",
-    width: 28,
-    height: 28,
-    translate: "-50% -100%",
-    borderRadius: `${radius.full} ${radius.full} ${radius.full} 0`,
-    backgroundColor: colors.foreground,
-    color: colors.background,
-    boxShadow: shadow.md,
-  },
+
   // ---- Chrome: where the toolbar and the composer stand ----
   foot: {
     position: "absolute",
@@ -269,7 +275,7 @@ const styles = stylex.create({
   },
   composer: {
     width: "100%",
-    maxWidth: "40rem",
+    maxWidth: size.promptInputWidth,
     pointerEvents: "auto",
   },
   // A bar of tools: white, raised, the system's full round, its groups space-3 apart.
@@ -320,7 +326,7 @@ const styles = stylex.create({
     zIndex: 7,
     insetBlockStart: `calc(${space["4"]} + ${space["10"]})`,
     insetInlineEnd: space["4"],
-    width: "20rem",
+    width: size.popoverWidth,
     maxHeight: "60%",
     overflowY: "auto",
     padding: space["2"],
@@ -329,10 +335,10 @@ const styles = stylex.create({
     backgroundColor: colors.card,
     boxShadow: shadow.lg,
   },
-  footBeside: { insetInlineStart: `calc(19rem + ${space["8"]})` },
+  footBeside: { insetInlineStart: `calc(${BESIDE_PALETTE} + ${space["8"]})` },
   // In the corners variant the composer stands between the two bottom corners.
   footBetween: {
-    insetInline: { default: space["4"], [media.md]: "12rem" },
+    insetInline: { default: space["4"], [media.md]: BETWEEN_CORNERS },
   },
   state: {
     display: "flex",
@@ -405,7 +411,7 @@ const styles = stylex.create({
     insetInlineEnd: 0,
     display: "flex",
     flexDirection: "column",
-    width: "22rem",
+    width: CHAT_W,
     overflow: "hidden",
     backgroundColor: colors.card,
     borderInlineStartWidth: size.hairline,
@@ -429,7 +435,7 @@ const styles = stylex.create({
     paddingBlockStart: space["3"],
     paddingInline: space["4"],
   },
-  footBesideChat: { insetInlineEnd: `calc(22rem + ${space["4"]})` },
+  footBesideChat: { insetInlineEnd: `calc(${CHAT_W} + ${space["4"]})` },
   wide: { display: { default: "none", [media.md]: "flex" } },
   narrow: { display: { default: "flex", [media.md]: "none" } },
   palette: {
@@ -1112,7 +1118,11 @@ const useFlip = (element: HTMLElement | null) => {
         },
         { transformOrigin: "top left", transform: "none" },
       ],
-      { duration: 300, easing: SPRING }
+      {
+        // Damsko writes its durations in milliseconds ("300ms").
+        duration: Number(tokenValue(duration.open).replace(/ms$/u, "")),
+        easing: tokenValue(duration.switchSpring),
+      }
     );
   }, [element]);
 };

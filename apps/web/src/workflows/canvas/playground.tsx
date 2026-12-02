@@ -37,6 +37,7 @@ import { AppMark, apps } from "./app-mark.tsx";
 import type { App } from "./app-mark.tsx";
 import { CanvasStage } from "./canvas-stage.tsx";
 import type { Dock } from "./canvas-stage.tsx";
+import { flowVars } from "./canvas.stylex.ts";
 import { Ends, flowOf, SnapDemo } from "./connectors.tsx";
 import type { End, Side } from "./connectors.tsx";
 import { StepEditor } from "./step-editor.tsx";
@@ -55,6 +56,12 @@ type Direction = "reference" | "ink";
 /** What a pill's colour says: a value, a count, a field, a rule's words. */
 type Tone = "blue" | "purple" | "orange" | "grey" | "green";
 
+// The lab's own layout: the reference capture at its size, and the columns its cards stand in.
+// Damsko has no token for a capture's width or a lab column's.
+const CAPTURE_WIDTH = "60rem";
+const COLUMN_MIN = "22rem";
+const COLUMN = "23rem";
+
 const styles = stylex.create({
   board: {
     display: "flex",
@@ -71,14 +78,14 @@ const styles = stylex.create({
   // The reference as captured: at its own size, 1440 wide drawn at half its pixels.
   capture: {
     width: "100%",
-    maxWidth: "60rem",
+    maxWidth: CAPTURE_WIDTH,
     borderRadius: radius.xl,
     cornerShape: radius.shape,
     boxShadow: size.borderStrong,
   },
   spec: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 22rem), 1fr))",
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${COLUMN_MIN}), 1fr))`,
     gap: space["6"],
   },
   // The canvas: its dots, room round the cards.
@@ -87,7 +94,7 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [media.lg]: "repeat(2, minmax(0, 23rem))",
+      [media.lg]: `repeat(2, minmax(0, ${COLUMN}))`,
     },
     justifyContent: "start",
     columnGap: space["24"],
@@ -236,8 +243,8 @@ const styles = stylex.create({
     color: colors.mutedForeground,
   },
   dot: {
-    width: space["2"],
-    height: space["2"],
+    width: size.severityDot,
+    height: size.severityDot,
     borderRadius: radius.full,
     backgroundColor: colors.success,
   },
@@ -371,19 +378,23 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
   },
   // ---- Lines ----
-  line: { fill: "none", strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" },
+  line: {
+    fill: "none",
+    strokeWidth: size.lineStrong,
+    vectorEffect: "non-scaling-stroke",
+  },
   lineRef: { stroke: `color-mix(in oklab, ${colors.info} 45%, transparent)` },
   lineInk: { stroke: colors.foreground, strokeOpacity: 0.4 },
-  socket: { strokeWidth: 1.5, vectorEffect: "non-scaling-stroke" },
+  socket: { strokeWidth: size.lineStrong, vectorEffect: "non-scaling-stroke" },
   socketRef: {
     fill: colors.card,
     stroke: `color-mix(in oklab, ${colors.info} 60%, transparent)`,
   },
   socketInk: { fill: colors.card, stroke: colors.brandInk },
-  lineFlow: { stroke: "var(--flow)", strokeLinecap: "round" },
+  lineFlow: { stroke: flowVars.flow, strokeLinecap: "round" },
   variants: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 23rem), 1fr))",
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${COLUMN}), 1fr))`,
     alignItems: "start",
     gap: space["8"],
     padding: { default: space["6"], [media.md]: space["10"] },
@@ -416,7 +427,7 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [media.md]: "repeat(2, minmax(0, 23rem))",
+      [media.md]: `repeat(2, minmax(0, ${COLUMN}))`,
     },
     alignItems: "start",
     gap: space["6"],

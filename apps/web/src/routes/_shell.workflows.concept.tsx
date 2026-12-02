@@ -117,6 +117,10 @@ import type {
 // merged): concept E, the one Ruben goes on with; A to D are in git
 // history (before this branch's round 16).
 
+// The views' least width in the bar: its longest choice and the fold's button. Damsko has no
+// token for a select's least width.
+const VIEWS_MIN = "8.5rem";
+
 const styles = stylex.create({
   // A workflow with nothing in it yet: what to do first, in the middle of the canvas.
   empty: {
@@ -126,8 +130,8 @@ const styles = stylex.create({
     placeItems: "center",
     pointerEvents: "none",
   },
-  // Concept E's views in the bar: room for the fold's button at least.
-  views: { minWidth: "8.5rem", flexShrink: 0 },
+  // Concept E's views in the bar: room for the fold's button at least (VIEWS_MIN).
+  views: { minWidth: VIEWS_MIN, flexShrink: 0 },
   // The lab's switches over its readout.
   lab: {
     display: "flex",
