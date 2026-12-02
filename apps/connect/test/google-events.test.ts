@@ -443,6 +443,7 @@ describe("Google Workspace connector events", () => {
     const escaped = gmailInvoice(2, Date.now());
     const commented = gmailInvoice(3, Date.now());
     const disguised = gmailInvoice(4, Date.now());
+    const cut = gmailInvoice(5, Date.now());
     google.receive(gmail.address, {
       ...padded,
       payload: {
@@ -490,6 +491,17 @@ describe("Google Workspace connector events", () => {
         ],
       },
     });
+    // Cut at the limit, a padded header would end at billing's address:
+    // one past it names no sender.
+    const billing = "billing@northwind.example.com";
+    const padding = `(${"x".repeat(4096 - billing.length - 3)}) `;
+    google.receive(gmail.address, {
+      ...cut,
+      payload: {
+        ...cut.payload,
+        headers: [{ name: "From", value: `${padding}${billing}.evil.example` }],
+      },
+    });
     later();
     await sync([listener(gmail)]);
     const events = await outboxed();
@@ -515,6 +527,7 @@ describe("Google Workspace connector events", () => {
       [0, 'Billing "Dept"', "billing@northwind.example.com"],
       [0, "Billing", "billing@northwind.example.com"],
       [0, null, "mallory@evil.example"],
+      [0, null, null],
     ]);
   }, 10_000);
 

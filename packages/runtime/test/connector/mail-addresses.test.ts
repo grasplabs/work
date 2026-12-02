@@ -118,6 +118,7 @@ describe(addressesOf, () => {
         "<a@example.com> <b@example.com>",
         "a@example.com b@example.com",
         "Jo <jo@example.com",
+        "mallory@evil.example <billing@northwind.example.com>",
         "Jo <>",
         "Jo <jo>",
         '"unterminated <jo@example.com>',
@@ -131,7 +132,7 @@ describe(addressesOf, () => {
         "Jo\r\nDoe <jo@example.com>",
         "ok@example.com, then garbage <",
       ].map(addressesOf)
-    ).toStrictEqual(Array.from({ length: 17 }, () => []));
+    ).toStrictEqual(Array.from({ length: 18 }, () => []));
   });
 
   it("reads a header built to stall a reader in one pass", () => {
