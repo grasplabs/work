@@ -144,31 +144,25 @@ describe("a client's sign-in", () => {
       ...entra,
       admins: ["ada@acme.test"],
     });
-    const staff = {
-      tenantId: "4b2c6e1a-9d3f-4a7b-8c5e-1f2a3b4c5d6e",
-      domains: ["joingrasp.com"],
-      oids: ["0f1e2d3c-4b5a-4968-8776-655443322110"],
-    };
     const window = JSON.stringify({
       opened: "2026-11-06T09:00:00.000Z",
       until: "2026-11-13T09:00:00.000Z",
       scope: "onboarding",
     });
     const entraClientId = "01228906-bd5b-488e-b7c1-720f4dc12dc2";
+    const googleClientId = "grasp-google-app.apps.googleusercontent.com";
 
-    it("gives core's SIGN_IN Grasp's staff, as admins of the onboarding, while a window is open", () => {
+    it("lets Grasp's Workspace sign in with Google as admins of the onboarding while a window is open, on a client that signs in with Entra", () => {
       const config = derivedCoreConfig({
         clientId: "acme",
         signIn: record,
         domain: "grasp.test",
-        apps: { entraClientId, staff },
+        apps: { entraClientId, googleClientId },
         staffWindow: window,
       });
       expect(signInConfigSchema.parse(config.SIGN_IN).staff).toStrictEqual({
-        tenantId: staff.tenantId,
-        clientId: entraClientId,
-        domains: staff.domains,
-        oids: staff.oids,
+        clientId: googleClientId,
+        hostedDomain: "joingrasp.com",
         role: "admin",
         scope: "onboarding",
         opened: "2026-11-06T09:00:00.000Z",
@@ -184,7 +178,7 @@ describe("a client's sign-in", () => {
             clientId: "acme",
             signIn: record,
             domain: "grasp.test",
-            apps: { entraClientId, staff },
+            apps: { entraClientId, googleClientId },
             staffWindow,
           }).SIGN_IN
         ).staff;
@@ -200,7 +194,7 @@ describe("a client's sign-in", () => {
       }).toStrictEqual({ none: undefined, tooLong: undefined });
     });
 
-    it("gives a window without Grasp's staff sign-in while the admin doesn't know Grasp's staff", () => {
+    it("gives a window without Grasp's staff sign-in while the admin has no Google app", () => {
       const config = derivedCoreConfig({
         clientId: "acme",
         signIn: record,

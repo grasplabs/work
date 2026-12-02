@@ -18293,10 +18293,6 @@ msgstr "Dieser Schlüssel hat nicht funktioniert."
 msgid "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp."
 msgstr "Dieser Server akzeptiert nur bei ihm registrierte Clients. Geben Sie die Client-ID ein, die sein Anbieter für Grasp ausgestellt hat."
 
-#: src/sign-in-errors.ts
-msgid "That staff account hasn't been given access here."
-msgstr "Dieses Konto des Grasp-Teams hat hier keinen Zugang erhalten."
-
 #: src/onboarding/document-visitors.tsx
 msgid "That training deck helps too"
 msgstr "Die Schulungsfolien helfen auch"

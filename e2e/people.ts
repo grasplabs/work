@@ -474,8 +474,8 @@ export const apiOf = (person: Pick<Person, "cookie">) => {
 };
 
 /**
- * Grasp's staff member of the stack, signed in now through Grasp's own
- * tenant (the stack's staff window, apps/core/test/sign-in-config.ts):
+ * Grasp's staff member of the stack, signed in now with Google through
+ * Grasp's Workspace (the stack's staff window, apps/core/test/sign-in-config.ts):
  * not a member of the company, and never signed out by the gate.
  */
 export const signInStaff = async (): Promise<Person> => {

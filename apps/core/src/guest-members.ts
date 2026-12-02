@@ -81,7 +81,7 @@ const companyOrStaffAddress = (env: Env, email: string): boolean => {
   return (
     config === undefined ||
     config.domains.includes(domain) ||
-    (config.staff?.domains ?? []).includes(domain) ||
+    config.staff?.hostedDomain === domain ||
     config.admins.includes(email)
   );
 };

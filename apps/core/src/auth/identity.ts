@@ -147,10 +147,10 @@ export const appUserOf = async (
 
 /**
  * A Grasp staff member's role now, from the sign-in config:
- * `undefined` once the staff window has closed, they are no longer on the
- * staff list the admin keeps, the company's admin ended staff access,
- * or, with the onboarding scope, 7 days after Grasp's go (all checked now,
- * not only when they signed in).
+ * `undefined` once the staff window has closed, it no longer names the
+ * Google Workspace they signed in through, the company's admin ended
+ * staff access, or, with the onboarding scope, 7 days after Grasp's go
+ * (all checked now, not only when they signed in).
  */
 export const staffRole = async (
   env: Env,
@@ -160,12 +160,12 @@ export const staffRole = async (
   if (!(config?.staff && staffWindowOpen(config, Date.now()))) {
     return undefined;
   }
-  const { scope, opened } = config.staff;
+  const { scope, opened, hostedDomain } = config.staff;
   if (!(await staffMayStay(env, opened, scope))) {
     return undefined;
   }
   const [account] = await drizzle(env.DB)
-    .select({ oid: accounts.oid })
+    .select({ verifiedTenant: accounts.verifiedTenant })
     .from(accounts)
     .where(
       and(
@@ -173,10 +173,11 @@ export const staffRole = async (
         eq(accounts.providerId, providerIds.staff)
       )
     );
-  const listed = (config.staff.oids ?? []).some(
-    (oid) => oid.toLowerCase() === account?.oid?.toLowerCase()
-  );
-  return listed ? config.staff.role : undefined;
+  // Signed in through the Workspace the config names now (`hd`, kept at
+  // every sign-in): one that names another stops counting at once.
+  return hostedDomain !== undefined && account?.verifiedTenant === hostedDomain
+    ? config.staff.role
+    : undefined;
 };
 
 /**

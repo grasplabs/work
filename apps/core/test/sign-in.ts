@@ -25,7 +25,7 @@ import {
   acmeTenant,
   clientOrigin,
   signInConfig,
-  staffOid,
+  staffDomain,
 } from "./sign-in-config.ts";
 
 /** Where the router sends requests: core's own address. */
@@ -523,12 +523,18 @@ export const entraPerson = (
   };
 };
 
-/** The Grasp staff member the config lets in, signing in from Grasp's tenant. */
-export const staffPerson = (claims: Claims = {}): Claims =>
-  entraPerson(signInConfig.staff.tenantId, "grasp.test", {
-    oid: staffOid,
+/** Someone in Grasp's Google Workspace, whom an open staff window lets in. */
+export const staffPerson = (claims: Claims = {}): Claims => {
+  const id = unique();
+  return {
+    sub: `google-sub-${id}`,
+    hd: staffDomain,
+    email: `staff-${id}@${staffDomain}`,
+    email_verified: true,
+    name: `Staff ${id}`,
     ...claims,
-  });
+  };
+};
 
 /** Someone in the client's Google Workspace. */
 export const googlePerson = (claims: Claims = {}): Claims => {
