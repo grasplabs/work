@@ -814,6 +814,9 @@ const answerRow = (
   ...(again ? { again: true as const } : {}),
 });
 
+/** `reply` without its questions. */
+const withoutAsked = ({ asked: _refused, ...reply }: Answer): Answer => reply;
+
 /**
  * The thread's rows: each question, then its replies as one answer, the
  * reply being written joined to it. A question asked again
@@ -845,10 +848,12 @@ const rowsOf = (
           before?.kind === "answer" ? before.replies.at(-1)?.asked : undefined,
       });
     } else if (message.role === "assistant") {
-      // Questions the tool refused asked nothing (`askedOf`).
-      const { asked: _all, ...rest } = message;
-      const asked = askedOf(message, messages);
-      const reply = asked === undefined ? rest : { ...rest, asked };
+      // Questions the tool refused asked nothing (`askedOf`); any other
+      // reply is the message itself, which the rows find again by it.
+      const reply =
+        message.asked === undefined || askedOf(message, messages) !== undefined
+          ? message
+          : withoutAsked(message);
       const last = rows.at(-1);
       if (!again && last?.kind === "answer") {
         last.replies.push(reply);
