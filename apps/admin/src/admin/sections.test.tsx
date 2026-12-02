@@ -38,7 +38,6 @@ const acme = gridRow({ id: "acme", name: "Acme" });
 /** What the sections that read beside the snapshot get: nothing yet. */
 const sectionAnswers: Answers = {
   fetchClientSetup: null,
-  fetchPinChoices: { releases: [] },
   fetchClientHosting: null,
   fetchProvisioningProgress: null,
   fetchClientAiStatus: null,

@@ -93,9 +93,8 @@ const unanswered = (client: GridRow): ClientAdmin => ({
 
 /**
  * Organization `client`'s page as read: an answer the page has while it
- * is fresh, at once, when staff come to the page (a navigation, a
- * preload); otherwise its core asked now, unless only preloaded
- * (undefined: asked once opened).
+ * is fresh, at once, when staff come to the page; otherwise its core
+ * asked now.
  *
  * Coming to the page, an answer kept from before the last change staff
  * made (src/router.tsx) is never shown as current: the page takes a read
@@ -117,7 +116,6 @@ export const readOrganization = async ({
   reads,
   client,
   onIt,
-  preload,
 }: {
   reads: OrgReads;
   client: GridRow;
@@ -127,12 +125,10 @@ export const readOrganization = async ({
    * which the router may count as staying, from another organization.
    */
   onIt: boolean;
-  /** Only pointed at, not opened: what the page has, its core never asked. */
-  preload: boolean;
-}): Promise<{ read: Deferred<OrgRead> | undefined }> => {
+}): Promise<{ read: Deferred<OrgRead> }> => {
   // Loading on the organization the tab shows: a change, Read again, Try
   // again, a stale answer. Coming to it takes the answer it has.
-  const anew = onIt && !preload;
+  const anew = onIt;
   // An answer kept from before the last change staff made
   // (src/router.tsx) is never shown as current: a read asked after that
   // change answers for it, if one is under way, and otherwise its core is
@@ -143,11 +139,6 @@ export const readOrganization = async ({
       // Still marked stale when reading it again failed since.
       return { read: reads.settle(fresh, Date.now()) };
     }
-  }
-  // Every read of a core is audited as staff opening the organization:
-  // a link pointed at, or focused, preloads its shell alone.
-  if (preload) {
-    return { read: undefined };
   }
   const read = (async () => {
     let admin: ClientAdmin | null = null;

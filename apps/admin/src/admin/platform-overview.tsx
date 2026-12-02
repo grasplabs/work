@@ -36,20 +36,26 @@ import type { GridRow, LiveStatus } from "../clients/grid.ts";
 import { formatTime } from "../releases/format.ts";
 import type { ImportFailure } from "../releases/queries.ts";
 import { channelWords } from "../rollout/channel-words.ts";
-import type { PromotionEvent } from "../rollout/channels.ts";
 import type { ChannelProgress } from "../rollout/progress.ts";
 import { Channels, openWords, RecentChanges } from "./channel-parts.tsx";
-import { LoadingLines } from "./failure.tsx";
+import { LoadingLines, UnreadPart } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";
 import { PagePart } from "./page-part.tsx";
 import { channelsId } from "./platform-nav.tsx";
 import { needWords, StandingMark } from "./platform-parts.tsx";
+import type { PlatformData } from "./platform-reads.ts";
 import type { PlatformSpend } from "./platform-spend-sums.ts";
 import { PlatformSpendPart } from "./platform-spend.tsx";
 import { companiesOf } from "./platform.ts";
 import type { PlatformNeed, Standing } from "./platform.ts";
-import { ReadinessFigure, ReadinessPart } from "./readiness-parts.tsx";
+import {
+  ReadinessFigure,
+  ReadinessPart,
+  readinessId,
+} from "./readiness-parts.tsx";
 import type { Readiness } from "./readiness.ts";
+import { partValue } from "./settled.tsx";
+import type { Part } from "./settled.tsx";
 import { formatList } from "./words.ts";
 
 const WIDE = "@media (width >= 64rem)";
@@ -334,40 +340,97 @@ const NeedsALook = ({
   </PagePart>
 );
 
-/** Everything the overview shows under its tabs. */
+/** A figure whose read failed: said in its place, never a count of nothing. */
+const UnreadFigure = ({ label }: { label: string }) => (
+  <MissingFigure
+    label={label}
+    missing="Not read"
+    why="Couldn’t be read just now"
+  />
+);
+
+/** A part whose read failed: its title, and that it couldn't be read, in its place. */
+const UnreadPagePart = ({ id, title }: { id: string; title: string }) => (
+  <PagePart id={id} title={title}>
+    <UnreadPart />
+  </PagePart>
+);
+
+/**
+ * Everything the overview shows under its tabs. Each of its reads on its
+ * own: a figure or part whose read failed says so in its place, and the
+ * rest shows.
+ */
 export const PlatformOverview = ({
-  rows,
+  rows: rowsPart,
+  platform: platformPart,
   channels,
-  history,
-  importFailures,
-  readiness,
+  readiness: readinessPart,
   spend,
   live,
 }: {
-  rows: GridRow[];
-  /** As `useFollowDeploys` follows them. */
+  rows: Part<GridRow[]>;
+  platform: Part<PlatformData>;
+  /** As `useFollowDeploys` follows them, once `platform` is read. */
   channels: readonly ChannelProgress[];
-  history: readonly PromotionEvent[];
-  /** Releases that didn't import. */
-  importFailures: readonly ImportFailure[];
-  readiness: Readiness;
+  readiness: Part<Readiness>;
   spend: Promise<PlatformSpend | null>;
   live: Live;
 }) => {
-  const looked = needingALook(rows, live);
+  const rows = partValue(rowsPart);
+  const platform = partValue(platformPart);
+  const readiness = partValue(readinessPart);
+  const looked = rows === undefined ? [] : needingALook(rows, live);
   return (
     <>
       <StatGroup aria-label="How the platform stands" columns={4}>
-        <ReadinessFigure readiness={readiness} />
-        <UpToDateFigure channels={channels} />
-        <CoresFigure live={live} rows={rows} />
-        <NeedsFigure live={live} looked={looked} />
+        {readiness === undefined ? (
+          <UnreadFigure label="Onboarding" />
+        ) : (
+          <ReadinessFigure readiness={readiness} />
+        )}
+        {platform === undefined ? (
+          <UnreadFigure label="Up to date" />
+        ) : (
+          <UpToDateFigure channels={channels} />
+        )}
+        {rows === undefined ? (
+          <>
+            <UnreadFigure label="Cores answering" />
+            <UnreadFigure label="Need a look" />
+          </>
+        ) : (
+          <>
+            <CoresFigure live={live} rows={rows} />
+            <NeedsFigure live={live} looked={looked} />
+          </>
+        )}
       </StatGroup>
-      <ReadinessPart readiness={readiness} />
-      <Channels channels={channels} id={channelsId} />
+      {readiness === undefined ? (
+        <UnreadPagePart id={readinessId} title="Readiness" />
+      ) : (
+        <ReadinessPart readiness={readiness} />
+      )}
+      {platform === undefined ? (
+        <UnreadPagePart id={channelsId} title="Channels" />
+      ) : (
+        <Channels channels={channels} id={channelsId} />
+      )}
       <div {...stylex.props(styles.pair)}>
-        <NeedsALook failures={importFailures} live={live} looked={looked} />
-        <RecentChanges history={history} />
+        {rows === undefined ? (
+          <UnreadPagePart id="needs-a-look" title="Needs a look" />
+        ) : (
+          <NeedsALook
+            failures={platform?.importFailures ?? []}
+            live={live}
+            looked={looked}
+          />
+        )}
+        {platform === undefined ? (
+          <UnreadPagePart id="changes" title="Recent changes" />
+        ) : (
+          <RecentChanges history={platform.history} />
+        )}
       </div>
       <PlatformSpendPart spend={spend} />
     </>

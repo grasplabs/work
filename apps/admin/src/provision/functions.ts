@@ -13,7 +13,6 @@ import { adminDatabase } from "../db/act.ts";
 import { clientDomain } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { provisionIfReady } from "../hosting/placement.ts";
-import { listReleases } from "../releases/queries.ts";
 import {
   clientIdAvailability,
   createClient,
@@ -28,18 +27,6 @@ import type { DetectedSignIn } from "./sign-in-detect.ts";
 export type ChangeResult =
   | { clientId: string; refused: null }
   | { clientId: null; refused: ProvisionErrorCode };
-
-/** The imported releases with their bundles, newest first: what a client can be pinned to. */
-export const fetchPinChoices = createServerFn({ method: "GET" }).handler(
-  async () => {
-    const { releases } = await listReleases(adminDatabase(env.DB));
-    return {
-      releases: releases
-        .filter(({ bundleDeletedAt }) => bundleDeletedAt === null)
-        .map(({ id, notes }) => ({ id, notes })),
-    };
-  }
-);
 
 /**
  * What the create page needs before anything is typed: the domain every

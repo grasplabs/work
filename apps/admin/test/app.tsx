@@ -465,7 +465,6 @@ export const loadPages = async (under: string): Promise<void> => {
 /** What an organization's sections read beside its snapshot, while nothing more is set. */
 export const sectionReads: Answers = {
   fetchClientSetup: null,
-  fetchPinChoices: { releases: [] },
   fetchClientHosting: null,
   fetchProvisioningProgress: null,
   fetchClientAiStatus: null,

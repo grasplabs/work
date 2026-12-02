@@ -363,6 +363,69 @@ describe("Platform's overview at a glance", () => {
   });
 });
 
+describe("Platform when one of its reads fails", () => {
+  it("shows every company that needs a look while the channels can't be read, saying so in their place, until Try again reads them", async () => {
+    let failing = true;
+    const { container } = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: () => {
+        if (failing) {
+          throw new FailedError();
+        }
+        return { channels: [], history: [], events: [], importFailures: [] };
+      },
+      fetchClientGrid: [
+        gridRow({
+          id: "cork",
+          name: "Cork",
+          lastDeploy: {
+            releaseId: "39.01.10",
+            status: "failed",
+            at: new Date(),
+          },
+        }),
+      ],
+      fetchGridLive: { cork: liveOf() },
+    });
+    const part = (id: string) =>
+      container.querySelector(`section[aria-labelledby="${id}"]`)
+        ?.textContent ?? "";
+    const unread = {
+      upToDate: figureOf(container, "Up to date"),
+      channels: part("channels").includes("This couldn’t be read just now."),
+      changes: part("changes").includes("This couldn’t be read just now."),
+      looked: rowsOf(container, "needs-a-look").map((row) => row.slice(0, 4)),
+    };
+
+    failing = false;
+    await act(() => {
+      [
+        ...(container
+          .querySelector('section[aria-labelledby="channels"]')
+          ?.querySelectorAll("button") ?? []),
+      ]
+        .find((button) => button.textContent?.trim() === "Try again")
+        ?.click();
+    });
+    await settle();
+
+    expect({
+      unread,
+      changes: part("changes").includes(
+        "No release has gone to a channel yet."
+      ),
+    }).toStrictEqual({
+      unread: {
+        upToDate: "Up to dateNot readCouldn’t be read just now",
+        channels: true,
+        changes: true,
+        looked: ["Cork"],
+      },
+      changes: true,
+    });
+  });
+});
+
 describe("Grasp's own AI on Platform when its features cost nothing", () => {
   it("still says which organizations' own AI is near its limit", async () => {
     const now = new Date();

@@ -35,7 +35,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useReducer } from "react";
+import { useReducer } from "react";
 import type { ReactNode } from "react";
 
 import type { ClientSetup } from "../clients/setup.ts";
@@ -47,8 +47,12 @@ import type { ProvisioningProgress } from "../hosting/progress.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import type { ClientProgress } from "../rollout/progress.ts";
+import { UnreadPart } from "./failure.tsx";
 import { WhenItTakesReleases } from "./maintenance-window.tsx";
+import { usePoll } from "./poll.ts";
 import { clientWords } from "./rollout-words.ts";
+import { partValue } from "./settled.tsx";
+import type { Part } from "./settled.tsx";
 import {
   ApplySettings,
   ChannelChange,
@@ -445,16 +449,18 @@ const Settings = ({
 }: {
   clientId: string;
   setup: ClientSetup;
-  hosting: ClientHostingView | null;
+  hosting: Part<ClientHostingView | null>;
   refresh: Refresh;
 }) => {
   const { signIn, account } = setup;
   const { client } = setup.provisioning;
   const waiting = secretsWaiting(account);
-  // Where its Grasp is hosted: for a company being set up, or one placed already.
+  const view = partValue(hosting) ?? null;
+  // Where its Grasp is hosted: for a company being set up, or one placed
+  // already; said in its place when it couldn't be read.
   const hosted =
-    hosting !== null &&
-    (placedOf(hosting) || client?.status === "provisioning");
+    hosting.status === "rejected" ||
+    (view !== null && (placedOf(view) || client?.status === "provisioning"));
   return (
     <div {...stylex.props(styles.parts)}>
       <Group id="sign-in" title="How its people sign in">
@@ -546,7 +552,7 @@ const Settings = ({
       )}
       {hosted ? (
         <Group id="hosting" title="Hosting">
-          <ClientHosting view={hosting} />
+          {view === null ? <UnreadPart /> : <ClientHosting view={view} />}
         </Group>
       ) : null}
     </div>
@@ -607,32 +613,6 @@ export const followPaceOf = (
   return setup.provisioning.client?.status === "active" ? watchMs : null;
 };
 
-/**
- * Reads the Setup again at its pace (`followPaceOf`) while the page is
- * looked at, and at once when it is looked at again: a tab left open
- * through a rollout shows where it stands on coming back to it.
- */
-const useFollow = (
-  setup: ClientSetup,
-  hosting: ClientHostingView | null,
-  refresh: Refresh
-) => {
-  const pace = followPaceOf(setup, hosting);
-  useEffect(() => {
-    const read = () => {
-      if (pace !== null && document.visibilityState === "visible") {
-        void refresh();
-      }
-    };
-    const timer = pace === null ? undefined : setInterval(read, pace);
-    document.addEventListener("visibilitychange", read);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", read);
-    };
-  }, [pace, refresh]);
-};
-
 /** One tab: a link to the Setup with its search, as each tab has its own address. */
 const TabLink = ({
   clientId,
@@ -657,33 +637,41 @@ const TabLink = ({
 /**
  * The company's own Grasp, tab by tab: how it stands, its history, its
  * releases and its settings, from what the admin recorded, so it shows
- * whether or not its core answers.
+ * whether or not its core answers, and read again at its pace
+ * (`followPaceOf`) while the tab is seen (`usePoll`): its own route
+ * alone (`useRefreshSetup`). Each part its loader read on its own: one
+ * that couldn't be read says so in its place.
  */
 export const OrgSetup = ({
   clientId,
-  setup,
+  setup: setupPart,
   tab,
   aiStatus,
   progress,
-  releases,
   hosting,
 }: {
   clientId: string;
-  setup: ClientSetup;
+  setup: Part<ClientSetup>;
   tab: SetupTab;
   /** Its AI as its core reports it, read live and not awaited; null when unknown. */
   aiStatus: Promise<AiStatusReport | null>;
-  /** Every imported release, newest first. */
-  releases: readonly { id: string; notes: string }[];
-  hosting: ClientHostingView | null;
+  hosting: Part<ClientHostingView | null>;
   /** Its setting up, line by line; null when there's no such client. */
-  progress: ProvisioningProgress | null;
+  progress: Part<ProvisioningProgress | null>;
 }) => {
   // Its AI as first read, never replaced: the Setup reads itself again
   // without asking its core again each time (the route's loader).
   const [ai] = useReducer(keep, aiStatus);
   const refresh = useRefreshSetup();
-  useFollow(setup, hosting, refresh);
+  const setup = partValue(setupPart);
+  // Read again at its pace; now and then while it couldn't be read, and
+  // at once by Try again.
+  usePoll(
+    refresh,
+    setup === undefined
+      ? watchMs
+      : followPaceOf(setup, partValue(hosting) ?? null)
+  );
   return (
     <div {...stylex.props(styles.page)}>
       <TabsNav aria-label="Its platform" variant="line">
@@ -696,7 +684,8 @@ export const OrgSetup = ({
           />
         ))}
       </TabsNav>
-      {tab === "status" ? (
+      {setup === undefined ? <UnreadPart /> : null}
+      {setup !== undefined && tab === "status" ? (
         <Status
           aiStatus={ai}
           clientId={clientId}
@@ -705,12 +694,14 @@ export const OrgSetup = ({
           setup={setup}
         />
       ) : null}
-      {tab === "history" ? <History setup={setup} /> : null}
-      {tab === "releases" ? (
+      {setup !== undefined && tab === "history" ? (
+        <History setup={setup} />
+      ) : null}
+      {setup !== undefined && tab === "releases" ? (
         <div {...stylex.props(styles.parts)}>
           <WhereReleases
             clientId={clientId}
-            imported={releases}
+            imported={setup.pinChoices}
             refresh={refresh}
             setup={setup}
           />
@@ -725,7 +716,7 @@ export const OrgSetup = ({
           <RecentReleases setup={setup} />
         </div>
       ) : null}
-      {tab === "settings" ? (
+      {setup !== undefined && tab === "settings" ? (
         <Settings
           clientId={clientId}
           hosting={hosting}

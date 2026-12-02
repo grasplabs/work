@@ -5,8 +5,12 @@
  * and skeletons while a slow read comes. Never the router's own pages.
  * Every route takes `RouteFailure` (src/router.tsx), so a section that
  * fails shows it where the section would be, under its organization's
- * column and the admin's sidebar, which keep working; only a frame that
- * can't be read at all shows `FrameFailure` in its place.
+ * column and the admin's sidebar, which keep working. A part of a page
+ * whose read failed while the rest came says so in its place
+ * (`UnreadPart`). Only a frame that can't be drawn at all shows
+ * `FrameFailure` in its place: its own reads never fail it
+ * (src/routes/__root.tsx), so that is a fault in its code, or its code
+ * that couldn't be fetched.
  */
 import { AppShellPageSkeleton } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Button } from "@grasp-os/ui/components/button";
@@ -23,7 +27,7 @@ import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useMatch, useRouter } from "@tanstack/react-router";
-import type { ErrorComponentProps } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { AdminHeader } from "./page.tsx";
 import type { Crumb } from "./page.tsx";
@@ -72,21 +76,75 @@ export const LoadingLines = ({ lines = 3 }: { lines?: number }) => (
 );
 
 /**
- * Reads the page again and shows it anew: its loaders run again, and
- * what failed while rendering is rendered again.
+ * Reads again what the route this renders in loaded, and with `below`
+ * every route under it too: the part that failed, never the frame round
+ * it unless it is the frame. (The router reads again, with any load, a
+ * route whose answer is stale by its own `staleTime`.) Waits until the
+ * answer is in (`sync`): what failed shows again only with what it read,
+ * never before it. `busy` while it reads.
  */
-const TryAgain = ({ reset }: { reset: () => void }) => {
+export const useLoadAgain = (
+  below: boolean
+): { busy: boolean; again: () => void } => {
   const router = useRouter();
+  const id = useMatch({ strict: false, select: (match) => match.id });
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    const { matches } = router.state;
+    const from = matches.findIndex((match) => match.id === id);
+    const loaded = new Set(
+      matches.slice(from, below ? undefined : from + 1).map((match) => match.id)
+    );
+    setBusy(true);
+    // The router never throws for a load: one that fails shows where it would be.
+    await router.invalidate({
+      filter: (match) => loaded.has(match.id),
+      sync: true,
+    });
+    setBusy(false);
+  };
+  return {
+    busy,
+    again: () => {
+      void load();
+    },
+  };
+};
+
+/**
+ * Reads the route that failed again, with every route under it, whose
+ * reads may have failed with it; it shows anew once they are in (its
+ * error page goes as its route's state changes).
+ */
+const TryAgain = () => {
+  const { busy, again } = useLoadAgain(true);
   return (
-    <Button
-      onClick={() => {
-        reset();
-        void router.invalidate();
-      }}
-    >
+    <Button disabled={busy} onClick={again}>
       <Icon icon={RefreshCwIcon} />
-      Try again
+      {busy ? "Reading…" : "Try again"}
     </Button>
+  );
+};
+
+/**
+ * A part of a page whose read failed while the rest came: said in its
+ * place, with a way to read its route again; the rest of the page stays
+ * as it is.
+ */
+export const UnreadPart = () => {
+  const { busy, again } = useLoadAgain(false);
+  return (
+    <Empty align="start" size="sm" variant="destructive">
+      <EmptyHeader>
+        <EmptyDescription>This couldn’t be read just now.</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button disabled={busy} onClick={again} size="xs" variant="outline">
+          <Icon icon={RefreshCwIcon} />
+          {busy ? "Reading…" : "Try again"}
+        </Button>
+      </EmptyContent>
+    </Empty>
   );
 };
 
@@ -112,13 +170,7 @@ type BackTo = "/";
 type FailureHeading = 1 | 2;
 
 /** What failed, said plainly, with a way to try again. */
-export const FailureState = ({
-  reset,
-  heading = 2,
-}: {
-  reset: () => void;
-  heading?: FailureHeading;
-}) => (
+const FailureState = ({ heading = 2 }: { heading?: FailureHeading }) => (
   <Empty
     size={heading === 1 ? "lg" : "default"}
     style={heading === 1 ? styles.whole : undefined}
@@ -132,7 +184,7 @@ export const FailureState = ({
       </EmptyDescription>
     </EmptyHeader>
     <EmptyContent>
-      <TryAgain reset={reset} />
+      <TryAgain />
     </EmptyContent>
   </Empty>
 );
@@ -145,21 +197,21 @@ const sectionRoutes = "/organizations/$clientId/";
  * organization's section, under its page's title and column; any other,
  * a whole page, so under the bar with the sidebar's trigger, as its `h1`.
  */
-export const RouteFailure = ({ reset }: ErrorComponentProps) => {
+export const RouteFailure = () => {
   const failed: string = useMatch({ strict: false }).routeId ?? "";
   if (failed.startsWith(sectionRoutes)) {
-    return <FailureState reset={reset} />;
+    return <FailureState />;
   }
   return (
     <>
       <AdminHeader page="This page didn’t load" />
-      <FailureState heading={1} reset={reset} />
+      <FailureState heading={1} />
     </>
   );
 };
 
-/** The admin's frame itself couldn't be read: said plainly, with a way back. */
-export const FrameFailure = ({ reset }: ErrorComponentProps) => (
+/** The admin's frame itself couldn't be drawn: said plainly, with a way back. */
+export const FrameFailure = () => (
   <main {...stylex.props(styles.frameless)}>
     <Empty size="lg" style={styles.whole} variant="destructive">
       <EmptyHeader>
@@ -171,7 +223,7 @@ export const FrameFailure = ({ reset }: ErrorComponentProps) => (
       </EmptyHeader>
       <EmptyContent>
         <div {...stylex.props(styles.buttons)}>
-          <TryAgain reset={reset} />
+          <TryAgain />
           <Back label="Back to the admin" to="/" />
         </div>
       </EmptyContent>

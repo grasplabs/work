@@ -4,11 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   act,
   answeredAdmin,
+  FailedError,
   gridRow,
   openAdmin,
   settle,
   until,
 } from "../../test/app.tsx";
+import type { Answers } from "../../test/app.tsx";
 import type { ClientSetup } from "../clients/setup.ts";
 import type { WatchedSignals } from "../clients/watch-signals.ts";
 import type { ChangePreview } from "../rollout/change-preview.ts";
@@ -62,6 +64,7 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
   workers: [],
   resources: null,
   releases: [],
+  pinChoices: [],
   newestReleaseId: null,
   moreReleases: false,
   target: null,
@@ -81,20 +84,111 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
   ...overrides,
 });
 
-/** Acme's Setup on `tab` (how it stands when none), the Worker answering `setup`. */
-const openSetup = async (setup: ClientSetup, tab?: string) =>
+/** Acme's Setup on `tab` (how it stands when none), the Worker answering `setup`, and `more` besides. */
+const openSetup = async (
+  setup: ClientSetup,
+  tab?: string,
+  more: Answers = {}
+) =>
   await openAdmin(
     `/organizations/acme/setup${tab === undefined ? "" : `?tab=${tab}`}`,
     {
       fetchClientGrid: [acme],
       fetchClientAdmin: answeredAdmin({ client: acme }),
       fetchClientSetup: setup,
-      fetchPinChoices: { releases: [] },
       fetchClientHosting: null,
       fetchProvisioningProgress: null,
       fetchClientAiStatus: null,
+      ...more,
     }
   );
+
+/** An answer that fails while `failing()` says so, and is `value` after. */
+const failingWhile =
+  (failing: () => boolean, value: unknown) => (): unknown => {
+    if (failing()) {
+      throw new FailedError();
+    }
+    return value;
+  };
+
+/** The words of the Setup's part headed `id`; null while it isn't there. */
+const partOf = (id: string): string | null =>
+  document.querySelector(`section[aria-labelledby="${id}"]`)?.textContent ??
+  null;
+
+/** Presses Try again in the Setup's part headed `id`, and lets the page come to rest. */
+const tryAgainIn = async (id: string) => {
+  await act(() => {
+    [
+      ...(document
+        .querySelector(`section[aria-labelledby="${id}"]`)
+        ?.querySelectorAll("button") ?? []),
+    ]
+      .find((button) => button.textContent?.trim() === "Try again")
+      ?.click();
+  });
+  await settle();
+};
+
+describe("a Setup one of whose reads fails", () => {
+  it("shows how it stands while its steps can't be read, saying so where they would be, until Try again reads them", async () => {
+    let failing = true;
+    await openSetup(setupOf(), undefined, {
+      fetchProvisioningProgress: failingWhile(() => failing, null),
+    });
+    const unread = {
+      stands: partOf("stands")?.includes("Couldn’t be read just now"),
+      steps: partOf("steps")?.includes("This couldn’t be read just now."),
+    };
+
+    failing = false;
+    await tryAgainIn("steps");
+
+    expect({ unread, steps: partOf("steps") }).toStrictEqual({
+      unread: { stands: true, steps: true },
+      steps: null,
+    });
+  });
+
+  it("shows its settings while where it is hosted can't be read, saying so in that part", async () => {
+    const { main } = await openSetup(setupOf(), "settings", {
+      fetchClientHosting: () => {
+        throw new FailedError();
+      },
+    });
+
+    expect({
+      signIn: partOf("sign-in") !== null,
+      hosting: partOf("hosting")?.includes("This couldn’t be read just now."),
+      failed: main().includes("This couldn’t be shown"),
+    }).toStrictEqual({ signIn: true, hosting: true, failed: false });
+  });
+
+  it("keeps its tabs while the Setup itself can't be read, saying so in their place, and shows it once Try again reads it", async () => {
+    let failing = true;
+    const { main } = await openSetup(setupOf(), undefined, {
+      fetchClientSetup: failingWhile(() => failing, setupOf()),
+    });
+    const unread = {
+      tabs: main().includes("History"),
+      said: main().includes("This couldn’t be read just now."),
+    };
+
+    failing = false;
+    await act(() => {
+      [...document.querySelectorAll("main button")]
+        .find((button) => button.textContent?.trim() === "Try again")
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await settle();
+
+    expect({ unread, stands: partOf("stands") !== null }).toStrictEqual({
+      unread: { tabs: true, said: true },
+      stands: true,
+    });
+  });
+});
 
 /** A quiet day for Stephen: no signal over its bar. */
 const quiet: WatchedSignals = {
@@ -196,12 +290,11 @@ const openReleasesOnStable = async (preview: ChangePreview) => {
   const page = await openAdmin("/organizations/acme/setup?tab=releases", {
     fetchClientGrid: [acme],
     fetchClientAdmin: answeredAdmin({ client: acme }),
-    fetchClientSetup: setupOf(),
-    fetchPinChoices: {
-      releases: [
+    fetchClientSetup: setupOf({
+      pinChoices: [
         { id: "26.11.38", notes: "fix(web): the sidebar keeps its width" },
       ],
-    },
+    }),
     fetchClientHosting: null,
     fetchProvisioningProgress: null,
     fetchClientAiStatus: null,
@@ -368,7 +461,6 @@ const openReleases = async (
     fetchClientGrid: [acme],
     fetchClientAdmin: answeredAdmin({ client: acme }),
     fetchClientSetup: setupOf({ maintenance, ...overrides }),
-    fetchPinChoices: { releases: [] },
     fetchClientHosting: null,
     fetchProvisioningProgress: null,
     fetchClientAiStatus: null,
