@@ -1733,12 +1733,16 @@ export class AgentConversation {
       // Withdrawn before the erasure is counted, in one batch: one that
       // fails leaves it uncounted, its runs shown withheld as unchecked,
       // as when the Brain can't say, so the next check withdraws them.
+      // Only for an erasure still uncounted now, after the read above: a
+      // check that counted it meanwhile withdrew what was held then, and a
+      // start held since was held with its model kept from it.
+      const countedNow = this.#erasedCounted();
+      const uncounted = [...erased].some((id) => !countedNow.includes(id));
       let startsWithdrawn: string[] = [];
       try {
-        startsWithdrawn =
-          fresh.size === 0
-            ? []
-            : await withdrawHeldStarts(this.#env, this.ref());
+        startsWithdrawn = uncounted
+          ? await withdrawHeldStarts(this.#env, this.ref())
+          : [];
       } catch (error) {
         log.warn("agent.held_starts_unwithdrawn", {
           chatSession: this.#ctx.id.name,
