@@ -57,7 +57,7 @@ import type {
 } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
 import { inJurisdiction } from "./durable-objects.ts";
-import { kitChangesSince, kitSurface } from "./kit-changes.ts";
+import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import {
@@ -1350,7 +1350,7 @@ export class AppPreview extends DurableObject<Env> {
         refresh: refreshOf(revision, frame.page, shows),
         graphs: graphsOfModules(Object.keys(frame.page.code.addresses)),
         ...(frame.run === undefined ? {} : { run: frame.run }),
-        kit: kitSurface,
+        kitEntries,
       },
       generation
     );
@@ -1387,7 +1387,7 @@ export class AppPreview extends DurableObject<Env> {
     ) {
       return answered;
     }
-    const kitChanges = kitChangesSince(kept.kit);
+    const kitChanges = kitChangesSince(kept.kitEntries);
     return kitChanges === undefined ? answered : { ...answered, kitChanges };
   }
 

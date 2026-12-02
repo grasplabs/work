@@ -3,59 +3,63 @@
  * SDK, as the kit's changelog says it (packages/app-kit/CHANGELOG.md,
  * shipped with this release as text): for the agent fixing a draft a
  * platform release refused, the entries added since the App last built
- * (app-preview.ts `checked`). Each entry names the kit surface it
- * describes (`Surface: <hash>`), newest first; CI holds the newest to the
- * kit this release builds with (scripts/check-kit-changelog.ts).
+ * (app-preview.ts `checked`). Entries are only ever added, newest on top
+ * (the changelog's format, which scripts/check-kit-changelog.ts holds to
+ * the kit), so a build records how many there were (`kitEntries`) and
+ * those above that many are the ones added since.
  */
 import changelog from "@grasp-os/app-kit/CHANGELOG.md";
 
-/** One entry of the changelog: its text, and the surface it names. */
-interface KitChange {
-  readonly text: string;
-  readonly surface: string | undefined;
-}
+/** At most this many entries reach the agent, newest first. */
+const maxEntries = 10;
 
-const surfaceLine = /^Surface: (?<hash>[0-9a-f]{16})$/mu;
+/** At most about this many characters of entries reach the agent. */
+const maxCharacters = 8000;
 
 /** The entries of `text`, a changelog, newest first: each from its `## ` heading. */
-const changesOf = (text: string): KitChange[] =>
+const entriesOf = (text: string): string[] =>
   text
     .split(/^(?=## )/mu)
     .filter((part) => part.startsWith("## "))
-    .map((part) => ({
-      text: part.trim(),
-      surface: surfaceLine.exec(part)?.groups?.hash,
-    }));
+    .map((part) => part.trim());
 
 /**
- * The entries of `text` added since the kit was at `surface`, newest
- * first, as the changelog writes them: every entry above the newest that
- * names it, or all of them when none does. None when the kit is still
- * there. A change of behaviour alone names the surface below it, so an
- * App built on that surface before it was added isn't told of it.
+ * The entries of `text` added since it had `then` of them, newest first,
+ * as the changelog writes them: at most {@link maxEntries}, and no more
+ * than about {@link maxCharacters} past the newest, with a line saying
+ * how many older ones were left out. None when nothing was added.
  */
-export const changesSince = (
+export const entriesSince = (
   text: string,
-  surface: string
+  then: number
 ): string | undefined => {
-  const changes = changesOf(text);
-  const at = changes.findIndex((change) => change.surface === surface);
-  const since = at === -1 ? changes : changes.slice(0, at);
-  return since.length === 0
+  const entries = entriesOf(text);
+  const added = entries.slice(0, Math.max(0, entries.length - then));
+  const told: string[] = [];
+  let characters = 0;
+  for (const entry of added.slice(0, maxEntries)) {
+    if (told.length > 0 && characters + entry.length > maxCharacters) {
+      break;
+    }
+    told.push(entry);
+    characters += entry.length;
+  }
+  const leftOut = added.length - told.length;
+  return told.length === 0
     ? undefined
-    : since.map((change) => change.text).join("\n\n");
+    : [
+        ...told,
+        ...(leftOut === 0
+          ? []
+          : [
+              `${leftOut} older ${leftOut === 1 ? "entry" : "entries"} left out.`,
+            ]),
+      ].join("\n\n");
 };
 
-const newest = changesOf(changelog)[0]?.surface;
-if (newest === undefined) {
-  throw new Error(
-    "The App kit's changelog names no surface: scripts/check-kit-changelog.ts holds it to one."
-  );
-}
+/** How many entries this release's changelog has: what a build records. */
+export const kitEntries: number = entriesOf(changelog).length;
 
-/** The kit surface this release builds with: the newest entry's. */
-export const kitSurface: string = newest;
-
-/** {@link changesSince} of this release's changelog. */
-export const kitChangesSince = (surface: string): string | undefined =>
-  changesSince(changelog, surface);
+/** {@link entriesSince} of this release's changelog. */
+export const kitChangesSince = (then: number): string | undefined =>
+  entriesSince(changelog, then);

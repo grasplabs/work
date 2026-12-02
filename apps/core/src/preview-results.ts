@@ -73,11 +73,11 @@ export interface PreviewResult {
    */
   readonly run?: BuildRun;
   /**
-   * The kit surface it was built against (kit-changes.ts `kitSurface`):
-   * what the kit's changelog names since, a release's refusal of the
-   * draft hands the agent.
+   * How many entries the kit's changelog had as it was built
+   * (kit-changes.ts `kitEntries`): those added since, a release's refusal
+   * of the draft hands the agent.
    */
-  readonly kit: string;
+  readonly kitEntries: number;
 }
 
 /** A build kept, in whichever format. */

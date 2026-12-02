@@ -1,3 +1,4 @@
+import changelog from "@grasp-os/app-kit/CHANGELOG.md";
 import { graphsOfModules } from "@grasp-os/compiler";
 import { definitionText } from "@grasp-os/runtime/definition";
 import { GraspClient } from "@grasp-os/runtime/host";
@@ -18,7 +19,7 @@ import { loadRelease } from "../src/app-releases.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { appPreview, draftWatch } from "../src/durable-objects.ts";
-import { kitChangesSince } from "../src/kit-changes.ts";
+import { kitEntries } from "../src/kit-changes.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -3156,11 +3157,11 @@ export const Route = createFileRoute("/")({ component: Desk });
     const sameKit = await previewOf(app).checked(
       await writeDraft(builder, app, broken)
     );
-    // As a release before left it: built against a kit surface the
-    // changelog no longer has as its newest, here one it never named.
+    // As a release before left it: built when the kit's changelog had
+    // one entry fewer than this release's.
     await runInDurableObject(previewOf(app), (_instance, state) => {
       const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
-      state.storage.kv.put("built", { ...kept, kit: "0000000000000000" });
+      state.storage.kv.put("built", { ...kept, kitEntries: kitEntries - 1 });
     });
     await evictDurableObject(previewOf(app));
     const revision = await writeDraft(builder, app, {
@@ -3168,6 +3169,10 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
     const afterRelease = await previewOf(app).checked(revision);
     const checked = await checkedDraft(env, app, revision);
+    const newest = changelog
+      .split(/^(?=## )/mu)
+      .find((part) => part.startsWith("## "))
+      ?.trim();
     const fixed = await previewOf(app).checked(
       await writeDraft(builder, app, {
         "src/routes/index.tsx": deskSaying("Fixed"),
@@ -3187,15 +3192,11 @@ export const Route = createFileRoute("/")({ component: Desk });
       fixed: { outcome: fixed.outcome, kitChanges: "kitChanges" in fixed },
     }).toStrictEqual({
       sameKit: { outcome: "refused", kitChanges: false },
-      // Every entry: the changelog never named that surface.
-      afterRelease: {
-        outcome: "refused",
-        kitChanges: kitChangesSince("0000000000000000"),
-      },
-      checked: kitChangesSince("0000000000000000"),
+      // The entry this release added.
+      afterRelease: { outcome: "refused", kitChanges: newest },
+      checked: newest,
       fixed: { outcome: "passed", kitChanges: false },
     });
-    expect(kitChangesSince("0000000000000000")).toContain("## Starting point");
   });
 
   it("keeps the draft's last good build of the release before running while this release's gate refuses the draft as it was, says why, and takes the next build that passes; with that build's frame gone, opens on the App's version", async () => {

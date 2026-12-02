@@ -411,6 +411,8 @@ export interface DraftCheck {
    * (`write`), so what is left is the agent's to fix.
    */
   lint: SavedBuild;
+  /** As a write's (`DraftWrite.kitChanges`). */
+  kitChanges?: string;
   /**
    * What the App's preview of the draft ran into so far, open by any of
    * its builders (preview-reports.ts): any problem but a `warning` fails the check. `seen` is
@@ -419,8 +421,6 @@ export interface DraftCheck {
    * code wrote with `console` there, the agent's calls included, which
    * fails nothing, and how many older lines were left out.
    */
-  /** As a write's (`DraftWrite.kitChanges`). */
-  kitChanges?: string;
   preview: {
     problems: PreviewProblem[];
     logs: ServerLog[];
@@ -2033,7 +2033,7 @@ build: {
     outcome: "passed" | "refused" | "unchecked" | "superseded" | "pending";
     /** With \`superseded\`: the newer revision, and who wrote it. */
     supersededBy?: { revision: number; personId: string | null };
-    /** With \`refused\`, after a platform release changed the App kit or the page SDK since the App last built: what changed, newest first, each with the code to change (before → after). Read it when a finding names something the App imports from them. */
+    /** With \`refused\`, after a platform release changed the App kit or the page SDK since the App last built: what changed, newest first, each with the code to change (before → after), at most the newest 10, saying how many older were left out. Read it when a finding names something the App imports from them. */
     kitChanges?: string;
   }>;
   /**
