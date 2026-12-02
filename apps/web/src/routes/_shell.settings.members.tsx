@@ -711,7 +711,7 @@ const PeopleTable = ({
   invitations: Invitation[];
   removed: RemovedPeoplePage;
   me: string;
-  /** Why nobody can be invited as a guest here, for whoever could invite one; none where they can. */
+  /** Nobody can be invited as a guest here (Grasp sends no email), told to whoever could invite one. */
   noGuests: boolean;
 }) => {
   const { t } = useLingui();

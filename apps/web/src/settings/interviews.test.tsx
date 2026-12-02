@@ -803,7 +803,7 @@ describe("Settings › Interviews", () => {
     expect({
       send: hasButton("Send reminder"),
       said: groupText("Teams").includes(
-        "Grasp sends no email here, so any reminder goes out by you."
+        "Grasp sends no email here, so you send any reminder yourself."
       ),
       why:
         why === null

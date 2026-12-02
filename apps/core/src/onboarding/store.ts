@@ -7675,13 +7675,15 @@ export class Onboarding extends CoreObject {
    * each ask. Apart from the one reminder Grasp sends by itself, which it
    * neither uses up nor waits for (`links.remindedAt`). Someone no longer
    * owed one (they finished or withdrew since) gets none, and their ask
-   * is over all the same. Returns whom it went to.
+   * is over all the same. None where the deployment sends no mail
+   * (`mailSends`). Returns whom it went to.
    */
   async remindAsked(now: string = new Date().toISOString()): Promise<string[]> {
     const said = await this.#mailContext();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (
+      !mailSends(this.env) ||
       roster === null ||
       plan === null ||
       !this.isOpen() ||
@@ -7895,13 +7897,15 @@ export class Onboarding extends CoreObject {
       name: firstName(person.name),
       closes: closesOn(plan),
     };
-    // A link and a reminder both carry the link: until an account opened
-    // it, the one whose address this is opens it (`#holds`), also when the
-    // admin hands it over because the deployment sends no mail.
-    this.#linkWentTo(person.id, person.email);
+    // Handed over by the admin where the deployment sends no mail: it
+    // went to no address, so it opens for the list's address as it is
+    // now (`#heldAt`), one the admin corrects by saving the list.
     if (!mailSends(this.env)) {
       return;
     }
+    // A link and a reminder both carry the link: until an account opened
+    // it, the one whose address this is opens it (`#holds`).
+    this.#linkWentTo(person.id, person.email);
     queueMail(
       this.ctx.storage.sql,
       {

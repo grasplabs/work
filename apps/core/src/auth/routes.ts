@@ -32,7 +32,8 @@ import {
  * A guest signs in with a code mailed to them (guest-codes.ts): asking
  * for one is answered by core itself (`guestCodeAsked`), never by the
  * plugin's route, and signing in with it is the plugin's, for guests
- * alone (auth.ts); neither is a route where the deployment sends no mail. None of the plugin's other routes (verifying an
+ * alone (auth.ts); neither is a route where the deployment sends no
+ * mail. None of the plugin's other routes (verifying an
  * address, passwords, changing an address) is on.
  */
 const allowedRoutes = new Set([

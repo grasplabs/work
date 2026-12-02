@@ -33,6 +33,7 @@ import {
   testDay,
   testDayStartsAt,
 } from "./interview-link.ts";
+import { setStoreEnv } from "./mail-capture.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -619,6 +620,34 @@ describe("someone's own link", () => {
       taken: [taken.status, await codeOf(taken)],
       mine: mine.state,
     }).toStrictEqual({ taken: [404, "interview.link_invalid"], mine: "open" });
+  });
+
+  it("opens a link no mail carried, where the deployment sends none, for the address the list has now: a wrong one is put right by saving the list (L3)", async () => {
+    const was = await setStoreEnv(onboardingStore(env), { EMAIL: undefined });
+    try {
+      const { ids, roster, store, secrets, me } = await running();
+      const right = `right-${unique()}@acme.test`;
+      await store.saveRoster(
+        {
+          ...roster,
+          people: roster.people.map((person) =>
+            person.id === ids.oli ? { ...person, email: right } : person
+          ),
+        },
+        { type: "system" }
+      );
+      const wrong = await session(secrets.oli, me);
+      const theirs = await opened(secrets.oli, await signedInAs(right));
+      expect({
+        wrong: [wrong.status, await codeOf(wrong)],
+        theirs: theirs.state,
+      }).toStrictEqual({
+        wrong: [404, "interview.link_invalid"],
+        theirs: "open",
+      });
+    } finally {
+      await setStoreEnv(onboardingStore(env), was);
+    }
   });
 
   it("opens for nobody while it was sent to no address, and for the address once the list has one (L3)", async () => {

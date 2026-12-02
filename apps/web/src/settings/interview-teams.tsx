@@ -536,7 +536,7 @@ export const InterviewTeams = ({
       description={
         view.mailSends
           ? t`Tick teams to send Grasp’s reminder to everyone in them who hasn’t finished, once a day at most.`
-          : t`Grasp sends no email here, so any reminder goes out by you.`
+          : t`Grasp sends no email here, so you send any reminder yourself.`
       }
       flush
       info={t`Nobody here sees what anyone said.`}
