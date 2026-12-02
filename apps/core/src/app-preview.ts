@@ -547,7 +547,10 @@ export class AppPreview extends DurableObject<Env> {
    * What a call of the preview runs on now (draft-runs.ts): the build it
    * shows now (its revision, whether it is the draft's own, and what its
    * calls run on), the one an open hands out (`opened`), and the seed its
-   * test store is named by.
+   * test store is named by. A call never waits for a build: with none
+   * kept, it is refused at once, with why the draft's build failed, or
+   * else as still being prepared (`page.build_slow`) while the build it
+   * starts runs, for the frame's update or the next open to hand out.
    */
   async run(): Promise<{
     shown: {
@@ -559,8 +562,16 @@ export class AppPreview extends DurableObject<Env> {
     seed: string;
   }> {
     this.#reports.opened();
-    const shown = this.#results.kept() ?? (await this.#openedResult());
     const { revision } = this.#stored();
+    const shown = this.#results.kept();
+    if (shown === undefined) {
+      const failed = this.#results.failure(revision);
+      if (failed !== undefined) {
+        throw failed.error;
+      }
+      this.ctx.waitUntil(this.prepare());
+      throw pageErrors.create("page.build_slow");
+    }
     const { seed } = this.#testStoreNow();
     this.#emptyOld();
     return {
@@ -1440,12 +1451,6 @@ export class AppPreview extends DurableObject<Env> {
       // oxlint-disable-next-line no-await-in-loop -- once: the build of the draft now
       await this.prepare();
     }
-  }
-
-  /** What an open hands out now (`opened`): the build alone. */
-  async #openedResult(): Promise<PreviewResult> {
-    const { result } = await this.opened();
-    return result;
   }
 
   /**

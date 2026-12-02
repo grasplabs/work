@@ -2172,6 +2172,106 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
+  it("runs the App's version's server code for a refused change while this release's gate refuses the version too", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { apps } = builder.api;
+    const { id } = await apps.create({ name: "Notes" });
+    const app = appIdSchema.parse(id);
+    // Notes whose page compiles but doesn't type-check: refused by this
+    // release's gate, its frame staged all the same.
+    const desk = `import { createFileRoute } from "@tanstack/react-router";
+
+const count: number = "many";
+
+const Desk = () => <main>Released {count}</main>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`;
+    const { version } = await commitApp(
+      builder.api,
+      app,
+      withFiles(notesFiles("released"), { "src/routes/index.tsx": desk })
+    );
+    // Gone live as a release before let it, whose gate took that page.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
+      ).bind(app, version),
+      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
+        version,
+        app
+      ),
+    ]);
+    // The deploy kept nothing of the App's preview.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.kv.delete("built");
+    });
+    // A change that keeps that code: refused, so the version is kept,
+    // refused too.
+    await writeDraft(
+      builder,
+      app,
+      { "src/routes/index.tsx": `${desk}// Changed.\n` },
+      version
+    );
+    const opened = await apps.preview.open(app);
+    const created = outcome(
+      await previewCall(
+        builder,
+        app,
+        JSON.stringify({
+          reference: { name: "notes.create", kind: "mutation" },
+          args: { title: "Kept" },
+        })
+      )
+    );
+
+    expect({
+      fallback: opened.fallback,
+      appVersion: opened.refresh?.appVersion,
+      created: typeof created,
+      titles: await titlesOf(builder, app),
+    }).toStrictEqual({
+      fallback: true,
+      appVersion: version,
+      created: "string",
+      titles: ["Kept"],
+    });
+  });
+
+  it("says why the App's version doesn't build when its server code doesn't seal under this release, never keeping pages whose calls can't run", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { apps } = builder.api;
+    const { id } = await apps.create({ name: "Notes" });
+    const app = appIdSchema.parse(id);
+    const released = notesFiles("released");
+    // Server code that throws as it registers, so nothing of it seals,
+    // under a page that calls none of it, which compiles.
+    const { version } = await commitApp(
+      builder.api,
+      app,
+      withFiles(released, {
+        "server/notes.ts": `${released.files["server/notes.ts"] ?? ""}\nthrow new Error("The notes don't register.");\n`,
+        "src/routes/index.tsx":
+          deskFiles("Static").files["src/routes/index.tsx"] ?? "",
+      })
+    );
+    // Gone live as a release before let it, whose gate took that code.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
+      ).bind(app, version),
+      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
+        version,
+        app
+      ),
+    ]);
+
+    await expect(answer(apps.preview.open(app))).resolves.toBe(
+      "page.build_failed"
+    );
+  });
+
   it("keeps the App's version itself for a refused change of the draft's data model, never the draft's definition", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);

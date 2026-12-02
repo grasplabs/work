@@ -532,8 +532,7 @@ export interface GateFrame {
   staged: boolean;
   /**
    * What its pages' calls run on: the server code they were built
-   * against; none for an App with no server code to seal, or a refused
-   * build (an App's version kept whatever its gate finds).
+   * against; none for an App with no server code.
    */
   run?: BuildRun;
 }
@@ -782,17 +781,26 @@ export const gate = async (
     server: keptBuild(server),
     lint: keptBuild(lint),
   };
-  const outcome = verdictOf(builds);
-  // Its calls' server code, sealed, or none: no server code, or code that
-  // doesn't seal, which refuses the build.
-  const run =
-    frame === undefined || outcome === "refused" ? null : await sealedRun();
+  // What its pages' calls run on: its server code as sealed, whatever the
+  // verdict, none for an App with none. A refused build is kept only as
+  // the App's version (a draft that changes nothing, app-preview.ts
+  // `#gateNow`, `#keepVersion`), never as a change of the draft; it needs
+  // its seal all the same. Server code that didn't seal leaves no frame
+  // to keep (the seal's failure, memoized, already judged the server
+  // check), so nothing is kept whose calls can't run, and the preview says
+  // why.
+  const sealed =
+    frame === undefined
+      ? undefined
+      : await sealedRun().catch(() => "unsealed" as const);
+  const kept =
+    frame === undefined || sealed === undefined || sealed === "unsealed"
+      ? undefined
+      : { ...frame, ...(sealed === null ? {} : { run: sealed.run }) };
   return {
-    outcome,
+    outcome: verdictOf(builds),
     builds,
-    ...(frame === undefined
-      ? {}
-      : { frame: { ...frame, ...(run === null ? {} : { run: run.run }) } }),
+    ...(kept === undefined ? {} : { frame: kept }),
     lasting: concluded(builds, registered),
   };
 };
