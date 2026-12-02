@@ -29,7 +29,11 @@ import {
 } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
-import { asOperationStepError, deployStepConfig } from "../workflow-steps.ts";
+import {
+  asOperationStepError,
+  deployStepConfig,
+  endedEarlier,
+} from "../workflow-steps.ts";
 import {
   ProvisionOperationError,
   provisionOf,
@@ -57,7 +61,9 @@ export const provisionAttempts = (
  * out goes on beside its retry, and from then on every check and write
  * of it is refused. A try that finds the operation done by this run
  * already succeeds at once: an earlier try finished it, and released the
- * client, but its result was lost before the engine kept it.
+ * client, but its result was lost before the engine kept it; one that
+ * finds it failed for good by this run stops with that again
+ * (`endedEarlier`).
  */
 export const provisionPlacedClientRun = (env: Env): WorkflowDefinition => ({
   run: async (event, step): Promise<void> => {
@@ -75,8 +81,7 @@ export const provisionPlacedClientRun = (env: Env): WorkflowDefinition => ({
         const db = adminDatabase(env.DB);
         let context: DeployContext;
         try {
-          const operation = await provisionOf(db, clientId);
-          if (operation?.status === "done" && operation.runId === held.runId) {
+          if (endedEarlier(await provisionOf(db, clientId), held.runId)) {
             return;
           }
           // Taken before anything else is read: from here only this

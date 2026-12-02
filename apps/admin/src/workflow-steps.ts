@@ -18,8 +18,11 @@ import {
 import { MissingStoreSecretError } from "./deploy/context.ts";
 import { errorCode, DeployError } from "./deploy/errors.ts";
 import type { DeployErrorCode } from "./deploy/errors.ts";
-import { InventoryError } from "./hosting/inventory.ts";
-import { ProvisionOperationError } from "./hosting/operation.ts";
+import { InventoryError, inventoryErrorCodes } from "./hosting/inventory.ts";
+import {
+  ProvisionOperationError,
+  provisionOperationErrorCodes,
+} from "./hosting/operation.ts";
 import { rateLimitedPrefix } from "./rollout/plan.ts";
 
 /** Quick steps: a few API calls or a row. */
@@ -92,6 +95,41 @@ export const asOperationStepError = (error: unknown): Error =>
   error instanceof ProvisionOperationError || error instanceof InventoryError
     ? stop(error.code, error.message)
     : asStepError(error);
+
+/** The codes a run stops with at once: the operation's and the inventory's own (`asOperationStepError`). */
+const runStops: ReadonlySet<string> = new Set([
+  ...provisionOperationErrorCodes,
+  ...inventoryErrorCodes,
+]);
+
+/**
+ * Whether a try of a step that runs a client's operation (provisioning
+ * it, or applying its settings) finds the operation ended already by an
+ * earlier try of the same run, `runId`, whose end the engine didn't keep:
+ * as when a deploy of the admin resets the run's object right after the
+ * step ended, and the engine runs the step again. Done: true, and the try
+ * succeeds at once. Failed with a code that stops a run at once
+ * (`runStops`): it throws that again, running nothing. Otherwise false,
+ * and the try goes on.
+ */
+export const endedEarlier = (
+  operation:
+    | { status: string; runId: string | null; error: string | null }
+    | undefined,
+  runId: string
+): boolean => {
+  if (operation?.runId !== runId) {
+    return false;
+  }
+  if (
+    operation.status === "failed" &&
+    operation.error !== null &&
+    runStops.has(operation.error)
+  ) {
+    throw stop(operation.error);
+  }
+  return operation.status === "done";
+};
 
 /** `task` as a step runs it, its failures as `asStepError` makes them. */
 export const guarded =

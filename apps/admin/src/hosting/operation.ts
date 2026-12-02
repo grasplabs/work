@@ -818,6 +818,21 @@ export const startClientProvision = async (
   }
   if (operation.releaseId !== releaseId) {
     await switchProvisionRelease(db, actor, held, operation, releaseId);
+  } else if (operation.runId !== held.runId && operation.status !== "done") {
+    // Resumed by this runner, the one that holds it: running from now,
+    // so how long it goes without a step recorded is this run's
+    // (src/hosting/reconcile.ts), and what it records is its own. Never
+    // over a newer runner's: only while this one holds the client.
+    await db
+      .update(clientProvisions)
+      .set({
+        status: "running",
+        error: null,
+        runId: held.runId,
+        startedBy: actorName(actor),
+        updatedAt: now,
+      })
+      .where(and(eq(clientProvisions.id, operation.id), stillHolds(held)));
   }
   return operation.id;
 };
