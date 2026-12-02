@@ -3,7 +3,7 @@ import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { BackdropScene as Scene } from "../../chat/backdrop/look.ts";
@@ -15,9 +15,10 @@ import { styles } from "./styles.ts";
 // An App on the Apps page (apps-overview.tsx): a frame on a drawn ground of its own holds a
 // window, cropped by the frame's foot so it reads as a peek into the App; under it the App's
 // title (the link that opens it), a description of two lines at most, and where it stands. A "…"
-// at the title's end opens the card's own actions. The window shows the App's mark and that there
-// is no picture yet: core frames none of its own pages (`frame-ancestors 'none'`), and a running
-// App per card was a whole second Grasp, so it stays quiet until core keeps a picture of each App.
+// at the title's end opens the card's own actions. The window shows the picture core keeps of the
+// App's current version (app-pictures.ts), read from where core serves it to those who may open
+// the App; with none, or one that won't load, it shows the App's mark and that there is no picture
+// yet. A running App per card was a whole second Grasp, so a picture stands in for it.
 //
 // The card is one press (the title's link reaches over it) and one tab stop, with the "…" a
 // second; the link's focus rings the frame.
@@ -30,17 +31,41 @@ const Heading = ({ children }: { children: ReactNode }) => (
   <h3 {...stylex.props(styles.heading)}>{children}</h3>
 );
 
-/** The window in the frame: the App's mark over a quiet line, as no picture of it is kept. */
-const QuietWindow = ({ mark }: { mark: ReactNode }) => {
+/**
+ * The window in the frame: the App's picture, or its mark over a quiet line while none is kept or
+ * the one kept won't load (gone, or no longer the person's to see).
+ */
+const AppWindow = ({
+  mark,
+  picture,
+}: {
+  mark: ReactNode;
+  picture: string | null;
+}) => {
   const { t } = useLingui();
+  const [failed, setFailed] = useState<string>();
   return (
     <div {...stylex.props(styles.window)}>
-      <div {...stylex.props(styles.quiet)}>
-        <span aria-hidden="true" {...stylex.props(styles.quietMark)}>
-          {mark}
-        </span>
-        <p {...stylex.props(styles.quietWords)}>{t`No preview yet`}</p>
-      </div>
+      {picture !== null && picture !== failed ? (
+        <img
+          alt=""
+          decoding="async"
+          draggable={false}
+          loading="lazy"
+          onError={() => {
+            setFailed(picture);
+          }}
+          src={picture}
+          {...stylex.props(styles.picture)}
+        />
+      ) : (
+        <div {...stylex.props(styles.quiet)}>
+          <span aria-hidden="true" {...stylex.props(styles.quietMark)}>
+            {mark}
+          </span>
+          <p {...stylex.props(styles.quietWords)}>{t`No preview yet`}</p>
+        </div>
+      )}
     </div>
   );
 };
@@ -52,6 +77,7 @@ export const AppCard = ({
   mark,
   description,
   meta,
+  picture,
   scene,
   hue,
   actions,
@@ -66,6 +92,8 @@ export const AppCard = ({
   description?: string;
   /** Where it stands, in one line. */
   meta: string;
+  /** Where its current version's picture is read (`AppOverview.picture`); null while it has none. */
+  picture: string | null;
   /** The scene its ground is drawn from, and the hue it is turned to (`appCardGroundOf`). */
   scene: Scene;
   hue: AppCardGroundHue | undefined;
@@ -80,7 +108,7 @@ export const AppCard = ({
     <article {...stylex.props(styles.card, cardMarker)}>
       <div {...stylex.props(styles.frame)}>
         <AppCardGround hue={hue} scene={scene} />
-        <QuietWindow mark={mark} />
+        <AppWindow mark={mark} picture={picture} />
       </div>
       <div {...stylex.props(styles.words)}>
         <div {...stylex.props(styles.titleRow)}>
