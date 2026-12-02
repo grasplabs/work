@@ -13,7 +13,7 @@ import { alert } from "../alerts/alert.ts";
 import { actIfChanged } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clientDeploys, clientProvisions, clients } from "../db/schema.ts";
-import { isRefusal } from "../deploy/errors.ts";
+import { ranNothing } from "../deploy/errors.ts";
 import {
   hasGoneLive,
   lostAttemptOf,
@@ -109,11 +109,13 @@ const doneOutsideWindow = (
 
 /**
  * The release client `clientId` still runs whole after run `runId`'s
- * restore failed (`runs`), when that's sure: every Worker recorded on one
+ * restore failed (`runs`), as recorded: every Worker recorded on one
  * release, not `releaseId` (the one that failed), and the restore stopped
- * on Cloudflare refusing a call outright (`isRefusal`), so nothing it
+ * on Cloudflare refusing a call outright (`ranNothing`), so nothing it
  * sent took the place of what was recorded. None otherwise: it may serve
- * nothing.
+ * nothing. An upload whose answer was lost and that landed unseen is
+ * beyond what the records show, as everywhere else (src/hosting/operation.ts,
+ * `sendSettleMs`).
  */
 const stillRunning = async (
   db: AdminDatabase,
@@ -130,7 +132,7 @@ const stillRunning = async (
   const running = client === undefined ? null : runningRelease(client);
   return operation?.runId === runId &&
     operation.error !== null &&
-    isRefusal(operation.error) &&
+    ranNothing(operation.error) &&
     running !== null &&
     running !== releaseId
     ? { runs: running }

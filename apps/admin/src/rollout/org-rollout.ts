@@ -143,7 +143,7 @@ const timeouts: Readonly<Record<Step, WorkflowDuration>> = {
   snapshot: "2 minutes",
   migrate: "10 minutes",
   install: "10 minutes",
-  probe: "5 minutes",
+  probe: "7 minutes",
   route: "2 minutes",
   record: "2 minutes",
 };

@@ -26,7 +26,7 @@ import { claimRun } from "../src/runners.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { db, onChannel, staff } from "./hosting.ts";
+import { db, onChannel, smoke, staff } from "./hosting.ts";
 import { namespaceRelease } from "./namespace-release.ts";
 import { graspAccount, ownId } from "./own-destination.ts";
 import { callServerFn } from "./pages.ts";
@@ -249,7 +249,7 @@ describe("creating an organization", () => {
         router: {
           hosts: env.ROUTER_HOSTS,
           domain: "grasp.test",
-          smoke: { retryDelayMs: 0 },
+          smoke,
           namespace: clientsNamespace("production"),
           dispatcher: cloudflare.dispatcher(
             account.id,

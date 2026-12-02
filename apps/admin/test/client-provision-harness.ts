@@ -37,7 +37,7 @@ import { notFound } from "./cloudflare-api-kit.ts";
 import type { AccountState, ApiCall, CoreState } from "./cloudflare-api-kit.ts";
 import { fakeCloudflareApi } from "./cloudflare-api.ts";
 import { clientScripts, graspAccount } from "./grasp-account.ts";
-import { db, destination, placedClient, staff } from "./hosting.ts";
+import { db, destination, placedClient, smoke, staff } from "./hosting.ts";
 import { buildRelease, putBlobs } from "./releases.ts";
 import type { ReleaseSpec } from "./releases.ts";
 import { ended } from "./runs.ts";
@@ -76,8 +76,7 @@ export const context = {
   router: {
     hosts: env.ROUTER_HOSTS,
     domain,
-    // At most about 100 tries of a check that never passes.
-    smoke: { retryDelayMs: 10, windowMs: 1000 },
+    smoke,
     // The stage these tests' admin serves (deploy/context.ts sets it).
     namespace: clientsNamespace("production"),
     dispatcher: cloudflare.dispatcher(

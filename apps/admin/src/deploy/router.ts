@@ -36,6 +36,8 @@ export interface RouterHosts {
 export interface SmokeOptions {
   /** How long it goes on trying; tests pass less. */
   windowMs?: number;
+  /** The time now, in ms: `Date.now` unless a test passes its own clock. */
+  now?: () => number;
   /** The wait between tries; tests pass less. */
   retryDelayMs?: number;
   /** How long one try may take, its body included; tests pass less. */
@@ -104,17 +106,18 @@ const tries = async <T>(
   accepts: (answer: T) => boolean,
   {
     windowMs = defaultWindowMs,
+    now = Date.now,
     retryDelayMs = defaultSmokeDelayMs,
     attemptTimeoutMs = defaultAttemptTimeoutMs,
   }: SmokeOptions
 ): Promise<{ answer: T; attempts: number } | undefined> => {
-  const until = Date.now() + windowMs;
+  const until = now() + windowMs;
   const taken = (answer: T | undefined): answer is T =>
     answer !== undefined && accepts(answer);
   let attempts = 1;
   let answer = await ask(attemptTimeoutMs);
   // oxlint-disable no-await-in-loop -- tries in turn, waiting between
-  while (!taken(answer) && Date.now() + retryDelayMs < until) {
+  while (!taken(answer) && now() + retryDelayMs < until) {
     await scheduler.wait(retryDelayMs);
     attempts += 1;
     answer = await ask(attemptTimeoutMs);

@@ -144,9 +144,9 @@ const startupCodeSet: ReadonlySet<string> = new Set(
 
 /**
  * Whether a failure recorded as `code` (`errorCode`) is Cloudflare
- * refusing a call outright, which ran nothing of it: a 4xx it answered
+ * refusing a call outright, so it ran nothing of it: a 4xx it answered
  * with its own codes, a timeout and a rate limit aside, or a Worker over
  * a startup limit (`startupRefusal`).
  */
-export const isRefusal = (code: string): boolean =>
+export const ranNothing = (code: string): boolean =>
   refusedCode.test(code) || startupCodeSet.has(code);

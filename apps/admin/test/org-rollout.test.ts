@@ -1294,6 +1294,111 @@ describe("an organization's rollout", () => {
     }
   });
 
+  it("tries the restore's upload again that Cloudflare refused over its startup limit, and restores the release before", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { core } = await scriptsOf(client.clientId);
+    // Core's upload is refused for good; the restore's once, over the limit.
+    cloudflare.failNext(uploading(core), 400);
+    cloudflare.failNext(uploading(core), "startup-cpu");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      await hurriedToEnd(runId);
+
+      expect({
+        restore: await restoreEndsOf(runId),
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        failed: await auditedOf(client.clientId, "deploy.fail", [
+          "error",
+          "restored",
+        ]),
+      }).toStrictEqual({
+        restore: ["failed", "succeeded"],
+        deploy: {
+          releaseId: to,
+          status: "failed",
+          error: "cloudflare_400_10000",
+        },
+        runner: null,
+        releases: on(from),
+        failed: [{ error: "cloudflare_400_10000", restored: true }],
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("tells staff the release before still runs once every try, the restore's too, was refused over the startup limit and the pass settled the run", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { core } = await scriptsOf(client.clientId);
+    // Each of the install's four tries, then each of the restore's four.
+    for (let refused = 0; refused < 8; refused += 1) {
+      cloudflare.failNext(uploading(core), "startup-cpu");
+    }
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      const run = await hurriedToEnd(runId);
+      await rolloutPass(env);
+
+      expect({
+        status: run.status,
+        restore: await restoreEndsOf(runId),
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        failed: await auditedOf(client.clientId, "deploy.fail", [
+          "error",
+          "cause",
+        ]),
+        alert: await alertOf(client.clientId),
+      }).toStrictEqual({
+        status: "errored",
+        restore: ["failed", "failed", "failed", "failed"],
+        deploy: { releaseId: to, status: "failed", error: "restore_failed" },
+        runner: null,
+        releases: on(from),
+        failed: [{ error: "restore_failed", cause: "run_ended" }],
+        alert: { failing: true, kind: "restore_failed", runs: from },
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("names no release the organization still runs when the restore's refusal leaves its Workers on two releases", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { connect, core } = await scriptsOf(client.clientId);
+    // Core's upload is refused once connect went live; so is the restore's
+    // upload of connect, the next one after it.
+    cloudflare.failNext(uploading(core), 400);
+    // oxlint-disable-next-line require-await -- the fake waits on it; nothing to wait for
+    cloudflare.afterAnswering(uploading(core), async () => {
+      cloudflare.failNext(uploading(connect), 400);
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      await ended(rollouts, runId);
+
+      expect({
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        alert: await alertOf(client.clientId),
+      }).toStrictEqual({
+        deploy: { releaseId: to, status: "failed", error: "restore_failed" },
+        runner: null,
+        releases: { connect: to, core: from },
+        alert: { failing: true, kind: "restore_failed" },
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("ends a probe step that never got to its own work as lost at the probe, and restores the release before", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
     const { core } = await scriptsOf(client.clientId);
