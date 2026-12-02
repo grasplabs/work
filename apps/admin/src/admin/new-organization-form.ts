@@ -1,9 +1,10 @@
 /**
- * The state of the New organization form, kept apart from how it is
- * drawn so the concept's directions (src/routes/new-organization-concept.tsx)
- * share one set of rules with the page: the web address made from the
- * name, how its people sign in found from its first domain, its first
- * admin filled from that domain, and what creating it sends.
+ * The New organization form's state and rules, apart from how the page
+ * (src/routes/new-organization.tsx) draws it: the web address made from
+ * the name as it is typed, how its people sign in found from its first
+ * email domain, its first admin filled from that domain, and what
+ * creating it sends. Creating it starts setting it up at once, and opens
+ * its Setup, where its progress shows.
  */
 import type { FlowPreset } from "@grasp-os/shared/onboarding-flow";
 import { rootRouteId, useNavigate, useRouter } from "@tanstack/react-router";
@@ -35,28 +36,6 @@ export const providerWords = {
   google: "Google Workspace",
   microsoft: "Microsoft 365",
 } as const;
-
-export const onboardingWords: Record<
-  FlowPreset,
-  { name: string; about: string }
-> = {
-  full: {
-    name: "Full",
-    about: "Every step, the interviews, and Grasp’s own steps before them.",
-  },
-  short: {
-    name: "Short",
-    about: "Who’s who, the team leads and the interviews.",
-  },
-  setup: {
-    name: "Setup only",
-    about: "Its admin sets Grasp up; nobody is interviewed.",
-  },
-  none: {
-    name: "No onboarding",
-    about: "Everyone signs in straight to the platform.",
-  },
-};
 
 const usePausedLookup = <T>(
   key: string,
