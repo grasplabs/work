@@ -73,9 +73,10 @@ export interface PreviewResult {
    */
   readonly run?: BuildRun;
   /**
-   * How many entries the kit's changelog had as it was built
-   * (kit-changes.ts `kitEntries`): those added since, a release's refusal
-   * of the draft hands the agent.
+   * How many entries the kit's changelog had as the last build that
+   * passed was built (kit-changes.ts `kitEntries`), which a refused build
+   * kept in its place carries forward: those added since, a release's
+   * refusal of the draft hands the agent.
    */
   readonly kitEntries: number;
 }

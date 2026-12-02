@@ -1242,7 +1242,7 @@ export class AppPreview extends DurableObject<Env> {
       frame !== undefined &&
       (outcome === "passed" || !changesAnything(draft))
     ) {
-      this.#keepFrame(frame, shown, revision, generation, line);
+      this.#keepFrame(frame, shown, revision, generation, line, outcome);
     } else if (outcome === "unchecked") {
       this.#results.fail(
         revision,
@@ -1295,12 +1295,19 @@ export class AppPreview extends DurableObject<Env> {
         changes: {},
         definition: null,
       });
-      const { frame } = await withStages(
+      const { frame, outcome } = await withStages(
         { appId: this.#app, revision: draft.revision },
         async () => await this.#gateOf(version)
       );
       if (frame !== undefined) {
-        this.#keepFrame(frame, version, draft.revision, generation, line);
+        this.#keepFrame(
+          frame,
+          version,
+          draft.revision,
+          generation,
+          line,
+          outcome
+        );
       }
     } catch (error) {
       // Never the draft's outcome: that stands, said to its frames.
@@ -1331,15 +1338,17 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * Keeps `frame`, the pages of `shown` that stand for the draft at
-   * `revision`, as the build its frames open on, unless what decides it
-   * changed since generation `generation` began (preview-results.ts).
+   * `revision`, whose gate found `outcome`, as the build its frames open
+   * on, unless what decides it changed since generation `generation`
+   * began (preview-results.ts).
    */
   #keepFrame(
     frame: GateFrame,
     shown: DraftState,
     revision: number,
     generation: number,
-    line: StageFields
+    line: StageFields,
+    outcome: GateRun["outcome"]
   ): void {
     const shows =
       shown.base !== null && !changesAnything(shown) ? shown.base : undefined;
@@ -1350,7 +1359,14 @@ export class AppPreview extends DurableObject<Env> {
         refresh: refreshOf(revision, frame.page, shows),
         graphs: graphsOfModules(Object.keys(frame.page.code.addresses)),
         ...(frame.run === undefined ? {} : { run: frame.run }),
-        kitEntries,
+        // The changelog as the last build that passed saw it: a refused
+        // build kept in its place (the App's version, or a draft that
+        // changes nothing) carries that forward, so the refusal still
+        // names what a release changed since; none known, every entry.
+        kitEntries:
+          outcome === "passed"
+            ? kitEntries
+            : (this.#results.kept()?.kitEntries ?? 0),
       },
       generation
     );

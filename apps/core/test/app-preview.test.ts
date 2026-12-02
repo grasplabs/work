@@ -3310,6 +3310,55 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
+  it("names what a release added to the kit's changelog to every check of a draft that changes nothing whose pages this release refuses, though its refused build is kept", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await builder.api.apps.preview.open(app);
+    // The last good build, as the release before built it: when the
+    // kit's changelog had one entry fewer than this release's.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", { ...kept, kitEntries: kitEntries - 1 });
+    });
+    // A version gone live with no write of the draft, which follows it
+    // changing nothing: its page compiles, and fails this release's type
+    // check, so its refused build is kept all the same.
+    const { version } = await commitApp(builder.api, app, {
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+const count: number = "many";
+
+const Desk = () => <main>Released {count}</main>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+    });
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
+      ).bind(app, version),
+      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
+        version,
+        app
+      ),
+    ]);
+    const drafted = await appDraftedAt(env, app);
+    await drafted.object().activated(drafted.live);
+    await previewOf(app).prepare();
+    const revision = await revisionOf(builder, app);
+    const first = await previewOf(app).checked(revision);
+    const second = await previewOf(app).checked(revision);
+    const newest = changelog
+      .split(/^(?=## )/mu)
+      .find((part) => part.startsWith("## "))
+      ?.trim();
+
+    expect({
+      first: "kitChanges" in first ? first.kitChanges : first.outcome,
+      second: "kitChanges" in second ? second.kitChanges : second.outcome,
+    }).toStrictEqual({ first: newest, second: newest });
+  });
+
   it("keeps the last good build running for a draft that changes nothing while this release's gate refuses the App's version, and builds nothing again once restarted", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
