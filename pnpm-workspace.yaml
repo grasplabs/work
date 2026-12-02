@@ -101,6 +101,9 @@ catalog:
   "@cloudflare/vitest-plugin": 1.8.2
   "@cloudflare/workers-types": 5.20261113.1
   capnweb: 0.12.0
+  # An App's card picture, drawn by its frame from its own page (the
+  # runtime's page-picture.ts): loaded only when a picture is taken.
+  html-to-image: 1.11.13
   # A mutation's seeded randomness, in its isolate (the SDK's runner):
   # ChaCha20's keystream from the seed its receipt keeps.
   "@noble/ciphers": 2.4.0

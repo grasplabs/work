@@ -45,6 +45,7 @@
     "@vitest/expect": "catalog:",
     "capnweb": "catalog:",
     "fflate": "catalog:",
+    "html-to-image": "catalog:",
     "parse5": "catalog:",
     "postal-mime": "catalog:",
     "react-refresh": "catalog:",
