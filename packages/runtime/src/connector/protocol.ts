@@ -211,6 +211,102 @@ export const syncPlacesMethod = "grasp-os/sync-places";
  */
 export const manifestMethod = "grasp-os/manifest";
 
+/**
+ * MCP's Events extension (SEP-3415), as a connector serves it: the
+ * extension's name in a server's capabilities, and its methods. A
+ * connector lists the events it declares (`events/list`) and answers one
+ * poll of one of them (`events/poll`); it never pushes and takes no
+ * webhook.
+ */
+export const eventsExtension = "io.modelcontextprotocol/events";
+export const eventsListMethod = "events/list";
+export const eventsPollMethod = "events/poll";
+
+/**
+ * The JSON-RPC error codes SEP-3415 gives a poll, besides `-32602`
+ * (InvalidParams): an event the server doesn't declare (`notFound`); the
+ * vendor refused the connection's access (`forbidden`); the vendor's rate
+ * limit (`resourceExhausted`, its `data.retryAfterSeconds` when the
+ * vendor says); an option the server doesn't take (`unsupported`).
+ */
+export const eventErrorCodes = {
+  notFound: -32_023,
+  forbidden: -32_024,
+  resourceExhausted: -32_025,
+  unsupported: -32_026,
+} as const;
+
+/**
+ * Event `_meta` key (`events/list`): the connector's read-only tool whose
+ * permission carries the event. Its own server says it; connect decides
+ * by the manifest's copy alone.
+ */
+export const eventActionMetaKey = "grasp-os/action";
+
+/**
+ * Most bytes (UTF-8) of an event's cursor: room for a serialised
+ * checkpoint, the same bound a sync's will have (GRA-2311). Opaque to
+ * everyone but its connector, which reads it back on the next poll.
+ */
+export const maxEventCursorBytes = 4 * 1024;
+
+/**
+ * Most bytes of one event's `data`, as JSON: an event says what happened
+ * and names the record, and a run reads the rest with its tools (SEP-3415
+ * on payload minimality). Well inside the 64 Ki characters core takes of
+ * an event's payload.
+ */
+export const maxEventDataBytes = 16 * 1024;
+
+/**
+ * Most events one poll answers: as many as core takes at once. A
+ * connector with more says `hasMore` and answers the rest on the next.
+ */
+export const maxPollEvents = 100;
+
+/** Longest event ID a poll answers, its record's version included. */
+export const maxEventIdLength = 512;
+
+const rfc3339DateTime =
+  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})T(?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2})(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u;
+
+/**
+ * Whether `text` is when an event happened as SEP-3415 has it: an RFC
+ * 3339 date and time, with its offset or `Z`, on a day the calendar has
+ * (no February 30th) and at a time of day there is (no hour 24). A leap
+ * second is refused too: no vendor's record changes in one.
+ */
+export const isEventTimestamp = (text: string): boolean => {
+  const parts = rfc3339DateTime.exec(text)?.groups;
+  if (parts === undefined) {
+    return false;
+  }
+  const [year, month, day, hour, minute, second] = [
+    parts.year,
+    parts.month,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second,
+  ].map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year ?? 0, (month ?? 0) - 1, day);
+  date.setUTCHours(hour ?? 0, minute, second);
+  // A part out of its range rolls the date over, so it reads back other.
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === (month ?? 0) - 1 &&
+    date.getUTCDate() === day &&
+    date.getUTCHours() === hour &&
+    date.getUTCMinutes() === minute &&
+    date.getUTCSeconds() === second
+  );
+};
+
+/** How many bytes `text` takes as UTF-8. */
+export const utf8Bytes = (text: string): number =>
+  new TextEncoder().encode(text).byteLength;
+
 const decodedSegment = (segment: string): string | undefined => {
   try {
     return decodeURIComponent(segment);

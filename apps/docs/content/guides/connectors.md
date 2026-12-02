@@ -602,6 +602,142 @@ vp test run --project @grasp-os/connect test/fixtures.live.test.ts -u
 
 The run makes each call through connect, as any call goes, and writes `fixtures.json` with what it recorded. Run it again when the vendor's answers change, and review the difference like code.
 
-## Events and syncs
+## Events
 
-A connector can also declare `events` (with `event`: what a workflow could start on, read by polling) and `syncs` (with `sync`: records kept in step with the vendor's, a page at a time from a checkpoint). They are declared and typed only, and their routes are checked against the connector's hosts. A route of theirs may not deliver to people (`GET /api/chat.postMessage`), since they run on their own and it would on every run. Connect doesn't serve them yet.
+An event is what a workflow can start on, such as a deal won or an item added. A connector declares its `events` by name with `event`, and serves them as MCP's Events extension has it: `events/list` lists them, and `events/poll` answers one poll of one. Connect doesn't poll them yet.
+
+`event` declares one event:
+
+- `description`: what happened, for whoever picks an event.
+- `action`: one of the connector's own read-only tools, which carries the event. Once connect and core read declared events (in a later release), only an App or a workflow whose permission allows that tool will hear the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built.
+- `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event requires it too, as a string argument, so a permission held to one board holds every poll of the event to it.
+- `payload`: what each occurrence says, a strict object that spells out every field: no free-form `v.json()`. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
+- `poll`: one poll, as `({ cursor, args }, api)`. It answers `{ events, cursor, hasMore }`, and `truncated: true` when it goes on from later than its cursor, skipping what happened in between (the vendor no longer has it).
+
+A poll holds nothing from one poll to the next: everything it needs is in its `cursor`, a string of at most 4 KiB that only the connector reads, which connect keeps and sends back. A `null` cursor asks for nothing that happened before: the poll answers no events, and a cursor past everything there already is, so that nothing from before is ever passed on. A vendor that lists "since a time" lists what happened at that very time again, so the cursor holds the time and what it passed on at that time: the next poll skips those, and passes on another of the same time, never skipping or repeating one. Keep a short digest of each of those rather than its ID, so the cursor stays within its 4 KiB however long the vendor's IDs are. Each occurrence has the record's `id`, when it happened (`timestamp`, an RFC 3339 time) and its `data`. Where a record changes and each change is an occurrence, the occurrence names the record's `version` too, such as its update time: an occurrence with the same `id` and `version` as one passed on already is the same one, and isn't passed on again, but a later version is a new one. `hasMore` asks connect to poll again at once, from the new cursor; a poll answers at most 100 events. What a poll answers is checked against what its event declares, and a poll that answers anything else fails.
+
+```ts events.ts
+import { event, v } from "@grasp-os/sdk/connector";
+import type { Api, Infer } from "@grasp-os/sdk/connector";
+
+/**
+ * A board never has this many items created in one instant, so a cursor
+ * holds at most this many digests of 17 characters: some 1.7 KB.
+ */
+const limit = 100;
+
+const Items = v.object({
+  data: v.array(
+    v.object({ id: v.string(), title: v.string(), created_at: v.string() })
+  ),
+});
+type Item = Infer<typeof Items>["data"][number];
+
+/**
+ * Where a poll goes on from: a time, and the digests of the items of that
+ * time it passed on (`digestOf`).
+ */
+interface Position {
+  since: string;
+  seen: string[];
+}
+
+/**
+ * An item's ID as the cursor keeps it: the first 8 bytes of its SHA-256,
+ * in hex, whatever the ID's length. Two of the at most 100 items of one
+ * instant share one with a chance below one in a thousand trillion.
+ */
+const digestOf = async (id: string): Promise<string> => {
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(id)
+  );
+  return Array.from(new Uint8Array(bytes, 0, 8), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+};
+
+const cursorOf = ({ since, seen }: Position): string =>
+  [since, ...seen].map(encodeURIComponent).join(" ");
+
+const positionOf = (cursor: string): Position => {
+  const [since = "", ...seen] = cursor.split(" ").map(decodeURIComponent);
+  return { since, seen };
+};
+
+/** A board's items created at `since` or later, oldest first. */
+const createdSince = async (api: Api, board: string, since: string) => {
+  const { data } = await api.get("/v1/boards/{board}/items", {
+    path: { board },
+    query: { created_since: since, sort: "created_at", limit },
+    returns: Items,
+  });
+  return data;
+};
+
+/**
+ * The items a poll at `position` hasn't passed on yet, and where it goes
+ * on from after them. The vendor writes every time alike, so times
+ * compare as text.
+ */
+const past = async (position: Position, items: readonly Item[]) => {
+  const digests = await Promise.all(items.map(({ id }) => digestOf(id)));
+  let { since, seen } = position;
+  const fresh: Item[] = [];
+  for (const [index, item] of items.entries()) {
+    const digest = digests[index] ?? "";
+    if (item.created_at > since) {
+      since = item.created_at;
+      seen = [];
+    }
+    if (item.created_at === since && !seen.includes(digest)) {
+      seen = [...seen, digest];
+      fresh.push(item);
+    }
+  }
+  return { fresh, position: { since, seen } };
+};
+
+/** An item added to a board, read through `items.list`. */
+export const added = event({
+  description: "An item is added to a board",
+  action: "items.list",
+  args: { board: v.string().segment() },
+  payload: v.object({ id: v.string(), title: v.string() }),
+  poll: async ({ cursor, args }, api) => {
+    if (cursor === null) {
+      // From now: past the newest item and every other of its time.
+      const {
+        data: [newest],
+      } = await api.get("/v1/boards/{board}/items", {
+        path: { board: args.board },
+        query: { sort: "-created_at", limit: 1 },
+        returns: Items,
+      });
+      const start = newest?.created_at ?? "1970-01-01T00:00:00Z";
+      const items =
+        newest === undefined ? [] : await createdSince(api, args.board, start);
+      const { position } = await past({ since: start, seen: [] }, items);
+      return { events: [], cursor: cursorOf(position), hasMore: false };
+    }
+    const from = positionOf(cursor);
+    const items = await createdSince(api, args.board, from.since);
+    const { fresh, position } = await past(from, items);
+    return {
+      events: fresh.map((item) => ({
+        id: item.id,
+        timestamp: item.created_at,
+        data: { id: item.id, title: item.title },
+      })),
+      cursor: cursorOf(position),
+      hasMore: items.length === limit,
+    };
+  },
+});
+```
+
+It goes into the connector's `events` under its name, lowercase words such as `item.added`: `events: { "item.added": added }`.
+
+## Syncs
+
+A connector can also declare `syncs` (with `sync`: records kept in step with the vendor's, a page at a time from a checkpoint). They are declared and typed only, and their routes are checked against the connector's hosts. A route of theirs may not deliver to people (`GET /api/chat.postMessage`), since they run on their own and it would on every run. Connect doesn't serve them yet.
