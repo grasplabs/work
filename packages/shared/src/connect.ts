@@ -712,10 +712,10 @@ export interface RevocationByHand {
   ownerUserId: string | null;
   /**
    * Where the account's owner removes Grasp's access by hand, as the
-   * provider's sign-in declares it; null where that is in the app's own
-   * settings.
+   * provider's sign-in declares it; absent where that is in the app's own
+   * settings (and from a connect from before it was sent).
    */
-  revokeByHand: string | null;
+  revokeByHand?: string;
 }
 
 /** As people see it: a personal connection's owner by name too. */

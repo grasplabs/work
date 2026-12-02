@@ -41,7 +41,7 @@ const WhereToRemove = ({
   const owner = toDo.ownerName ?? "";
   const account = toDo.accountName ?? "";
   const link =
-    at === null ? null : (
+    at === undefined ? null : (
       <TextLink external href={at}>
         {new URL(at).host + new URL(at).pathname}
       </TextLink>

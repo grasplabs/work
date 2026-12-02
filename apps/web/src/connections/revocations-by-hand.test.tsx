@@ -89,9 +89,11 @@ describe("the access to remove by hand", () => {
   });
 
   it("sends them where the app's sign-in says its access is removed, and else to the app's settings", async () => {
+    // None declared, or a connect from before it was sent: the same.
+    const { revokeByHand: _declared, ...undeclared } = toDo({ id: "r2" });
     const text = await shown({
       state: "ready",
-      data: [toDo(), toDo({ id: "r2", revokeByHand: null })],
+      data: [toDo(), undeclared],
     });
     expect({
       declared: text.includes(

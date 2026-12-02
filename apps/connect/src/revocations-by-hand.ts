@@ -34,9 +34,10 @@ import { grantHeldAgain, stuckAttempts } from "./revocations.ts";
 //   read-only, each staff read on record before it is answered; anyone
 //   else is refused, on record.
 // - Cutting live access: a revoke whose grant a connection holds again
-//   (the account connected again, in any scope, on Google's account-wide
-//   grant, or handed the same refresh token) is left out, as `tryOwed`
-//   drops it: removing it by hand would end access in use. Left out
+//   (the account connected again, in any scope, where the grant is the
+//   account's whole (`accountWideGrant`), or handed the same refresh
+//   token) is left out, as `tryOwed` drops it: removing it by hand would
+//   end access in use. Left out
 //   while the list is read page by page, so many of them never hide a
 //   newer one still to make (`oldestStillOwed`).
 // - Alert fatigue: a revoke shows only once it is stuck (about a day of
@@ -116,8 +117,9 @@ const who = (connection: typeof connections.$inferSelect) => {
     accountName: connection.scope === "shared" ? connection.accountName : null,
     ownerUserId:
       connection.scope === "personal" ? connection.ownerUserId : null,
-    revokeByHand:
-      provider?.kind === "oauth" ? (provider.revokeByHand ?? null) : null,
+    ...(provider?.kind === "oauth" && provider.revokeByHand !== undefined
+      ? { revokeByHand: provider.revokeByHand }
+      : {}),
   };
 };
 /** The revokes to make by hand, oldest first: for admins and staff only. */
