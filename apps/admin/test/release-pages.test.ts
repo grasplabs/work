@@ -220,7 +220,7 @@ describe("the release pages", () => {
       db.insert(releases).values({
         id,
         commitSha: "0".repeat(40),
-        manifest: first.manifestText,
+        notes: first.manifest.notes,
         manifestSha256: "0".repeat(64),
         // Older than every release the other tests show.
         builtAt: new Date(Date.UTC(2000, 0, 1, 0, index)),

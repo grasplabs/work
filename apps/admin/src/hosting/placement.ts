@@ -21,7 +21,7 @@ import { z } from "zod";
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
 import { clients, hostingDestinations } from "../db/schema.ts";
-import { importedManifest } from "../deploy/release.ts";
+import { isImported } from "../deploy/release.ts";
 import { ProvisionError } from "../provision/errors.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
 import { currentRun, hasEnded } from "../runners.ts";
@@ -360,7 +360,7 @@ export const placeAndProvision = async (
       `Promote a release to ${target?.channel ?? "its channel"} first`
     );
   }
-  if ((await importedManifest(db, releaseId)) === null) {
+  if (!(await isImported(db, releaseId))) {
     throw new ProvisionOperationError(
       "release_not_imported",
       `Release ${releaseId} isn't imported`

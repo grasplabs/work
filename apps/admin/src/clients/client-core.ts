@@ -22,10 +22,8 @@ export const clientCore = async (
   env: Env,
   clientId: string
 ): Promise<ClientCore | null> => {
-  const grid = await clientGrid(env);
-  const row = grid.find(
-    ({ id, status }) => id === clientId && status === "active"
-  );
+  const grid = await clientGrid(env, clientId);
+  const row = grid.find(({ status }) => status === "active");
   const secrets = await ifStored(
     async (): Promise<DeploySecrets> => await deploySecrets(env)
   );

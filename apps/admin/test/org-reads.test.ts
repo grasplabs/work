@@ -54,13 +54,8 @@ const timedOut: ClientAdmin = {
 const opened = async (
   reads: ReturnType<typeof orgReads>,
   onIt: boolean
-): Promise<OrgRead | undefined> => {
-  const { read } = await readOrganization({
-    reads,
-    client,
-    onIt,
-    preload: false,
-  });
+): Promise<OrgRead> => {
+  const { read } = await readOrganization({ reads, client, onIt });
   return await read;
 };
 

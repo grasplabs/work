@@ -10,6 +10,7 @@ import {
   until,
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
+import { FakeLiveSocket } from "../../test/live-socket.ts";
 import type { LiveStatus } from "../clients/grid.ts";
 import type { OffboardedClient } from "../hosting/offboarding.ts";
 import type { ChangePreview } from "../rollout/change-preview.ts";
@@ -360,6 +361,101 @@ describe("Platform's overview at a glance", () => {
       near: "Near their limit1of 2 on a limit",
       leftOut: true,
     });
+  });
+});
+
+describe("Platform when one of its reads fails", () => {
+  it("shows every company that needs a look while the channels can't be read, saying so in their place, until Try again reads them", async () => {
+    let failing = true;
+    const { container } = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: () => {
+        if (failing) {
+          throw new FailedError();
+        }
+        return { channels: [], history: [], events: [], importFailures: [] };
+      },
+      fetchClientGrid: [
+        gridRow({
+          id: "cork",
+          name: "Cork",
+          lastDeploy: {
+            releaseId: "39.01.10",
+            status: "failed",
+            at: new Date(),
+          },
+        }),
+      ],
+      fetchGridLive: { cork: liveOf() },
+    });
+    const part = (id: string) =>
+      container.querySelector(`section[aria-labelledby="${id}"]`)
+        ?.textContent ?? "";
+    const unread = {
+      upToDate: figureOf(container, "Up to date"),
+      channels: part("channels").includes("This didn’t load"),
+      changes: part("changes").includes("This didn’t load"),
+      imports: part("needs-a-look").includes(
+        "Couldn’t check which releases failed to import."
+      ),
+      looked: rowsOf(container, "needs-a-look").map((row) => row.slice(0, 4)),
+    };
+
+    failing = false;
+    await act(() => {
+      [
+        ...(container
+          .querySelector('section[aria-labelledby="channels"]')
+          ?.querySelectorAll("button") ?? []),
+      ]
+        .find((button) => button.textContent?.trim() === "Try again")
+        ?.click();
+    });
+    await settle();
+
+    expect({
+      unread,
+      changes: part("changes").includes(
+        "No release has gone to a channel yet."
+      ),
+    }).toStrictEqual({
+      unread: {
+        upToDate: "Up to dateNot readCouldn’t be read just now",
+        channels: true,
+        changes: true,
+        imports: true,
+        looked: ["Cork"],
+      },
+      changes: true,
+    });
+  });
+});
+
+describe("Platform's channels following what changes", () => {
+  it("reads the channels again, and only them, whenever the admin says something changed", async () => {
+    const { calls } = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchChannels: [],
+    });
+    const count = (fn: string) => calls.filter((call) => call.fn === fn).length;
+    await act(() => {
+      FakeLiveSocket.opened.at(-1)?.open();
+    });
+    await settle();
+    const before = {
+      channels: count("fetchChannels"),
+      page: count("fetchPlatform"),
+    };
+
+    await act(() => {
+      FakeLiveSocket.opened.at(-1)?.tell("org:acme");
+    });
+    await settle();
+
+    expect({
+      channels: count("fetchChannels") - before.channels,
+      page: count("fetchPlatform") - before.page,
+    }).toStrictEqual({ channels: 1, page: 0 });
   });
 });
 

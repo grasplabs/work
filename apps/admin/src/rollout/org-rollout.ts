@@ -170,13 +170,16 @@ const restoreConfig = {
 /**
  * Probe failures a moment may cause, which the probe step tries again
  * (`retries`): core didn't answer the signed probe (no answer, a 5xx, a
- * timeout), or its frontend still answered Cloudflare's stub for static
- * files (or nothing). Any other answer is definite: another client,
- * version or release, a database behind, a binding missing, a clock not
- * armed. It fails at once, and the restore runs.
+ * timeout), answered at another version than its health check just did
+ * (two versions of a deploy answering a moment after it), or its frontend
+ * still answered Cloudflare's stub for static files (or nothing). Any
+ * other answer is definite: another client, release, a database behind,
+ * a binding missing, a clock not armed. It fails at once, and the restore
+ * runs.
  */
 const momentaryProbeCodes: ReadonlySet<string> = new Set([
   "probe_unanswered",
+  "probe_version_changed",
   "probe_assets_not_ready",
 ]);
 
@@ -301,7 +304,7 @@ const start = async (
   }
   const running = runningRelease(client);
   try {
-    await startClientRelease(db, "system", held, {
+    await startClientRelease(db, env.RELEASES, "system", held, {
       releaseId,
       again: running === releaseId,
       what: client.rotationPending ? "settings_and_secrets" : "secrets",
@@ -523,7 +526,7 @@ const putBack = async ({
 }: Restoring): Promise<Outcome> => {
   try {
     if (!started) {
-      await startClientRelease(context.db, "system", held, {
+      await startClientRelease(context.db, context.store, "system", held, {
         rollback: true,
         cause,
       });

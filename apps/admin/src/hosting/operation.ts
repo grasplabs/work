@@ -118,6 +118,7 @@ import { d1Bookmark } from "../cloudflare/d1-bookmark.ts";
 import {
   appliedMigrationNames,
   isUploadReplay,
+  removeTargetSecrets,
   targetMigrationState,
   targetSettings,
   uploadTargetAssets,
@@ -125,6 +126,7 @@ import {
 } from "../cloudflare/workers.ts";
 import type {
   ScriptTarget,
+  TargetSettings,
   TargetState,
   WorkerUpload,
 } from "../cloudflare/workers.ts";
@@ -139,6 +141,7 @@ import { databaseMigrations, migrateDatabases } from "../deploy/migrations.ts";
 import { modelsBucketOf, syncModelFiles } from "../deploy/model-files.ts";
 import type { ModelFilesSynced } from "../deploy/model-files.ts";
 import { importedAfter, importedManifest } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
 import {
   assetsReady,
   registerHostname,
@@ -215,8 +218,10 @@ export const provisionOperationErrorCodes = [
   "probe_unqualified",
   /** Core didn't answer the admin's signed probe, as a core from before it doesn't. */
   "probe_unanswered",
-  /** Core answered the probe as another client, or another version than the one live. */
+  /** Core answered the probe as another client, or with no version. */
   "probe_identity_mismatch",
+  /** Core answered the probe at another version than its health check named, as just after a deploy. */
+  "probe_version_changed",
   /** A private binding the release gives core didn't answer the probe. */
   "probe_binding_unanswered",
   /** Core's clock or connect's isn't armed with tasks after the probe. */
@@ -458,11 +463,12 @@ const progressSchema = z.object({
    */
   shared: z.record(z.string(), z.record(z.string(), z.string())).default({}),
   /**
-   * Each Worker's secrets its next upload no longer gives, by name: noted
-   * before the upload is sent, recorded as revoked (`recordRevoked`) and
-   * cleared once an upload is observed. A run that dies between, the
-   * upload landed, leaves them here for the next run's, which reads the
-   * script without them.
+   * Each Worker's secrets being removed, by name: noted before the upload
+   * that no longer gives them is sent, and before their removal after it
+   * (`removeStrays`); each recorded as revoked (`recordRevoked`) and
+   * cleared once read back gone. One still read back held stays here. A
+   * run that dies between leaves them for the next run, which records
+   * those it reads gone, and removes the rest again.
    */
   revoking: z.record(z.string(), z.array(z.string())).default({}),
   /**
@@ -655,14 +661,15 @@ export const provisionOf = async (db: AdminDatabase, clientId: string) =>
  */
 const assertCanGo = async (
   db: AdminDatabase,
+  store: ManifestStore,
   operation: { releaseId: string; progress: string | null },
   target: string,
   rollback: boolean
 ): Promise<void> => {
   const running = operation.releaseId;
   const [from, to] = await Promise.all([
-    importedManifest(db, running),
-    importedManifest(db, target),
+    importedManifest(db, store, running),
+    importedManifest(db, store, target),
   ]);
   if (to === null) {
     throw new ProvisionOperationError(
@@ -719,6 +726,7 @@ const assertCanGo = async (
  */
 const switchProvisionRelease = async (
   db: AdminDatabase,
+  store: ManifestStore,
   actor: Actor,
   held: HeldClient,
   operation: Operation,
@@ -737,7 +745,7 @@ const switchProvisionRelease = async (
   if (client?.status !== "provisioning" || operation.status === "done") {
     throw changed;
   }
-  await assertCanGo(db, operation, releaseId, false);
+  await assertCanGo(db, store, operation, releaseId, false);
   await actIfChanged(
     db,
     actor,
@@ -789,6 +797,7 @@ const switchProvisionRelease = async (
  */
 export const startClientProvision = async (
   db: AdminDatabase,
+  store: ManifestStore,
   actor: Actor,
   held: HeldClient,
   releaseId: string
@@ -817,7 +826,7 @@ export const startClientProvision = async (
     throw new Error(`${clientId} has no operation after starting one`);
   }
   if (operation.releaseId !== releaseId) {
-    await switchProvisionRelease(db, actor, held, operation, releaseId);
+    await switchProvisionRelease(db, store, actor, held, operation, releaseId);
   } else if (operation.runId !== held.runId && operation.status !== "done") {
     // Resumed by this runner, the one that holds it: running from now,
     // so how long it goes without a step recorded is this run's
@@ -941,6 +950,7 @@ export const startedAs = (started: {
  */
 export const startClientRelease = async (
   db: AdminDatabase,
+  store: ManifestStore,
   actor: Actor,
   held: HeldClient,
   {
@@ -1020,7 +1030,7 @@ export const startClientRelease = async (
       change: operation.change,
     };
   }
-  await assertCanGo(db, operation, target, rollback === true);
+  await assertCanGo(db, store, operation, target, rollback === true);
   // Run again, it goes on from what it went on from; a new release, from
   // what every Worker was seen running, or, split between releases (a
   // change that stopped part way), the last whole release carried forward,
@@ -1479,15 +1489,28 @@ const othersSettled = async (
  * claim, so a call answered after its runner lost the client still clears
  * its own mark, never another's. A call with no answer (aborted, or the
  * connection lost) may still land, so its mark stays until it ages out.
+ *
+ * A removal of a Worker's stray secrets (`removal`, `removeStrays`) is
+ * marked under a key of its own for that Worker: an attempt goes on past
+ * one with no answer, and its next upload, another Worker's, must not
+ * take that mark's place. A later upload of that Worker that gives a
+ * secret back (another fingerprint) waits for it, so the removal can't
+ * land after it and take the secret away.
  */
 const sendHolding = async (
   context: ProvisionContext,
   { operation, held }: Loaded,
   send: (signal: AbortSignal) => Promise<void>,
-  { upload, same }: { upload: MarkedUpload; same: boolean }
+  {
+    upload,
+    same,
+    removal = false,
+  }: { upload: MarkedUpload; same: boolean; removal?: boolean }
 ): Promise<void> => {
   const { db } = context;
-  const sender = senderOf(held);
+  const sender = removal
+    ? `${senderOf(held)}:removal:${upload.script}`
+    : senderOf(held);
   await othersSettled(context, { operation, held }, same ? upload : undefined);
   const marked = await db
     .update(clientProvisions)
@@ -1686,6 +1709,7 @@ const secretsOf = async (context: ProvisionContext, loaded: Loaded, app: App) =>
  */
 const load = async (
   db: AdminDatabase,
+  store: ManifestStore,
   held: HeldClient,
   operation: Operation
 ): Promise<Omit<Loaded, "ownNamespace">> => {
@@ -1723,7 +1747,7 @@ const load = async (
       `${held.clientId} is offboarded`
     );
   }
-  const manifest = await importedManifest(db, operation.releaseId);
+  const manifest = await importedManifest(db, store, operation.releaseId);
   if (manifest === null) {
     throw new ProvisionOperationError(
       "release_not_imported",
@@ -2058,7 +2082,11 @@ const syncClientModelFiles = async (
   const previous =
     operation.previousReleaseId === null
       ? null
-      : await importedManifest(context.db, operation.previousReleaseId);
+      : await importedManifest(
+          context.db,
+          context.store,
+          operation.previousReleaseId
+        );
   return await syncModelFiles(
     context,
     {
@@ -2103,8 +2131,8 @@ const migrate = async (
 
 /**
  * Records each secret of `removed` as removed from `target`'s script,
- * gone with the upload that no longer gives it, by name only, while
- * `held` holds the client (`provision.secret_revoked`).
+ * read back gone after the upload that no longer gives it, by name only,
+ * while `held` holds the client (`provision.secret_revoked`).
  */
 const recordRevoked = async (
   db: AdminDatabase,
@@ -2150,6 +2178,14 @@ const holdsExactly = (
   present: ReadonlySet<string>
 ): boolean =>
   given.size === present.size && [...given].every((name) => present.has(name));
+
+/** The names of the secrets a script holds, text and keys, as its `settings` read back. */
+const secretNamesOf = (settings: TargetSettings): Set<string> =>
+  new Set(
+    settings.bindings
+      .filter(({ type }) => type === "secret_text" || type === "secret_key")
+      .map(({ name }) => name)
+  );
 
 /**
  * Whether Worker `app`'s script, read as `state` (`digest`, `liveDigest`),
@@ -2203,11 +2239,19 @@ const recordDropped = async (
     app,
     target,
     revoked,
-  }: { app: App; target: ScriptTarget; revoked: readonly string[] }
+    held = [],
+  }: {
+    app: App;
+    target: ScriptTarget;
+    revoked: readonly string[];
+    /** Those still read back on the script: kept for the next run. */
+    held?: readonly string[];
+  }
 ): Promise<void> => {
   await recordRevoked(db, loaded, target, revoked);
   const { [app]: _recorded, ...revoking } = progress.revoking;
-  progress.revoking = revoking;
+  progress.revoking =
+    held.length === 0 ? revoking : { ...revoking, [app]: [...held] };
 };
 
 /**
@@ -2226,14 +2270,103 @@ const isUploadLive = (
   state.modifiedOn !== before.modifiedOn;
 
 /**
+ * Removes from `target`'s script, just uploaded, every secret `given`
+ * doesn't name, as an upload leaves each one the version before held on
+ * the script: all in one call, one version more, and only when there is
+ * one (`removeTargetSecrets`), marked as the upload was (`sendHolding`,
+ * `mark`), and noted in `progress` first (`revoking`), so a run that dies
+ * after it still has them recorded. Cloudflare refusing it, or not
+ * answering, leaves them for the next run, never failing the deploy. The
+ * strays it found, whether it removed them, and the script's
+ * settings as read back after,
+ * until no such secret is left or the read gives up (`observed`): a
+ * secret still read there stays on record as held, for the next run to
+ * remove.
+ */
+const removeStrays = async (
+  context: ProvisionContext,
+  loaded: Loaded,
+  progress: Progress,
+  {
+    app,
+    target,
+    given,
+    mark,
+  }: {
+    app: App;
+    target: ScriptTarget;
+    given: ReadonlySet<string>;
+    mark: { upload: MarkedUpload; same: boolean };
+  }
+): Promise<{
+  strays: readonly string[];
+  removed: boolean;
+  settings: TargetSettings;
+}> => {
+  const { api, db } = context;
+  const read = async () => await targetSettings(api, target);
+  const straysOf = (settings: TargetSettings): string[] =>
+    [...secretNamesOf(settings)].filter((name) => !given.has(name));
+  const settings = await read();
+  const strays = straysOf(settings);
+  if (strays.length === 0) {
+    return { strays, removed: false, settings };
+  }
+  progress.revoking = {
+    ...progress.revoking,
+    [app]: [...new Set([...(progress.revoking[app] ?? []), ...strays])],
+  };
+  await recordProgress(db, loaded, progress);
+  try {
+    await sendHolding(
+      context,
+      loaded,
+      async (signal) => {
+        await removeTargetSecrets(api, target, strays, signal);
+      },
+      { ...mark, removal: true }
+    );
+  } catch (error) {
+    // Only losing the client stops the attempt.
+    if (error instanceof ProvisionOperationError) {
+      throw error;
+    }
+    // A cleanup never fails a deploy whose upload is live: refused, not
+    // answered or past its time, the strays stay noted, and on record with
+    // the step (`unremovedNames`), for the next run to remove; one that may
+    // still land stays marked (`sendHolding`).
+    log.warn("deploy.secrets_unremoved", {
+      script: target.scriptName,
+      code: errorCode(error),
+      error: errorName(error),
+      names: strays.join(","),
+    });
+    return { strays, removed: false, settings };
+  }
+  return {
+    strays,
+    removed: true,
+    settings: await observed(
+      context,
+      read,
+      (now) => straysOf(now).length === 0
+    ),
+  };
+};
+
+/**
  * What an upload was observed at: its script's last migration (null for
- * none), and the script as read back after it (`liveDigest`), unless the
- * read lagged behind it; and its startup time as Cloudflare measured it,
- * null when its answer didn't say (`uploadTargetScript`).
+ * none), the script as read back after it (`liveDigest`), unless the
+ * read lagged behind it, the secrets it dropped, each read back gone, and
+ * those it meant to drop that still read back held;
+ * and its startup time as Cloudflare measured it, null when its answer
+ * didn't say (`uploadTargetScript`).
  */
 interface UploadObserved {
   migrationTag: string | null;
   live?: string;
+  dropped: readonly string[];
+  kept: readonly string[];
   startupTimeMs: number | null;
 }
 
@@ -2243,7 +2376,8 @@ interface UploadObserved {
  * drops (`revoked`) noted in `progress` (`revoking`) and what's on record
  * as live cleared, the script itself, marked (`sendHolding`) and counted
  * as run (`uploadCountedAsRun`); then read back at its release's last
- * Durable Object migration (`UploadObserved`). A retry of the upload that
+ * Durable Object migration, every secret it doesn't give removed
+ * (`removeStrays`, `UploadObserved`). A retry of the upload that
  * Cloudflare refuses as a replay of the attempt before it, whose answer
  * was lost, is that attempt's upload once the script reads as it live
  * (`isUploadLive`): nothing else sends to it meanwhile (`sendHolding`).
@@ -2258,6 +2392,7 @@ const sendUpload = async (
     target,
     upload,
     before,
+    given,
     revoked,
     fingerprint,
     sameUpload,
@@ -2267,6 +2402,8 @@ const sendUpload = async (
     target: ScriptTarget;
     upload: WorkerUpload;
     before: TargetState;
+    /** The secrets it gives, by name: the script holds these alone after it. */
+    given: ReadonlySet<string>;
     revoked: readonly string[];
     /** The upload's fingerprint, marked with it (`sendHolding`). */
     fingerprint: string;
@@ -2319,6 +2456,10 @@ const sendUpload = async (
     progress.revoking = { ...progress.revoking, [app]: [...revoked] };
   }
   let startupTimeMs: number | null = null;
+  const mark = {
+    upload: { script: target.scriptName, fingerprint },
+    same: sameUpload,
+  };
   try {
     await uploadCountedAsRun(
       db,
@@ -2342,10 +2483,7 @@ const sendUpload = async (
               }
             );
           },
-          {
-            upload: { script: target.scriptName, fingerprint },
-            same: sameUpload,
-          }
+          mark
         );
       }
     );
@@ -2366,13 +2504,32 @@ const sendUpload = async (
       `${target.scriptName} isn't at migration ${lastTag ?? "none"} after its upload`
     );
   }
+  const { strays, removed, settings } = await removeStrays(
+    context,
+    loaded,
+    progress,
+    {
+      app,
+      target,
+      given,
+      mark,
+    }
+  );
+  // Read again once a removal changed it: a read that lags behind the
+  // removal records a digest the next run won't match, which uploads the
+  // Worker once more.
+  const now = removed ? await targetMigrationState(api, target) : after;
+  const held = secretNamesOf(settings);
+  const dropping = [...new Set([...revoked, ...strays])];
   // Read as modified before it, the read lagging: none recorded, and the
   // next run uploads it again rather than trust a read it can't place.
   return {
     startupTimeMs,
     migrationTag: after.migrationTag ?? null,
-    ...(isUploadLive(after, before, lastTag)
-      ? { live: await liveDigest(after, await targetSettings(api, target)) }
+    dropped: dropping.filter((name) => !held.has(name)),
+    kept: dropping.filter((name) => held.has(name)),
+    ...(isUploadLive(now, before, lastTag)
+      ? { live: await liveDigest(now, settings) }
       : {}),
   };
 };
@@ -2494,9 +2651,9 @@ const recordWorkerLive = async (
  * Then observed at the release's last Durable Object migration, and
  * recorded as what the client runs. A secret the script held that the
  * upload no longer gives (a previous generation's key past its window, a
- * sealed or shared secret no longer given, one set by hand) is gone with
- * it, and recorded by name (`recordRevoked`). Only the secrets' keyed
- * fingerprint is recorded.
+ * sealed or shared secret no longer given, one set by hand) is removed
+ * after it (`removeStrays`), and recorded by name once read back gone
+ * (`recordRevoked`). Only the secrets' keyed fingerprint is recorded.
  */
 const upload = async (
   context: ProvisionContext,
@@ -2566,11 +2723,8 @@ const upload = async (
   const settings = before.exists
     ? await targetSettings(api, target)
     : undefined;
-  const present = new Set(
-    (settings?.bindings ?? [])
-      .filter(({ type }) => type === "secret_text")
-      .map(({ name }) => name)
-  );
+  const present =
+    settings === undefined ? new Set<string>() : secretNamesOf(settings);
   const done = runsAlready(progress, app, {
     what: loaded.operation.what,
     fingerprint,
@@ -2607,6 +2761,8 @@ const upload = async (
   // The startup time of the upload the script runs: this run's, or the
   // one on record with the upload it leaves be.
   let startupTimeMs = progress.startupTimes[app];
+  let dropped: readonly string[] = [];
+  let kept: readonly string[] = [];
   if (!done) {
     const migrations = pendingMigrations(
       worker.durableObjectMigrations,
@@ -2624,12 +2780,18 @@ const upload = async (
         },
       },
       before,
+      given,
       revoked,
       fingerprint,
       sameUpload,
     });
-    ({ startupTimeMs } = landed);
-    await recordDropped(db, loaded, progress, { app, target, revoked });
+    ({ startupTimeMs, dropped, kept } = landed);
+    await recordDropped(db, loaded, progress, {
+      app,
+      target,
+      revoked: dropped,
+      held: kept,
+    });
     await recordProgress(db, loaded, {
       ...progress,
       uploads: { ...progress.uploads, [app]: fingerprint },
@@ -2650,12 +2812,14 @@ const upload = async (
   }
   await recordWorkerLive(db, loaded, app, target.scriptName, startupTimeMs);
   // The names removed, never a value: what an operator set by hand and
-  // lost here can be read back from the step.
-  const removed = [...gone, ...revoked];
+  // lost here can be read back from the step. And those it couldn't
+  // remove, which a stray that outlasts run after run shows by.
+  const removed = [...gone, ...dropped];
   await recordStep(db, loaded, app, {
     uploaded: done ? 0 : 1,
     revoked: removed.length,
     revokedNames: removed.join(","),
+    ...(kept.length === 0 ? {} : { unremovedNames: kept.join(",") }),
   });
 };
 
@@ -2738,6 +2902,7 @@ const freshConnectVersion = async (
  */
 const laterOf = async (
   db: AdminDatabase,
+  store: ManifestStore,
   manifest: ReleaseManifest,
   answer: ProvisionProbe
 ): Promise<ReleaseManifest[]> => {
@@ -2748,7 +2913,7 @@ const laterOf = async (
       return at !== null && at !== migrations.at(-1)?.name;
     }
   );
-  return elsewhere ? await importedAfter(db, manifest.releaseId) : [];
+  return elsewhere ? await importedAfter(db, store, manifest.releaseId) : [];
 };
 
 /** How long core's signed probe may take, its body included. */
@@ -2850,7 +3015,7 @@ const probe = async (
     clientId: held.clientId,
     version,
     release: loaded.manifest,
-    later: await laterOf(db, loaded.manifest, answer),
+    later: await laterOf(db, context.store, loaded.manifest, answer),
     bindings: privateBindings(
       workerOf(loaded.manifest, "core"),
       workerOf(loaded.manifest, "connect")
@@ -3256,6 +3421,7 @@ const inventoryOf = async (
  */
 const assertMovable = async (
   db: AdminDatabase,
+  store: ManifestStore,
   operation: Operation
 ): Promise<void> => {
   const from = operation.previousReleaseId;
@@ -3264,6 +3430,7 @@ const assertMovable = async (
   }
   await assertCanGo(
     db,
+    store,
     { releaseId: from, progress: operation.progress },
     operation.releaseId,
     false
@@ -3295,7 +3462,7 @@ const phaseWork: Readonly<
 > = {
   preflight: async (context, loaded, at) => {
     const { api, db } = context;
-    await assertMovable(db, loaded.operation);
+    await assertMovable(db, context.store, loaded.operation);
     await validate(context, loaded);
     at.step = "resources";
     const inventory = await ensureClientResources(
@@ -3447,7 +3614,7 @@ export const runOperationPhase = async (
       );
     }
     const loaded: Loaded = {
-      ...(await load(db, held, operation)),
+      ...(await load(db, context.store, held, operation)),
       ownNamespace,
     };
     const working = afterInstall.has(phase)

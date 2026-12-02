@@ -118,7 +118,7 @@ const releaseRecord = async (id: string) => {
     .values({
       id,
       commitSha: "0".repeat(40),
-      manifest: "{}",
+      notes: "",
       manifestSha256: "0".repeat(64),
       builtAt: new Date(),
       importedAt: new Date(),
@@ -601,7 +601,7 @@ CREATE TABLE t (id TEXT);`,
       ],
       [
         `Urgent: deploy and restore failed: ${broken}`,
-        `The deploy of 26.12.61 to ${broken} failed at 01:12 UTC, and putting the release before back failed too. The signed health check was answered as another organization, or by another version than the one live.`,
+        `The deploy of 26.12.61 to ${broken} failed at 01:12 UTC, and putting the release before back failed too. A health check was answered by another organization, or by a version that doesn't identify itself.`,
         "It may serve nothing. Someone needs to look at its Setup page now.",
       ],
     ]);

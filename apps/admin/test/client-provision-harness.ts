@@ -20,7 +20,6 @@ import {
   clientProvisions,
   clientRuns,
   clients,
-  releases,
 } from "../src/db/schema.ts";
 import { mappedRoute } from "../src/deploy/router.ts";
 import type { DeploySecrets } from "../src/deploy/secrets.ts";
@@ -38,7 +37,7 @@ import type { AccountState, ApiCall, CoreState } from "./cloudflare-api-kit.ts";
 import { fakeCloudflareApi } from "./cloudflare-api.ts";
 import { clientScripts, graspAccount } from "./grasp-account.ts";
 import { db, destination, placedClient, smoke, staff } from "./hosting.ts";
-import { buildRelease, putBlobs } from "./releases.ts";
+import { buildRelease, putBlobs, recordImported } from "./releases.ts";
 import type { ReleaseSpec } from "./releases.ts";
 import { ended } from "./runs.ts";
 
@@ -155,14 +154,7 @@ export const importRelease = async (
   };
   await putBlobs(built);
   const now = new Date();
-  await db.insert(releases).values({
-    id: manifest.releaseId,
-    commitSha: manifest.commit,
-    manifest: JSON.stringify(manifest),
-    manifestSha256: "0".repeat(64),
-    builtAt: now,
-    importedAt: now,
-  });
+  await recordImported(manifest, now);
   return manifest;
 };
 
@@ -200,14 +192,7 @@ export const importRealRelease = async (
   const manifest: ReleaseManifest = { ...built.manifest, workers };
   await putBlobs(built);
   const now = new Date();
-  await db.insert(releases).values({
-    id: manifest.releaseId,
-    commitSha: manifest.commit,
-    manifest: JSON.stringify(manifest),
-    manifestSha256: "0".repeat(64),
-    builtAt: now,
-    importedAt: now,
-  });
+  await recordImported(manifest, now);
   return manifest;
 };
 
@@ -232,6 +217,7 @@ export const placedOperation = async (
   const held: HeldClient = { clientId, runId };
   const operationId = await startClientProvision(
     db,
+    env.RELEASES,
     staff,
     held,
     manifest.releaseId
@@ -1016,7 +1002,9 @@ export const crashedAt = async (point: CrashPoint) => {
     dead = await attempt(clientId);
   }
   if (started && dead !== undefined) {
-    await startClientRelease(db, staff, dead, { releaseId: b.releaseId });
+    await startClientRelease(db, env.RELEASES, staff, dead, {
+      releaseId: b.releaseId,
+    });
     const restore = plan?.(scripts);
     await failing(dead);
     restore?.();

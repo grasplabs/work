@@ -23,6 +23,7 @@ import { signInApps } from "../deploy/context.ts";
 import { staffWindowOf } from "../deploy/core-config.ts";
 import type { StaffWindow } from "../deploy/core-config.ts";
 import { importedManifest } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
 import { bucketNames, databaseNames } from "../deploy/resources.ts";
 import { getProvisioning } from "../provision/queries.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
@@ -112,6 +113,11 @@ export interface ClientSetup {
     notes: string;
     builtAt: Date;
   }[];
+  /**
+   * The imported releases it can be pinned to, newest first: those whose
+   * bundle is kept, read with `releases` from the same list.
+   */
+  pinChoices: { id: string; notes: string }[];
   /** The newest release of all, whether or not it is listed. */
   newestReleaseId: string | null;
   /** Whether the admin has older releases than those. */
@@ -265,10 +271,11 @@ const sealedSecretsOf = async (
 /** What release `releaseId` keeps in an account, as its manifest names it. */
 const resourcesOf = async (
   db: AdminDatabase,
+  store: ManifestStore,
   releaseId: string | null
 ): Promise<ClientSetup["resources"]> => {
   const manifest =
-    releaseId === null ? null : await importedManifest(db, releaseId);
+    releaseId === null ? null : await importedManifest(db, store, releaseId);
   if (manifest === null) {
     return null;
   }
@@ -402,10 +409,13 @@ export const getClientSetup = async (
     sealedSecrets,
     watched,
     workers,
-    resources: await resourcesOf(db, runs),
+    resources: await resourcesOf(db, env.RELEASES, runs),
     releases: listed.releases
       .slice(0, setupReleaseLimit)
       .map(({ id, notes, builtAt }) => ({ id, notes, builtAt })),
+    pinChoices: listed.releases
+      .filter(({ bundleDeletedAt }) => bundleDeletedAt === null)
+      .map(({ id, notes }) => ({ id, notes })),
     newestReleaseId: listed.releases[0]?.id ?? null,
     moreReleases:
       listed.releases.length > setupReleaseLimit || listed.older !== null,

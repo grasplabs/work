@@ -439,7 +439,7 @@ describe("the rollout status screens", () => {
     await db.insert(releases).values({
       id: "99.12.950",
       commitSha: "0".repeat(40),
-      manifest: "{}",
+      notes: "",
       manifestSha256: "0".repeat(64),
       builtAt: now,
       importedAt: now,

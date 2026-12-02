@@ -799,6 +799,34 @@ describe("an organization's rollout", () => {
     }
   });
 
+  it("tries the probe again when it was answered at another version than the health check just before it, as two versions of a deploy answer for a moment, and calls the release done", async () => {
+    const { client, to } = await clientAndRelease();
+    // The health check is answered first by a version the deploy made
+    // before its last; the probe by the last.
+    client.core.healthAnswersFirst = [crypto.randomUUID()];
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      const run = await hurriedToEnd(runId);
+
+      expect({
+        status: run.status,
+        probe: await endsAt(runId, "probe"),
+        ...(await deployOf(client.clientId)),
+        restored: await auditedOf(client.clientId, "release.rollback"),
+      }).toStrictEqual({
+        status: "complete",
+        probe: ["failed", "succeeded"],
+        deploy: { releaseId: to, status: "done", error: null },
+        runner: null,
+        restored: [],
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("goes on with a restore an earlier try started, never rolling it back again onto the release that failed", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
     const { connect } = await scriptsOf(client.clientId);

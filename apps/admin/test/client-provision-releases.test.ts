@@ -146,7 +146,7 @@ describe("provisioning a placed client", () => {
       },
     });
 
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
@@ -183,17 +183,19 @@ describe("provisioning a placed client", () => {
     const first = await importRelease();
     const { account, clientId } = await liveClient(first);
     const nothing = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), { rollback: true })
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        rollback: true,
+      })
     );
     const second = await importRelease({
       notes: "feat(core): second",
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
 
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       rollback: true,
     });
     await runClientProvision(context, await attempt(clientId));
@@ -213,17 +215,19 @@ describe("provisioning a placed client", () => {
         ],
       })
     );
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: third.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
     const past = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), { rollback: true })
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        rollback: true,
+      })
     );
     // Nor released to an older one without it, before anything uploads.
     const uploads = account.scriptUploads.length;
     const behind = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), {
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
         releaseId: second.releaseId,
       })
     );
@@ -260,17 +264,19 @@ describe("provisioning a placed client", () => {
       notes: "chore(deps): pi 1.6",
       ...onPi("1.6.0"),
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
     const uploads = account.scriptUploads.length;
 
     const past = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), { rollback: true })
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        rollback: true,
+      })
     );
     const behind = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), {
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
         releaseId: first.releaseId,
       })
     );
@@ -283,12 +289,14 @@ describe("provisioning a placed client", () => {
       notes: "chore(deps): pi 1.6 patch",
       ...onPi("1.6.1"),
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: third.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
     const back = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), { rollback: true })
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        rollback: true,
+      })
     );
     await runClientProvision(context, await attempt(clientId));
 
@@ -333,14 +341,16 @@ describe("provisioning a placed client", () => {
         ],
       })
     );
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     cloudflare.failNext(isUpload(connect), 400);
     await failing(await attempt(clientId));
 
     const back = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), { rollback: true })
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        rollback: true,
+      })
     );
 
     expect(back).toBe("started");
@@ -360,7 +370,7 @@ describe("provisioning a placed client", () => {
         ],
       })
     );
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     // Core's upload runs its migration, and the answer never arrives.
@@ -387,7 +397,9 @@ describe("provisioning a placed client", () => {
     script.migrationTag = "v2";
 
     const back = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), { rollback: true })
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        rollback: true,
+      })
     );
 
     expect(back).toBe("rollback_past_migration");
@@ -401,9 +413,15 @@ describe("provisioning a placed client", () => {
     });
 
     const notLive = await codeOf(
-      startClientRelease(db, staff, await attempt(pending.clientId), {
-        releaseId: later.releaseId,
-      })
+      startClientRelease(
+        db,
+        env.RELEASES,
+        staff,
+        await attempt(pending.clientId),
+        {
+          releaseId: later.releaseId,
+        }
+      )
     );
     const { clientId } = await liveClient(first);
     // Two starts: the first claims, the second claims in its place; the
@@ -411,21 +429,25 @@ describe("provisioning a placed client", () => {
     const lost = await attempt(clientId);
     const holder = await attempt(clientId);
     const lostStart = await codeOf(
-      startClientRelease(db, staff, lost, { releaseId: later.releaseId })
+      startClientRelease(db, env.RELEASES, staff, lost, {
+        releaseId: later.releaseId,
+      })
     );
     const untouched = await operationOf(clientId);
     const started = await codeOf(
-      startClientRelease(db, staff, holder, { releaseId: later.releaseId })
+      startClientRelease(db, env.RELEASES, staff, holder, {
+        releaseId: later.releaseId,
+      })
     );
     // Its runner ended, the release still running: the next holder takes
     // the client back to the release it ran, or resumes it.
     const takenBack = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), {
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
         releaseId: first.releaseId,
       })
     );
     const resumed = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), {
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
         releaseId: first.releaseId,
       })
     );
@@ -455,7 +477,7 @@ describe("provisioning a placed client", () => {
     const later = await importRelease({
       notes: "feat(core): later",
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     // Core's upload is refused: connect runs the later release already.
@@ -472,7 +494,7 @@ describe("provisioning a placed client", () => {
     };
 
     // Started again, it resumes: connect isn't uploaded twice.
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     const uploadsBefore = account.scriptUploads.length;
@@ -514,7 +536,7 @@ describe("provisioning a placed client", () => {
     // Again: it's offboarded already, and its hostname stays out.
     await offboardPlacedClient(env, staff, clientId);
     const refused = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), {
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
         releaseId: later.releaseId,
       })
     );
@@ -775,7 +797,7 @@ describe("provisioning a placed client", () => {
       { notes: "feat(core): without knowledge" },
       withoutKnowledge
     );
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
@@ -785,7 +807,7 @@ describe("provisioning a placed client", () => {
       withoutKnowledge
     );
 
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: third.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
@@ -815,7 +837,7 @@ describe("provisioning a placed client", () => {
     );
     const uploads = account.scriptUploads.length;
 
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     const missing = await stoppedRun(clientId, knowledge.physicalName);
@@ -825,7 +847,7 @@ describe("provisioning a placed client", () => {
       name: knowledge.physicalName,
       jurisdiction: knowledge.jurisdiction,
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     const recreated = await stoppedRun(clientId, knowledge.physicalName);
@@ -868,14 +890,14 @@ describe("provisioning a placed client", () => {
       { notes: "feat(core): without knowledge" },
       withoutKnowledge
     );
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
     const knowledge = await deleteKnowledge(account, clientId);
     const uploads = account.scriptUploads.length;
 
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       rollback: true,
     });
     const back = await stoppedRun(clientId, knowledge.physicalName);
@@ -885,7 +907,7 @@ describe("provisioning a placed client", () => {
       { notes: "feat(core): knowledge again" },
       withKnowledge
     );
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: again.releaseId,
     });
     const named = await stoppedRun(clientId, knowledge.physicalName);
@@ -931,7 +953,7 @@ describe("provisioning a placed client", () => {
       { notes: "feat(core): without knowledge" },
       withoutKnowledge
     );
-    await startClientRelease(db, staff, await attempt(earlier), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(earlier), {
       releaseId: second.releaseId,
     });
     await runClientProvision(context, await attempt(earlier));

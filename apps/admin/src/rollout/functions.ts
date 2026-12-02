@@ -138,7 +138,11 @@ export const previewChangeFn = createServerFn({ method: "GET" })
   .validator(changeSchema)
   .handler(async ({ data }): Promise<ChangePreview | null> => {
     try {
-      const preview = await previewChange(adminDatabase(env.DB), data);
+      const preview = await previewChange(
+        adminDatabase(env.DB),
+        env.RELEASES,
+        data
+      );
       return data.action === "channel.promote"
         ? {
             ...preview,

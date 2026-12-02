@@ -380,11 +380,8 @@ export const clientAdmins = async (
     throw new Error("Reading clients' admin snapshots takes a staff member");
   }
   const db = adminDatabase(env.DB);
-  const grid = await clientGrid(env);
-  const known = grid.filter(
-    ({ id, status }) =>
-      status !== "offboarded" && (only === undefined || id === only)
-  );
+  const grid = await clientGrid(env, only);
+  const known = grid.filter(({ status }) => status !== "offboarded");
   const [lastAnswered, secrets, key, links, attio, companyLinks] =
     await Promise.all([
       lastAnswers(db),

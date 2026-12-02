@@ -10,8 +10,7 @@ import {
   fetchClientHosting,
   fetchProvisioningProgress,
 } from "../src/hosting/functions.ts";
-import { fetchPinChoices } from "../src/provision/functions.ts";
-import { callServerFn, rendered } from "./pages.ts";
+import { callServerFn, readPart, rendered } from "./pages.ts";
 
 /**
  * Client `clientId`'s Setup on `tab`, as `email` (a staff member) sees it:
@@ -30,7 +29,6 @@ export const setupPage = async (
   if (setup === null) {
     return null;
   }
-  const { releases } = await callServerFn(fetchPinChoices, undefined, caller);
   const hosting = await callServerFn(fetchClientHosting, client, caller);
   const progress = await callServerFn(
     fetchProvisioningProgress,
@@ -46,12 +44,11 @@ export const setupPage = async (
   return await rendered(
     createElement(OrgSetup, {
       clientId,
-      setup,
+      setup: readPart(setup),
       tab,
       aiStatus: Promise.resolve(aiStatus),
-      releases,
-      hosting,
-      progress,
+      hosting: readPart(hosting),
+      progress: readPart(progress),
     })
   );
 };

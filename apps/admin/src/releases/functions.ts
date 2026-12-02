@@ -38,7 +38,7 @@ export const fetchRelease = createServerFn({ method: "GET" })
   .validator(z.object({ id: releaseIdSchema }))
   .handler(async ({ data }) => {
     const db = adminDatabase(env.DB);
-    const release = await getRelease(db, data.id);
+    const release = await getRelease(db, env.RELEASES, data.id);
     if (release === null) {
       return null;
     }

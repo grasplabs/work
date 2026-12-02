@@ -93,7 +93,7 @@ const bindingsSchema = z
   .array(z.object({ type: z.string(), name: z.string() }).loose())
   .default([]);
 
-/** The secrets an upload's version runs with: the ones its bindings set. */
+/** The secrets an upload's bindings set. */
 const secretsOf = ({ metadata }: UploadState) => {
   const secrets = new Map<string, string>();
   for (const binding of bindingsSchema.parse(metadata.bindings)) {
@@ -351,15 +351,38 @@ export const lastMigrationOf = async (uuid: string): Promise<string | null> => {
 export const scriptStartupTimeMs = 230;
 
 /**
+ * The secrets an upload into a dispatch namespace runs with: the ones its
+ * bindings set, and every one the script's version before held that it
+ * names no binding of, as Cloudflare carries it over (staging's connect
+ * held a secret through every upload that no longer gave it, December
+ * 2026): a secret goes only by its own removal.
+ */
+const carriedOver = (
+  script: ScriptState,
+  upload: UploadState
+): Map<string, string> => {
+  const named = new Set(
+    bindingsSchema.parse(upload.metadata.bindings).map(({ name }) => name)
+  );
+  const before = [...(script.versions.at(-1)?.secrets ?? [])];
+  return new Map([
+    ...before.filter(([name]) => !named.has(name)),
+    ...secretsOf(upload),
+  ]);
+};
+
+/**
  * A script upload into `scripts` (the account's own, or a dispatch
- * namespace's): live at once, running the Durable Object migrations it
- * carries only from the tag the script is at, as the API checks it.
+ * namespace's, whose secrets carry over: `carriedOver`): live at once,
+ * running the Durable Object migrations it carries only from the tag the
+ * script is at, as the API checks it.
  */
 const putScript = async (
   account: AccountState,
   scripts: Map<string, ScriptState>,
   name: string,
-  call: ApiCall
+  call: ApiCall,
+  { dispatch }: { dispatch: boolean }
 ): Promise<Response> => {
   const upload = await readUpload(account, call.body);
   if (upload instanceof Response) {
@@ -396,7 +419,11 @@ const putScript = async (
     account.spent.add(jwt);
   }
   scripts.set(name, script);
-  const version = newVersion(script, upload, secretsOf(upload));
+  const version = newVersion(
+    script,
+    upload,
+    dispatch ? carriedOver(script, upload) : secretsOf(upload)
+  );
   deploy(script, [{ version_id: version.id, percentage: 100 }], {});
   touch(script);
   return envelope({ id: name, startup_time_ms: scriptStartupTimeMs });
@@ -480,19 +507,6 @@ const uploadAssetFiles = (account: AccountState, call: ApiCall): Response => {
   );
 };
 
-/** Sets a secret on `script`, as a new version deployed at once. */
-const putSecret = (script: ScriptState | Response, json: Json): Response => {
-  if (script instanceof Response) {
-    return script;
-  }
-  const name = text(json, "name");
-  return (
-    changeSecrets(script, (secrets) => {
-      secrets.set(name, text(json, "text"));
-    }) ?? envelope({ name, type: "secret_text" })
-  );
-};
-
 /**
  * `script`'s settings as the API reads them back: its latest version's
  * bindings, its secrets by name and type alone, its compatibility, limits
@@ -521,31 +535,34 @@ const settingsOf = (script: ScriptState | Response): Response => {
   });
 };
 
-/** The names of `script`'s secrets, as the API lists them: never a value. */
-const secretNames = (script: ScriptState | Response): Response => {
+/**
+ * Sets and removes `script`'s secrets as `json`'s merge patch says, in one
+ * new version: a secret set to null is removed, one it doesn't name kept.
+ */
+const patchSecrets = (script: ScriptState | Response, json: Json): Response => {
   if (script instanceof Response) {
     return script;
   }
-  const names = [...(script.versions.at(-1)?.secrets.keys() ?? [])];
-  return envelope(names.map((name) => ({ name, type: "secret_text" })));
-};
-
-/** Removes the secret `encoded` names from `script`: 404 when it has none so named. */
-const deleteSecret = (
-  script: ScriptState | Response,
-  encoded: string
-): Response => {
-  if (script instanceof Response) {
-    return script;
-  }
-  const name = decodeURIComponent(encoded);
-  if (script.versions.at(-1)?.secrets.has(name) !== true) {
-    return notFound();
-  }
+  const { secrets } = z
+    .object({
+      secrets: z.record(
+        z.string(),
+        z
+          .object({ type: z.literal("secret_text"), text: z.string() })
+          .nullable()
+      ),
+    })
+    .parse(json);
   return (
-    changeSecrets(script, (secrets) => {
-      secrets.delete(name);
-    }) ?? envelope(null)
+    changeSecrets(script, (held) => {
+      for (const [name, secret] of Object.entries(secrets)) {
+        if (secret === null) {
+          held.delete(name);
+        } else {
+          held.set(name, secret.text);
+        }
+      }
+    }) ?? envelope([])
   );
 };
 
@@ -560,7 +577,9 @@ export const workerRoutes: Route[] = [
     method: "PUT",
     path: /^\/workers\/scripts\/(?<script>[^/]+)$/u,
     answer: async ({ account, call, params }) =>
-      await putScript(account, account.scripts, params.script ?? "", call),
+      await putScript(account, account.scripts, params.script ?? "", call, {
+        dispatch: false,
+      }),
   },
   {
     method: "GET",
@@ -647,23 +666,6 @@ export const workerRoutes: Route[] = [
     path: /^\/workers\/assets\/upload$/u,
     session: true,
     answer: ({ account, call }) => uploadAssetFiles(account, call),
-  },
-  {
-    method: "PUT",
-    path: /^\/workers\/scripts\/(?<script>[^/]+)\/secrets$/u,
-    answer: ({ account, params, json }) =>
-      putSecret(scriptOf(account, params), json),
-  },
-  {
-    method: "GET",
-    path: /^\/workers\/scripts\/(?<script>[^/]+)\/secrets$/u,
-    answer: ({ account, params }) => secretNames(scriptOf(account, params)),
-  },
-  {
-    method: "DELETE",
-    path: /^\/workers\/scripts\/(?<script>[^/]+)\/secrets\/(?<name>[^/]+)$/u,
-    answer: ({ account, params }) =>
-      deleteSecret(scriptOf(account, params), params.name ?? ""),
   },
   {
     method: "POST",
@@ -803,7 +805,9 @@ export const dispatchRoutes: Route[] = [
       const scripts = namespaceOf(account, params);
       return scripts instanceof Response
         ? scripts
-        : await putScript(account, scripts, params.script ?? "", call);
+        : await putScript(account, scripts, params.script ?? "", call, {
+            dispatch: true,
+          });
     },
   },
   {
@@ -847,21 +851,15 @@ export const dispatchRoutes: Route[] = [
     path: dispatchPath("/settings"),
     answer: ({ account, params }) => settingsOf(userWorkerOf(account, params)),
   },
+  // A merge patch, as Wrangler sends it (`putBulkSecrets`).
   {
-    method: "PUT",
-    path: dispatchPath("/secrets"),
-    answer: ({ account, params, json }) =>
-      putSecret(userWorkerOf(account, params), json),
-  },
-  {
-    method: "GET",
-    path: dispatchPath("/secrets"),
-    answer: ({ account, params }) => secretNames(userWorkerOf(account, params)),
-  },
-  {
-    method: "DELETE",
-    path: dispatchPath("/secrets/(?<name>[^/]+)"),
-    answer: ({ account, params }) =>
-      deleteSecret(userWorkerOf(account, params), params.name ?? ""),
+    method: "PATCH",
+    path: dispatchPath("/secrets-bulk"),
+    answer: ({ account, call, params, json }) =>
+      call.headers
+        .get("content-type")
+        ?.startsWith("application/merge-patch+json") === true
+        ? patchSecrets(userWorkerOf(account, params), json)
+        : refusal(415, 10_000, "Expected a JSON merge patch"),
   },
 ];

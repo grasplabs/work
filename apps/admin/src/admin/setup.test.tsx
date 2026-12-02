@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   act,
   answeredAdmin,
+  FailedError,
   gridRow,
   openAdmin,
   settle,
   until,
 } from "../../test/app.tsx";
+import type { Answers } from "../../test/app.tsx";
+import { FakeLiveSocket } from "../../test/live-socket.ts";
 import type { ClientSetup } from "../clients/setup.ts";
 import type { WatchedSignals } from "../clients/watch-signals.ts";
 import type { ChangePreview } from "../rollout/change-preview.ts";
@@ -62,6 +65,7 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
   workers: [],
   resources: null,
   releases: [],
+  pinChoices: [],
   newestReleaseId: null,
   moreReleases: false,
   target: null,
@@ -81,20 +85,341 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
   ...overrides,
 });
 
-/** Acme's Setup on `tab` (how it stands when none), the Worker answering `setup`. */
-const openSetup = async (setup: ClientSetup, tab?: string) =>
+/** Acme's Setup on `tab` (how it stands when none), the Worker answering `setup`, and `more` besides. */
+const openSetup = async (
+  setup: ClientSetup,
+  tab?: string,
+  more: Answers = {}
+) =>
   await openAdmin(
     `/organizations/acme/setup${tab === undefined ? "" : `?tab=${tab}`}`,
     {
       fetchClientGrid: [acme],
       fetchClientAdmin: answeredAdmin({ client: acme }),
       fetchClientSetup: setup,
-      fetchPinChoices: { releases: [] },
       fetchClientHosting: null,
       fetchProvisioningProgress: null,
       fetchClientAiStatus: null,
+      ...more,
     }
   );
+
+/** An answer that fails while `failing()` says so, and is `value` after. */
+const failingWhile =
+  (failing: () => boolean, value: unknown) => (): unknown => {
+    if (failing()) {
+      throw new FailedError();
+    }
+    return value;
+  };
+
+/** The words of the Setup's part headed `id`; null while it isn't there. */
+const partOf = (id: string): string | null =>
+  document.querySelector(`section[aria-labelledby="${id}"]`)?.textContent ??
+  null;
+
+/** Presses Try again in the Setup's part headed `id`, and lets the page come to rest. */
+const tryAgainIn = async (id: string) => {
+  await act(() => {
+    [
+      ...(document
+        .querySelector(`section[aria-labelledby="${id}"]`)
+        ?.querySelectorAll("button") ?? []),
+    ]
+      .find((button) => button.textContent?.trim() === "Try again")
+      ?.click();
+  });
+  await settle();
+};
+
+/** The socket the page opened last. */
+const socketNow = (): FakeLiveSocket => {
+  const socket = FakeLiveSocket.opened.at(-1);
+  if (socket === undefined) {
+    throw new Error("The page opened no socket");
+  }
+  return socket;
+};
+
+describe("a Setup following what changes", () => {
+  it("reads itself again when the admin says something of it or of the platform changed, never of another organization", async () => {
+    const { calls } = await openSetup(setupOf());
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+    const loaded = reads();
+    await act(() => {
+      socketNow().open();
+    });
+    await settle();
+    const opened = reads();
+
+    await act(() => {
+      socketNow().tell("org:bolt");
+    });
+    await settle();
+    const other = reads();
+    await act(() => {
+      socketNow().tell("org:acme");
+    });
+    await settle();
+    const own = reads();
+    await act(() => {
+      socketNow().tell("platform");
+    });
+    await settle();
+
+    expect({
+      firstOpen: opened - loaded,
+      other,
+      own,
+      platform: reads(),
+    }).toStrictEqual({
+      firstOpen: 1,
+      other: opened,
+      own: opened + 1,
+      platform: opened + 2,
+    });
+  });
+
+  it("reads once while a burst of changes is told, and once more after", async () => {
+    let held: PromiseWithResolvers<null> | undefined;
+    const { calls } = await openSetup(setupOf(), undefined, {
+      fetchClientSetup: async () => {
+        if (held !== undefined) {
+          await held.promise;
+        }
+        return setupOf();
+      },
+    });
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+    await act(() => {
+      socketNow().open();
+    });
+    await settle();
+    const opened = reads();
+    held = Promise.withResolvers<null>();
+
+    await act(() => {
+      for (let each = 0; each < 20; each += 1) {
+        socketNow().tell("org:acme");
+      }
+    });
+    const underWay = reads();
+    const first = held;
+    held = undefined;
+    first.resolve(null);
+    await settle();
+
+    expect({ underWay, after: reads() }).toStrictEqual({
+      underWay: opened + 1,
+      after: opened + 2,
+    });
+  });
+
+  it("opens a dropped socket again unseen, and reads once when it does", async () => {
+    const { calls, main } = await openSetup(setupOf());
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+    await act(() => {
+      socketNow().open();
+    });
+    await settle();
+    const before = reads();
+
+    // Dropped, as when the admin redeploys.
+    await act(() => {
+      socketNow().close();
+    });
+    const shownWhileDown = main().includes("Not live just now.");
+    await until(() => FakeLiveSocket.opened.length === 2);
+    await act(() => {
+      socketNow().open();
+    });
+    await settle();
+
+    expect({
+      shownWhileDown,
+      reopened: reads() - before,
+      shown: main().includes("Not live just now."),
+    }).toStrictEqual({ shownWhileDown: false, reopened: 1, shown: false });
+  });
+
+  it("says it isn't live while its socket can't open, reads by hand, and reads once it opens", async () => {
+    const { calls, main } = await openSetup(setupOf());
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+
+    // Refused before it ever opened.
+    await act(() => {
+      socketNow().close();
+    });
+    const down = main().includes("Not live just now.");
+    const beforeHand = reads();
+    await act(() => {
+      [...document.querySelectorAll("main button")]
+        .find((button) => button.textContent?.includes("Read again"))
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await settle();
+    const byHand = reads();
+    await until(() => FakeLiveSocket.opened.length === 2);
+    await act(() => {
+      socketNow().open();
+    });
+    await settle();
+
+    expect({
+      down,
+      byHand: byHand - beforeHand,
+      opened: reads() - byHand,
+      liveAgain: main().includes("Not live just now."),
+    }).toStrictEqual({ down: true, byHand: 1, opened: 1, liveAgain: false });
+  });
+
+  it("reads nothing while the tab is hidden, and once when it is seen again", async () => {
+    const { calls } = await openSetup(setupOf());
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+    await act(() => {
+      socketNow().open();
+    });
+    await settle();
+    const before = reads();
+    let visibility: DocumentVisibilityState = "hidden";
+    const shown = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+
+    await act(() => {
+      socketNow().tell("org:acme");
+      socketNow().tell("org:acme");
+    });
+    await settle();
+    const hidden = reads() - before;
+    visibility = "visible";
+    await act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await settle();
+    shown.mockRestore();
+
+    expect({ hidden, seen: reads() - before }).toStrictEqual({
+      hidden: 0,
+      seen: 1,
+    });
+  });
+
+  it("waits to read what was told during a read until the tab is seen, when it was hidden meanwhile", async () => {
+    let held: PromiseWithResolvers<null> | undefined;
+    const { calls } = await openSetup(setupOf(), undefined, {
+      fetchClientSetup: async () => {
+        if (held !== undefined) {
+          await held.promise;
+        }
+        return setupOf();
+      },
+    });
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+    await act(() => {
+      socketNow().open();
+    });
+    await settle();
+    const before = reads();
+    held = Promise.withResolvers<null>();
+    await act(() => {
+      socketNow().tell("org:acme");
+      socketNow().tell("org:acme");
+    });
+    let visibility: DocumentVisibilityState = "hidden";
+    const shown = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+
+    const first = held;
+    held = undefined;
+    first.resolve(null);
+    await settle();
+    const hidden = reads() - before;
+    visibility = "visible";
+    await act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await settle();
+    shown.mockRestore();
+
+    expect({ hidden, seen: reads() - before }).toStrictEqual({
+      hidden: 1,
+      seen: 2,
+    });
+  });
+});
+
+describe("a Setup one of whose reads fails", () => {
+  it("shows how it stands while its steps can't be read, saying so where they would be, until Try again reads them", async () => {
+    let failing = true;
+    await openSetup(setupOf(), undefined, {
+      fetchProvisioningProgress: failingWhile(() => failing, null),
+    });
+    const unread = {
+      stands: partOf("stands")?.includes("Health"),
+      setUp: partOf("stands")?.includes("Set up"),
+      steps: partOf("steps")?.includes("This didn’t load"),
+    };
+
+    failing = false;
+    await tryAgainIn("steps");
+
+    expect({
+      unread,
+      setUp: partOf("stands")?.includes("Set upEvery step done"),
+      steps: partOf("steps"),
+    }).toStrictEqual({
+      unread: { stands: true, setUp: false, steps: true },
+      setUp: true,
+      steps: null,
+    });
+  });
+
+  it("shows its settings while where it is hosted can't be read, saying so in that part", async () => {
+    const { main } = await openSetup(setupOf(), "settings", {
+      fetchClientHosting: () => {
+        throw new FailedError();
+      },
+    });
+
+    expect({
+      signIn: partOf("sign-in") !== null,
+      hosting: partOf("hosting")?.includes("This didn’t load"),
+      failed: main().includes("This couldn’t be shown"),
+    }).toStrictEqual({ signIn: true, hosting: true, failed: false });
+  });
+
+  it("keeps its tabs while the Setup itself can't be read, saying so in their place, and shows it once Try again reads it", async () => {
+    let failing = true;
+    const { main } = await openSetup(setupOf(), undefined, {
+      fetchClientSetup: failingWhile(() => failing, setupOf()),
+    });
+    const unread = {
+      tabs: main().includes("History"),
+      said: main().includes("This didn’t load"),
+    };
+
+    failing = false;
+    await act(() => {
+      [...document.querySelectorAll("main button")]
+        .find((button) => button.textContent?.trim() === "Try again")
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await settle();
+
+    expect({ unread, stands: partOf("stands") !== null }).toStrictEqual({
+      unread: { tabs: true, said: true },
+      stands: true,
+    });
+  });
+});
 
 /** A quiet day for Stephen: no signal over its bar. */
 const quiet: WatchedSignals = {
@@ -196,12 +521,11 @@ const openReleasesOnStable = async (preview: ChangePreview) => {
   const page = await openAdmin("/organizations/acme/setup?tab=releases", {
     fetchClientGrid: [acme],
     fetchClientAdmin: answeredAdmin({ client: acme }),
-    fetchClientSetup: setupOf(),
-    fetchPinChoices: {
-      releases: [
+    fetchClientSetup: setupOf({
+      pinChoices: [
         { id: "26.11.38", notes: "fix(web): the sidebar keeps its width" },
       ],
-    },
+    }),
     fetchClientHosting: null,
     fetchProvisioningProgress: null,
     fetchClientAiStatus: null,
@@ -368,7 +692,6 @@ const openReleases = async (
     fetchClientGrid: [acme],
     fetchClientAdmin: answeredAdmin({ client: acme }),
     fetchClientSetup: setupOf({ maintenance, ...overrides }),
-    fetchPinChoices: { releases: [] },
     fetchClientHosting: null,
     fetchProvisioningProgress: null,
     fetchClientAiStatus: null,

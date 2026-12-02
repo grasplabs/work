@@ -60,7 +60,7 @@ describe("a release's runner crashing, and another action on the client after", 
     });
 
     const back = await codeOf(
-      startClientRelease(db, staff, await attempt(clientId), {
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
         rollback: true,
       })
     );
@@ -81,14 +81,14 @@ describe("a release's runner crashing, and another action on the client after", 
       core: "export default { core: 'l' };",
     });
     // B stops after connect's upload, core's refused: split, B and A.
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: b.releaseId,
     });
     cloudflare.failNext(isUpload(core), 400);
     await failing(await attempt(clientId));
     const afterB = await runs(clientId);
     // L, from that split, stops the same way: split, L and A.
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: l.releaseId,
     });
     cloudflare.failNext(isUpload(core), 400);
@@ -99,7 +99,7 @@ describe("a release's runner crashing, and another action on the client after", 
 
     const holder = await attempt(clientId);
     const back = await codeOf(
-      startClientRelease(db, staff, holder, { rollback: true })
+      startClientRelease(db, env.RELEASES, staff, holder, { rollback: true })
     );
     await runClientProvision(context, holder);
 
@@ -130,7 +130,9 @@ describe("a release's runner crashing, and another action on the client after", 
         action === "rollback"
           ? { rollback: true as const }
           : { releaseId: action === "resume" ? b.releaseId : c.releaseId };
-      const startedAs = await codeOf(startClientRelease(db, staff, holder, to));
+      const startedAs = await codeOf(
+        startClientRelease(db, env.RELEASES, staff, holder, to)
+      );
       if (startedAs === "started") {
         await runClientProvision(context, holder);
       }
@@ -314,7 +316,7 @@ describe("a release's runner crashing, and another action on the client after", 
               )
             );
       const later = await codeOf(
-        startClientRelease(db, staff, await attempt(clientId), {
+        startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
           releaseId: b.releaseId,
         })
       );

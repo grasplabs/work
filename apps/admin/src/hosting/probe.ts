@@ -169,6 +169,7 @@ export const privateBindings = (
 export interface ProbeFault {
   code:
     | "probe_identity_mismatch"
+    | "probe_version_changed"
     | "probe_release_mismatch"
     | "probe_schema_mismatch"
     | "probe_binding_unanswered"
@@ -209,10 +210,19 @@ export const probeFault = (
     startsClosed: boolean;
   }
 ): ProbeFault | null => {
-  if (answer.clientId !== clientId || answer.version !== version) {
+  if (answer.clientId !== clientId || answer.version === undefined) {
     return {
       code: "probe_identity_mismatch",
       message: `Core answered as ${answer.clientId ?? "no client"} at ${answer.version ?? "no version"}, not ${clientId} at ${version}`,
+    };
+  }
+  // Two versions answering a moment after a deploy made both: its upload's,
+  // then the one removing its stray secrets (src/hosting/operation.ts,
+  // `removeStrays`), or an isolate of the version before. Tried again.
+  if (answer.version !== version) {
+    return {
+      code: "probe_version_changed",
+      message: `Core answered at ${answer.version}, not at ${version} as its health check did`,
     };
   }
   const installed = installMismatch(release, "core", answer, later);

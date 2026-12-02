@@ -22,6 +22,9 @@ import {
 } from "@grasp-os/shared/release-id";
 import { env } from "cloudflare:workers";
 
+import { adminDatabase } from "../src/db/act.ts";
+import { releases } from "../src/db/schema.ts";
+
 const encoder = new TextEncoder();
 
 /**
@@ -302,6 +305,30 @@ export const putBlobs = async (
 /** Stores a release's manifest, as CI does last. */
 export const putManifest = async (release: TestRelease): Promise<void> => {
   await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+};
+
+/**
+ * Records `manifest` imported, as an import that checked it out does
+ * (src/releases/import.ts): the manifest in the bucket, where every read
+ * of it goes, and its record with its SHA-256, built and imported at
+ * `builtAt`.
+ */
+export const recordImported = async (
+  manifest: ReleaseManifest,
+  builtAt = new Date()
+): Promise<void> => {
+  const text = JSON.stringify(manifest);
+  await env.RELEASES.put(manifestKey(manifest.releaseId), text);
+  await adminDatabase(env.DB)
+    .insert(releases)
+    .values({
+      id: manifest.releaseId,
+      commitSha: manifest.commit,
+      notes: manifest.notes,
+      manifestSha256: await sha256OfBytes(encoder.encode(text)),
+      builtAt,
+      importedAt: builtAt,
+    });
 };
 
 /** Builds a release from `spec` and publishes it, blobs first. */

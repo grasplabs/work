@@ -388,7 +388,10 @@ export const cloudflareApi = ({
     headers.set("authorization", `Bearer ${call.bearer ?? token}`);
     let body: BodyInit | undefined = call.body?.();
     if (call.json !== undefined) {
-      headers.set("content-type", "application/json");
+      // JSON unless the call names a type of its own (a merge patch's).
+      if (!headers.has("content-type")) {
+        headers.set("content-type", "application/json");
+      }
       body = JSON.stringify(call.json);
     }
     let response: Response | null;

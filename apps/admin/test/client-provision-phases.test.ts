@@ -112,7 +112,7 @@ describe("an operation's phases, its restore point and its probe", () => {
     const provisioned = bookmarkCalls().length;
     const firstPoints = await bookmarksOf(clientId);
     const held = await attempt(clientId);
-    const { change } = await startClientRelease(db, staff, held, {
+    const { change } = await startClientRelease(db, env.RELEASES, staff, held, {
       releaseId: b.releaseId,
     });
     await runClientProvision(context, held);
@@ -199,7 +199,9 @@ describe("an operation's phases, its restore point and its probe", () => {
     async ({ code, fail }) => {
       const { account, clientId, a, b } = await liveOnA();
       const held = await attempt(clientId);
-      await startClientRelease(db, staff, held, { releaseId: b.releaseId });
+      await startClientRelease(db, env.RELEASES, staff, held, {
+        releaseId: b.releaseId,
+      });
       const restore = fail();
       await failing(held);
       restore();
@@ -244,7 +246,9 @@ describe("an operation's phases, its restore point and its probe", () => {
     const { clientId, b } = await liveOnA();
     const { core, connect } = await scriptsOf(clientId);
     const held = await attempt(clientId);
-    await startClientRelease(db, staff, held, { releaseId: b.releaseId });
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: b.releaseId,
+    });
     const uploads = () => ({
       core: cloudflare.calls.filter(isUpload(core)).length,
       connect: cloudflare.calls.filter(isUpload(connect)).length,
@@ -307,7 +311,9 @@ describe("an operation's phases, its restore point and its probe", () => {
   it("runs a phase again after its effect landed and its answer was lost: a migration, and the router's write", async () => {
     const { clientId, b } = await liveOnA();
     const held = await attempt(clientId);
-    await startClientRelease(db, staff, held, { releaseId: b.releaseId });
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: b.releaseId,
+    });
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const outcomes: Record<string, unknown> = {};
     try {
@@ -403,7 +409,9 @@ describe("an operation's phases, its restore point and its probe", () => {
       env.ROUTER_HOSTS,
       `${clientId}.${domain}`
     );
-    await startClientRelease(db, staff, held, { releaseId: b.releaseId });
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: b.releaseId,
+    });
     const uploaded = () =>
       cloudflare.calls.filter(
         (call) => isUpload(core)(call) || isUpload(connect)(call)
@@ -456,7 +464,9 @@ describe("an operation's phases, its restore point and its probe", () => {
   it("holds the probe, the route and the record to the generation core went live with, when a rotation lands after its upload", async () => {
     const { clientId, b } = await liveOnA();
     const held = await attempt(clientId);
-    await startClientRelease(db, staff, held, { releaseId: b.releaseId });
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: b.releaseId,
+    });
     const outcomes: unknown[] = [];
     for (const phase of [
       "preflight",
@@ -506,7 +516,9 @@ describe("an operation's phases, its restore point and its probe", () => {
     const { clientId, a, b } = await liveOnA();
     const { core, connect } = await scriptsOf(clientId);
     const held = await attempt(clientId);
-    await startClientRelease(db, staff, held, { releaseId: b.releaseId });
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: b.releaseId,
+    });
     // Since it started, core's script was observed at a later release's
     // migration, as an upload counted as run records it.
     const operation = await operationOf(clientId);
@@ -546,7 +558,9 @@ describe("an operation's phases, its restore point and its probe", () => {
   it("refuses the route once a probe run again fails, until a probe passes again", async () => {
     const { clientId, b } = await liveOnA();
     const held = await attempt(clientId);
-    await startClientRelease(db, staff, held, { releaseId: b.releaseId });
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: b.releaseId,
+    });
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const outcomes: Record<string, unknown> = {};
     try {

@@ -60,6 +60,7 @@ import {
   liveClient,
   attempt,
 } from "./client-provision-harness.ts";
+import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { scriptStartupTimeMs } from "./cloudflare-api-workers.ts";
 import { clientScripts } from "./grasp-account.ts";
@@ -71,6 +72,20 @@ import { useStoreSecrets } from "./secrets-store.ts";
 // client-provision-*.test.ts files.
 
 mockCloudflareApi(token, cloudflare);
+
+/** The scripts the calls marked on client `clientId`'s operation still change. */
+const markedScripts = async (clientId: string): Promise<string[]> => {
+  const row = await db
+    .select({ sending: clientProvisions.sending })
+    .from(clientProvisions)
+    .where(eq(clientProvisions.clientId, clientId))
+    .get();
+  return Object.values(
+    z
+      .record(z.string(), z.object({ script: z.string().optional() }).loose())
+      .parse(JSON.parse(row?.sending ?? "{}"))
+  ).flatMap(({ script }) => (script === undefined ? [] : [script]));
+};
 
 describe("provisioning a placed client", () => {
   useStoreSecrets({ deployer: token });
@@ -247,18 +262,30 @@ describe("provisioning a placed client", () => {
           },
           bindsConnect
         );
-        await startClientRelease(db, staff, await attempt(clientId), {
-          releaseId: second.releaseId,
-        });
+        await startClientRelease(
+          db,
+          env.RELEASES,
+          staff,
+          await attempt(clientId),
+          {
+            releaseId: second.releaseId,
+          }
+        );
       } else {
         await db
           .update(clients)
           .set({ generation: 2, rotatedAt: new Date() })
           .where(eq(clients.id, clientId));
-        await startClientRelease(db, staff, await attempt(clientId), {
-          again: true,
-          what: "secrets",
-        });
+        await startClientRelease(
+          db,
+          env.RELEASES,
+          staff,
+          await attempt(clientId),
+          {
+            again: true,
+            what: "secrets",
+          }
+        );
       }
       if (stale === "always") {
         cloudflare.coreOf(clientId).connectAnswering = before;
@@ -350,9 +377,15 @@ describe("provisioning a placed client", () => {
         { notes: "feat(core): second" },
         bindsConnect
       );
-      await startClientRelease(db, staff, await attempt(clientId), {
-        releaseId: second.releaseId,
-      });
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        staff,
+        await attempt(clientId),
+        {
+          releaseId: second.releaseId,
+        }
+      );
       const rerun = await attempt(clientId);
       let stopped: unknown = null;
       let whileOld: string | null = null;
@@ -429,7 +462,7 @@ describe("provisioning a placed client", () => {
       },
       bindsConnect
     );
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     const rerun = await attempt(clientId);
@@ -507,7 +540,7 @@ describe("provisioning a placed client", () => {
       { notes: "feat(core): second" },
       bindsConnect
     );
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     const rerun = await attempt(clientId);
@@ -997,9 +1030,15 @@ describe("provisioning a placed client", () => {
       const { clientId } = await liveClient(first);
       const before = await operationOf(clientId);
       const second = await importRelease({ notes: "feat(core): second" });
-      await startClientRelease(db, staff, await attempt(clientId), {
-        releaseId: second.releaseId,
-      });
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        staff,
+        await attempt(clientId),
+        {
+          releaseId: second.releaseId,
+        }
+      );
       // What the change before it sent, as a run that died left it marked.
       await db
         .update(clientProvisions)
@@ -1052,7 +1091,7 @@ describe("provisioning a placed client", () => {
       .where(eq(clientWorkers.clientId, clientId));
     // Connect's code the same: its upload is too, and isn't sent.
     const second = await importRelease({ notes: "feat(core): second" });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     const uploads = cloudflare.calls.filter(isScriptUpload).length;
@@ -1227,12 +1266,21 @@ describe("provisioning a placed client", () => {
     await expect(failing(held, unbound)).resolves.toMatchObject({
       code: "probe_unqualified",
     });
-    // No call writes a secret on its own: each goes with its script.
+    // No call sets a secret on its own: each goes with its script. Those
+    // no longer given go in one removal a script, as an upload leaves them.
     const secretWrites = cloudflare.calls
       .slice(before)
       .filter(
         ({ method, path }) => path.includes("/secrets") && method !== "GET"
-      );
+      )
+      .map(
+        ({ method, body }) =>
+          `${method} ${Object.keys(
+            z.object({ secrets: z.record(z.string(), z.null()) }).parse(body)
+              .secrets
+          ).join(",")}`
+      )
+      .toSorted((a, b) => a.localeCompare(b));
 
     expect({
       rotating: {
@@ -1240,7 +1288,7 @@ describe("provisioning a placed client", () => {
         connect: previousKeys(rotating.connect),
       },
       after: { core: namesOn(core), connect: namesOn(connect) },
-      secretWrites: secretWrites.length,
+      secretWrites,
     }).toStrictEqual({
       rotating: {
         core: ["ROUTER_SECRET_PREVIOUS"],
@@ -1257,7 +1305,10 @@ describe("provisioning a placed client", () => {
           "TOKEN_ENCRYPTION_KEY_PREVIOUS",
         ].toSorted((a, b) => a.localeCompare(b)),
       },
-      secretWrites: 0,
+      secretWrites: [
+        "PATCH CAPABILITY_SIGNING_KEY_PREVIOUS",
+        "PATCH ROUTER_SECRET_PREVIOUS,STRAY_KEY",
+      ],
     });
 
     // The step names what it removed, never a value.
@@ -1332,6 +1383,46 @@ describe("provisioning a placed client", () => {
     expect(secretsOn(connect).has("STRAY_KEY")).toBeFalsy();
   });
 
+  it("removes a shared secret connect is no longer given, as its upload leaves it on the script, records it once, and leaves connect be on the next try", async () => {
+    const manifest = await importRelease();
+    const { account, clientId, held } = await setUp(manifest);
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    const { connect } = await scriptsOf(clientId);
+    const onConnect = (): Map<string, string> =>
+      account.namespaces.get(namespace)?.get(connect)?.versions.at(-1)
+        ?.secrets ?? new Map<string, string>();
+    const uploads = () => cloudflare.calls.filter(isUpload(connect)).length;
+    const { COMPOSIO_API_KEY: _dropped, ...rest } =
+      secrets.shared.connect ?? {};
+    const without = {
+      ...unbound,
+      secrets: { ...secrets, shared: { connect: rest } },
+    };
+
+    await expect(failing(held, without)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    const dropped = {
+      held: onConnect().has("COMPOSIO_API_KEY"),
+      uploads: uploads(),
+    };
+    await expect(failing(held, without)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+
+    expect({
+      dropped,
+      uploads: uploads(),
+      recorded: await revokedNamesOf(clientId),
+    }).toStrictEqual({
+      dropped: { held: false, uploads: 2 },
+      uploads: 2,
+      recorded: ["COMPOSIO_API_KEY"],
+    });
+  });
+
   it("lets a deploy's busy Durable Objects finish on their code, and a long-lived connection make its subrequests, in every upload of core and connect, a rotation's again too", async () => {
     const manifest = await importRelease();
     const { account, clientId, held } = await setUp(manifest);
@@ -1404,7 +1495,7 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("records the secrets an upload dropped when its run dies after it landed, on the next run", async () => {
+  it("records the secrets an upload dropped when its run dies after their removal landed, on the next run", async () => {
     const manifest = await importRelease();
     const { account, clientId, held } = await setUp(manifest);
     await expect(failing(held, unbound)).resolves.toMatchObject({
@@ -1416,13 +1507,18 @@ describe("provisioning a placed client", () => {
       new Map<string, string>();
     onCore().set("STRAY_KEY", "stray-value");
 
-    // Core's upload lands, without the stray; its run dies reading it back.
-    let reads = 0;
+    // Core's upload lands, the stray is removed after it, and its run dies
+    // reading the script back.
+    let removed = false;
     cloudflare.failNext((call) => {
-      if (call.method === "GET" && call.path.endsWith(`/scripts/${core}`)) {
-        reads += 1;
-      }
-      return reads === 2;
+      removed ||=
+        call.method === "PATCH" &&
+        call.path.endsWith(`/scripts/${core}/secrets-bulk`);
+      return (
+        removed &&
+        call.method === "GET" &&
+        call.path.endsWith(`/scripts/${core}`)
+      );
     }, 400);
     await expect(failing(held)).resolves.toBeDefined();
     const afterDeath = {
@@ -1442,7 +1538,178 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("records a shared secret an upload dropped when its run died after it landed, though it is given again by the next run", async () => {
+  it("keeps a removal of connect's secrets that got no answer marked past core's upload, as it may still land, and finishes the deploy", async () => {
+    const manifest = await importRelease();
+    const { account, clientId, held } = await setUp(manifest);
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    const { connect, core } = await scriptsOf(clientId);
+    // A stray on each: core is uploaded again after connect.
+    for (const script of [connect, core]) {
+      account.namespaces
+        .get(namespace)
+        ?.get(script)
+        ?.versions.at(-1)
+        ?.secrets.set("STRAY_KEY", "stray-value");
+    }
+    // Every try of connect's removal loses its connection.
+    for (let tried = 0; tried < 4; tried += 1) {
+      cloudflare.failNext(
+        (call) =>
+          call.method === "PATCH" &&
+          call.path.endsWith(`/scripts/${connect}/secrets-bulk`),
+        "network"
+      );
+    }
+
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+
+    await expect(markedScripts(clientId)).resolves.toStrictEqual([connect]);
+  });
+
+  it("finishes a deploy whose secrets' removal outlasted its time, keeping it marked as it may still land", async () => {
+    const manifest = await importRelease();
+    const { account, clientId, held } = await setUp(manifest);
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    const { connect } = await scriptsOf(clientId);
+    const onConnect = (): Map<string, string> =>
+      account.namespaces.get(namespace)?.get(connect)?.versions.at(-1)
+        ?.secrets ?? new Map<string, string>();
+    onConnect().set("STRAY_KEY", "stray-value");
+    // The removal goes unanswered until the test ends.
+    const answered = Promise.withResolvers<boolean>();
+    cloudflare.beforeAnswering(
+      (call) =>
+        call.method === "PATCH" &&
+        call.path.endsWith(`/scripts/${connect}/secrets-bulk`),
+      async () => {
+        await answered.promise;
+      }
+    );
+    let after: unknown;
+    try {
+      const stopped = await failing(held, { ...unbound, sendTimeoutMs: 50 });
+      after = {
+        stopped,
+        held: onConnect().has("STRAY_KEY"),
+        marked: await markedScripts(clientId),
+      };
+    } finally {
+      answered.resolve(true);
+    }
+
+    expect(after).toMatchObject({
+      stopped: { code: "probe_unqualified" },
+      held: true,
+      marked: [connect],
+    });
+  });
+
+  it("finishes a deploy whose secrets' removal Cloudflare refused, keeping their names on record with the step, and removes and records them on the next run", async () => {
+    const manifest = await importRelease();
+    const { account, clientId, held } = await setUp(manifest);
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    const { core } = await scriptsOf(clientId);
+    const onCore = (): Map<string, string> =>
+      account.namespaces.get(namespace)?.get(core)?.versions.at(-1)?.secrets ??
+      new Map<string, string>();
+    onCore().set("STRAY_KEY", "stray-value");
+    const removal = (call: ApiCall) =>
+      call.method === "PATCH" &&
+      call.path.endsWith(`/scripts/${core}/secrets-bulk`);
+    const unremoved = async () => {
+      const steps = await db
+        .select({ detail: auditEvents.detail })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.clientId, clientId),
+            eq(auditEvents.action, "provision.core")
+          )
+        );
+      return steps.flatMap(({ detail }) => {
+        const parsed = z
+          .object({ unremovedNames: z.string().optional() })
+          .loose()
+          .parse(JSON.parse(detail ?? "{}"));
+        return parsed.unremovedNames === undefined
+          ? []
+          : [parsed.unremovedNames];
+      });
+    };
+
+    cloudflare.failNext(removal, 400);
+    // The upload is live: the run goes on to its probe.
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    const refused = {
+      onCore: onCore().has("STRAY_KEY"),
+      recorded: await revokedNamesOf(clientId),
+      unremoved: await unremoved(),
+    };
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+
+    expect({
+      refused,
+      onCore: onCore().has("STRAY_KEY"),
+      recorded: await revokedNamesOf(clientId),
+    }).toStrictEqual({
+      refused: { onCore: true, recorded: [], unremoved: ["STRAY_KEY"] },
+      onCore: false,
+      recorded: ["STRAY_KEY"],
+    });
+  });
+
+  it("records a removed secret that still read back held once a later run reads it gone", async () => {
+    const manifest = await importRelease();
+    const { account, clientId, held } = await setUp(manifest);
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    const { core } = await scriptsOf(clientId);
+    const onCore = (): Map<string, string> =>
+      account.namespaces.get(namespace)?.get(core)?.versions.at(-1)?.secrets ??
+      new Map<string, string>();
+    onCore().set("STRAY_KEY", "stray-value");
+
+    // Its removal lands, and every read back shows it still there.
+    // oxlint-disable require-await -- the fake waits on it; nothing to wait for
+    cloudflare.afterAnswering(
+      (call) =>
+        call.method === "PATCH" &&
+        call.path.endsWith(`/scripts/${core}/secrets-bulk`),
+      async () => {
+        onCore().set("STRAY_KEY", "stray-value");
+      }
+    );
+    // oxlint-enable require-await
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    const whileHeld = await revokedNamesOf(clientId);
+    // Gone by the next run.
+    onCore().delete("STRAY_KEY");
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+
+    expect({
+      whileHeld,
+      recorded: await revokedNamesOf(clientId),
+    }).toStrictEqual({ whileHeld: [], recorded: ["STRAY_KEY"] });
+  });
+
+  it("records a shared secret an upload dropped when its run died after its removal landed, though it is given again by the next run", async () => {
     const manifest = await importRelease();
     const { account, clientId, held } = await setUp(manifest);
     await expect(failing(held, unbound)).resolves.toMatchObject({
@@ -1455,14 +1722,18 @@ describe("provisioning a placed client", () => {
     const { COMPOSIO_API_KEY: _dropped, ...rest } =
       secrets.shared.connect ?? {};
 
-    // Composio's key is no longer given: connect's upload lands without
-    // it, and its run dies reading it back.
-    let reads = 0;
+    // Composio's key is no longer given: connect's upload lands, the key
+    // is removed after it, and its run dies reading the script back.
+    let removed = false;
     cloudflare.failNext((call) => {
-      if (call.method === "GET" && call.path.endsWith(`/scripts/${connect}`)) {
-        reads += 1;
-      }
-      return reads === 2;
+      removed ||=
+        call.method === "PATCH" &&
+        call.path.endsWith(`/scripts/${connect}/secrets-bulk`);
+      return (
+        removed &&
+        call.method === "GET" &&
+        call.path.endsWith(`/scripts/${connect}`)
+      );
     }, 400);
     await expect(
       failing(held, {

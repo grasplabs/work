@@ -117,23 +117,24 @@ export interface AnsweredOrganization {
 
 const OrganizationContext = createContext<AnsweredOrganization | null>(null);
 
-/** What the page read of its organization's core, or will: undefined until it is asked. */
-const OrgReadContext = createContext<Deferred<OrgRead> | undefined>(undefined);
-
-/** Never settles: what a part waits on while its organization's core isn't asked yet. */
-// Never resolved: asked once the page is opened, which loads it anew.
-const notAsked: PromiseLike<never> = {
-  // oxlint-disable-next-line unicorn/no-thenable -- a thenable is what `use` takes
-  then: () => notAsked,
-};
+/** What the page read of its organization's core, or will. */
+const OrgReadContext = createContext<Deferred<OrgRead> | null>(null);
 
 /**
  * What the page read of its organization's core, once it is in: the
  * part that asks waits under its own Suspense until then, and the rest
- * of the page, a Setup being typed in included, stays as it is.
+ * of the page, a Setup being typed in included, stays as it is. Only
+ * ever rendered under its page.
  */
-export const useOrgRead = (): OrgRead =>
-  useSettled(use(OrgReadContext) ?? notAsked);
+export const useOrgRead = (): OrgRead => {
+  const read = use(OrgReadContext);
+  if (read === null) {
+    throw new Error(
+      "What its core answers shows only on its organization's page."
+    );
+  }
+  return useSettled(read);
+};
 
 /** The organization a section is of: only ever rendered under its page. */
 export const useOrganization = (): AnsweredOrganization => {
@@ -446,10 +447,10 @@ const ReadNotes = ({ section }: { section: OrgSection }) => {
 /**
  * One organization's page: its column of sections and the section it is
  * on, shown at once from what the admin recorded (`client`). What its
- * core answers (`read`; undefined until it is asked) fills in the parts
- * that need it, each in its own place, so the rest of the page stays as
- * it is while it comes: a Setup being typed in keeps what was typed. A
- * section is shown only once its core answered, under it; until then,
+ * core answers (`read`) fills in the parts that need it, each in its own
+ * place, so the rest of the page stays as it is while it comes: a Setup
+ * being typed in keeps what was typed. A section is shown only once its
+ * core answered, under it; until then,
  * only one that shows without it (its Setup) is, and in every other's
  * place the page holds its place while it is read, or says why it isn't
  * read and what to do.
@@ -459,7 +460,7 @@ export const OrganizationPage = ({
   read,
 }: {
   client: GridRow;
-  read: Deferred<OrgRead> | undefined;
+  read: Deferred<OrgRead>;
 }) => {
   const { name } = client;
   const { section, withoutCore } = useShownSection();

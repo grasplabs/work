@@ -49,7 +49,7 @@ import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink, useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { formatTime } from "../releases/format.ts";
 import { releaseTitle } from "../releases/version.ts";
@@ -64,6 +64,7 @@ import type {
 import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh } from "../use-action.ts";
 import { ChangeDialog } from "./change-dialog.tsx";
+import { useLive } from "./live.tsx";
 import { EmptyPart, PagePart, PartNote } from "./page-part.tsx";
 import { fetchChannels } from "./platform-data.ts";
 import { clientStateWords } from "./platform-parts.tsx";
@@ -537,9 +538,6 @@ const ChannelPart = ({ channel }: { channel: ChannelProgress }) => {
   );
 };
 
-/** How often the channels are read again while a deploy moves on. */
-const followMs = 5000;
-
 /** Channels read again, and the page's `channels` they were read after. */
 interface Followed {
   after: readonly ChannelProgress[];
@@ -547,51 +545,34 @@ interface Followed {
 }
 
 /**
- * Reads each channel's progress again every few seconds while a company
- * of a channel is deploying or waiting to, so its state, Resume and the
- * counts follow the rollout pass. Only the channels: the rest of the
- * Platform page, every company's AI spend above all (a read of each
- * core), isn't read again. A halted channel starts nothing until Resume,
- * so its waiting companies don't count. Once the page itself is read
- * again (after Promote or Resume), its own channels show.
+ * Reads each channel's progress again whenever the admin says something
+ * changed (`useLive`), so its state, Resume and the counts follow the
+ * rollout pass. Only the channels: the rest of the Platform page, every
+ * company's AI spend above all (a read of each core), isn't read again.
+ * Once the page itself is read again (after Promote or Resume), its own
+ * channels show. Answers them, whether the page is live, and the read, to
+ * do by hand while it isn't.
  */
 export const useFollowDeploys = (
   channels: readonly ChannelProgress[]
-): readonly ChannelProgress[] => {
+): {
+  channels: readonly ChannelProgress[];
+  live: boolean;
+  read: () => Promise<void>;
+} => {
   const [followed, setFollowed] = useState<Followed | null>(null);
-  const shown =
-    followed !== null && followed.after === channels
-      ? followed.channels
-      : channels;
-  const moving = shown.some(({ halted, clients }) =>
-    clients.some(
-      ({ state }) => state === "deploying" || (state === "waiting" && !halted)
-    )
-  );
-  useEffect(() => {
-    let current = true;
-    const follow = async () => {
-      try {
-        const read = await fetchChannels();
-        // A page left, or read again, before its answer came doesn't take it.
-        if (current) {
-          setFollowed({ after: channels, channels: read });
-        }
-      } catch {
-        // What shows stays as it is; the next read tries again.
-      }
-    };
-    const timer = moving
-      ? setInterval(() => {
-          void follow();
-        }, followMs)
-      : undefined;
-    return () => {
-      current = false;
-      clearInterval(timer);
-    };
-  }, [moving, channels]);
-  return shown;
+  const read = async () => {
+    setFollowed({ after: channels, channels: await fetchChannels() });
+  };
+  const live = useLive(() => true, read);
+  return {
+    channels:
+      followed !== null && followed.after === channels
+        ? followed.channels
+        : channels,
+    live,
+    read,
+  };
 };
 
 /** Edge, Beta and Stable, one under the other, as `useFollowDeploys` follows them. */

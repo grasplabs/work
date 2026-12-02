@@ -3,6 +3,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { readOrganization } from "../../admin/org-loads.ts";
 import { freshMs } from "../../admin/org-reads.ts";
 import { OffboardedPage, OrganizationPage } from "../../admin/organization.tsx";
+import { fetchClientGrid } from "../../clients/functions.ts";
 
 const Organization = () => {
   const loaded = Route.useLoaderData();
@@ -23,21 +24,29 @@ const Organization = () => {
  * One organization in the admin: its column of sections beside the
  * section it is on (src/admin/organization.tsx), each section a route
  * under it. Its shell (its name, its column, its Setup) comes from what
- * the admin recorded, at once; what its core answers comes in after,
- * into the parts that need it, read once and reused while fresh: moving
- * between its sections asks its core nothing (src/admin/org-loads.ts).
- * Preloaded (a link pointed at), it asks its core nothing at all: that
- * read is audited as staff opening it, so it waits until they do. One
- * the admin doesn't know is a page that isn't there: a client is
- * recorded as it's added, before anything runs. One offboarded says so,
- * and its core isn't asked. Under organizations/, not beside the admin's
- * sections: a client may be named `platform`.
+ * the admin recorded, at once: the frame's organizations, or, when the
+ * frame couldn't read them, its own read of them, which fails this page
+ * alone. What its core answers comes in after, into the parts that need
+ * it, read once and reused while fresh: moving between its sections asks
+ * its core nothing (src/admin/org-loads.ts). One the admin doesn't know
+ * is a page that isn't there: a client is recorded as it's added, before
+ * anything runs. One offboarded says so, and its core isn't asked. Under
+ * organizations/, not beside the admin's sections: a client may be named
+ * `platform`.
+ *
+ * Never preloaded (a link pointed at, or focused): its core's read is
+ * audited as staff opening it, so a preload could hold its shell alone,
+ * which the router would then show as the page. It loads once opened.
  */
 export const Route = createFileRoute("/organizations/$clientId")({
-  loader: async ({ params, parentMatchPromise, context, preload }) => {
+  loader: async ({ params, parentMatchPromise, context }) => {
     const { loaderData } = await parentMatchPromise;
-    const client = loaderData?.clients.find(({ id }) => id === params.clientId);
-    if (loaderData === undefined || client === undefined) {
+    const clients =
+      loaderData?.clients.status === "fulfilled"
+        ? loaderData.clients.value
+        : await fetchClientGrid();
+    const client = clients.find(({ id }) => id === params.clientId);
+    if (client === undefined) {
       // Gone, as one deleted while its page was open: nothing of it is kept.
       context.reads.forget(params.clientId);
       throw notFound();
@@ -51,13 +60,11 @@ export const Route = createFileRoute("/organizations/$clientId")({
       client,
       // Loaded while the tab shows it: its core is asked anew.
       onIt: context.shown() === client.id,
-      preload,
     });
     return { state: "open" as const, client, read };
   },
   staleTime: freshMs,
-  // A preload holds its shell alone: opened, the page loads anew and asks its core.
-  preloadStaleTime: 0,
+  preload: false,
   head: ({ loaderData }) => ({
     meta: loaderData === undefined ? [] : [{ title: loaderData.client.name }],
   }),

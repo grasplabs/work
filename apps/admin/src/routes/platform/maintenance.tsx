@@ -8,13 +8,14 @@ import {
 import { createFileRoute } from "@tanstack/react-router";
 
 import { AlertChannels } from "../../admin/alert-parts.tsx";
-import { PageLoading } from "../../admin/failure.tsx";
+import { PageLoading, UnreadSection } from "../../admin/failure.tsx";
 import { EmptyPart, PagePart } from "../../admin/page-part.tsx";
 import { fetchPlatform } from "../../admin/platform-data.ts";
 import { platformCrumb, PlatformPage } from "../../admin/platform-nav.tsx";
 import { eventWords } from "../../admin/platform-parts.tsx";
 import type { StaffEvent } from "../../admin/platform-reads.ts";
 import { SharedSecrets } from "../../admin/secrets-parts.tsx";
+import { partValue } from "../../admin/settled.tsx";
 import { fetchAlertChannelsFn } from "../../alerts/functions.ts";
 import { fetchClientGrid } from "../../clients/functions.ts";
 import { formatTime } from "../../releases/format.ts";
@@ -58,20 +59,34 @@ const DoneHere = ({
  */
 const MaintenancePage = () => {
   const { rows, platform, alertChannels } = Route.useLoaderData();
-  const names = new Map(rows.map(({ id, name }) => [id, name]));
+  const channels = partValue(alertChannels);
+  const events = partValue(platform)?.events;
+  // An organization's id stands for its name while they couldn't be read.
+  const names = new Map(
+    (partValue(rows) ?? []).map(({ id, name }) => [id, name])
+  );
   return (
     <PlatformPage parents={[platformCrumb]} title="Maintenance">
-      <AlertChannels channels={alertChannels} />
+      {channels === undefined ? (
+        <UnreadSection id="alerts" title="Alerts" />
+      ) : (
+        <AlertChannels channels={channels} />
+      )}
       <SharedSecrets />
-      <DoneHere events={platform.events} names={names} />
+      {events === undefined ? (
+        <UnreadSection id="done-here" title="Done here" />
+      ) : (
+        <DoneHere events={events} names={names} />
+      )}
     </PlatformPage>
   );
 };
 
 export const Route = createFileRoute("/platform/maintenance")({
   loader: async () => {
-    // Every company read anew on entering: staff act on them here.
-    const [rows, platform, alertChannels] = await Promise.all([
+    // Every company read anew on entering: staff act on them here. Each
+    // on its own: one that fails says so in its place.
+    const [rows, platform, alertChannels] = await Promise.allSettled([
       fetchClientGrid(),
       fetchPlatform(),
       fetchAlertChannelsFn(),

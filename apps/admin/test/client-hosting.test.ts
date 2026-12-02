@@ -12,7 +12,6 @@ import {
   clientProvisions,
   clients,
   clientRuns,
-  releases,
 } from "../src/db/schema.ts";
 import { DiscardError, discardClient } from "../src/hosting/discard.ts";
 import {
@@ -45,6 +44,7 @@ import {
 } from "./hosting.ts";
 import { ownId } from "./own-destination.ts";
 import { callServerFn } from "./pages.ts";
+import { recordImported } from "./releases.ts";
 import { ended, startsOf } from "./runs.ts";
 import type { Starts } from "./runs.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
@@ -67,14 +67,7 @@ const caller = "ops@grasp.test";
 const importedRelease = async (): Promise<string> => {
   const manifest = await release();
   const now = new Date();
-  await db.insert(releases).values({
-    id: manifest.releaseId,
-    commitSha: manifest.commit,
-    manifest: JSON.stringify(manifest),
-    manifestSha256: "0".repeat(64),
-    builtAt: now,
-    importedAt: now,
-  });
+  await recordImported(manifest, now);
   return manifest.releaseId;
 };
 

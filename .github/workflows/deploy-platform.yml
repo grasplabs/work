@@ -206,16 +206,6 @@ jobs:
             echo "::error::D1 database $db is not in the EU jurisdiction ($jurisdiction)"
             exit 1
           fi
-      # Applied before the deploy that ships their code: until it replaces
-      # the running admin, a request it serves may fail on the new schema.
-      # Recorded in d1_migrations, as Wrangler records them.
-      - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
-        working-directory: apps/admin
-        run: |
-          set -euo pipefail
-          db=$(vp exec node ../../scripts/platform-names.ts "$STAGE" adminDatabase)
-          id=$(vp exec cf d1 list --name "$db" | jq -r --arg db "$db" '.[] | select(.name == $db) | .uuid')
-          vp exec cf d1 migrations apply "$id" --dir src/db/migrations --table d1_migrations > /dev/null
       # Router first: both bind the stage's hostname map, which
       # scripts/cloudflare-account-setup.ts creates, and the account's Secrets Store
       # (scripts/wrangler-deploy.ts fills in both ids). So a router deploy
@@ -233,6 +223,17 @@ jobs:
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/gateway
         run: vp exec node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
+      # Applied right before the deploy that ships their code, so the
+      # admin still running serves on the new schema as briefly as can be:
+      # a request it serves meanwhile may fail on it. Recorded in
+      # d1_migrations, as Wrangler records them.
+      - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
+        working-directory: apps/admin
+        run: |
+          set -euo pipefail
+          db=$(vp exec node ../../scripts/platform-names.ts "$STAGE" adminDatabase)
+          id=$(vp exec cf d1 list --name "$db" | jq -r --arg db "$db" '.[] | select(.name == $db) | .uuid')
+          vp exec cf d1 migrations apply "$id" --dir src/db/migrations --table d1_migrations > /dev/null
       # The admin's settings are its wrangler.jsonc vars, per stage; a stage
       # without its Access application (CF_ACCESS_AUD and CF_ACCESS_ISS),
       # which would lock staff out, isn't deployed (apps/admin/cf-worker.ts).
