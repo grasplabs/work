@@ -1721,7 +1721,10 @@ describe("a sign-in's reader of the account's addresses", () => {
   it("reads the addresses with the reads it declares, which its manifest names", async () => {
     const connector = reading("GET /v1/account/mail");
     vendorAnswers(
-      Response.json({ primary: "ada@stock.test", aliases: ["sales@stock.test"] })
+      Response.json({
+        primary: "ada@stock.test",
+        aliases: ["sales@stock.test"],
+      })
     );
     expect({
       manifest: connector.manifest.addresses,
