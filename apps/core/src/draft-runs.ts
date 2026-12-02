@@ -775,7 +775,10 @@ export const callDraft = async (
 
 /**
  * `request`, a page's call as its text, run on what App `app`'s preview
- * shows, for `by` (`draftRunOf`, `callDraft`).
+ * shows, for `by` (`draftRunOf`, `callDraft`): with no build kept yet,
+ * answered as still being prepared (`page.build_slow`), a refusal worth
+ * sending again, so a page reads again by itself and a live query is let
+ * go of to be followed again, never ended.
  */
 export const callDraftOn = async (
   env: Env,
@@ -783,8 +786,21 @@ export const callDraftOn = async (
   app: AppId,
   request: unknown,
   options: DraftCallOptions
-): Promise<FunctionAnswer> =>
-  await callDraft(env, by, await draftRunOf(env, by, app), request, options);
+): Promise<FunctionAnswer> => {
+  let run: DraftRun;
+  try {
+    run = await draftRunOf(env, by, app);
+  } catch (error) {
+    if (!(isExpectedError(error) && error.code === "page.build_slow")) {
+      throw error;
+    }
+    return answerOf({
+      ok: false,
+      error: refusalOf(error, crypto.randomUUID()),
+    });
+  }
+  return await callDraft(env, by, run, request, options);
+};
 
 /**
  * Runs the public action `call` of `run` once for `by`, for the invocation

@@ -547,8 +547,9 @@ export class AppPreview extends DurableObject<Env> {
    * What a call of the preview runs on now (draft-runs.ts): the build it
    * shows now (its revision, whether it is the draft's own, and what its
    * calls run on), the one an open hands out (`opened`), and the seed its
-   * test store is named by. The draft's gate passed with no page to
-   * show (an App of server code alone, `#pagelessRun`): the draft itself.
+   * test store is named by. With no build kept, and the draft's gate
+   * passed with no page to show (an App of server code alone,
+   * `#pagelessRun`): the draft itself.
    * A call never waits for a build: with none kept, it is refused at once,
    * with why the draft's build failed, or else as still being prepared
    * (`page.build_slow`) while the build it starts runs, for the frame's
@@ -606,11 +607,13 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * What the calls of the draft at `revision` run on while its gate passed
-   * it with no page to show (`page.not_found`, `#gateNow`), so no frame
-   * was kept of it: its server code, sealed as the gate sealed it (read
-   * back, or sealed again once swept). An App of server code alone is
-   * called all the same, by the agent and the test data; undefined
-   * otherwise, or once the draft moved past `revision`.
+   * it with no page to show (`page.not_found`, `#gateNow`) and no build is
+   * kept at all: its server code, sealed as the gate sealed it (read back,
+   * or sealed again once swept). An App of server code alone is called all
+   * the same, by the agent and the test data. Undefined otherwise: a build
+   * kept is what the preview shows, and its calls run that, even after a
+   * change that deleted every page; or once the draft moved past
+   * `revision`.
    */
   async #pagelessRun(
     revision: number
@@ -618,6 +621,7 @@ export class AppPreview extends DurableObject<Env> {
     const failed = this.#results.failure(revision);
     const draft = this.#stored();
     if (
+      this.#results.kept() !== undefined ||
       draft.revision !== revision ||
       failed?.own !== true ||
       !isExpectedError(failed.error) ||

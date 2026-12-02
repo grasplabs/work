@@ -1,5 +1,6 @@
 import { graphsOfModules } from "@grasp-os/compiler";
 import { definitionText } from "@grasp-os/runtime/definition";
+import { GraspClient } from "@grasp-os/runtime/host";
 import { shownAt } from "@grasp-os/shared/chat";
 import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
@@ -12,6 +13,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
+import { loadRelease } from "../src/app-releases.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { appPreview, draftWatch } from "../src/durable-objects.ts";
@@ -32,6 +34,7 @@ import { commitApp, release } from "./apps.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { referenceTo } from "./notes-client-app.ts";
 import {
   named,
   publish,
@@ -39,6 +42,7 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
+import { pageTransport, reading } from "./page-client.ts";
 import { loadFrame, modulePartsOf, servedAll } from "./page-frames.ts";
 import type { LoadedFrame } from "./page-frames.ts";
 import { deskFiles, notesApp, notesFiles } from "./preview-drafts.ts";
@@ -743,6 +747,61 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
         titles: [],
       },
       deleted: { fallback: true, appVersion: 1 },
+    });
+  });
+
+  it("runs the shown build's server code and data model once a change that passes deletes every page, never the draft's", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const shown = await apps.preview.open(app);
+    const released = notesFiles("released");
+    // Server code that passes, answering what the shown build never
+    // would, over a table the shown build lacks, and no page left.
+    const passing = testApp(
+      {
+        name: "Notes",
+        tables: {
+          notes: {
+            fields: { title: "v.string().min(1).max(200)" },
+            access: { read: "appMembers", write: "appMembers" },
+          },
+          extras: {
+            fields: { label: "v.string().max(200)" },
+            access: { read: "appMembers", write: "appMembers" },
+          },
+        },
+        permissions: ["permission.ai({ maxOutputTokens: 100 })"],
+      },
+      {
+        ...released.files,
+        "server/notes.ts": (released.files["server/notes.ts"] ?? "").replace(
+          `  // oxlint-disable-next-line unicorn/no-await-expression-member, unicorn/no-array-sort -- as the tests rewrite it
+  handler: async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title).sort(),`,
+          `  handler: async () => await Promise.resolve(["From the draft"]),`
+        ),
+      }
+    );
+    const revision = await writeDraft(builder, app, {
+      ...passing,
+      files: { ...passing.files, "src/routes/index.tsx": null },
+    });
+    const checked = await previewOf(app).checked(revision);
+    const deleted = await apps.preview.open(app);
+    const tables = await apps.preview.tables(app);
+
+    expect({
+      drafted: passing.files["server/notes.ts"]?.includes("From the draft"),
+      checked: checked.outcome,
+      frame: deleted.artifact === shown.artifact,
+      titles: await titlesOf(builder, app),
+      tables: tables.map(({ name }) => name).toSorted(),
+    }).toStrictEqual({
+      drafted: true,
+      checked: "passed",
+      frame: true,
+      titles: [],
+      tables: ["notes"],
     });
   });
 
@@ -2456,6 +2515,101 @@ export const Route = createFileRoute("/")({ component: Desk });
     expect(
       old.modules.filter((address) => !staged.includes(address))
     ).toStrictEqual([]);
+  });
+
+  it("keeps a live query of an open frame working once nothing is kept: never failed while still being prepared, it reads again by itself and shows the build once kept", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { lease } = await builder.api.apps.preview.open(app);
+    if (lease === undefined) {
+      throw new Error("The preview opened with no lease.");
+    }
+    const released = await loadRelease(env, app, 1);
+    // What core answered the page's client so far: each push, each let-go,
+    // each read, as it settles; and each failure pushed as the query's.
+    let settled = 0;
+    const failed: unknown[] = [];
+    const transport = pageTransport(
+      { app, lease, cookie: builder.session, userId: builder.userId },
+      builder.api.pages
+    );
+    const client = new GraspClient({
+      watch: async (request, onSnapshot, onLost) =>
+        await transport.watch(
+          request,
+          (push) => {
+            settled += 1;
+            const pushed = z
+              .object({ result: z.looseObject({ ok: z.boolean() }) })
+              .safeParse(push);
+            if (pushed.success && !pushed.data.result.ok) {
+              failed.push(pushed.data.result);
+            }
+            onSnapshot(push);
+          },
+          () => {
+            settled += 1;
+            onLost();
+          }
+        ),
+      call: async (request) => {
+        try {
+          return await transport.call(request);
+        } finally {
+          settled += 1;
+        }
+      },
+    });
+
+    const titles = await withSandbox(
+      { hold: "inspection" },
+      async (sandbox) => {
+        // As a deploy that reads no build kept leaves the preview, its
+        // frame still open: nothing kept, the draft unchanged, so no
+        // update comes; and its build again held at its seal, gone too.
+        const seal = await runInDurableObject(
+          previewOf(app),
+          (_instance, state) => {
+            const { run } = z
+              .object({ run: z.object({ seal: z.string() }) })
+              .parse(state.storage.kv.get("built"));
+            state.storage.kv.delete("built");
+            return run.seal;
+          }
+        );
+        await env.FILES.delete(seal);
+        await evictDurableObject(previewOf(app));
+        const read = reading(
+          client,
+          referenceTo<Record<string, never>, string[], "query">(
+            released,
+            "notes.titles"
+          ),
+          {}
+        );
+        onTestFinished(() => {
+          read.stop();
+        });
+        await sandbox.reached();
+        // Answered while nothing is kept: still being prepared.
+        await vi.waitFor(() => {
+          expect(settled).toBeGreaterThan(0);
+        }, previewLanding);
+        sandbox.release();
+        return read;
+      }
+    );
+
+    await vi.waitFor(() => {
+      const { value, error } = titles.now();
+      expect({ value, error: error?.code }).toStrictEqual({
+        value: [],
+        error: undefined,
+      });
+    }, previewLanding);
+    // Never pushed as a failure of the query: let go of, and followed
+    // again, as nothing ran.
+    expect(failed).toStrictEqual([]);
   });
 
   it("opens nothing of a build kept in an older format: built again once", async () => {
