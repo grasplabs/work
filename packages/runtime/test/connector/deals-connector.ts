@@ -77,6 +77,12 @@ const updateDeal = tool({
  * deals up to, and the deals of exactly that time it has passed, which an
  * "updated since" listing lists again; and while a listing goes on over
  * pages, the time it lists from and the vendor's next page of it.
+ *
+ * A deal's ID is a whole number, of at most 16 digits, so its entry in
+ * `seen` takes at most 19 bytes: a cursor holds some 200 deals of one
+ * second within its 4 KiB, which keeps their IDs as they are. A vendor
+ * whose IDs are longer, or have no bound, keeps a digest of each instead
+ * (the connectors guide shows how).
  */
 const Position = v.object({
   since: v.string(),

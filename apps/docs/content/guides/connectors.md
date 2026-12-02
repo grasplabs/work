@@ -605,13 +605,16 @@ An event is what a workflow can start on, such as a deal won or an item added. A
 - `payload`: what each occurrence says, a strict object that spells out every field: no free-form `v.json()`. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
 - `poll`: one poll, as `({ cursor, args }, api)`. It answers `{ events, cursor, hasMore }`, and `truncated: true` when it goes on from later than its cursor, skipping what happened in between (the vendor no longer has it).
 
-A poll holds nothing from one poll to the next: everything it needs is in its `cursor`, a string of at most 4 KiB that only the connector reads, which connect keeps and sends back. A `null` cursor asks for nothing that happened before: the poll answers no events, and a cursor past everything there already is, so that nothing from before is ever passed on. A vendor that lists "since a time" lists what happened at that very time again, so the cursor holds the time and what it passed on at that time: the next poll skips those, and passes on another of the same time, never skipping or repeating one. Each occurrence has the record's `id`, when it happened (`timestamp`, an RFC 3339 time) and its `data`. Where a record changes and each change is an occurrence, the occurrence names the record's `version` too, such as its update time: an occurrence with the same `id` and `version` as one passed on already is the same one, and isn't passed on again, but a later version is a new one. `hasMore` asks connect to poll again at once, from the new cursor; a poll answers at most 100 events. What a poll answers is checked against what its event declares, and a poll that answers anything else fails.
+A poll holds nothing from one poll to the next: everything it needs is in its `cursor`, a string of at most 4 KiB that only the connector reads, which connect keeps and sends back. A `null` cursor asks for nothing that happened before: the poll answers no events, and a cursor past everything there already is, so that nothing from before is ever passed on. A vendor that lists "since a time" lists what happened at that very time again, so the cursor holds the time and what it passed on at that time: the next poll skips those, and passes on another of the same time, never skipping or repeating one. Keep a short digest of each of those rather than its ID, so the cursor stays within its 4 KiB however long the vendor's IDs are. Each occurrence has the record's `id`, when it happened (`timestamp`, an RFC 3339 time) and its `data`. Where a record changes and each change is an occurrence, the occurrence names the record's `version` too, such as its update time: an occurrence with the same `id` and `version` as one passed on already is the same one, and isn't passed on again, but a later version is a new one. `hasMore` asks connect to poll again at once, from the new cursor; a poll answers at most 100 events. What a poll answers is checked against what its event declares, and a poll that answers anything else fails.
 
 ```ts events.ts
 import { event, v } from "@grasp-os/sdk/connector";
 import type { Api, Infer } from "@grasp-os/sdk/connector";
 
-/** A board never has this many items created in one instant. */
+/**
+ * A board never has this many items created in one instant, so a cursor
+ * holds at most this many digests of 17 characters: some 1.7 KB.
+ */
 const limit = 100;
 
 const Items = v.object({
@@ -621,11 +624,29 @@ const Items = v.object({
 });
 type Item = Infer<typeof Items>["data"][number];
 
-/** Where a poll goes on from: a time, and the items of that time passed. */
+/**
+ * Where a poll goes on from: a time, and the digests of the items of that
+ * time it passed on (`digestOf`).
+ */
 interface Position {
   since: string;
   seen: string[];
 }
+
+/**
+ * An item's ID as the cursor keeps it: the first 8 bytes of its SHA-256,
+ * in hex, whatever the ID's length. Two of the at most 100 items of one
+ * instant share one with a chance below one in a thousand trillion.
+ */
+const digestOf = async (id: string): Promise<string> => {
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(id)
+  );
+  return Array.from(new Uint8Array(bytes, 0, 8), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+};
 
 const cursorOf = ({ since, seen }: Position): string =>
   [since, ...seen].map(encodeURIComponent).join(" ");
@@ -650,16 +671,18 @@ const createdSince = async (api: Api, board: string, since: string) => {
  * on from after them. The vendor writes every time alike, so times
  * compare as text.
  */
-const past = (position: Position, items: readonly Item[]) => {
+const past = async (position: Position, items: readonly Item[]) => {
+  const digests = await Promise.all(items.map(({ id }) => digestOf(id)));
   let { since, seen } = position;
   const fresh: Item[] = [];
-  for (const item of items) {
+  for (const [index, item] of items.entries()) {
+    const digest = digests[index] ?? "";
     if (item.created_at > since) {
       since = item.created_at;
       seen = [];
     }
-    if (item.created_at === since && !seen.includes(item.id)) {
-      seen = [...seen, item.id];
+    if (item.created_at === since && !seen.includes(digest)) {
+      seen = [...seen, digest];
       fresh.push(item);
     }
   }
@@ -685,12 +708,12 @@ export const added = event({
       const start = newest?.created_at ?? "1970-01-01T00:00:00Z";
       const items =
         newest === undefined ? [] : await createdSince(api, args.board, start);
-      const { position } = past({ since: start, seen: [] }, items);
+      const { position } = await past({ since: start, seen: [] }, items);
       return { events: [], cursor: cursorOf(position), hasMore: false };
     }
     const from = positionOf(cursor);
     const items = await createdSince(api, args.board, from.since);
-    const { fresh, position } = past(from, items);
+    const { fresh, position } = await past(from, items);
     return {
       events: fresh.map((item) => ({
         id: item.id,
