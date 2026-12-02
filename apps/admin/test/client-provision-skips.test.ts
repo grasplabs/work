@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -52,7 +53,7 @@ const statusOf = async (clientId: string): Promise<string | undefined> => {
 
 /** Runs client `clientId`'s settings again, as Apply settings now does. */
 const runAgain = async (clientId: string): Promise<void> => {
-  await startClientRelease(db, staff, await attempt(clientId), {
+  await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
     again: true,
   });
   await runClientProvision(context, await attempt(clientId));
@@ -64,7 +65,7 @@ const runAgain = async (clientId: string): Promise<void> => {
  */
 const releaseCore = async (clientId: string, core: string): Promise<void> => {
   const next = await importRelease({ notes: "feat(core): next", core });
-  await startClientRelease(db, staff, await attempt(clientId), {
+  await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
     releaseId: next.releaseId,
   });
   await runClientProvision(context, await attempt(clientId));
@@ -96,7 +97,7 @@ describe("which Workers a run uploads", () => {
       notes: "feat(core): later",
       core: "export default { core: 2 };",
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
@@ -105,7 +106,7 @@ describe("which Workers a run uploads", () => {
       connect: uploadsOf(account, connect),
       runs: await runs(clientId),
     };
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       rollback: true,
     });
     await runClientProvision(context, await attempt(clientId));
@@ -144,12 +145,12 @@ describe("which Workers a run uploads", () => {
       notes: "feat(connect): later",
       connect: "export default { later: true };",
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
     const onLater = codeOn(account, connect);
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       rollback: true,
     });
     await runClientProvision(context, await attempt(clientId));
@@ -290,7 +291,7 @@ describe("which Workers a run uploads", () => {
       notes: "feat(connect): later",
       connect: "export default { later: true };",
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     // Connect's upload lands, and no attempt of it gets an answer.
@@ -300,7 +301,7 @@ describe("which Workers a run uploads", () => {
     const stopped = await failing(await attempt(clientId));
     const landed = codeOn(account, connect);
     await ageOutMarks(clientId);
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       rollback: true,
     });
     await runClientProvision(context, await attempt(clientId));
@@ -328,7 +329,7 @@ describe("an upload Cloudflare refuses as a replay", () => {
       notes: "feat(core): later",
       core: "export default { core: 2 };",
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     // Core's first attempt goes out whole, spends its token and never
@@ -375,7 +376,7 @@ describe("an upload Cloudflare refuses as a replay", () => {
       notes: "feat(core): later",
       core: "export default { core: 2 };",
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     const sentBefore = cloudflare.calls.filter(isUpload(core)).length;
@@ -412,7 +413,7 @@ describe("an upload Cloudflare refuses as a replay", () => {
         ],
       })
     );
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));

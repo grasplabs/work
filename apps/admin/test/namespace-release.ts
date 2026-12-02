@@ -7,9 +7,7 @@
  */
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
 
-import { releases } from "../src/db/schema.ts";
-import { db } from "./hosting.ts";
-import { buildRelease, putBlobs } from "./releases.ts";
+import { buildRelease, putBlobs, recordImported } from "./releases.ts";
 import type { ReleaseSpec } from "./releases.ts";
 
 /** The binding kinds Workers for Platforms documents for user Workers. */
@@ -58,13 +56,6 @@ export const namespaceRelease = async (
   };
   await putBlobs(built);
   const now = new Date();
-  await db.insert(releases).values({
-    id: manifest.releaseId,
-    commitSha: manifest.commit,
-    manifest: JSON.stringify(manifest),
-    manifestSha256: "0".repeat(64),
-    builtAt: now,
-    importedAt: now,
-  });
+  await recordImported(manifest, now);
   return manifest;
 };

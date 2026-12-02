@@ -23,6 +23,7 @@ import { signInApps } from "../deploy/context.ts";
 import { staffWindowOf } from "../deploy/core-config.ts";
 import type { StaffWindow } from "../deploy/core-config.ts";
 import { importedManifest } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
 import { bucketNames, databaseNames } from "../deploy/resources.ts";
 import { getProvisioning } from "../provision/queries.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
@@ -265,10 +266,11 @@ const sealedSecretsOf = async (
 /** What release `releaseId` keeps in an account, as its manifest names it. */
 const resourcesOf = async (
   db: AdminDatabase,
+  store: ManifestStore,
   releaseId: string | null
 ): Promise<ClientSetup["resources"]> => {
   const manifest =
-    releaseId === null ? null : await importedManifest(db, releaseId);
+    releaseId === null ? null : await importedManifest(db, store, releaseId);
   if (manifest === null) {
     return null;
   }
@@ -402,7 +404,7 @@ export const getClientSetup = async (
     sealedSecrets,
     watched,
     workers,
-    resources: await resourcesOf(db, runs),
+    resources: await resourcesOf(db, env.RELEASES, runs),
     releases: listed.releases
       .slice(0, setupReleaseLimit)
       .map(({ id, notes, builtAt }) => ({ id, notes, builtAt })),

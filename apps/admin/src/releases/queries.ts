@@ -1,13 +1,15 @@
 /** Reading imported releases from the admin's database. */
 import "@tanstack/react-start/server-only";
-import { commitsSince, releaseManifestSchema } from "@grasp-os/shared/release";
-import type { ReleaseCommit, ReleaseManifest } from "@grasp-os/shared/release";
+import { commitsSince } from "@grasp-os/shared/release";
+import type { ReleaseCommit } from "@grasp-os/shared/release";
 import { compareReleaseIds } from "@grasp-os/shared/release-id";
 import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { alerts, releaseImportFailures, releases } from "../db/schema.ts";
+import { storedManifest } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
 import { importRefusals, importRefusalWords } from "./import-refusals.ts";
 
 /** How many releases the list shows: the newest. */
@@ -26,12 +28,6 @@ export interface ReleaseSummary {
    * release's; null for every other release. Its record stays for good.
    */
   bundleDeletedAt: Date | null;
-}
-
-/** A release with its whole manifest. */
-interface StoredRelease extends ReleaseSummary {
-  manifestSha256: string;
-  manifest: ReleaseManifest;
 }
 
 /** One Worker of a release, as its page shows it: what deploying it changes. */
@@ -71,7 +67,7 @@ export interface ReleaseView extends ReleaseSummary {
 const summaryColumns = {
   id: releases.id,
   commitSha: releases.commitSha,
-  notes: sql<string>`coalesce(json_extract(${releases.manifest}, '$.notes'), '')`,
+  notes: releases.notes,
   builtAt: releases.builtAt,
   importedAt: releases.importedAt,
   bundleDeletedAt: releases.bundleDeletedAt,
@@ -111,28 +107,6 @@ export const listDeployableReleases = async (
     .where(isNull(releases.bundleDeletedAt))
     .orderBy(desc(releases.builtAt), desc(releases.id));
 
-/** Release `id` with its manifest, or null when it isn't imported. */
-const getStoredRelease = async (
-  db: AdminDatabase,
-  id: string
-): Promise<StoredRelease | null> => {
-  const [row] = await db
-    .select({
-      ...summaryColumns,
-      manifestSha256: releases.manifestSha256,
-      manifest: releases.manifest,
-    })
-    .from(releases)
-    .where(eq(releases.id, id));
-  if (row === undefined) {
-    return null;
-  }
-  return {
-    ...row,
-    manifest: releaseManifestSchema.parse(JSON.parse(row.manifest)),
-  };
-};
-
 /** The release imported that was built right before `release`, in the list's order; null for none. */
 const releaseBefore = async (
   db: AdminDatabase,
@@ -155,13 +129,17 @@ const releaseBefore = async (
 /** Release `id` as its page shows it, or null when it isn't imported. */
 export const getRelease = async (
   db: AdminDatabase,
+  store: ManifestStore,
   id: string
 ): Promise<ReleaseView | null> => {
-  const stored = await getStoredRelease(db, id);
-  if (stored === null) {
+  const [release] = await db
+    .select({ ...summaryColumns, manifestSha256: releases.manifestSha256 })
+    .from(releases)
+    .where(eq(releases.id, id));
+  if (release === undefined) {
     return null;
   }
-  const { manifest, ...release } = stored;
+  const manifest = await storedManifest(store, release);
   const before = await releaseBefore(db, release);
   return {
     ...release,

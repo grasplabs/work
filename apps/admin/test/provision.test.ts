@@ -2,12 +2,7 @@ import { env } from "cloudflare:workers";
 import { asc, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  auditEvents,
-  clientProvisions,
-  clients,
-  releases,
-} from "../src/db/schema.ts";
+import { auditEvents, clientProvisions, clients } from "../src/db/schema.ts";
 import { placeAndProvisionFn } from "../src/hosting/functions.ts";
 import { notStartedWords } from "../src/hosting/words.ts";
 import {
@@ -22,6 +17,7 @@ import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { db, onChannel, release, staff } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";
+import { recordImported } from "./releases.ts";
 import { startsOf } from "./runs.ts";
 
 // Adding a client (src/provision/control.ts): staff record it with no
@@ -94,14 +90,7 @@ const messageOf = async (promise: Promise<unknown>): Promise<string> => {
 const importedRelease = async (): Promise<string> => {
   const manifest = await release();
   const now = new Date();
-  await db.insert(releases).values({
-    id: manifest.releaseId,
-    commitSha: manifest.commit,
-    manifest: JSON.stringify(manifest),
-    manifestSha256: "0".repeat(64),
-    builtAt: now,
-    importedAt: now,
-  });
+  await recordImported(manifest, now);
   return manifest.releaseId;
 };
 

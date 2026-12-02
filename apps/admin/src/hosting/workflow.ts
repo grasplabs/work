@@ -191,6 +191,12 @@ export const provisionPlacedClient = async (
     clientId,
     { action: "client.provision_placed", target: releaseId },
     async (held) => {
-      await startClientProvision(adminDatabase(env.DB), staff, held, releaseId);
+      await startClientProvision(
+        adminDatabase(env.DB),
+        env.RELEASES,
+        staff,
+        held,
+        releaseId
+      );
     }
   );

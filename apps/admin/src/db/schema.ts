@@ -25,26 +25,39 @@ import { channelIds } from "../rollout/channel-ids.ts";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 
-/** A release CI built and published, imported once its blobs checked out. */
-export const releases = sqliteTable("releases", {
-  /** `YY.MM.N` (@grasp-os/shared/release-id); the commit is `commitSha`. */
-  id: text().primaryKey(),
-  commitSha: text("commit_sha").notNull(),
-  /** The release's manifest, as CI wrote it: JSON. */
-  manifest: text().notNull(),
-  /** The manifest's sha256, hex. */
-  manifestSha256: text("manifest_sha256").notNull(),
-  builtAt: timestamp("built_at").notNull(),
-  importedAt: timestamp("imported_at").notNull(),
-  /**
-   * When its bundle files left the releases bucket, before the admin kept
-   * every release's: some never promoted past Edge lost theirs 14 days on.
-   * Nothing writes it any more; such a release is refused for a channel
-   * or a pin (src/rollout/channels.ts). Null for every other release; the
-   * record itself is kept for good.
-   */
-  bundleDeletedAt: timestamp("bundle_deleted_at"),
-});
+/**
+ * A release CI built and published, imported once its blobs checked out.
+ * Its manifest stays where CI wrote it, in the releases bucket, held to
+ * `manifestSha256` whenever it's read (src/deploy/release.ts): a row is a
+ * few hundred bytes, so every list, sort and count of releases reads only
+ * this table and its indexes.
+ */
+export const releases = sqliteTable(
+  "releases",
+  {
+    /** `YY.MM.N` (@grasp-os/shared/release-id); the commit is `commitSha`. */
+    id: text().primaryKey(),
+    commitSha: text("commit_sha").notNull(),
+    /** Its release note, as its manifest says it: the merged pull request's title. */
+    notes: text().notNull(),
+    /** The manifest's sha256, hex. */
+    manifestSha256: text("manifest_sha256").notNull(),
+    builtAt: timestamp("built_at").notNull(),
+    importedAt: timestamp("imported_at").notNull(),
+    /**
+     * When its bundle files left the releases bucket, before the admin kept
+     * every release's: some never promoted past Edge lost theirs 14 days on.
+     * Nothing writes it any more; such a release is refused for a channel
+     * or a pin (src/rollout/channels.ts). Null for every other release; the
+     * record itself, and its manifest, are kept for good.
+     */
+    bundleDeletedAt: timestamp("bundle_deleted_at"),
+  },
+  (table) => [
+    index("releases_built_at_idx").on(table.builtAt, table.id),
+    index("releases_imported_at_idx").on(table.importedAt),
+  ]
+);
 
 /**
  * A published release the import has tried and not imported yet, and when

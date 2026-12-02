@@ -401,8 +401,8 @@ export const promoteRelease = async (
   }
   if (current !== null) {
     const [from, to] = await Promise.all([
-      importedManifest(db, current),
-      importedManifest(db, releaseId),
+      importedManifest(db, env.RELEASES, current),
+      importedManifest(db, env.RELEASES, releaseId),
     ]);
     // No client's scripts are observed here: each client's deploy holds
     // the release to the Durable Object migrations its own scripts ran.

@@ -219,6 +219,7 @@ describe("changes to Stable, by one staff member", () => {
 
     const preview = await previewChange(
       db,
+      env.RELEASES,
       { action: "channel.promote", channel: "stable", releaseId: next },
       now
     );
@@ -250,24 +251,24 @@ describe("changes to Stable, by one staff member", () => {
     await pin(env, staff, { clientId: pinnedOnBeta, releaseId: older });
 
     const [toEdgeOnly, onto] = await Promise.all([
-      previewChange(db, {
+      previewChange(db, env.RELEASES, {
         action: "client.pin",
         clientId: onStable,
         releaseId: edgeOnly,
       }),
-      previewChange(db, {
+      previewChange(db, env.RELEASES, {
         action: "client.channel",
         clientId: pinnedOnBeta,
         channel: "stable",
       }),
     ]);
-    const back = await previewChange(db, {
+    const back = await previewChange(db, env.RELEASES, {
       action: "channel.promote",
       channel: "stable",
       releaseId: older,
     });
     // Older by its id, though the two lists don't link.
-    const unlinked = await previewChange(db, {
+    const unlinked = await previewChange(db, env.RELEASES, {
       action: "channel.promote",
       channel: "stable",
       releaseId: apart,
@@ -639,7 +640,7 @@ describe("changes to Stable, by one staff member", () => {
         });
     };
     await runs(first);
-    const preview = await previewChange(db, {
+    const preview = await previewChange(db, env.RELEASES, {
       action: "client.pin",
       clientId: deployed,
       releaseId: first,

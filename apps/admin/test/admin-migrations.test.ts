@@ -47,6 +47,14 @@ const upTo = (name: string): { before: D1Migration[]; it: D1Migration } => {
   return { before: migrations.slice(0, at), it: found };
 };
 
+/** A manifest as an import of 0063 kept it, with release note `notes`. */
+const oldManifest = (notes?: string) =>
+  JSON.stringify({
+    releaseId: "x",
+    workers: {},
+    ...(notes === undefined ? {} : { notes }),
+  });
+
 describe("the admin's migrations, on rows", () => {
   it("make clients' accounts optional and drop the removed Workflow's claims, keeping every client and what refers to it", async () => {
     const db = migrationDb();
@@ -142,6 +150,74 @@ describe("the admin's migrations, on rows", () => {
       clients: [{ id: clientId, channel: "stable" }],
       runs: [{ client_id: clientId, run_id: "rollout-1", kind: "deploy" }],
       channels: [],
+    });
+  });
+
+  it("keep every release's record and note, and what refers to it, with its manifest left in the bucket, and sort releases by their index", async () => {
+    const db = migrationDb();
+    const { before, it: inBucket } = upTo(
+      "0064_release_manifests_in_bucket.sql"
+    );
+    await applyD1Migrations(db, before);
+    await db.batch([
+      db
+        .prepare(
+          "INSERT INTO releases (id, commit_sha, manifest, manifest_sha256, built_at, imported_at, bundle_deleted_at) VALUES ('26.10.1', 'c1', ?1, 's1', 1, 10, 20), ('26.10.2', 'c2', ?2, 's2', 2, 11, NULL)"
+        )
+        .bind(oldManifest("feat(core): first"), oldManifest()),
+      db.prepare(
+        "INSERT INTO channels (id, release_id, updated_at) VALUES ('stable', '26.10.1', 5), ('edge', '26.10.2', 6)"
+      ),
+      db.prepare(
+        "INSERT INTO clients (id, name, pinned_release_id, created_at, updated_at) VALUES ('pinned', 'Pinned', '26.10.2', 1, 1)"
+      ),
+    ]);
+
+    await applyD1Migrations(db, [inBucket]);
+    const read = async (query: string) => {
+      const { results } = await db.prepare(query).all();
+      return results;
+    };
+
+    const plan = await read(
+      "EXPLAIN QUERY PLAN SELECT id FROM releases ORDER BY built_at DESC, id DESC LIMIT 101"
+    );
+    expect({
+      releases: await read("SELECT * FROM releases ORDER BY id"),
+      channels: await read("SELECT id, release_id FROM channels ORDER BY id"),
+      pinned: await read(
+        "SELECT id, pinned_release_id FROM clients WHERE id = 'pinned'"
+      ),
+      dangling: await read("PRAGMA foreign_key_check"),
+      sorted: plan.map((step) => String(step.detail)),
+    }).toStrictEqual({
+      releases: [
+        {
+          id: "26.10.1",
+          commit_sha: "c1",
+          notes: "feat(core): first",
+          manifest_sha256: "s1",
+          built_at: 1,
+          imported_at: 10,
+          bundle_deleted_at: 20,
+        },
+        {
+          id: "26.10.2",
+          commit_sha: "c2",
+          notes: "",
+          manifest_sha256: "s2",
+          built_at: 2,
+          imported_at: 11,
+          bundle_deleted_at: null,
+        },
+      ],
+      channels: [
+        { id: "edge", release_id: "26.10.2" },
+        { id: "stable", release_id: "26.10.1" },
+      ],
+      pinned: [{ id: "pinned", pinned_release_id: "26.10.2" }],
+      dangling: [],
+      sorted: ["SCAN releases USING COVERING INDEX releases_built_at_idx"],
     });
   });
 });

@@ -175,7 +175,7 @@ describe("importing releases", () => {
     const row = await releaseRow(release.id);
     expect(row).toMatchObject({
       commitSha: release.manifest.commit,
-      manifest: release.manifestText,
+      notes: "feat(core): one",
       manifestSha256: await sha256OfBytes(
         new TextEncoder().encode(release.manifestText)
       ),
@@ -236,7 +236,7 @@ describe("importing releases", () => {
     await expect(importEvents(release.id)).resolves.toHaveLength(1);
   });
 
-  it("imports a manifest with top-level fields it doesn't know, keeping it as published", async () => {
+  it("imports a manifest with top-level fields it doesn't know, held to it as published", async () => {
     const built = await buildRelease({ notes: "feat(core): more fields" });
     const manifestText = `${JSON.stringify(
       {
@@ -254,7 +254,9 @@ describe("importing releases", () => {
 
     expect(result.imported).toContain(built.id);
     await expect(releaseRow(built.id)).resolves.toMatchObject({
-      manifest: manifestText,
+      manifestSha256: await sha256OfBytes(
+        new TextEncoder().encode(manifestText)
+      ),
     });
   });
 
@@ -629,7 +631,50 @@ CREATE TABLE t (id TEXT);`,
     expect(second.imported).toContain(oldest);
   });
 
+  it("reads every blob of a release again when the manifest of the release imported before it changed in the bucket since", async () => {
+    const token = crypto.randomUUID();
+    const assets = Object.fromEntries(
+      Array.from({ length: 5 }, (_, index) => [
+        `/shared-${index}.txt`,
+        `${token} ${index}`,
+      ])
+    );
+    const first = await publishRelease({
+      notes: "feat(core): before its manifest changed",
+      assets,
+    });
+    await runImport();
+    // Rewritten since its import, naming the same blobs: never trusted.
+    await env.RELEASES.put(
+      manifestKey(first.id),
+      JSON.stringify({ ...first.manifest, notes: "feat(core): rewritten" })
+    );
+    const second = await publishRelease({
+      notes: "feat(core): after it",
+      assets,
+    });
+    const { store, reads } = countingStore();
+
+    const result = await runImport(store);
+
+    // Most of its blobs the first's, as a merge leaves them.
+    const shared = [...second.blobs.keys()].filter((key) =>
+      first.blobs.has(key)
+    );
+    expect(shared.length).toBeGreaterThan(0);
+    expect({
+      imported: result.imported.includes(second.id),
+      // Each read whole: nothing checked before counts.
+      readWhole: [...second.blobs.keys()].every(
+        (key) => (reads.get(key) ?? 0) === 1
+      ),
+    }).toStrictEqual({ imported: true, readWhole: true });
+  });
+
   it("imports a release in one run, and one sharing most of its blobs by reading only its new ones", async () => {
+    // Some release imported before them, whatever ran before this.
+    await publishRelease({ notes: "feat(core): before the two" });
+    await runImport();
     const token = crypto.randomUUID();
     const first = await publishRelease({
       notes: "feat(core): first of two",
@@ -653,21 +698,23 @@ CREATE TABLE t (id TEXT);`,
     expect({
       blobs: first.blobs.size,
       firstImported: firstRun.imported.includes(first.id),
-      // Its manifest and each blob, read once: nothing imported holds them.
+      // Its manifest and each blob, read once: nothing imported holds them;
+      // and the manifest of the release imported before it.
       firstRequests: firstReads + firstHeads,
       secondImported: secondRun.imported.includes(second.id),
       fresh: fresh.length,
-      // Its manifest and its new blobs read; the rest by their heads alone.
+      // Its manifest, the first's, and its new blobs read; the rest by
+      // their heads alone.
       secondReads: allReads(reads) - firstReads,
       freshReadOnce: fresh.every((key) => reads.get(key) === 1),
       secondHeads: allReads(heads) - firstHeads,
     }).toStrictEqual({
       blobs: 1154,
       firstImported: true,
-      firstRequests: 1155,
+      firstRequests: 1156,
       secondImported: true,
       fresh: 76,
-      secondReads: 77,
+      secondReads: 78,
       freshReadOnce: true,
       secondHeads: 1154 - 76,
     });
@@ -954,7 +1001,7 @@ CREATE TABLE t (id TEXT);`,
       // Each read again: checked from the start.
       readAgain: checked.every((key) => reads.get(key) === 2),
       second: second.imported.includes(release.id),
-      note: row?.manifest.includes("feat(core): after"),
+      note: row?.notes.includes("feat(core): after"),
     }).toStrictEqual({
       first: true,
       checkedSome: true,

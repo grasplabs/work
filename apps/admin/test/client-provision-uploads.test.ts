@@ -247,18 +247,30 @@ describe("provisioning a placed client", () => {
           },
           bindsConnect
         );
-        await startClientRelease(db, staff, await attempt(clientId), {
-          releaseId: second.releaseId,
-        });
+        await startClientRelease(
+          db,
+          env.RELEASES,
+          staff,
+          await attempt(clientId),
+          {
+            releaseId: second.releaseId,
+          }
+        );
       } else {
         await db
           .update(clients)
           .set({ generation: 2, rotatedAt: new Date() })
           .where(eq(clients.id, clientId));
-        await startClientRelease(db, staff, await attempt(clientId), {
-          again: true,
-          what: "secrets",
-        });
+        await startClientRelease(
+          db,
+          env.RELEASES,
+          staff,
+          await attempt(clientId),
+          {
+            again: true,
+            what: "secrets",
+          }
+        );
       }
       if (stale === "always") {
         cloudflare.coreOf(clientId).connectAnswering = before;
@@ -350,9 +362,15 @@ describe("provisioning a placed client", () => {
         { notes: "feat(core): second" },
         bindsConnect
       );
-      await startClientRelease(db, staff, await attempt(clientId), {
-        releaseId: second.releaseId,
-      });
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        staff,
+        await attempt(clientId),
+        {
+          releaseId: second.releaseId,
+        }
+      );
       const rerun = await attempt(clientId);
       let stopped: unknown = null;
       let whileOld: string | null = null;
@@ -429,7 +447,7 @@ describe("provisioning a placed client", () => {
       },
       bindsConnect
     );
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     const rerun = await attempt(clientId);
@@ -507,7 +525,7 @@ describe("provisioning a placed client", () => {
       { notes: "feat(core): second" },
       bindsConnect
     );
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     const rerun = await attempt(clientId);
@@ -997,9 +1015,15 @@ describe("provisioning a placed client", () => {
       const { clientId } = await liveClient(first);
       const before = await operationOf(clientId);
       const second = await importRelease({ notes: "feat(core): second" });
-      await startClientRelease(db, staff, await attempt(clientId), {
-        releaseId: second.releaseId,
-      });
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        staff,
+        await attempt(clientId),
+        {
+          releaseId: second.releaseId,
+        }
+      );
       // What the change before it sent, as a run that died left it marked.
       await db
         .update(clientProvisions)
@@ -1052,7 +1076,7 @@ describe("provisioning a placed client", () => {
       .where(eq(clientWorkers.clientId, clientId));
     // Connect's code the same: its upload is too, and isn't sent.
     const second = await importRelease({ notes: "feat(core): second" });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     const uploads = cloudflare.calls.filter(isScriptUpload).length;

@@ -139,6 +139,7 @@ import { databaseMigrations, migrateDatabases } from "../deploy/migrations.ts";
 import { modelsBucketOf, syncModelFiles } from "../deploy/model-files.ts";
 import type { ModelFilesSynced } from "../deploy/model-files.ts";
 import { importedAfter, importedManifest } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
 import {
   assetsReady,
   registerHostname,
@@ -655,14 +656,15 @@ export const provisionOf = async (db: AdminDatabase, clientId: string) =>
  */
 const assertCanGo = async (
   db: AdminDatabase,
+  store: ManifestStore,
   operation: { releaseId: string; progress: string | null },
   target: string,
   rollback: boolean
 ): Promise<void> => {
   const running = operation.releaseId;
   const [from, to] = await Promise.all([
-    importedManifest(db, running),
-    importedManifest(db, target),
+    importedManifest(db, store, running),
+    importedManifest(db, store, target),
   ]);
   if (to === null) {
     throw new ProvisionOperationError(
@@ -719,6 +721,7 @@ const assertCanGo = async (
  */
 const switchProvisionRelease = async (
   db: AdminDatabase,
+  store: ManifestStore,
   actor: Actor,
   held: HeldClient,
   operation: Operation,
@@ -737,7 +740,7 @@ const switchProvisionRelease = async (
   if (client?.status !== "provisioning" || operation.status === "done") {
     throw changed;
   }
-  await assertCanGo(db, operation, releaseId, false);
+  await assertCanGo(db, store, operation, releaseId, false);
   await actIfChanged(
     db,
     actor,
@@ -789,6 +792,7 @@ const switchProvisionRelease = async (
  */
 export const startClientProvision = async (
   db: AdminDatabase,
+  store: ManifestStore,
   actor: Actor,
   held: HeldClient,
   releaseId: string
@@ -817,7 +821,7 @@ export const startClientProvision = async (
     throw new Error(`${clientId} has no operation after starting one`);
   }
   if (operation.releaseId !== releaseId) {
-    await switchProvisionRelease(db, actor, held, operation, releaseId);
+    await switchProvisionRelease(db, store, actor, held, operation, releaseId);
   } else if (operation.runId !== held.runId && operation.status !== "done") {
     // Resumed by this runner, the one that holds it: running from now,
     // so how long it goes without a step recorded is this run's
@@ -941,6 +945,7 @@ export const startedAs = (started: {
  */
 export const startClientRelease = async (
   db: AdminDatabase,
+  store: ManifestStore,
   actor: Actor,
   held: HeldClient,
   {
@@ -1020,7 +1025,7 @@ export const startClientRelease = async (
       change: operation.change,
     };
   }
-  await assertCanGo(db, operation, target, rollback === true);
+  await assertCanGo(db, store, operation, target, rollback === true);
   // Run again, it goes on from what it went on from; a new release, from
   // what every Worker was seen running, or, split between releases (a
   // change that stopped part way), the last whole release carried forward,
@@ -1686,6 +1691,7 @@ const secretsOf = async (context: ProvisionContext, loaded: Loaded, app: App) =>
  */
 const load = async (
   db: AdminDatabase,
+  store: ManifestStore,
   held: HeldClient,
   operation: Operation
 ): Promise<Omit<Loaded, "ownNamespace">> => {
@@ -1723,7 +1729,7 @@ const load = async (
       `${held.clientId} is offboarded`
     );
   }
-  const manifest = await importedManifest(db, operation.releaseId);
+  const manifest = await importedManifest(db, store, operation.releaseId);
   if (manifest === null) {
     throw new ProvisionOperationError(
       "release_not_imported",
@@ -2058,7 +2064,11 @@ const syncClientModelFiles = async (
   const previous =
     operation.previousReleaseId === null
       ? null
-      : await importedManifest(context.db, operation.previousReleaseId);
+      : await importedManifest(
+          context.db,
+          context.store,
+          operation.previousReleaseId
+        );
   return await syncModelFiles(
     context,
     {
@@ -2738,6 +2748,7 @@ const freshConnectVersion = async (
  */
 const laterOf = async (
   db: AdminDatabase,
+  store: ManifestStore,
   manifest: ReleaseManifest,
   answer: ProvisionProbe
 ): Promise<ReleaseManifest[]> => {
@@ -2748,7 +2759,7 @@ const laterOf = async (
       return at !== null && at !== migrations.at(-1)?.name;
     }
   );
-  return elsewhere ? await importedAfter(db, manifest.releaseId) : [];
+  return elsewhere ? await importedAfter(db, store, manifest.releaseId) : [];
 };
 
 /** How long core's signed probe may take, its body included. */
@@ -2850,7 +2861,7 @@ const probe = async (
     clientId: held.clientId,
     version,
     release: loaded.manifest,
-    later: await laterOf(db, loaded.manifest, answer),
+    later: await laterOf(db, context.store, loaded.manifest, answer),
     bindings: privateBindings(
       workerOf(loaded.manifest, "core"),
       workerOf(loaded.manifest, "connect")
@@ -3256,6 +3267,7 @@ const inventoryOf = async (
  */
 const assertMovable = async (
   db: AdminDatabase,
+  store: ManifestStore,
   operation: Operation
 ): Promise<void> => {
   const from = operation.previousReleaseId;
@@ -3264,6 +3276,7 @@ const assertMovable = async (
   }
   await assertCanGo(
     db,
+    store,
     { releaseId: from, progress: operation.progress },
     operation.releaseId,
     false
@@ -3295,7 +3308,7 @@ const phaseWork: Readonly<
 > = {
   preflight: async (context, loaded, at) => {
     const { api, db } = context;
-    await assertMovable(db, loaded.operation);
+    await assertMovable(db, context.store, loaded.operation);
     await validate(context, loaded);
     at.step = "resources";
     const inventory = await ensureClientResources(
@@ -3447,7 +3460,7 @@ export const runOperationPhase = async (
       );
     }
     const loaded: Loaded = {
-      ...(await load(db, held, operation)),
+      ...(await load(db, context.store, held, operation)),
       ownNamespace,
     };
     const working = afterInstall.has(phase)

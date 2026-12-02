@@ -301,7 +301,7 @@ const start = async (
   }
   const running = runningRelease(client);
   try {
-    await startClientRelease(db, "system", held, {
+    await startClientRelease(db, env.RELEASES, "system", held, {
       releaseId,
       again: running === releaseId,
       what: client.rotationPending ? "settings_and_secrets" : "secrets",
@@ -523,7 +523,7 @@ const putBack = async ({
 }: Restoring): Promise<Outcome> => {
   try {
     if (!started) {
-      await startClientRelease(context.db, "system", held, {
+      await startClientRelease(context.db, context.store, "system", held, {
         rollback: true,
         cause,
       });
