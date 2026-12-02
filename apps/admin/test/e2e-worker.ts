@@ -102,6 +102,8 @@ const namespace = cloudflare.dispatcher(
   clientsNamespace("production")
 );
 Reflect.set(adminEnv.DISPATCHER, "get", namespace.get);
+// And the router, as the admin's service binding reaches it, likewise.
+Reflect.set(adminEnv.ROUTER, "fetch", cloudflare.router);
 
 /** The organizations seed's cores, by client, kept as the fake is. */
 const coresKey = Symbol.for("grasp-os.admin-e2e.cores");

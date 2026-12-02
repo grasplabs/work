@@ -7,7 +7,7 @@
  * the page reads the snapshot again to show what changed.
  *
  * Only one delivery is built: straight to the company's core, through
- * the router's route with the router secret, as the kickoff and the
+ * the router (src/clients/client-core.ts), as the kickoff and the
  * snapshot are asked (src/clients/kickoff.ts). An on-prem core, which
  * only connects out, will fetch its pending commands instead; that is a
  * second delivery behind `deliverCommand`, with the same envelope.
@@ -28,12 +28,11 @@ import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { routerSecretHeader } from "@grasp-os/shared/router";
 import { z } from "zod";
 
 import type { Staff } from "../access.ts";
+import type { ClientCore } from "./admin-call.ts";
 import { clientCore } from "./client-core.ts";
-import type { ClientCore } from "./client-core.ts";
 
 /** How long the company's core may take to apply a command: drawing a piece of work again only queues it. */
 export const commandTimeoutMs = 30_000;
@@ -147,13 +146,11 @@ const postDirectly = async (
       method: "POST",
       headers: {
         "content-type": "application/json",
-        [routerSecretHeader]: core.routerSecret,
         [platformUpdateSignatureHeader]: signature,
       },
       body,
-      // Never followed: a redirect would send the signed command and the
-      // router secret wherever it points. A 3xx isn't ok, so it reads as
-      // not answered.
+      // Never followed: a redirect would send the signed command wherever
+      // it points. A 3xx isn't ok, so it reads as not answered.
       redirect: "manual",
       signal,
     }

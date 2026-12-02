@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { clientDeploys, clients } from "../src/db/schema.ts";
-import { mappedRoute } from "../src/deploy/router.ts";
 import { offboardPlacedClient } from "../src/hosting/offboarding.ts";
 import {
   runClientProvision,
@@ -30,6 +29,7 @@ import {
   walk,
   expectedOf,
   crashedAt,
+  mappedRoute,
 } from "./client-provision-harness.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { pin } from "./edge.ts";

@@ -3,7 +3,7 @@
  * chat and its MCP all read the same organizations from here. Each client's
  * core answers what it holds at `adminSnapshotPath` (core's
  * src/admin-snapshot.ts), asked as the grid asks for the onboarding summary
- * (onboarding.ts): through the router's route with the router secret,
+ * (onboarding.ts): through the router (src/clients/client-core.ts),
  * signed with the key both derive from the client's admin call secret, here for
  * the admin's purpose alone, and naming the staff member Access let in,
  * whom core's audit log records as the reader.
@@ -46,7 +46,6 @@ import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { routerSecretHeader } from "@grasp-os/shared/router";
 import { sql } from "drizzle-orm";
 
 import type { Staff } from "../access.ts";
@@ -57,13 +56,12 @@ import type { Crm } from "../crm/crm.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clientAdminReads } from "../db/schema.ts";
-import { deploySecrets, ifStored } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
-import { clientAdminCallSecret } from "../deploy/secrets.ts";
-import type { DeploySecrets } from "../deploy/secrets.ts";
 import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
+import { adminCallOf } from "./admin-call.ts";
+import { answeredByCore } from "./core-address.ts";
 import type { CoreAddress } from "./core-address.ts";
-import { clientGrid, healthTimeoutMs, routeOf } from "./grid.ts";
+import { clientGrid, healthTimeoutMs } from "./grid.ts";
 import type { GridRow } from "./grid.ts";
 
 const encoder = new TextEncoder();
@@ -118,7 +116,6 @@ export type ClientAdmin =
 /** What asking a client's core for its snapshot takes. */
 export interface AdminSnapshotRequestOptions {
   core: CoreAddress;
-  routerSecret: string;
   /** The client's admin call secret, the signing key's source. */
   callSecret: string;
   /** The staff member asking, as Access verified them. */
@@ -126,10 +123,11 @@ export interface AdminSnapshotRequestOptions {
   signal: AbortSignal;
 }
 
-/** The code for a core's answer that isn't OK. */
-const statusError = (status: number): AdminReadError => {
+/** The code for an answer that isn't OK: core's, or the router's own (`answeredByCore`). */
+const statusError = (response: Response): AdminReadError => {
+  const { status } = response;
   if (status === 404) {
-    return "not_served";
+    return answeredByCore(response) ? "not_served" : "no_route";
   }
   if (status === 401 || status === 403) {
     return "refused";
@@ -144,7 +142,6 @@ const statusError = (status: number): AdminReadError => {
  */
 export const adminSnapshotOf = async ({
   core,
-  routerSecret,
   callSecret,
   staff,
   signal,
@@ -164,7 +161,6 @@ export const adminSnapshotOf = async ({
     method: "POST",
     headers: {
       "content-type": "application/json",
-      [routerSecretHeader]: routerSecret,
       [platformUpdateSignatureHeader]: signature,
     },
     body,
@@ -176,7 +172,7 @@ export const adminSnapshotOf = async ({
   });
   if (!response.ok) {
     await response.body?.cancel();
-    return { error: statusError(response.status) };
+    return { error: statusError(response) };
   }
   let answer: unknown = undefined;
   try {
@@ -194,8 +190,6 @@ export const adminSnapshotOf = async ({
 interface ReadSources {
   env: Env;
   staff: Staff;
-  /** The keys clients' secrets derive from; null when Secrets Store doesn't have them. */
-  secrets: DeploySecrets | null;
   timeoutMs: number;
 }
 
@@ -209,40 +203,23 @@ export type ReadOutcome =
  * this is called, never throwing.
  */
 const readClient = async (
-  { env, staff, secrets, timeoutMs }: ReadSources,
+  { env, staff, timeoutMs }: ReadSources,
   row: GridRow
 ): Promise<ReadOutcome> => {
   if (row.status !== "active") {
     return { error: "not_deployed" };
   }
-  if (secrets === null) {
-    return { error: "unconfigured" };
-  }
   const limit = deadline(timeoutMs);
   try {
     return await Promise.race([
       (async (): Promise<ReadOutcome> => {
-        const route = await routeOf(
-          env.ROUTER_HOSTS,
-          secrets.routerKey,
-          row.id,
-          row.hostname,
-          env.DISPATCHER
-        );
-        if (route === "no_route") {
-          return { error: "no_route" };
-        }
-        if (route === "unknown") {
+        const call = await adminCallOf(env, row.id);
+        if (call === null) {
           return { error: "unconfigured" };
         }
         const read = await adminSnapshotOf({
-          core: route.core,
-          routerSecret: route.secret,
-          callSecret: await clientAdminCallSecret(
-            secrets,
-            row.id,
-            route.generation
-          ),
+          core: call.address,
+          callSecret: call.callSecret,
           staff,
           signal: limit.signal,
         });
@@ -386,20 +363,17 @@ export const clientAdmins = async (
   const db = adminDatabase(env.DB);
   const grid = await clientGrid(env, only);
   const known = grid.filter(({ status }) => status !== "offboarded");
-  const [lastAnswered, secrets, key, links, attio, companyLinks] =
-    await Promise.all([
-      lastAnswers(db),
-      ifStored(async (): Promise<DeploySecrets> => await deploySecrets(env)),
-      stripeKey(env),
-      stripeLinks(db),
-      attioKey(env),
-      attioLinks(db),
-    ]);
+  const [lastAnswered, key, links, attio, companyLinks] = await Promise.all([
+    lastAnswers(db),
+    stripeKey(env),
+    stripeLinks(db),
+    attioKey(env),
+    attioLinks(db),
+  ]);
   const askedAt = new Date();
   const sources: ReadSources = {
     env,
     staff,
-    secrets,
     timeoutMs: options.timeoutMs,
   };
   // Each client's deadline starts inside its turn, not here: time spent
@@ -472,14 +446,10 @@ export const clientSnapshots = async (
   const db = adminDatabase(env.DB);
   const grid = await clientGrid(env);
   const active = grid.filter(({ status }) => status === "active");
-  const secrets = await ifStored(
-    async (): Promise<DeploySecrets> => await deploySecrets(env)
-  );
   const askedAt = new Date();
   const sources: ReadSources = {
     env,
     staff,
-    secrets,
     timeoutMs: options.timeoutMs,
   };
   const read = await eachLimited(

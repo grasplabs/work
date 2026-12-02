@@ -4,8 +4,8 @@
  * deck together, which its onboarding does in the background, and read
  * where it stands until it is in; then the page draws it as one HTML file
  * (src/clients/deck-html.ts) to present or print. The admin asks as it
- * asks for the kickoff (src/clients/kickoff.ts): through the router's
- * route with the router secret, signed with the key both derive from that
+ * asks for the kickoff (src/clients/kickoff.ts): through the router
+ * (src/clients/client-core.ts), signed with the key both derive from that
  * client's admin call secret for this purpose alone, naming the staff member
  * Access let in, whom core's audit log records.
  *
@@ -29,7 +29,6 @@ import type {
   AdminDeckView,
 } from "@grasp-os/shared/opportunity-deck";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { routerSecretHeader } from "@grasp-os/shared/router";
 import { z } from "zod";
 
 import type { Staff } from "../access.ts";
@@ -112,12 +111,11 @@ export const askDeck = async (
             method: "POST",
             headers: {
               "content-type": "application/json",
-              [routerSecretHeader]: core.routerSecret,
               [platformUpdateSignatureHeader]: signature,
             },
             body,
-            // Never followed: a redirect would send the signed body and
-            // the router secret wherever it points.
+            // Never followed: a redirect would send the signed body wherever
+            // it points.
             redirect: "manual",
             signal: limit.signal,
           }

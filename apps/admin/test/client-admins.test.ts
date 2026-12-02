@@ -267,7 +267,7 @@ describe("every client's admin snapshot", () => {
     });
   });
 
-  it("asks each core signed with the key its auth secret gives for the admin, naming the staff member Access let in", async () => {
+  it("asks each core signed with the key its admin call secret gives for the snapshot, naming the staff member Access let in", async () => {
     const release = await importedRelease("feat(core): signed for");
     const acme = await liveClient(release);
 
@@ -280,6 +280,30 @@ describe("every client's admin snapshot", () => {
       state: entryOf(read, acme.clientId)?.state,
       readers: acme.core.adminReaders,
     }).toStrictEqual({ state: "answered", readers: ["ada@grasp.test"] });
+  });
+
+  it("asks each core through the router, carrying no router secret of its own, signed at the generation it runs: the one before a rotation until a deploy makes it live", async () => {
+    const release = await importedRelease("feat(core): through the router");
+    const acme = await liveClient(release);
+    // Rotated, and no deploy has taken the new generation to its core yet.
+    await db
+      .update(clients)
+      .set({ generation: 2, rotatedAt: new Date() })
+      .where(eq(clients.id, acme.clientId));
+
+    const read = await callServerFn(fetchClientAdmins, undefined, {
+      email: "ada@grasp.test",
+    });
+
+    expect({
+      state: entryOf(read, acme.clientId)?.state,
+      routed: cloudflare
+        .routerCalls()
+        .filter(
+          ({ url }) => new URL(url).host === `${acme.clientId}.grasp.test`
+        )
+        .map(({ routerSecret }) => routerSecret),
+    }).toStrictEqual({ state: "answered", routed: [null] });
   });
 
   it("reads one client alone for its page", async () => {

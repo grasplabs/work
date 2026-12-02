@@ -1,48 +1,20 @@
 /**
- * Where one client's core is, to ask it directly: through the router's
- * route with the router secret, signing with that client's admin call secret
- * for one purpose (src/clients/kickoff.ts, src/clients/commands.ts).
+ * Where one live client's core is, to ask it directly (src/clients/
+ * kickoff.ts, src/clients/commands.ts), as the admin calls any
+ * (`adminCallOf`).
  */
 import "@tanstack/react-start/server-only";
-import { deploySecrets, ifStored } from "../deploy/context.ts";
-import { clientAdminCallSecret } from "../deploy/secrets.ts";
-import type { DeploySecrets } from "../deploy/secrets.ts";
-import type { CoreAddress } from "./core-address.ts";
-import { clientGrid, routeOf } from "./grid.ts";
+import { adminCallOf } from "./admin-call.ts";
+import type { ClientCore } from "./admin-call.ts";
+import { clientGrid } from "./grid.ts";
 
-/** One client's core, and the secrets to reach and sign for it. */
-export interface ClientCore {
-  address: CoreAddress;
-  routerSecret: string;
-  callSecret: string;
-}
-
-/** Where client `clientId`'s core is, and the secret to sign for it with; null when it can't be asked. */
+/** Client `clientId`'s core, while it's live (`adminCallOf`); null when it isn't, or can't be asked. */
 export const clientCore = async (
   env: Env,
   clientId: string
 ): Promise<ClientCore | null> => {
   const grid = await clientGrid(env, clientId);
-  const row = grid.find(({ status }) => status === "active");
-  const secrets = await ifStored(
-    async (): Promise<DeploySecrets> => await deploySecrets(env)
-  );
-  if (row === undefined || secrets === null) {
-    return null;
-  }
-  const route = await routeOf(
-    env.ROUTER_HOSTS,
-    secrets.routerKey,
-    row.id,
-    row.hostname,
-    env.DISPATCHER
-  );
-  if (route === "no_route" || route === "unknown") {
-    return null;
-  }
-  return {
-    address: route.core,
-    routerSecret: route.secret,
-    callSecret: await clientAdminCallSecret(secrets, row.id, route.generation),
-  };
+  return grid.some(({ status }) => status === "active")
+    ? await adminCallOf(env, clientId)
+    : null;
 };

@@ -31,7 +31,6 @@ import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { routerSecretHeader } from "@grasp-os/shared/router";
 import { z } from "zod";
 
 import type { Staff } from "../access.ts";
@@ -152,13 +151,12 @@ export const askKickoff = async (
             method: "POST",
             headers: {
               "content-type": "application/json",
-              [routerSecretHeader]: core.routerSecret,
               [platformUpdateSignatureHeader]: signature,
             },
             body,
-            // Never followed: a redirect would send the signed body, the
-            // transcript and the router secret wherever it points. A 3xx
-            // isn't ok, so it reads as not answered.
+            // Never followed: a redirect would send the signed body and the
+            // transcript wherever it points. A 3xx isn't ok, so it reads as
+            // not answered.
             redirect: "manual",
             signal: limit.signal,
           }

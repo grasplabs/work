@@ -19,7 +19,7 @@ import type { GridRow, LiveOptions } from "../src/clients/grid.ts";
 import { act, adminDatabase } from "../src/db/act.ts";
 import { clients } from "../src/db/schema.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { livePlacedClient, placedRelease, scriptsOf } from "./placed.ts";
+import { livePlacedClient, placedRelease } from "./placed.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
 
 const token = "test-deployer-token-grid-4b7d21";
@@ -137,13 +137,12 @@ describe("the client grid", () => {
     });
   });
 
-  it("reaches a core in the clients' dispatch namespace through it, by the script its hostname's entry names, and no other, never a core's own workers.dev", async () => {
-    const release = await importedRelease("feat(core): in the namespace");
+  it("reaches a core through the router, at its hostname, as everyone's request does: no route once the map lacks it, unreachable while the router can't reach it", async () => {
+    const release = await importedRelease("feat(core): through the router");
     const acme = await liveClient(release);
     const host = `${acme.clientId}.grasp.test`;
     const entry = await env.ROUTER_HOSTS.get(host, "json");
     const { generation } = z.object({ generation: z.int() }).parse(entry);
-    const { core: script } = await scriptsOf(acme.clientId);
 
     const reached = await gridLive(env, uncached);
     // Then its entry names a script the namespace doesn't have.
@@ -156,44 +155,23 @@ describe("the client grid", () => {
       })
     );
     const gone = await gridLive(env, uncached);
-    // Then its entry names a core on its own workers.dev, over the internet.
-    const ownOrigin = "https://grasp-core.grasp-own.workers.dev";
-    await env.ROUTER_HOSTS.put(
-      host,
-      JSON.stringify({
-        clientId: acme.clientId,
-        coreUrl: ownOrigin,
-        generation,
-      })
-    );
-    const own = await gridLive(env, uncached);
+    // Then the map has no entry for it.
+    await env.ROUTER_HOSTS.delete(host);
+    const unmapped = await gridLive(env, uncached);
 
-    const dispatched = cloudflare.dispatched();
-    const overTheInternet = vi
-      .mocked(fetch)
-      .mock.calls.filter(
-        ([input]) =>
-          new URL(input instanceof Request ? input.url : input).origin ===
-          ownOrigin
-      );
     expect({
       reached: reached[acme.clientId]?.reach,
       gone: gone[acme.clientId]?.reach,
-      own: own[acme.clientId]?.reach,
-      // To its own script, at its hostname, and never anywhere else.
-      reachedIt: dispatched.some(
-        ({ script: to, url }) => to === script && new URL(url).host === host
-      ),
-      onlyIt: dispatched.every(({ script: to }) => to === script),
-      overTheInternet: overTheInternet.length,
+      unmapped: unmapped[acme.clientId]?.reach,
+      // Its health asked at its hostname, through the router alone.
+      asked: cloudflare
+        .routerCalls()
+        .filter(({ url }) => url === `https://${host}/health`).length,
     }).toStrictEqual({
       reached: "reachable",
       gone: "unreachable",
-      // Never asked: only the namespace reaches a core.
-      own: "unknown",
-      reachedIt: true,
-      onlyIt: true,
-      overTheInternet: 0,
+      unmapped: "no_route",
+      asked: 3,
     });
   });
 

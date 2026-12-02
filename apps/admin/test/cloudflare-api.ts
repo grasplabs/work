@@ -38,6 +38,7 @@ import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { gatewayScriptOf } from "@grasp-os/shared/connect-gateway";
 import { whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
+import { requestIdHeader } from "@grasp-os/shared/http";
 import {
   clientsNamespace,
   platformWorkerName,
@@ -73,7 +74,11 @@ import {
   provisionProbeRequestSchema,
 } from "@grasp-os/shared/provision-probe";
 import type { ProvisionProbe } from "@grasp-os/shared/provision-probe";
-import { routerHostKey, routerHostSchema } from "@grasp-os/shared/router";
+import {
+  routerHostKey,
+  routerHostSchema,
+  routerSecretHeader,
+} from "@grasp-os/shared/router";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
@@ -1222,6 +1227,8 @@ export const fakeCloudflareApi = (token: string) => {
   /** The requests a redirect sent elsewhere, with the router secret they carried. */
   const redirected: { url: string; routerSecret: string | null }[] = [];
   const dispatched: { namespace: string; script: string; url: string }[] = [];
+  /** Each request the router got through the admin's binding: its URL, and the router secret it carried itself, if any. */
+  const routerCalls: { url: string; routerSecret: string | null }[] = [];
 
   /** Whose token a call carries: the deployer's. */
   const callers = new Map([[`Bearer ${token}`, deployerEmail]]);
@@ -1451,7 +1458,11 @@ export const fakeCloudflareApi = (token: string) => {
           throw error;
         }
       }
-      return await coreAnswer(request, url, worker);
+      // Tagged with a request ID, as core tags every answer it makes.
+      const answered = await coreAnswer(request, url, worker);
+      const tagged = new Response(answered.body, answered);
+      tagged.headers.set(requestIdHeader, crypto.randomUUID());
+      return tagged;
     } finally {
       const left = (coreLoad.now.get(clientId) ?? 1) - 1;
       if (left === 0) {
@@ -1528,6 +1539,38 @@ export const fakeCloudflareApi = (token: string) => {
       })
     );
     return routed[0];
+  };
+
+  /**
+   * The router, as the admin's service binding reaches it: a client's
+   * hostname answers as the router routes it (`routedCore`), with the
+   * router secret its core runs with in place of any the request carried.
+   * Its own answers, untagged, as the router's are: 404 for a hostname
+   * the map doesn't route, 502 for an entry whose core it can't reach.
+   */
+  const router = async (
+    input: RequestInfo | URL,
+    init?: RequestInit
+  ): Promise<Response> => {
+    const request = new Request(input, init);
+    routerCalls.push({
+      url: request.url,
+      routerSecret: request.headers.get(routerSecretHeader),
+    });
+    const url = new URL(request.url);
+    if ((await env.ROUTER_HOSTS.get(routerHostKey(url.hostname))) === null) {
+      return new Response("Not found", { status: 404 });
+    }
+    const core = await routedCore(url);
+    if (core === undefined) {
+      return new Response("Bad gateway", { status: 502 });
+    }
+    const headers = new Headers(request.headers);
+    headers.set(
+      routerSecretHeader,
+      core.live.secrets.get("ROUTER_SECRET") ?? ""
+    );
+    return await workerAnswer(new Request(request, { headers }), url, core);
   };
 
   /** What the API, or a client's hostname through the router, answers `fetch(input, init)` with. */
@@ -1663,6 +1706,7 @@ export const fakeCloudflareApi = (token: string) => {
     adminReads.peak = 0;
     redirected.length = 0;
     dispatched.length = 0;
+    routerCalls.length = 0;
   };
 
   return {
@@ -1670,6 +1714,11 @@ export const fakeCloudflareApi = (token: string) => {
     fetch: answerFetch,
     /** The dispatch namespace `name`, as the router and the admin bind it. */
     dispatcher,
+    /** The router, as the admin's service binding reaches it. */
+    router,
+    /** Every request the router got through the admin's binding, in this test. */
+    routerCalls: (): readonly { url: string; routerSecret: string | null }[] =>
+      routerCalls,
     /** Every request a namespace's script got through `dispatcher`, in this test. */
     dispatched: (): readonly {
       namespace: string;
