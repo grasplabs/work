@@ -46,6 +46,7 @@
     "capnweb": "catalog:",
     "fflate": "catalog:",
     "parse5": "catalog:",
+    "postal-mime": "catalog:",
     "react-refresh": "catalog:",
     "saxes": "catalog:",
     "zod": "catalog:"
