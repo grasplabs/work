@@ -12,11 +12,11 @@ import { beforeEach } from "vite-plus/test";
 
 import { maxEgressResponseBytes } from "../src/egress.ts";
 import { sampleHost, storageHost } from "./fixtures/sample-connector.ts";
-import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
 import {
   sampleCookieHost,
   sampleCookieName,
 } from "./fixtures/sample-cookie-connector.ts";
+import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
 import {
   sampleLoginApiHost,
   sampleLoginPath,

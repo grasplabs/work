@@ -308,7 +308,9 @@ describe("events a connector declares", () => {
       outbox: await outboxed(),
       // The app's own key, on its own host, for every request.
       keys: [
-        ...new Set(internet.sent.map(({ headers }) => headers[sampleDealsHeader])),
+        ...new Set(
+          internet.sent.map(({ headers }) => headers[sampleDealsHeader])
+        ),
       ],
     }).toStrictEqual({
       primed: [],
@@ -357,8 +359,8 @@ describe("events a connector declares", () => {
     expect({
       first: first.length,
       more: [more.poll_at, more.repolls],
-      all: (await outboxed()).map(({ payload }) =>
-        z.object({ id: z.number() }).parse(payload).id
+      all: (await outboxed()).map(
+        ({ payload }) => z.object({ id: z.number() }).parse(payload).id
       ),
       caughtUp: [caughtUp.poll_at, caughtUp.repolls],
     }).toStrictEqual({
@@ -378,10 +380,18 @@ describe("events a connector declares", () => {
     await sync([listener(crm)]);
     later();
     // Reopened, then won again.
-    Object.assign(first, { status: "open", won_time: null, update_time: iso() });
+    Object.assign(first, {
+      status: "open",
+      won_time: null,
+      update_time: iso(),
+    });
     await sync([listener(crm)]);
     later();
-    Object.assign(first, { status: "won", won_time: iso(), update_time: iso() });
+    Object.assign(first, {
+      status: "won",
+      won_time: iso(),
+      update_time: iso(),
+    });
     await sync([listener(crm)]);
     later();
     await sync([listener(crm)]);
@@ -443,9 +453,7 @@ describe("events a connector declares", () => {
     [
       "with more than 100 events",
       answered({
-        events: Array.from({ length: 101 }, (_, at) =>
-          occurrence(`${at}@a`)
-        ),
+        events: Array.from({ length: 101 }, (_, at) => occurrence(`${at}@a`)),
       }),
     ],
     ["that is no answer", { result: "complete" }],
@@ -503,9 +511,7 @@ describe("events a connector declares", () => {
     await sync(listeners);
     const after = await theSource();
     const recorded = (await listening()).filter(({ action }) =>
-      ["connection.events.truncated", "connection.events.read"].includes(
-        action
-      )
+      ["connection.events.truncated", "connection.events.read"].includes(action)
     );
 
     expect({
@@ -717,7 +723,11 @@ describe("events a connector declares", () => {
       sent: appPaths().map((path) => path.split("?")[0]),
     }).toStrictEqual({
       polls: [
-        { name: "pipeline.deal.won", arguments: { pipeline: "7" }, cursor: null },
+        {
+          name: "pipeline.deal.won",
+          arguments: { pipeline: "7" },
+          cursor: null,
+        },
         {
           name: "pipeline.deal.won",
           arguments: { pipeline: "7" },
@@ -781,10 +791,7 @@ describe("events a connector declares", () => {
       .update(connections)
       .set({ serverKind: "connector", server: id, provider: id })
       .where(eq(connections.id, crm.id));
-    await sync([
-      listener(crm, `${id}/deal.won`),
-      listener(crm, dealWon),
-    ]);
+    await sync([listener(crm, `${id}/deal.won`), listener(crm, dealWon)]);
 
     await expect(sources()).resolves.toStrictEqual([]);
   });

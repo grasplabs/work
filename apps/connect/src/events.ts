@@ -927,9 +927,7 @@ const readDue = async (env: Env, budget: RequestBudget): Promise<void> => {
     .select({ source: eventSources, connection: connections })
     .from(eventSources)
     .innerJoin(connections, eq(connections.id, eventSources.connectionId))
-    .where(
-      and(lte(eventSources.pollAt, new Date()), not(unprimedSql))
-    )
+    .where(and(lte(eventSources.pollAt, new Date()), not(unprimedSql)))
     .orderBy(eventSources.pollAt)
     .limit(readsPerSync);
   for (const { source, connection } of due) {
