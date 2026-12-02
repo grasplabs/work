@@ -374,6 +374,11 @@ export interface DraftWrite extends DraftFailures {
   outcome: GateAnswer["outcome"];
   /** The newer revision, and who wrote it, with `superseded`. */
   supersededBy?: { revision: number; personId: string | null };
+  /**
+   * With `refused`: what changed in the kit since the App last built,
+   * when a platform release changed it (app-preview.ts `checked`).
+   */
+  kitChanges?: string;
 }
 
 /**
@@ -414,6 +419,8 @@ export interface DraftCheck {
    * code wrote with `console` there, the agent's calls included, which
    * fails nothing, and how many older lines were left out.
    */
+  /** As a write's (`DraftWrite.kitChanges`). */
+  kitChanges?: string;
   preview: {
     problems: PreviewProblem[];
     logs: ServerLog[];
@@ -558,6 +565,7 @@ export const checkedDraft = async (
     pages: reported(pages),
     server: reported(server),
     lint: reported(lint),
+    ...(gate.kitChanges === undefined ? {} : { kitChanges: gate.kitChanges }),
     preview,
   };
 };
@@ -568,9 +576,16 @@ export const checkedDraft = async (
  */
 const gateWritten = (
   gate: GateAnswer
-): Pick<DraftWrite, keyof DraftFailures | "outcome" | "supersededBy"> => {
+): Pick<
+  DraftWrite,
+  keyof DraftFailures | "outcome" | "supersededBy" | "kitChanges"
+> => {
   if ("builds" in gate) {
-    return { outcome: gate.outcome, ...writtenDiagnostics(gate.builds) };
+    return {
+      outcome: gate.outcome,
+      ...writtenDiagnostics(gate.builds),
+      ...(gate.kitChanges === undefined ? {} : { kitChanges: gate.kitChanges }),
+    };
   }
   return {
     outcome: gate.outcome,
@@ -1778,6 +1793,8 @@ interface Check {
   server: Build;
   /** Ultracite's rules, over the draft's TypeScript. */
   lint: Build;
+  /** As \`write\`'s: what a platform release changed in the App kit or the page SDK since the App last built, when the check fails after one. */
+  kitChanges?: string;
   preview: {
     problems: { source: "page" | "server"; at: string; kind: string; message: string; stack?: string }[];
     seen: boolean;
@@ -2016,6 +2033,8 @@ build: {
     outcome: "passed" | "refused" | "unchecked" | "superseded" | "pending";
     /** With \`superseded\`: the newer revision, and who wrote it. */
     supersededBy?: { revision: number; personId: string | null };
+    /** With \`refused\`, after a platform release changed the App kit or the page SDK since the App last built: what changed, newest first, each with the code to change (before → after). Read it when a finding names something the App imports from them. */
+    kitChanges?: string;
   }>;
   /**
    * Changes the App's definition in the draft, as the chat's definition
@@ -2054,6 +2073,8 @@ build: {
         diagnostics: Build["diagnostics"];
         leftOut: number;
         notChecked: { pages?: string };
+        /** As \`write\`'s. */
+        kitChanges?: string;
       }
   >;
   /**

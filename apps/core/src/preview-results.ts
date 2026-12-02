@@ -36,7 +36,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 5;
+export const previewResultFormat = 6;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -72,6 +72,12 @@ export interface PreviewResult {
    * App with no server code to seal.
    */
   readonly run?: BuildRun;
+  /**
+   * The kit surface it was built against (kit-changes.ts `kitSurface`):
+   * what the kit's changelog names since, a release's refusal of the
+   * draft hands the agent.
+   */
+  readonly kit: string;
 }
 
 /** A build kept, in whichever format. */

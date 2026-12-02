@@ -15,11 +15,12 @@
   "workers_dev": true,
   "preview_urls": false,
   // Durable Objects bundle their Drizzle migrations as text, and the Grasp
-  // skills (skills/) ship as text too.
+  // skills (skills/) and the App kit's changelog (src/kit-changes.ts) ship
+  // as text too.
   "rules": [
     {
       "type": "Text",
-      "globs": ["**/*.sql", "**/SKILL.md"],
+      "globs": ["**/*.sql", "**/SKILL.md", "**/app-kit/CHANGELOG.md"],
       "fallthrough": true,
     },
   ],

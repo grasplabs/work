@@ -12,11 +12,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { checkedDraft } from "../src/agent-builds.ts";
 import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { appPreview, draftWatch } from "../src/durable-objects.ts";
+import { kitChangesSince } from "../src/kit-changes.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -3141,6 +3143,59 @@ export const Route = createFileRoute("/")({ component: Desk });
       taken: rebuilt,
       said: "passed",
     });
+  });
+
+  it("names what the kit's changelog added since the last good build to a refusal after a release changed the kit, and nothing while the kit is the same", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await builder.api.apps.preview.open(app);
+    const broken = {
+      "src/routes/index.tsx": "export default function Desk( {",
+    };
+    // Refused on the kit the last good build was built with.
+    const sameKit = await previewOf(app).checked(
+      await writeDraft(builder, app, broken)
+    );
+    // As a release before left it: built against a kit surface the
+    // changelog no longer has as its newest, here one it never named.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", { ...kept, kit: "0000000000000000" });
+    });
+    await evictDurableObject(previewOf(app));
+    const revision = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {\n",
+    });
+    const afterRelease = await previewOf(app).checked(revision);
+    const checked = await checkedDraft(env, app, revision);
+    const fixed = await previewOf(app).checked(
+      await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskSaying("Fixed"),
+      })
+    );
+
+    expect({
+      sameKit: {
+        outcome: sameKit.outcome,
+        kitChanges: "kitChanges" in sameKit,
+      },
+      afterRelease: {
+        outcome: afterRelease.outcome,
+        kitChanges: "kitChanges" in afterRelease && afterRelease.kitChanges,
+      },
+      checked: checked.kitChanges,
+      fixed: { outcome: fixed.outcome, kitChanges: "kitChanges" in fixed },
+    }).toStrictEqual({
+      sameKit: { outcome: "refused", kitChanges: false },
+      // Every entry: the changelog never named that surface.
+      afterRelease: {
+        outcome: "refused",
+        kitChanges: kitChangesSince("0000000000000000"),
+      },
+      checked: kitChangesSince("0000000000000000"),
+      fixed: { outcome: "passed", kitChanges: false },
+    });
+    expect(kitChangesSince("0000000000000000")).toContain("## Starting point");
   });
 
   it("keeps the draft's last good build of the release before running while this release's gate refuses the draft as it was, says why, and takes the next build that passes; with that build's frame gone, opens on the App's version", async () => {

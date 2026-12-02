@@ -57,6 +57,7 @@ import type {
 } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
 import { inJurisdiction } from "./durable-objects.ts";
+import { kitChangesSince, kitSurface } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import {
@@ -1349,6 +1350,7 @@ export class AppPreview extends DurableObject<Env> {
         refresh: refreshOf(revision, frame.page, shows),
         graphs: graphsOfModules(Object.keys(frame.page.code.addresses)),
         ...(frame.run === undefined ? {} : { run: frame.run }),
+        kit: kitSurface,
       },
       generation
     );
@@ -1364,14 +1366,29 @@ export class AppPreview extends DurableObject<Env> {
    * a newer one was written before it built, never with that one's
    * findings; `pending` once the build wait passed (pages.ts
    * `buildWaitMs`): the build runs on, and the next to ask finds its
-   * verdict. `draft.conflict` for a revision the draft never reached.
+   * verdict. `draft.conflict` for a revision the draft never reached. A
+   * refusal names what changed in the kit since the last good build was
+   * built (`kitChanges`), when a release changed it since: what the agent
+   * fixing it reads beside the findings.
    */
   async checked(revision: number): Promise<GateAnswer> {
     const answered = await withinBuildWait(
       this.env,
       async () => await this.#checked(revision)
     );
-    return answered === "late" ? { revision, outcome: "pending" } : answered;
+    if (answered === "late") {
+      return { revision, outcome: "pending" };
+    }
+    const kept = this.#results.kept();
+    if (
+      !("builds" in answered) ||
+      answered.outcome !== "refused" ||
+      kept === undefined
+    ) {
+      return answered;
+    }
+    const kitChanges = kitChangesSince(kept.kit);
+    return kitChanges === undefined ? answered : { ...answered, kitChanges };
   }
 
   /**
