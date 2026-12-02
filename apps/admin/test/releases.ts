@@ -219,7 +219,6 @@ export const buildRelease = async (
           "ROUTER_SECRET",
           "BETTER_AUTH_SECRET",
           "CAPABILITY_SIGNING_KEY",
-          "ADMIN_CALL_SECRET",
           ...(spec.coreSecrets ?? []),
         ],
         durableObjectMigrations: (spec.durableObjectMigrations ?? ["v1"]).map(

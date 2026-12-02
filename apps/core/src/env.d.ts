@@ -199,6 +199,8 @@ interface __BaseEnv_Env {
   LIVE_READ_LIMITS?: string;
   /** The router secret before the current one, while rotating (src/router-secret.ts). */
   ROUTER_SECRET_PREVIOUS?: string;
+  /** What the admin's calls are signed from; unset on premises, where core refuses them (src/console-signed.ts). */
+  ADMIN_CALL_SECRET?: string;
   /** The admin's call secret before the current one, while rotating (src/console-signed.ts). */
   ADMIN_CALL_SECRET_PREVIOUS?: string;
   /** Local dev only (src/router-secret.ts). */

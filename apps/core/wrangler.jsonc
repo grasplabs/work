@@ -73,10 +73,12 @@
   // BETTER_AUTH_SECRET signs session cookies
   // and encrypts sign-in state. CAPABILITY_SIGNING_KEY is shared with
   // connect: core signs the capability every call to connect carries.
-  // ADMIN_CALL_SECRET is what the admin's calls are signed from
-  // (src/console-signed.ts); while it rotates, core also accepts
-  // ADMIN_CALL_SECRET_PREVIOUS (optional). A core on its own premises has
-  // no admin and is set none: it refuses every admin call.
+  //
+  // What the admin's calls are signed from, ADMIN_CALL_SECRET
+  // (src/console-signed.ts), is not listed here either: the admin gives it
+  // on every client deploy, with ADMIN_CALL_SECRET_PREVIOUS while it
+  // rotates. A core on its own premises has no admin and is set none: it
+  // refuses every admin call.
   //
   // Sign-in is deployment config the admin sets, not listed here: the
   // `SIGN_IN` var (src/auth/config.ts) and the client secret of each IdP it
@@ -112,7 +114,6 @@
       "ROUTER_SECRET",
       "BETTER_AUTH_SECRET",
       "CAPABILITY_SIGNING_KEY",
-      "ADMIN_CALL_SECRET",
     ],
   },
   "durable_objects": {
