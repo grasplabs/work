@@ -585,44 +585,59 @@ export const declineHeldStart = async (
   await tellChat(env, row);
 };
 
+/** What a delete of `withdrawHeldStarts` returned: the IDs it deleted. */
+const withdrawnSchema = z.array(z.object({ id: z.string() }));
+
+/** That a held start keeps its input and was never started, as SQL. */
+const unstartedSql = () =>
+  and(isNotNull(agentHeldStarts.input), isNull(agentHeldStarts.startId));
+
 /**
- * Withdraws the held starts of chat `chat` still open, never admitted:
- * deleted with their input, which may come from what the chat can no
- * longer read, each recorded (`workflow.start.withdrawn`), as a held App
- * write is withdrawn (`ChatHeldCalls.withdraw`). Asked again, the same
+ * Withdraws the held starts of chat `chat` (only `id`, when given) that
+ * keep their input and were never admitted, lapsed or not: deleted with
+ * that input, which may come from what the chat can no longer read, each
+ * recorded (`workflow.start.withdrawn`), as a held App write is withdrawn
+ * (`ChatHeldCalls.withdraw`), all in one batch. Asked again, the same
  * start is held afresh. The IDs it withdrew.
  */
 export const withdrawHeldStarts = async (
   env: Env,
-  chat: ChatRef
+  chat: ChatRef,
+  id?: string
 ): Promise<string[]> => {
   const db = drizzle(env.DB);
-  const open = await db
+  const rows = await db
     .select()
     .from(agentHeldStarts)
-    .where(and(ofChat(agentHeldStarts, chat), openSql()));
-  const withdrawn: string[] = [];
-  for (const row of open) {
-    // oxlint-disable-next-line no-await-in-loop -- few: those one chat holds
-    const [gone] = await auditedBatch(env, db, [
-      db
-        .delete(agentHeldStarts)
-        .where(and(stillOpen(row.id), notAdmitted(row)))
-        .returning({ id: agentHeldStarts.id }),
-      outboxedIfChanged(db, {
-        actor: { type: "system" },
-        action: "workflow.start.withdrawn",
-        target: { type: "workflow_resource", id: row.workflowResourceId },
-        detail: {
-          held: row.id,
-          workspace: chat.workspaceId,
-          chat: chat.chatId,
-        },
-      }),
-    ]);
-    withdrawn.push(...gone.map(({ id }) => id));
+    .where(
+      and(
+        ofChat(agentHeldStarts, chat),
+        unstartedSql(),
+        id === undefined ? undefined : eq(agentHeldStarts.id, id)
+      )
+    );
+  const [first, ...rest] = rows.flatMap((row) => [
+    db
+      .delete(agentHeldStarts)
+      .where(
+        and(eq(agentHeldStarts.id, row.id), unstartedSql(), notAdmitted(row))
+      )
+      .returning({ id: agentHeldStarts.id }),
+    outboxedIfChanged(db, {
+      actor: { type: "system" },
+      action: "workflow.start.withdrawn",
+      target: { type: "workflow_resource", id: row.workflowResourceId },
+      detail: { held: row.id, workspace: chat.workspaceId, chat: chat.chatId },
+    }),
+  ]);
+  if (first === undefined) {
+    return [];
   }
-  return withdrawn;
+  const results = await auditedBatch(env, db, [first, ...rest]);
+  return results.flatMap(
+    (result) =>
+      withdrawnSchema.safeParse(result).data?.map(({ id: gone }) => gone) ?? []
+  );
 };
 
 /** Most lapsed held starts emptied at once. */

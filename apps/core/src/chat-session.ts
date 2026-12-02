@@ -1643,6 +1643,10 @@ export class ChatSession extends ConversationObject {
     await this.conversation.erasureChecked(...args);
   }
 
+  async holdChecked(...args: Parameters<AgentConversation["holdChecked"]>) {
+    return await this.conversation.holdChecked(...args);
+  }
+
   async heldChanged(...args: Parameters<AgentConversation["heldChanged"]>) {
     await this.conversation.heldChanged(...args);
   }

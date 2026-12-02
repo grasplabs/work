@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
+import { WorkflowsApi } from "../src/agent-workflows.ts";
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
@@ -35,6 +36,7 @@ import {
   activeTurnIn,
   chatObjectOf,
   codeStep,
+  openTestRun,
   model,
   pausedReply,
   personalChatsOf,
@@ -1292,7 +1294,7 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 
   it(
-    "withdraws a workflow start held for its person once a source its input came from is erased: never started, listed or kept, and its agent told to ask afresh",
+    "withdraws the workflow starts held for its person once a source an input came from is erased, a lapsed one's too: never started, listed or kept, none held again before its model is kept from it, and its agent told to ask afresh",
     slow,
     async () => {
       const quoted = word();
@@ -1335,6 +1337,23 @@ describe("what a chat shows of what it read from the Brain", () => {
         workspaceId: personalWorkspaceId(person.userId),
         chatId: chatIdSchema.parse(chat.id),
       };
+      /** `env.workflows` in a new code run of the chat. */
+      const workflows = async () =>
+        new WorkflowsApi(env, {
+          ...ref,
+          agentId: chats.agent.agentId,
+          personId: person.userId,
+          runId: await openTestRun(chats.stub, ref.chatId, person.userId),
+        });
+      // Another, held before the erasure, lapsed since: its input is kept
+      // until the clock empties it.
+      const before = await workflows();
+      await before.start(workflow.id, { who: "Bo" }, "lapsed");
+      await env.DB.prepare(
+        "UPDATE agent_held_starts SET expires_at = ? WHERE chat_id = ? AND key = 'lapsed'"
+      )
+        .bind(Date.now() - 1000, chat.id)
+        .run();
       const confirm = async () =>
         await outcome(
           person.api.heldStarts.confirm(held?.id ?? "", held?.argsHash ?? "")
@@ -1357,6 +1376,12 @@ describe("what a chat shows of what it read from the Brain", () => {
       // What waits in the chat, read first: the check withdraws it.
       const shown = await heldStartsIn(person.api.chats, chat.id);
       const confirmed = await confirm();
+      // Held again, its erasure counted, before its next request keeps its
+      // model from it.
+      const after = await workflows();
+      const heldAgain = await outcome(
+        after.start(workflow.id, { who: marker }, "again")
+      );
       const kept = await env.DB.prepare(
         "SELECT count(*) AS held FROM agent_held_starts WHERE chat_id = ?"
       )
@@ -1387,6 +1412,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         away,
         shown,
         confirmed,
+        heldAgain,
         listed: await person.api.heldStarts.list(),
         kept: kept?.held,
         runs: runs?.runs,
@@ -1400,10 +1426,11 @@ describe("what a chat shows of what it read from the Brain", () => {
         away: "agent.erasure_unchecked",
         shown: [],
         confirmed: "workflow.start_held_gone",
+        heldAgain: "agent.erasure_unchecked",
         listed: [],
         kept: 0,
         runs: 0,
-        withdrawn: 1,
+        withdrawn: 2,
       });
     }
   );

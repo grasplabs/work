@@ -706,10 +706,8 @@ export class AgentConversation {
     held: HeldAppCallInput,
     now: number
   ): Promise<HeldAppCallRow> {
-    await this.ownedBy(personId);
+    const counted = await this.holdChecked(personId);
     await this.#lapseHeld(now);
-    const counted = this.#erasedCounted().length;
-    await this.#erasedUnseen();
     this.stillHere();
     const kept = this.#ctx.storage.transactionSync(() => {
       if (this.#erasedCounted().length !== counted) {
@@ -721,6 +719,22 @@ export class AgentConversation {
     this.#bump("held");
     await this.armChores();
     return kept;
+  }
+
+  /**
+   * Refuses holding anything for `personId` (`agent.erasure_unchecked`),
+   * whose chat it must be, while its model may still have what an erasure
+   * took (`#erasedUnseen`); else how many erasures the chat found so far,
+   * which must be the same once the hold is kept: one found meanwhile
+   * withdrew what waited, this too. Asked before a held App write is kept
+   * (`holdAppCall`), and before and after a workflow start is held
+   * (agent-workflows.ts `start`).
+   */
+  async holdChecked(personId: string): Promise<number> {
+    await this.ownedBy(personId);
+    const counted = this.#erasedCounted().length;
+    await this.#erasedUnseen();
+    return counted;
   }
 
   /**
@@ -1716,10 +1730,22 @@ export class AgentConversation {
         freshRuns.length === 0
           ? []
           : await this.transcript.resultsOf(freshRuns);
-      // Withdrawn before the erasure is counted: one that fails leaves it
-      // uncounted, so the next check withdraws them again.
-      const startsWithdrawn =
-        fresh.size === 0 ? [] : await withdrawHeldStarts(this.#env, this.ref());
+      // Withdrawn before the erasure is counted, in one batch: one that
+      // fails leaves it uncounted, its runs shown withheld as unchecked,
+      // as when the Brain can't say, so the next check withdraws them.
+      let startsWithdrawn: string[] = [];
+      try {
+        startsWithdrawn =
+          fresh.size === 0
+            ? []
+            : await withdrawHeldStarts(this.#env, this.ref());
+      } catch (error) {
+        log.warn("agent.held_starts_unwithdrawn", {
+          chatSession: this.#ctx.id.name,
+          ...errorFields(error),
+        });
+        return new Set(rows.map(({ runId }) => runId));
+      }
       if (this.erased()) {
         return new Set();
       }
