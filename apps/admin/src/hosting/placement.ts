@@ -9,6 +9,10 @@
  * (GRA-1291).
  */
 import "@tanstack/react-start/server-only";
+import type {
+  InventoryErrorCode,
+  ProvisionOperationErrorCode,
+} from "@grasp-os/shared/deployer/stop-codes";
 import {
   clientsNamespace,
   platformAccountId,
@@ -27,9 +31,7 @@ import { targetReleaseOf } from "../rollout/targets.ts";
 import { currentRun, hasEnded } from "../runners.ts";
 import type { RunStatus } from "../runners.ts";
 import { InventoryError, placeClient, placementOf } from "./inventory.ts";
-import type { InventoryErrorCode } from "./inventory.ts";
 import { ProvisionOperationError, provisionOf } from "./operation.ts";
-import type { ProvisionOperationErrorCode } from "./operation.ts";
 import { clientHostingOf } from "./organization.ts";
 import type { OrganizationHosting } from "./organization.ts";
 import { provisionPlacedClient } from "./workflow.ts";

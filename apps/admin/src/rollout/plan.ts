@@ -40,9 +40,10 @@
  *   toward a halt.
  */
 import "@tanstack/react-start/server-only";
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+
 import { failureKind } from "../failure-kind.ts";
-import { channelIds } from "./channel-ids.ts";
-import type { Channel } from "./channel-ids.ts";
 import { stateOf, targetOf } from "./desired.ts";
 import type { ChannelReleases, ClientFacts } from "./desired.ts";
 import { isWindowOpen } from "./windows.ts";

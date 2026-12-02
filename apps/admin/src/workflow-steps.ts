@@ -7,6 +7,10 @@
  * a run's journal keeps both (threat model R17, CO3).
  */
 import "@tanstack/react-start/server-only";
+import {
+  inventoryErrorCodes,
+  provisionOperationErrorCodes,
+} from "@grasp-os/shared/deployer/stop-codes";
 import type { WorkflowDelayFunction } from "@grasp-os/workerflow/contracts";
 import { NonRetryableError } from "@grasp-os/workerflow/errors";
 
@@ -14,11 +18,8 @@ import { rateLimitBlockMs } from "./cloudflare/api.ts";
 import { MissingStoreSecretError } from "./deploy/context.ts";
 import { errorCode, DeployError, storeSecretMissing } from "./deploy/errors.ts";
 import { passes, rateLimitedPrefix } from "./failure-kind.ts";
-import { InventoryError, inventoryErrorCodes } from "./hosting/inventory.ts";
-import {
-  ProvisionOperationError,
-  provisionOperationErrorCodes,
-} from "./hosting/operation.ts";
+import { InventoryError } from "./hosting/inventory.ts";
+import { ProvisionOperationError } from "./hosting/operation.ts";
 
 /** Quick steps: a few API calls or a row. */
 export const quickStep = {

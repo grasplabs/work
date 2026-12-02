@@ -1,4 +1,4 @@
-import { formatDate } from "../admin/words.ts";
+import { formatDate } from "./words.ts";
 
 /**
  * A moment as every page of the admin shows one: the day as dates are

@@ -12,6 +12,7 @@
  * GRA-1291: until then they wait, and say so.
  */
 import "@tanstack/react-start/server-only";
+import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
@@ -37,7 +38,6 @@ import {
 import type { ProvisionStep } from "./operation.ts";
 import { clientHostingOf } from "./organization.ts";
 import type { Jurisdiction } from "./organization.ts";
-import { operationErrorWords } from "./words.ts";
 
 /** Where one line stands. */
 export type LineState =
