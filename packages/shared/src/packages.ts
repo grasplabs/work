@@ -264,6 +264,14 @@ export const resolveMetadataMaxBytes = 48 * 1024 * 1024;
 export const resolveMaxRangeTests = 3_500_000;
 
 /**
+ * Most unification passes after walking the dependency graph: each repeat only
+ * runs when the prior pass removed at least one copy, so unification is
+ * monotone; reaching the cap stops early and keeps the surviving copies rather
+ * than refusing.
+ */
+export const resolveMaxUnifyPasses = 8;
+
+/**
  * What one package version may store, and what one build loads, in the
  * package builder's 128 MB isolate: past these a package is refused with
  * a reason rather than stopped by the runtime. A version is stored once,

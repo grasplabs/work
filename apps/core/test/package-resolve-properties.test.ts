@@ -6,6 +6,7 @@ import {
   packageErrors,
   packageMaturityMs,
   resolveMaxRangeTests,
+  resolveMaxUnifyPasses,
   resolveMetadataMaxBytes,
 } from "@grasp-os/shared/packages";
 import type {
@@ -609,10 +610,12 @@ describe("real-world saved requests and full version lists", () => {
       return await Promise.all(
         entries.map(async ([name, expected]) => {
           const { connect, reads } = registryOf(catalog);
+          const stats = { passes: 0, edgeVisits: 0 };
           const { lock, peerNotes } = await resolveGraph(
             connect,
             expected.requested,
-            Object.keys(expected.requested)
+            Object.keys(expected.requested),
+            stats
           );
           const reversed = Object.fromEntries(
             Object.entries(expected.requested).toReversed()
@@ -631,6 +634,7 @@ describe("real-world saved requests and full version lists", () => {
               Object.keys(lock.packages).length === expected.packageCount,
             notes: peerNotes,
             readsBounded: reads.length <= dependencyMaxPackages,
+            passesWithinHalfCap: stats.passes <= resolveMaxUnifyPasses / 2,
             orderIndependent: JSON.stringify(rev.lock) === JSON.stringify(lock),
             violations: invariantsOf(lock, catalog, matureBefore),
             threeCopies:
@@ -650,6 +654,7 @@ describe("real-world saved requests and full version lists", () => {
         !row.countMatch ||
         (row.name !== "three" && row.notes.length !== 0) ||
         !row.readsBounded ||
+        !row.passesWithinHalfCap ||
         !row.orderIndependent ||
         row.violations.length > 0
     );
@@ -899,7 +904,7 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
     ]);
 
     // Mirror image: dependent `b` sorts before `z` whose discarded copy `z@2`
-    // depends on `b: ^2`; topological order still unifies `z` before `b`.
+    // depends on `b: ^2`; a second pass unifies `b` after `z@2` is pruned.
     const mirrorCatalog = new Map<string, NpmMetadata>([
       ["b", metaOf("b", [release("1.0.0"), release("2.0.0")])],
       [
@@ -1162,13 +1167,13 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     );
 
     const { connect, reads } = registryOf(catalog);
-    const metrics = { unifyEdgeVisits: 0 };
+    const stats = { passes: 0, edgeVisits: 0 };
     const { result, rangeTests } = await countingRangeTests(
       async () =>
         await withFixedNow(
           "2026-06-01T00:00:00.000Z",
           async () =>
-            await resolveGraph(connect, { hub: "^1.0.0" }, ["hub"], metrics)
+            await resolveGraph(connect, { hub: "^1.0.0" }, ["hub"], stats)
         )
     );
     const linkedEdges =
@@ -1178,26 +1183,40 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
         0
       );
 
-    // Dense cascading unification in reverse name order: 120 multi-copy names
-    // `n000..n119` where each `n{i}@2.0.0` depends on all earlier `n{j}: ^2`,
-    // and `p@1.0.0` peers on every `n{i}: ^1`. One topological pass unifies all
-    // 120 linearly in walked edges (`<= 5E + 3D`), never O(N * E).
-    const cascadeCount = 120;
-    const cascadeCatalog = new Map<string, NpmMetadata>();
-    const cascadeRequested: Record<string, string> = { p: "^1" };
-    const cascadePeers: Record<string, string> = {};
-    // Count direct `p` + direct `n000..n119`, then each `v2Deps` + peer edge from `p`.
-    let cascadeWalkedEdges = 1 + cascadeCount;
-    for (let i = 0; i < cascadeCount; i += 1) {
-      const name = `n${String(i).padStart(3, "0")}`;
-      cascadeRequested[name] = "*";
-      cascadePeers[name] = "^1";
-      const v2Deps: Record<string, string> = {};
-      for (let j = 0; j < i; j += 1) {
-        v2Deps[`n${String(j).padStart(3, "0")}`] = "^2";
-      }
-      cascadeWalkedEdges += i + 1;
-      cascadeCatalog.set(
+    expect({
+      packages: Object.keys(result.lock.packages).length,
+      reads: reads.length,
+      boundedRangeTests: rangeTests < 150_000,
+      unifyPasses: stats.passes,
+      boundedUnifyEdges:
+        stats.edgeVisits > 0 &&
+        stats.edgeVisits <= 3 * stats.passes * linkedEdges,
+    }).toStrictEqual({
+      packages: 491,
+      reads: 391,
+      boundedRangeTests: true,
+      unifyPasses: 1,
+      boundedUnifyEdges: true,
+    });
+  });
+
+  it("unifies a 6-name worst-order dependency chain in 6 passes within linear per-pass edge visits", async () => {
+    const fixedNow = "2026-06-01T00:00:00.000Z";
+    const matureBefore = Date.parse(fixedNow) - packageMaturityMs;
+    const count = 6;
+    const catalog = new Map<string, NpmMetadata>();
+    const requested: Record<string, string> = { p: "^1" };
+    const peers: Record<string, string> = {};
+    // Walked edges: direct `p` + `n0..n5`, peer edges `p -> n0..n5`, and `n{i}@2 -> n{i-1}`.
+    let walkedEdges = 1 + count;
+    for (let i = 0; i < count; i += 1) {
+      const name = `n${i}`;
+      requested[name] = "*";
+      peers[name] = "^1";
+      const v2Deps: Record<string, string> =
+        i === 0 ? {} : { [`n${i - 1}`]: "^2" };
+      walkedEdges += 1 + (i === 0 ? 0 : 1);
+      catalog.set(
         name,
         metaOf(name, [
           release("1.0.0"),
@@ -1205,44 +1224,102 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
         ])
       );
     }
-    cascadeCatalog.set(
+    catalog.set(
       "p",
-      metaOf("p", [release("1.0.0", { peerDependencies: cascadePeers })])
+      metaOf("p", [release("1.0.0", { peerDependencies: peers })])
     );
-    const cascadeMetrics = { unifyEdgeVisits: 0 };
-    const cascade = await withFixedNow(
-      "2026-06-01T00:00:00.000Z",
+
+    const stats = { passes: 0, edgeVisits: 0 };
+    const res = await withFixedNow(
+      fixedNow,
       async () =>
         await resolveGraph(
-          registryOf(cascadeCatalog).connect,
-          cascadeRequested,
-          Object.keys(cascadeRequested),
-          cascadeMetrics
+          registryOf(catalog).connect,
+          requested,
+          Object.keys(requested),
+          stats
         )
     );
 
     expect({
-      packages: Object.keys(result.lock.packages).length,
-      reads: reads.length,
-      boundedRangeTests: rangeTests < 150_000,
-      boundedUnifyEdges:
-        metrics.unifyEdgeVisits > 0 &&
-        metrics.unifyEdgeVisits <= 5 * linkedEdges,
-      cascadePackages: Object.keys(cascade.lock.packages).length,
-      cascadeAllV1: Object.values(cascade.lock.direct).every(
-        (ver) => ver === "1.0.0"
-      ),
-      cascadeBoundedEdges:
-        cascadeMetrics.unifyEdgeVisits > 0 &&
-        cascadeMetrics.unifyEdgeVisits <= 5 * cascadeWalkedEdges,
+      packages: Object.keys(res.lock.packages).length,
+      allV1: Object.values(res.lock.direct).every((ver) => ver === "1.0.0"),
+      passes: stats.passes,
+      boundedEdges:
+        stats.edgeVisits > 0 &&
+        stats.edgeVisits <= 3 * stats.passes * walkedEdges,
+      violations: invariantsOf(res.lock, catalog, matureBefore),
     }).toStrictEqual({
-      packages: 491,
-      reads: 391,
-      boundedRangeTests: true,
-      boundedUnifyEdges: true,
-      cascadePackages: cascadeCount + 1,
-      cascadeAllV1: true,
-      cascadeBoundedEdges: true,
+      packages: count + 1,
+      allV1: true,
+      passes: count,
+      boundedEdges: true,
+      violations: [],
+    });
+  });
+
+  it("stops at resolveMaxUnifyPasses and returns a valid lock with remaining double copies instead of refusing", async () => {
+    const fixedNow = "2026-06-01T00:00:00.000Z";
+    const matureBefore = Date.parse(fixedNow) - packageMaturityMs;
+    const extra = 2;
+    const count = resolveMaxUnifyPasses + extra;
+    const catalog = new Map<string, NpmMetadata>();
+    const rootDeps: Record<string, string> = { p: "^1" };
+    const pDeps: Record<string, string> = {};
+    // Walked edges: direct `root`, `root -> p + n*`, `p -> n*`, and `n{i}@2 -> n{i-1}`.
+    const walkedEdges = 1 + 1 + count + count + (count - 1);
+    for (let i = 0; i < count; i += 1) {
+      const name = `n${String(i).padStart(2, "0")}`;
+      rootDeps[name] = "*";
+      pDeps[name] = "^1";
+      const v2Deps: Record<string, string> =
+        i === 0 ? {} : { [`n${String(i - 1).padStart(2, "0")}`]: "^2" };
+      catalog.set(
+        name,
+        metaOf(name, [
+          release("1.0.0"),
+          release("2.0.0", { dependencies: v2Deps }),
+        ])
+      );
+    }
+    catalog.set("p", metaOf("p", [release("1.0.0", { dependencies: pDeps })]));
+    catalog.set(
+      "root",
+      metaOf("root", [release("1.0.0", { dependencies: rootDeps })])
+    );
+
+    const stats = { passes: 0, edgeVisits: 0 };
+    const res = await withFixedNow(
+      fixedNow,
+      async () =>
+        await resolveGraph(
+          registryOf(catalog).connect,
+          { root: "^1" },
+          ["root"],
+          stats
+        )
+    );
+    const remainingDoubles = Array.from({ length: count }, (_, i) => {
+      const name = `n${String(i).padStart(2, "0")}`;
+      return Object.keys(res.lock.packages).filter((k) =>
+        k.startsWith(`${name}@`)
+      ).length;
+    }).filter((copies) => copies === 2).length;
+
+    expect({
+      passes: stats.passes,
+      boundedEdges:
+        stats.edgeVisits > 0 &&
+        stats.edgeVisits <= 3 * resolveMaxUnifyPasses * walkedEdges,
+      packages: Object.keys(res.lock.packages).length,
+      remainingDoubles,
+      violations: invariantsOf(res.lock, catalog, matureBefore),
+    }).toStrictEqual({
+      passes: resolveMaxUnifyPasses,
+      boundedEdges: true,
+      packages: 2 + count + extra,
+      remainingDoubles: extra,
+      violations: [],
     });
   });
 
@@ -1560,17 +1637,20 @@ describe("property-based invariants and backtracking oracle", () => {
               matureBefore
             );
             const { connect } = registryOf(catalog);
+            const stats = { passes: 0, edgeVisits: 0 };
             try {
               const { lock } = await resolveGraph(
                 connect,
                 requested,
-                Object.keys(requested)
+                Object.keys(requested),
+                stats
               );
               const violations = invariantsOf(lock, catalog, matureBefore);
               return {
                 seed: 3000 + i,
                 resolved: true,
                 oracleSolvable,
+                passesWithinHalfCap: stats.passes <= resolveMaxUnifyPasses / 2,
                 violations,
                 // Must never resolve an unsatisfiable graph.
                 unsound: !oracleSolvable,
@@ -1581,6 +1661,7 @@ describe("property-based invariants and backtracking oracle", () => {
                 seed: 3000 + i,
                 resolved: false,
                 oracleSolvable,
+                passesWithinHalfCap: stats.passes <= resolveMaxUnifyPasses / 2,
                 violations:
                   code === "package.conflict" || code === "package.unresolvable"
                     ? []
@@ -1592,7 +1673,9 @@ describe("property-based invariants and backtracking oracle", () => {
         )
     );
 
-    const bad = results.filter((r) => r.unsound || r.violations.length > 0);
+    const bad = results.filter(
+      (r) => r.unsound || !r.passesWithinHalfCap || r.violations.length > 0
+    );
     expect({
       bad,
       resolvedCount: results.filter((r) => r.resolved).length > 30,
@@ -1618,11 +1701,13 @@ describe("property-based invariants and backtracking oracle", () => {
             );
             const { connect, reads } = registryOf(catalog);
             const { connect: revConnect } = reversedFetchRegistryOf(catalog);
+            const stats = { passes: 0, edgeVisits: 0 };
             try {
               const { lock } = await resolveGraph(
                 connect,
                 requested,
-                Object.keys(requested)
+                Object.keys(requested),
+                stats
               );
               const rev = await resolveGraph(
                 revConnect,
@@ -1633,6 +1718,7 @@ describe("property-based invariants and backtracking oracle", () => {
                 seed: 5000 + i,
                 kind: "resolved" as const,
                 readsBounded: reads.length <= dependencyMaxPackages,
+                passesWithinHalfCap: stats.passes <= resolveMaxUnifyPasses / 2,
                 deterministic:
                   JSON.stringify(rev.lock) === JSON.stringify(lock),
                 violations: invariantsOf(lock, catalog, matureBefore),
@@ -1646,6 +1732,7 @@ describe("property-based invariants and backtracking oracle", () => {
                 seed: 5000 + i,
                 kind: "refused" as const,
                 readsBounded: reads.length <= dependencyMaxPackages,
+                passesWithinHalfCap: stats.passes <= resolveMaxUnifyPasses / 2,
                 deterministic: revErr.code === code,
                 violations:
                   code === "package.conflict" || code === "package.unresolvable"
@@ -1658,7 +1745,11 @@ describe("property-based invariants and backtracking oracle", () => {
     );
 
     const bad = outcomes.filter(
-      (o) => !o.readsBounded || !o.deterministic || o.violations.length > 0
+      (o) =>
+        !o.readsBounded ||
+        !o.passesWithinHalfCap ||
+        !o.deterministic ||
+        o.violations.length > 0
     );
     expect({
       bad,
