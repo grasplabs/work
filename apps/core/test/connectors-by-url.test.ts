@@ -564,6 +564,66 @@ describe("a connector made from a URL", slow, () => {
     expect(after).toContain("ENG-");
   });
 
+  it("shared, tells the chat of someone outside its audience that it exists and why it can't be used, by its name and provider alone", async () => {
+    const id = await linear();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const connectionId = await connect(admin, id, "shared");
+    await admin.api.connections.setToolChoice({
+      connectionId,
+      tool: "list_issues",
+      choice: "read",
+    });
+    const reading = `export default async (self, env) => {
+      const listed = (await env.connections.list()).filter((each) => each.name === "Linear" || each.name === ${JSON.stringify(connectionId)});
+      const [found] = await env.connections.search({ queries: ["linear issues"] });
+      const offered = (await env.connections.available()).filter((each) => each.connectionId === ${JSON.stringify(connectionId)}).map(({ account, closed }) => ({ account, closed }));
+      return JSON.stringify({ listed, closed: found.closed ?? [], offered });
+    };`;
+    const chats = await personalChatsOf(
+      person.userId,
+      codeStep(reading),
+      says("It isn't open to you yet."),
+      codeStep(reading),
+      says("Now it is.")
+    );
+    const chat = await chats.newChat();
+
+    await chat.ask("Can you read our Linear?");
+    await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+    await chat.ask("And now?");
+
+    const results = await codeResults(chats.stub, chat.chat.id);
+    const [before, after] = results.map(({ text }) =>
+      JSON.parse(String(readResult(text).returned))
+    );
+    const closed = {
+      name: "Linear",
+      provider: id,
+      closed:
+        "It isn't open to your person yet, so this chat can't use it. An admin can open it to them on its page under Connectors: tell them so, and never ask for it.",
+    };
+    expect({ before, after }).toStrictEqual({
+      before: {
+        listed: [closed],
+        closed: [closed],
+        offered: [{ account: null, closed: closed.closed }],
+      },
+      after: {
+        listed: [
+          {
+            name: connectionId,
+            account: expect.any(String),
+            resource: null,
+            tools: { "read-company": 1 },
+          },
+        ],
+        closed: [],
+        offered: [{ account: expect.any(String) }],
+      },
+    });
+  });
+
   it("whose list can't be read leaves its person's other connections askable, and says why when asked for", async () => {
     const id = await linear();
     const person = await signedInApi(idp, "user");

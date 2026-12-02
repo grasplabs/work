@@ -136,6 +136,11 @@ export interface AskableConnection {
    * a workflow asks for it, never the chat.
    */
   forAppsOnly?: true;
+  /**
+   * Why the chat can't use this shared connection: its audience doesn't
+   * hold the person (GRA-2383). Its account is then left out.
+   */
+  closed?: string;
 }
 
 /** What asking did, as the chat's code reads it. */
