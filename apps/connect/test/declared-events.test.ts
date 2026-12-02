@@ -17,7 +17,12 @@ import { z } from "zod";
 
 import { connections } from "../src/db/schema.ts";
 import { pollTimeoutMs } from "../src/declared-events.ts";
-import { failedLimit, pollIntervalMs, syncTimeMs } from "../src/events.ts";
+import {
+  failedLimit,
+  outboxMax,
+  pollIntervalMs,
+  syncTimeMs,
+} from "../src/events.ts";
 import { auditEvents, connectAccount, ownAccount, someone } from "./connect.ts";
 import { invoiceMail } from "./fixtures/graph-events.ts";
 import {
@@ -632,6 +637,82 @@ describe("events a connector declares", () => {
       slowSync,
       next: await outboxedIds(),
     }).toStrictEqual({ polls: 1, slowSync: [], next: [mail.id] });
+  });
+
+  it("prime a new source while the outbox is full, however many sources with a position are due longer", async () => {
+    const relay = await connected("sample-relay");
+    const pipelines = Array.from({ length: 51 }, (_, at) =>
+      listener(relay, relayPipelineWon, { resource: String(at + 1) })
+    );
+    await sync(pipelines);
+    // Every one of them has a position, and is due longer than a new one.
+    await env.DB.prepare(
+      "UPDATE event_sources SET cursor = 'relay-cursor', poll_at = ?"
+    )
+      .bind(Date.now() - pollIntervalMs)
+      .run();
+    // The outbox full: core hasn't taken what it holds.
+    await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+      INSERT INTO connector_events (id, key, connection_id, event, attempts, retry_at, created_at)
+      SELECT 'held-' || i, 'held-' || i, ?, '{}', 0, ?, ? FROM n`
+    )
+      .bind(outboxMax, relay.id, Date.now(), Date.now())
+      .run();
+    later();
+    relayPolls = [];
+    const fresh = listener(relay, relayPipelineWon, { resource: "new" });
+    await sync([...pipelines, fresh]);
+    const primed = await env.DB.prepare(
+      "SELECT cursor FROM event_sources WHERE resource = 'new'"
+    ).first<{ cursor: string | null }>();
+
+    expect({ polls: relayPolls, cursor: primed?.cursor }).toStrictEqual({
+      polls: [
+        {
+          name: "pipeline.deal.won",
+          arguments: { pipeline: "new" },
+          cursor: null,
+        },
+      ],
+      cursor: "relay-cursor",
+    });
+  });
+
+  it("read a due mailbox however many new sources wait for their first poll, due longer", async () => {
+    const person = someone();
+    const account = ownAccount(person);
+    const outlook = connectionIdSchema.parse(
+      await connectAccount(providers, person, account)
+    );
+    const mailbox: EventListener = {
+      type: "m365.mail.received",
+      connection: outlook,
+      resource: null,
+      owner: person.userId,
+    };
+    const relay = await connected("sample-relay");
+    const pipelines = Array.from({ length: 51 }, (_, at) =>
+      listener(relay, relayPipelineWon, { resource: String(at + 1) })
+    );
+    await sync([mailbox, ...pipelines]);
+    // The connector's sources all without a position again, as new, and
+    // due longer than the mailbox.
+    await env.DB.prepare(
+      "UPDATE event_sources SET cursor = NULL, failures = 0, poll_at = ? WHERE type = ?"
+    )
+      .bind(Date.now(), relayPipelineWon)
+      .run();
+    later();
+    const mail = invoiceMail(account.subject, 1, new Date().toISOString());
+    graph.receive(account.subject, mail);
+    relayPolls = [];
+    await sync([mailbox, ...pipelines]);
+
+    expect({
+      outbox: await outboxedIds(),
+      primed: relayPolls.length,
+    }).toStrictEqual({ outbox: [mail.id], primed: 25 });
   });
 
   it("read a mailbox due longer than new sources whose first polls hang and fail, in the sync they take all of", async () => {

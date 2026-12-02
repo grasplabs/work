@@ -85,7 +85,7 @@ export interface DeclaredEvent {
  * What separates a declared event's connector from its name in its type:
  * no type of connect's own has it.
  */
-const declaredTypeSeparator = "/";
+export const declaredTypeSeparator = "/";
 
 /**
  * The declared event `type` names, if this release's connector declares
