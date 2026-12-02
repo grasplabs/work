@@ -154,11 +154,22 @@ describe(addressesOf, () => {
     ).toStrictEqual(Array.from({ length: 19 }, () => []));
   });
 
-  it("reads a header built to stall a reader in one pass", () => {
+  it("reads a header built to stall a reader in one pass, and a group of any size in full", () => {
+    const members = addressesOf(`G:${"a@example.com,".repeat(200_000)};`);
+
     expect({
       comments: addressesOf(`${"(".repeat(100_000)}a@example.com`),
       dots: addressesOf(`${"a.".repeat(100_000)}a@example.com`).length,
-      group: addressesOf(`G:${"a@example.com,".repeat(100_000)}`),
-    }).toStrictEqual({ comments: [], dots: 1, group: [] });
+      unclosedGroup: addressesOf(`G:${"a@example.com,".repeat(100_000)}`),
+      group: { count: members.length, last: members.at(-1) },
+    }).toStrictEqual({
+      comments: [],
+      dots: 1,
+      unclosedGroup: [],
+      group: {
+        count: 200_000,
+        last: { name: null, address: "a@example.com" },
+      },
+    });
   });
 });

@@ -430,7 +430,11 @@ export const addressesOf = (value: string | undefined): Address[] => {
       ) {
         return [];
       }
-      addresses.push(...read.value);
+      // One by one: a group's members, spread as arguments, could pass
+      // the engine's limit on them.
+      for (const address of read.value) {
+        addresses.push(address);
+      }
       at = read.next;
     }
   }
