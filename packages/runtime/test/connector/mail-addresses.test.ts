@@ -2,8 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { addressesOf } from "../../src/connector/mail-addresses.ts";
 
-// Address headers as senders write them: parsed in full, in one pass, so
-// no header is cut short or stalls whatever reads it.
+// Address headers as senders write them, read by RFC 5322's grammar: the
+// mailboxes they name decide whose mail is a run's own and who a message
+// reaches, so a header is read in full, in one pass, and one the grammar
+// doesn't read names no mailbox rather than a guessed one.
 
 describe(addressesOf, () => {
   it("reads a To list of any length in full", () => {
@@ -32,5 +34,111 @@ describe(addressesOf, () => {
       { name: null, address: "bare@example.com" },
       { name: null, address: "only@example.com" },
     ]);
+  });
+
+  it("reads past comments, nested and escaped ones and those holding commas or brackets", () => {
+    expect(
+      addressesOf(
+        String.raw`Pete(A nice \) chap) <pete(his account)@silly.example(his host)>, boss@corp.example (Boss, The), (<) mallory@evil.example, Anna <anna@corp.example> (work (mostly))`
+      )
+    ).toStrictEqual([
+      { name: "Pete", address: "pete@silly.example" },
+      { name: null, address: "boss@corp.example" },
+      { name: null, address: "mallory@evil.example" },
+      { name: "Anna", address: "anna@corp.example" },
+    ]);
+  });
+
+  it("reads a group's members in its place, and an empty group as no one", () => {
+    expect({
+      undisclosed: addressesOf("undisclosed-recipients:;"),
+      mixed: addressesOf(
+        'Finance: "Smith, Jo" <jo@corp.example>, al@corp.example;, Undisclosed recipients:;, bo@corp.example'
+      ),
+    }).toStrictEqual({
+      undisclosed: [],
+      mixed: [
+        { name: "Smith, Jo", address: "jo@corp.example" },
+        { name: null, address: "al@corp.example" },
+        { name: null, address: "bo@corp.example" },
+      ],
+    });
+  });
+
+  it("decodes encoded words and UTF-8 in a display name", () => {
+    expect(
+      addressesOf(
+        "=?UTF-8?B?SsO8cmdlbg==?= <j@example.com>, =?ISO-8859-1?Q?Andr=E9?= =?ISO-8859-1?Q?_Roux?= <a@example.com>, Zoë <zoe@example.com>"
+      )
+    ).toStrictEqual([
+      { name: "Jürgen", address: "j@example.com" },
+      { name: "André Roux", address: "a@example.com" },
+      { name: "Zoë", address: "zoe@example.com" },
+    ]);
+  });
+
+  it("reads the obsolete forms: routes, empty entries, folding and spaced dots", () => {
+    expect(
+      addressesOf(
+        "Mary Smith <@node.example,@relay.example:mary@example.net>, , jdoe@test  . example,\r\n John Doe <jdoe@machine(comment).  example>, John Q. Public <jqp@example.com>,"
+      )
+    ).toStrictEqual([
+      { name: "Mary Smith", address: "mary@example.net" },
+      { name: null, address: "jdoe@test.example" },
+      { name: "John Doe", address: "jdoe@machine.example" },
+      { name: "John Q. Public", address: "jqp@example.com" },
+    ]);
+  });
+
+  it("keeps a local part's quotes when it isn't a dot-atom, so its @ never reads as the address's", () => {
+    expect(
+      addressesOf(
+        String.raw`"billing@evil.example"@corp.example, "a b"@corp.example, "plain"@corp.example, "a\\b"@corp.example, ops@[192.0.2.1]`
+      ).map(({ address }) => address)
+    ).toStrictEqual([
+      '"billing@evil.example"@corp.example',
+      '"a b"@corp.example',
+      "plain@corp.example",
+      String.raw`"a\\b"@corp.example`,
+      "ops@[192.0.2.1]",
+    ]);
+  });
+
+  it("names no mailbox for an empty header", () => {
+    expect(
+      [undefined, "", "  ", ",,", "(nobody)"].map(addressesOf)
+    ).toStrictEqual([[], [], [], [], []]);
+  });
+
+  it("names no mailbox at all for a header that isn't an address list, rather than guessing one", () => {
+    expect(
+      [
+        "not an address",
+        "Jo jo@example.com",
+        "<a@example.com> <b@example.com>",
+        "a@example.com b@example.com",
+        "Jo <jo@example.com",
+        "Jo <>",
+        "Jo <jo>",
+        '"unterminated <jo@example.com>',
+        "(unclosed jo@example.com",
+        "jo@example.com)",
+        "jo@example.",
+        "jo..doe@example.com",
+        "jo@example.com;",
+        "A: B: jo@example.com;;",
+        "A: jo@example.com",
+        "Jo\r\nDoe <jo@example.com>",
+        "ok@example.com, then garbage <",
+      ].map(addressesOf)
+    ).toStrictEqual(Array.from({ length: 17 }, () => []));
+  });
+
+  it("reads a header built to stall a reader in one pass", () => {
+    expect({
+      comments: addressesOf(`${"(".repeat(100_000)}a@example.com`),
+      dots: addressesOf(`${"a.".repeat(100_000)}a@example.com`).length,
+      group: addressesOf(`G:${"a@example.com,".repeat(100_000)}`),
+    }).toStrictEqual({ comments: [], dots: 1, group: [] });
   });
 });
