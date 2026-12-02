@@ -62,11 +62,7 @@ export const deliverConnectorEvent = async (
  * log), while everyone else goes on hearing their events.
  */
 export const listenersOf = async (env: Env): Promise<EventListener[]> => {
-  const listeners = new Map<string, EventListener>();
-  for (const listener of await triggerListeners(env, eventListenersMax + 1)) {
-    listeners.set(JSON.stringify(listener), listener);
-  }
-  const all = [...listeners.values()];
+  const all = await triggerListeners(env, eventListenersMax + 1);
   if (all.length > eventListenersMax) {
     log.error("workflow.event_listeners_capped", {
       listeners: all.length,

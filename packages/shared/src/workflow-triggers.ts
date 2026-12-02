@@ -97,18 +97,6 @@ export const connectorTriggerConfigSchema = z.strictObject({
 });
 
 /**
- * A connector trigger's event as the trigger keeps it from when it was
- * created: the read action whose data it carries, which the trigger must
- * be granted on its connection to hear it, and what it says happened, in
- * English, as its connection reported it then
- * (`ConnectionEvent.description`).
- */
-export interface TriggerEvent {
-  action: string;
-  description: string;
-}
-
-/**
  * An email trigger's configuration: how each message to its address
  * becomes the run's input, mapped as a connector trigger's event is, from
  * the message as an App's email trigger hands it over (`inboundEmailSchema`
@@ -198,8 +186,15 @@ export interface WorkflowTrigger {
    * kind, and for one holding none.
    */
   events: PermissionStatus | null;
-  /** A connector trigger's event, as it keeps it; null for any other kind. */
-  heard: TriggerEvent | null;
+  /**
+   * A connector trigger's event as it keeps it from when it was created:
+   * the read action whose data the event carries, which the trigger must
+   * be granted on its connection to hear it (`triggerEventsRequest`), and
+   * what the event says happened, in English, both as its connection
+   * reported them then (`ConnectionEvent`). Null for any other kind.
+   */
+  eventAction: string | null;
+  eventDescription: string | null;
 }
 
 /**
@@ -228,8 +223,8 @@ export const triggerStartRequest = (
 /**
  * The request for connector trigger `triggerId` to hear its event on
  * `connection` (and the part of it it names): the event's read `action`
- * there, as the trigger keeps it (`TriggerEvent.action`), and nothing
- * else, as core grants a trigger on a connection.
+ * there, as the trigger keeps it (`WorkflowTrigger.eventAction`), and
+ * nothing else, as core grants a trigger on a connection.
  */
 export const triggerEventsRequest = (
   triggerId: string,
@@ -262,8 +257,9 @@ export interface TriggerSummary {
   event: string | null;
   connection: { connectionId: string; resource: string | null } | null;
   source: TriggerSource | null;
-  /** A connector trigger's event, as it keeps it; null for any other kind. */
-  heard: TriggerEvent | null;
+  /** A connector trigger's event, as `WorkflowTrigger` has it. */
+  eventAction: string | null;
+  eventDescription: string | null;
 }
 
 /** The event source a webhook trigger starts on, as a trigger names it. */

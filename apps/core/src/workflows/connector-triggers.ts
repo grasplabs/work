@@ -46,9 +46,8 @@ import type { StartFiles } from "./start-files.ts";
 // - An event reaching a trigger that didn't ask for it. Only live,
 //   enabled connector triggers that name the event's
 //   connection, type and part of it (a mailbox, a drive, or none for the
-//   account's own), and keep the read action it carries as their event's,
-//   take it; on a personal connection, only those acting for its owner,
-//   as connect lets only its owner's calls use it.
+//   account's own) take it; on a personal connection, only those acting
+//   for its owner, as connect lets only its owner's calls use it.
 // - A trigger hearing a connection it may not. It hears only with an
 //   active grant of its own of the event's read action on exactly that
 //   connection and part (`allowingPermissionSql`, as an App's calls are
@@ -228,7 +227,6 @@ const takersOf = async (env: Env, event: ConnectorEvent): Promise<Taker[]> => {
         isNull(triggerResources.deletedAt),
         eq(triggerResources.connectionId, event.connection),
         eq(triggerResources.eventType, event.type),
-        eq(triggerResources.eventAction, event.action),
         event.resource === undefined
           ? isNull(triggerResources.connectionResource)
           : eq(triggerResources.connectionResource, event.resource),
@@ -641,14 +639,16 @@ export const startConnectorTriggers = async (
  * live, enabled connector trigger to hear its connection, for its event
  * type and part and the read action it keeps for its event, acting for
  * the person it binds. A grant the trigger can't use (another part, or an
- * action its event doesn't carry) listens nowhere.
+ * action its event doesn't carry) listens nowhere. Each listener once, in
+ * a stable order, at most `limit`: many triggers listening at one place
+ * take one of them, never the places of others.
  */
 export const triggerListeners = async (
   env: Env,
   limit: number
 ): Promise<EventListener[]> => {
   const rows = await drizzle(env.DB)
-    .select({
+    .selectDistinct({
       type: triggerResources.eventType,
       connection: triggerResources.connectionId,
       resource: triggerResources.connectionResource,
@@ -678,6 +678,13 @@ export const triggerListeners = async (
         mayAct(triggerResources.principalBinding),
         sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = ${triggerResources.eventAction})`
       )
+    )
+    .orderBy(
+      asc(triggerResources.connectionId),
+      asc(triggerResources.eventType),
+      asc(triggerResources.connectionResource),
+      asc(triggerResources.principalBinding),
+      asc(triggerResources.eventAction)
     )
     .limit(limit);
   return rows.flatMap((row) => {

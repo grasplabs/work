@@ -18,7 +18,6 @@ import {
   workflowTriggerCreateSchema,
 } from "@grasp-os/shared/workflow-triggers";
 import type {
-  TriggerEvent,
   TriggerKind,
   TriggerSource,
   TriggerSummary,
@@ -880,15 +879,6 @@ const connectorConfigOf = (row: TriggerRow): Json | null => {
   };
 };
 
-/** A connector trigger's event, as its row keeps it. */
-const heardOf = (row: {
-  eventAction: string | null;
-  eventDescription: string | null;
-}): TriggerEvent | null =>
-  row.eventAction === null || row.eventDescription === null
-    ? null
-    : { action: row.eventAction, description: row.eventDescription };
-
 /** The source a webhook trigger starts on, as its row names it. */
 const sourceOf = (row: {
   eventSourceId: string | null;
@@ -945,7 +935,8 @@ const viewOf = (row: TriggerRow): WorkflowTrigger => ({
     (row.failedStarts ?? 0) >= maxFailedStarts,
   start: permissionStatusSchema.nullable().parse(row.start),
   events: permissionStatusSchema.nullable().parse(row.events),
-  heard: heardOf(row),
+  eventAction: row.eventAction,
+  eventDescription: row.eventDescription,
 });
 
 /**
@@ -1086,7 +1077,8 @@ export const triggerSummaries = async (
             ? null
             : { connectionId: row.connectionId, resource: row.resource },
         source: sourceOf(row),
-        heard: heardOf(row),
+        eventAction: row.eventAction,
+        eventDescription: row.eventDescription,
       },
     ])
   );

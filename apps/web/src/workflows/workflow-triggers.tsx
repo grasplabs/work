@@ -355,8 +355,8 @@ const requestsAgain = (trigger: WorkflowTrigger): PermissionRequest[] =>
     if (what === "start") {
       return [triggerStartRequest(trigger.id, trigger.workflowId)];
     }
-    const { connection, heard } = summaryOf(trigger);
-    return connection === null || heard === null
+    const { connection, eventAction } = summaryOf(trigger);
+    return connection === null || eventAction === null
       ? []
       : [
           triggerEventsRequest(
@@ -365,7 +365,7 @@ const requestsAgain = (trigger: WorkflowTrigger): PermissionRequest[] =>
               connectionId: connection.connectionId,
               resource: connection.resource ?? undefined,
             },
-            heard.action
+            eventAction
           ),
         ];
   });
