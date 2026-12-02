@@ -31,8 +31,36 @@ import { z } from "zod";
 import bundled from "#connectors";
 
 import { connectionTokens } from "../src/db/schema.ts";
+import { sessionCredential } from "../src/session-login.ts";
 import { agentFor, callAs, someone } from "./connect.ts";
 import { smokeConnection } from "./smoke.ts";
+
+/**
+ * A cookie's value as `cookie` sends it: without the double quotes
+ * RFC 6265 allows around it, so an echo of the bare value is found too.
+ * Any other session as it is.
+ */
+const cookieValue = (value: string, cookie: string | undefined): string =>
+  cookie !== undefined &&
+  value.length >= 2 &&
+  value.startsWith('"') &&
+  value.endsWith('"')
+    ? value.slice(1, -1)
+    : value;
+
+/**
+ * The values `response` sets the cookie `name` to, parsed as RFC 6265
+ * §5.2 says: each `Set-Cookie`'s pair, up to its first `;`, split at the
+ * first `=`, without the whitespace around them.
+ */
+const setCookiesOf = (response: Response, name: string): string[] =>
+  response.headers.getSetCookie().flatMap((line) => {
+    const [pair = ""] = line.split(";", 1);
+    const equals = pair.indexOf("=");
+    return equals !== -1 && pair.slice(0, equals).trim() === name
+      ? [cookieValue(pair.slice(equals + 1).trim(), name)]
+      : [];
+  });
 
 /** How many pages a paged case may take before the recording stops. */
 const maxRecordedPages = 10;
@@ -74,6 +102,60 @@ const manifestOf = (name: string) => {
 type Case = Omit<Fixtures["cases"][number], "calls">;
 type SeenCall = Seen["cases"][number]["calls"][number];
 type Call = (args: Case["args"]) => Promise<{ output: string }>;
+
+type SignIn = ReturnType<typeof manifestOf>["signIn"];
+
+/**
+ * The sessions of a login's connection a recording run sees, as it sees
+ * each request and its answer: each one a request carried in the
+ * session's header, and, for a cookie, each one the vendor set, at the
+ * login or rotating it in any answer, sent or not. None for any other
+ * sign-in.
+ */
+const sessionsSeen = (signIn: SignIn) => {
+  const seen = new Set<string>();
+  const token = signIn?.kind === "login" ? signIn.token : undefined;
+  return {
+    seen,
+    see: (request: Request, response: Response) => {
+      if (token === undefined) {
+        return;
+      }
+      const { header, value: before } = sessionCredential(token, "");
+      const cookie = "cookie" in token ? token.cookie : undefined;
+      const carried = request.headers.get(header);
+      if (carried?.startsWith(before) === true) {
+        seen.add(cookieValue(carried.slice(before.length), cookie));
+      }
+      if (cookie !== undefined) {
+        for (const value of setCookiesOf(response, cookie)) {
+          seen.add(value);
+        }
+      }
+    },
+  };
+};
+
+/**
+ * Refuses a case in whose `calls` connect logged in again, as the session
+ * ran out or the vendor refused it: the case holds the login itself (its
+ * request, never a tool's), which a run started again doesn't.
+ */
+const refuseLoginIn = (calls: readonly SeenCall[], signIn: SignIn): void => {
+  if (signIn?.kind !== "login") {
+    return;
+  }
+  const login = new URL(signIn.request.url).href;
+  if (
+    calls.some(({ exchanges }) =>
+      exchanges.some(({ method, url }) => method === "POST" && url === login)
+    )
+  ) {
+    throw new Error(
+      "Connect signed in again during the recording, as the session ran out: record again"
+    );
+  }
+};
 
 /**
  * Each call of `fixture`, through `call`: what it sent (the requests
@@ -178,16 +260,17 @@ const withOutputs = async (
 
 /**
  * The fixtures of connector `name`, recorded with `credential` (its API
- * key, or an access token taken as is) for each case `plan` lists, its
- * personal fields as `plan` names them, against `vendor`: where every
- * request that leaves connect goes. Only tools that only read are
- * recorded, so a recording run changes nothing at the vendor. A call that
- * doesn't end as its case says (one that fails where no error is named,
- * or an error case that succeeds) stops the run with why.
+ * key, an access token taken as is, or the fields its login asks for) for
+ * each case `plan` lists, its personal fields as `plan` names them,
+ * against `vendor`: where every request that leaves connect goes. Only
+ * tools that only read are recorded, so a recording run changes nothing
+ * at the vendor. A call that doesn't end as its case says (one that fails
+ * where no error is named, or an error case that succeeds) stops the run
+ * with why.
  */
 export const recordFixtures = async (
   name: string,
-  credential: string,
+  credential: string | Readonly<Record<string, string>>,
   plan: Fixtures,
   vendor: (request: Request) => Response | Promise<Response>
 ): Promise<Fixtures> => {
@@ -199,6 +282,12 @@ export const recordFixtures = async (
       );
     }
   }
+  const { signIn } = manifest;
+  // The connection's own credentials, which a recording never keeps: the
+  // key or token given; for a login, every field but the account, and
+  // each session it sees.
+  const credentials: string[] = [];
+  const sessions = sessionsSeen(signIn);
   const captured: Captured[] = [];
   // The vendor itself while recording; what is kept of it while outputs
   // are made, when nothing more is captured.
@@ -212,6 +301,7 @@ export const recordFixtures = async (
       }
       const body = textOf(await request.clone().arrayBuffer());
       const response = await vendor(request);
+      sessions.see(request, response);
       captured.push({
         method: request.method,
         url: request.url,
@@ -224,13 +314,32 @@ export const recordFixtures = async (
     });
   try {
     const person = someone("admin");
-    const { signIn } = manifest;
-    // A key is connected as a person connects one, so whose account it is
-    // is recorded too; a token is taken as is.
+    // A key or a login's fields are connected as a person gives them, a
+    // key's account lookup recorded too; a token is taken as is.
     let connectionId: string;
     let onBehalfOf: string = person.userId;
     let account: Captured | undefined;
-    if (signIn?.kind === "api_key") {
+    if (signIn?.kind === "login") {
+      if (typeof credential === "string") {
+        throw new TypeError(`${name} signs in with a login: give its fields`);
+      }
+      credentials.push(
+        ...Object.entries(credential).flatMap(([field, value]) =>
+          field === signIn.account ? [] : [value]
+        )
+      );
+      ({ connectionId } = await exports.default.connectWithKey({
+        person,
+        provider: name,
+        scope: "shared",
+        fields: credential,
+      }));
+    } else if (typeof credential !== "string") {
+      throw new TypeError(
+        `${name} doesn't sign in with a login: give its key or token`
+      );
+    } else if (signIn?.kind === "api_key") {
+      credentials.push(credential);
       ({ connectionId } = await exports.default.connectWithKey({
         person,
         provider: name,
@@ -240,6 +349,7 @@ export const recordFixtures = async (
       const lookup = new URL(signIn.account.url).href;
       account = captured.find(({ url }) => new URL(url).href === lookup);
     } else {
+      credentials.push(credential);
       connectionId = await smokeConnection(manifest.provider, name, credential);
       onBehalfOf = "user-smoke";
     }
@@ -270,6 +380,7 @@ export const recordFixtures = async (
     for (const { calls: _calls, ...fixture } of plan.cases) {
       // oxlint-disable-next-line no-await-in-loop -- one case at a time, so each one's requests are its own
       const calls = await recordCase(fixture, captured, callOf(fixture));
+      refuseLoginIn(calls, signIn);
       cases.push({ ...fixture, calls });
     }
     // Egress follows a download's redirect to a signed URL off the
@@ -285,7 +396,11 @@ export const recordFixtures = async (
     }
     const { fixtures: kept, refuseKnownIn } = recordedFixtures(
       { ...(account === undefined ? {} : { account }), cases },
-      { credential, personal: plan.personal, secret: plan.secret ?? [] }
+      {
+        credentials: [...credentials, ...sessions.seen],
+        personal: plan.personal,
+        secret: plan.secret ?? [],
+      }
     );
     const answerWith = (answer: (request: Request) => Promise<Response>) => {
       answering = answer;

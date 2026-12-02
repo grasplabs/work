@@ -590,7 +590,8 @@ A call that doesn't end as its case says, one that fails in a case without `erro
 Nothing secret or personal may be kept. The first guard is how you record: only tools that read, from an account Grasp owns that holds only made-up data, and a person reading the plain-text recording in review, like code. The rules below are the second guard. They find only what they know of, so they catch a slip but can't make an account with real people's data safe to record: an encoding they don't know of gets past them.
 
 - Requests keep no headers, and answers keep only `content-type`, `link` and `retry-after`.
-- The connection's key or token is never replaced: a recording that would carry it anywhere, as is, percent-encoded, escaped in JSON or in base64, isn't written, and the run names the case, or the account lookup, that carried it. A vendor whose answers echo it, its account lookup's too, can't be recorded.
+- The connection's own credentials are never replaced: its key or token, or, for a session login, every field but the account (the password) and every session (each one a request carried, and for a cookie, each one the vendor set). A recording that would carry one anywhere, as is, percent-encoded, escaped in JSON or in base64, isn't written, and the run names the case, or the account lookup, that carried it. A vendor whose answers echo one, its account lookup's too, can't be recorded. The account field, such as a user name, isn't a credential, and is kept where the vendor repeats it.
+- A recording during which connect signed in again, because the session ran out or the vendor refused it, isn't written: its case would hold the login itself. Record it again.
 - Every value under a field `secret` names is replaced by `[credential]` wherever it shows, in the same forms. A secret shorter than 8 characters, more likely a placeholder such as `hidden`, is replaced only where a whole JSON value is it.
 - Every string under a field `personal` names, and every email address anywhere, is replaced by a stand-in (`person-1`, or `person-1@example.com` for an address). The same value gets the same stand-in wherever it shows: as a whole value in JSON, and within any text (a URL, a header, a longer string), as a word, when it's at least 4 characters long. So the recording still links what the vendor linked. Personal fields are found in JSON: in an answer that isn't JSON, only email addresses are.
 - A recording that would still carry a secret or a personal value where no rule can replace it, such as within a cursor in base64, isn't written. Record that case with other arguments.
@@ -602,9 +603,11 @@ Record on an account of Grasp's own that holds only made-up data, never a client
 ```sh
 RECORD_MADE_UP_DATA=yes \
 RECORD_CONNECTOR=packages/connectors/boards/src/index.ts \
-RECORD_CREDENTIAL=<the API key, or an access token with the tools' scopes> \
+RECORD_CREDENTIAL=<the API key, an access token with the tools' scopes, or a login's fields as JSON> \
 vp test run --project @grasp-os/connect test/fixtures.live.test.ts -u
 ```
+
+For a connector that signs in with `auth.login`, `RECORD_CREDENTIAL` is the login's fields as a JSON object, such as `{"userName": "…", "password": "…"}`. Pass it from an env file or a secret manager rather than typing it on the command line, where your shell's history keeps it.
 
 The run makes each call through connect, as any call goes, and writes `fixtures.json` with what it recorded. Run it again when the vendor's answers change, and review the difference like code.
 

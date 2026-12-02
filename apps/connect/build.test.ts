@@ -251,7 +251,7 @@ describe(
             },
           ],
         },
-        { credential: "test-key-0123456789", personal: [], secret: [] }
+        { credentials: ["test-key-0123456789"], personal: [], secret: [] }
       );
       // The outputs a recording run makes of what is kept, as the tool
       // answers from it.

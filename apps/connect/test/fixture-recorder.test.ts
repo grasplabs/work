@@ -1,8 +1,21 @@
 import { credentialStandIn } from "@grasp-os/runtime/connector";
+import type { Fixtures } from "@grasp-os/runtime/connector";
+import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
+import { connectionTokens } from "../src/db/schema.ts";
 import { recordFixtures } from "./fixture-recorder.ts";
+import {
+  sampleCookieHost,
+  sampleCookieName,
+} from "./fixtures/sample-cookie-connector.ts";
 import { sampleKeyApiHost } from "./fixtures/sample-key/connector.ts";
+import {
+  sampleLoginApiHost,
+  sampleLoginPath,
+} from "./fixtures/sample-login-connector.ts";
 
 // Recording a connector's fixtures through connect's whole call path,
 // against a vendor that echoes what it shouldn't. The threat model comes
@@ -22,6 +35,14 @@ import { sampleKeyApiHost } from "./fixtures/sample-key/connector.ts";
 // FX6  A secret no rule knows of kept: a download's signed URL, which
 //      egress follows off the connector's hosts (refused by the recorder
 //      for any request off them; the sample apps have no download).
+// FX7  A session login's password or session kept (threat model on
+//      GRA-2306, section 6): a session the vendor echoes in an answer's
+//      body, an error's, or a header kept for paging; one a login issued
+//      within the recording, renewing one the vendor forgot; a header
+//      repeating it or a cookie rotating it, and a body quoting the cookie
+//      it rotated to; a header's session or a cookie's, in quotes or not;
+//      the password the login sent, or an answer quoting it. And the
+//      account's name refused, as if it were a credential.
 
 const key = `key/${crypto.randomUUID()}+`;
 /** A secret of the account's other than the key: its webhooks' signing secret. */
@@ -347,5 +368,326 @@ describe("recording a connector's fixtures", () => {
     ).rejects.toThrow(
       "boards.items.list answered one page: record it with arguments that list more than a page"
     );
+  });
+});
+
+const loginPassword = `correct horse ${crypto.randomUUID()}`;
+
+/** Where a login app's vendor repeats something. */
+type Echo = "headers" | "body" | "link" | "error";
+
+/**
+ * What it repeats: the call's session, the password, the user name, or
+ * the cookie it rotates the session to in the same answer.
+ */
+type Echoed = "session" | "password" | "account" | "rotated";
+
+/**
+ * A vendor of the sample login app (`cookie`: of the sample cookie ERP,
+ * its session in double quotes with `quoted`) that repeats what `echoed`
+ * says where `echo` says, and always repeats the session in a header of
+ * its own and rotates a cookie, neither of which a connector reads to
+ * page. Once it has answered `forgetAfter` reads, it forgets every
+ * session, once, as hours would. `issued`: every session it gave out, by
+ * a login or a rotated cookie; `logins`: how many logins it answered with
+ * one.
+ */
+const loginVendorWith = ({
+  echo = "headers",
+  echoed = "session",
+  cookie = false,
+  quoted = false,
+  forgetAfter = Number.POSITIVE_INFINITY,
+}: {
+  echo?: Echo;
+  echoed?: Echoed;
+  cookie?: boolean;
+  quoted?: boolean;
+  forgetAfter?: number;
+} = {}) => {
+  const issued: string[] = [];
+  const sessions = new Set<string>();
+  let answered = 0;
+  let logins = 0;
+  let account = "";
+  const host = cookie ? sampleCookieHost : sampleLoginApiHost;
+  const base = cookie ? "/session" : "/api";
+  const issue = (): string => {
+    const session = `session-${crypto.randomUUID()}`;
+    issued.push(session);
+    sessions.add(session);
+    return session;
+  };
+  /** The login's answer: a session for the password, its user remembered. */
+  const loginAnswer = async (request: Request): Promise<Response> => {
+    const given = cookie
+      ? Object.fromEntries(await request.formData())
+      : z.record(z.string(), z.unknown()).parse(await request.json());
+    const sent = z
+      .object({ user: z.string(), password: z.string() })
+      .parse(
+        cookie
+          ? { user: given.user, password: given.secret }
+          : { user: given.userName, password: given.password }
+      );
+    if (sent.password !== loginPassword) {
+      return Response.json({ message: "Wrong password" }, { status: 401 });
+    }
+    account = sent.user;
+    const session = issue();
+    logins += 1;
+    return cookie
+      ? new Response(null, {
+          status: 204,
+          headers: {
+            "set-cookie": `${sampleCookieName}=${quoted ? `"${session}"` : session}; Path=/`,
+          },
+        })
+      : Response.json({ token: session, expires_in: 3600 });
+  };
+  const answer = async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    if (url.hostname !== host) {
+      return Response.json({ message: "No such host" }, { status: 404 });
+    }
+    if (url.pathname === (cookie ? "/session/login" : sampleLoginPath)) {
+      return await loginAnswer(request);
+    }
+    const sentAs = cookie
+      ? (request.headers.get("cookie") ?? "").slice(sampleCookieName.length + 1)
+      : (request.headers.get("authorization") ?? "").slice("Bearer ".length);
+    const carried = quoted ? sentAs.slice(1, -1) : sentAs;
+    if (!sessions.has(carried)) {
+      return Response.json({ message: "Session expired" }, { status: 401 });
+    }
+    answered += 1;
+    if (answered === forgetAfter + 1) {
+      // Hours pass: the vendor forgets its sessions, and connect's own
+      // are as old as time made them.
+      sessions.clear();
+      await drizzle(env.DB)
+        .update(connectionTokens)
+        .set({ updatedAt: new Date(Date.now() - 3 * 60_000) });
+      return Response.json({ message: "Session expired" }, { status: 401 });
+    }
+    const rotated = issue();
+    const repeated = {
+      session: carried,
+      password: loginPassword,
+      account,
+      rotated,
+    }[echoed];
+    const headers = new Headers({ "x-echo": `Bearer ${carried}` });
+    headers.append(
+      "set-cookie",
+      `${cookie ? sampleCookieName : "session"}=${rotated}; Path=/`
+    );
+    if (echo === "link") {
+      headers.set(
+        "link",
+        `<https://${host}${base}/orders?session=${encodeURIComponent(repeated)}>; rel="self"`
+      );
+    }
+    if (url.pathname === `${base}/orders`) {
+      return Response.json(
+        {
+          items: [
+            {
+              id: "order-1",
+              title: echo === "body" ? `Signed in with ${repeated}` : "First",
+            },
+          ],
+        },
+        { headers }
+      );
+    }
+    if (url.pathname === `${base}/orders/order-1`) {
+      return Response.json(
+        { items: [{ id: "order-1", title: "First" }] },
+        { headers }
+      );
+    }
+    return Response.json(
+      {
+        message:
+          echo === "error" ? `No such order for ${repeated}` : "No such order",
+      },
+      { status: 404, headers }
+    );
+  };
+  return { vendor: answer, issued, logins: () => logins };
+};
+
+const loginPlan: Fixtures = {
+  personal: [],
+  cases: [
+    { tool: "orders.list", args: {}, calls: [] },
+    { tool: "orders.get", args: { id: "order-1" }, calls: [] },
+    {
+      tool: "orders.get",
+      args: { id: "gone" },
+      error: "not_found",
+      calls: [],
+    },
+  ],
+};
+
+const cookiePlan: Fixtures = {
+  personal: [],
+  cases: [{ tool: "orders.list", args: {}, calls: [] }],
+};
+
+/** A login's fields, for an account of its own. */
+const loginFields = (cookie = false): Record<string, string> => {
+  const user = `erp-${crypto.randomUUID()}`;
+  return cookie
+    ? { user, secret: loginPassword }
+    : { userName: user, password: loginPassword };
+};
+
+/** Whether `text` holds any of `values`, as is or as JSON or a URL encode it. */
+const holdsAny = (text: string, values: readonly string[]): boolean =>
+  values.some((value) =>
+    [value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1)].some(
+      (form) => text.includes(form)
+    )
+  );
+
+/** Why a recording whose case `at` carries a credential is refused. */
+const refused = (where: string, at: number): string =>
+  `${where}: Error: Case ${at} carries the connection's credential (its key or token, a login field other than the account, or a session), which a recording never keeps: record only from a vendor and tools whose answers don't echo it`;
+
+/** What recording `app` against `answers` ends in, labelled `where`. */
+const outcomeOf = async (
+  where: string,
+  app: "sample-login" | "sample-cookie",
+  answers: (request: Request) => Promise<Response>
+): Promise<string> =>
+  await recordFixtures(
+    app,
+    loginFields(app === "sample-cookie"),
+    app === "sample-cookie" ? cookiePlan : loginPlan,
+    answers
+  ).then(
+    () => `${where}: kept`,
+    (error: unknown) => `${where}: ${String(error)}`
+  );
+
+describe("recording a connector that signs in with a login", () => {
+  it("FX7: keeps neither the password nor a session, where headers repeat it and a cookie rotates it", async () => {
+    const login = loginVendorWith();
+    const recorded = await recordFixtures(
+      "sample-login",
+      loginFields(),
+      loginPlan,
+      login.vendor
+    );
+    const cookie = loginVendorWith({ cookie: true });
+    const cookieRecorded = await recordFixtures(
+      "sample-cookie",
+      loginFields(true),
+      cookiePlan,
+      cookie.vendor
+    );
+    expect({
+      kept: holdsAny(JSON.stringify([recorded, cookieRecorded]), [
+        loginPassword,
+        ...login.issued,
+        ...cookie.issued,
+      ]),
+      requests: [recorded, cookieRecorded].map(({ cases }) =>
+        cases.flatMap(({ calls }) =>
+          calls.flatMap(({ exchanges }) =>
+            exchanges.map(
+              ({ request, answer }) =>
+                `${request.method} ${request.url} ${answer.status} ${JSON.stringify(answer.headers)}`
+            )
+          )
+        )
+      ),
+    }).toStrictEqual({
+      kept: false,
+      requests: [
+        [
+          `GET https://${sampleLoginApiHost}/api/orders 200 {"content-type":"application/json"}`,
+          `GET https://${sampleLoginApiHost}/api/orders 200 {"content-type":"application/json"}`,
+          `GET https://${sampleLoginApiHost}/api/orders/order-1 200 {"content-type":"application/json"}`,
+          `GET https://${sampleLoginApiHost}/api/orders 200 {"content-type":"application/json"}`,
+          `GET https://${sampleLoginApiHost}/api/orders/gone 404 {"content-type":"application/json"}`,
+        ],
+        [
+          `GET https://${sampleCookieHost}/session/orders 200 {"content-type":"application/json"}`,
+        ],
+      ],
+    });
+  });
+
+  it("FX7: refuses a recording whose vendor echoed a session or the password, in a body, an error or a header kept", async () => {
+    const outcomes: string[] = [];
+    for (const echo of ["body", "link", "error"] as const) {
+      for (const echoed of ["session", "password"] as const) {
+        outcomes.push(
+          // oxlint-disable-next-line no-await-in-loop -- one recording at a time, each on a connection of its own
+          await outcomeOf(
+            `${echo}, ${echoed}`,
+            "sample-login",
+            loginVendorWith({ echo, echoed }).vendor
+          )
+        );
+      }
+    }
+    // A cookie session; one the vendor rotated to and never got back; and
+    // one it set in quotes, repeated without them.
+    for (const [where, quoted, echoed] of [
+      ["cookie body, session", false, "session"],
+      ["cookie body, rotated", false, "rotated"],
+      ["quoted cookie body, session", true, "session"],
+    ] as const) {
+      outcomes.push(
+        // oxlint-disable-next-line no-await-in-loop -- one recording at a time, each on a connection of its own
+        await outcomeOf(
+          where,
+          "sample-cookie",
+          loginVendorWith({ cookie: true, quoted, echo: "body", echoed }).vendor
+        )
+      );
+    }
+    expect(outcomes).toStrictEqual([
+      refused("body, session", 1),
+      refused("body, password", 1),
+      refused("link, session", 1),
+      refused("link, password", 1),
+      refused("error, session", 3),
+      refused("error, password", 3),
+      refused("cookie body, session", 1),
+      refused("cookie body, rotated", 1),
+      refused("quoted cookie body, session", 1),
+    ]);
+  });
+
+  it("FX7: records a vendor that quotes the account's user name, which is no credential", async () => {
+    const fields = loginFields();
+    const recorded = await recordFixtures(
+      "sample-login",
+      fields,
+      loginPlan,
+      loginVendorWith({ echo: "body", echoed: "account" }).vendor
+    );
+    expect(
+      recorded.cases[0]?.calls[0]?.exchanges[0]?.answer.body
+    ).toStrictEqual({
+      items: [{ id: "order-1", title: `Signed in with ${fields.userName}` }],
+    });
+  });
+
+  it("FX7: refuses a recording in which connect logged in again, as the vendor forgot the session, to be recorded again", async () => {
+    const login = loginVendorWith({ forgetAfter: 1 });
+    await expect(
+      recordFixtures("sample-login", loginFields(), loginPlan, login.vendor)
+    ).rejects.toThrow(
+      "Connect signed in again during the recording, as the session ran out: record again"
+    );
+    // Connect's own login, then the one within the recording.
+    expect(login.logins()).toBe(2);
   });
 });
