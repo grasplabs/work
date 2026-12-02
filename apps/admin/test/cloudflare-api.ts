@@ -218,8 +218,8 @@ const connectAnswering = (
  * parses: the version answering, the `CLIENT_ID` its live version runs
  * with, the release its `PLATFORM_CHANGE` names, each of its databases'
  * last migration as the account's database has it, each of its private
- * bindings answering, and both clocks armed, unless the account says
- * otherwise (`coreProbe`). Anything else, and any request to a core from
+ * bindings answering, both clocks armed, and how many members may use it
+ * where it's given one, unless the account says otherwise (`coreProbe`). Anything else, and any request to a core from
  * before the probe, gets its frontend's page.
  */
 const answerProbe = async (
@@ -312,6 +312,8 @@ const answerProbe = async (
             ({ name }) => name === "ONBOARDING_CLOSED_FROM"
           ),
         }),
+    // Left out of the JSON where it's given none.
+    people: probe.people,
     clocks: { core: clock("core"), connect: clock("connect") },
   } satisfies ProvisionProbe);
 };
@@ -370,7 +372,7 @@ const noOnboarding: OnboardingSummary = {
  * What a client's core answers the admin's onboarding summary request
  * with, as core does (core's src/onboarding/summary.ts): the account's
  * summary once the signature checks out, with the key its live version's
- * auth secret gives, and the request parses; 403 otherwise; 404 from a
+ * admin call secret gives, and the request parses; 403 otherwise; 404 from a
  * core from before the summary.
  */
 const answerSummary = async (
@@ -383,7 +385,7 @@ const answerSummary = async (
   }
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     onboardingSummaryPurpose,
     ["sign"]
   );
@@ -405,7 +407,7 @@ const answerSummary = async (
 /**
  * What a client's core answers the admin's summary request with, as core
  * does (core's src/admin-summary.ts): the account's summary once the
- * signature checks out, with the key its live version's auth secret
+ * signature checks out, with the key its live version's admin call secret
  * gives, and the request parses; 403 otherwise; 404 from a core from
  * before the summary. It names nobody, so no reader is kept.
  */
@@ -419,7 +421,7 @@ const answerAdminSummary = async (
   }
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     adminSummaryPurpose,
     ["sign"]
   );
@@ -443,7 +445,7 @@ const answerAdminSummary = async (
 /**
  * What a client's core answers the admin's AI status request with, as
  * core does (core's src/ai-status-report.ts): the account's report once
- * the signature checks out, with the key its live version's auth secret
+ * the signature checks out, with the key its live version's admin call secret
  * gives, and the request parses; 403 otherwise.
  */
 const answerAiStatus = async (
@@ -463,7 +465,7 @@ const answerAiStatus = async (
   }
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     aiStatusReportPurpose,
     ["sign"]
   );
@@ -484,7 +486,7 @@ const answerAiStatus = async (
 
 /**
  * `request`'s body as `schema` reads it, when it is signed for the Brain
- * with the key its live version's auth secret gives; null otherwise.
+ * with the key its live version's admin call secret gives; null otherwise.
  */
 const signedForBrain = async <T>(
   live: VersionState,
@@ -493,7 +495,7 @@ const signedForBrain = async <T>(
 ): Promise<T | null> => {
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     purpose,
     ["sign"]
   );
@@ -590,7 +592,7 @@ const answerAdmin = async (
   await core.adminHeld?.();
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     adminSnapshotPurpose,
     ["verify"]
   );
@@ -631,7 +633,7 @@ const answerAdmin = async (
 /**
  * What a client's core answers the admin's kickoff request with, as core
  * does (core's src/admin-kickoff.ts): the account's kickoff once the
- * signature checks out, with the key its live version's auth secret gives
+ * signature checks out, with the key its live version's admin call secret gives
  * for the kickoff's purpose, and the request parses, keeping it; 401 for
  * a request signed otherwise, 403 for one that doesn't parse or a company
  * that keeps Grasp's staff out.
@@ -643,7 +645,7 @@ const answerKickoff = async (
 ): Promise<Response> => {
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     adminKickoffPurpose,
     ["verify"]
   );
@@ -673,7 +675,7 @@ const answerKickoff = async (
 /**
  * What a client's core answers a command from the admin with, as core does
  * (core's src/admin-command.ts): applied once the signature checks out,
- * with the key its live version's auth secret gives for commands, and the
+ * with the key its live version's admin call secret gives for commands, and the
  * envelope parses, keeping it; 401 for one signed otherwise, 403 for one
  * that doesn't parse; its core's refusal when it has one.
  */
@@ -684,7 +686,7 @@ const answerCommand = async (
 ): Promise<Response> => {
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     adminCommandPurpose,
     ["verify"]
   );
@@ -719,7 +721,13 @@ const signedPosts: ReadonlyMap<
 > = new Map([
   [onboardingSummaryPath, answerSummary],
   [adminSummaryPath, answerAdminSummary],
-  [provisionProbePath, answerProbe],
+  [
+    provisionProbePath,
+    async (host, live, request) => {
+      await host.core.probeHeld?.();
+      return await answerProbe(host, live, request);
+    },
+  ],
   [connectVersionPath, answerConnectVersion],
   [adminKickoffPath, answerKickoff],
   [adminCommandPath, answerCommand],

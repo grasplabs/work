@@ -20,7 +20,7 @@ import { staffLetIn } from "./admin-kickoff.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
-import { consoleSigned } from "./console-signed.ts";
+import { adminSigned } from "./console-signed.ts";
 import { adminCommands } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
 import {
@@ -313,7 +313,7 @@ export const adminCommandResponse = async (
       requestId
     );
   }
-  const command = await consoleSigned(request, env, {
+  const command = await adminSigned(request, env, {
     purpose: adminCommandPurpose,
     schema: adminCommandEnvelopeSchema,
     maxBytes: adminCommandMaxBytes,

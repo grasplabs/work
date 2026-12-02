@@ -31,6 +31,7 @@ import { logHead } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { seedResourceRun } from "./runs.ts";
 import { coreOrigin, signedInApi, signedInWithRole } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's admin's summary of a client (src/admin-summary.ts): only the
 // admin reads it, and what it reads is counts and dates. The ways it can
@@ -56,7 +57,7 @@ const dayMs = 24 * 60 * 60 * 1000;
 /** `body`'s signature as the admin makes it, with the key `secret` gives. */
 const signatureOf = async (
   body: string,
-  secret = env.BETTER_AUTH_SECRET,
+  secret = adminCallSecret(),
   purpose = adminSummaryPurpose
 ): Promise<string> => {
   const key = await hkdfHmacKey(secret, purpose, ["sign"]);
@@ -231,7 +232,7 @@ describe("the admin summary", () => {
         body: fresh,
         signature: await signatureOf(
           fresh,
-          env.BETTER_AUTH_SECRET,
+          adminCallSecret(),
           onboardingSummaryPurpose
         ),
       }),

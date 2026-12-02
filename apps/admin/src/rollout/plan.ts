@@ -5,8 +5,8 @@
  * anything, so the pass, its tests and the pages decide alike.
  *
  * - **Order.** A rollout takes its organizations by size, smallest first,
- *   then by id, the `late` ones last. Running rollouts take turns, one
- *   admission each, the one with fewest out first.
+ *   then by id. Running rollouts take turns, one admission each, the one
+ *   with fewest out first.
  * - **Windows.** An organization with a maintenance window starts a run
  *   only while it's open (`isAdmissible`, src/rollout/windows.ts), unless
  *   staff let its release deploy outside it. Until then it's passed over:
@@ -94,16 +94,9 @@ export const rolloutLimits = {
   mostCallsPerRun: 62,
 } as const;
 
-/**
- * When a rollout reaches an organization (`clients.rollout_group`):
- * `late` ones last. `own`, stored before, reads as `normal`.
- */
-export type RolloutGroup = "own" | "normal" | "late";
-
 /** One active organization as the pass reads it. */
 export interface Organization extends ClientFacts {
-  group: RolloutGroup;
-  /** The people on its roster; 0 while unknown. */
+  /** How many members may use it, as its core last answered the probe; 0 while unknown. */
   size: number;
   /**
    * How many of its deploys of the same release, for the same rollout (or
@@ -291,10 +284,6 @@ const bySize = (a: Organization, b: Organization): number => {
   return a.id < b.id ? -1 : 1;
 };
 
-/** Late ones last; each part smallest first, then by id. */
-const byOrder = (a: Organization, b: Organization): number =>
-  Number(a.group === "late") - Number(b.group === "late") || bySize(a, b);
-
 /**
  * Whether `organization` waits for a deploy, its window aside: one whose
  * last deploy failed for the platform's fault is tried again.
@@ -361,7 +350,7 @@ export const queueOf = (
         inQueue(organization, rollout, skip) &&
         isAdmissible(organization, rollout.releaseId, now)
     )
-    .toSorted(byOrder);
+    .toSorted(bySize);
 
 /**
  * Whether `organization`, waiting, may deploy outside a rollout: pinned,

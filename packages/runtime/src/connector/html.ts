@@ -4,7 +4,7 @@ import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
 import { ToolError } from "./server.ts";
 
 // HTML read as a browser reads it, for a connector that reads a vendor's
-// HTML (a OneNote page, a Teams message): parse5, the HTML standard's own
+// HTML (a notebook page, a chat message): parse5, the HTML standard's own
 // parsing algorithm, so no markup passes for text and no text hides in
 // markup.
 

@@ -2,7 +2,7 @@
  * A client's onboarding, as its card on the grid shows it: what its core
  * answers at `onboardingSummaryPath`, numbers only (core's
  * src/onboarding/summary.ts). Only the admin may ask: the request is
- * signed with the key both derive from the client's auth secret, and goes through
+ * signed with the key both derive from the client's admin call secret, and goes through
  * the router's route with the router secret, as the health check does.
  */
 import "@tanstack/react-start/server-only";
@@ -32,8 +32,8 @@ export type OnboardingCell = OnboardingSummary | "unreachable" | null;
 export interface SummaryRequest {
   core: CoreAddress;
   routerSecret: string;
-  /** The client's core auth secret, the signing key's source. */
-  authSecret: string;
+  /** The client's admin call secret, the signing key's source. */
+  callSecret: string;
   signal: AbortSignal;
 }
 
@@ -41,11 +41,11 @@ export interface SummaryRequest {
 export const onboardingSummaryOf = async ({
   core,
   routerSecret,
-  authSecret,
+  callSecret,
   signal,
 }: SummaryRequest): Promise<OnboardingCell> => {
   const body = JSON.stringify({ sentAt: new Date().toISOString() });
-  const key = await hkdfHmacKey(authSecret, onboardingSummaryPurpose, ["sign"]);
+  const key = await hkdfHmacKey(callSecret, onboardingSummaryPurpose, ["sign"]);
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );

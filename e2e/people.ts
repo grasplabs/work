@@ -44,6 +44,10 @@ import {
 /** Signs session cookies on the test stack only; never a real secret. */
 export const testAuthSecret = "e2e-only-better-auth-secret-of-32-chars-or-more";
 
+/** What the admin's calls to the stack's core are signed from. */
+export const testAdminCallSecret =
+  "e2e-only-admin-call-secret-of-32-chars-or-more";
+
 /**
  * Signs the capabilities core gives connect for each connector call, on
  * the test stack only (core and connect alike); never a real secret.

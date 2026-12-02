@@ -96,8 +96,8 @@ export const hostSchema = z.string().regex(hostPattern);
 
 /**
  * Hosts a redirect may lead to, as `*.<host>`: the `*` stands for exactly
- * one DNS label, such as a SharePoint tenant's `contoso` in
- * `contoso.sharepoint.com`.
+ * one DNS label, such as a tenant's `contoso` in
+ * `contoso.files.example`.
  */
 const redirectHostSchema = z
   .string()
@@ -129,8 +129,8 @@ export const redirectHostMatches = (
  * redirect of its answer to, itself, without the token or any of the
  * connector's headers, and never a second one. That is how a download
  * works where the provider answers with a redirect to a pre-authenticated
- * URL on its storage hosts (Graph to SharePoint). Every other redirect is
- * refused.
+ * URL on its storage hosts, another host than its API's. Every other
+ * redirect is refused.
  */
 export const routeSchema = z
   .strictObject({
@@ -304,7 +304,7 @@ export const connectorNameSchema = z.union([
   urlConnectorIdSchema,
 ]);
 
-/** A sync's name, as core asks for it: `drive`, `gmail`, `calendar`. */
+/** A sync's name, as core asks for it: `drive`, `mail`, `calendar`. */
 export const syncNameSchema = z.string().regex(/^[a-z][a-z\d-]{0,63}$/u);
 
 /**
@@ -450,21 +450,16 @@ const eventCursorSchema = z
  * happened and its data, an object of at most `maxEventDataBytes` of
  * JSON; and where the next poll goes on from, which a connector always
  * names (none of Grasp's events is without replay). `hasMore` asks to be
- * polled again at once: a connector that always says so would keep its
- * source due, so the caller caps how often in a row it believes it.
+ * polled again at once, which connect does at its next sync.
  *
- * What this schema can't check, and connect must when it reads polls
- * (step 3 of Phase 3, GRA-2310):
- *
- * - each event's `name` is the one it polled;
- * - a poll from a null cursor answered no events, `hasMore` or
- *   `truncated` (no backfill);
- * - each event's `data` fits the payload schema the manifest's event
- *   declares (`contract.payload`);
- * - an event is looked up by name with `Object.hasOwn` or in a Map,
- *   never as a plain object's key;
- * - `truncated: true` may come with events: those after the skip, which
- *   are passed on, with the gap recorded.
+ * Beyond this schema, connect checks (its declared-events.ts) that each
+ * event's `name` is the one it polled, and that a poll from a null cursor
+ * answered no events, `hasMore` or `truncated` (no backfill). It looks an
+ * event up by name with `Object.hasOwn`, never as a plain object's key.
+ * `truncated: true` may come with events: those after the skip, which it
+ * passes on, recording the gap. Each event's `data` is checked against
+ * the payload the event declares by the connector's own server
+ * (event.ts), not again by connect.
  */
 export const eventPollResultSchema = z.strictObject({
   resultType: z.literal("complete"),
@@ -777,6 +772,24 @@ export const connectorManifestSchema = z
     "An event is carried by one of the connector's own read-only actions, and requires that action's resource as an argument"
   )
   .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, contract }) => {
+        const read = Object.hasOwn(actions, action)
+          ? actions[action]
+          : undefined;
+        const { required } = contract.input;
+        return (
+          read === undefined ||
+          !Array.isArray(required) ||
+          required.every((property) => property === read.resource)
+        );
+      }),
+    // Connect sends a poll its read action's resource and nothing else, so
+    // an event that required more could never be polled. One whose action
+    // is missing is refused above.
+    "An event requires no argument but its read action's resource: a poll is sent that alone"
+  )
+  .refine(
     ({ actions }) =>
       Object.values(actions).every(
         ({ describe, input }) =>
@@ -986,7 +999,7 @@ const contractActionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
  * The contracts `manifest` generates (spec 12): one per family of its
  * tools, `<connector>.<family>@1`, holding each tool of the family under
  * its name after the family (`users.messages.list` is `list` of
- * `microsoft-365.users.messages@1`). The family is all of the name but its last
+ * `mail.users.messages@1`). The family is all of the name but its last
  * part, as the mirror rule names a tool (`deals.followers.list` is `list`
  * of `crm.deals.followers@1`). Connect serves contracts from this, and the
  * SDK's connector catalog is typed from it, so both name the same
