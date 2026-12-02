@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import {
   beforeAll,
   beforeEach,
@@ -11,7 +11,13 @@ import {
 import { z } from "zod";
 
 import { clientGrid } from "../src/clients/grid.ts";
-import { auditEvents, clientProvisions, clients } from "../src/db/schema.ts";
+import {
+  alerts,
+  auditEvents,
+  clientProvisions,
+  clients,
+} from "../src/db/schema.ts";
+import { failureKind } from "../src/failure-kind.ts";
 import {
   autoResumeAction,
   episodeOf,
@@ -23,7 +29,6 @@ import {
   reconcileClient,
   reconcileProvisioning,
 } from "../src/hosting/reconcile.ts";
-import { failureCause } from "../src/hosting/words.ts";
 import { createClient } from "../src/provision/control.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
 import worker from "../src/server.ts";
@@ -159,6 +164,25 @@ const startedByStaff = async (clientId: string): Promise<string> => {
   }
   return result.runId;
 };
+
+/** What's kept to tell of `id`'s setup. */
+const toldOf = async (id: string) =>
+  await db
+    .select({
+      failing: alerts.failing,
+      event: alerts.event,
+      changedAt: alerts.changedAt,
+      pending: alerts.pending,
+    })
+    .from(alerts)
+    .where(eq(alerts.key, `setup:${id}`))
+    .get();
+
+/** The event a kept alert tells. */
+const eventOf = (row: { event: string } | undefined) =>
+  z
+    .looseObject({ kind: z.string(), reason: z.string(), since: z.number() })
+    .parse(JSON.parse(row?.event ?? "{}"));
 
 describe("provisioning that heals itself", () => {
   useStoreSecrets({ deployer: token });
@@ -460,6 +484,169 @@ describe("provisioning that heals itself", () => {
     await terminated(runs.started.at(-1) ?? "");
   });
 
+  it("tells Discord once an episode that setting an organization up needs a person, again in a new episode, and once one hasn't started for half an hour", async () => {
+    const clientId = await added();
+    await stopped(
+      clientId,
+      await startedByStaff(clientId),
+      "resource_outside_jurisdiction"
+    );
+    using runs = startsOf(adminWorkflows.provisionPlacedClient);
+
+    await reconcileClient(env, clientId, later());
+    const first = await toldOf(clientId);
+    await reconcileClient(env, clientId, later());
+    const again = await toldOf(clientId);
+    // Staff retry: a new episode, stopped the same way.
+    await stopped(
+      clientId,
+      await startedByStaff(clientId),
+      "resource_outside_jurisdiction"
+    );
+    await reconcileClient(env, clientId, later());
+    const newEpisode = await toldOf(clientId);
+    // One that can't start: told past its half hour, not before.
+    const waiting = await added();
+    await db
+      .update(clients)
+      .set({ channel: "edge" })
+      .where(eq(clients.id, waiting));
+    await reconcileClient(env, waiting, soon());
+    const notYet = await toldOf(waiting);
+    await reconcileClient(env, waiting, later());
+    const notStarted = await toldOf(waiting);
+
+    expect({
+      first: { failing: first?.failing, ...eventOf(first), since: 0 },
+      // The same row, never told again.
+      again:
+        again?.event === first?.event &&
+        again?.changedAt.getTime() === first?.changedAt.getTime() &&
+        again?.pending === first?.pending,
+      newEpisode: eventOf(newEpisode).since > eventOf(first).since,
+      notYet,
+      notStarted: {
+        kind: eventOf(notStarted).kind,
+        reason: eventOf(notStarted).reason,
+        code: eventOf(notStarted).code,
+      },
+      starts: runs.started.length,
+    }).toStrictEqual({
+      first: {
+        failing: true,
+        kind: "setup_needs_person",
+        clientId,
+        reason: "needs_person",
+        code: "resource_outside_jurisdiction",
+        since: 0,
+      },
+      again: true,
+      newEpisode: true,
+      notYet: undefined,
+      notStarted: {
+        kind: "setup_needs_person",
+        reason: "not_started",
+        code: "no_release",
+      },
+      // Staff's retry alone: nothing a person must fix is resumed.
+      starts: 1,
+    });
+  });
+
+  it("records a person needed and tells it in one write: one refused leaves neither, and the next look makes both, once", async () => {
+    const clientId = await added();
+    await stopped(
+      clientId,
+      await startedByStaff(clientId),
+      "resource_outside_jurisdiction"
+    );
+    // The first tell is refused, as the database refuses a write.
+    let refused = 0;
+    const refusing = new Proxy(env.DB, {
+      get: (target, name): unknown => {
+        if (name === "prepare") {
+          return (query: string) => {
+            if (refused === 0 && /insert into "alerts"/iu.test(query)) {
+              refused += 1;
+              throw new Error("the write was refused");
+            }
+            return target.prepare(query);
+          };
+        }
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const failed = await reconcileClient(
+      { ...env, DB: refusing },
+      clientId,
+      later()
+    ).then(
+      () => null,
+      (error: unknown) => (error instanceof Error ? error.message : "other")
+    );
+    const lost = {
+      told: await toldOf(clientId),
+      asked: await detailsOf(clientId, needsAttentionAction),
+    };
+    await reconcileClient(env, clientId, later());
+    const told = await toldOf(clientId);
+    await reconcileClient(env, clientId, later());
+    const again = await toldOf(clientId);
+
+    expect({
+      refused,
+      failed,
+      lost,
+      told: told?.failing,
+      once:
+        again?.changedAt.getTime() === told?.changedAt.getTime() &&
+        again?.pending === told?.pending,
+      asked: await detailsOf(clientId, needsAttentionAction),
+    }).toStrictEqual({
+      refused: 1,
+      failed: "the write was refused",
+      lost: { told: undefined, asked: [] },
+      told: true,
+      once: true,
+      asked: [{ attempts: 0, code: "resource_outside_jurisdiction" }],
+    });
+  });
+
+  it("records a person needed, and tells it, only while what it says holds: never for an episode staff started afresh since, nor a client set up since", async () => {
+    const restarted = await added();
+    const stale = await episodeOf(db, restarted);
+    // Staff started it again since that episode was read.
+    await stopped(
+      restarted,
+      await startedByStaff(restarted),
+      "probe_unanswered"
+    );
+    const setUp = await added();
+    const read = await episodeOf(db, setUp);
+    await db
+      .update(clients)
+      .set({ status: "active" })
+      .where(eq(clients.id, setUp));
+    const need = { reason: "stuck" as const, code: "probe_unanswered" };
+
+    expect({
+      restarted: await markNeedsAttention(db, restarted, stale, need),
+      setUp: await markNeedsAttention(db, setUp, read, need),
+      told: [await toldOf(restarted), await toldOf(setUp)],
+      asked: [
+        await detailsOf(restarted, needsAttentionAction),
+        await detailsOf(setUp, needsAttentionAction),
+      ],
+    }).toStrictEqual({
+      restarted: false,
+      setUp: false,
+      told: [undefined, undefined],
+      asked: [[], []],
+    });
+  });
+
   it("never starts an organization on its own premises, or asks anyone to look at it", async () => {
     const clientId = await added("on_prem");
     using runs = startsOf(adminWorkflows.provisionPlacedClient);
@@ -600,9 +787,13 @@ describe("provisioning that heals itself", () => {
   it("records no attention in an episode staff have since started afresh", async () => {
     const clientId = await added();
     await stopped(clientId, await startedByStaff(clientId), "probe_unanswered");
+    // Its episode began an hour ago.
+    await db
+      .update(auditEvents)
+      .set({ at: sql`${auditEvents.at} - ${hour}` })
+      .where(eq(auditEvents.clientId, clientId));
     const stale = await episodeOf(db, clientId);
-    // Staff act on it before the reconciler records anything.
-    await scheduler.wait(2);
+    // Staff act on it again before the reconciler records anything.
     await stopped(clientId, await startedByStaff(clientId), "probe_unanswered");
 
     const recorded = await markNeedsAttention(db, clientId, stale, {
@@ -677,15 +868,22 @@ describe("provisioning that heals itself", () => {
   });
 });
 
-describe("what a stopped provisioning needs", () => {
-  it("is a retry for what passes, the release's for what a release fixes, and a person's for the rest", () => {
+describe("what a failure needs", () => {
+  it("is the platform's for what's never the release's doing, passes for what a retry gets past, is the release's for what a release fixes, and a person's for the rest", () => {
     expect(
       [
+        "cloudflare_429",
+        "d1_overloaded",
+        "run_not_created",
         "probe_unanswered",
         "run_gone",
         "unexpected",
+        "attempt_lost: core",
         "cloudflare_503_10013",
-        "cloudflare_429",
+        "cloudflare_408",
+        "cloudflare_0",
+        "cloudflare_200_7000",
+        "d1_migration_failed",
         "unknown_worker",
         "resource_outside_jurisdiction",
         "foreign_resource",
@@ -693,20 +891,27 @@ describe("what a stopped provisioning needs", () => {
         "cloudflare_403_10000",
         "store_secret_missing: DEPLOYER_API_TOKEN",
         "client_domain_unset",
-      ].map(failureCause)
+      ].map(failureKind)
     ).toStrictEqual([
-      "retry",
-      "retry",
-      "retry",
-      "retry",
-      "retry",
+      "platform",
+      "platform",
+      "platform",
+      "transient",
+      "transient",
+      "transient",
+      "transient",
+      "transient",
+      "transient",
+      "transient",
+      "transient",
       "release",
-      "staff",
-      "staff",
-      "staff",
-      "staff",
-      "staff",
-      "staff",
+      "release",
+      "person",
+      "person",
+      "person",
+      "person",
+      "person",
+      "person",
     ]);
   });
 });

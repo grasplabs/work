@@ -107,7 +107,7 @@ import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
-import { safeText } from "../alerts/alert.ts";
+import { alertStatements, safeText } from "../alerts/alert.ts";
 import { coreAddressOf } from "../clients/core-address.ts";
 import type { ClientDispatcher, CoreAddress } from "../clients/core-address.ts";
 import { teamsBotOf, teamsBotVars } from "../clients/teams-bot.ts";
@@ -3226,6 +3226,19 @@ const complete = async (db: AdminDatabase, loaded: Loaded): Promise<void> => {
       // Only while this attempt holds the client: one that timed out and
       // finishes late leaves its retry's claim be.
       releaseRun(db, held.clientId, held.runId, held.attempt, held.attemptKey),
+      // Set up, told in the same batch once it's active: only if its setup
+      // was told as needing a person (src/alerts/alert.ts).
+      ...(loaded.client.unpublished
+        ? alertStatements(
+            db,
+            { kind: "set_up", clientId: held.clientId },
+            {
+              channels: new Set(),
+              now,
+              when: sql`EXISTS (SELECT 1 FROM ${clients} WHERE ${clients.id} = ${held.clientId} AND ${clients.status} = 'active')`,
+            }
+          )
+        : []),
     ]
   );
   if (!finished) {
@@ -3238,10 +3251,18 @@ const complete = async (db: AdminDatabase, loaded: Loaded): Promise<void> => {
 };
 
 /**
+ * The waits before trying again to record how an operation failed, while
+ * the admin's database is too busy for a moment (`d1_overloaded`): a
+ * failure left unrecorded reads as an attempt lost.
+ */
+const recordRetriesMs = [250, 1000];
+
+/**
  * Records that the operation failed in `step` with `code`, while the
  * runner holds the client: one that lost it records nothing, so the
- * runner that holds it now keeps the record. A failure to record it is
- * logged, not thrown.
+ * runner that holds it now keeps the record. Tried again while the
+ * database is too busy (`recordRetriesMs`); a failure to record it after
+ * that is logged, not thrown.
  */
 const recordFailure = async (
   db: AdminDatabase,
@@ -3249,26 +3270,41 @@ const recordFailure = async (
   step: ProvisionStep,
   code: string
 ): Promise<void> => {
-  try {
-    await actIfChanged(
-      db,
-      "system",
-      db
-        .update(clientProvisions)
-        .set({ status: "failed", error: code, updatedAt: new Date() })
-        .where(and(eq(clientProvisions.id, operation.id), stillHolds(held))),
-      {
-        action: "provision.fail",
-        clientId: held.clientId,
-        target: operation.releaseId,
-        detail: { operation: operation.id, run: held.runId, step, error: code },
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- tried in turn
+      await actIfChanged(
+        db,
+        "system",
+        db
+          .update(clientProvisions)
+          .set({ status: "failed", error: code, updatedAt: new Date() })
+          .where(and(eq(clientProvisions.id, operation.id), stillHolds(held))),
+        {
+          action: "provision.fail",
+          clientId: held.clientId,
+          target: operation.releaseId,
+          detail: {
+            operation: operation.id,
+            run: held.runId,
+            step,
+            error: code,
+          },
+        }
+      );
+      return;
+    } catch (recordError) {
+      const wait = recordRetriesMs[attempt];
+      if (wait === undefined || errorCode(recordError) !== "d1_overloaded") {
+        log.error("provision.fail_unrecorded", {
+          operation: operation.id,
+          error: operationErrorCode(recordError),
+        });
+        return;
       }
-    );
-  } catch (recordError) {
-    log.error("provision.fail_unrecorded", {
-      operation: operation.id,
-      error: operationErrorCode(recordError),
-    });
+      // oxlint-disable-next-line no-await-in-loop -- waits between tries
+      await scheduler.wait(wait);
+    }
   }
 };
 

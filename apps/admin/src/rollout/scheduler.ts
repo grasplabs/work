@@ -51,6 +51,7 @@ import {
 } from "../db/schema.ts";
 import { clientDomain } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
+import { platformCodes, rateLimitedPrefix } from "../failure-kind.ts";
 import { notifyChange } from "../live.ts";
 import { currentRun, hasEnded, instanceStatus } from "../runners.ts";
 import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
@@ -65,8 +66,6 @@ import {
   isPlatformFault,
   liveRolloutStatuses,
   planPass,
-  platformFaultCodes,
-  rateLimitedPrefix,
   rolloutLimits,
 } from "./plan.ts";
 import type {
@@ -284,14 +283,14 @@ const settled = async (
 
 /**
  * How many organizations failed on rollout `rolloutId`, platform faults
- * aside, as SQL: what the claim reads, so a failure that lands mid-pass
+ * (`isPlatformFault`) aside, as SQL: what the claim reads, so a failure that lands mid-pass
  * stops the claims after the one that halts it (`isHalting`). Of the
  * organizations the pass reads, active, placed and still following the
  * rollout's channel, as the plan counts them: one offboarded, pinned or
  * moved since never holds a rollout up.
  */
 const failedSql = (rolloutId: string) =>
-  sql`(SELECT COUNT(*) FROM ${clientDeploys} JOIN ${clients} ON ${clients.id} = ${clientDeploys.clientId} WHERE ${clients.status} = 'active' AND ${clients.pinnedReleaseId} IS NULL AND ${clients.channel} = (SELECT ${rollouts.channel} FROM ${rollouts} WHERE ${rollouts.id} = ${rolloutId}) AND EXISTS (SELECT 1 FROM ${clientPlacements} WHERE ${clientPlacements.clientId} = ${clientDeploys.clientId}) AND ${clientDeploys.rolloutId} = ${rolloutId} AND ${clientDeploys.status} = 'failed' AND COALESCE(${clientDeploys.error}, '') NOT IN (SELECT value FROM json_each(${JSON.stringify(platformFaultCodes)})) AND substr(COALESCE(${clientDeploys.error}, ''), 1, ${rateLimitedPrefix.length}) != ${rateLimitedPrefix})`;
+  sql`(SELECT COUNT(*) FROM ${clientDeploys} JOIN ${clients} ON ${clients.id} = ${clientDeploys.clientId} WHERE ${clients.status} = 'active' AND ${clients.pinnedReleaseId} IS NULL AND ${clients.channel} = (SELECT ${rollouts.channel} FROM ${rollouts} WHERE ${rollouts.id} = ${rolloutId}) AND EXISTS (SELECT 1 FROM ${clientPlacements} WHERE ${clientPlacements.clientId} = ${clientDeploys.clientId}) AND ${clientDeploys.rolloutId} = ${rolloutId} AND ${clientDeploys.status} = 'failed' AND COALESCE(${clientDeploys.error}, '') NOT IN (SELECT value FROM json_each(${JSON.stringify(platformCodes)})) AND substr(COALESCE(${clientDeploys.error}, ''), 1, ${rateLimitedPrefix.length}) != ${rateLimitedPrefix})`;
 
 /** A new organization run's id. */
 const newRunId = (): string =>
