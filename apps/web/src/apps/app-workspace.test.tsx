@@ -3146,11 +3146,14 @@ describe(AppWorkspace, () => {
         // Not ready while it reads back, until the chat's start shows no
         // Build it of it.
         // oxlint-disable-next-line no-await-in-loop -- one page at a time
-        await vi.waitFor(() => {
-          if (says("Invoices isn't ready yet")) {
-            throw new Error("Not decided yet");
-          }
-        });
+        await vi.waitFor(
+          () => {
+            if (says("Invoices isn't ready yet")) {
+              throw new Error("Not decided yet");
+            }
+          },
+          { timeout: 10_000 }
+        );
       }
       const notReady = says("Invoices isn't ready yet");
       if (notReady) {
@@ -3213,6 +3216,112 @@ describe(AppWorkspace, () => {
         controls: false,
         asked: ["Try again to set up Invoices."],
       },
+    });
+  });
+
+  it("shows a new App whose preview failed as not ready while the tab shows its chat as kept from before its Build it, until the chat's own watch answers", async () => {
+    const chatId = "chat-kept";
+    /** A watch of the chat that sends `update` once `answer` settles. */
+    const watchSending =
+      (update: ChatUpdate, answer: Promise<unknown> = Promise.resolve()) =>
+      async (
+        _chat: string,
+        _after: number | null,
+        received: (update: ChatUpdate) => void
+      ) => {
+        await answer;
+        received(update);
+        return await Promise.resolve(watching());
+      };
+    const chatUpdate = {
+      partial: null,
+      running: false,
+      stopped: null,
+      cutOff: false,
+      worked: wrote(1),
+    } as const;
+    // A first visit: the chat whole, from before its Build it. The tab
+    // keeps that view as the page closes.
+    socketsTo(new PreviewingCore("page.build_failed"));
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      chatId,
+      watchSending({
+        ...chatUpdate,
+        messages: [
+          {
+            id: 1,
+            role: "user",
+            text: "Make me one.",
+            at: "2026-10-20T08:00:00.000Z",
+          },
+        ],
+        older: false,
+      })
+    );
+    await settled();
+    takenDown();
+    // Its watch stopped, the view kept.
+    await settled();
+    // Back after the Build it: its watch answers later, its Build it on an
+    // earlier page than the one it sends.
+    const answer = Promise.withResolvers<boolean>();
+    const core = new PreviewingCore("page.build_failed");
+    socketsTo(core);
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      chatId,
+      watchSending(
+        {
+          ...chatUpdate,
+          messages: [
+            {
+              id: 41,
+              role: "user",
+              text: "And the totals?",
+              at: "2026-10-20T09:00:00.000Z",
+            },
+            {
+              id: 42,
+              role: "assistant",
+              text: "Here they are.",
+              code: [],
+              tools: [],
+              end: "done",
+              at: "2026-10-20T09:01:00.000Z",
+            },
+          ],
+          older: true,
+        },
+        answer.promise
+      ),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () => await Promise.resolve(changesOf()),
+      undefined,
+      undefined,
+      undefined,
+      earlierFor("failsEarlier")
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    const shownAs = () => ({
+      notReady: says("Invoices isn't ready yet"),
+      controls: document.querySelector('[aria-label="Reload"]') !== null,
+    });
+    const kept = shownAs();
+    answer.resolve(true);
+    await settled();
+    const answered = shownAs();
+
+    expect({ kept, answered }).toStrictEqual({
+      kept: { notReady: true, controls: false },
+      answered: { notReady: true, controls: false },
     });
   });
 

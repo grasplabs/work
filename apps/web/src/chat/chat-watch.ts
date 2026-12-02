@@ -181,7 +181,7 @@ export const readOlder = async (chatId: string): Promise<void> => {
 
 /**
  * Chat `chatId` read back from the tab's view, its earlier pages read
- * before it (`ChatsApi.history`) until `enough` holds of what was read, or
+ * before it (`ChatsApi.history`) until `enough` holds of a page read, or
  * `pagesMost` pages, or its start (`older` false then), or `signal` aborts,
  * never put into the view the thread draws, which keeps only what the
  * person read back to. None when a read failed or the chat isn't shown.
@@ -197,16 +197,15 @@ export const readBack = async (
     return undefined;
   }
   const { view } = watch.state;
-  // Each page read, the latest first: the oldest last.
+  // Each page read, the latest first: the oldest last. Joined once, at
+  // the end: a long chat's export reads it whole.
   const pages: (readonly ChatMessage[])[] = [view.messages];
   let { older } = view;
+  let found = false;
   try {
     for (
       let before = view.messages[0]?.id;
-      older &&
-      before !== undefined &&
-      pages.length <= pagesMost &&
-      !enough(pages.toReversed().flat());
+      older && before !== undefined && pages.length <= pagesMost && !found;
     ) {
       // Stopped: no page more, and none of what was read.
       signal?.throwIfAborted();
@@ -219,6 +218,7 @@ export const readBack = async (
       );
       const earlier = page.messages.filter(({ id }) => id < upTo);
       pages.push(earlier);
+      found = enough(earlier);
       ({ older } = page);
       before = earlier[0]?.id;
     }

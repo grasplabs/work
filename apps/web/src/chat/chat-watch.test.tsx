@@ -550,15 +550,20 @@ describe("a chat shown twice from one watch", () => {
     await vi.waitFor(() => {
       expect(kept.at(-1)?.loaded).toBeTruthy();
     });
+    // Each page looked at once, as it comes: never all read so far again.
+    let looked = 0;
     const found = await readBack(
       shownChat,
-      (read) => read.some(({ id }) => id === 97),
+      (page) => {
+        looked += page.length;
+        return page.some(({ id }) => id === 97);
+      },
       10
     );
     const foundAsked = asked.splice(0);
     const capped = await readBack(shownChat, () => false, 2);
     const cappedAsked = asked.splice(0);
-    // Left meanwhile: no page read after it.
+    // Left as its first page is looked at: no page read after it.
     const leaving = new AbortController();
     const left = await readBack(
       shownChat,
@@ -573,6 +578,7 @@ describe("a chat shown twice from one watch", () => {
     expect({
       found: found?.messages.map(({ id }) => id),
       foundAsked,
+      looked,
       capped: {
         ids: capped?.messages.map(({ id }) => id),
         older: capped?.older,
@@ -584,10 +590,11 @@ describe("a chat shown twice from one watch", () => {
     }).toStrictEqual({
       found: [97, 98, 99, 100, 101],
       foundAsked: [100, 99, 98],
+      looked: 3,
       capped: { ids: [98, 99, 100, 101], older: true },
       cappedAsked: [100, 99],
       left: undefined,
-      leftAsked: [],
+      leftAsked: [100],
       drawn: [100, 101],
     });
   });

@@ -34,13 +34,48 @@ export const answeredAfterBuild = (
 };
 
 /**
+ * What reading chat `chatId` back found of the Build it it looked for:
+ * answered after, not answered in what was read, none to its start, or
+ * not known (the read failed, or stopped at `builtPagesMost` pages).
+ */
+type ReadBack = "answered" | "unanswered" | "none" | "unknown";
+
+/** What reading back to `made`'s Build it found (`back`; none when the read failed). */
+const foundIn = (back: ChatView | undefined, made: ChatMade): ReadBack => {
+  const answered =
+    back === undefined ? undefined : answeredAfterBuild(back.messages, made);
+  if (answered !== undefined) {
+    return answered ? "answered" : "unanswered";
+  }
+  return back?.older === false ? "none" : "unknown";
+};
+
+/**
+ * Whether the page takes it as answered, the Build it not in the watch's
+ * own `view`, from what reading back `found`.
+ */
+const answeredAsRead = (view: ChatView, found: ReadBack): boolean => {
+  // The whole chat is in the view, without its Build it: not made here.
+  if (!view.older) {
+    return false;
+  }
+  if (found === "unanswered") {
+    // Every message of the view came after it: an answer among them.
+    return view.messages.some(({ role }) => role === "assistant");
+  }
+  return found !== "none";
+};
+
+/**
  * Whether the agent answered after the last Build it of chat `chatId` that
  * made `made`: from the tab's `view`, else, when `fresh` (`made` has no
- * version yet), from the chat read back to that Build it. Answered, as
- * the page takes it, while that is being decided, and when the read back
- * fails or stops at `builtPagesMost` pages: a new App shows "isn't ready
- * yet" rather than a preview that may be broken. Not answered when none
- * made it, none answered yet, or the read back reached the chat's start
+ * version yet), from the chat read back to that Build it from the view
+ * its watch sent (read again when that window changes). Answered, as the
+ * page takes it, while that is being decided (the view a kept one its
+ * watch hasn't answered yet included), and when the read back fails or
+ * stops at `builtPagesMost` pages: a new App shows "isn't ready yet"
+ * rather than a preview that may be broken. Not answered when none made
+ * it, none answered yet, or the read back reached the chat's start
  * without its Build it.
  */
 export const useAnsweredAfterBuild = (
@@ -51,13 +86,15 @@ export const useAnsweredAfterBuild = (
 ): boolean => {
   const shown =
     made === undefined ? undefined : answeredAfterBuild(view.messages, made);
+  // The view its watch sent, not one kept from before (`ChatView.stale`).
+  const current = view.loaded && view.stale !== true;
   const key =
     chatId === undefined || made === undefined
       ? undefined
-      : `${chatId} ${made.kind} ${made.id}`;
+      : `${chatId} ${made.kind} ${made.id} ${view.messages[0]?.id ?? ""}`;
   const needed =
-    fresh && shown === undefined && view.loaded && view.older ? key : undefined;
-  const [read, setRead] = useState<{ key: string; answered: boolean }>();
+    fresh && shown === undefined && current && view.older ? key : undefined;
+  const [read, setRead] = useState<{ key: string; found: ReadBack }>();
   const kind = made?.kind;
   const id = made?.id;
   useEffect(() => {
@@ -77,22 +114,14 @@ export const useAnsweredAfterBuild = (
     void (async () => {
       const back = await readBack(
         chatId,
-        (messages) => answeredAfterBuild(messages, target) !== undefined,
+        (page) => answeredAfterBuild(page, target) !== undefined,
         builtPagesMost,
         reading.signal
       );
       if (reading.signal.aborted) {
         return;
       }
-      const found =
-        back === undefined
-          ? undefined
-          : answeredAfterBuild(back.messages, target);
-      // Failed or stopped at the cap: taken as answered, as while deciding.
-      setRead({
-        key: needed,
-        answered: found ?? (back === undefined || back.older),
-      });
+      setRead({ key: needed, found: foundIn(back, target) });
     })();
     return () => {
       reading.abort();
@@ -104,9 +133,9 @@ export const useAnsweredAfterBuild = (
   if (!fresh || key === undefined) {
     return false;
   }
-  // The whole chat is in the view, without its Build it: not made here.
-  if (view.loaded && !view.older) {
-    return false;
+  // Deciding until its watch answers.
+  if (!current) {
+    return true;
   }
-  return read?.key === key ? read.answered : true;
+  return answeredAsRead(view, read?.key === key ? read.found : "unknown");
 };
