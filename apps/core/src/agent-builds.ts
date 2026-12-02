@@ -205,12 +205,15 @@ const newestLogs = (
 
 /**
  * The refusals of a call of a draft of spec 8's layout that a change of the
- * draft fixes: a path that names none of its public functions, or code that
- * doesn't seal. Never one of what was kept (a corrupt artifact), which no
- * change of the draft's code fixes.
+ * draft fixes: a path that names none of its public functions, code that
+ * doesn't seal, or no build of the App at all for the call to run, its
+ * newest change refused (`page.build_failed`, with what its check found).
+ * Never one of what was kept (a corrupt artifact), which no change of the
+ * draft's code fixes.
  */
 const draftFixable: ReadonlySet<string> = new Set([
   "function.not_found",
+  "page.build_failed",
   ...draftSealFailures,
 ]);
 
@@ -242,8 +245,8 @@ const detailLines = (details: unknown): string[] => {
 
 /**
  * A failure of a call of a draft of spec 8's layout that is the draft's to
- * fix, as the agent reads it: a function its path doesn't name, or code
- * that doesn't seal. Undefined for anything else.
+ * fix, as the agent reads it: a function its path doesn't name, code that
+ * doesn't seal, or no build to run. Undefined for anything else.
  */
 const draftCallFailure = (error: unknown): DraftCall | undefined => {
   const code: unknown =
@@ -262,6 +265,15 @@ const draftCallFailure = (error: unknown): DraftCall | undefined => {
     message: [message, ...detailLines(details)].join("\n"),
   };
 };
+
+/**
+ * `called`, an answer of the agent's call, as it reads it: marked
+ * `olderBuild` whenever it came from a build older than the draft's newest
+ * change (`DraftRun.current`), a refusal of that build (a function it
+ * lacks) as much as its value. None before a build was loaded.
+ */
+const answeredBy = (run: DraftRun | undefined, called: DraftCall): DraftCall =>
+  run === undefined || run.current ? called : { ...called, olderBuild: true };
 
 /** A function call's result, as the agent's call reads it. */
 const functionResultSchema = z.discriminatedUnion("ok", [
@@ -568,9 +580,17 @@ const gateWritten = (
 };
 
 /** How a call of a draft's server code went (`BuildApi.call`). */
-export type DraftCall =
+export type DraftCall = (
   | { ok: true; answer: AppAnswer }
-  | { ok: false; code: string; message: string };
+  | { ok: false; code: string; message: string }
+) & {
+  /**
+   * It ran on the last build that passed its check, not the draft's
+   * newest change, which still builds or doesn't build (draft-runs.ts
+   * `DraftRun.current`).
+   */
+  olderBuild?: true;
+};
 
 /**
  * What Ultracite's `tidy` answers: the files it was handed, by path; null
@@ -1669,16 +1689,13 @@ export class BuildApi extends RunApi {
           });
         }
         let run: DraftRun;
+        // The run its answer came from, once loaded: a refusal of it too.
+        let loaded: DraftRun | undefined;
         let kind: "query" | "mutation" | "action";
         try {
-          // A seal still under way past a call's own time is refused as
-          // such, to try again (`version.seal_slow`), and goes on.
-          run = await draftRunOf(
-            this.env,
-            by,
-            id,
-            Date.now() + platformLimits.serverInvocationWallMs
-          );
+          // What the preview shows, as a builder's call runs it.
+          run = await draftRunOf(this.env, by, id);
+          loaded = run;
           const fn = Object.hasOwn(run.release.app.functions, method)
             ? run.release.app.functions[method]
             : undefined;
@@ -1694,7 +1711,7 @@ export class BuildApi extends RunApi {
           if (failed === undefined) {
             throw error;
           }
-          return failed;
+          return answeredBy(loaded, failed);
         }
         await turn?.(kind);
         // What the draft's code threw, for the agent's own call: as data
@@ -1715,7 +1732,7 @@ export class BuildApi extends RunApi {
             },
           }
         );
-        return functionCall(answer, thrown);
+        return answeredBy(run, functionCall(answer, thrown));
       },
       (called) => ({
         app: typeof app === "string" ? app : null,
@@ -2042,8 +2059,11 @@ build: {
   /**
    * Calls the draft as a page would, to see it run, in a preview that
    * never touches the App's live data: \`method\` is a public function's
-   * path (\`"notes.create"\`) and \`args\` its input object. It runs on the
-   * draft sealed as a release, on the App's preview's one store of test
+   * path (\`"notes.create"\`) and \`args\` its input object. It runs on
+   * what the preview shows, sealed as a release: your newest change once
+   * it passed its check; until then the last build that did, and the
+   * answer says \`olderBuild: true\`, so it tells you nothing of your
+   * newest change: check and fix it first. On the App's preview's one store of test
    * data, which its builders share and which keeps what calls write
    * across your writes until a builder resets it, with no connections,
    * Brain or models (\`permission.unavailable\`); what it wrote with
@@ -2056,8 +2076,10 @@ build: {
    * (no draft, a refusal of the call) is thrown.
    */
   call(app: string, method: string, args?: unknown): Promise<
-    | { ok: true; answer: unknown }
-    | { ok: false; code: string; message: string }
+    (
+      | { ok: true; answer: unknown }
+      | { ok: false; code: string; message: string }
+    ) & { olderBuild?: true }
   >;
   /**
    * Makes up to ${maxCalls} \`call\`s in one go, each as \`call\` makes it:
@@ -2072,7 +2094,7 @@ build: {
    * functions, or to add example records, at once.
    */
   calls(app: string, calls: { method: string; args?: unknown }[]): Promise<
-    ({ ok: true; answer: unknown } | { ok: false; code: string; message: string })[]
+    (({ ok: true; answer: unknown } | { ok: false; code: string; message: string }) & { olderBuild?: true })[]
   >;
   /**
    * Checks the draft as publishing it does, and waits for it: its builds

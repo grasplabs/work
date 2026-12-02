@@ -8,7 +8,9 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { buildCachePrefix } from "../src/build-cache.ts";
 import { keepThrowawayStore } from "../src/data-stores.ts";
+import { callDraftOn } from "../src/draft-runs.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { AppSpec, TestApp } from "./app-definitions.ts";
@@ -24,6 +26,8 @@ import {
   requestFor,
   storeEmptied,
 } from "./previews.ts";
+import { withSandbox } from "./sandbox-holds.ts";
+import { appWith } from "./sealed-apps.ts";
 import { outcome as refusalOf, signedInApi } from "./sign-in.ts";
 // An App's preview of its one shared draft (draft-runs.ts), from the
 // page's side: the draft run through the normal runner on the path every
@@ -119,7 +123,7 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
     });
   });
 
-  it("keeps the last build that passed while its server code doesn't build, the write's update refused, its calls saying why", async () => {
+  it("keeps the last build that passed while its server code doesn't build, the write's update refused, its calls on that build's server code", async () => {
     const { builder, app, revision, write } = await setUp();
     // Opened once its server code built: its references are kept.
     await previewLease(builder, app);
@@ -151,9 +155,10 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
       )
     );
     expect({ update, titles }).toStrictEqual({
-      // Its gate refused it: the frame keeps what it shows, and hears why.
+      // Its gate refused it: the frame keeps what it shows, and hears why;
+      // its calls run the server code that build was built against.
       update: "page.build_failed",
-      titles: "version.build_failed",
+      titles: [],
     });
   });
 });
@@ -537,6 +542,48 @@ describe(
   "a draft preview's test data as its data model changes",
   { timeout: 180_000 },
   () => {
+    it("follows the build the preview shows: back to the App's version's data model while the draft's change of it is refused with nothing else kept, and on once a change of it passes", async () => {
+      const { builder, app, revision, write, titles } = await withNote();
+      const tableNames = async (): Promise<string[]> => {
+        const tables = await builder.api.apps.preview.tables(app);
+        return tables.map(({ name }) => name).toSorted();
+      };
+      const added = await write(withTables(1), revision);
+      const withTable = { titles: await titles(), tables: await tableNames() };
+      // Nothing kept (a deploy), so the refused change keeps the version.
+      await runInDurableObject(previewOf(app), (_instance, state) => {
+        state.storage.kv.delete("built");
+      });
+      const refused = await write(
+        withFiles(withTables(1), {
+          "src/routes/index.tsx": "export default function Desk( {",
+        }),
+        added
+      );
+      const onVersion = { titles: await titles(), tables: await tableNames() };
+      // Its page fixed: the change of the data model passes.
+      await write(
+        withFiles(withTables(1), {
+          "src/routes/index.tsx":
+            notesFiles("drafted").files["src/routes/index.tsx"] ?? "",
+        }),
+        refused
+      );
+      const again = { titles: await titles(), tables: await tableNames() };
+      expect({
+        withTable,
+        onVersion,
+        again,
+        stores: await storeCount(app),
+      }).toStrictEqual({
+        withTable: { titles: ["Typed in"], tables: ["extra1", "notes"] },
+        // The table the version doesn't have went, with what it held.
+        onVersion: { titles: ["Typed in"], tables: ["notes"] },
+        again: { titles: ["Typed in"], tables: ["extra1", "notes"] },
+        stores: 1,
+      });
+    });
+
     it("carries its records across a table added, a field added, a field renamed, and a table removed and added again", async () => {
       const { builder, app, revision, write } = await withNote();
       const added = await write(withTables(1), revision);
@@ -716,12 +763,12 @@ describe(
     it("refuses a call that read the seed before its test data was reset, and never names that store again", async () => {
       const { builder, app, storeId } = await withNote();
       // A call under way read the seed, then the test data was reset.
-      const { seed, draft } = await previewOf(app).run();
+      const { seed, shown } = await previewOf(app).run();
       await builder.api.apps.preview.resetData(app);
       const refused = await refusalOf(
         previewOf(app).testStore({
           seed,
-          revision: draft.revision,
+          revision: shown.revision,
           schema: "any",
         })
       );
@@ -968,3 +1015,64 @@ describe(
     });
   }
 );
+
+describe("a draft preview of an App with no page", { timeout: 180_000 }, () => {
+  it("runs its calls on the draft as its gate passed it, with no frame kept to show", async () => {
+    const { owner, app } = await appWith(withoutTables(), "Notes");
+    // What the agent's write waits for: the gate of the draft as it is.
+    await previewOf(app).prepare();
+
+    const answer = await callDraftOn(
+      env,
+      owner,
+      app,
+      JSON.stringify({
+        reference: { name: "notes.titles", kind: "query" },
+        args: {},
+      }),
+      { deadline: Date.now() + 60_000 }
+    );
+
+    expect(outcome(answer)).toStrictEqual([]);
+  });
+
+  it("answers a call as still being prepared once the draft's seal was swept, sealing it again in the background, never within the call", async () => {
+    const { owner, app } = await appWith(withoutTables(), "Notes");
+    await previewOf(app).prepare();
+    const titles = async () =>
+      outcome(
+        await callDraftOn(
+          env,
+          owner,
+          app,
+          JSON.stringify({
+            reference: { name: "notes.titles", kind: "query" },
+            args: {},
+          }),
+          { deadline: Date.now() + 60_000 }
+        )
+      );
+    // Swept from R2, as the build cache's sweep takes what nobody holds.
+    const sealed = await env.FILES.list({
+      prefix: `${buildCachePrefix}draft-seal/${app}/`,
+    });
+    await env.FILES.delete(sealed.objects.map(({ key }) => key));
+
+    const first = await withSandbox({ hold: "inspection" }, async (sandbox) => {
+      const asked = titles();
+      // Sealed again, held: the call answered all the same.
+      await sandbox.reached();
+      const answered = await asked;
+      sandbox.release();
+      return answered;
+    });
+    await vi.waitFor(
+      async () => {
+        await expect(titles()).resolves.toStrictEqual([]);
+      },
+      { timeout: 60_000, interval: 100 }
+    );
+
+    expect(first).toBe("page.build_slow");
+  });
+});

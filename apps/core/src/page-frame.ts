@@ -38,6 +38,7 @@ import { parse } from "es-module-lexer/js";
 import { z } from "zod";
 
 import { signInConfig } from "./auth/config.ts";
+import { heldMark, isHeld } from "./build-cache.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { allInOrder } from "./in-order.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
@@ -635,18 +636,6 @@ const framesPrefix = "page-frames/";
 const modulesPrefix = "page-modules/";
 
 /**
- * A staged object's `held` metadata for one in an App's preview's scope
- * (`previewFrame`, `updates`): the App's object deletes it once no build
- * it keeps names it (app-preview.ts), never the sweep, and no age makes
- * its staging stale (`frameStaged`).
- */
-const heldMark = "preview";
-
-/** Whether a staged object is marked held (`heldMark`). */
-const isHeld = (kept: { customMetadata?: Record<string, string> }): boolean =>
-  kept.customMetadata?.held === heldMark;
-
-/**
  * The format of a staged manifest (`frameManifestSchema`), in its key: a
  * manifest staged in another format is under another key, so no open
  * finds it, and the build is staged again in this one, rather than read
@@ -782,19 +771,25 @@ export const deletePreviewModules = async (
 
 /**
  * Deletes the manifests of the builds of App `app`'s preview of
- * `artifacts`, and `modules`, by address, from its preview's scope: what
- * its object let go of (app-preview.ts).
+ * `artifacts`, and `modules`, by address, from its preview's scope, and
+ * their sealed server code, by key (`seals`): what its object let go of
+ * (app-preview.ts).
  */
 export const deletePreviewBuilds = async (
   env: Env,
   app: string,
-  { artifacts, modules }: { artifacts: string[]; modules: string[] }
+  {
+    artifacts,
+    modules,
+    seals = [],
+  }: { artifacts: string[]; modules: string[]; seals?: string[] }
 ): Promise<void> => {
   const { scope } = await previewFrame(app, "", { updates: true });
   // The frames first: one left never names a module gone.
   for (const keys of [
     artifacts.map((artifact) => frameKey(artifact)),
     modules.map((address) => moduleKey(scope, address)),
+    seals,
   ]) {
     for (let at = 0; at < keys.length; at += 1000) {
       // oxlint-disable-next-line no-await-in-loop -- one bulk delete after another, in order

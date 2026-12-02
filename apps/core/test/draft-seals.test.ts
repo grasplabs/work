@@ -1,17 +1,11 @@
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
-import { routerSecretHeader } from "@grasp-os/shared/router";
 import { runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appKind, draftDefinition } from "../src/apps.ts";
 import { readCache, writeCache } from "../src/build-cache.ts";
-import { callDraftOn, draftRelease } from "../src/draft-runs.ts";
+import { draftRelease } from "../src/draft-runs.ts";
 import { draftSealKey } from "../src/draft-seals.ts";
 import type { DraftState } from "../src/draft-store.ts";
 import { filesOf } from "../src/drafts.ts";
@@ -38,8 +32,6 @@ import {
 import { withSandbox } from "./sandbox-holds.ts";
 import { appWith } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { coreOrigin } from "./sign-in.ts";
 
 // A draft App sealed once for what decides it (draft-seals.ts): by its
 // preview object, for every caller, and kept in R2, signed. Two asks in
@@ -195,107 +187,6 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     expect(inspections).toBe(0);
   });
 
-  it("goes on when the call that asked for it is cancelled, for the next to read", async () => {
-    const { builder, app, revision, write } = await setUp();
-    const lease = await previewLease(builder, app);
-    await write(
-      {
-        "server/notes.ts":
-          notesFiles(crypto.randomUUID()).files["server/notes.ts"] ?? "",
-      },
-      revision
-    );
-    await unsealed(app);
-
-    const { cancelled, after, inspections } = await withSandbox(
-      { hold: "inspection" },
-      async (sandbox) => {
-        // A page's call, through the Worker as a frame sends it, whose
-        // caller gives up while the seal it started inspects the code.
-        const caller = new AbortController();
-        const asked = exports.default
-          .fetch(`${coreOrigin}${appFunctionPath}/${app}`, {
-            method: "POST",
-            headers: {
-              origin: clientOrigin,
-              "content-type": "application/json",
-              cookie: builder.session,
-              [pagePersonHeader]: builder.userId,
-              [pageLeaseHeader]: lease,
-              [routerSecretHeader]: env.ROUTER_SECRET,
-            },
-            body: titles,
-            signal: caller.signal,
-          })
-          .then(
-            () => "answered",
-            () => "cancelled"
-          );
-        await sandbox.reached();
-        caller.abort();
-        const gaveUp = await asked;
-        sandbox.release();
-        return {
-          cancelled: gaveUp,
-          after: outcome(await previewCall(builder, app, titles, lease)),
-          inspections: sandbox.inspections(),
-        };
-      }
-    );
-
-    expect({ cancelled, after, inspections }).toStrictEqual({
-      cancelled: "cancelled",
-      after: [],
-      inspections: 1,
-    });
-  });
-
-  it("lets a live query go while it is under way, never pushing that as final, and answers it once sealed", async () => {
-    const { builder, app, revision, write } = await setUp();
-    const lease = await previewLease(builder, app);
-    await write(
-      {
-        "server/notes.ts":
-          notesFiles(crypto.randomUUID()).files["server/notes.ts"] ?? "",
-      },
-      revision
-    );
-    const { key } = await unsealed(app);
-
-    const { held, after } = await withSandbox(
-      { hold: "inspection" },
-      async (sandbox) => {
-        const during = livePushes();
-        await previewWatch(builder, app, titles, during.push, lease);
-        await sandbox.reached();
-        // Past the read's own deadline (query-subscriptions.ts, 30 s).
-        await scheduler.wait(31_000);
-        sandbox.release();
-        await vi.waitFor(
-          async () => {
-            await expect(readCache(env, key)).resolves.toBeDefined();
-          },
-          { timeout: 60_000 }
-        );
-        // Followed again, as the page does once its query was let go.
-        const again = livePushes();
-        await previewWatch(builder, app, titles, again.push, lease);
-        await again.until((latest) => {
-          expect(latest?.result).toStrictEqual({ ok: true, value: [] });
-        });
-        return {
-          held: during.pushed.map(({ result }) => result),
-          after: again.pushed.at(-1)?.result,
-        };
-      }
-    );
-
-    expect({ held, after }).toStrictEqual({
-      held: [],
-      after: { ok: true, value: [] },
-    });
-  });
-
   it("goes with its App: the preview's discard deletes every seal of it", async () => {
     const { app, seal, key } = await notes();
     await previewOf(app).seal(seal);
@@ -360,36 +251,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     }).toStrictEqual({ app, inspections: 2, kept: true });
   });
 
-  it("answers a page's call by its deadline as still being prepared, and serves the next once sealed", async () => {
-    const { owner, app } = await notes();
-
-    const { first, next, inspections } = await withSandbox(
-      { hold: "inspection" },
-      async (sandbox) => {
-        const early = await callDraftOn(env, owner, app, titles, {
-          deadline: Date.now() + 100,
-        });
-        await sandbox.reached();
-        sandbox.release();
-        const later = await callDraftOn(env, owner, app, titles, {
-          deadline: Date.now() + 60_000,
-        });
-        return {
-          first: outcome(early),
-          next: outcome(later),
-          inspections: sandbox.inspections(),
-        };
-      }
-    );
-
-    expect({ first, next, inspections }).toStrictEqual({
-      first: "version.seal_slow",
-      next: [],
-      inspections: 1,
-    });
-  });
-
-  it("of a draft whose code throws as it registers is made once, however many calls and live queries ask", async () => {
+  it("of a draft whose code throws as it registers is never run: its calls and live queries run the build the preview shows, sealing nothing", async () => {
     const { builder, app, revision, write } = await setUp();
     const lease = await previewLease(builder, app);
     await write(
@@ -398,7 +260,6 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
       },
       revision
     );
-    await unsealed(app);
 
     const { answers, inspections } = await withSandbox({}, async (sandbox) => {
       const live = livePushes();
@@ -409,21 +270,17 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
         )
       );
       await live.until((latest) => {
-        expect(latest?.result).toMatchObject({ ok: false });
+        expect(latest?.result).toStrictEqual({ ok: true, value: [] });
       });
-      const watched = z
-        .object({ error: z.object({ code: z.string() }) })
-        .parse(live.pushed.at(-1)?.result).error.code;
-      const again = outcome(await previewCall(builder, app, titles, lease));
       return {
-        answers: new Set([...burst, again, watched]),
+        answers: new Set(burst.map((answer) => JSON.stringify(answer))),
         inspections: sandbox.inspections(),
       };
     });
 
     expect({ answers: [...answers], inspections }).toStrictEqual({
-      answers: ["version.inspection_failed"],
-      inspections: 1,
+      answers: ["[]"],
+      inspections: 0,
     });
   });
 

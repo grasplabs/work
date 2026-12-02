@@ -33,8 +33,8 @@ import {
   withReferencesText,
 } from "./draft-references.ts";
 import type { DraftInspection } from "./draft-references.ts";
-import { draftRelease, releaseReferences } from "./draft-runs.ts";
-import type { Sealer } from "./draft-runs.ts";
+import { draftBuildRun, releaseReferences } from "./draft-runs.ts";
+import type { BuildRun, Sealer } from "./draft-runs.ts";
 import { sealedBy } from "./draft-seals.ts";
 import { draftErased } from "./draft-store.ts";
 import type { DraftState } from "./draft-store.ts";
@@ -530,6 +530,11 @@ export interface GateFrame {
   artifact: string;
   /** Staged now, as no build before had staged it (`stageFrame`). */
   staged: boolean;
+  /**
+   * What its pages' calls run on: the server code they were built
+   * against; none for an App with no server code.
+   */
+  run?: BuildRun;
 }
 
 /**
@@ -578,9 +583,9 @@ const gatePages = async (
   source: { app: AppId; version: number; files: Record<string, string> },
   release: () => Promise<Release>,
   staging: Staging
-): Promise<{ pages: SavedBuild; frame?: GateFrame }> => {
+): Promise<{ pages: SavedBuild; frame?: Omit<GateFrame, "run"> }> => {
   const { app } = source;
-  let frame: GateFrame | undefined;
+  let frame: Omit<GateFrame, "run"> | undefined;
   const pages = await savedBuild("pages", source, buildFiles, async () => {
     let standIn = false;
     let unread: Error | undefined;
@@ -721,18 +726,25 @@ export const gate = async (
   // never disagree on whether it registered (a sandbox ending one of two
   // inspections would check the pages against stand-ins while the server
   // passed, or the other way round).
-  let sealing: Promise<Release> | undefined;
-  const release = async (): Promise<Release> => {
-    sealing ??= timedStage("sealMs", async () => {
-      const sealed = await draftRelease(env, app, draft, sealer);
-      // What the preview shows always holds something (app-preview.ts
-      // `#shownOf`).
-      if (sealed === null) {
-        throw appErrors.create("app.not_running");
-      }
-      return sealed;
-    });
+  let sealing: Promise<{ release: Release; run: BuildRun } | null> | undefined;
+  const sealedRun = async (): Promise<{
+    release: Release;
+    run: BuildRun;
+  } | null> => {
+    sealing ??= timedStage(
+      "sealMs",
+      async () => await draftBuildRun(env, app, draft, sealer)
+    );
     return await sealing;
+  };
+  const release = async (): Promise<Release> => {
+    const built = await sealedRun();
+    // What the preview shows always holds something (app-preview.ts
+    // `#shownOf`).
+    if (built === null) {
+      throw appErrors.create("app.not_running");
+    }
+    return built.release;
   };
   let registered = true;
   const inspection = async (): Promise<DraftInspection> => {
@@ -769,10 +781,26 @@ export const gate = async (
     server: keptBuild(server),
     lint: keptBuild(lint),
   };
+  // What its pages' calls run on: its server code as sealed, whatever the
+  // verdict, none for an App with none. A refused build is kept only as
+  // the App's version (a draft that changes nothing, app-preview.ts
+  // `#gateNow`, `#keepVersion`), never as a change of the draft; it needs
+  // its seal all the same. Server code that didn't seal leaves no frame
+  // to keep (the seal's failure, memoized, already judged the server
+  // check), so nothing is kept whose calls can't run, and the preview says
+  // why.
+  const sealed =
+    frame === undefined
+      ? undefined
+      : await sealedRun().catch(() => "unsealed" as const);
+  const kept =
+    frame === undefined || sealed === undefined || sealed === "unsealed"
+      ? undefined
+      : { ...frame, ...(sealed === null ? {} : { run: sealed.run }) };
   return {
     outcome: verdictOf(builds),
     builds,
-    ...(frame === undefined ? {} : { frame }),
+    ...(kept === undefined ? {} : { frame: kept }),
     lasting: concluded(builds, registered),
   };
 };

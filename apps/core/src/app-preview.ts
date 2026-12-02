@@ -34,8 +34,14 @@ import {
 } from "./data-stores.ts";
 import type { OpenStore } from "./data-stores.ts";
 import { DraftFollowers } from "./draft-followers.ts";
-import { draftSchemaOf, testSchemaOf } from "./draft-runs.ts";
-import { DraftSeals } from "./draft-seals.ts";
+import { draftBuildRun, releaseOfRun, testSchemaOf } from "./draft-runs.ts";
+import type { BuildRun } from "./draft-runs.ts";
+import {
+  DraftSeals,
+  draftSealKey,
+  holdSeal,
+  keptRelease,
+} from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
 import { DraftStore, draftErased, isDraftErasure } from "./draft-store.ts";
 import type {
@@ -543,15 +549,130 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
-   * What a call of the preview runs on now (draft-runs.ts): what it shows
-   * (`draft`), and the seed its test store is named by.
+   * What a call of the preview runs on now (draft-runs.ts): the build it
+   * shows now (its revision, whether it is the draft's own, and what its
+   * calls run on), the one an open hands out (`opened`), and the seed its
+   * test store is named by. With no build kept, and the draft's gate
+   * passed with no page to show (an App of server code alone,
+   * `#pagelessRun`): the draft itself.
+   * A call never waits for a build: with none kept, it is refused at once,
+   * with why the draft's build failed, or else as still being prepared
+   * (`page.build_slow`) while the build it starts runs, for the frame's
+   * update or the next open to hand out.
    */
-  async run(): Promise<{ draft: DraftState; seed: string }> {
-    const draft = await this.draft();
+  async run(): Promise<{
+    shown: {
+      revision: number;
+      own: boolean;
+      current: boolean;
+      run: BuildRun | undefined;
+    };
+    seed: string;
+  }> {
+    this.#reports.opened();
+    const stored = this.#stored();
+    const { revision } = stored;
+    const pageless = await this.#pagelessRun(revision);
+    if (pageless !== undefined) {
+      const { seed } = this.#testStoreNow();
+      this.#emptyOld();
+      return {
+        shown: {
+          revision,
+          own: changesAnything(stored),
+          current: true,
+          run: pageless.run,
+        },
+        seed,
+      };
+    }
+    const shown = this.#results.kept();
+    if (shown === undefined) {
+      // The draft's own failure, the same at every try, ends the call's
+      // retries; any other (a build that ended unchecked) is built again,
+      // joining a build under way rather than starting a second one
+      // (preview-results.ts `prepare`).
+      const failed = this.#results.failure(revision);
+      if (failed?.own === true) {
+        throw failed.error;
+      }
+      this.ctx.waitUntil(this.prepare());
+      throw pageErrors.create("page.build_slow");
+    }
     const { seed } = this.#testStoreNow();
     this.#emptyOld();
-    return { draft, seed };
+    return {
+      shown: {
+        revision: shown.revision,
+        own: shown.refresh.appVersion === undefined,
+        current:
+          this.#results.failure(revision)?.own !== true &&
+          (await this.#builtFor(shown, revision)),
+        run: shown.run,
+      },
+      seed,
+    };
   }
+
+  /**
+   * What the calls of the draft at `revision` run on while its gate passed
+   * it with no page to show (`page.not_found`, `#gateNow`) and no build is
+   * kept at all: its server code, sealed as the gate sealed it, read back
+   * (`#keptSeal`; one swept since is sealed again in the background). An
+   * App of server code alone is called all the same, by the agent and the
+   * test data. Undefined otherwise: a build
+   * kept is what the preview shows, and its calls run that, even after a
+   * change that deleted every page; or once the draft moved past
+   * `revision`.
+   */
+  async #pagelessRun(
+    revision: number
+  ): Promise<{ run: BuildRun | undefined } | undefined> {
+    const failed = this.#results.failure(revision);
+    const draft = this.#stored();
+    if (
+      this.#results.kept() !== undefined ||
+      draft.revision !== revision ||
+      failed?.own !== true ||
+      !isExpectedError(failed.error) ||
+      failed.error.code !== "page.not_found"
+    ) {
+      return undefined;
+    }
+    const built = await draftBuildRun(
+      this.env,
+      this.#app,
+      await this.#shownOf(draft),
+      this.#keptSeal
+    );
+    return { run: built?.run };
+  }
+
+  /**
+   * The draft's seal as R2 keeps it, read and never made within a call:
+   * one swept since is sealed again in the background, shared by every ask
+   * while it runs (`DraftSeals`), and the call answered as still being
+   * prepared (`page.build_slow`), which its caller sends again.
+   */
+  readonly #keptSeal = async (env: Env, seal: DraftSeal): Promise<string> => {
+    const kept = await keptRelease(env, await draftSealKey(env, seal), seal);
+    if (kept !== undefined) {
+      return kept.text;
+    }
+    this.ctx.waitUntil(
+      (async () => {
+        try {
+          await this.#sealer(env, seal);
+        } catch (error) {
+          log.warn("preview.unsealed", {
+            appId: this.#app,
+            ...errorFields(error),
+          });
+        }
+      })()
+    );
+    throw pageErrors.create("page.build_slow");
+  };
 
   /**
    * What the preview shows, which a viewer has open now: the draft, over
@@ -594,7 +715,7 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * The ID of the preview's test store for a call that read `seed` and
-   * runs the draft at `revision`, of schema `schema` (draft-runs.ts
+   * runs the build shown at `revision`, of schema `schema` (draft-runs.ts
    * `testSchemaOf`): one store per seed, kept so a reset or the App's
    * removal empties it. One change at a time, a reset among them, so:
    *
@@ -602,12 +723,12 @@ export class AppPreview extends DurableObject<Env> {
    *   refused (`app.preview_outdated`): it never writes into the store
    *   after; one that read it before a change emptied it goes on, on the
    *   new store;
-   * - only the draft as it is now moves the store to another schema, by
-   *   the path a publish takes (app-schema.ts): its migrations from the
-   *   schema the store holds, then the schema applied, the records
-   *   carried as the App's own would be. A call of an earlier revision on
-   *   another schema is refused (`app.preview_outdated`), so an older
-   *   schema never comes back over a newer one;
+   * - only the build the preview shows (`run`) moves the store to another
+   *   schema, by the path a publish takes (app-schema.ts): its migrations
+   *   from the schema the store holds, then the schema applied, the
+   *   records carried as the App's own would be, back too: what the
+   *   build doesn't have goes from the test data. A call of another build
+   *   is refused (`app.preview_outdated`);
    * - a change the store refuses (one that needs a migration the draft
    *   lacks, or whose migration fails) does what a reset does: a new seed,
    *   an empty store on the draft's schema, every store before emptied
@@ -633,22 +754,30 @@ export class AppPreview extends DurableObject<Env> {
       if (now.schema === schema && now.moving === undefined) {
         return storeId;
       }
-      const draft = await this.#shownOf(this.#stored());
-      const drafted =
-        draft.revision === revision
-          ? await draftSchemaOf(this.env, this.#app, draft, this.#sealer)
-          : null;
+      const shown = this.#results.kept();
+      const pageless = await this.#pagelessRun(revision);
+      const kept = shown?.revision === revision ? shown.run : undefined;
+      const run = pageless === undefined ? kept : pageless.run;
+      const release =
+        run === undefined
+          ? undefined
+          : await releaseOfRun(this.env, this.#app, run);
       if (
-        drafted === null ||
-        (await testSchemaOf(drafted.release, drafted.ids)) !== schema
+        run === undefined ||
+        release === undefined ||
+        (await testSchemaOf(release, run.ids)) !== schema
       ) {
         throw appErrors.create("app.preview_outdated");
       }
-      return await this.#bringTestStore(storeId, drafted, {
-        seed: now.seed,
-        schema,
-        revision,
-      });
+      return await this.#bringTestStore(
+        storeId,
+        { release, ids: run.ids },
+        {
+          seed: now.seed,
+          schema,
+          revision,
+        }
+      );
     });
   }
 
@@ -945,9 +1074,20 @@ export class AppPreview extends DurableObject<Env> {
    * so the next pass tries again what failed. Run after each pass's
    * answers, before the next pass (preview-results.ts `prepare`), so it
    * delays no answer and deletes nothing a pass stages. Never throws.
+   * First, the build kept holds its sealed server code (`holdSeal`); one
+   * whose seal the sweep took before it is let go of, so the next open
+   * builds again.
    */
   async #deleteLetGo(): Promise<void> {
     try {
+      const kept = this.#results.kept();
+      if (
+        !this.#results.discarded &&
+        kept?.run !== undefined &&
+        !(await holdSeal(this.env, kept.run.seal))
+      ) {
+        this.#results.letGoKept();
+      }
       const due = this.#results.discarded
         ? undefined
         : this.#results.due(Date.now());
@@ -1208,6 +1348,7 @@ export class AppPreview extends DurableObject<Env> {
         artifact: frame.artifact,
         refresh: refreshOf(revision, frame.page, shows),
         graphs: graphsOfModules(Object.keys(frame.page.code.addresses)),
+        ...(frame.run === undefined ? {} : { run: frame.run }),
       },
       generation
     );

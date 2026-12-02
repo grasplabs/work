@@ -18,6 +18,7 @@ import { appKind, draftDefinition } from "./apps.ts";
 import {
   buildCachePrefix,
   inOrder,
+  isHeld,
   readCache,
   writeCache,
 } from "./build-cache.ts";
@@ -73,7 +74,8 @@ import { appCodeAndTestFiles } from "./pages.ts";
 //   (`DraftSeals.forget`), and only that object writes them, never once it
 //   discarded them: a read never rewrites one. The build cache's sweep
 //   deletes any seal 30 days after it was made (pages.ts `sweepBuilds`),
-//   and the next ask seals it again.
+//   and the next ask seals it again; but not one a build of the App's
+//   preview runs on (`holdSeal`), which lives as long as that build.
 
 /**
  * The shape of a sealed draft's entry (`entrySchema`); another is a miss.
@@ -291,6 +293,27 @@ export const keptRelease = async (
   }
   const release = await releaseOfEntry(seal, text);
   return release === undefined ? undefined : { text, release };
+};
+
+/**
+ * Marks the sealed draft kept under `key` held (build-cache.ts
+ * `heldMark`): a build of its App's preview runs on it (app-preview.ts),
+ * so no sweep takes it, and the App's object deletes it once no build it
+ * keeps names it. False once it is gone (one the sweep took before).
+ */
+export const holdSeal = async (env: Env, key: string): Promise<boolean> => {
+  const kept = await env.FILES.head(key);
+  if (kept === null) {
+    return false;
+  }
+  if (!isHeld(kept)) {
+    const text = await readCache(env, key, { refresh: false });
+    if (text === undefined) {
+      return false;
+    }
+    await writeCache(env, key, text, { held: true });
+  }
+  return true;
 };
 
 /**

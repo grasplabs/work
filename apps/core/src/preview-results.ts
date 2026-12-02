@@ -1,6 +1,7 @@
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import { errorFields, log } from "@grasp-os/shared/log";
 
+import type { BuildRun } from "./draft-runs.ts";
 import { previewAccessMs } from "./page-frame.ts";
 
 // What the App's preview object built of the draft (app-preview.ts), for
@@ -35,7 +36,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 4;
+export const previewResultFormat = 5;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -47,11 +48,13 @@ const letGoKey = "let-go";
 interface LetGo {
   readonly artifact: string;
   readonly modules: readonly string[];
+  /** The key of its sealed server code, for a build kept before (`BuildRun.seal`). */
+  readonly seal?: string;
   readonly until: number;
 }
 
 /** The App module addresses of `kept`. */
-const modulesOf = (kept: PreviewResult): string[] =>
+const modulesOf = (kept: Pick<PreviewResult, "refresh">): string[] =>
   Object.keys(kept.refresh.modules);
 
 /** A build of the App's preview of its draft, as the object keeps it. */
@@ -64,7 +67,17 @@ export interface PreviewResult {
   readonly refresh: PreviewRefresh;
   /** The approved package graphs its modules bundle (`graphsOfModules`). */
   readonly graphs: readonly string[];
+  /**
+   * What its pages' calls run on (draft-runs.ts `draftRunOf`); none for an
+   * App with no server code to seal.
+   */
+  readonly run?: BuildRun;
 }
+
+/** A build kept, in whichever format. */
+type StoredResult = Omit<PreviewResult, "format"> & {
+  readonly format: number;
+};
 
 /** Why the draft at one revision didn't build, and whether that is its own doing. */
 interface Failed {
@@ -109,15 +122,17 @@ export class PreviewResults<Said> {
   /** The last build that built, if one is kept, by whichever release. */
   kept(): PreviewResult | undefined {
     const kept = this.#stored();
-    return kept?.format === previewResultFormat ? kept : undefined;
+    return kept?.format === previewResultFormat
+      ? { ...kept, format: previewResultFormat }
+      : undefined;
   }
 
   /**
    * The build kept, in whichever format: what frames may still load, so
    * what is let go of and spared (`#replace`, `named`, `letGo`, `due`).
    */
-  #stored(): PreviewResult | undefined {
-    return this.#storage.get<PreviewResult>(resultKey);
+  #stored(): StoredResult | undefined {
+    return this.#storage.get<StoredResult>(resultKey);
   }
 
   /**
@@ -160,13 +175,20 @@ export class PreviewResults<Said> {
     } else {
       this.#storage.put(resultKey, kept);
     }
-    if (before !== undefined && before.artifact !== kept?.artifact) {
+    // Let go of as its pages or its server code change: the same pages
+    // may come with other server code, whose seal the build before held.
+    if (
+      before !== undefined &&
+      (before.artifact !== kept?.artifact ||
+        before.run?.seal !== kept?.run?.seal)
+    ) {
       // Logged, never thrown: the build it came with is kept all the same.
       try {
         this.letGo(
           before.artifact,
           modulesOf(before),
-          Date.now() + previewAccessMs
+          Date.now() + previewAccessMs,
+          before.run?.seal
         );
       } catch (error) {
         log.warn("preview.let_go_unnoted", {
@@ -181,10 +203,16 @@ export class PreviewResults<Said> {
    * Notes the build of `artifact` to delete from `until` on, with those of
    * its App modules `modules` the build kept doesn't use: the kept one's
    * are noted once it is let go of in turn, so a note holds the few a
-   * change changed. Throws as the storage does: a build about to be
+   * change changed; and, for a build kept before, the key of its sealed
+   * server code (`seal`). Throws as the storage does: a build about to be
    * staged is then never staged (app-preview.ts `#staging`).
    */
-  letGo(artifact: string, modules: readonly string[], until: number): void {
+  letGo(
+    artifact: string,
+    modules: readonly string[],
+    until: number,
+    seal?: string
+  ): void {
     const kept = this.#stored();
     const used = new Set(kept === undefined ? [] : modulesOf(kept));
     this.#storage.put(letGoKey, [
@@ -192,6 +220,7 @@ export class PreviewResults<Said> {
       {
         artifact,
         modules: modules.filter((address) => !used.has(address)),
+        ...(seal === undefined ? {} : { seal }),
         until,
       },
     ]);
@@ -208,22 +237,37 @@ export class PreviewResults<Said> {
    */
   due(
     now: number
-  ): { gone: LetGo[]; artifacts: string[]; modules: string[] } | undefined {
+  ):
+    | { gone: LetGo[]; artifacts: string[]; modules: string[]; seals: string[] }
+    | undefined {
     const noted = this.#letGone();
     const gone = noted.filter(({ until }) => until <= now);
     if (gone.length === 0) {
       return undefined;
     }
     const kept = this.#stored();
-    const staying = [
+    const staying: LetGo[] = [
       ...(kept === undefined
         ? []
-        : [{ artifact: kept.artifact, modules: modulesOf(kept) }]),
+        : [
+            {
+              artifact: kept.artifact,
+              modules: modulesOf(kept),
+              ...(kept.run === undefined ? {} : { seal: kept.run.seal }),
+              until: Number.POSITIVE_INFINITY,
+            },
+          ]),
       ...noted.filter(({ until }) => until > now),
     ];
     const artifacts = new Set(staying.map(({ artifact }) => artifact));
     const modules = new Set(staying.flatMap((build) => build.modules));
+    const seals = new Set(staying.map(({ seal }) => seal));
     return {
+      seals: [
+        ...new Set(
+          gone.flatMap(({ seal }) => (seal === undefined ? [] : [seal]))
+        ),
+      ].filter((seal) => !seals.has(seal)),
       gone,
       artifacts: [...new Set(gone.map(({ artifact }) => artifact))].filter(
         (artifact) => !artifacts.has(artifact)

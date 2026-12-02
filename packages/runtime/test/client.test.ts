@@ -783,19 +783,19 @@ describe("the session client and arguments JSON can't hold", () => {
   });
 });
 
-describe("the session client and a draft's seal under way", () => {
-  it("reads a query again until the draft's server code is sealed", async () => {
+describe("the session client and a preview's build under way", () => {
+  it("reads a query again until the preview's build is kept", async () => {
     const { client, calls } = network(async (call) => {
       await Promise.resolve();
       return call === 1
-        ? failedWith("version.seal_slow")
-        : answered({ title: "Sealed" });
+        ? failedWith("page.build_slow")
+        : answered({ title: "Built" });
     });
 
     await expect(
       client.query(api.notes.get, { id: noteId })
     ).resolves.toStrictEqual({
-      title: "Sealed",
+      title: "Built",
     });
     expect(calls()).toBe(2);
   });
