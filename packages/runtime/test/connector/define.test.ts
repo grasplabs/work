@@ -853,6 +853,23 @@ describe("a connector's definition", () => {
     );
   });
 
+  it("refuses a batch endpoint as a route, literal or around a parameter", () => {
+    const read = { readOnly: true, reach: "own", args: {} } as const;
+    const routes = [
+      "GET /v1.0/$batch",
+      "GET /batch/stock/v1",
+      "GET /v1/$batch{id}",
+    ] as const;
+    const notATemplate: unknown = expect.stringContaining(
+      '"message": "Not a path template"'
+    );
+    expect(
+      routes.map((route) =>
+        refusalOf(withTool(declared({ ...read, routes: [route] })))
+      )
+    ).toStrictEqual(routes.map(() => notATemplate));
+  });
+
   it("sends its credential to its one host, and with several, only to those its sign-in names", () => {
     const files = "files.stock.test";
     expect(stock.manifest.credentialHosts).toStrictEqual([host]);
