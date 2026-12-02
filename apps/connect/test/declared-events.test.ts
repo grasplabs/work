@@ -211,14 +211,26 @@ const outboxed = async (): Promise<Record<string, unknown>[]> => {
   );
 };
 
-const outboxedIds = async (): Promise<unknown[]> =>
-  (await outboxed()).map(({ id }) => id);
+/** The IDs of the events waiting in the outbox, oldest first. */
+const outboxedIds = async (): Promise<unknown[]> => {
+  const events = await outboxed();
+  return events.map(({ id }) => id);
+};
 
-/** The audit events of listening and reading, in the order recorded. */
-const listening = async () =>
-  (await audit.events())
-    .filter(({ action }) => action.startsWith("connection.events."))
+/**
+ * The audit events of listening and reading, in the order recorded: those
+ * of `actions` only, when it names any.
+ */
+const listening = async (...actions: string[]) => {
+  const events = await audit.events();
+  return events
+    .filter(
+      ({ action }) =>
+        action.startsWith("connection.events.") &&
+        (actions.length === 0 || actions.includes(action))
+    )
     .map(({ action, detail, provenance }) => ({ action, detail, provenance }));
+};
 
 /** The paths the app was asked for, with their queries. */
 const appPaths = (): string[] =>
@@ -355,11 +367,12 @@ describe("events a connector declares", () => {
     await sync([listener(crm)]);
     await sync([listener(crm)]);
     const caughtUp = await theSource();
+    const all = await outboxed();
 
     expect({
       first: first.length,
       more: [more.poll_at, more.repolls],
-      all: (await outboxed()).map(
+      all: all.map(
         ({ payload }) => z.object({ id: z.number() }).parse(payload).id
       ),
       caughtUp: [caughtUp.poll_at, caughtUp.repolls],
@@ -396,7 +409,7 @@ describe("events a connector declares", () => {
     later();
     await sync([listener(crm)]);
 
-    expect(await outboxedIds()).toStrictEqual([
+    await expect(outboxedIds()).resolves.toStrictEqual([
       `3@${encodeURIComponent("2026-12-02T09:01:00Z")}`,
       `3@${encodeURIComponent("2026-12-02T09:03:00Z")}`,
     ]);
@@ -411,14 +424,13 @@ describe("events a connector declares", () => {
     await sync(listeners);
     later();
     await sync(listeners);
-    const reads = (await listening()).filter(
-      ({ action }) => action === "connection.events.read"
-    );
+    const reads = await listening("connection.events.read");
+    const [first] = await outboxed();
 
     expect({
       outbox: await outboxedIds(),
       reads: reads.map(({ detail, provenance }) => [detail.count, provenance]),
-      connection: (await outboxed())[0]?.connection,
+      connection: first?.connection,
     }).toStrictEqual({
       outbox: ["1@a"],
       reads: [
@@ -510,8 +522,9 @@ describe("events a connector declares", () => {
     later();
     await sync(listeners);
     const after = await theSource();
-    const recorded = (await listening()).filter(({ action }) =>
-      ["connection.events.truncated", "connection.events.read"].includes(action)
+    const recorded = await listening(
+      "connection.events.truncated",
+      "connection.events.read"
     );
 
     expect({
@@ -652,9 +665,7 @@ describe("events a connector declares", () => {
       await sync(listeners);
     }
     const refused = await theSource();
-    const recorded = (await listening()).filter(
-      ({ action }) => action === "connection.events.refused"
-    );
+    const recorded = await listening("connection.events.refused");
 
     expect({
       refused: [refused.cursor, refused.failures, refused.poll_at - Date.now()],
@@ -775,8 +786,10 @@ describe("events a connector declares", () => {
       listener(crm, pipelineDealWon, { resource: "7" }),
     ]);
 
+    const listened = await sources();
+
     expect(
-      (await sources()).map(({ type, resource }) => [type, resource])
+      listened.map(({ type, resource }) => [type, resource])
     ).toStrictEqual([
       [dealWon, ""],
       [pipelineDealWon, "7"],

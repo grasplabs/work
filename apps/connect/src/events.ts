@@ -143,74 +143,6 @@ const kindOf = (type: string): EventKind | undefined =>
 const actionOf = (type: string): string | undefined =>
   Object.entries(connectorEventActions).find(([name]) => name === type)?.[1];
 
-/** How connect listens for an event type, and polls its sources. */
-interface Listened {
-  /** The read action whose data its events carry. */
-  action: string;
-  /** Whether its sources are primed before they're read (`EventKind.primed`). */
-  primed: boolean;
-  /**
-   * Whether it is a connector's declared event, polled in its isolate: one
-   * that keeps saying more is waiting is polled again at once only
-   * `maxRepolls` times in a row.
-   */
-  declared: boolean;
-  /** Whether `listener` may have connect listen for it on `connection`, as the type says. */
-  mayListen: (listener: EventListener, connection: Connection) => boolean;
-  /** Polls `source`, counted against the sync's `budget`. */
-  poll: (
-    env: Env,
-    source: EventSource,
-    connection: Connection,
-    budget: RequestBudget
-  ) => Promise<PollAnswer>;
-}
-
-/** How connect listens for `type`, if it does: one of its own, or a declared event. */
-const listenedOf = (type: string): Listened | undefined => {
-  const kind = kindOf(type);
-  if (kind !== undefined) {
-    return {
-      action: actionOf(type) ?? "",
-      primed: kind.primed,
-      declared: false,
-      mayListen: (listener, connection) =>
-        mayListenFor(listener, kind, connection),
-      poll: async (env, source, connection, budget) => {
-        // The token may be refreshed: a request of its own.
-        budget.spend();
-        const access = {
-          token: await accessTokenFor(env, connection.id),
-          budget,
-        };
-        return await kind.poll(pollRequestOf(source), {
-          connection,
-          access,
-          pages: pagesWith(access),
-        });
-      },
-    };
-  }
-  const event = declaredEventOf(type);
-  return event === undefined
-    ? undefined
-    : {
-        action: event.declared.action,
-        primed: true,
-        declared: true,
-        mayListen: (listener, connection) =>
-          mayListenDeclared(listener, event, connection),
-        poll: async (env, source, connection, budget) =>
-          await pollDeclared(
-            env,
-            event,
-            pollRequestOf(source),
-            connection,
-            budget
-          ),
-      };
-};
-
 /** Most pages one read goes through. */
 const readMaxPages = 5;
 /** How often a source is read, at most. */
@@ -290,6 +222,112 @@ const mayListenFor = (
   (listener.resource === null
     ? kind.wholeConnection
     : kind.isResource(listener.resource));
+
+/** Goes through a provider's pages, as `PollContext.pages` says. */
+const pagesWith =
+  (access: ProviderAccess): PollContext["pages"] =>
+  async (page, start) => {
+    const items: Awaited<ReturnType<typeof page>>["items"] = [];
+    let url = start;
+    for (let read = 0; read < readMaxPages; read += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each page names the next
+      const { items: found, next, end } = await page(access, url);
+      items.push(...found);
+      if (end !== undefined) {
+        return { items, cursor: end, hasMore: false };
+      }
+      if (next === undefined) {
+        throw new SourceError("The provider handed back no link to go on");
+      }
+      url = next;
+      if (items.length >= readMaxItems) {
+        break;
+      }
+    }
+    return { items, cursor: url, hasMore: true };
+  };
+
+/** What a poll found, when it could read on from its cursor or a fresh one. */
+type Polled = Extract<PollAnswer, { cursor: string }>;
+
+/**
+ * The poll of `source` from where it stands: its cursor, or none
+ * (`PollRequest.cursor`).
+ */
+const pollRequestOf = (source: EventSource): PollRequest => ({
+  cursor: source.cursor,
+  resource: source.resource,
+  startedAt: source.createdAt,
+  caughtUpAt: source.readAt,
+});
+
+/** How connect listens for an event type, and polls its sources. */
+interface Listened {
+  /** The read action whose data its events carry. */
+  action: string;
+  /** Whether its sources are primed before they're read (`EventKind.primed`). */
+  primed: boolean;
+  /**
+   * Whether it is a connector's declared event, polled in its isolate: one
+   * that keeps saying more is waiting is polled again at once only
+   * `maxRepolls` times in a row.
+   */
+  declared: boolean;
+  /** Whether `listener` may have connect listen for it on `connection`, as the type says. */
+  mayListen: (listener: EventListener, connection: Connection) => boolean;
+  /** Polls `source`, counted against the sync's `budget`. */
+  poll: (
+    env: Env,
+    source: EventSource,
+    connection: Connection,
+    budget: RequestBudget
+  ) => Promise<PollAnswer>;
+}
+
+/** How connect listens for `type`, if it does: one of its own, or a declared event. */
+const listenedOf = (type: string): Listened | undefined => {
+  const kind = kindOf(type);
+  if (kind !== undefined) {
+    return {
+      action: actionOf(type) ?? "",
+      primed: kind.primed,
+      declared: false,
+      mayListen: (listener, connection) =>
+        mayListenFor(listener, kind, connection),
+      poll: async (env, source, connection, budget) => {
+        // The token may be refreshed: a request of its own.
+        budget.spend();
+        const access = {
+          token: await accessTokenFor(env, connection.id),
+          budget,
+        };
+        return await kind.poll(pollRequestOf(source), {
+          connection,
+          access,
+          pages: pagesWith(access),
+        });
+      },
+    };
+  }
+  const event = declaredEventOf(type);
+  return event === undefined
+    ? undefined
+    : {
+        action: event.declared.action,
+        primed: true,
+        declared: true,
+        mayListen: (listener, connection) =>
+          mayListenDeclared(listener, event, connection),
+        poll: async (env, source, connection, budget) =>
+          await pollDeclared(
+            env,
+            event,
+            pollRequestOf(source),
+            connection,
+            budget
+          ),
+      };
+};
 
 /**
  * Whether `listener` may have connect listen on `connection` for its
@@ -456,44 +494,6 @@ const takeSource = async (
     .returning({ id: eventSources.id });
   return taken.length > 0;
 };
-
-/** Goes through a provider's pages, as `PollContext.pages` says. */
-const pagesWith =
-  (access: ProviderAccess): PollContext["pages"] =>
-  async (page, start) => {
-    const items: Awaited<ReturnType<typeof page>>["items"] = [];
-    let url = start;
-    for (let read = 0; read < readMaxPages; read += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- each page names the next
-      const { items: found, next, end } = await page(access, url);
-      items.push(...found);
-      if (end !== undefined) {
-        return { items, cursor: end, hasMore: false };
-      }
-      if (next === undefined) {
-        throw new SourceError("The provider handed back no link to go on");
-      }
-      url = next;
-      if (items.length >= readMaxItems) {
-        break;
-      }
-    }
-    return { items, cursor: url, hasMore: true };
-  };
-
-/** What a poll found, when it could read on from its cursor or a fresh one. */
-type Polled = Extract<PollAnswer, { cursor: string }>;
-
-/**
- * The poll of `source` from where it stands: its cursor, or none
- * (`PollRequest.cursor`).
- */
-const pollRequestOf = (source: EventSource): PollRequest => ({
-  cursor: source.cursor,
-  resource: source.resource,
-  startedAt: source.createdAt,
-  caughtUpAt: source.readAt,
-});
 
 /**
  * Polls `source` as its type does, counted against the sync's budget. A
