@@ -30,6 +30,7 @@ import {
 } from "../src/durable-objects.ts";
 import { personOfWorkspace } from "../src/personal-workspace.ts";
 import {
+  activeTurnIn,
   chatObjectOf,
   codeStep,
   model,
@@ -2763,7 +2764,7 @@ describe("what a chat shows while it reads its transcript", () => {
       );
       await vi.waitFor(
         async () => {
-          await expect(object().activeTurn()).resolves.toBeUndefined();
+          await expect(activeTurnIn(object())).resolves.toBeUndefined();
         },
         { timeout: 30_000, interval: 100 }
       );
@@ -2822,7 +2823,7 @@ describe("what a chat shows while it reads its transcript", () => {
       );
       await vi.waitFor(
         async () => {
-          await expect(object().activeTurn()).resolves.toBeUndefined();
+          await expect(activeTurnIn(object())).resolves.toBeUndefined();
         },
         { timeout: 30_000, interval: 100 }
       );

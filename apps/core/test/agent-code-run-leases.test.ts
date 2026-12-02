@@ -79,7 +79,7 @@ describe("chat agent code run leases", () => {
       testRunOpening
     );
     const first = await admitted(ended);
-    await object.closeCodeRun(personId, ended, "wall_expired");
+    await object.endTurnRun(personId, ended, "wall_expired");
     // Revoked while open: refused as revoked, however it then ends.
     const revoked = await object.openCodeRun(
       personId,
@@ -93,7 +93,9 @@ describe("chat agent code run leases", () => {
       afterEnd: await admitted(ended),
       afterRevoke: await admitted(revoked),
       unknownRun: await admitted(crypto.randomUUID()),
-      ending: await object.closeCodeRun(personId, revoked, "completed"),
+      ending: await object
+        .endTurnRun(personId, revoked, "completed")
+        .then(({ status }) => status),
     }).toStrictEqual({
       first: "open",
       afterEnd: "ended",

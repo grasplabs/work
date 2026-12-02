@@ -504,26 +504,6 @@ export class ChatCodeRuns {
   }
 
   /**
-   * How many leases the object holds (open, and closed ones it remembers
-   * to refuse and log a late call), and outputs. What the runtime holds
-   * for them (isolates, RPC sessions) isn't here: workerd offers no signal
-   * of it to read.
-   */
-  retention(): { open: number; closed: number; outputs: number } {
-    let open = 0;
-    for (const lease of this.#leases.values()) {
-      if (!("closed" in lease)) {
-        open += 1;
-      }
-    }
-    return {
-      open,
-      closed: this.#leases.size - open,
-      outputs: this.output === undefined ? 0 : 1,
-    };
-  }
-
-  /**
    * Closes a run's lease, and forgets the oldest closed runs past the
    * cap. Moved to the end, so the map keeps closed runs oldest first.
    */

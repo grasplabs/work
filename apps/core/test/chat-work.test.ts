@@ -164,9 +164,7 @@ describe("what a chat worked on, in its own object", () => {
       const chat = await chatFor();
       // A run of the turn the person stopped, still on its way to its write.
       const stopped = await chat.runIn("turn-1", "call-1");
-      await chat
-        .object()
-        .closeCodeRun(chat.person.userId, stopped, "cancelled");
+      await chat.object().endTurnRun(chat.person.userId, stopped, "cancelled");
       // The next turn writes the App.
       await chat.writes(await chat.runIn("turn-2", "call-2"), app("desk"));
       // The stopped run's write arrives late: it is told its step, as the

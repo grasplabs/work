@@ -8,6 +8,7 @@ import { ChatTranscript } from "../src/chat-transcript.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {
+  activeTurnIn,
   chatOf,
   conversationIn,
   model,
@@ -258,7 +259,7 @@ const deliveredLater = async (refuse: { list: boolean; records: boolean }) => {
     await chat.stub.send(chat.chat.id, userId, { text: "Hi?", model });
     await vi.waitFor(
       async () => {
-        await expect(object.activeTurn()).resolves.toBeUndefined();
+        await expect(activeTurnIn(object)).resolves.toBeUndefined();
         const kept = await runInDurableObject(object, (_instance, state) =>
           [
             ...(refuse.list ? ["delivery:list"] : []),

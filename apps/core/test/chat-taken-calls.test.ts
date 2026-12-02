@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatSession } from "../src/durable-objects.ts";
 import {
+  activeTurnIn,
   chatOf,
   pausedReply,
   says,
@@ -108,7 +109,7 @@ describe("a press taking a call in the chat's own object", () => {
     const answering = chat.ask("And one more thing?");
     await vi.waitFor(
       async () => {
-        await expect(chat.object.activeTurn()).resolves.toBeDefined();
+        await expect(activeTurnIn(chat.object)).resolves.toBeDefined();
       },
       { timeout: 10_000, interval: 100 }
     );
@@ -119,7 +120,7 @@ describe("a press taking a call in the chat's own object", () => {
     await answering;
     await vi.waitFor(
       async () => {
-        await expect(chat.object.activeTurn()).resolves.toBeUndefined();
+        await expect(activeTurnIn(chat.object)).resolves.toBeUndefined();
       },
       { timeout: 10_000, interval: 100 }
     );
