@@ -361,7 +361,6 @@ const brokerOf = (env: Env, stage: Stage): SignInBroker => ({
     clientSecret: await env.ENTRA_CLIENT_SECRET.get(),
   }),
   signingKeys: async () => await env.RELAY_SIGNING_KEY.get(),
-  now: Date.now,
 });
 
 /**

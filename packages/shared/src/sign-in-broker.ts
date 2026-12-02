@@ -17,9 +17,10 @@ import { toBase64Url } from "./encoding.ts";
 //   from its router secret (`brokerClientSecret`), which the router
 //   derives too: nothing is registered per client, and the map is the
 //   list of clients.
-// - The router runs the flow with Google or Entra itself: its own state,
-//   PKCE verifier and nonce, its own code exchange with the IdP's secret,
-//   which only the router holds. A deployment never sees an IdP's code.
+// - The router runs the flow with Google or Entra itself, on a redirect
+//   URI of its own (`brokerCallbackUri`): its own state, PKCE verifier and
+//   nonce, its own code exchange with the IdP's secret, which only the
+//   router holds. A deployment never sees an IdP's code.
 // - It hands the deployment a code of its own, bound to that client, its
 //   redirect URI and its PKCE challenge, which only that client redeems,
 //   for an ID token the router signs with that client as its audience.
@@ -55,6 +56,20 @@ export const brokerIssuer = (
   upstream.kind === "google"
     ? `${relayOrigin}${brokerPath}/google`
     : `${relayOrigin}${brokerPath}/microsoft/${upstream.tenantId}`;
+
+/**
+ * Where the IdPs send a browser back to the broker, registered with
+ * Grasp's Google and Entra apps for each stage's relay host. It is the
+ * broker's alone: every code an IdP issues for it is redeemed only by
+ * the broker, in the browser whose flow it is. A code caught anywhere
+ * else (the relay's own paths forward theirs on to deployments) was
+ * issued for another redirect URI, and the IdP refuses it here.
+ */
+export const brokerCallbackPath = `${brokerPath}/callback`;
+
+/** The broker's redirect URI at the IdPs, at the relay origin `relayOrigin`. */
+export const brokerCallbackUri = (relayOrigin: string): string =>
+  `${relayOrigin}${brokerCallbackPath}`;
 
 /** Where a sign-in through `issuer` starts. */
 export const brokerAuthorizationEndpoint = (issuer: string): string =>

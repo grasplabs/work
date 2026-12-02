@@ -9,6 +9,8 @@
  * tenants, spoofed emails). No test runner imports here: it also runs as a
  * Worker of its own.
  */
+import { microsoftOrigin } from "@grasp-os/shared/identity-providers";
+
 import { entraClient, googleClient } from "./sign-in-config.ts";
 
 export type Claims = Record<string, unknown>;
@@ -72,9 +74,6 @@ const testApps: ReadonlyMap<string, string> = new Map([
   [entraClient.id, entraClient.secret],
   [googleClient.id, googleClient.secret],
 ]);
-
-/** Where Microsoft Entra ID answers, unless the IdP stands in elsewhere. */
-export const microsoftOrigin = "https://login.microsoftonline.com";
 
 /** Entra's endpoints under its origin, by tenant. */
 const entraPath =

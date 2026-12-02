@@ -3,8 +3,10 @@ import { authRelayHost, clientDomain } from "@grasp-os/shared/names";
 import { deriveRouterSecret } from "@grasp-os/shared/router";
 import {
   brokerAuthorizationEndpoint,
+  brokerCallbackUri,
   brokerClientSecret,
   brokerIssuer,
+  brokerJwksEndpoint,
   brokerRedirectUri,
   brokerTokenEndpoint,
 } from "@grasp-os/shared/sign-in-broker";
@@ -234,7 +236,7 @@ const refusalOf = async (response: Response) => ({
 
 /** The broker's keys, as a deployment fetches them. */
 const brokerKeys = async (): Promise<JSONWebKeySet> => {
-  const response = await send(`${relay}/oidc/jwks`);
+  const response = await send(brokerJwksEndpoint(relay));
   // SAFETY: the broker's JWKS endpoint answers a JSON Web Key Set.
   return await response.json<JSONWebKeySet>();
 };
@@ -361,7 +363,7 @@ describe("the sign-in broker", () => {
     }).toStrictEqual({
       atIdp: "https://accounts.google.com/o/oauth2/v2/auth",
       client: apps.google.id,
-      redirect: `${relay}/callback/sign-in`,
+      redirect: brokerCallbackUri(relay),
       ownState: false,
       ownChallenge: false,
       nonce: true,
@@ -436,13 +438,13 @@ describe("the sign-in broker", () => {
     const ownState = locationOf(started)?.searchParams.get("state") ?? "";
     const cookie = cookiesOf(started);
     const refused = await send(
-      `${relay}/callback/sign-in?error=access_denied&state=${ownState}`,
+      `${brokerCallbackUri(relay)}?error=access_denied&state=${ownState}`,
       { headers: { cookie } }
     );
     const again = await startAt("acme");
     const startedAgain = await send(again.url.href);
     const odd = await send(
-      `${relay}/callback/sign-in?error=Not%20a%20code&state=${locationOf(startedAgain)?.searchParams.get("state") ?? ""}`,
+      `${brokerCallbackUri(relay)}?error=Not%20a%20code&state=${locationOf(startedAgain)?.searchParams.get("state") ?? ""}`,
       { headers: { cookie: cookiesOf(startedAgain) } }
     );
 
@@ -539,6 +541,32 @@ describe("the sign-in broker", () => {
       onward: [null, null],
       outbound: [],
     });
+  });
+
+  it("never redeems a code the IdP issued for another redirect URI, even one made with the flow's own challenge and nonce", async () => {
+    // The attacker starts a flow at acme in their own browser, and sends
+    // the victim to the IdP with its challenge and nonce but the relay's
+    // own sign-in path, which forwards its codes on to a deployment: the
+    // attacker's, which catches the victim's code there.
+    const start = await startAt("acme");
+    const started = await send(start.url.href);
+    const atIdp = locationOf(started) ?? start.url;
+    const lure = new URL(atIdp);
+    lure.searchParams.set("redirect_uri", `${relay}/callback/sign-in`);
+    const caught = idp.authorize(lure, person);
+    // And brings it back into their own flow, with their own cookie.
+    const injected = new URL(brokerCallbackUri(relay));
+    injected.searchParams.set("code", caught.searchParams.get("code") ?? "");
+    injected.searchParams.set("state", atIdp.searchParams.get("state") ?? "");
+    const back = await send(injected.href, {
+      headers: { cookie: cookiesOf(started) },
+    });
+    const onward = locationOf(back);
+
+    expect({
+      error: onward?.searchParams.get("error"),
+      code: onward?.searchParams.get("code"),
+    }).toStrictEqual({ error: "server_error", code: null });
   });
 
   it.each([
@@ -729,6 +757,12 @@ describe("the sign-in broker", () => {
     const limited = { AUTH_RATE_LIMIT: refusing };
     const { url } = await startAt("acme");
     const start = await send(url.href, {}, limited);
+    const started = await send(url.href);
+    const back = await send(
+      idp.authorize(locationOf(started) ?? url, person).href,
+      { headers: { cookie: cookiesOf(started) } },
+      limited
+    );
     const token = await send(
       brokerTokenEndpoint(relay),
       {
@@ -745,10 +779,13 @@ describe("the sign-in broker", () => {
       },
       limited
     );
-    const keys = await send(`${relay}/oidc/jwks`, {}, limited);
+    const keys = await send(brokerJwksEndpoint(relay), {}, limited);
 
-    expect([start.status, token.status, keys.status]).toStrictEqual([
-      429, 200, 200,
-    ]);
+    expect([
+      start.status,
+      back.status,
+      token.status,
+      keys.status,
+    ]).toStrictEqual([429, 429, 200, 200]);
   });
 });

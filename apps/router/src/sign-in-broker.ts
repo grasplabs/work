@@ -9,13 +9,11 @@ import type { IdentityProviderEndpoints } from "@grasp-os/shared/identity-provid
 import { log } from "@grasp-os/shared/log";
 import { clientDomain } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
-import {
-  oauthRelayOrigin,
-  relayRedirectUri,
-  signInRelayPath,
-} from "@grasp-os/shared/oauth-relay";
+import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
 import { newClientIdSchema } from "@grasp-os/shared/router";
 import {
+  brokerCallbackPath,
+  brokerCallbackUri,
   brokerClientSecret,
   brokerIssuer,
   brokerPath,
@@ -40,10 +38,13 @@ import { relayHeaders, relayPage } from "./relay-pages.ts";
 //   must be `https://<label>.<hosted domain>/api/auth/sso/callback/<id>`
 //   for a client in the map, so a flow for one client never lands at
 //   another.
-// - An IdP's code caught and replayed: the IdP sends it to the relay
-//   alone, which redeems it only with the verifier and nonce of the flow
-//   the browser's own cookie seals, and with the IdP's secret, which only
-//   the router holds. A callback without that cookie goes nowhere.
+// - An IdP's code caught and replayed: the IdP sends a code for the
+//   broker's redirect URI to the broker alone, which redeems it only with
+//   the verifier and nonce of the flow the browser's own cookie seals, and
+//   with the IdP's secret, which only the router holds. A callback without
+//   that cookie goes nowhere. A code caught on any other redirect URI (the
+//   relay's own paths forward theirs to deployments) fails at the IdP,
+//   which binds each code to its redirect URI.
 // - Forged identities: ID tokens are signed with the router's own key
 //   (`RELAY_SIGNING_KEY`), carry only the claims the IdP verified, and
 //   name the IdP, and for Entra the tenant, in their issuer.
@@ -77,8 +78,6 @@ export interface SignInBroker {
   entra: () => Promise<UpstreamApp>;
   /** The signing keys, as `RELAY_SIGNING_KEY` holds them (`signingKeySetSchema`). */
   signingKeys: () => Promise<string>;
-  /** Milliseconds since the epoch. */
-  now: () => number;
 }
 
 /** A request the broker answers, by its path. */
@@ -88,26 +87,18 @@ export type BrokerEndpoint =
   | { kind: "token" }
   | { kind: "jwks" };
 
+/** An Entra tenant id, lowercase, as Entra's issuer names it. */
 const tenantPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const entraPrefix = `${brokerPath}/microsoft/`;
 const authorizeSuffix = "/authorize";
 
-/**
- * The broker endpoint `url` asks for, if any. The IdPs return to the
- * relay's sign-in path, registered with Grasp's apps, which the relay's
- * own sign-in flow uses too until the deployments sign in through the
- * broker: its states always carry dots (@grasp-os/shared/oauth-relay),
- * the broker's never do.
- */
+/** The broker endpoint `url` asks for, if any. */
 export const brokerEndpointOf = (url: URL): BrokerEndpoint | undefined => {
   const { pathname } = url;
-  if (pathname === signInRelayPath) {
-    const states = url.searchParams.getAll("state");
-    return states.length === 1 && !(states[0] ?? ".").includes(".")
-      ? { kind: "callback" }
-      : undefined;
+  if (pathname === brokerCallbackPath) {
+    return { kind: "callback" };
   }
   if (pathname === `${brokerPath}/token`) {
     return { kind: "token" };
@@ -139,8 +130,8 @@ const idTokenLifetimeS = 5 * 60;
 /** The longest token request the broker reads. */
 const maxTokenRequestBytes = 8192;
 
-/** The longest state, nonce or login hint a client may pass through. */
-const maxPassedLength = 1024;
+/** The longest state, nonce or login hint a client may pass through: Better Auth's state is 32. */
+const maxPassedLength = 256;
 
 /** A state, nonce or login hint as a client may pass it: printable ASCII. */
 const passedPattern = /^[!-~]+$/u;
@@ -361,16 +352,15 @@ const codeSchema = z.object({
   claims: z.record(z.string(), z.unknown()),
 });
 
-/** The cookie a flow at the IdP rides in, by the broker's state there. */
-const flowCookieName = (upstreamState: string): string =>
-  `__Host-relay-flow-${upstreamState}`;
+/**
+ * The cookie a flow at the IdP rides in: one per browser, as Better
+ * Auth's own state cookie is, so a new start replaces the flow before
+ * and nobody can pile flows up in someone's browser.
+ */
+const flowCookieName = "__Host-relay-flow";
 
-const flowCookie = (
-  upstreamState: string,
-  value: string,
-  maxAgeS: number
-): string =>
-  `${flowCookieName(upstreamState)}=${value}; Max-Age=${maxAgeS}; Path=/; Secure; HttpOnly; SameSite=Lax`;
+const flowCookie = (value: string, maxAgeS: number): string =>
+  `${flowCookieName}=${value}; Max-Age=${maxAgeS}; Path=/; Secure; HttpOnly; SameSite=Lax`;
 
 /** Cookie `name`'s value in `request`, if it sends exactly one. */
 const cookieOf = (request: Request, name: string): string | undefined => {
@@ -499,7 +489,7 @@ const authorize = async (
     log.info("router.broker_refused", { host, reason: "bad_request" });
     return relayPage(url, "invalid");
   }
-  const now = broker.now();
+  const now = Date.now();
   let keys: KeySet;
   let app: UpstreamApp;
   try {
@@ -527,7 +517,7 @@ const authorize = async (
   const target = new URL(endpointsOf(upstream).authorizationEndpoint);
   for (const [name, value] of Object.entries({
     client_id: app.clientId,
-    redirect_uri: relayRedirectUri(oauthRelayOrigin(broker.stage), "sign-in"),
+    redirect_uri: brokerCallbackUri(oauthRelayOrigin(broker.stage)),
     response_type: "code",
     scope: "openid email profile",
     state: upstreamState,
@@ -540,10 +530,7 @@ const authorize = async (
   }
   const headers = relayHeaders(url);
   headers.set("location", target.href);
-  headers.append(
-    "set-cookie",
-    flowCookie(upstreamState, sealed, flowLifetimeS)
-  );
+  headers.append("set-cookie", flowCookie(sealed, flowLifetimeS));
   return new Response(null, { status: 302, headers });
 };
 
@@ -575,13 +562,13 @@ const returnFromIdp = async (
 ): Promise<Response> => {
   const upstreamState = url.searchParams.get("state") ?? "";
   const sealed = upstreamStatePattern.test(upstreamState)
-    ? cookieOf(request, flowCookieName(upstreamState))
+    ? cookieOf(request, flowCookieName)
     : undefined;
   if (sealed === undefined) {
     log.info("router.broker_refused", { reason: "no_flow" });
     return relayPage(url, "invalid");
   }
-  const now = broker.now();
+  const now = Date.now();
   let keys: KeySet;
   try {
     keys = await keySetOf(broker);
@@ -592,7 +579,7 @@ const returnFromIdp = async (
   const flow = flowSchema.safeParse(
     await unseal(keys, "flow", sealed, now)
   ).data;
-  const ended = flowCookie(upstreamState, "", 0);
+  const ended = flowCookie("", 0);
   if (flow === undefined || flow.upstreamState !== upstreamState) {
     log.info("router.broker_refused", { reason: "bad_flow" });
     const page = relayPage(url, "invalid");
@@ -626,7 +613,7 @@ const returnFromIdp = async (
       client,
       oauth.ClientSecretPost(app.clientSecret),
       returned,
-      relayRedirectUri(oauthRelayOrigin(broker.stage), "sign-in"),
+      brokerCallbackUri(oauthRelayOrigin(broker.stage)),
       flow.verifier
     );
     const result = await oauth.processAuthorizationCodeResponse(
@@ -747,12 +734,10 @@ const token = async (
   }
   const host = `${label}.${clientDomain(broker.stage)}`;
   let routerSecret: string | null;
-  let keys: KeySet;
   try {
     routerSecret = await broker.routerSecretOf(label);
-    keys = await keySetOf(broker);
   } catch {
-    log.error("router.broker_unavailable", { host });
+    log.error("router.route_failed", { host });
     return tokenError("temporarily_unavailable", 503);
   }
   if (
@@ -765,7 +750,14 @@ const token = async (
   if (oneOf(form, "grant_type") !== "authorization_code") {
     return tokenError("unsupported_grant_type");
   }
-  const now = broker.now();
+  let keys: KeySet;
+  try {
+    keys = await keySetOf(broker);
+  } catch {
+    log.error("router.broker_unconfigured", { host });
+    return tokenError("temporarily_unavailable", 503);
+  }
+  const now = Date.now();
   const sealed = oneOf(form, "code");
   const code =
     sealed === undefined

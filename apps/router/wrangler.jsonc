@@ -56,14 +56,14 @@
   "dispatch_namespaces": [
     { "binding": "DISPATCHER", "namespace": "grasp-clients" },
   ],
-  // The key every client's router secret is derived from. The store id is
-  // the account's own: `deploy` fills it in (scripts/wrangler-deploy.ts), so
-  // this placeholder only reaches local runs and tests.
-  // The sign-in broker's: Grasp's Google and Entra apps' secrets, which no
-  // deployment holds, and the keys it signs ID tokens and seals its flows
-  // and codes with (`RELAY_SIGNING_KEY`, a JSON Web Key Set of P-256
-  // private keys, made and rotated with scripts/relay-signing-key.ts),
-  // which nothing else holds.
+  // ROUTER_KEY: the key every client's router secret is derived from. The
+  // rest are the sign-in broker's: Grasp's Google and Entra apps' secrets,
+  // which no deployment holds, and the keys it signs ID tokens and seals
+  // its flows and codes with (RELAY_SIGNING_KEY, a JSON Web Key Set of
+  // P-256 private keys, made and rotated with scripts/relay-signing-key.ts),
+  // which nothing else holds. The store id is the account's own: `deploy`
+  // fills it in (scripts/wrangler-deploy.ts), so this placeholder only
+  // reaches local runs and tests.
   "secrets_store_secrets": [
     {
       "binding": "ROUTER_KEY",
