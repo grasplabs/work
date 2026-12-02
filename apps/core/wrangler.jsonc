@@ -16,11 +16,12 @@
   "preview_urls": false,
   // Durable Objects bundle their Drizzle migrations as text, and the Grasp
   // skills (skills/) and the App kit's changelog (src/kit-changes.ts) ship
-  // as text too.
+  // as text too. A bundle names the changelog `<hash>-CHANGELOG.md`, which
+  // its glob matches too when the bundle runs as it is (e2e/build.ts).
   "rules": [
     {
       "type": "Text",
-      "globs": ["**/*.sql", "**/SKILL.md", "**/app-kit/CHANGELOG.md"],
+      "globs": ["**/*.sql", "**/SKILL.md", "**/*CHANGELOG.md"],
       "fallthrough": true,
     },
   ],

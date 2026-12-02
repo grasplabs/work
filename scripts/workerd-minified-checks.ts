@@ -41,13 +41,14 @@ const bundling = z
 
 /**
  * The modules Wrangler writes beside a bundle's index.js in `dir`, as
- * capnp module entries: text (its migrations and skills) and WebAssembly
+ * capnp module entries: text (its migrations, skills and the App kit's
+ * changelog) and WebAssembly
  * (oxc-parse.wasm, by the name Wrangler gives it), as Wrangler's rules
  * bundle them.
  */
 export const bundledModules = (dir: string): string[] =>
   readdirSync(dir).flatMap((file) => {
-    if (/(?:\.sql|SKILL\.md)$/u.test(file)) {
+    if (/(?:\.sql|SKILL\.md|CHANGELOG\.md)$/u.test(file)) {
       return [`(name = "${file}", text = embed "${file}")`];
     }
     return file.endsWith(".wasm")
