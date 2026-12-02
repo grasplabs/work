@@ -21,6 +21,8 @@ import type {
   PackageBuildAnswer,
   PackageImports,
   PackageStoreAnswer,
+  PackageTypesAnswer,
+  PackageTypesLock,
   StoredBlob,
   StoredPackage,
 } from "@grasp-os/shared/packages";
@@ -37,6 +39,7 @@ import { startedEsbuild } from "./esbuild.ts";
 import esbuildWasm from "./esbuild.wasm";
 import { storeTarball } from "./stored.ts";
 import type { StoredRead } from "./stored.ts";
+import { packageTypesOf } from "./types.ts";
 
 /**
  * Writes the next piece of a file of the build, at most `chunkBytes`: an
@@ -71,6 +74,25 @@ export default class PackageBuilder extends WorkerEntrypoint {
       begin,
       write
     );
+  }
+
+  /**
+   * The types of the packages `lock`'s own packages and their types
+   * reach, for the type check of the App code that imports them
+   * (types.ts), from each package as stored (`stored`), read through
+   * `read`; written back as one blob, said first (`begin`), then through
+   * `write`, a piece at a time.
+   */
+  async types(
+    lock: GraspLock,
+    types: PackageTypesLock,
+    stored: Record<string, StoredPackage>,
+    read: StoredRead,
+    begin: (blob: { size: number; sha256: string }) => Promise<unknown>,
+    write: (piece: Uint8Array) => Promise<unknown>
+  ): Promise<PackageTypesAnswer> {
+    assertNoBindings(this.env, this.ctx.props, "The package builder");
+    return await packageTypesOf(lock, types, stored, read, begin, write);
   }
 
   /**
