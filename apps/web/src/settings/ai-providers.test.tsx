@@ -869,6 +869,46 @@ describe("Settings › AI providers", () => {
     });
   });
 
+  it("shows the model for small tasks, and the warning while it can't be used, to someone who can't change it; and Grasp's model, not to be changed, while the organization runs on Grasp's AI", async () => {
+    const unusable = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      choice: { defaultModel: "openai/gpt-5.4", fallbacks: [] },
+      small: "anthropic/claude-haiku-4-5",
+    });
+    await shown(unusable.api, false);
+    const readOnly = {
+      shown: textField("Model for small tasks").value,
+      warned: text().includes(
+        "The model you chose for small tasks isn't available anymore"
+      ),
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const onGrasp = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      choice: { defaultModel: "openai/gpt-5.4", fallbacks: [] },
+      small: "anthropic/claude-haiku-4-5",
+      graspAvailable: true,
+    });
+    await onGrasp.api.setSource("grasp");
+    await shown(onGrasp.api);
+    const field = textField("Model for small tasks");
+
+    expect({
+      readOnly,
+      onGrasp: {
+        shown: field.value,
+        changeable: !field.readOnly,
+        warned: text().includes("isn't available anymore"),
+      },
+    }).toStrictEqual({
+      readOnly: { shown: "Claude Haiku 4.5", warned: true },
+      onGrasp: { shown: "Claude Sonnet 5.5", changeable: false, warned: false },
+    });
+  });
+
   it("replaces a key, and deletes it once the admin confirms the hold", async () => {
     const { api, asked } = fakeAiProviders({
       connected: [{ provider: "openai" }],

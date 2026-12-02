@@ -869,7 +869,9 @@ const Fallbacks = ({
  * the model it goes to now, or one of the connected providers' models.
  * One chosen that can't be used now (its provider removed, or the model
  * no longer offered) stays in the field, not to be chosen again, with a
- * warning that Automatic's is used meanwhile.
+ * warning that Automatic's is used meanwhile, for whoever reads the row.
+ * On Grasp's AI, Grasp's one model, which every call goes to: shown, not
+ * offered, as what was chosen waits for the organization's own keys.
  */
 const SmallModel = ({
   providers,
@@ -878,6 +880,7 @@ const SmallModel = ({
   small,
   offered,
   automatic,
+  onGrasp,
   editable,
   onChoose,
 }: {
@@ -890,6 +893,8 @@ const SmallModel = ({
   offered: AiProvidersListing["offered"];
   /** The model Automatic goes to now: none, and no row, until there is a default. */
   automatic: string | null;
+  /** Grasp's AI's model while the organization runs on it, which its small tasks go to whatever was chosen. */
+  onGrasp: string | undefined;
   editable: boolean;
   onChoose: (model: string | null) => Promise<boolean>;
 }) => {
@@ -918,7 +923,7 @@ const SmallModel = ({
   const help = t`Used for chat titles and other short background text`;
   return (
     <>
-      {editable ? (
+      {editable && onGrasp === undefined ? (
         <SettingRow
           help={help}
           label={label}
@@ -965,16 +970,17 @@ const SmallModel = ({
         </SettingRow>
       ) : (
         <ReadOnlyRow
-          help={help}
+          help={onGrasp === undefined ? help : t`Your AI runs on Grasp’s AI`}
           label={label}
           value={
-            small.chosen === null
+            onGrasp ??
+            (small.chosen === null
               ? automaticName
-              : nameOf(small.chosen, offered)
+              : nameOf(small.chosen, offered))
           }
         />
       )}
-      {unusable !== undefined && editable ? (
+      {unusable !== undefined && onGrasp === undefined ? (
         <RowAlert variant="warning">
           {t`The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic.`}
         </RowAlert>
@@ -987,6 +993,7 @@ const SmallModel = ({
 const Models = ({
   providers,
   offered,
+  onGrasp,
   choice,
   small,
   editable,
@@ -995,6 +1002,8 @@ const Models = ({
 }: {
   providers: readonly AiProviderListed[];
   offered: AiProvidersListing["offered"];
+  /** Grasp's AI's model while the organization runs on it. */
+  onGrasp: string | undefined;
   /** As core read it: never a model of a provider no longer connected. */
   choice: AiModelChoiceNow | null;
   small: AiSmallModelListed;
@@ -1132,6 +1141,7 @@ const Models = ({
           named={named}
           offered={offered}
           onChoose={onChooseSmall}
+          onGrasp={onGrasp}
           providers={providers}
           small={small}
         />
@@ -1500,6 +1510,9 @@ export const AiProvidersSettings = ({
             })
           }
           offered={offered}
+          onGrasp={
+            listing.source === "grasp" ? listing.grasp.model.name : undefined
+          }
           providers={providers}
           small={listing.small}
         />

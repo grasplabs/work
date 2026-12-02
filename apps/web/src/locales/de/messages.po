@@ -18923,7 +18923,7 @@ msgstr "Das im Chat gewählte Modell"
 
 #: src/settings/ai-providers.tsx
 msgid "The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic."
-msgstr "Das Modell, das Sie für kleine Aufgaben gewählt haben, ist nicht mehr verfügbar, daher wird Automatisch verwendet. Wählen Sie ein anderes Modell oder behalten Sie Automatisch bei."
+msgstr "Das Modell, das Sie für kleine Aufgaben gewählt haben, ist nicht mehr verfügbar, daher wird „Automatisch“ verwendet. Wählen Sie ein anderes Modell oder behalten Sie „Automatisch“ bei."
 
 #: src/brain/brain-atlas.ts
 msgid "The monthly budget for AI is not set yet."
@@ -21261,7 +21261,7 @@ msgstr "Genutzt von {queries}"
 
 #: src/settings/ai-providers.tsx
 msgid "Used for chat titles and other short background text"
-msgstr "Verwendet für Chat-Titel und andere kurze Hintergrundtexte"
+msgstr "Wird für Chat-Titel und andere kurze Hintergrundtexte verwendet"
 
 #: src/settings/ai-providers.tsx
 msgid "Used in this order when the default's provider is down"
