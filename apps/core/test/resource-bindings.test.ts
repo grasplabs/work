@@ -32,6 +32,7 @@ import {
   writerApproval,
 } from "./resource-bindings-harness.ts";
 import { failure, person } from "./sealed-apps.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // An App's declared resources reach real providers only through bindings
 // an admin approved, and the live grant each names, through core's
@@ -413,6 +414,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     const secrets = [
       env.CAPABILITY_SIGNING_KEY,
       env.BETTER_AUTH_SECRET,
+      adminCallSecret(),
       env.ROUTER_SECRET,
       provider.key,
       "Bearer",

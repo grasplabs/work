@@ -24,7 +24,7 @@ import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { appsAsked } from "./catalog-requests.ts";
 import { stephenSignalsOf } from "./channels/signals.ts";
-import { consoleSigned } from "./console-signed.ts";
+import { adminSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { membersOf } from "./members.ts";
 import { gateView, staffAccessEnded } from "./onboarding/gate.ts";
@@ -41,7 +41,7 @@ import { readOrganization } from "./organization.ts";
 //   company, someone with an interview link, or anyone else. It isn't
 //   behind `/rpc` or any session: only the admin's signed request reads
 //   it (console-signed.ts), with a key derived for this purpose alone from
-//   this client's auth secret, so a session cookie or a link opens
+//   this client's admin call secret, so a session cookie or a link opens
 //   nothing, and the admin's key for another client signs nothing here.
 // - A read the company can't see: every read is in its audit log, by the
 //   staff member the admin names, before anything is answered; when the
@@ -361,7 +361,7 @@ export const adminSnapshotResponse = async (
       requestId
     );
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: adminSnapshotPurpose,
     schema: adminSnapshotRequestSchema,
     maxBytes: adminSnapshotMaxBytes,

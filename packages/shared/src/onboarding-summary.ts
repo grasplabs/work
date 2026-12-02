@@ -5,7 +5,7 @@ import { z } from "zod";
 // stands, in numbers only. No name, no team, nothing anyone said: the
 // admin holds no client data, and this keeps it so. Only the admin
 // reads it: the request is signed with the key both derive from the
-// client's auth secret, as platform updates are (`platform-change.ts`).
+// client's admin call secret.
 
 /** Where the admin asks core for the summary. Behind the router-secret check. */
 export const onboardingSummaryPath = "/platform/onboarding";

@@ -8,7 +8,7 @@ import type { RouterTarget } from "@grasp-os/shared/router";
 // makes to a core (its health, the smoke check and probe, the snapshot,
 // onboarding, kickoff, AI status, a staff question) goes through here.
 // The internal route doesn't replace authentication: each request still
-// carries the router secret, and signs with the client's auth secret
+// carries the router secret, and signs with the client's admin call secret
 // where core asks for it.
 //
 // A map entry naming a core's own workers.dev origin (an account of its

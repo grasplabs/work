@@ -4,7 +4,7 @@
  * core answers what it holds at `adminSnapshotPath` (core's
  * src/admin-snapshot.ts), asked as the grid asks for the onboarding summary
  * (onboarding.ts): through the router's route with the router secret,
- * signed with the key both derive from the client's auth secret, here for
+ * signed with the key both derive from the client's admin call secret, here for
  * the admin's purpose alone, and naming the staff member Access let in,
  * whom core's audit log records as the reader.
  *
@@ -59,7 +59,7 @@ import type { AdminDatabase } from "../db/act.ts";
 import { clientAdminReads } from "../db/schema.ts";
 import { deploySecrets, ifStored } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
-import { clientAuthSecret } from "../deploy/secrets.ts";
+import { clientAdminCallSecret } from "../deploy/secrets.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
 import type { CoreAddress } from "./core-address.ts";
@@ -119,8 +119,8 @@ export type ClientAdmin =
 export interface AdminSnapshotRequestOptions {
   core: CoreAddress;
   routerSecret: string;
-  /** The client's core auth secret, the signing key's source. */
-  authSecret: string;
+  /** The client's admin call secret, the signing key's source. */
+  callSecret: string;
   /** The staff member asking, as Access verified them. */
   staff: Pick<Staff, "email">;
   signal: AbortSignal;
@@ -145,7 +145,7 @@ const statusError = (status: number): AdminReadError => {
 export const adminSnapshotOf = async ({
   core,
   routerSecret,
-  authSecret,
+  callSecret,
   staff,
   signal,
 }: AdminSnapshotRequestOptions): Promise<
@@ -156,7 +156,7 @@ export const adminSnapshotOf = async ({
     staff: { email: staff.email },
   };
   const body = JSON.stringify(request);
-  const key = await hkdfHmacKey(authSecret, adminSnapshotPurpose, ["sign"]);
+  const key = await hkdfHmacKey(callSecret, adminSnapshotPurpose, ["sign"]);
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );
@@ -238,7 +238,11 @@ const readClient = async (
         const read = await adminSnapshotOf({
           core: route.core,
           routerSecret: route.secret,
-          authSecret: await clientAuthSecret(secrets, row.id, route.generation),
+          callSecret: await clientAdminCallSecret(
+            secrets,
+            row.id,
+            route.generation
+          ),
           staff,
           signal: limit.signal,
         });

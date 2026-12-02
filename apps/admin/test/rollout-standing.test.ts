@@ -91,7 +91,6 @@ const organization = (
   running: "26.11.39",
   secretsBehind: false,
   deploy: null,
-  group: "normal",
   size: 0,
   platformFaults: 0,
   window: null,

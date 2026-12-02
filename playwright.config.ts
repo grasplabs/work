@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { localSignIn } from "./apps/core/test/sign-in-config.ts";
 import {
+  testAdminCallSecret,
   testAuthSecret,
   testCapabilityKey,
   testTokenKey,
@@ -317,6 +318,7 @@ export default defineConfig({
         // through the router: a release lets no request in without it.
         devVar("ROUTER_SECRET", coreRouterSecret),
         devVar("BETTER_AUTH_SECRET", testAuthSecret),
+        devVar("ADMIN_CALL_SECRET", testAdminCallSecret),
         ...Object.entries(localSignIn(origin, idpOrigin)).map(([name, value]) =>
           devVar(
             name,

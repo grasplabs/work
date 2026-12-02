@@ -38,6 +38,7 @@ import {
   unique,
   withSignIn,
 } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's admin's read of a client (src/admin-snapshot.ts): only Grasp's
 // staff, through the admin, read it, and what they read has no word
@@ -66,7 +67,7 @@ const staffEmail = "ada.lovelace@grasp.test";
 /** `body`'s signature as the admin makes it, with the key `secret` gives. */
 const signatureOf = async (
   body: string,
-  secret = env.BETTER_AUTH_SECRET,
+  secret = adminCallSecret(),
   purpose = adminSnapshotPurpose
 ): Promise<string> => {
   const key = await hkdfHmacKey(secret, purpose, ["sign"]);
@@ -242,7 +243,7 @@ describe("who reads the admin snapshot", () => {
         ask(fresh, {
           signature: await signatureOf(
             fresh,
-            env.BETTER_AUTH_SECRET,
+            adminCallSecret(),
             onboardingSummaryPurpose
           ),
         }),

@@ -168,6 +168,11 @@ export interface CoreState {
         asRelease?: string | null;
         /** What it names as each database's last migration instead of what the database has. */
         schemaAt?: Readonly<Record<string, string | null>>;
+        /**
+         * How many members it counts who may use it; absent, it counts none,
+         * as a core from before the count, or one that couldn't read it.
+         */
+        people?: number;
       };
   /**
    * How many more requests for its frontend (`/`) its core answers with
@@ -193,6 +198,11 @@ export interface CoreState {
    * one does.
    */
   summaryHeld?: () => Promise<void>;
+  /**
+   * What its core does once the admin's probe arrives, before answering
+   * it: so what it does lands first, whatever the probe's caller then does.
+   */
+  probeHeld?: () => Promise<void>;
   /**
    * What its core answers the admin's signed admin snapshot request
    * with (@grasp-os/shared/admin-snapshot): a company with nothing begun

@@ -4,7 +4,7 @@
  * counts and dates only, beside what its Stripe customer says is overdue.
  * Asked as the grid asks for the onboarding summary (onboarding.ts):
  * through the router's route with the router secret, signed with the key
- * both derive from the client's auth secret, here for the summary's
+ * both derive from the client's admin call secret, here for the summary's
  * purpose alone. Unlike the admin snapshot (admin.ts) it names nobody, so
  * no staff member is named and no core audits the read: the frame can
  * read it on every load.
@@ -40,7 +40,7 @@ import type { Billing } from "../billing/billing.ts";
 import { adminDatabase } from "../db/act.ts";
 import { deploySecrets, ifStored } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
-import { clientAuthSecret } from "../deploy/secrets.ts";
+import { clientAdminCallSecret } from "../deploy/secrets.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { eachLimited, within } from "../live-reads.ts";
 import { clientAdmins, defaultAdminReadOptions } from "./admin.ts";
@@ -220,7 +220,7 @@ const askedSummary = async (
       try {
         const body = JSON.stringify({ sentAt: new Date().toISOString() });
         const key = await hkdfHmacKey(
-          await clientAuthSecret(secrets, row.id, route.generation),
+          await clientAdminCallSecret(secrets, row.id, route.generation),
           adminSummaryPurpose,
           ["sign"]
         );

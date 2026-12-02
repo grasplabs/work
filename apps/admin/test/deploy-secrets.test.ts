@@ -25,6 +25,7 @@ const core: WorkerEntry = { ...connect, name: "grasp-os-core" };
 const secrets: DeploySecrets = {
   routerKey: "router-key",
   clientKey: "client-key",
+  adminKey: "admin-key",
   shared: { connect: { COMPOSIO_API_KEY: "composio" } },
 };
 
@@ -86,6 +87,13 @@ describe("a Worker's secrets", () => {
       ROUTER_SECRET_PREVIOUS: await derived("router", 1, "hex", "router-key"),
       BETTER_AUTH_SECRET: await derived("better-auth", 2),
       CAPABILITY_SIGNING_KEY: await derived("capability", 2),
+      ADMIN_CALL_SECRET: await derived("admin-call", 2, "hex", "admin-key"),
+      ADMIN_CALL_SECRET_PREVIOUS: await derived(
+        "admin-call",
+        1,
+        "hex",
+        "admin-key"
+      ),
     });
   });
 
@@ -108,6 +116,7 @@ describe("a Worker's secrets", () => {
     });
     const coreNames = Object.keys(await byName("core", 2, liveLongAgo));
     expect(coreNames).not.toContain("ROUTER_SECRET_PREVIOUS");
+    expect(coreNames).not.toContain("ADMIN_CALL_SECRET_PREVIOUS");
   });
 
   it("refuse every derived name, every previous name and every sealed name given as a shared one", async () => {
@@ -115,6 +124,8 @@ describe("a Worker's secrets", () => {
       "ROUTER_SECRET",
       "ROUTER_SECRET_PREVIOUS",
       "BETTER_AUTH_SECRET",
+      "ADMIN_CALL_SECRET",
+      "ADMIN_CALL_SECRET_PREVIOUS",
       "CAPABILITY_SIGNING_KEY",
       "CAPABILITY_SIGNING_KEY_PREVIOUS",
       "TOKEN_ENCRYPTION_KEY",
