@@ -228,16 +228,71 @@ describe("an event's definition", () => {
       "An event is carried by one of the connector's own read-only actions, and requires that action's resource as an argument",
     ];
     const contract = manifest.events?.["item.added"]?.contract;
-    expect(refusalOf({})).toBeUndefined();
-    expect(refusalOf({ action: "items.add" })).toStrictEqual(refusal);
-    expect(refusalOf({ action: "items.get" })).toStrictEqual(refusal);
-    // Without the board, a permission held to one couldn't hold its polls.
-    expect(refusalOf({ input: [] })).toStrictEqual(refusal);
-    expect(
-      refusalOf({
+    const changes: Record<string, unknown>[] = [
+      { action: "items.add" },
+      { action: "items.get" },
+      // Without the board, a permission held to one couldn't hold its polls.
+      { input: [] },
+      {
         contract: { ...contract, input: { ...contract?.input, required: [] } },
-      })
-    ).toStrictEqual(refusal);
+      },
+      // Required, but a number: no board a permission names.
+      {
+        contract: {
+          ...contract,
+          input: {
+            ...contract?.input,
+            properties: { board: { type: "number" } },
+          },
+        },
+      },
+    ];
+    expect(refusalOf({})).toBeUndefined();
+    expect(changes.map(refusalOf)).toStrictEqual(changes.map(() => refusal));
+  });
+
+  it("refuses, in the manifest connect decides by, an event whose arguments or payload aren't closed, as its definition is refused", () => {
+    // The SDK's own manifests parse: the fixture's, and one with no events.
+    const { events: _none, ...withoutEvents } = deals.manifest;
+    expect(
+      [deals.manifest, withoutEvents].map(
+        (each) => connectorManifestSchema.safeParse(each).success
+      )
+    ).toStrictEqual([true, true]);
+    const won = deals.manifest.events?.["deal.won"];
+    const refusalOf = (contract: Record<string, unknown>) =>
+      connectorManifestSchema
+        .safeParse({
+          ...deals.manifest,
+          events: {
+            "deal.won": {
+              ...won,
+              contract: { ...won?.contract, ...contract },
+            },
+          },
+        })
+        .error?.issues.map(({ message: text }) => text);
+    const refusal = [
+      "An event's arguments and payload are closed object schemas: each names its properties and refuses any other, throughout",
+    ];
+    const { additionalProperties: _input, ...openInput } =
+      won?.contract.input ?? {};
+    const { additionalProperties: _payload, ...openPayload } =
+      won?.contract.payload ?? {};
+    const changes: Record<string, unknown>[] = [
+      { input: openInput },
+      { payload: openPayload },
+      // A free-form value inside, as `v.json()` writes it.
+      {
+        payload: {
+          ...won?.contract.payload,
+          properties: { id: { type: "integer" }, raw: {} },
+        },
+      },
+      // Closed, but no object.
+      { input: { type: "string" } },
+    ];
+    expect(changes.map(refusalOf)).toStrictEqual(changes.map(() => refusal));
   });
 
   it("refuses events beside a vendor's MCP server, as it refuses tools there", () => {
@@ -713,8 +768,15 @@ describe("a poll's answer, never taken on the connector's word", () => {
   afterEach(forgetVendor);
 
   it("fails a poll whose handler answers what its event doesn't declare", async () => {
+    // Lists with a hole: no occurrence where one is counted.
+    const hole: unknown[] = [];
+    hole.length = 1;
+    const holeAfter: unknown[] = [occurrence()];
+    holeAfter.length = 2;
     const changes: Record<string, unknown>[] = [
       { events: "none" },
+      { events: hole },
+      { events: holeAfter },
       { events: Array.from({ length: maxPollEvents + 1 }, () => occurrence()) },
       { cursor: 7 },
       { cursor: "" },
@@ -744,14 +806,16 @@ describe("a poll's answer, never taken on the connector's word", () => {
         events: [occurrence({ data: { id: "x".repeat(maxEventDataBytes) } })],
       },
     ];
+    // By its place in the list: a change that isn't text (a lone
+    // surrogate) can't be printed where a failure reports it.
     const answered = await Promise.all(
       changes.map(async (change, index) => {
         const { error } = await pollHostile(`bad-${index}`, change);
-        return { change, error };
+        return { index, error };
       })
     );
     expect(answered).toStrictEqual(
-      changes.map((change) => ({ change, error: notDeclared }))
+      changes.map((_change, index) => ({ index, error: notDeclared }))
     );
     // A value that throws as it is read is an answer not declared too.
     const throwing = await pollHostile("throwing", {

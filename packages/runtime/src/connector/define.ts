@@ -27,6 +27,7 @@ import type {
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
 import type { Api, RouteText, VendorErrors } from "./api.ts";
+import { isClosed } from "./closed-schema.ts";
 import { fromBase64 } from "./content.ts";
 import type { ConnectorEvent } from "./event.ts";
 import type { ActionManifest, Route } from "./manifest.ts";
@@ -43,7 +44,6 @@ import {
   checkOneWrite,
   contractSchemaOf,
   failure,
-  isClosed,
   isWriteMethod,
   issuesText,
   lookUp,

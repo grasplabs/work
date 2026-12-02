@@ -65,6 +65,7 @@ export type {
   Fixtures,
   Seen,
 } from "./fixtures.ts";
+export { isClosed } from "./closed-schema.ts";
 export {
   ToolError,
   callMetaOf,
@@ -72,7 +73,6 @@ export {
   contractSchemaOf,
   failure,
   invalidCode,
-  isClosed,
   lookUp,
   recoveryOf,
   runFailure,

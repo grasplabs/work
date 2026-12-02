@@ -12,6 +12,7 @@ import type {
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
 import type { Api, RouteText, VendorErrors } from "./api.ts";
+import { isClosed } from "./closed-schema.ts";
 import type { EventManifest } from "./manifest.ts";
 import {
   eventActionMetaKey,
@@ -24,7 +25,7 @@ import {
   maxRetryAfterSeconds,
   utf8Bytes,
 } from "./protocol.ts";
-import { contractSchemaOf, isClosed, issuesText, ToolError } from "./server.ts";
+import { contractSchemaOf, issuesText, ToolError } from "./server.ts";
 import type {
   JsonObject,
   PollAnswer,
@@ -275,7 +276,8 @@ const answerOf = (
   ) {
     return undefined;
   }
-  const occurrences = events.map((each: unknown) =>
+  // Every index, a hole too: `map` would skip one, and leave it a hole.
+  const occurrences = Array.from(events, (each: unknown) =>
     occurrenceOf(name, payload, each)
   );
   return occurrences.every((each) => each !== undefined)

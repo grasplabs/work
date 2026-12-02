@@ -17,6 +17,7 @@ import { syncCursorSchema, syncItemKindSchema } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
 import { isBatchSegment } from "../common/value-formats.ts";
+import { isClosed } from "./closed-schema.ts";
 import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
   httpMethods,
@@ -399,16 +400,39 @@ export const eventManifestSchema = z.strictObject({
   description: z.string().min(1),
   action: permissionActionSchema,
   input: z.array(z.string().min(1).max(128)).max(128),
-  contract: z.strictObject({
-    input: jsonSchemaObject,
-    payload: jsonSchemaObject,
-  }),
+  contract: z
+    .strictObject({ input: jsonSchemaObject, payload: jsonSchemaObject })
+    .refine(
+      ({ input, payload }) =>
+        [input, payload].every(
+          (schema) => schema.type === "object" && isClosed(schema)
+        ),
+      // As the event's definition is refused (event.ts): checked again here
+      // for a manifest connect takes, however it was made.
+      "An event's arguments and payload are closed object schemas: each names its properties and refuses any other, throughout"
+    ),
 });
 export type EventManifest = z.infer<typeof eventManifestSchema>;
 
-/** The properties a JSON Schema of an object requires. */
-const requiredOf = (schema: Readonly<Record<string, unknown>>): unknown[] =>
-  Array.isArray(schema.required) ? schema.required : [];
+/**
+ * Whether a JSON Schema of an object requires `property` as a string, as
+ * a read action's resource must be in an event's arguments.
+ */
+const requiresText = (
+  schema: Readonly<Record<string, unknown>>,
+  property: string
+): boolean => {
+  const properties = isRecord(schema.properties) ? schema.properties : {};
+  const declared = Object.hasOwn(properties, property)
+    ? properties[property]
+    : undefined;
+  return (
+    Array.isArray(schema.required) &&
+    schema.required.includes(property) &&
+    isRecord(declared) &&
+    declared.type === "string"
+  );
+};
 
 /** An event's cursor, opaque: at most `maxEventCursorBytes`. */
 const eventCursorSchema = z
@@ -692,7 +716,7 @@ export const connectorManifestSchema = z
           read?.readOnly === true &&
           (read.resource === null ||
             (input.includes(read.resource) &&
-              requiredOf(contract.input).includes(read.resource)))
+              requiresText(contract.input, read.resource)))
         );
       }),
     // Whoever may run the action hears the event, so it is one that only
