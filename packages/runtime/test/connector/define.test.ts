@@ -1246,7 +1246,9 @@ describe("a connector's definition", () => {
             "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
         ) === true;
     expect(manifest.mcp?.registration).toStrictEqual({ header: "x-api-key" });
-    expect(() => tracker("google")).toThrow("by an app's name");
+    expect(() => tracker("google-directory")).toThrow(
+      "A reserved provider name"
+    );
     expect(() => tracker("tracker", "http://mcp.tracker.test/mcp")).toThrow(
       "A server takes https"
     );
@@ -1284,7 +1286,7 @@ describe("a connector's definition", () => {
     });
   });
 
-  it("finds a connector serving an MCP server under another connector's provider", () => {
+  it("finds a connector serving an MCP server under another connector's provider, a suite's among them", () => {
     const { manifest } = tracker("tracker");
     const suite = { ...stock.manifest, name: "tracker-suite" };
     expect({
@@ -1293,7 +1295,18 @@ describe("a connector's definition", () => {
         manifest,
         { ...suite, provider: "tracker" },
       ]),
-    }).toStrictEqual({ apart: [], shadowing: ["tracker"] });
+      // A suite's name is an app's, which the manifest alone takes: a
+      // release holds no connector serving an MCP server under it beside
+      // the suite's own.
+      suiteNamed: shadowingConnectors([
+        tracker("google").manifest,
+        { ...suite, provider: "google" },
+      ]),
+    }).toStrictEqual({
+      apart: [],
+      shadowing: ["tracker"],
+      suiteNamed: ["google"],
+    });
   });
 
   it("finds connectors serving one MCP server, its path with a trailing slash or not", () => {

@@ -2,7 +2,6 @@ import {
   canSignInAgain,
   composioConsentText,
   composioKeyConsentText,
-  oauthProviderSchema,
 } from "@grasp-os/shared/connect";
 import type {
   CatalogTool,
@@ -92,9 +91,10 @@ export const goTo = (started: { url: string } | undefined): void => {
  * Whether this person can start connecting `integration`: never Grasp
  * staff, never an entry that isn't offered (core refuses admins too), never
  * one that needs the organization's own sign-in app (connect refuses it);
- * a native provider or a connector made from a URL for anyone, a Composio
- * toolkit and a connector reached through the company network for admins
- * (connect takes only a shared connection there, which only admins make).
+ * a native suite's (`suite`) or a connector made from a URL for anyone, a
+ * Composio toolkit and a connector reached through the company network for
+ * admins (connect takes only a shared connection there, which only admins
+ * make).
  */
 export const canConnect = (
   integration: Integration,
@@ -107,7 +107,7 @@ export const canConnect = (
     return isAdmin(identity.role);
   }
   if (integration.source === "native") {
-    return oauthProviderSchema.safeParse(integration.id).success;
+    return integration.suite === true;
   }
   return integration.source === "connector" || isAdmin(identity.role);
 };

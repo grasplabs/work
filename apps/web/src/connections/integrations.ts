@@ -48,6 +48,8 @@ export interface Integration {
   toolCount: number | undefined;
   /** Whether people are offered it; an entry the catalog doesn't list counts as not. */
   offered: boolean;
+  /** Set on a native suite's entry, as the catalog marks it (`CatalogEntry.suite`). */
+  suite?: true;
   /**
    * For a server inside the company's own network, the one address it is
    * reached at through the company network: only admins connect it, shared.
@@ -135,6 +137,7 @@ export const integrationsOf = (
     logo: entry.logo,
     toolCount: entry.toolCount ?? undefined,
     offered: entry.offered,
+    ...(entry.suite === true && { suite: true }),
     ...(entry.companyNetwork === undefined
       ? {}
       : { companyNetwork: entry.companyNetwork }),

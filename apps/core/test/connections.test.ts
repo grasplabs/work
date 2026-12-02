@@ -1,6 +1,7 @@
 import {
   composioConsentText,
   composioKeyConsentText,
+  connectErrors,
 } from "@grasp-os/shared/connect";
 import {
   readRelayRequest,
@@ -332,6 +333,42 @@ describe("connecting an account", () => {
       )
     );
     expect(started).toStrictEqual(["role.forbidden", "role.forbidden"]);
+  });
+
+  it("is refused for a suite whose connector the catalog doesn't list, as for a connector it doesn't", async () => {
+    const { session } = await signedInWithRole(idp, "user");
+    // Connect as a release would be whose suite's connector the catalog
+    // leaves out: it lists no tools of any entry.
+    const unlisted: Env = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown => {
+          if (name === "catalogTools") {
+            return async (): Promise<never> => {
+              await Promise.resolve();
+              throw connectErrors.create("connect.catalog_entry_not_found");
+            };
+          }
+          const value: unknown = Reflect.get(target, name);
+          // An RPC stub's method, called on the stub: never its `bind`,
+          // which the stub would take for a method of connect's.
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      }),
+    };
+    const { core } = await openRpc(session, { coreEnv: unlisted });
+    const { connections } = core.authenticate();
+    await expect(
+      Promise.all([
+        outcome(
+          connections.start({ provider: "microsoft", scope: "personal" })
+        ),
+        outcome(connections.start({ provider: "linear", scope: "personal" })),
+      ])
+    ).resolves.toStrictEqual(["connection.invalid", "connection.invalid"]);
   });
 
   it("of a shared account is for admins only", async () => {

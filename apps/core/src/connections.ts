@@ -22,6 +22,7 @@ import {
   catalogLogoPath,
   catalogSourceSchema,
   composioReasonSchema,
+  appProviderSchema,
   composioToolkitSchema,
   connectErrors,
   connectionErrors,
@@ -32,7 +33,6 @@ import {
   connectorIdSchema,
   connectorToolsRequestSchema,
   connectVersionSchema,
-  oauthProviderSchema,
   releaseNameSchema,
   returnPathMaxLength,
 } from "@grasp-os/shared/connect";
@@ -250,11 +250,11 @@ type ConnectToolkitWithKeyRequest = Parameters<
 
 /**
  * What the frontend sends to start: checked here, as it came over the
- * wire. A native suite, or a connector: a built-in by its name, or one
- * made from a URL by its ID.
+ * wire. A native suite (`isSuiteProvider`), or a connector: a built-in by its
+ * name, or one made from a URL by its ID.
  */
 const startRequestSchema = z.strictObject({
-  provider: z.union([oauthProviderSchema, connectorIdSchema]),
+  provider: connectorIdSchema,
   scope: connectionScopeSchema,
   returnTo: z.string().default("/"),
 });
@@ -390,6 +390,15 @@ const eraseCapturesSoon = async (
 };
 
 /**
+ * Whether `provider` is one of this release's suites: its connector pins
+ * its sign-in to the organization's own tenant (`nativeTenants`, from
+ * runtime/connector's `isSuite`), so connections to it are native and
+ * pinned to that tenant.
+ */
+export const isSuiteProvider = (provider: string): boolean =>
+  Object.hasOwn(nativeTenants, provider);
+
+/**
  * The organization's tenant at `provider`, from the sign-in config: its
  * own of the kind the provider's connector pins its sign-in to
  * (`nativeTenants`), its Entra tenant ID or its hosted domain; none for a
@@ -448,7 +457,10 @@ export const onOrigin = (origin: string, path: string): URL | undefined => {
 const offerSchema = z.discriminatedUnion("source", [
   z.strictObject({
     source: z.literal("native"),
-    id: oauthProviderSchema,
+    id: appProviderSchema.refine(
+      isSuiteProvider,
+      "Not a suite of this release"
+    ),
     offered: z.boolean(),
   }),
   z.strictObject({
@@ -571,13 +583,18 @@ export const requireOfferedConnection = async (
 };
 
 /**
- * Refuses `id` unless connect's catalog lists it as a connector, as
+ * Refuses `id` unless connect's catalog lists it under `source`, as
  * `connection.invalid`: a connector's name is shaped as an app's, and
- * connect keeps records of apps no person starts here.
+ * connect keeps records of apps no person starts here; a suite whose
+ * connector the catalog doesn't list is started by no one either.
  */
-const requireConnector = async (env: Env, id: string): Promise<void> => {
+const requireListed = async (
+  env: Env,
+  source: "native" | "connector",
+  id: string
+): Promise<void> => {
   try {
-    await env.CONNECT.catalogTools({ source: "connector", id });
+    await env.CONNECT.catalogTools({ source, id });
   } catch (error) {
     if (connectErrors.codeOf(error) === "connect.catalog_entry_not_found") {
       throw connectionErrors.create("connection.invalid");
@@ -669,12 +686,10 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       throw connectionErrors.create("connection.invalid");
     }
     const { provider, scope, returnTo } = parsed.data;
-    const suite = oauthProviderSchema.safeParse(provider);
-    if (!suite.success) {
-      await requireConnector(this.#env, provider);
-    }
+    const suite = isSuiteProvider(provider);
+    await requireListed(this.#env, suite ? "native" : "connector", provider);
     await requireOffered(this.#env, person, {
-      source: suite.success ? "native" : "connector",
+      source: suite ? "native" : "connector",
       id: provider,
       scope,
     });
@@ -682,10 +697,8 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     // A suite's sign-in is pinned to the organization's tenant there; a
     // connector's names none.
     const tenant =
-      config === undefined || !suite.success
-        ? undefined
-        : tenantOf(config, suite.data);
-    if (config === undefined || (suite.success && tenant === undefined)) {
+      config === undefined || !suite ? undefined : tenantOf(config, provider);
+    if (config === undefined || (suite && tenant === undefined)) {
       throw connectionErrors.create("connection.provider_unavailable");
     }
     const back = onOrigin(config.origin, returnTo);
@@ -943,7 +956,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       throw connectionErrors.create("connection.invalid");
     }
     const { provider, scope, key } = parsed.data;
-    await requireConnector(this.#env, provider);
+    await requireListed(this.#env, "connector", provider);
     await requireOffered(this.#env, person, {
       source: "connector",
       id: provider,

@@ -25,6 +25,8 @@ const integration = (
   logo: null,
   toolCount: 1,
   offered: true,
+  // A native entry the catalog lists here is a suite's, as connect marks it.
+  ...(source === "native" && { suite: true }),
   listed: true,
   connections: [],
 });
@@ -55,6 +57,18 @@ describe("connecting from the Connectors page", () => {
         someone("user")
       ),
     ]).toStrictEqual([true, false, true]);
+  });
+
+  it("isn't offered for a native entry the catalog doesn't mark as a suite's", () => {
+    const { suite: _suite, ...unmarked } = integration(
+      "native",
+      "sample-crm",
+      "managed"
+    );
+    expect([
+      canConnect(unmarked, someone("admin")),
+      canConnect(unmarked, someone("user")),
+    ]).toStrictEqual([false, false]);
   });
 
   it("isn't offered to anyone for a toolkit that needs the organization's own sign-in app", () => {
@@ -107,6 +121,7 @@ const connection = (
   id,
   source: "native",
   provider: "microsoft",
+  suite: true,
   name: "Microsoft 365",
   scope,
   status,

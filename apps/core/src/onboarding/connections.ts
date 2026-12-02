@@ -1,9 +1,5 @@
 import { connectionErrors } from "@grasp-os/shared/connect";
-import type {
-  ConnectWithKey,
-  OAuthProvider,
-  StartConnection,
-} from "@grasp-os/shared/connect";
+import type { ConnectWithKey, StartConnection } from "@grasp-os/shared/connect";
 import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
@@ -46,7 +42,7 @@ export const startOnboardingConnection = async (
     otherTenant,
   }: {
     provider: StartConnection["provider"];
-    suite: OAuthProvider | null;
+    suite: string | null;
     returnTo: unknown;
     /** Another of the company's tenants at `suite`, for its directory only: pinned to it instead. */
     otherTenant?: string;

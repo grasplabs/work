@@ -1,4 +1,4 @@
-import type { ConnectorProvider } from "@grasp-os/shared/connect";
+import type { AppProvider } from "@grasp-os/shared/connect";
 import { isPlainObject, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
@@ -426,8 +426,8 @@ export interface ConnectorBase {
   title?: string;
   /** How the catalog shows it (manifest.ts `connectorCatalogSchema`). */
   catalog?: ConnectorCatalogInput;
-  provider: ConnectorProvider;
-  /** An app's provider record (sign-in.ts); never a suite's. */
+  provider: AppProvider;
+  /** An app's provider record (sign-in.ts), a suite's among them. */
   signIn?: SignInInput;
   /** The vendor's MCP server it serves (manifest.ts `mcpManifestSchema`). */
   mcp?: McpManifestInput;

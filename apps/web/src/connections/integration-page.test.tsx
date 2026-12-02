@@ -68,6 +68,7 @@ const entry: OfferedCatalog["entries"][number] = {
 const microsoft: OfferedCatalog["entries"][number] = {
   source: "native",
   id: "microsoft",
+  suite: true,
   name: "Microsoft 365",
   categories: ["Productivity"],
   toolCount: 0,
@@ -158,6 +159,7 @@ const mailbox = (
   id: `c-${account}`,
   source: "native",
   provider: "microsoft",
+  suite: true,
   name: "Microsoft 365",
   scope: "shared",
   status,

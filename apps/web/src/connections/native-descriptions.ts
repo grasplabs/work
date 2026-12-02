@@ -1,4 +1,3 @@
-import type { OAuthProvider } from "@grasp-os/shared/connect";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -32,7 +31,7 @@ const nativeDescriptions: Readonly<Partial<Record<string, NativeDescription>>> =
       words: msg`Gmail, Google Calendar, and files in Google Drive.`,
       english: "Gmail, Google Calendar, and files in Google Drive.",
     },
-  } satisfies Record<OAuthProvider, NativeDescription>;
+  };
 
 /** A catalog entry, as far as what it is for goes. */
 interface Described {

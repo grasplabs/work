@@ -9,7 +9,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { formatList } from "../format.ts";
-import { brands } from "./brands.ts";
+import { brands, isBrand } from "./brands.ts";
 import { IntegrationTile } from "./integration-tile.tsx";
 import type { OpenApp } from "./integration-tile.tsx";
 import type { Reason, Recommendation } from "./recommended.ts";
@@ -42,11 +42,14 @@ const Why = ({ reason, name }: { reason: Reason; name: string }) => {
   let mark = <Icon icon={FileDocIcon} />;
   let words: string;
   if (reason.kind === "suite") {
+    // The product's own mark for the suite, where it has one; else the
+    // app's first letter.
+    const brand = isBrand(reason.suite) ? brands[reason.suite] : undefined;
     mark = (
       <BrandIcon
         decorative
-        logo={brands[reason.suite].logo}
-        name={brands[reason.suite].name}
+        {...(brand === undefined ? {} : { logo: brand.logo })}
+        name={brand?.name ?? name}
         size="xs"
         tile={false}
       />
