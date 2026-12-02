@@ -3,6 +3,7 @@ import type {
   AnyWorkflowStepContext,
 } from "../src/contracts.ts";
 import type { RunNotification } from "../src/notifications.ts";
+import { within } from "./helpers.ts";
 
 /** One effect as the outside system received it. */
 export interface Effect {
@@ -61,12 +62,11 @@ const holds = new Map<
 const holdKey = (run: string, label: string, attempt: number): string =>
   JSON.stringify([run, label, attempt]);
 
-/** How long a test waits for a held effect to arrive before it fails. */
-const arrivalDeadlineMs = 5000;
-
 /**
  * Withholds the answer to `label`'s `attempt` in `run`. `held` resolves once
- * the effect arrived, and rejects if it hasn't by the deadline; the answer
+ * the effect arrived, and rejects naming it if it hasn't within the
+ * helpers' deadline (`within`): well past the backoffs a test makes on
+ * purpose (1 s, then 2 s), so a slow runner still gets there. The answer
  * goes out on `release()`.
  */
 export const hold = (
@@ -79,21 +79,8 @@ export const hold = (
     release: Promise.withResolvers<true>(),
   };
   holds.set(holdKey(run, label, attempt), entry);
-  const arrived = new AbortController();
-  const timedOut = async (): Promise<never> => {
-    await scheduler.wait(arrivalDeadlineMs, { signal: arrived.signal });
-    throw new Error(`${label} of ${run} never arrived`);
-  };
-  // Every test awaits what it holds; the timer stops once it arrived.
-  const held = (async (): Promise<true> => {
-    try {
-      return await Promise.race([entry.held.promise, timedOut()]);
-    } finally {
-      arrived.abort();
-    }
-  })();
   return {
-    held,
+    held: within(`${label} of ${run}`, entry.held.promise),
     release: () => {
       entry.release.resolve(true);
     },
