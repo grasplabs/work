@@ -397,11 +397,6 @@ describe("a client's settings", () => {
   });
 
   describe("Grasp's staff window", () => {
-    const grasp = {
-      ...env,
-      STAFF_ENTRA_TENANT_ID: "4b2c6e1a-9d3f-4a7b-8c5e-1f2a3b4c5d6e",
-      STAFF_ENTRA_OIDS: "0f1e2d3c-4b5a-4968-8776-655443322110",
-    };
     const windowOf = async (clientId: string) => {
       const [row] = await db
         .select({
@@ -417,7 +412,7 @@ describe("a client's settings", () => {
       const clientId = await recordClient();
       const now = new Date("2026-11-06T09:00:00.000Z");
       const opened = await openStaffWindow(
-        grasp,
+        env,
         staff,
         { clientId, days: 3 },
         now
@@ -441,12 +436,12 @@ describe("a client's settings", () => {
 
     it("closes, audited once, and is no change when none is open", async () => {
       const clientId = await recordClient();
-      await openStaffWindow(grasp, staff, { clientId, days: 1 });
+      await openStaffWindow(env, staff, { clientId, days: 1 });
       await expect(
-        closeStaffWindow(grasp, staff, { clientId })
+        closeStaffWindow(env, staff, { clientId })
       ).resolves.toBeTruthy();
       await expect(
-        closeStaffWindow(grasp, staff, { clientId })
+        closeStaffWindow(env, staff, { clientId })
       ).resolves.toBeFalsy();
       const closed = await windowOf(clientId);
       expect(closed?.staffWindow).toBeNull();
@@ -461,13 +456,11 @@ describe("a client's settings", () => {
       const clientId = await recordClient();
       expect({
         tooLong: await codeOf(
-          openStaffWindow(grasp, staff, { clientId, days: 8 })
+          openStaffWindow(env, staff, { clientId, days: 8 })
         ),
-        none: await codeOf(
-          openStaffWindow(grasp, staff, { clientId, days: 0 })
-        ),
+        none: await codeOf(openStaffWindow(env, staff, { clientId, days: 0 })),
         unknownClient: await codeOf(
-          openStaffWindow(grasp, staff, { clientId: "nobody", days: 1 })
+          openStaffWindow(env, staff, { clientId: "nobody", days: 1 })
         ),
       }).toStrictEqual({
         tooLong: "staff_window_invalid",

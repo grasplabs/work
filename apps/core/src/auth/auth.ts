@@ -115,8 +115,11 @@ const hour = 60 * 60 * 1000;
  * for at most this long without a revocation).
  */
 const sessionMs = 12 * hour;
-/** Staff sessions end sooner, and never after the staff window closes. */
-const staffSessionMs = hour;
+/**
+ * Staff sessions end sooner, after a working day, and never after the
+ * staff window closes.
+ */
+const staffSessionMs = 8 * hour;
 
 /**
  * Roles as the organization plugin checks them. Admins manage teams (the
