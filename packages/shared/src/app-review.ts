@@ -7,6 +7,7 @@ import type {
   PreviewUpdate,
 } from "./chat.ts";
 import type { DefinitionPlan } from "./data-model.ts";
+import type { AppId } from "./ids.ts";
 import type { PageProblem, PreviewStart } from "./pages.ts";
 import type { Permission } from "./permissions.ts";
 
@@ -109,6 +110,14 @@ export interface TestDataEmptied {
   tables: string[];
 }
 
+/** An App's published version's own build, read-only and with no lease, for its card picture. */
+export interface PreviewCapture {
+  app: AppId;
+  version: number;
+  artifact: string;
+  frameToken: string;
+}
+
 /**
  * The preview of an App's draft, for its builders (`apps.preview`): one
  * per App, shared by its builders, on a store of test data, never on the
@@ -154,6 +163,24 @@ export interface AppPreviewApi {
     path: string,
     problem: PageProblem
   ) => Promise<void>;
+  /**
+   * The build for the App's card picture, counted as one of the version's
+   * three tries: only for an editor, while the current version is
+   * published and has no picture. Null otherwise.
+   */
+  capture: (app: string) => Promise<PreviewCapture | null>;
+  /**
+   * Made-up answers of `names`, the queries the picture of `version` read,
+   * by name, null where one didn't fit its declared shape; `language`
+   * where the App's name and description don't say one. At most two calls
+   * per capture. Null when `capture` would be, or they couldn't be written.
+   */
+  pictureSamples: (
+    app: string,
+    version: number,
+    names: readonly string[],
+    language: string
+  ) => Promise<Record<string, unknown> | null>;
   /**
    * Logs how a frame of the preview started (`PreviewStart`), so a slow
    * open can be told from core's logs.

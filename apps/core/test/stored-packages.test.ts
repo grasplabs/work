@@ -1,12 +1,19 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { storedPackageFormat, wholeEntry } from "@grasp-os/shared/packages";
+import {
+  packageErrors,
+  packageLimits,
+  storedPackageFormat,
+  wholeEntry,
+} from "@grasp-os/shared/packages";
 import type { PackageImports } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { buildPackages } from "../src/packages/build.ts";
+import { cacheKeyOf } from "../src/build-cache.ts";
+import { buildPackages, preparePackageTypes } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import {
@@ -48,10 +55,34 @@ const approvedApp = async (names: string[], entries?: string[]) => {
     dependencies: names.map((name) => ({ name, range: "^1.0.0" })),
     ...(entries === undefined ? {} : { entries }),
   });
-  await decideDependency(env, builder, request.id, {
-    approved: true,
-    graphHash: request.graphHash,
+  // What the approval tells the App's object reaches nothing: these tests
+  // store and read packages as each asks, nothing in the background.
+  const { APP_PREVIEWS: previews } = env;
+  env.APP_PREVIEWS = new Proxy(previews, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (property !== "getByName" || typeof value !== "function") {
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return (name: string): unknown =>
+        new Proxy(Reflect.apply(value, target, [name]), {
+          get: (stub, method): unknown =>
+            method === "packagesApproved"
+              ? async (): Promise<void> => {
+                  await Promise.resolve();
+                }
+              : Reflect.get(stub, method),
+        });
+    },
   });
+  try {
+    await decideDependency(env, builder, request.id, {
+      approved: true,
+      graphHash: request.graphHash,
+    });
+  } finally {
+    env.APP_PREVIEWS = previews;
+  }
   return { builder, app, request };
 };
 
@@ -96,6 +127,57 @@ const rowOf = async (integrity: string) =>
   )
     .bind(integrity)
     .first<{ seal: string; format: string }>();
+
+/** The text of the deflated range `at`, `length` of the blob stored at `key`. */
+const inflatedRange = async (
+  key: string,
+  { at, length }: { at: number; length: number }
+): Promise<string> => {
+  const object = await env.FILES.get(key, { range: { offset: at, length } });
+  return await new Response(
+    object?.body.pipeThrough(new DecompressionStream("deflate-raw"))
+  ).text();
+};
+
+const rangeSchema = z.object({ at: z.number(), length: z.number() });
+
+/**
+ * What is stored for `integrity`, as the blob holds it: the index a build
+ * reads (`text`, and its size as the row gives it, what a build counts),
+ * its code's files and other files; and its declaration files, from their
+ * own section (`types`, null where it stores none).
+ */
+const storedIndexOf = async (integrity: string) => {
+  const stored = await storedAt(integrity);
+  const row = await env.DB.prepare(
+    `SELECT "index" AS indexed FROM stored_packages WHERE integrity = ?`
+  )
+    .bind(integrity)
+    .first<{ indexed: string }>();
+  const indexed = rangeSchema
+    .extend({ size: z.number(), types: rangeSchema.nullable() })
+    .parse(JSON.parse(row?.indexed ?? "{}"));
+  const text = await inflatedRange(stored?.key ?? "", indexed);
+  const types =
+    indexed.types === null
+      ? null
+      : z
+          .array(z.tuple([z.string()]).rest(z.unknown()))
+          .parse(
+            JSON.parse(await inflatedRange(stored?.key ?? "", indexed.types))
+          );
+  return {
+    text,
+    counted: indexed.size,
+    ...z
+      .object({
+        files: z.array(z.tuple([z.string()]).rest(z.unknown())),
+        others: z.array(z.string()),
+      })
+      .parse(JSON.parse(text)),
+    types,
+  };
+};
 
 /** How many objects `run` wrote to the artifact store. */
 const artifactsWrittenDuring = async (
@@ -584,6 +666,319 @@ describe("package versions stored for builds", () => {
       wentOnBeforeTheStoppedEnded: true,
       stored: [`${next}@1.0.0`],
     });
+  });
+
+  it("stores a version's declaration files beside its code for the type check, in a section of their own that costs a build nothing, and none, never refusing it, past what a version stores of them", async () => {
+    const [typed, heavy] = [named("typed"), named("heavy-types")];
+    await publish({
+      name: typed,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", types: "index.d.ts" },
+      files: {
+        "index.js": "export const answer = 42;",
+        "index.d.ts": "export declare const answer: number;",
+        "lib/more.d.mts": "export {};",
+        "README.md": "Typed.",
+      },
+    });
+    await publish({
+      name: heavy,
+      version: "1.0.0",
+      entries: [
+        manifestEntry(heavy, { type: "module", main: "index.js" }),
+        { path: "package/index.js", content: "export const answer = 42;" },
+        { path: "package/index.d.ts", content: "export {};" },
+        // More declarations than a version stores, in one file no build reads.
+        {
+          path: "package/huge.d.ts",
+          zeros: packageLimits.typesBytes + 1024 * 1024,
+        },
+      ],
+    });
+    const { builder, app, request } = await approvedApp([typed, heavy]);
+    const integrityOf = (name: string) =>
+      request.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
+
+    const answer = await built(builder, app, request.graphHash);
+    const [own, past] = [
+      await storedIndexOf(integrityOf(typed)),
+      await storedIndexOf(integrityOf(heavy)),
+    ];
+
+    expect({
+      built: [typed, heavy].map((name) => answer.modules[name]?.includes("42")),
+      own: {
+        files: own.files.map(([path]) => path).toSorted(),
+        types: own.types?.map(([path]) => path).toSorted(),
+        others: own.others.toSorted(),
+        // What a build reads and counts of it: its index alone, the
+        // declaration files listed in it as any other file, never their
+        // records.
+        index: Object.keys(
+          z.record(z.string(), z.unknown()).parse(JSON.parse(own.text))
+        ).toSorted(),
+        counted: own.counted === new TextEncoder().encode(own.text).byteLength,
+      },
+      past: { types: past.types, others: past.others.toSorted() },
+    }).toStrictEqual({
+      built: [true, true],
+      own: {
+        files: ["index.js", "package.json"],
+        types: ["index.d.ts", "lib/more.d.mts"],
+        others: ["README.md", "index.d.ts", "lib/more.d.mts"],
+        index: ["files", "manifest", "nested", "others"],
+        counted: true,
+      },
+      past: { types: null, others: ["huge.d.ts", "index.d.ts"] },
+    });
+  });
+
+  it("reads a graph's types for the type check from its stored blobs, a blob changed in storage stored again from the tarball, and keeps them as one blob, made again once it is gone", async () => {
+    const name = named("typed");
+    const declared = "export declare const answer: number;\n";
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", types: "index.d.ts" },
+      files: {
+        "index.js": "export const answer = 42;",
+        "index.d.ts": declared,
+      },
+    });
+    const { builder, app, request } = await approvedApp([name]);
+    await built(builder, app, request.graphHash);
+    const stored = await storedAt(
+      request.lock.packages[`${name}@1.0.0`]?.integrity ?? ""
+    );
+    if (stored === undefined) {
+      throw new Error("Not stored.");
+    }
+    const object = await env.FILES.get(stored.key);
+    const bytes = new Uint8Array(
+      (await object?.arrayBuffer()) ?? new ArrayBuffer(0)
+    );
+    await env.FILES.put(
+      stored.key,
+      bytes.map((byte) => (byte + 1) % 256)
+    );
+    const warned = vi.spyOn(console, "warn");
+    /** Each file of the App's package types, a package.json by the types it names. */
+    const filesOf = async () => {
+      const types = await preparePackageTypes(env, app, request.graphHash);
+      let offset = 0;
+      return Object.fromEntries(
+        (types?.files ?? []).map(([file, size]) => {
+          const text = new TextDecoder().decode(
+            types?.blob.subarray(offset, offset + size)
+          );
+          offset += size;
+          return [
+            file,
+            file.endsWith("/package.json")
+              ? z.object({ types: z.string() }).parse(JSON.parse(text)).types
+              : text,
+          ];
+        })
+      );
+    };
+
+    const first = await filesOf();
+    const again = await env.FILES.get(stored.key);
+    const restored = await again?.arrayBuffer();
+    const noticed = warned.mock.calls.some(
+      ([entry]: unknown[]) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        Reflect.get(entry, "event") === "packages.stored_corrupt"
+    );
+    warned.mockRestore();
+    // The blob gone, its entry kept: made again.
+    const key = await cacheKeyOf("package-types", [request.graphHash]);
+    await env.FILES.delete(key.replace(/\.json$/u, ".blob"));
+    const remade = await filesOf();
+
+    const files = {
+      [`${name}@1.0.0/package.json`]: "index.d.ts",
+      [`${name}@1.0.0/index.d.ts`]: declared,
+    };
+    expect({
+      first,
+      noticed,
+      restored: restored?.byteLength,
+      remade,
+    }).toStrictEqual({
+      first: files,
+      noticed: true,
+      restored: bytes.byteLength,
+      remade: files,
+    });
+  });
+
+  it("never keeps a graph's types without a types-only package connect failed just now: the check fails, and the next one has them", async () => {
+    const name = named("untyped");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js" },
+      files: { "index.js": "export const answer = 42;" },
+    });
+    await publish({
+      name: `@types/${name}`,
+      version: "1.0.0",
+      manifest: { types: "index.d.ts" },
+      files: { "index.d.ts": "export declare const answer: number;\n" },
+    });
+    const { app, request } = await approvedApp([name]);
+    const down = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, property): unknown =>
+          property === "npmTarball"
+            ? async (...args: Parameters<typeof target.npmTarball>) =>
+                z
+                  .object({ name: z.string() })
+                  .parse(args[0])
+                  .name.startsWith("@types/")
+                  ? await Promise.reject(
+                      packageErrors.create("package.registry_unavailable")
+                    )
+                  : await target.npmTarball(...args)
+            : Reflect.get(target, property),
+      }),
+    };
+
+    const failed = await outcome(
+      preparePackageTypes(down, app, request.graphHash)
+    );
+    const types = await preparePackageTypes(env, app, request.graphHash);
+
+    expect({
+      failed,
+      loose: types?.loose,
+      files: types?.files.map(([file]) => file).toSorted(),
+    }).toStrictEqual({
+      failed: "package.registry_unavailable",
+      loose: [],
+      files: [
+        `${name}@1.0.0/package.json`,
+        `@types/${name}@1.0.0/index.d.ts`,
+        `@types/${name}@1.0.0/package.json`,
+      ].toSorted(),
+    });
+  });
+
+  it("stores a version again whose declaration file is changed in storage, its index whole, and reads its types as they were", async () => {
+    const name = named("typed");
+    const declared = "export declare const answer: number;\n";
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", types: "index.d.ts" },
+      files: {
+        "index.js": "export const answer = 42;",
+        "index.d.ts": declared,
+      },
+    });
+    const { builder, app, request } = await approvedApp([name]);
+    await built(builder, app, request.graphHash);
+    const integrity = request.lock.packages[`${name}@1.0.0`]?.integrity ?? "";
+    const stored = await storedAt(integrity);
+    const { types } = await storedIndexOf(integrity);
+    const [at, length] = z
+      .tuple([z.string(), z.number(), z.number(), z.number()])
+      .rest(z.unknown())
+      .transform((record) => [record[2], record[3]] as const)
+      .parse(types?.[0]);
+    if (stored === undefined) {
+      throw new Error("Not stored.");
+    }
+    // The declaration file's bytes alone changed.
+    const object = await env.FILES.get(stored.key);
+    const bytes = new Uint8Array(
+      (await object?.arrayBuffer()) ?? new ArrayBuffer(0)
+    );
+    await env.FILES.put(
+      stored.key,
+      bytes.map((byte, index) =>
+        index >= at && index < at + length ? (byte + 1) % 256 : byte
+      )
+    );
+    const warned = vi.spyOn(console, "warn");
+
+    const read = await preparePackageTypes(env, app, request.graphHash);
+    const noticed = warned.mock.calls.some(
+      ([entry]: unknown[]) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        Reflect.get(entry, "event") === "packages.stored_corrupt"
+    );
+    warned.mockRestore();
+    const again = await env.FILES.get(stored.key);
+    const restored = new Uint8Array(
+      (await again?.arrayBuffer()) ?? new ArrayBuffer(0)
+    );
+    let offset = 0;
+    const files = Object.fromEntries(
+      read.files.map(([file, size]) => {
+        const text = new TextDecoder().decode(
+          read.blob.subarray(offset, offset + size)
+        );
+        offset += size;
+        return [file, text];
+      })
+    );
+
+    expect({
+      noticed,
+      restored: restored.every((byte, index) => byte === bytes[index]),
+      declared: files[`${name}@1.0.0/index.d.ts`],
+    }).toStrictEqual({ noticed: true, restored: true, declared });
+  });
+
+  it("types a package loosely whose types reach a types-only package that can't be stored, never partly", async () => {
+    const [name, shared] = [named("untyped"), named("shared-types")];
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js" },
+      files: { "index.js": "export const answer = 42;" },
+    });
+    await publish({
+      name: shared,
+      version: "1.0.0",
+      manifest: { types: "index.d.ts" },
+      files: { "index.d.ts": "export type Answer = number;\n" },
+    });
+    await publish({
+      name: `@types/${name}`,
+      version: "1.0.0",
+      manifest: { types: "index.d.ts", dependencies: { [shared]: "^1.0.0" } },
+      files: {
+        "index.d.ts": `import type { Answer } from "${shared}";\nexport declare const answer: Answer;\n`,
+      },
+    });
+    const { app, request } = await approvedApp([name]);
+    // No longer served, for good.
+    const gone = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, property): unknown =>
+          property === "npmTarball"
+            ? async (...args: Parameters<typeof target.npmTarball>) =>
+                z.object({ name: z.string() }).parse(args[0]).name === shared
+                  ? await Promise.reject(
+                      packageErrors.create("package.not_found", {
+                        package: shared,
+                      })
+                    )
+                  : await target.npmTarball(...args)
+            : Reflect.get(target, property),
+      }),
+    };
+
+    const types = await preparePackageTypes(gone, app, request.graphHash);
+
+    expect({ loose: types.loose }).toStrictEqual({ loose: [name] });
   });
 
   it("reads nothing stored of a graph revoked as malware: its build is refused first", async () => {

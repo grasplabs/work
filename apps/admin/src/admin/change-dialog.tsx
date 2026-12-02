@@ -6,6 +6,7 @@
  * the release compared with what runs now, its first few changes. Cancel,
  * or the change itself, under a quiet line that it's recorded and alerted.
  */
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import {
   Alert,
   AlertDescription,
@@ -32,7 +33,6 @@ import { useEffect, useState } from "react";
 import type { Caution, ChangePreview } from "../rollout/change-preview.ts";
 import { changeSchema } from "../rollout/change.ts";
 import type { Change } from "../rollout/change.ts";
-import { channelWords } from "../rollout/channel-words.ts";
 import { previewChangeFn } from "../rollout/functions.ts";
 import { ReleaseChangesList } from "./release-changes.tsx";
 import { usualSentence } from "./rollout-words.ts";

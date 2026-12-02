@@ -413,6 +413,7 @@ describe("an event's definition", () => {
     const served = dealWon.serve("deal.won", {
       title: "Deals",
       hosts: [dealsHost],
+      credentialHosts: [dealsHost],
       read: { routes: ["GET /deals"], resource: undefined },
     });
     expect(() =>

@@ -125,6 +125,7 @@ Two design systems, one on each side of an App page's frame.
 - Not translated: product and company names, people's names, what someone typed, core's own error messages, and text whose exact words are recorded (the Composio consent).
 - What a person reads for a core error code is the page's, keyed by the code in `apps/web/src/error-words.ts` (read through its `failureText` or `codeText`); core's English stays for the API and the agent, and shows only for a code with no words there.
 - The admin (`apps/admin`, Grasp's staff, English only) has no Lingui: for a code of a family in `packages/shared` it shows that family's English (`family.create(code).message`), never a copy of its own; the admin's own codes keep their words beside the action that answers them.
+- `packages/shared/src/deployer/` is the contract between the admin and the deployer: the codes both sides record, and the words both show for them (an alert and a screen say the same), so those words live there rather than beside one side's action.
 - `@grasp-os/app-kit` stays free of Lingui: its data table and form fields take `text` to say things otherwise.
 
 ## Testing

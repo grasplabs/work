@@ -94,6 +94,8 @@ A suite's connector says how the catalog shows it with `catalog`: its `group`, o
 
 Type every value the vendor gives a shape. A free-form `v.json()` in a connector, such as a vendor's custom fields, carries a comment on the line before it saying why, and the lint refuses one without.
 
+Each call loads the connector anew, so `tools` may give a tool as a getter, `get "deals.list"() { return tool({ ... }); }`, which runs only when that tool is called, listed or described to connect. A tool that carries an event is read as the connector loads, and a tool given as a plain `tool({ ... })` value is made then too. A connector generated from a vendor's OpenAPI spec gives every tool as a getter.
+
 ## The API
 
 `api` sends a request to one of the tool's routes, as the route is declared: `api.get("/v1/boards/{board}/items", { path, query, body, returns })`, and `post`, `put`, `patch` and `head` the same way. It fills in each path parameter from `path` as one segment of the path, refusing before anything is sent a value connect's egress wouldn't send there, adds `query` (leaving out undefined and null values) and sends `body` as JSON. A route the tool doesn't declare is refused before anything is sent.
@@ -409,6 +411,8 @@ export const boardsKey = auth.apiKey({
 });
 ```
 
+A rate limit from a host the credential goes to is the account's: connect pauses the connection for as long as the vendor asks, and every caller waits with it. The answer of a download a route is redirected to (its `redirects`) counts as that route's host's. A rate limit from any other host isn't the account's: the call fails as `unavailable`, with the wait that host asks for, and the connection isn't paused.
+
 Before the connector's code reads an answer, connect drops its `Set-Cookie` and `Set-Cookie2` headers and replaces each copy of the credential in its headers, as sent, bare or JSON-escaped, with `[credential]`. The body comes as the vendor sent it: a vendor that echoes the credential in a body, or encodes it some other way, hands it to the connector's code. A redirect is followed only to a host a route's `redirects` names, and never with the credential.
 
 ### Hosts set per connection
@@ -588,7 +592,8 @@ A call that doesn't end as its case says, one that fails in a case without `erro
 Nothing secret or personal may be kept. The first guard is how you record: only tools that read, from an account Grasp owns that holds only made-up data, and a person reading the plain-text recording in review, like code. The rules below are the second guard. They find only what they know of, so they catch a slip but can't make an account with real people's data safe to record: an encoding they don't know of gets past them.
 
 - Requests keep no headers, and answers keep only `content-type`, `link` and `retry-after`.
-- The connection's key or token is never replaced: a recording that would carry it anywhere, as is, percent-encoded, escaped in JSON or in base64, isn't written, and the run names the case, or the account lookup, that carried it. A vendor whose answers echo it, its account lookup's too, can't be recorded.
+- The connection's own credentials are never replaced: its key or token, or, for a session login, every field but the account (the password) and every session (each one a request carried, and for a cookie, each one the vendor set). A recording that would carry one anywhere, as is, percent-encoded, escaped in JSON or in base64, isn't written, and the run names the case, or the account lookup, that carried it. A vendor whose answers echo one, its account lookup's too, can't be recorded. The account field, such as a user name, isn't a credential, and is kept where the vendor repeats it.
+- A recording during which connect signed in again, because the session ran out or the vendor refused it, isn't written: its case would hold the login itself. Record it again.
 - Every value under a field `secret` names is replaced by `[credential]` wherever it shows, in the same forms. A secret shorter than 8 characters, more likely a placeholder such as `hidden`, is replaced only where a whole JSON value is it.
 - Every string under a field `personal` names, and every email address anywhere, is replaced by a stand-in (`person-1`, or `person-1@example.com` for an address). The same value gets the same stand-in wherever it shows: as a whole value in JSON, and within any text (a URL, a header, a longer string), as a word, when it's at least 4 characters long. So the recording still links what the vendor linked. Personal fields are found in JSON: in an answer that isn't JSON, only email addresses are.
 - A recording that would still carry a secret or a personal value where no rule can replace it, such as within a cursor in base64, isn't written. Record that case with other arguments.
@@ -600,9 +605,11 @@ Record on an account of Grasp's own that holds only made-up data, never a client
 ```sh
 RECORD_MADE_UP_DATA=yes \
 RECORD_CONNECTOR=packages/connectors/boards/src/index.ts \
-RECORD_CREDENTIAL=<the API key, or an access token with the tools' scopes> \
+RECORD_CREDENTIAL=<the API key, an access token with the tools' scopes, or a login's fields as JSON> \
 vp test run --project @grasp-os/connect test/fixtures.live.test.ts -u
 ```
+
+For a connector that signs in with `auth.login`, `RECORD_CREDENTIAL` is the login's fields as a JSON object, such as `{"userName": "…", "password": "…"}`. Pass it from an env file or a secret manager rather than typing it on the command line, where your shell's history keeps it.
 
 The run makes each call through connect, as any call goes, and writes `fixtures.json` with what it recorded. Run it again when the vendor's answers change, and review the difference like code.
 

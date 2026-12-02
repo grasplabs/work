@@ -26,12 +26,12 @@ import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { Group } from "../admin/setup-parts.tsx";
 import type {
   LineState,
   ProgressLine,
   ProvisioningProgress,
-} from "./progress.ts";
+} from "../hosting/progress.ts";
+import { Group } from "./setup-parts.tsx";
 
 const styles = stylex.create({
   details: {

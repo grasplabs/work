@@ -14,9 +14,13 @@
  * own zone.
  */
 import "@tanstack/react-start/server-only";
-import { notStartedWords, operationErrorWords } from "../hosting/words.ts";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import {
+  notStartedWords,
+  operationErrorWords,
+} from "@grasp-os/shared/deployer/stop-words";
+
 import { importRefusalWords } from "../releases/import-refusals.ts";
-import { channelWords } from "../rollout/channel-words.ts";
 import { isPlatformFault } from "../rollout/plan.ts";
 import type { AlertEvent } from "./alert.ts";
 

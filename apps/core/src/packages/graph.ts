@@ -5,13 +5,20 @@ import {
   packageKey,
 } from "@grasp-os/shared/dependencies";
 import type { PeerNote } from "@grasp-os/shared/dependencies";
+import { log } from "@grasp-os/shared/log";
 import {
+  definitelyTyped,
   kitPeerPackages,
+  kitTyped,
   packageErrors,
   packageMaturityMs,
   resolveMaxUnifyPasses,
 } from "@grasp-os/shared/packages";
-import type { GraspLock, LockedPackage } from "@grasp-os/shared/packages";
+import type {
+  GraspLock,
+  LockedPackage,
+  PackageTypesLock,
+} from "@grasp-os/shared/packages";
 import rcompare from "semver/functions/rcompare";
 
 import { createMetadataReader } from "./metadata.ts";
@@ -48,6 +55,8 @@ interface GraphState {
   copies: Map<string, LockedPackage[]>;
   releases: Map<string, ParedRelease>;
   linked: Map<string, Edge[]>;
+  /** How many of `packages` its walk didn't add, which its quota doesn't count: the code's, for a walk of types (`typesGraph`). */
+  given: number;
 }
 
 interface WalkContext {
@@ -58,6 +67,9 @@ interface WalkContext {
   peers: Edge[];
   optional: Edge[];
 }
+
+/** An approved graph's types-only part (`PackageTypesLock`). */
+type TypesPart = PackageTypesLock;
 
 interface ResolvedGraph {
   lock: GraspLock;
@@ -100,6 +112,27 @@ const registryRange = (edge: Edge, matcher: RangeMatcher): Edge => {
     });
   }
   return edge;
+};
+
+/**
+ * The edge to the types DefinitelyTyped publishes for `version` of `name`,
+ * a package the App asks for (`definitelyTyped`), of its major version as
+ * DefinitelyTyped numbers them (its minor too below 1.0), when it names
+ * no types of its own: none for the kit's packages, whose types the kit
+ * has, or for a package of `@types` itself.
+ */
+const typesEdge = (version: ParedRelease, name: string): Edge | undefined => {
+  if (version.typed || kitTyped(name) || name.startsWith("@types/")) {
+    return undefined;
+  }
+  const [major = "0", minor = "0"] = version.version.split(".");
+  return {
+    name: definitelyTyped(name),
+    range: major === "0" ? `~0.${minor}.0` : `^${major}.0.0`,
+    from: undefined,
+    peer: false,
+    optional: false,
+  };
 };
 
 /**
@@ -204,7 +237,7 @@ const addPackage = (
       rcompare(a.version, b.version)
     )
   );
-  if (state.packages.size > dependencyMaxPackages) {
+  if (state.packages.size - state.given > dependencyMaxPackages) {
     throw packageErrors.create("package.quota", {
       limit: dependencyMaxPackages,
     });
@@ -290,36 +323,13 @@ const resolvePeerGroup = async (
   }
 };
 
-/** Step 1: level-by-level BFS over regular deps, then peer waves, then optionals. */
-const walkGraph = async (
-  requested: Record<string, string>,
-  reader: MetadataReader,
-  matcher: RangeMatcher
-): Promise<GraphState> => {
-  const state: GraphState = {
-    direct: {},
-    packages: new Map(),
-    copies: new Map(),
-    releases: new Map(),
-    linked: new Map(),
-  };
-  const ctx: WalkContext = {
-    state,
-    reader,
-    matcher,
-    next: [],
-    peers: [],
-    optional: [],
-  };
-  let level = byName(
-    Object.entries(requested).map(([name, range]) =>
-      registryRange(
-        { name, range, from: undefined, peer: false, optional: false },
-        matcher
-      )
-    )
-  );
-
+/**
+ * Level-by-level BFS from `start` over `ctx`'s graph, then peer waves, then
+ * optionals: step 1, and each walk of step 5.
+ */
+const walk = async (ctx: WalkContext, start: Edge[]): Promise<void> => {
+  const { state, matcher } = ctx;
+  let level = byName(start);
   for (;;) {
     if (level.length > 0) {
       const wave = [...new Set(level.map((e) => e.name))];
@@ -359,6 +369,45 @@ const walkGraph = async (
       link(state, edge, present.version);
     }
   }
+};
+
+/** A walk of `state`, with nothing queued yet. */
+const contextOf = (
+  state: GraphState,
+  reader: MetadataReader,
+  matcher: RangeMatcher
+): WalkContext => ({
+  state,
+  reader,
+  matcher,
+  next: [],
+  peers: [],
+  optional: [],
+});
+
+/** Step 1: the code graph of what the App asks for (`walk`). */
+const walkGraph = async (
+  requested: Record<string, string>,
+  reader: MetadataReader,
+  matcher: RangeMatcher
+): Promise<GraphState> => {
+  const state: GraphState = {
+    direct: {},
+    packages: new Map(),
+    copies: new Map(),
+    releases: new Map(),
+    linked: new Map(),
+    given: 0,
+  };
+  await walk(
+    contextOf(state, reader, matcher),
+    Object.entries(requested).map(([name, range]) =>
+      registryRange(
+        { name, range, from: undefined, peer: false, optional: false },
+        matcher
+      )
+    )
+  );
   return state;
 };
 
@@ -601,7 +650,210 @@ const kitPeerNotes = (state: GraphState, matcher: RangeMatcher): PeerNote[] => {
   return notes;
 };
 
-/** Resolves `requested` into one exact graph in a single breadth-first pass. */
+/**
+ * A graph to walk one package's types in (step 5): the code graph's
+ * packages as they stand after step 3 (its pruned copies gone) and the
+ * types-only packages kept so far (`kept`), which its walk may link to and
+ * never changes, as only a package a walk adds has its edges walked.
+ */
+const typesGraph = (
+  code: GraphState,
+  kept: ReadonlyMap<string, LockedPackage>
+): GraphState => {
+  const packages = new Map([...code.packages, ...kept]);
+  const copies = new Map<string, LockedPackage[]>();
+  for (const locked of packages.values()) {
+    pushTo(copies, locked.name, locked);
+  }
+  for (const [name, named] of copies) {
+    copies.set(
+      name,
+      named.toSorted((a, b) => rcompare(a.version, b.version))
+    );
+  }
+  return {
+    direct: {},
+    packages,
+    copies,
+    releases: new Map(),
+    linked: new Map(),
+    given: code.packages.size,
+  };
+};
+
+/**
+ * Why a package's types are left out (`resolveTypes`): what
+ * asking again gives the same way, never what may pass next time.
+ */
+const typesLeftOutFor: ReadonlySet<string> = new Set([
+  "package.not_found",
+  "package.unresolvable",
+  "package.unsupported_source",
+  "package.invalid",
+  "package.too_large",
+  "package.quota",
+]);
+
+/** `lock`'s code as a graph to walk its types against (`typesGraph`). */
+const codeGraphOf = (lock: GraspLock): GraphState => {
+  const copies = new Map<string, LockedPackage[]>();
+  for (const locked of Object.values(lock.packages)) {
+    pushTo(copies, locked.name, locked);
+  }
+  return {
+    direct: { ...lock.direct },
+    packages: new Map(Object.entries(lock.packages)),
+    copies,
+    releases: new Map(),
+    linked: new Map(),
+    given: 0,
+  };
+};
+
+/**
+ * Version `version` of package `name` as the registry has it, read
+ * through `reader`: none where it has none any more, for good.
+ */
+const releaseOf = async (
+  reader: MetadataReader,
+  name: string,
+  version: string
+): Promise<ParedRelease | undefined> => {
+  try {
+    const { usable } = await reader.read(name);
+    return usable.find((release) => release.version === version);
+  } catch (error) {
+    const why = packageErrors.codeOf(error);
+    if (why === undefined || !typesLeftOutFor.has(why)) {
+      throw error;
+    }
+    return undefined;
+  }
+};
+
+/** Each package's types walked in turn, as `walkTypes` says. */
+const typesWalked = async (
+  code: GraphState,
+  reader: MetadataReader,
+  matcher: RangeMatcher
+): Promise<TypesPart> => {
+  const direct: Record<string, string> = {};
+  const kept = new Map<string, LockedPackage>();
+  for (const [name, version] of Object.entries(code.direct).toSorted(
+    ([a], [b]) => byCode(a, b)
+  )) {
+    const release = code.releases.get(`${name}@${version}`);
+    const edge = release === undefined ? undefined : typesEdge(release, name);
+    if (edge !== undefined) {
+      const graph = typesGraph(code, kept);
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one package's types after another, each against those before
+        await walk(contextOf(graph, reader, matcher), [edge]);
+        Object.assign(direct, graph.direct);
+        for (const [key, locked] of graph.packages) {
+          if (!code.packages.has(key)) {
+            kept.set(key, locked);
+          }
+        }
+      } catch (error) {
+        const why = packageErrors.codeOf(error);
+        // Anything else may go another way next time (the registry down,
+        // busy): the request fails and is asked again, as the code's would.
+        if (why === undefined || !typesLeftOutFor.has(why)) {
+          throw error;
+        }
+        log.warn("packages.types_left_out", {
+          package: `${name}@${version}`,
+          types: edge.name,
+          code: why,
+        });
+      }
+    }
+  }
+  return { direct, packages: Object.fromEntries(kept) };
+};
+
+/**
+ * Step 5, for an approved graph, once (core pins it per graph): for each
+ * package `lock`'s App asks for that names no types of its own, the types
+ * DefinitelyTyped publishes for it (`typesEdge`) and what only they
+ * reach, walked against the graph's code, which it may link to and never
+ * changes, with bounds of its own (reads, metadata bytes, range tests,
+ * the quota). One that can't be had for good (none published, none
+ * mature yet, the quota: `typesLeftOutFor`) leaves that package without
+ * types; anything that may pass next time (the registry down or busy) is
+ * thrown, and nothing is pinned.
+ */
+export const resolveTypes = async (
+  connect: MetadataSource,
+  lock: GraspLock
+): Promise<TypesPart> => {
+  const matcher = createRangeMatcher();
+  const reader = createMetadataReader(
+    connect,
+    Date.now() - packageMaturityMs,
+    matcher
+  );
+  try {
+    const code = codeGraphOf(lock);
+    for (const [name, version] of Object.entries(lock.direct)) {
+      // oxlint-disable-next-line no-await-in-loop -- one package's metadata after another, as the walk reads them
+      const release = await releaseOf(reader, name, version);
+      if (release !== undefined) {
+        code.releases.set(`${name}@${version}`, release);
+      }
+    }
+    return await typesWalked(code, reader, matcher);
+  } finally {
+    await reader.drain();
+  }
+};
+
+/**
+ * `types` without the types of each package the App asks for that reach
+ * any of `keys` (packages found to be malware), and the types-only
+ * packages only they reached: those packages are typed loosely.
+ */
+export const typesWithout = (
+  types: TypesPart,
+  found: ReadonlySet<string>
+): TypesPart => {
+  /** The types-only packages reached from `root`. */
+  const reachedFrom = (root: string): string[] => {
+    const seen = new Set<string>();
+    const queue = [root];
+    for (let key = queue.pop(); key !== undefined; key = queue.pop()) {
+      const locked = types.packages[key];
+      if (locked !== undefined && !seen.has(key)) {
+        seen.add(key);
+        queue.push(
+          ...Object.entries(locked.dependencies).map(
+            ([name, version]) => `${name}@${version}`
+          )
+        );
+      }
+    }
+    return [...seen];
+  };
+  const kept = Object.entries(types.direct)
+    .map(([name, version]) => ({
+      name,
+      version,
+      reached: reachedFrom(`${name}@${version}`),
+    }))
+    .filter(({ reached }) => reached.every((key) => !found.has(key)));
+  const reached = new Set(kept.flatMap((root) => root.reached));
+  return {
+    direct: Object.fromEntries(
+      kept.map(({ name, version }) => [name, version])
+    ),
+    packages: Object.fromEntries(
+      Object.entries(types.packages).filter(([key]) => reached.has(key))
+    ),
+  };
+};
+
+/** Resolves `requested` into one exact graph in a single breadth-first pass, and its types-only part (step 5). */
 export const resolveGraph = async (
   connect: MetadataSource,
   requested: Record<string, string>,

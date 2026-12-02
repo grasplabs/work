@@ -108,6 +108,9 @@ const recallCounts = async (): Promise<{
   };
 };
 
+/** What core logs when a recall goes without the person's use of memories. */
+const withoutUse = "brain.recall.without_use";
+
 /** What core logged as warnings while `run` ran, and its answer. */
 const warnedOf = async <T>(
   run: () => Promise<T>
@@ -175,16 +178,47 @@ describe("recall by meaning, through core", () => {
     };
   };
 
-  /** What core recalls for `asked`, as the person, and what it logged. */
-  const recalled = async (asked: string) =>
-    await warnedOf(
-      async () =>
-        await recallAs(env, personId, {
-          personal: true,
-          question: asked,
-          budget: { tokens: recallBudgetMax },
-        })
-    );
+  /**
+   * What core recalls for `asked`, as the person, and what it logged. On a
+   * clock that stands still, core's too (its objects run in the tests'
+   * isolate), unless the recall must wait out its limit (`waitsOut`): the
+   * question's vector and the person's use of memories are each waited for
+   * at most `questionVectorMs`, and on a busy runner a working embedder or
+   * Workspace took longer, so the recall went without them. One that
+   * waits out its limit waits out their use of memories alongside, on the
+   * real clock: whether their Workspace answered in time is the runner's
+   * pace, so its warning is left out of what it logged.
+   */
+  const recalled = async (asked: string, { waitsOut = false } = {}) => {
+    if (!waitsOut) {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    }
+    try {
+      const { value, warned } = await warnedOf(
+        async () =>
+          await recallAs(env, personId, {
+            personal: true,
+            question: asked,
+            budget: { tokens: recallBudgetMax },
+          })
+      );
+      return {
+        value,
+        warned: waitsOut
+          ? warned.filter(
+              (each) =>
+                !(
+                  typeof each === "object" &&
+                  each !== null &&
+                  Reflect.get(each, "event") === withoutUse
+                )
+            )
+          : warned,
+      };
+    } finally {
+      vi.useRealTimers();
+    }
+  };
 
   /**
    * The person and their passage, embedded, once for the file: inside the
@@ -277,7 +311,9 @@ describe("recall by meaning, through core", () => {
       await questions().breakAs(breakage);
 
       const before = await brainStaffReport(env);
-      const { value, warned } = await recalled(asked);
+      const { value, warned } = await recalled(asked, {
+        waitsOut: breakage === "held",
+      });
       const after = await brainStaffReport(env);
       await questions().breakAs(null);
 
@@ -421,7 +457,9 @@ describe("recall by meaning, through core", () => {
       const askedBefore = calls.length;
       const startedAt = Date.now();
       try {
-        const { value, warned } = await recalled(withWords);
+        const { value, warned } = await recalled(withWords, {
+          waitsOut: bucket === "hangs",
+        });
         const tookMs = Date.now() - startedAt;
         Reflect.set(env, "MODEL_FILES", files);
         await questions().breakAs(null);

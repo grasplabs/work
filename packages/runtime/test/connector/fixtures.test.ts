@@ -33,7 +33,7 @@ const { fixtures, refuseKnownIn } = recordedFixtures(
       },
     ],
   },
-  { credential, personal: ["name"], secret: [] }
+  { credentials: [credential], personal: ["name"], secret: [] }
 );
 
 describe("the outputs a recording run makes", () => {
@@ -88,7 +88,7 @@ describe("a recording that carries the credential", () => {
             },
           ],
         },
-        { credential, personal: [], secret: [] }
+        { credentials: [credential], personal: [], secret: [] }
       )
     ).toThrow("Case 1 carries the connection's credential");
   });

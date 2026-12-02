@@ -6,13 +6,13 @@
  * usually takes (src/rollout/deploy-length.ts), and a deploy past that is
  * said to take longer than usual.
  */
-import { formatTime } from "../releases/format.ts";
 import type { DeployLength } from "../rollout/deploy-length.ts";
 import type {
   ClientProgress,
   DeployStep,
   RolloutProgress,
 } from "../rollout/progress.ts";
+import { formatTime } from "./format.ts";
 import { plural } from "./words.ts";
 
 const minuteMs = 60_000;

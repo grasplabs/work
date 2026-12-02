@@ -34,7 +34,8 @@ import {
  * engine: a page's attacks on its frame, and the product page's refusal
  * of page modules.
  */
-const browserPolicyTests = /(?:page-attacks|product-page-scripts)\.e2e\.ts$/u;
+const browserPolicyTests =
+  /(?:page-attacks|product-page-scripts|card-pictures)\.e2e\.ts$/u;
 /**
  * The Brain found by meaning (e2e/brain-meaning.e2e.ts): its stack runs the
  * model core ships, whose first loads (the question embedder, then each

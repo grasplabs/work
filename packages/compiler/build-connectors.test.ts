@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { buildConnectorSdk, connectorBuilder } from "./build-connectors.ts";
 import type { ConnectorFiles } from "./src/connector.ts";
+import { generateConnector } from "./src/openapi-source.ts";
 
 // The compiler's `connector` target, as connect's build runs it in Node
 // and core in the package builder's isolate: a connector's own files in,
@@ -68,6 +69,116 @@ const isModule = (
   value: unknown
 ): value is { default: { fetch: (request: Request) => Promise<Response> } } =>
   typeof value === "object" && value !== null && "default" in value;
+
+/** A vendor's spec of three operations, as the OpenAPI generator reads it. */
+const dealsSpec = JSON.stringify({
+  openapi: "3.0.1",
+  info: { title: "Deals", version: "1.0.0" },
+  servers: [{ url: "https://api.deals.test/v1" }],
+  components: {
+    securitySchemes: {
+      api_key: { type: "apiKey", name: "x-api-key", in: "header" },
+    },
+  },
+  security: [{ api_key: [] }],
+  paths: {
+    "/deals": {
+      get: {
+        operationId: "getDeals",
+        responses: {
+          "200": {
+            description: "ok",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    data: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: { id: { type: "integer" } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/deals/{id}": {
+      parameters: [
+        { name: "id", in: "path", required: true, schema: { type: "integer" } },
+      ],
+      get: {
+        operationId: "getDeal",
+        responses: { "200": { description: "ok" } },
+      },
+      patch: {
+        operationId: "updateDeal",
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: { title: { type: "string" } },
+              },
+            },
+          },
+        },
+        responses: { "200": { description: "ok" } },
+      },
+    },
+  },
+});
+
+/**
+ * A connector of generated tools whose entry notes in `globalThis.built`
+ * each tool as it is built: a getter when it first runs, a plain value
+ * when its module is evaluated.
+ */
+const generatedConnector = `import { auth, defineConnector } from "@grasp-os/sdk/connector";
+import type { ConnectorTool } from "@grasp-os/sdk/connector";
+import { base, hosts, signIn, tools } from "./tools.gen.ts";
+
+const built = new Set<string>();
+Reflect.set(globalThis, "built", built);
+const noted: Record<string, ConnectorTool> = {};
+for (const [name, own] of Object.entries(Object.getOwnPropertyDescriptors(tools))) {
+  if (own.get === undefined) {
+    built.add(name);
+  }
+  Object.defineProperty(noted, name, {
+    enumerable: true,
+    get: () => {
+      built.add(name);
+      return own.get === undefined ? own.value : own.get.call(tools);
+    },
+  });
+}
+
+export default defineConnector({
+  name: "deals",
+  title: "Deals",
+  hosts,
+  base,
+  auth: auth.apiKey({
+    ...signIn,
+    account: { url: "https://api.deals.test/v1/me", id: "/id" },
+  }),
+  tools: noted,
+});
+`;
+
+/** The tools `generatedConnector` has built so far, in the order it built them. */
+const builtNow = (): string[] => {
+  const built: unknown = Reflect.get(globalThis, "built");
+  return built instanceof Set ? [...built].map(String) : [];
+};
+
+const byText = (one: string, other: string): number => one.localeCompare(other);
 
 // Each builder bundles the SDK and starts esbuild's WebAssembly, which
 // took past the default 5 seconds cold.
@@ -278,6 +389,62 @@ describe("a connector's build", { timeout: 120_000 }, () => {
         "It imports a module as it runs: a connector imports nothing but the SDK and its own files, as it is built.",
       ],
       warned: ['Duplicate key "key" in object literal'],
+    });
+  });
+
+  it("builds a generated connector's tool in its isolate only when a call or the list reads it", async () => {
+    const { source, spec } = await generateConnector(
+      dealsSpec,
+      "https://developers.deals.test/openapi.json"
+    );
+    const build = await connectorBuilder();
+    const built = await build(
+      folder({ [entry]: generatedConnector, "src/tools.gen.ts": source })
+    );
+    const file = path.join(
+      mkdtempSync(path.join(tmpdir(), "connector-")),
+      "connector.mjs"
+    );
+    writeFileSync(file, built.ok ? built.code : "");
+    const loaded: unknown = await import(pathToFileURL(file).href);
+    const ask = async (method: string, params: object): Promise<unknown> => {
+      if (!isModule(loaded)) {
+        return undefined;
+      }
+      const answer = await loaded.default.fetch(
+        new Request("https://connector.internal/mcp", {
+          method: "POST",
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        })
+      );
+      return await answer.json();
+    };
+    const names = spec.operations.map(({ name }) => name);
+    const [called] = names;
+    const atLoad = builtNow();
+    // An argument it doesn't declare: refused by its own schema, sending
+    // nothing to the vendor.
+    const call = await ask("tools/call", {
+      name: called,
+      arguments: { unknown: true },
+    });
+    const afterCall = builtNow();
+    const list = await ask("tools/list", {});
+    expect({
+      atLoad,
+      call,
+      afterCall,
+      afterList: builtNow().toSorted(byText),
+      listed: names.length,
+    }).toMatchObject({
+      atLoad: [],
+      call: { result: { isError: true } },
+      afterCall: [called],
+      afterList: names.toSorted(byText),
+      listed: 3,
+    });
+    expect(list).toMatchObject({
+      result: { tools: names.map((name) => ({ name })) },
     });
   });
 });

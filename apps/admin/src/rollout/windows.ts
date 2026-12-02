@@ -19,11 +19,10 @@
  * `@grasp-os/shared/workflows`), so time zones are croner's.
  */
 import "@tanstack/react-start/server-only";
+import { weekdays } from "@grasp-os/shared/deployer/weekdays";
+import type { Weekday } from "@grasp-os/shared/deployer/weekdays";
 import { isTimeZone, nextScheduledRun } from "@grasp-os/shared/workflows";
 import { z } from "zod";
-
-import { weekdays } from "./weekdays.ts";
-import type { Weekday } from "./weekdays.ts";
 
 /** Each day as cron numbers it: Sunday 0. */
 const cronDay: Readonly<Record<Weekday, number>> = {

@@ -7,6 +7,7 @@
  * one a row to its Setup. Then the latest changes of a channel's release,
  * from the audit log.
  */
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -51,9 +52,6 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { formatTime } from "../releases/format.ts";
-import { releaseTitle } from "../releases/version.ts";
-import { channelWords } from "../rollout/channel-words.ts";
 import type { PromotionEvent } from "../rollout/channels.ts";
 import { promoteReleaseFn, resumeRolloutFn } from "../rollout/functions.ts";
 import type {
@@ -64,6 +62,7 @@ import type {
 import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh } from "../use-action.ts";
 import { ChangeDialog } from "./change-dialog.tsx";
+import { formatTime } from "./format.ts";
 import { useLive } from "./live.tsx";
 import { EmptyPart, PagePart, PartNote } from "./page-part.tsx";
 import { fetchChannels } from "./platform-data.ts";
@@ -71,6 +70,7 @@ import { clientStateWords } from "./platform-parts.tsx";
 import { clientWords, rolloutWords } from "./rollout-words.ts";
 import { actorWords } from "./setup-history.ts";
 import { Failure } from "./setup-parts.tsx";
+import { releaseTitle } from "./version.ts";
 import { formatList, plural } from "./words.ts";
 
 const styles = stylex.create({
