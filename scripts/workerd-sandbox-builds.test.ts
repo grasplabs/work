@@ -165,6 +165,24 @@ describe("the package builder on the on-prem sandbox", () => {
     ]);
   }, 60_000);
 
+  it("carries no more of where a build stands from one builder to the next than a build may", async () => {
+    const outcome = await call("builder=bigState");
+
+    expect({
+      status: outcome.status,
+      said: outcome.error?.includes("larger than a build carries"),
+    }).toStrictEqual({ status: "failed", said: true });
+  }, 60_000);
+
+  it("calls a builder that says its build goes on whatever it is handed no more than a build makes", async () => {
+    const outcome = await call("builder=endless");
+
+    expect({
+      status: outcome.status,
+      said: outcome.error?.includes("more calls than a build makes"),
+    }).toStrictEqual({ status: "failed", said: true });
+  }, 60_000);
+
   it("takes no more of the modules written back than they may be", async () => {
     const outcome = await call("builder=overwrite");
 

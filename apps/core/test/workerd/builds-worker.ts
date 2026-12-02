@@ -92,6 +92,21 @@ const hostile: Readonly<Record<string, string>> = {
     const skipped = await tried(3 * first.byteLength);
     return { ok: false, refusals: [[second, again, skipped].join(" ")] };
   }`),
+  // Answers where its build stands with more than core carries: five
+  // entries' starts of nearly 1 MiB each.
+  bigState: takenOver(`async build() {
+    const facade = "x".repeat(1024 * 1024 - 1);
+    return { next: {
+      starts: [0, 1, 2, 3, 4].map((at) => ["e" + at, { facade, narrowed: true, commonJs: false }]),
+      unbuilt: {}, alone: [], outcomes: [], splitOnce: [], pending: [["e0"]], next: [], made: 0,
+    } };
+  }`),
+  // Answers that its build goes on, whatever it is handed.
+  endless: takenOver(`async build() {
+    return { next: {
+      starts: [], unbuilt: {}, alone: [], outcomes: [], splitOnce: [], pending: [["e0"]], next: [], made: 0,
+    } };
+  }`),
   // Writes back more of a module than core takes.
   overwrite: takenOver(`async build(lock, stored, read, write) {
     const chunk = new Uint8Array(1024 * 1024).fill(7);
@@ -515,7 +530,7 @@ export default {
     const built = async (cut = false): Promise<unknown> => {
       let blob: Uint8Array = new Uint8Array(0);
       const stored = new Map<string, Stored>();
-      if (builder !== "overwrite") {
+      if (!["overwrite", "bigState", "endless"].includes(builder)) {
         const pieces: Uint8Array[] = [];
         const answer = await platformRunner(builderEnv, whose).run(
           "package-builder",

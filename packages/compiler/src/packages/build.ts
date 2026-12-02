@@ -553,7 +553,8 @@ interface Located {
  * A module as a facade names it (`\0<name>@<version>/<file>`): its
  * package's key, its scope included, and its file.
  */
-const standInPattern = /^\0(?<key>(?:@[^/@]+\/)?[^/@]+@[^/]+)\/(?<file>.+)$/u;
+const standInPattern =
+  /^\0(?<key>(?:@[^/@]+\/)?[^/@]+@[^/]+)\/(?<file>[\s\S]+)$/u;
 
 /** How a facade names module `at` (`standInPattern`). */
 const standInSpecifier = (at: Located): string => `\0${at.key}/${at.file}`;

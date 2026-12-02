@@ -77,6 +77,14 @@ export type PackageBuildEnv = StoredEnv & CacheEnv & OutboxEnv;
  */
 const maxModuleBytes = 8 * 1024 * 1024;
 
+/**
+ * Most bytes of where a build stands (`packageBuildStateSchema`, as JSON)
+ * core carries from one call of the builder to the next: what the
+ * entries start from and what each build loaded, far less than this for
+ * the largest graphs.
+ */
+const maxStateBytes = 4 * 1024 * 1024;
+
 /** `chunks`, in order, as one. */
 const joined = (chunks: readonly Uint8Array[]): Uint8Array => {
   const bytes = new Uint8Array(
@@ -138,7 +146,14 @@ export const runBuilder = async (
     [...stored].map(([key, { index }]) => [key, index])
   );
   let from: PackageBuildState | undefined;
-  for (;;) {
+  // Each call builds a group: the guessed ones, each entry alone at most
+  // once, and those joined or split again, about four an entry at most.
+  for (let calls = 0; ; calls += 1) {
+    if (calls > 4 * lock.entries.length + 2) {
+      throw new RangeError(
+        "The package build took more calls than a build makes."
+      );
+    }
     const runner = platformRunner(env, whose);
     // oxlint-disable-next-line no-await-in-loop -- one group after another, each in a builder of its own
     const answered = await runner.run("package-builder", "build", [
@@ -185,6 +200,13 @@ export const runBuilder = async (
       };
     }
     from = step.data.next;
+    if (
+      new TextEncoder().encode(JSON.stringify(from)).byteLength > maxStateBytes
+    ) {
+      throw new RangeError(
+        "The package build's state is larger than a build carries."
+      );
+    }
     keepOnly(
       new Set([
         ...from.outcomes.map(({ written: was }) => was.made),
