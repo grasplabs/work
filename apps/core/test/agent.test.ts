@@ -22,7 +22,7 @@ import {
   codeResults,
   codeStep,
   model,
-  outputIn,
+  conversationIn,
   pausedReply,
   readApiStep,
   returnedText,
@@ -761,18 +761,27 @@ describe("chat agent code run retention", () => {
     }
 
     const records = await runRecords(stub, chat.id);
-    // No run left open: each answers a late call as ended; and no output
-    // left over. What the runtime holds for them can't be read.
+    // No run left open, each turn's recall before the question among them:
+    // each answers a late call as ended; and no output object left over,
+    // shown or not. What the runtime holds for them can't be read.
     const object = chatObjectOf(stub, chat.id);
+    const held = await runInDurableObject(object, (instance, state) => ({
+      runs: state.storage.sql
+        .exec<{ id: string }>("SELECT id FROM code_runs")
+        .toArray()
+        .map(({ id }) => id),
+      output: conversationIn(instance).runs.output,
+    }));
     const late = [];
-    for (const { id } of records) {
+    for (const id of held.runs) {
       // oxlint-disable-next-line no-await-in-loop -- one run after the other
-      late.push(await object.admitFromCodeRun(chat.personId, String(id)));
+      late.push(await object.admitFromCodeRun(chat.personId, id));
     }
     expect({
+      runs: held.runs.length,
       open: late.filter(({ call }) => call === "open").length,
-      output: await outputIn(object),
-    }).toStrictEqual({ open: 0, output: null });
+      output: held.output,
+    }).toStrictEqual({ runs: turns * 11, open: 0, output: undefined });
     expect(
       records.map(({ status }) => String(status)).toSorted(byText)
     ).toStrictEqual(
