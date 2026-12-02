@@ -428,7 +428,7 @@ export const event = <
 ): ConnectorEvent => ({
   action: declaration.action,
   // Built when first read in a connector's isolate, as a tool is: a poll
-  // builds only the event it polls (define.ts, `toolOf`).
+  // builds only the event it polls (define.ts, `serveDeclared`).
   serve: (name, connector) => {
     const build = builtOnce(() => builtEvent(connector, name, declaration));
     return {
