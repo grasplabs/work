@@ -29,8 +29,8 @@ import { connectDb, testBinding } from "./test-env.ts";
 // The ways it can go wrong, which these start from: a trigger naming an
 // event its connection doesn't report, or another connector's; one
 // asking for a broader grant than its event's read action; one hearing
-// an event its grant's action doesn't cover; and a grant withdrawn
-// between connect's read and core's delivery.
+// an event it holds no grant to hear; and a grant withdrawn between
+// connect's read and core's delivery.
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);
@@ -122,12 +122,17 @@ const askedFor = async (admin: Person, triggerId: string) => {
 /**
  * A connector trigger of `builder`'s on `event` at the CRM, starting
  * their closing workflow, and everything it asked for granted by the
- * CRM's admin.
+ * CRM's admin: but for its request to hear the CRM, left waiting, when
+ * `hears` is false.
  */
 const granted = async (
   { admin, connectionId }: Crm,
   builder: Person,
-  { event = dealWon, resource }: { event?: string; resource?: string } = {}
+  {
+    event = dealWon,
+    resource,
+    hears = true,
+  }: { event?: string; resource?: string; hears?: boolean } = {}
 ) => {
   const workflow = await publishedWorkflow(builder, () => closing);
   const trigger = await builder.api.workflowResources.triggers.create({
@@ -143,17 +148,22 @@ const granted = async (
     },
   });
   const asked = await askedFor(admin, trigger.id);
-  for (const request of asked) {
-    // oxlint-disable-next-line no-await-in-loop -- one decision after another
-    await admin.api.waiting.settle({
-      kind: "permissionRequest",
-      id: request.id,
-      verdict: "grant",
-      reviewed: { version: null },
-    });
-  }
   const hear = asked.find(({ binding }) => binding === "EVENTS");
-  return { workflow: workflow.id, trigger: trigger.id, asked, hear: hear?.id };
+  if (hear === undefined) {
+    throw new Error("Expected the trigger to ask to hear its connection");
+  }
+  for (const request of asked) {
+    if (hears || request !== hear) {
+      // oxlint-disable-next-line no-await-in-loop -- one decision after another
+      await admin.api.waiting.settle({
+        kind: "permissionRequest",
+        id: request.id,
+        verdict: "grant",
+        reviewed: { version: null },
+      });
+    }
+  }
+  return { workflow: workflow.id, trigger: trigger.id, asked, hear: hear.id };
 };
 
 /** What of `asked` is a trigger's request to hear its connection. */
@@ -287,7 +297,10 @@ describe("connector triggers on a connector's declared events", () => {
       refused,
       whole: hearsIn(whole.asked),
       pipeline: hearsIn(pipeline.asked),
-      heard: listed.map(({ heard }) => heard),
+      heard: listed.map(({ eventAction, eventDescription }) => ({
+        eventAction,
+        eventDescription,
+      })),
     }).toStrictEqual({
       refused: {
         notReported: "workflow.resource_invalid",
@@ -314,52 +327,63 @@ describe("connector triggers on a connector's declared events", () => {
       ],
       heard: [
         {
-          action: "pipelines.deals.list",
-          description: "A deal in a pipeline is won",
+          eventAction: "pipelines.deals.list",
+          eventDescription: "A deal in a pipeline is won",
         },
       ],
     });
   });
 
-  it("hear nothing their grant's action doesn't cover, and connect isn't asked to listen for them", async () => {
+  it("are granted no broader read than their event's, and hear nothing without their grant to", async () => {
     const at = await crm();
     const builder = await signedIn("builder");
     const other = await signedIn("builder");
     const heard = await granted(at, builder);
-    const deaf = await granted(at, other);
-    // A grant it can't use: another action than its event's.
-    await env.DB.prepare(
-      "UPDATE permissions SET actions = '[\"pipelines.deals.list\"]' WHERE id = ?"
-    )
-      .bind(deaf.hear ?? "")
-      .run();
+    const deaf = await granted(at, other, { hears: false });
+    const ask = async (actions: string[], resource?: string) =>
+      await outcome(
+        builder.api.permissions.request({
+          subject: { type: "trigger", triggerId: heard.trigger },
+          object: {
+            type: "connection",
+            connectionId: at.connectionId,
+            ...(resource === undefined ? {} : { resource }),
+          },
+          actions,
+          binding: "EVENTS",
+        })
+      );
+    const broader = {
+      anotherAction: await ask(["pipelines.deals.list"]),
+      moreActions: await ask(["deals.list", "pipelines.deals.list"]),
+      aPart: await ask(["deals.list"], "7"),
+    };
     const listeners = await listenersOf(env);
     await setDeals(at.key, []);
     await runMinuteTasks();
     await setDeals(at.key, [won(3)]);
     await aMinuteLater();
-    const [read] = await readByConnect(at.connectionId);
+    const read = await readByConnect(at.connectionId);
     await runMinuteTasks();
-    // The event as if it carried the action the grant allows.
-    const claimed =
-      read === undefined
-        ? undefined
-        : await deliverConnectorEvent(env, {
-            ...z.record(z.string(), z.json()).parse(read.event),
-            action: "pipelines.deals.list",
-          });
 
     expect({
+      broader,
       listeners: listeners
         .filter(({ connection }) => connection === at.connectionId)
         .map(({ owner, action, type }) => ({ owner, action, type })),
+      read: read.length,
       heard: await endedRuns(builder, heard.workflow),
       deaf: await endedRuns(other, deaf.workflow),
-      claimed,
     }).toStrictEqual({
+      broader: {
+        anotherAction: "permission.invalid",
+        moreActions: "permission.invalid",
+        aPart: "permission.invalid",
+      },
       listeners: [
         { owner: builder.acting.userId, action: "deals.list", type: dealWon },
       ],
+      read: 1,
       heard: [
         {
           status: "completed",
@@ -367,7 +391,6 @@ describe("connector triggers on a connector's declared events", () => {
         },
       ],
       deaf: [],
-      claimed: { runs: 0 },
     });
   });
 
@@ -383,7 +406,7 @@ describe("connector triggers on a connector's declared events", () => {
     const taken = await env.CONNECT.takeConnectorEvents();
     const read = await outboxed(at.connectionId);
     const ours = read.map(({ id }) => id);
-    await at.admin.api.permissions.revoke(hear ?? "");
+    await at.admin.api.permissions.revoke(hear);
     const delivered = await Promise.all(
       taken
         .filter(({ id }) => ours.includes(id))

@@ -38,6 +38,7 @@ import {
   maxHeldMs,
   sweepConnectorTriggerHolds,
   sweptPerStatement,
+  triggerListeners,
 } from "../src/workflows/connector-triggers.ts";
 import { stampedMail } from "../src/workflows/mail-stamps.ts";
 import {
@@ -978,6 +979,14 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     };
     const own = await ask(shared, ["users.messages.list"]);
     const after = await listenersOf(env);
+    // Three triggers listening at one place are one listener, and a cap at
+    // as many listeners as there are leaves none of them out.
+    for (const _ of [1, 2, 3]) {
+      // oxlint-disable-next-line no-await-in-loop -- one trigger after another
+      await connectorTrigger(admin, workflow.id, other);
+    }
+    const all = await triggerListeners(env, 100_000);
+    const capped = await triggerListeners(env, all.length);
     // A grant it can no longer use (another action than its event reads):
     // connect listens there no more.
     await env.DB.prepare(
@@ -1001,6 +1010,9 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       own,
       before: listening(before),
       after: listening(after),
+      atOther: all.filter((listener) => listener.connection === other).length,
+      once: new Set(all.map((listener) => JSON.stringify(listener))).size,
+      capped,
       unusable: listening(unusable),
     }).toStrictEqual({
       refused: {
@@ -1011,6 +1023,9 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       own: "ok",
       before: false,
       after: true,
+      atOther: 1,
+      once: all.length,
+      capped: all,
       unusable: false,
     });
   });
