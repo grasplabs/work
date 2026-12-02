@@ -4,7 +4,7 @@ import type { ChatMessage } from "@grasp-os/shared/chat";
 import { readRelayRequest } from "@grasp-os/shared/oauth-relay";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   linearCopyOrigin,
@@ -107,17 +107,39 @@ const backFromLinear = async (
   );
 
 /**
+ * The company's live shared connections to `connector`, as connect holds
+ * them: one at most, an earlier test's (or an earlier attempt's).
+ */
+const liveShared = async (connector: string): Promise<string[]> => {
+  const { results } = await connectDb()
+    .prepare(
+      "SELECT id FROM connections WHERE provider = ? AND scope = 'shared' AND status <> 'disconnected'"
+    )
+    .bind(connector)
+    .all<{ id: string }>();
+  return results.map(({ id }) => id);
+};
+
+/**
  * Connects `person` to `connector` end to end: the connection's ID. The
  * company's shared connection to a connector is one account
  * (connector-providers.ts `ownAccount`), so connect refuses a second while
- * one is live: a shared one is disconnected once its test is done, for
- * the next test to connect its own.
+ * one is live: an admin connecting it shared first disconnects the one an
+ * earlier test left, so each test connects its own, whatever ran before.
+ * (Not at the test's end: its sockets close in `afterEach`, before
+ * `onTestFinished` runs, and a test cut short leaves it anyway.)
  */
 const connect = async (
   person: Person,
   connector: string,
   scope: "personal" | "shared" = "personal"
 ): Promise<string> => {
+  if (scope === "shared") {
+    for (const left of await liveShared(connector)) {
+      // oxlint-disable-next-line no-await-in-loop -- one at most
+      await person.api.connections.disconnect(left);
+    }
+  }
   const { url } = await person.api.connections.start({
     provider: connector,
     scope,
@@ -130,11 +152,6 @@ const connect = async (
     throw new Error(
       `Connecting failed: ${location.searchParams.get("connectionError") ?? location.toString()}`
     );
-  }
-  if (scope === "shared") {
-    onTestFinished(async () => {
-      await person.api.connections.disconnect(connectionId);
-    });
   }
   return connectionId;
 };
