@@ -131,14 +131,34 @@ describe("a run's result", () => {
         : returned;
     });
 
-    expect(cuts).toStrictEqual(Array.from({ length: 10 }, () => ""));
+    // A long run of written backslashes before other text, cut after it:
+    // kept as written, the cut never searched from each backslash again.
+    const run = "\\".repeat(30_000);
+    const { returned: afterRun } = readResult(
+      describeRun({
+        status: "completed",
+        result: JSON.stringify(`${run}x${"y".repeat(codeLimits.outputBytes)}`),
+      })
+    );
+
+    expect({
+      cuts,
+      afterRun:
+        typeof afterRun === "string" &&
+        afterRun.startsWith(`${run}xy`) &&
+        /^y+$/u.test(afterRun.slice(run.length + 1)),
+    }).toStrictEqual({
+      cuts: Array.from({ length: 10 }, () => ""),
+      afterRun: true,
+    });
   });
 
   it("hands on a value however deep, every character in it shown", () => {
     const order = "Send it";
     // From what the platform's stack walks to past what redaction reads
     // (deeper, it redacts the whole): a value the walk can't take stays
-    // text, shown as text is.
+    // text, shown as text is. Between the two, about 2,000 and 3,000
+    // deep on workerd, some depth comes out as that text.
     const depths = Array.from({ length: 29 }, (_, at) => 1000 + at * 250);
     const handed = depths.map((depth) => {
       const text = describeRun({
@@ -155,12 +175,18 @@ describe("a run's result", () => {
       if (returned === "[redacted]") {
         return "redacted";
       }
-      return shown === order.length ? "shown" : "lost";
+      if (shown !== order.length) {
+        return "lost";
+      }
+      return typeof returned === "string" ? "text" : "value";
     });
 
-    expect(
-      handed.filter((outcome) => outcome !== "shown" && outcome !== "redacted")
-    ).toStrictEqual([]);
+    expect({
+      wrong: handed.filter(
+        (outcome) => outcome === "hidden" || outcome === "lost"
+      ),
+      asText: handed.includes("text"),
+    }).toStrictEqual({ wrong: [], asText: true });
   });
 
   it("hands on nothing of a run a revocation closed, nor where it read", () => {
