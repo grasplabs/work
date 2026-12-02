@@ -492,13 +492,12 @@ describe("the directory's daily read", () => {
     await connectedDirectory(idp);
     const oid = crypto.randomUUID();
     const elsewhere = await memberWith(oid, otherTenant);
+    // Even a staff sign-in whose ID token names an object ID.
+    const staffOid = crypto.randomUUID();
     const { userId: staffId } = await whoami(
-      await signedIn(idp, "grasp-staff", staffPerson())
+      await signedIn(idp, "grasp-staff", staffPerson({ oid: staffOid }))
     );
-    await directoryHolds([
-      user({ id: oid }),
-      user({ id: String(staffPerson().oid) }),
-    ]);
+    await directoryHolds([user({ id: oid }), user({ id: staffOid })]);
 
     await readAt(nextDay());
     // And again as they sign in, by the same rule.
