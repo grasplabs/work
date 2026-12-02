@@ -438,13 +438,14 @@ describe("Platform's channels following what changes", () => {
       fetchChannels: [],
     });
     const count = (fn: string) => calls.filter((call) => call.fn === fn).length;
+    await act(() => {
+      FakeLiveSocket.opened.at(-1)?.open();
+    });
+    await settle();
     const before = {
       channels: count("fetchChannels"),
       page: count("fetchPlatform"),
     };
-    await act(() => {
-      FakeLiveSocket.opened.at(-1)?.open();
-    });
 
     await act(() => {
       FakeLiveSocket.opened.at(-1)?.tell("org:acme");

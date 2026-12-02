@@ -6,9 +6,9 @@
  *
  * One socket for the tab, open while a page listens: it says only a
  * change's topic, `org:<clientId>` or `platform`. Dropped, it opens again
- * after 1 s, then 2, 4 and so on up to 30 s, at once when the tab is seen
- * again or back online, and every page that listens reads once when it
- * does, for what it missed meanwhile.
+ * after 1 s, then 2, 4 and so on up to 30 s. Each time it opens, the
+ * first time too, every page that listens reads once, for what changed
+ * while no one was told.
  */
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
@@ -34,8 +34,6 @@ const shownListeners = new Set<() => void>();
 let socket: WebSocket | undefined;
 let reopening: ReturnType<typeof setTimeout> | undefined;
 let attempts = 0;
-/** Whether the socket was open before: one that opens again misses what changed meanwhile. */
-let wasOpen = false;
 /** Whether the socket is down: dropped, or never opened, and not open again yet. */
 let down = false;
 
@@ -58,12 +56,11 @@ const open = () => {
     tookIt = true;
     attempts = 0;
     setDown(false);
-    if (wasOpen) {
-      for (const listener of listeners) {
-        listener.read();
-      }
+    // Each time it opens, the first time too: what changed before it did
+    // was told to no one.
+    for (const listener of listeners) {
+      listener.read();
     }
-    wasOpen = true;
   });
   opened.addEventListener("message", (event) => {
     const topic = String(event.data);
@@ -78,9 +75,6 @@ const open = () => {
       return;
     }
     socket = undefined;
-    // Never opened, it still counts as open before: once it opens, the
-    // page reads what it missed.
-    wasOpen = true;
     // One that was open opens again unseen (the admin redeployed, or it
     // grew old): the page is down only once an attempt fails.
     if (!tookIt) {
@@ -91,23 +85,10 @@ const open = () => {
   });
 };
 
-/** Seen again, or back online: a socket that is down opens at once. */
-const openNow = () => {
-  if (
-    socket === undefined &&
-    listeners.size > 0 &&
-    document.visibilityState === "visible"
-  ) {
-    open();
-  }
-};
-
 /** Starts `listener` listening, the socket opened for the first; stops it, closed after the last. */
 const listen = (listener: Listener): (() => void) => {
   listeners.add(listener);
   if (listeners.size === 1) {
-    document.addEventListener("visibilitychange", openNow);
-    window.addEventListener("online", openNow);
     open();
   }
   return () => {
@@ -115,15 +96,12 @@ const listen = (listener: Listener): (() => void) => {
     if (listeners.size > 0) {
       return;
     }
-    document.removeEventListener("visibilitychange", openNow);
-    window.removeEventListener("online", openNow);
     clearTimeout(reopening);
     reopening = undefined;
     const closing = socket;
     socket = undefined;
     closing?.close();
     attempts = 0;
-    wasOpen = false;
     setDown(false);
   };
 };
@@ -137,9 +115,9 @@ const onShown = (listener: () => void) => {
 
 /**
  * Calls `read` whenever a change whose topic `heard` takes is told, and
- * once each time the socket opens again; one read at a time, and however
- * many changes are told while one is under way, one more read after it.
- * A hidden tab reads once when it is seen again.
+ * once each time the socket opens, the first time too; one read at a
+ * time, and however many changes are told while one is under way, one
+ * more read after it. A hidden tab reads once when it is seen again.
  * Answers whether the page is live: false while the socket is down.
  */
 export const useLive = (
@@ -152,7 +130,14 @@ export const useLive = (
     let reading = false;
     let again = false;
     let gone = false;
+    // Hidden, a tab only notes a read is due, and reads once when seen.
+    let due = false;
     const readNow = async (): Promise<void> => {
+      if (document.visibilityState === "hidden") {
+        due = true;
+        return;
+      }
+      due = false;
       if (reading) {
         again = true;
         return;
@@ -169,25 +154,17 @@ export const useLive = (
         await readNow();
       }
     };
-    // Hidden, a tab only notes a read is due, and reads once when seen.
-    let due = false;
-    const readWhenSeen = () => {
-      if (document.visibilityState === "hidden") {
-        due = true;
-      } else {
-        due = false;
-        void readNow();
-      }
-    };
     const seen = () => {
-      if (due && document.visibilityState === "visible") {
-        readWhenSeen();
+      if (due) {
+        void readNow();
       }
     };
     document.addEventListener("visibilitychange", seen);
     const stop = listen({
       heard: (topic) => onHeard(topic),
-      read: readWhenSeen,
+      read: () => {
+        void readNow();
+      },
     });
     return () => {
       gone = true;

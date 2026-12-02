@@ -146,10 +146,12 @@ describe("a Setup following what changes", () => {
     const { calls } = await openSetup(setupOf());
     const reads = () =>
       calls.filter((call) => call.fn === "fetchClientSetup").length;
-    const opened = reads();
+    const loaded = reads();
     await act(() => {
       socketNow().open();
     });
+    await settle();
+    const opened = reads();
 
     await act(() => {
       socketNow().tell("org:bolt");
@@ -166,7 +168,13 @@ describe("a Setup following what changes", () => {
     });
     await settle();
 
-    expect({ other, own, platform: reads() }).toStrictEqual({
+    expect({
+      firstOpen: opened - loaded,
+      other,
+      own,
+      platform: reads(),
+    }).toStrictEqual({
+      firstOpen: 1,
       other: opened,
       own: opened + 1,
       platform: opened + 2,
@@ -185,10 +193,11 @@ describe("a Setup following what changes", () => {
     });
     const reads = () =>
       calls.filter((call) => call.fn === "fetchClientSetup").length;
-    const opened = reads();
     await act(() => {
       socketNow().open();
     });
+    await settle();
+    const opened = reads();
     held = Promise.withResolvers<null>();
 
     await act(() => {
@@ -215,6 +224,7 @@ describe("a Setup following what changes", () => {
     await act(() => {
       socketNow().open();
     });
+    await settle();
     const before = reads();
 
     // Dropped, as when the admin redeploys.
@@ -274,6 +284,7 @@ describe("a Setup following what changes", () => {
     await act(() => {
       socketNow().open();
     });
+    await settle();
     const before = reads();
     let visibility: DocumentVisibilityState = "hidden";
     const shown = vi
@@ -296,6 +307,51 @@ describe("a Setup following what changes", () => {
     expect({ hidden, seen: reads() - before }).toStrictEqual({
       hidden: 0,
       seen: 1,
+    });
+  });
+
+  it("waits to read what was told during a read until the tab is seen, when it was hidden meanwhile", async () => {
+    let held: PromiseWithResolvers<null> | undefined;
+    const { calls } = await openSetup(setupOf(), undefined, {
+      fetchClientSetup: async () => {
+        if (held !== undefined) {
+          await held.promise;
+        }
+        return setupOf();
+      },
+    });
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+    await act(() => {
+      socketNow().open();
+    });
+    await settle();
+    const before = reads();
+    held = Promise.withResolvers<null>();
+    await act(() => {
+      socketNow().tell("org:acme");
+      socketNow().tell("org:acme");
+    });
+    let visibility: DocumentVisibilityState = "hidden";
+    const shown = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+
+    const first = held;
+    held = undefined;
+    first.resolve(null);
+    await settle();
+    const hidden = reads() - before;
+    visibility = "visible";
+    await act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await settle();
+    shown.mockRestore();
+
+    expect({ hidden, seen: reads() - before }).toStrictEqual({
+      hidden: 1,
+      seen: 2,
     });
   });
 });
