@@ -2,12 +2,12 @@ import { packageBuilderCode } from "@grasp-os/compiler";
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { sha512Integrity } from "@grasp-os/shared/encoding";
 import {
-  packageBuildAnswerSchema,
   packageLimits,
   packageStoreAnswerSchema,
   wholeEntry,
 } from "@grasp-os/shared/packages";
 import type { GraspLock } from "@grasp-os/shared/packages";
+import { z } from "zod";
 
 import { runBuilder } from "../../src/packages/build.ts";
 import type { RangeReads, Stored } from "../../src/packages/stored.ts";
@@ -98,11 +98,11 @@ const hostile: Readonly<Record<string, string>> = {
     let written = 0;
     try {
       for (;;) {
-        await write(lock.entries[0], chunk);
+        await write("m0/" + lock.entries[0], chunk);
         written += chunk.byteLength;
       }
     } catch {
-      return { ok: false, refusals: ["written " + written] };
+      throw new Error("written " + written);
     }
   }`),
 };
@@ -283,9 +283,16 @@ const packageOf = async (
  * chunks among them (by a file's `chunk:` name, `entry` its file). Anything
  * else as it came.
  */
+/** What `runBuilder` answers a build with: each file's text, by name. */
+const builtSchema = z.object({
+  ok: z.literal(true),
+  modules: z.record(z.string(), z.string()),
+  chunks: z.record(z.string(), z.string()),
+});
+
 const builtModules = (answer: unknown): unknown => {
-  const built = packageBuildAnswerSchema.safeParse(answer).data;
-  if (built === undefined || !built.ok) {
+  const built = builtSchema.safeParse(answer).data;
+  if (built === undefined) {
     return answer;
   }
   return [

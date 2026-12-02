@@ -51,6 +51,8 @@ import { wholeEntry } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
   PackageBuildAnswer,
+  PackageBuildState,
+  PackageBuildStep,
   PackageImports,
   PackageStoreAnswer,
   StoredPackage,
@@ -209,9 +211,42 @@ interface PackageBuilder {
     read: (key: string, at: number, length: number) => Promise<unknown>,
     write: (file: string, piece: Uint8Array) => Promise<unknown>,
     target: "browser",
-    imports: PackageImports
-  ) => Promise<PackageBuildAnswer>;
+    imports: PackageImports,
+    from: PackageBuildState | undefined
+  ) => Promise<PackageBuildStep>;
 }
+
+/**
+ * `builder`'s build of `lock`, every group of it in turn, as core calls
+ * it (here in the one process): its answer.
+ */
+const builtAll = async (
+  builder: PackageBuilder,
+  lock: GraspLock,
+  stored: Record<string, StoredPackage>,
+  read: (key: string, at: number, length: number) => Promise<unknown>,
+  write: (file: string, piece: Uint8Array) => Promise<unknown>,
+  target: "browser",
+  imports: PackageImports
+): Promise<PackageBuildAnswer> => {
+  let from: PackageBuildState | undefined;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- one group after another
+    const step = await builder.build(
+      lock,
+      stored,
+      read,
+      write,
+      target,
+      imports,
+      from
+    );
+    if ("done" in step) {
+      return step.done;
+    }
+    from = step.next;
+  }
+};
 
 /** A module of the release's WebAssembly, compiled, as an isolate's module. */
 const wasmStub = (release: string, file: string): string =>
@@ -707,7 +742,8 @@ const barrelReads = async (release: string): Promise<void> => {
       read.answer();
     }
   };
-  const answer = await builder.build(
+  const answer = await builtAll(
+    builder,
     lock,
     { [key]: stored.index },
     async (_, at, length) => {
@@ -786,7 +822,8 @@ const buildPackages = async (release: string): Promise<void> => {
     blobs.set(key, blob);
     stored[key] = answer.index;
   }
-  const answer = await builder.build(
+  const answer = await builtAll(
+    builder,
     lock,
     stored,
     async (key, at, length) =>

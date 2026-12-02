@@ -6,11 +6,15 @@ import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { log } from "@grasp-os/shared/log";
 import {
-  packageBuildAnswerSchema,
+  packageBuildStepSchema,
   packageErrors,
   tooLargeSentence,
 } from "@grasp-os/shared/packages";
-import type { GraspLock, PackageImports } from "@grasp-os/shared/packages";
+import type {
+  GraspLock,
+  PackageBuildState,
+  PackageImports,
+} from "@grasp-os/shared/packages";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -90,10 +94,16 @@ const joined = (chunks: readonly Uint8Array[]): Uint8Array => {
  * What the package builder answers for building `lock` from its packages
  * as stored (`stored`), for `target`, each entry down to what the App's
  * code takes of it (`imports`), for `whose` (`app:<id>`, its sub-owner on
- * the sandbox host): the modules, or why not; checked by its caller. The
- * builder reads the stored files it loads through `storedReader`, and
- * writes each file it built back a piece at a time, wherever it runs: on
- * the sandbox host neither fits one of a session's messages.
+ * the sandbox host): the modules, or why not; checked by its caller. Each
+ * group of the build runs in a builder of its own, started afresh (a
+ * Dynamic Worker on Cloudflare, a session's process on the sandbox host),
+ * one after another, so no group's memory adds to another's: core carries
+ * where the build stands from one to the next (`packageBuildStateSchema`),
+ * checked like any answer. The builder reads the stored files it loads
+ * through `storedReader`, and writes each file a build made back a piece
+ * at a time, by that build's name, wherever it runs: on the sandbox host
+ * neither fits one of a session's messages. Files of builds the state no
+ * longer names are let go as each group ends.
  */
 export const runBuilder = async (
   env: PlatformEnv & { FILES: RangeReads },
@@ -102,7 +112,7 @@ export const runBuilder = async (
   stored: ReadonlyMap<string, Stored>,
   target: PackageTarget,
   imports: PackageImports
-): Promise<unknown> => {
+): Promise<Answered> => {
   const written = new Map<string, Uint8Array[]>();
   let bytes = 0;
   const write = (file: unknown, piece: unknown): void => {
@@ -115,38 +125,88 @@ export const runBuilder = async (
     }
     written.set(file, [...(written.get(file) ?? []), piece]);
   };
-  const answer = await platformRunner(env, whose).run(
-    "package-builder",
-    "build",
-    [
+  /** Lets go of every file written by a build `kept` doesn't name. */
+  const keepOnly = (kept: ReadonlySet<string>): void => {
+    for (const [file, pieces] of written) {
+      if (!kept.has(file.slice(0, file.indexOf("/")))) {
+        written.delete(file);
+        bytes -= pieces.reduce((total, piece) => total + piece.byteLength, 0);
+      }
+    }
+  };
+  const indexes = Object.fromEntries(
+    [...stored].map(([key, { index }]) => [key, index])
+  );
+  let from: PackageBuildState | undefined;
+  for (;;) {
+    const runner = platformRunner(env, whose);
+    // oxlint-disable-next-line no-await-in-loop -- one group after another, each in a builder of its own
+    const answered = await runner.run("package-builder", "build", [
       lock,
-      Object.fromEntries([...stored].map(([key, { index }]) => [key, index])),
+      indexes,
       storedReader(env.FILES, stored),
       write,
       target,
       imports,
-    ]
-  );
-  const parsed = packageBuildAnswerSchema.safeParse(answer);
-  if (!parsed.success || !parsed.data.ok) {
-    return answer;
-  }
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-  const read = (files: Record<string, string>) =>
-    Object.fromEntries(
-      Object.keys(files).map((file) => [
-        file,
-        decoder.decode(joined(written.get(file) ?? [])),
+      from,
+    ]);
+    const step = packageBuildStepSchema.safeParse(answered);
+    if (!step.success) {
+      return undefined;
+    }
+    if ("done" in step.data) {
+      const answer = step.data.done;
+      if (!answer.ok) {
+        return answer;
+      }
+      keepOnly(
+        new Set([
+          ...Object.values(answer.modules),
+          ...Object.values(answer.chunks),
+        ])
+      );
+      const decoder = new TextDecoder("utf-8", {
+        fatal: true,
+        ignoreBOM: false,
+      });
+      const read = (files: Record<string, string>) =>
+        Object.fromEntries(
+          Object.entries(files).map(([file, made]) => [
+            file,
+            decoder.decode(joined(written.get(`${made}/${file}`) ?? [])),
+          ])
+        );
+      return {
+        ok: true,
+        refused: answer.refused,
+        commonJs: answer.commonJs,
+        modules: read(answer.modules),
+        chunks: read(answer.chunks),
+      };
+    }
+    from = step.data.next;
+    keepOnly(
+      new Set([
+        ...from.outcomes.map(({ written: was }) => was.made),
+        ...from.alone.flatMap(([, known]) =>
+          "written" in known && known.written !== undefined
+            ? [known.written.made]
+            : []
+        ),
       ])
     );
-  return {
-    ok: true,
-    refused: parsed.data.refused,
-    commonJs: parsed.data.commonJs,
-    modules: read(parsed.data.modules),
-    chunks: read(parsed.data.chunks),
-  };
+  }
 };
+
+/**
+ * What the builder's answers come to (`runBuilder`): the files, by their
+ * text; or the stored packages read back other than stored; or, for an
+ * answer in another shape, nothing.
+ */
+type Answered =
+  | (Bundled & { ok: true })
+  | { ok: false; corrupt: string[] }
+  | undefined;
 
 /**
  * What one build of a graph makes: each entry's module, or why not, the
@@ -279,7 +339,7 @@ const bundle = async (
       async () =>
         await storedPackagesOf(env, `${subject.type}:${subject.id}`, lock)
     );
-    let answer: unknown;
+    let answer: Answered;
     try {
       answer = await runBuilder(
         env,
@@ -307,11 +367,10 @@ const bundle = async (
       }
       throw sandboxStopped(error);
     }
-    const built = packageBuildAnswerSchema.safeParse(answer);
-    if (!built.success) {
+    if (answer === undefined) {
       throw new Error("The package builder answered in another shape.");
     }
-    return built.data;
+    return answer;
   };
   let built = await build();
   if (!built.ok) {

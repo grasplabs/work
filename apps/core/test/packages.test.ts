@@ -2,7 +2,11 @@ import type { AgentProposer } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { packageLimits, wholeEntry } from "@grasp-os/shared/packages";
+import {
+  packageLimits,
+  tooLargeSentence,
+  wholeEntry,
+} from "@grasp-os/shared/packages";
 import type { NpmAdvisories, PackageImports } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -182,6 +186,22 @@ const copiesIn = (
   [...Object.values(built.modules), ...Object.values(built.chunks)]
     .join("\n")
     .split(text).length - 1;
+
+/** Package `name` whose `index.js` is `code`, listing one file whose name makes its index nearly 3 MB. */
+const listing = (name: string, code: string): Entries => [
+  manifestEntry(name, { type: "module", main: "index.js" }),
+  { path: "package/index.js", content: code },
+  {
+    path: "package/PaxHeader",
+    type: "x",
+    pax: { path: `package/${"n".repeat(2_900_000)}.md` },
+  },
+  { path: "package/name.md", content: "" },
+];
+
+/** Name `a` of each entry. */
+const takingA = (entries: readonly string[]): PackageImports =>
+  Object.fromEntries(entries.map((entry) => [entry, ["a"]]));
 
 /** An App of a new builder's whose `name` is asked for and approved. */
 const approvedPackage = async (name: string, entries?: string[]) => {
@@ -981,6 +1001,83 @@ describe("building approved packages", () => {
       entries: [name],
       exports: true,
       audited: ["dependency.built"],
+    });
+  });
+
+  it("builds each group of a graph in a builder of its own, started afresh, so one group's memory never adds to another's, each still down to the names the App takes: two barrels that share nothing, two builders", async () => {
+    // Two packages each re-exporting two modules, the App taking one name
+    // of each: each entry's build reads only the module of that name.
+    const [first, second] = [named("one"), named("two")];
+    for (const name of [first, second]) {
+      // oxlint-disable-next-line no-await-in-loop -- one package at a time
+      await publish({
+        name,
+        version: "1.0.0",
+        manifest: {
+          type: "module",
+          main: "index.js",
+          license: "MIT",
+          sideEffects: false,
+        },
+        files: {
+          "index.js": 'export * from "./a.js";\nexport * from "./b.js";',
+          "a.js": `export const a = ${JSON.stringify(`${name} taken`)};`,
+          "b.js": `export const b = ${JSON.stringify(`${name} left`)};`,
+        },
+      });
+    }
+    const { builder, app } = await appOfBuilder();
+    const request = await asked(builder, app, {
+      [first]: "^1.0.0",
+      [second]: "^1.0.0",
+    });
+    await decided(builder, request);
+    // Stored by a first build: what is counted is building alone.
+    await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "worker",
+      takingA
+    );
+    let started = 0;
+    const counted = {
+      ...env,
+      LOADER: {
+        get: (name, code) => env.LOADER.get(name, code),
+        load: (code) => {
+          // By its module: the Loader core is handed names the isolate's
+          // entry module after the entrypoint it quiets.
+          if (Object.hasOwn(code.modules, "package-builder.js")) {
+            started += 1;
+          }
+          return env.LOADER.load(code);
+        },
+      } satisfies WorkerLoader,
+    };
+
+    const { modules } = await buildPackages(
+      counted,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "worker",
+      takingA
+    );
+
+    expect({
+      started,
+      taken: [first, second].map((name) =>
+        modules[name]?.includes(`${name} taken`)
+      ),
+      left: [first, second].map((name) =>
+        modules[name]?.includes(`${name} left`)
+      ),
+    }).toStrictEqual({
+      started: 2,
+      taken: [true, true],
+      left: [false, false],
     });
   });
 
@@ -1928,43 +2025,45 @@ describe("building approved packages", () => {
     });
   });
 
-  it("refuses every entry once the package indexes a build reads pass what it holds, saying the packages are too large together, never that a build loads too much", async () => {
+  it("refuses an entry whose group reaches more package indexes than one builder reads, saying the package is too large, never that a build loads too much", async () => {
     // Three packages, each listing one file whose name makes its index
     // nearly 3 MB: within what a version stores, past what one build
-    // reads of indexes together.
-    const names = ["listing-a", "listing-b", "listing-c"].map((base) =>
-      named(base)
+    // reads of indexes together, which an entry reaches through the other
+    // two, imported.
+    const [entry, ...reached] = ["listing-a", "listing-b", "listing-c"].map(
+      (base) => named(base)
     );
-    for (const name of names) {
+    for (const name of reached) {
       // oxlint-disable-next-line no-await-in-loop -- one package at a time
       await publish({
-        name,
-        version: "1.0.0",
-        entries: [
-          manifestEntry(name, { type: "module", main: "index.js" }),
-          {
-            path: "package/index.js",
-            content: `export const name = ${JSON.stringify(name)};`,
-          },
-          {
-            path: "package/PaxHeader",
-            type: "x",
-            pax: { path: `package/${"n".repeat(2_900_000)}.md` },
-          },
-          { path: "package/name.md", content: "" },
-        ],
+        ...plain(name),
+        entries: listing(name, `export const name = ${JSON.stringify(name)};`),
       });
     }
+    await publish({
+      ...plain(entry ?? "", "1.0.0", {
+        dependencies: Object.fromEntries(
+          reached.map((name) => [name, "^1.0.0"])
+        ),
+      }),
+      entries: listing(
+        entry ?? "",
+        reached
+          .map(
+            (name, at) =>
+              `export { name as n${at} } from ${JSON.stringify(name)};`
+          )
+          .join("\n")
+      ),
+    });
 
-    const built = await builtWhole(
-      Object.fromEntries(names.map((name) => [name, "^1.0.0"])),
-      names
-    );
+    const built = await builtWhole(entry ?? "", [entry ?? ""]);
+
     expect({
-      said: names.map((name) => built.refused[name]),
+      said: built.refused[entry ?? ""],
       built: Object.keys(built.modules),
     }).toStrictEqual({
-      said: names.map((name) => [tooLargeTogether(name)]),
+      said: [tooLargeSentence(entry ?? "", true)],
       built: [],
     });
   });

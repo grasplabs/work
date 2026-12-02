@@ -168,10 +168,12 @@ describe("the package builder on the on-prem sandbox", () => {
   it("takes no more of the modules written back than they may be", async () => {
     const outcome = await call("builder=overwrite");
 
-    expect(outcome.value).toStrictEqual({
-      ok: false,
-      refusals: [`written ${8 * 1024 * 1024}`],
-    });
+    // Refused at the cap: what the builder had written when core stopped
+    // taking its pieces.
+    expect({
+      status: outcome.status,
+      written: outcome.error?.includes(`written ${8 * 1024 * 1024}`),
+    }).toStrictEqual({ status: "failed", written: true });
   }, 60_000);
 
   it("ends a builder a package keeps busy for good at its deadline, and core answers meanwhile", async () => {

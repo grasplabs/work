@@ -578,17 +578,26 @@ export const packageStoreAnswerSchema = z.discriminatedUnion("ok", [
 export type PackageStoreAnswer = z.infer<typeof packageStoreAnswerSchema>;
 
 /**
+ * What a group's build made, as the builder wrote it back: its name, by
+ * which each of its files was written (`<made>/<file>`).
+ */
+const madeSchema = z.string().regex(/^m\d{1,6}$/u);
+
+/**
  * What the builder answers a build with: each entry's module and the
  * chunks they share, which import each other by file (`./<file>`, an
- * entry's its `packageFileName`), and why each entry that doesn't build
- * for its target doesn't; or the stored packages it read back other than
- * they were stored (`corrupt`), of which it used nothing.
+ * entry's its `packageFileName`), each by the build that made it
+ * (`madeSchema`, its file written back as `<made>/<file>`), and why each
+ * entry that doesn't build for its target doesn't; or the stored packages
+ * it read back other than they were stored (`corrupt`), of which it used
+ * nothing.
  */
 export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
   z.strictObject({
     ok: z.literal(true),
-    modules: z.record(packageEntrySchema, z.string()),
-    chunks: z.record(packageChunkSchema, z.string()),
+    // An entry the App doesn't import is an empty module, made by none.
+    modules: z.record(packageEntrySchema, z.union([madeSchema, z.literal("")])),
+    chunks: z.record(packageChunkSchema, madeSchema),
     refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
     /** The entries whose module stands in for a CommonJS one: its `"*"` export is the entry's namespace. */
     commonJs: z.array(packageEntrySchema),
@@ -599,3 +608,80 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
   }),
 ]);
 export type PackageBuildAnswer = z.infer<typeof packageBuildAnswerSchema>;
+
+/** A build's files as an earlier call wrote them back: under `made`, its modules' and chunks' names. */
+const writtenSchema = z.strictObject({
+  made: madeSchema,
+  modules: z.array(packageEntrySchema).max(256),
+  chunks: z.array(packageChunkSchema).max(4096),
+});
+
+/** What one build loaded, by `name@version/file`: at most what a build may load. */
+const loadedSchema = z
+  .array(z.string().max(1024))
+  .max(2 * packageLimits.buildModules);
+
+/**
+ * Where a build of a lock stands between its groups, each built in an
+ * isolate of its own (the compiler's `packages/build.ts`), carried by core
+ * from one call of the builder to the next: what each entry starts from,
+ * those refused, each entry built on its own and each group built (by
+ * what they made and loaded), the groups split, the groups still to build
+ * this round and those after it, and how many builds made files so far.
+ */
+export const packageBuildStateSchema = z.strictObject({
+  starts: z
+    .array(
+      z.tuple([
+        packageEntrySchema,
+        z.strictObject({
+          facade: z
+            .string()
+            .max(1024 * 1024)
+            .optional(),
+          narrowed: z.boolean(),
+          commonJs: z.boolean(),
+        }),
+      ])
+    )
+    .max(256),
+  unbuilt: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
+  alone: z
+    .array(
+      z.tuple([
+        packageEntrySchema,
+        z.union([
+          z.strictObject({
+            loaded: loadedSchema,
+            written: writtenSchema.optional(),
+          }),
+          z.strictObject({ refused: z.array(z.string().max(500)).max(50) }),
+        ]),
+      ])
+    )
+    .max(256),
+  outcomes: z
+    .array(
+      z.strictObject({
+        group: z.array(packageEntrySchema).min(1).max(256),
+        written: writtenSchema,
+        loaded: loadedSchema,
+      })
+    )
+    .max(256),
+  splitOnce: z.array(z.string().max(256 * 257)).max(256),
+  pending: z.array(z.array(packageEntrySchema).min(1).max(256)).max(256),
+  next: z.array(z.array(packageEntrySchema).min(1).max(256)).max(256),
+  made: z.number().int().min(0).max(999_999),
+});
+export type PackageBuildState = z.infer<typeof packageBuildStateSchema>;
+
+/**
+ * What one call of the builder's `build` answers: the build done, or
+ * where it stands, for the next group to be built in a fresh isolate.
+ */
+export const packageBuildStepSchema = z.union([
+  z.strictObject({ done: packageBuildAnswerSchema }),
+  z.strictObject({ next: packageBuildStateSchema }),
+]);
+export type PackageBuildStep = z.infer<typeof packageBuildStepSchema>;

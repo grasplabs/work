@@ -2,8 +2,8 @@ import { chunkBytes, readWhole } from "@grasp-os/shared/chunks";
 import type { ChunkRead } from "@grasp-os/shared/chunks";
 /**
  * The package builder, as it runs in its own isolate (a Dynamic Worker
- * core starts for each build, see `startPackageBuilder`; on-prem, the
- * sandbox host): no bindings, no network, no Node.js compatibility, and a
+ * core starts for each group of a build and each lock's stores, see
+ * `startPackageBuilder`; on-prem, the sandbox host): no bindings, no network, no Node.js compatibility, and a
  * CPU limit. It stores a package version from its tarball, which core
  * checked against the lock's integrity (stored.ts), and builds an
  * approved lock from what was stored, reading only the files a build
@@ -18,7 +18,8 @@ import type { ChunkRead } from "@grasp-os/shared/chunks";
  */
 import type {
   GraspLock,
-  PackageBuildAnswer,
+  PackageBuildState,
+  PackageBuildStep,
   PackageImports,
   PackageStoreAnswer,
   StoredBlob,
@@ -32,15 +33,16 @@ import { assertNoBindings } from "../authority.ts";
 import { buildConnector } from "../connector.ts";
 import type { ConnectorBuild } from "../connector.ts";
 import { buildLock } from "./build.ts";
-import type { PackageTarget } from "./build.ts";
+import type { Built, PackageTarget } from "./build.ts";
 import { startedEsbuild } from "./esbuild.ts";
 import esbuildWasm from "./esbuild.wasm";
 import { storeTarball } from "./stored.ts";
 import type { StoredRead } from "./stored.ts";
 
 /**
- * Writes the next piece of a file of the build, at most `chunkBytes`: an
- * entry's module, by the entry, or a chunk the entries share, by its file.
+ * Writes the next piece of a file of the build, at most `chunkBytes`, by
+ * the build that made it and the file: an entry's module, by the entry,
+ * or a chunk the entries share, by its file (`<made>/<file>`).
  */
 type WriteChunk = (file: string, chunk: Uint8Array) => Promise<unknown>;
 
@@ -74,10 +76,12 @@ export default class PackageBuilder extends WorkerEntrypoint {
   }
 
   /**
-   * Builds each entry of `lock` the App imports, down to what it takes of
-   * it (build.ts), from each package as stored (`stored`), read through
-   * `read`; each file of the build written back through `write`, a piece
-   * at a time, so the answer's modules and chunks are empty.
+   * Builds the next group of `lock`'s entries the App imports, down to
+   * what it takes of each (build.ts), from each package as stored
+   * (`stored`), read through `read`, where the build stands (`from`, none
+   * at first): each file a build made written back through `write`, a
+   * piece at a time, as `<made>/<file>`, and the build done, naming them,
+   * or where it stands for the next group, in an isolate of its own.
    */
   async build(
     lock: GraspLock,
@@ -85,42 +89,33 @@ export default class PackageBuilder extends WorkerEntrypoint {
     read: StoredRead,
     write: WriteChunk,
     target: PackageTarget,
-    imports: PackageImports
-  ): Promise<PackageBuildAnswer> {
+    imports: PackageImports,
+    from: PackageBuildState | undefined
+  ): Promise<PackageBuildStep> {
     assertNoBindings(this.env, this.ctx.props, "The package builder");
-    const answer = await buildLock(
+    const keep = async (made: string, built: Built): Promise<void> => {
+      for (const [file, text] of [
+        ...Object.entries(built.modules),
+        ...Object.entries(built.chunks),
+      ]) {
+        const bytes = encoder.encode(text);
+        for (let at = 0; at < bytes.byteLength; at += chunkBytes) {
+          // In order: core appends each piece to the file's last.
+          // oxlint-disable-next-line no-await-in-loop
+          await write(`${made}/${file}`, bytes.subarray(at, at + chunkBytes));
+        }
+      }
+    };
+    return await buildLock(
       lock,
       stored,
       read,
       target,
       imports,
-      esbuildWasm
+      esbuildWasm,
+      from,
+      keep
     );
-    if (!answer.ok) {
-      return answer;
-    }
-    const written = async (
-      files: Record<string, string>
-    ): Promise<Record<string, string>> => {
-      const empty: Record<string, string> = {};
-      for (const [file, text] of Object.entries(files)) {
-        const bytes = encoder.encode(text);
-        for (let at = 0; at < bytes.byteLength; at += chunkBytes) {
-          // In order: core appends each piece to the file's last.
-          // oxlint-disable-next-line no-await-in-loop
-          await write(file, bytes.subarray(at, at + chunkBytes));
-        }
-        empty[file] = "";
-      }
-      return empty;
-    };
-    return {
-      ok: true,
-      modules: await written(answer.modules),
-      chunks: await written(answer.chunks),
-      refused: answer.refused,
-      commonJs: answer.commonJs,
-    };
   }
 
   /**

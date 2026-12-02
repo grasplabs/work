@@ -55,6 +55,8 @@ import {
 import type {
   GraspLock,
   PackageBuildAnswer,
+  PackageBuildState,
+  PackageBuildStep,
   PackageImports,
   StoredPackage,
 } from "@grasp-os/shared/packages";
@@ -547,6 +549,15 @@ interface Located {
   file: string;
 }
 
+/**
+ * A module as a facade names it (`\0<name>@<version>/<file>`): its
+ * package's key, its scope included, and its file.
+ */
+const standInPattern = /^\0(?<key>(?:@[^/@]+\/)?[^/@]+@[^/]+)\/(?<file>.+)$/u;
+
+/** How a facade names module `at` (`standInPattern`). */
+const standInSpecifier = (at: Located): string => `\0${at.key}/${at.file}`;
+
 /** Module `at`, and whether its package says it has no side effects. */
 const located = (
   { key, file }: Located,
@@ -616,13 +627,19 @@ const lockPlugin = (
   const locatedIn = (at: Located): OnResolveResult =>
     located(at, packages.get(at.key)?.sideEffectFree(at.file) === true);
   // What the module standing in for an entry imports by the module itself,
-  // past the entry's re-exports: a name no package's import can have.
-  const standIns = new Map<string, Located>();
+  // past the entry's re-exports: a name no package's import can have,
+  // which says the module whatever isolate builds the facade, as a
+  // group's build may run in a builder of its own (`standInOf`).
   const facades = new Map<string, string>();
-  const specifierOf = (at: Located): string => {
-    const specifier = `\0${at.key}/${at.file}`;
-    standIns.set(specifier, at);
-    return specifier;
+  const specifierOf = standInSpecifier;
+  /** The module of the lock `specifier` (`specifierOf`) names, if it names one. */
+  const standInOf = (specifier: string): Located | undefined => {
+    const named = standInPattern.exec(specifier)?.groups;
+    return named?.key !== undefined &&
+      named.file !== undefined &&
+      Object.hasOwn(lock.packages, named.key)
+      ? { key: named.key, file: named.file }
+      : undefined;
   };
   /** Package `name` as `from` depends on it, or as the lock's direct one. */
   const dependency = (name: string, from?: Located): string | undefined => {
@@ -904,7 +921,7 @@ const lockPlugin = (
               return { path, namespace: "facade" };
             }
             const standIn =
-              namespace === "facade" ? standIns.get(path) : undefined;
+              namespace === "facade" ? standInOf(path) : undefined;
             if (standIn !== undefined) {
               return count(locatedIn(standIn));
             }
@@ -1419,17 +1436,29 @@ export const messagesOf = (error: unknown): Message[] | undefined => {
 };
 
 /** What one build makes: each entry's module, and the chunks they share, by file. */
-interface Built {
+export interface Built {
   modules: Record<string, string>;
   chunks: Record<string, string>;
 }
+
+/**
+ * What a build made: its files, while the call that made them holds
+ * them; else, made by an earlier call, the name they were written back
+ * under (`made`), and which they are.
+ */
+interface Written {
+  made: string;
+  modules: string[];
+  chunks: string[];
+}
+type Kept = Built | Written;
 
 /**
  * A build that made its files (`built`), and every module it loaded
  * (`loaded`, by `name@version/file`): what its files hold a copy of.
  */
 interface Made {
-  built: Built;
+  built: Kept;
   loaded: ReadonlySet<string>;
 }
 
@@ -1591,6 +1620,90 @@ const tooLargeTogether = (entries: readonly string[], entry: string): string =>
     new Set(entries.map((each) => entryPackage(each))).size === 1
   );
 
+/** What a build of a lock knows between its groups, as `buildLock` holds it. */
+interface Standing {
+  starts: Map<string, Start>;
+  unbuilt: Record<string, string[]>;
+  alone: Map<
+    string,
+    { loaded: ReadonlySet<string>; built?: Kept } | { refused: string[] }
+  >;
+  outcomes: Map<string, Made & { group: string[] }>;
+  splitOnce: Set<string>;
+}
+
+/** Fills `standing` with where an earlier call left the build (`from`), each map in its order. */
+const restore = (from: PackageBuildState, standing: Standing): void => {
+  for (const [entry, start] of from.starts) {
+    standing.starts.set(entry, start);
+  }
+  Object.assign(standing.unbuilt, from.unbuilt);
+  for (const [entry, known] of from.alone) {
+    standing.alone.set(
+      entry,
+      "refused" in known
+        ? known
+        : {
+            loaded: new Set(known.loaded),
+            ...(known.written === undefined ? {} : { built: known.written }),
+          }
+    );
+  }
+  for (const { group, written, loaded } of from.outcomes) {
+    standing.outcomes.set(group[0] ?? "", {
+      group,
+      built: written,
+      loaded: new Set(loaded),
+    });
+  }
+  for (const id of from.splitOnce) {
+    standing.splitOnce.add(id);
+  }
+};
+
+/**
+ * `standing` for the next call: each map in its order, each build's
+ * files named by `written` (and written back by it, once).
+ */
+const stateOf = async (
+  { starts, unbuilt, alone, outcomes, splitOnce }: Standing,
+  written: (built: Kept) => Promise<Written>
+): Promise<Omit<PackageBuildState, "pending" | "next" | "made">> => {
+  const aloneNow: PackageBuildState["alone"] = [];
+  for (const [entry, known] of alone) {
+    if ("refused" in known) {
+      aloneNow.push([entry, known]);
+    } else {
+      aloneNow.push([
+        entry,
+        known.built === undefined
+          ? { loaded: [...known.loaded] }
+          : {
+              loaded: [...known.loaded],
+              // oxlint-disable-next-line no-await-in-loop -- each written once, in order
+              written: await written(known.built),
+            },
+      ]);
+    }
+  }
+  const outcomesNow: PackageBuildState["outcomes"] = [];
+  for (const { group, built, loaded } of outcomes.values()) {
+    outcomesNow.push({
+      group,
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      written: await written(built),
+      loaded: [...loaded],
+    });
+  }
+  return {
+    starts: [...starts],
+    unbuilt,
+    alone: aloneNow,
+    outcomes: outcomesNow,
+    splitOnce: [...splitOnce],
+  };
+};
+
 /**
  * Places for reads under way: at most `count` at once, holding at most
  * `bytes` together (one larger than that alone), each read taking its
@@ -1687,8 +1800,10 @@ export const buildLock = async (
   read: StoredRead,
   target: PackageTarget,
   imports: PackageImports,
-  wasmModule: WebAssembly.Module
-): Promise<PackageBuildAnswer> => {
+  wasmModule: WebAssembly.Module,
+  from: PackageBuildState | undefined,
+  keep: (made: string, built: Built) => Promise<unknown>
+): Promise<PackageBuildStep> => {
   const build = await startedEsbuild(wasmModule);
   // The stored packages read back other than they were stored: nothing
   // built from them is answered. And the first read storage couldn't
@@ -1975,7 +2090,7 @@ export const buildLock = async (
   // that may still be its group's files), or why it doesn't build.
   const alone = new Map<
     string,
-    { loaded: ReadonlySet<string>; built?: Built } | { refused: string[] }
+    { loaded: ReadonlySet<string>; built?: Kept } | { refused: string[] }
   >();
   /** Entry `entry` on its own, built once and kept. */
   const aloneOf = async (entry: string) => {
@@ -2062,23 +2177,34 @@ export const buildLock = async (
     });
   };
   const taken = lock.entries.filter((entry) => Object.hasOwn(imports, entry));
-  for (const entry of taken) {
-    try {
-      starts.set(
-        entry,
-        // oxlint-disable-next-line no-await-in-loop -- one entry at a time, as before any build
-        await startOf(
+  let pending: string[][];
+  let next: string[][];
+  let made: number;
+  if (from === undefined) {
+    for (const entry of taken) {
+      try {
+        starts.set(
           entry,
-          takenOf(entry),
-          resolveReading,
-          specifierOf,
-          packages,
-          readFile
-        )
-      );
-    } catch (error) {
-      unbuilt[entry] = refusalOf(entry, failedWith(error));
+          // oxlint-disable-next-line no-await-in-loop -- one entry at a time, as before any build
+          await startOf(
+            entry,
+            takenOf(entry),
+            resolveReading,
+            specifierOf,
+            packages,
+            readFile
+          )
+        );
+      } catch (error) {
+        unbuilt[entry] = refusalOf(entry, failedWith(error));
+      }
     }
+    pending = groupsOf(lock, [...starts.keys()], target, stored);
+    next = [];
+    made = 0;
+  } else {
+    restore(from, { starts, unbuilt, alone, outcomes, splitOnce });
+    ({ pending, next, made } = from);
   }
   /** Builds `group`, or what of it can: the groups to build after it. */
   const builtGroup = async (group: string[]): Promise<string[][]> => {
@@ -2112,17 +2238,16 @@ export const buildLock = async (
     }
     return await split(group, one.messages);
   };
-  let pending = groupsOf(lock, [...starts.keys()], target, stored);
   // Built on only while what it read was answered as stored.
   const readWell = (): boolean =>
     corrupt.size === 0 && unanswered === undefined;
-  while (pending.length > 0 && readWell()) {
-    const next: string[][] = [];
-    for (const group of pending) {
-      // One group at a time: esbuild's memory is the isolate's.
-      // oxlint-disable-next-line no-await-in-loop
-      next.push(...(await builtGroup(group)));
-    }
+  // One group a call: the next is built in an isolate of its own, so no
+  // group's memory adds to another's.
+  const group = pending.shift();
+  if (group !== undefined && readWell()) {
+    next.push(...(await builtGroup(group)));
+  }
+  if (pending.length === 0 && readWell()) {
     // Groups whose builds loaded the same module: one group, built again.
     const joined = overlapping(
       [...outcomes].map(([id, { loaded: by }]) => [id, by] as const)
@@ -2131,14 +2256,15 @@ export const buildLock = async (
       next.push(
         ids
           .flatMap((id) => {
-            const { group = [] } = outcomes.get(id) ?? {};
+            const { group: was = [] } = outcomes.get(id) ?? {};
             outcomes.delete(id);
-            return group;
+            return was;
           })
           .toSorted()
       );
     }
     pending = next;
+    next = [];
   }
   while (reading.size > 0) {
     // oxlint-disable-next-line no-await-in-loop -- until the last read is in
@@ -2146,38 +2272,80 @@ export const buildLock = async (
   }
   const stopped = unbuildable();
   if (stopped !== undefined) {
-    return stopped;
+    return { done: stopped };
   }
-  const built: Built = { modules: {}, chunks: {} };
+  // Each build's files this call made and still holds, written back once
+  // under a name of their own, which the next call, or the answer, names.
+  const names = new Map<Built, Written>();
+  const written = async (built: Kept): Promise<Written> => {
+    if ("made" in built) {
+      return built;
+    }
+    let was = names.get(built);
+    if (was === undefined) {
+      was = {
+        made: `m${made}`,
+        modules: Object.keys(built.modules),
+        chunks: Object.keys(built.chunks),
+      };
+      made += 1;
+      names.set(built, was);
+      await keep(was.made, built);
+    }
+    return was;
+  };
+  if (pending.length > 0) {
+    const state = await stateOf(
+      { starts, unbuilt, alone, outcomes, splitOnce },
+      written
+    );
+    return { next: { ...state, pending, next, made } };
+  }
+  // Each file by the build that made it; one an earlier build made too
+  // is the later's, as one object assigned over another.
+  const madeBy = {
+    modules: new Map<string, string>(),
+    chunks: new Map<string, string>(),
+  };
   for (const outcome of outcomes.values()) {
-    Object.assign(built.modules, outcome.built.modules);
-    Object.assign(built.chunks, outcome.built.chunks);
+    // oxlint-disable-next-line no-await-in-loop -- each written once, in order
+    const { made: by, modules, chunks } = await written(outcome.built);
+    for (const file of modules) {
+      madeBy.modules.set(file, by);
+    }
+    for (const file of chunks) {
+      madeBy.chunks.set(file, by);
+    }
   }
   return {
-    ok: true,
-    modules: Object.fromEntries(
-      lock.entries
-        .toSorted()
-        .flatMap((entry) =>
-          Object.hasOwn(unbuilt, entry)
-            ? []
-            : [[entry, built.modules[entry] ?? ""]]
-        )
-    ),
-    chunks: Object.fromEntries(
-      Object.entries(built.chunks).toSorted(([a], [b]) => (a < b ? -1 : 1))
-    ),
-    refused: Object.fromEntries(
-      Object.entries(unbuilt).toSorted(([a], [b]) => (a < b ? -1 : 1))
-    ),
-    // Which built modules stand in for a CommonJS entry: their `"*"`
-    // export is its namespace, whatever an ES module may call one of its
-    // names.
-    commonJs: taken
-      .toSorted()
-      .filter(
-        (entry) =>
-          starts.get(entry)?.commonJs === true && !Object.hasOwn(unbuilt, entry)
+    done: {
+      ok: true,
+      // An entry the App doesn't import is an empty module: made by none.
+      modules: Object.fromEntries(
+        lock.entries
+          .toSorted()
+          .flatMap((entry) =>
+            Object.hasOwn(unbuilt, entry)
+              ? []
+              : [[entry, madeBy.modules.get(entry) ?? ""]]
+          )
       ),
+      chunks: Object.fromEntries(
+        [...madeBy.chunks].toSorted(([a], [b]) => (a < b ? -1 : 1))
+      ),
+      refused: Object.fromEntries(
+        Object.entries(unbuilt).toSorted(([a], [b]) => (a < b ? -1 : 1))
+      ),
+      // Which built modules stand in for a CommonJS entry: their `"*"`
+      // export is its namespace, whatever an ES module may call one of its
+      // names.
+      commonJs: taken
+        .toSorted()
+        .filter(
+          (entry) =>
+            starts.get(entry)?.commonJs === true &&
+            !Object.hasOwn(unbuilt, entry)
+        ),
+    },
   };
 };
