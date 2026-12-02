@@ -448,8 +448,9 @@ const ReadNotes = ({ section }: { section: OrgSection }) => {
  * One organization's page: its column of sections and the section it is
  * on, shown at once from what the admin recorded (`client`). What its
  * core answers (`read`) fills in the parts that need it, each in its own
- * place, so the rest of the page stays as it is while it comes: a Setup being typed in keeps what was typed. A
- * section is shown only once its core answered, under it; until then,
+ * place, so the rest of the page stays as it is while it comes: a Setup
+ * being typed in keeps what was typed. A section is shown only once its
+ * core answered, under it; until then,
  * only one that shows without it (its Setup) is, and in every other's
  * place the page holds its place while it is read, or says why it isn't
  * read and what to do.

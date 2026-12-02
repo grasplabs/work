@@ -1,13 +1,11 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 
-import type { Part } from "../../../admin/settled.tsx";
 import { OrgSetup, setupTabs } from "../../../admin/setup.tsx";
 import type { SetupTab } from "../../../admin/setup.tsx";
 import {
   fetchClientAiStatus,
   fetchClientSetup,
 } from "../../../clients/functions.ts";
-import type { ClientSetup } from "../../../clients/setup.ts";
 import {
   fetchClientHosting,
   fetchProvisioningProgress,
@@ -75,11 +73,12 @@ export const Route = createFileRoute("/organizations/$clientId/setup")({
     if (setup.value === null) {
       throw notFound();
     }
-    const found: Part<ClientSetup> = {
-      status: "fulfilled",
-      value: setup.value,
+    return {
+      setup: { status: "fulfilled" as const, value: setup.value },
+      hosting,
+      progress,
+      aiStatus,
     };
-    return { setup: found, hosting, progress, aiStatus };
   },
   // Never preloaded (a link pointed at, or focused): its reads are the
   // admin's heaviest, and its tabs are links of their own. It loads once

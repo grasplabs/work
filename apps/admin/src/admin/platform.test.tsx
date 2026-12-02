@@ -394,6 +394,9 @@ describe("Platform when one of its reads fails", () => {
       upToDate: figureOf(container, "Up to date"),
       channels: part("channels").includes("This couldn’t be read just now."),
       changes: part("changes").includes("This couldn’t be read just now."),
+      imports: part("needs-a-look").includes(
+        "Releases that didn’t import couldn’t be read just now."
+      ),
       looked: rowsOf(container, "needs-a-look").map((row) => row.slice(0, 4)),
     };
 
@@ -419,6 +422,7 @@ describe("Platform when one of its reads fails", () => {
         upToDate: "Up to dateNot readCouldn’t be read just now",
         channels: true,
         changes: true,
+        imports: true,
         looked: ["Cork"],
       },
       changes: true,

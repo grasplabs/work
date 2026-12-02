@@ -158,11 +158,17 @@ describe("the admin's frame in the browser", () => {
 
     expect({
       failed,
-      shown: main().includes("This page didn’t load"),
+      shown: main().includes("No client is offboarded"),
+      stillFailed: main().includes("This page didn’t load"),
       frameReadAgain:
         callsOf(calls, "fetchClientGrid") > before.grid ||
         callsOf(calls, "fetchStaff") > before.staff,
-    }).toStrictEqual({ failed: true, shown: false, frameReadAgain: false });
+    }).toStrictEqual({
+      failed: true,
+      shown: true,
+      stillFailed: false,
+      frameReadAgain: false,
+    });
   });
 
   it("reports a page that failed to the Worker with its route's pattern, never its address, once", async () => {

@@ -58,13 +58,15 @@ export const getRouter = () => {
   // A reload that leaves the frame alone changes nothing a core answers:
   // Read again and Try again on an organization's section, and a Setup
   // reading itself again (its polls, and its own settings, which the
-  // admin records and a deploy applies later). Two retries reload the
-  // frame and count, though nothing changed: Try again on a route that
-  // failed, and on organizations that couldn't be read. Counting them
-  // costs at most a read of a core again, after a failure; a way to
-  // reload without counting could be used to skip a real change. The
-  // router's events don't say
-  // why a load runs, so this is where a change is seen. Two limits, as
+  // admin records and a deploy applies later), and Try again on any
+  // other route that failed (src/admin/failure.tsx). Three retries reload
+  // the frame and count, though nothing changed: Try again on the frame
+  // itself, on the sidebar's organizations that couldn't be read, and on
+  // every organization's read that failed (Home, Apps asked for, Ask
+  // Grasp). Counting them costs at most a read of a core again, after a
+  // failure; a way to reload without counting could be used to skip a
+  // real change. The router's events don't say why a load runs, so this
+  // is where a change is seen. Two limits, as
   // designed:
   // - only changes made in this tab are seen: one made in another tab, by
   //   another staff member, by the company or by a deploy finishing shows

@@ -93,7 +93,7 @@ export const useLoadAgain = (
     const { matches } = router.state;
     const from = matches.findIndex((match) => match.id === id);
     const loaded = new Set(
-      matches.slice(from, below ? undefined : from + 1).map((match) => match.id)
+      below && from !== -1 ? matches.slice(from).map((match) => match.id) : [id]
     );
     setBusy(true);
     // The router never throws for a load: one that fails shows where it would be.

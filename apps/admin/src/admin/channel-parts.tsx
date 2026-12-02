@@ -569,7 +569,7 @@ export const useFollowDeploys = (
       ({ state }) => state === "deploying" || (state === "waiting" && !halted)
     )
   );
-  // A read that fails leaves what shows as it is; the next waits longer.
+  // A read that fails leaves what shows as it is; the next turn tries again.
   usePoll(
     async () => {
       setFollowed({ after: channels, channels: await fetchChannels() });

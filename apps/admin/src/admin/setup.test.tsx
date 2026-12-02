@@ -138,15 +138,21 @@ describe("a Setup one of whose reads fails", () => {
       fetchProvisioningProgress: failingWhile(() => failing, null),
     });
     const unread = {
-      stands: partOf("stands")?.includes("Couldn’t be read just now"),
+      stands: partOf("stands")?.includes("Health"),
+      setUp: partOf("stands")?.includes("Set up"),
       steps: partOf("steps")?.includes("This couldn’t be read just now."),
     };
 
     failing = false;
     await tryAgainIn("steps");
 
-    expect({ unread, steps: partOf("steps") }).toStrictEqual({
-      unread: { stands: true, steps: true },
+    expect({
+      unread,
+      setUp: partOf("stands")?.includes("Set upEvery step done"),
+      steps: partOf("steps"),
+    }).toStrictEqual({
+      unread: { stands: true, setUp: false, steps: true },
+      setUp: true,
       steps: null,
     });
   });

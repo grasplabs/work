@@ -457,7 +457,8 @@ const Settings = ({
   const waiting = secretsWaiting(account);
   const view = partValue(hosting) ?? null;
   // Where its Grasp is hosted: for a company being set up, or one placed
-  // already; said in its place when it couldn't be read.
+  // already. When it couldn't be read, whether it is placed can't be told
+  // either, so the part shows for every company and says so.
   const hosted =
     hosting.status === "rejected" ||
     (view !== null && (placedOf(view) || client?.status === "provisioning"));

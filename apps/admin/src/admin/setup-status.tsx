@@ -510,18 +510,11 @@ const lastDeployWords = (deploy: ClientSetup["deploy"]): ReactNode => {
   );
 };
 
-/**
- * Whether it is set up, in a few words: done (when), going (its steps
- * below), or not started; or that it couldn't be read (`progress`
- * undefined).
- */
+/** Whether it is set up, in a few words: done (when), going (its steps below), or not started. */
 const setUpFact = (
   client: ProvisioningView["client"],
-  progress: ProvisioningProgress | null | undefined
+  progress: ProvisioningProgress | null
 ): KeyValueItem => {
-  if (progress === undefined) {
-    return { id: "setup", label: "Set up", value: "Couldn’t be read just now" };
-  }
   if (progress?.state === "ready" && progress.readyAt !== null) {
     return {
       id: "setup",
@@ -576,7 +569,8 @@ const statusFacts = (
     },
     { id: "release", label: "Release", value: release },
     { id: "deploy", label: "Last deploy", value: lastDeployWords(deploy) },
-    setUpFact(client, progress),
+    // Left out while its steps couldn't be read: their part says so.
+    ...(progress === undefined ? [] : [setUpFact(client, progress)]),
   ];
 };
 

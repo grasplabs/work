@@ -10,10 +10,12 @@ import { useEffect, useEffectEvent, useRef } from "react";
  * Calls `read` `everyMs` after the last read ended, whether it worked or
  * failed, while the tab is seen; never while `everyMs` is null (nothing
  * moves: done, failed, or waiting on a person). Only one read at a time,
- * however long one takes: a read that failed is tried again once, at the
- * next turn, never at once. A hidden tab reads nothing, and reads at once
- * when it is seen again: a tab left open through a rollout shows where it
- * stands on coming back to it.
+ * however long one takes: a read that failed is tried again at the next
+ * turn, never at once. A pace that changes while a read is under way
+ * counts from the change, so the next read may come sooner after that
+ * one ended. A hidden tab reads nothing, and reads at once when it is
+ * seen again: a tab left open through a rollout shows where it stands on
+ * coming back to it.
  */
 export const usePoll = (
   read: () => Promise<void>,

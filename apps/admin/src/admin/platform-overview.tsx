@@ -40,7 +40,7 @@ import type { ChannelProgress } from "../rollout/progress.ts";
 import { Channels, openWords, RecentChanges } from "./channel-parts.tsx";
 import { LoadingLines, UnreadPart } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";
-import { PagePart } from "./page-part.tsx";
+import { PagePart, PartNote } from "./page-part.tsx";
 import { channelsId } from "./platform-nav.tsx";
 import { needWords, StandingMark } from "./platform-parts.tsx";
 import type { PlatformData } from "./platform-reads.ts";
@@ -279,14 +279,21 @@ const NeedsALook = ({
 }: {
   looked: Looked[];
   live: Live;
-  failures: readonly ImportFailure[];
+  /** Undefined when they couldn't be read: the list is then never said to be empty. */
+  failures: readonly ImportFailure[] | undefined;
 }) => (
   <PagePart description={lookLine(live)} id="needs-a-look" title="Needs a look">
-    {looked.length === 0 && failures.length === 0 ? (
+    {failures === undefined ? (
+      <PartNote>
+        Releases that didn’t import couldn’t be read just now.
+      </PartNote>
+    ) : null}
+    {failures?.length === 0 && looked.length === 0 ? (
       <NoneNeedsALook live={live} />
-    ) : (
+    ) : null}
+    {looked.length > 0 || (failures?.length ?? 0) > 0 ? (
       <ItemGroup aria-labelledby="needs-a-look" separated>
-        {failures.map((failure) => (
+        {(failures ?? []).map((failure) => (
           <Item asChild key={failure.releaseId} size="sm">
             <Link to="/platform/releases">
               <ItemContent>
@@ -336,7 +343,7 @@ const NeedsALook = ({
           </Item>
         ))}
       </ItemGroup>
-    )}
+    ) : null}
   </PagePart>
 );
 
@@ -421,7 +428,7 @@ export const PlatformOverview = ({
           <UnreadPagePart id="needs-a-look" title="Needs a look" />
         ) : (
           <NeedsALook
-            failures={platform?.importFailures ?? []}
+            failures={platform?.importFailures}
             live={live}
             looked={looked}
           />
