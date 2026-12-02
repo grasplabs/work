@@ -63,7 +63,10 @@ const fakeAiProviders = ({
   platform = [],
   graspAvailable = false,
   savedDuringTest,
+  small: initialSmall = null,
 }: {
+  /** The model chosen for small tasks; none for Automatic. */
+  small?: string | null;
   /** Whether this deployment has Grasp's key for Grasp's AI. */
   graspAvailable?: boolean;
   /** A key another admin saves for the same provider while a test runs. */
@@ -97,6 +100,20 @@ const fakeAiProviders = ({
     listed(provider, "sk-old-key-0000", null, status)
   );
   let choice: AiModelChoiceNow | null = initial;
+  let small = initialSmall;
+  /** Whether `model` is of a provider connected, and still in its catalog. */
+  const offeredNow = (model: string) =>
+    providers.some((provider) =>
+      provider.models.some((each) => each.model === model)
+    );
+  /** As core's Automatic: the cheapest of the default's provider, here the first of its catalog. */
+  const automatic = (): string | null => {
+    const main = choice?.defaultModel ?? choice?.fallbacks[0];
+    const provider = providers.find(
+      (each) => main?.startsWith(`${each.provider}/`) === true
+    );
+    return main === undefined ? null : (provider?.models[0]?.model ?? main);
+  };
   const api = {
     list: async (): Promise<AiProvidersListing> => {
       await Promise.resolve();
@@ -119,6 +136,11 @@ const fakeAiProviders = ({
           models: catalogs[provider],
         })),
         choice,
+        small: {
+          chosen: small,
+          usable: small !== null && offeredNow(small),
+          automatic: automatic(),
+        },
         platform,
       };
     },
@@ -156,6 +178,11 @@ const fakeAiProviders = ({
       await Promise.resolve();
       asked.push(["models", next]);
       choice = next;
+    },
+    setSmallModel: async (next: string | null): Promise<void> => {
+      await Promise.resolve();
+      asked.push(["small", next]);
+      small = next;
     },
     setSource: async (next: AiSource): Promise<void> => {
       await Promise.resolve();
@@ -802,6 +829,44 @@ describe("Settings › AI providers", () => {
     expect(
       document.querySelector('ol[aria-label="Fallbacks"]')?.textContent
     ).toContain("GPT-5 mini");
+  });
+
+  it("chooses the model for small tasks: Automatic, named by the model it goes to, or one of the connected providers'; one that can't be used stays shown, with a warning", async () => {
+    const { api, asked } = fakeAiProviders({
+      connected: [{ provider: "anthropic" }, { provider: "openai" }],
+      choice: { defaultModel: "openai/gpt-5.4", fallbacks: [] },
+    });
+    await shown(api);
+    const automatic = shownIn(choice("Model for small tasks"));
+
+    await pick("Model for small tasks", "Claude Haiku 4.5");
+    const chosen = shownIn(choice("Model for small tasks"));
+    await pick("Model for small tasks", "Automatic (GPT-5 mini)");
+    await pick("Model for small tasks", "Claude Haiku 4.5");
+    const warnedWhileUsable = text().includes("isn't available anymore");
+    await deleteKey("Anthropic");
+
+    expect({
+      automatic,
+      chosen,
+      warnedWhileUsable,
+      afterRemoval: shownIn(choice("Model for small tasks")),
+      warned: text().includes(
+        "The model you chose for small tasks isn't available anymore, so Automatic is used."
+      ),
+      small: asked.filter(([what]) => what === "small"),
+    }).toStrictEqual({
+      automatic: "Automatic (GPT-5 mini)",
+      chosen: "Claude Haiku 4.5",
+      warnedWhileUsable: false,
+      afterRemoval: "Claude Haiku 4.5",
+      warned: true,
+      small: [
+        ["small", "anthropic/claude-haiku-4-5"],
+        ["small", null],
+        ["small", "anthropic/claude-haiku-4-5"],
+      ],
+    });
   });
 
   it("replaces a key, and deletes it once the admin confirms the hold", async () => {

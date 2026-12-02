@@ -128,6 +128,7 @@ const aiOf = ({ ready }: { ready: boolean }): AiReadiness => {
         : [],
       offered: [anthropic],
       choice: null,
+      small: { chosen: null, usable: false, automatic: null },
       platform: [],
     },
   };
