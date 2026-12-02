@@ -12,7 +12,6 @@ import {
   clientResources,
   clients,
 } from "../src/db/schema.ts";
-import { mappedRoute } from "../src/deploy/router.ts";
 import { clientInventory } from "../src/hosting/inventory.ts";
 import {
   deletePlacedClient,
@@ -43,6 +42,7 @@ import {
   runs,
   codeOf,
   offboardedDaysAgo,
+  mappedRoute,
 } from "./client-provision-harness.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { clientScripts } from "./grasp-account.ts";

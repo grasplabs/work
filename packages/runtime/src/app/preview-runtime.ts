@@ -95,18 +95,48 @@ const pageStyle = (): HTMLStyleElement => {
 };
 
 /**
+ * Answers the one ask on `picturePort` with a picture of the page, or
+ * null where it draws none, then closes it.
+ */
+const answerPicture = (picturePort: MessagePort): void => {
+  picturePort.addEventListener(
+    "message",
+    () => {
+      void (async () => {
+        try {
+          const { takePicture } = await import("./page-picture.ts");
+          const picture = await takePicture();
+          picturePort.postMessage(picture, [picture.bytes]);
+        } catch {
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a MessagePort takes no origin
+          picturePort.postMessage(null);
+        } finally {
+          picturePort.close();
+        }
+      })();
+    },
+    { once: true }
+  );
+  picturePort.start();
+};
+
+/**
  * Runs the preview's pages as `runPage` runs an App's, registering
  * their components with Refresh once their modules have evaluated, before
  * they first render, and taking the draft's updates once they have
- * rendered.
+ * rendered. With `picturePort`, it answers that port's ask for a picture.
  */
 export const runPage = async (
   port: MessagePort,
   entry: string,
   start: PageStart,
   filePort: MessagePort,
-  linkPort: MessagePort
+  linkPort: MessagePort,
+  picturePort?: MessagePort
 ): Promise<void> => {
+  if (picturePort !== undefined) {
+    answerPicture(picturePort);
+  }
   const pages: unknown = await import(pageRuntimeModule);
   if (!isPageRuntime(pages)) {
     throw new Error("The preview kit has no page runtime.");

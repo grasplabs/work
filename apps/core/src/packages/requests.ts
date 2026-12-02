@@ -30,7 +30,7 @@ import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import { dependencyRequests, users } from "../db/core/schema.ts";
 import { isUniqueViolation } from "../db/d1.ts";
-import { preparePreview } from "../drafts.ts";
+import { packagesApproved } from "../drafts.ts";
 import {
   callObject,
   channelConversation,
@@ -563,9 +563,10 @@ export const decideDependency = async (
     throw dependencyErrors.create("dependency.stale");
   }
   await tellChats(env, decided, status);
-  // What the App's draft builds with changed: its preview builds it anew.
+  // What the App's draft builds with changed: its preview builds it anew,
+  // and again once their types are ready.
   if (approved && subject.type === "app") {
-    waitUntil(preparePreview(env, subject.id, { packages: true }));
+    waitUntil(packagesApproved(env, subject.id, graphHash));
   }
   return await toRequest(env, decided);
 };

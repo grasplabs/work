@@ -1,3 +1,7 @@
+import {
+  clientIdProblem,
+  maxClientIdLength,
+} from "@grasp-os/shared/deployer/client-id";
 import type { FlowPreset } from "@grasp-os/shared/onboarding-flow";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -27,12 +31,11 @@ import {
 import { useEffect, useState } from "react";
 
 import { PageLoading } from "../admin/failure.tsx";
+import { HostingChoice } from "../admin/hosting-choice.tsx";
 import { domainOfEmail, slugOf } from "../admin/new-organization.ts";
 import { OnboardingChoice } from "../admin/onboarding-choice.tsx";
 import { AdminPage } from "../admin/page.tsx";
-import { HostingChoice } from "../hosting/hosting-choice.tsx";
 import type { OrganizationHosting } from "../hosting/organization.ts";
-import { clientIdProblem, maxClientIdLength } from "../provision/client-id.ts";
 import {
   checkClientIdFn,
   detectSignInFn,

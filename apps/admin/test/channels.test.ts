@@ -1,3 +1,5 @@
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import { weekdays } from "@grasp-os/shared/deployer/weekdays";
 import { env } from "cloudflare:workers";
 import { and, asc, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -18,7 +20,6 @@ import {
   rollouts,
 } from "../src/db/schema.ts";
 import { PlacementError, placeAndProvision } from "../src/hosting/placement.ts";
-import type { Channel } from "../src/rollout/channel-ids.ts";
 import {
   deployOutsideWindow,
   resumeRollout,
@@ -30,7 +31,6 @@ import { RolloutError } from "../src/rollout/errors.ts";
 import { rolloutLimits } from "../src/rollout/plan.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
-import { weekdays } from "../src/rollout/weekdays.ts";
 import type { MaintenanceWindow } from "../src/rollout/windows.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";

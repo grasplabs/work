@@ -5,6 +5,7 @@
  * API), live, as staff leave it once its operation is done
  * (src/hosting/operation.ts).
  */
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -22,7 +23,6 @@ import {
   ensureStageDestination,
   stageDestinationId,
 } from "../src/hosting/placement.ts";
-import type { Channel } from "../src/rollout/channel-ids.ts";
 import { claimRun } from "../src/runners.ts";
 import type { AccountState, CoreState } from "./cloudflare-api-kit.ts";
 import type { fakeCloudflareApi } from "./cloudflare-api.ts";

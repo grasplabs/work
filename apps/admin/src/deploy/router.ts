@@ -233,17 +233,6 @@ const storedEntry = async (
 };
 
 /**
- * The entry the router's map has for `hostname`: the client and core it
- * routes to, and the generation it derives the router secret from; null
- * when it has none.
- */
-export const mappedRoute = async (
-  hosts: RouterHosts,
-  hostname: string
-): Promise<RouterHost | null> =>
-  await storedEntry(hosts, routerHostKey(hostname));
-
-/**
  * The secrets generation the router's map has for `hostname`, which the
  * router derives the secret it sends core from; null when it has none.
  */

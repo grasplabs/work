@@ -152,12 +152,17 @@
     { "binding": "ROUTER_HOSTS", "id": "router-hosts-namespace" },
   ],
   // The clients' Workers for Platforms namespace, as the router binds it
-  // (@grasp-os/shared/names, `clientsNamespace`): how the admin
-  // reaches a client's core there, to check it before its hostname goes in
-  // the map and to ask it what staff read (src/clients/core-address.ts).
+  // (@grasp-os/shared/names, `clientsNamespace`): how the deploys reach a
+  // client's core there, to check it before its hostname goes in the map
+  // (src/clients/core-address.ts).
   "dispatch_namespaces": [
     { "binding": "DISPATCHER", "namespace": "grasp-clients" },
   ],
+  // The router (@grasp-os/shared/names, `platformWorkerName`): how the
+  // admin calls an organization's core, as everyone's request reaches it,
+  // the router finding it by hostname and adding its secret
+  // (src/clients/client-core.ts).
+  "services": [{ "binding": "ROUTER", "service": "grasp-router" }],
   // What provisioning and releases need from the account's Secrets Store
   // (src/deploy/context.ts): the deployer's token, with deploy permissions
   // only, on every hosting destination's account (Zone and Email Sending
@@ -379,6 +384,7 @@
           "namespace": "grasp-clients-staging",
         },
       ],
+      "services": [{ "binding": "ROUTER", "service": "grasp-router-staging" }],
       "secrets_store_secrets": [
         {
           "binding": "DEPLOYER_API_TOKEN",

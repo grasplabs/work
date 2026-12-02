@@ -1,6 +1,6 @@
 import type { Channel } from "./channel-ids.ts";
 
-/** A release channel, as the admin names it (src/rollout/channels.ts). */
+/** A release channel, as the admin names it (apps/admin/src/rollout/channels.ts). */
 export const channelWords: Readonly<Record<Channel, string>> = {
   edge: "Edge",
   beta: "Beta",

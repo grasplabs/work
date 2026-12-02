@@ -228,11 +228,11 @@ export interface CoreState {
    */
   adminHeld?: () => Promise<void>;
   /**
-   * What its core does once any request arrives, before answering it:
-   * waits, as a slow core does. A request whose caller gives up first
-   * ends then, as fetch's does.
+   * What its core does once any request arrives (at `url`), before
+   * answering it: waits, as a slow core does. A request whose caller
+   * gives up first ends then, as fetch's does.
    */
-  held?: () => Promise<void>;
+  held?: (url: URL) => Promise<void>;
   /** The staff members its core answered a snapshot to, as each signed request named them. */
   adminReaders: string[];
   /**

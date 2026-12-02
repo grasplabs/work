@@ -7,10 +7,9 @@
  * one batch (src/rollout/channels.ts). Plain data, for the pages and the
  * server alike.
  */
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import { releaseIdSchema } from "@grasp-os/shared/release-id";
 import { z } from "zod";
-
-import { channelIds } from "./channel-ids.ts";
 
 export const changeSchema = z.discriminatedUnion("action", [
   z.object({

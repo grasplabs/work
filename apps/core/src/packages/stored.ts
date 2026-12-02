@@ -1,5 +1,6 @@
 import { chunkBytes } from "@grasp-os/shared/chunks";
 import { sha512Integrity, toBase64 } from "@grasp-os/shared/encoding";
+import { log } from "@grasp-os/shared/log";
 import {
   megabytes,
   packageErrors,
@@ -12,6 +13,7 @@ import {
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
+  PackageTypesLock,
   StoredBlob,
   StoredPackage,
 } from "@grasp-os/shared/packages";
@@ -195,9 +197,8 @@ const ended = async (
   }
 };
 
-/** Where a stored blob is streaming to, and the seal referencing it there. */
-interface Upload {
-  seal: string;
+/** Where a blob is streaming to. */
+export interface Upload {
   writer: WritableStreamDefaultWriter<Uint8Array>;
   /**
    * How the upload ended, read once the blob is written: observed from
@@ -206,6 +207,42 @@ interface Upload {
    */
   done: Promise<{ failed: false } | { failed: true; error: unknown }>;
 }
+
+/**
+ * A blob of `size` bytes streaming into `files` at `key` as it is written,
+ * checked by storage against `sha256`: the very bytes it names, or storage
+ * refuses them. Its writer is closed once all of it is written, and
+ * aborted (`abortUpload`) should what writes it fail.
+ */
+export const startUpload = (
+  files: Pick<R2Bucket, "put">,
+  key: string,
+  size: number,
+  sha256: string
+): Upload => {
+  const { readable, writable } = new FixedLengthStream(size);
+  return {
+    writer: writable.getWriter(),
+    done: ended(files.put(key, readable, { sha256 })),
+  };
+};
+
+/** Waits for `upload`, written whole and closed: throws what storage said. */
+export const finishUpload = async (upload: Upload): Promise<void> => {
+  await upload.writer.close();
+  const put = await upload.done;
+  if (put.failed) {
+    throw put.error;
+  }
+};
+
+/** Stops `upload` for `error`, leaving nothing kept. */
+export const abortUpload = async (
+  upload: Upload,
+  error: unknown
+): Promise<void> => {
+  await Promise.allSettled([upload.writer.abort(error), upload.done]);
+};
 
 /**
  * Version `locked`, its tarball checked, unpacked by `runner`'s package
@@ -224,7 +261,7 @@ const storePackage = async (
 ): Promise<StoredBlob> => {
   const { key, integrity } = locked;
   let said: StoredBlob | undefined;
-  let upload: Upload | undefined;
+  let upload: (Upload & { seal: string }) | undefined;
   let received = 0;
   // The blob's last pieces, from where its index starts: checked here.
   const tail: Uint8Array[] = [];
@@ -242,12 +279,9 @@ const storePackage = async (
     if (keep) {
       const seal = newSeal();
       const at = await referencedArtifactKey(env, seal, said.sha256);
-      const { readable, writable } = new FixedLengthStream(said.size);
       upload = {
         seal,
-        writer: writable.getWriter(),
-        // The very bytes their SHA-256 names, or storage refuses them.
-        done: ended(env.FILES.put(at, readable, { sha256: said.sha256 })),
+        ...startUpload(env.FILES, at, said.size, said.sha256),
       };
     }
   };
@@ -302,11 +336,7 @@ const storePackage = async (
       throw new Error("The package builder's blob isn't what it said.");
     }
     if (upload !== undefined) {
-      await upload.writer.close();
-      const put = await upload.done;
-      if (put.failed) {
-        throw put.error;
-      }
+      await finishUpload(upload);
       const row = {
         sealId: upload.seal,
         format: storedPackageFormat,
@@ -326,15 +356,15 @@ const storePackage = async (
     return said;
   } catch (error) {
     if (upload !== undefined) {
-      await Promise.allSettled([upload.writer.abort(error), upload.done]);
+      await abortUpload(upload, error);
     }
     throw error;
   }
 };
 
-/** The versions of `lock`, by key, sorted, each with the names it depends on there. */
-const lockedOf = (lock: GraspLock): Locked[] =>
-  Object.entries(lock.packages)
+/** The versions of `packages` (a lock's, or its types-only part's), by key, sorted, each with the names it depends on there. */
+const lockedOf = (packages: GraspLock["packages"]): Locked[] =>
+  Object.entries(packages)
     .toSorted(([a], [b]) => (a < b ? -1 : 1))
     .map(([key, { name, version, integrity, dependencies }]) => ({
       key,
@@ -356,7 +386,7 @@ export const checkStorable = async (
   whose: string,
   lock: GraspLock
 ): Promise<void> => {
-  const locked = lockedOf(lock);
+  const locked = lockedOf(lock.packages);
   const stored = await storedOf(
     env,
     locked.map(({ integrity }) => integrity)
@@ -402,7 +432,7 @@ export const storedPackagesOf = async (
   whose: string,
   lock: GraspLock
 ): Promise<Map<string, Stored>> => {
-  const locked = lockedOf(lock);
+  const locked = lockedOf(lock.packages);
   const integrities = locked.map(({ integrity }) => integrity);
   let stored = await storedOf(env, integrities);
   const missing = locked.filter(({ integrity }) => !stored.has(integrity));
@@ -432,18 +462,74 @@ export const storedPackagesOf = async (
 };
 
 /**
- * Drops the rows of `keys` of `lock`, read back other than stored: the
+ * Each package of an approved graph's types-only part (`types`) as stored,
+ * by `name@version`,
+ * storing those that aren't yet, one at a time, for `whose`: what the type
+ * check reads of them, their declaration files. Stored whole, as any
+ * version, since another lock may run the same one. One that can't be
+ * stored for good (past a limit, or no longer served) is left out, logged:
+ * its types are then missing, and what needs them is typed loosely, never
+ * refused. Anything else (connect down, busy) fails the call, as for the
+ * code: nothing is kept without those types, and the next check asks again.
+ */
+export const storedTypesOnlyOf = async (
+  env: StoredEnv,
+  whose: string,
+  types: PackageTypesLock
+): Promise<Map<string, Stored>> => {
+  const locked = lockedOf(types.packages);
+  const integrities = locked.map(({ integrity }) => integrity);
+  let stored = await storedOf(env, integrities);
+  const missing = locked.filter(({ integrity }) => !stored.has(integrity));
+  const runner = missing.length === 0 ? undefined : platformRunner(env, whose);
+  for (const version of missing) {
+    if (runner !== undefined) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one store at a time: each holds a tarball
+        const tarball = await tarballOf(env, version);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await storePackage(env, runner, version, tarball, true);
+      } catch (error) {
+        const why = packageErrors.codeOf(error);
+        if (
+          !(error instanceof StoreRefusedError) &&
+          why !== "package.not_found" &&
+          why !== "package.too_large"
+        ) {
+          throw error;
+        }
+        log.warn("packages.types_not_stored", {
+          package: version.key,
+          code: packageErrors.codeOf(error) ?? "package.store_refused",
+        });
+      }
+    }
+  }
+  if (missing.length > 0) {
+    stored = await storedOf(env, integrities);
+  }
+  return new Map(
+    locked.flatMap(({ key, integrity }) => {
+      const one = stored.get(integrity);
+      return one === undefined ? [] : [[key, one] as const];
+    })
+  );
+};
+
+/**
+ * Drops the rows of `keys` of `packages` (a lock's, with its types-only
+ * part's where they were read too), read back other than stored: the
  * next build stores each again from its tarball. Their seals' references,
  * which no row names then, go with the retention sweep, and their
  * artifacts once nothing else names them (sealed-artifacts.ts).
  */
 export const forgetStored = async (
   env: StoredEnv,
-  lock: GraspLock,
+  packages: GraspLock["packages"],
   keys: readonly string[]
 ): Promise<void> => {
   const integrities = keys.flatMap((key) => {
-    const integrity = lock.packages[key]?.integrity;
+    const integrity = packages[key]?.integrity;
     return integrity === undefined ? [] : [integrity];
   });
   await drizzle(env.DB)

@@ -31,7 +31,7 @@ export { isDesignRule } from "./diagnostic.ts";
 export type { Diagnostic } from "./diagnostic.ts";
 export { withTypeCheck } from "./checked-build.ts";
 export type { TypeCheckPlan, Unchecked } from "./checked-build.ts";
-export type { TypeCheckRequest } from "./type-check.ts";
+export type { PackageTypes, TypeCheckRequest } from "./type-check.ts";
 export type { KitFiles, KitModules } from "./kit.ts";
 export { expressionTypeCheck } from "./expression-types.ts";
 export type {

@@ -151,7 +151,7 @@ const textBindings = (config: Json): Env => {
   return env;
 };
 
-/** Its D1 databases, R2 buckets, KV namespaces and dispatch namespaces. */
+/** Its D1 databases, R2 buckets, KV namespaces, dispatch namespaces and the Workers it binds. */
 const storageBindings = (config: Json, inputs: DeployInputs): Env => {
   const env: Env = {};
   for (const database of list(config.d1_databases)) {
@@ -176,6 +176,11 @@ const storageBindings = (config: Json, inputs: DeployInputs): Env => {
   for (const namespace of list(config.dispatch_namespaces)) {
     env[text(namespace.binding)] = bindings.dispatchNamespace({
       namespace: text(namespace.namespace),
+    });
+  }
+  for (const service of list(config.services)) {
+    env[text(service.binding)] = bindings.worker({
+      worker: text(service.service),
     });
   }
   return env;

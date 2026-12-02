@@ -143,6 +143,18 @@ const derivedSecrets: Readonly<Record<string, readonly DerivedSecret[]>> = {
 };
 
 /**
+ * The generation `client`'s core and the router's map are at: the one
+ * before a raised generation, until the deploy that publishes it makes it
+ * live (`rotationLiveAt`, set as the map takes the new one); during that
+ * deploy core holds both (`previous`).
+ */
+export const liveGeneration = ({
+  generation,
+  rotationLiveAt,
+}: Pick<ClientGeneration, "generation" | "rotationLiveAt">): number =>
+  generation > 1 && rotationLiveAt === null ? generation - 1 : generation;
+
+/**
  * Client `clientId`'s admin call secret at `generation`, as its core has
  * it: what the admin signs every call to core with keys derived from
  * (src/clients/core-report.ts).

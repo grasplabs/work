@@ -5,7 +5,6 @@ import { z } from "zod";
 
 import { auditEvents, clientProvisions, clients } from "../src/db/schema.ts";
 import { rotateClientSecrets } from "../src/deploy/rotation.ts";
-import { mappedRoute } from "../src/deploy/router.ts";
 import {
   operationPhases,
   runClientProvision,
@@ -29,6 +28,7 @@ import {
   scriptsOf,
   setUp,
   token,
+  mappedRoute,
 } from "./client-provision-harness.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { envelope } from "./cloudflare-api-kit.ts";
