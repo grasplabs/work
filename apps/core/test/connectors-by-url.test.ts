@@ -631,7 +631,8 @@ describe("a connector made from a URL", slow, () => {
     const [before, after] = results.map(({ text }): unknown =>
       JSON.parse(String(readResult(text).returned))
     );
-    const someAccount: unknown = expect.any(String);
+    // A connection to a connector names no account (connect's
+    // connector-providers.ts `ownAccount`): none, open to them or not.
     const closed = {
       name: "Linear",
       provider: id,
@@ -648,13 +649,13 @@ describe("a connector made from a URL", slow, () => {
         listed: [
           {
             name: connectionId,
-            account: someAccount,
+            account: null,
             resource: null,
             tools: { "read-company": 1 },
           },
         ],
         closed: [],
-        offered: [{ account: someAccount }],
+        offered: [{ account: null }],
       },
     });
   });
