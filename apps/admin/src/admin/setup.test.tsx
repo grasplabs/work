@@ -116,6 +116,12 @@ const partOf = (id: string): string | null =>
   document.querySelector(`section[aria-labelledby="${id}"]`)?.textContent ??
   null;
 
+/** Whether the Setup's part headed `id` shows a value still on its way. */
+const waitsIn = (id: string): boolean =>
+  document.querySelector(
+    `section[aria-labelledby="${id}"] [aria-busy="true"]`
+  ) !== null;
+
 /** Presses Try again in the Setup's part headed `id`, and lets the page come to rest. */
 const tryAgainIn = async (id: string) => {
   await act(() => {
@@ -551,7 +557,12 @@ describe("an organization's Setup", () => {
       { rest: false }
     );
     await until(() => page.main().includes("Read what runs"));
-    const healthWhileAsked = partOf("stands");
+    const healthWhileAsked = {
+      waits: waitsIn("stands"),
+      said: ["Healthy", "Needs a look"].map((words) =>
+        partOf("stands")?.includes(words)
+      ),
+    };
 
     // Staff read what runs before its core answered the page.
     await act(() => {
@@ -567,16 +578,14 @@ describe("an organization's Setup", () => {
       kept: page.main().includes("In sync: it runs what the admin made live"),
       liveReads: page.calls.filter(({ fn }) => fn === "fetchClientLive").length,
       stephen: page.main().includes("One of Stephen's signals is over its bar"),
-      // Never Healthy while its core is asked, then Needs a look.
-      healthWhileAsked: ["Healthy", "Needs a look"].map((words) =>
-        healthWhileAsked?.includes(words)
-      ),
+      // Waiting, never Healthy, while its core is asked; then Needs a look.
+      healthWhileAsked,
       health: partOf("stands")?.includes("Needs a look"),
     }).toStrictEqual({
       kept: true,
       liveReads: 1,
       stephen: true,
-      healthWhileAsked: [false, false],
+      healthWhileAsked: { waits: true, said: [false, false] },
       health: true,
     });
   });
@@ -599,7 +608,12 @@ describe("an organization's Setup", () => {
       { rest: false }
     );
     await until(() => opened.main().includes("How it stands"));
-    const whileAsked = partOf("stephen");
+    const whileAsked = {
+      waits: waitsIn("stephen"),
+      unread: partOf("stephen")?.includes(
+        "Stephen’s numbers can’t be read right now."
+      ),
+    };
     answer.resolve(null);
     await settle();
     const unreachable = async (error: "timeout" | "refused") => {
@@ -613,7 +627,7 @@ describe("an organization's Setup", () => {
 
     const unread = "Stephen’s numbers can’t be read right now.";
     expect({
-      whileAsked: whileAsked?.includes(unread),
+      whileAsked,
       timedOut: timedOut.stephen?.includes(unread),
       refused: refused.stephen?.includes(unread),
       // Health says what the admin itself knows: its Stephen group says what can't be read.
@@ -621,7 +635,7 @@ describe("an organization's Setup", () => {
         stands?.includes("Healthy")
       ),
     }).toStrictEqual({
-      whileAsked: false,
+      whileAsked: { waits: true, unread: false },
       timedOut: true,
       refused: true,
       health: [true, true],

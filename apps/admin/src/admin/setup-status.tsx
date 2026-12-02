@@ -39,7 +39,6 @@ import {
 } from "@grasp-os/ui/components/item";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
-import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import {
   Table,
   TableBody,
@@ -73,7 +72,7 @@ import { thenRefresh, useAction } from "../use-action.ts";
 import { aiStatusLine, graspAiLine } from "./ai-status-words.ts";
 import { UnreadSection } from "./failure.tsx";
 import { formatTime } from "./format.ts";
-import { useOrgRead } from "./organization.tsx";
+import { useOrgReadNow } from "./organization.tsx";
 import { attentionWords } from "./platform-parts.tsx";
 import { ProvisioningProgressView, ReadySteps } from "./progress-view.tsx";
 import { partValue } from "./settled.tsx";
@@ -155,25 +154,32 @@ const chatNeedsOf = (setup: ClientSetup): PlatformNeed[] => {
 };
 
 /**
- * How a live company's Stephen fares, as its core answers its page now
- * (`useOrgRead`): its signals; `unread` while its core doesn't answer or
- * refuses the read; null for a company not live, or a core that doesn't
- * count Stephen yet.
+ * How a live company's Stephen fares: his signals; `waiting` while its
+ * core is asked; `unread` while it doesn't answer or refuses the read;
+ * null for a company not live, or a core that doesn't count Stephen yet.
  */
-const useStephen = (setup: ClientSetup): StephenSignals | "unread" | null => {
-  const { admin } = useOrgRead();
+type Stephen = StephenSignals | "waiting" | "unread" | null;
+
+/** How a live company's Stephen fares, as its core answers its page now (`useOrgReadNow`). */
+const useStephen = (setup: ClientSetup): Stephen => {
+  const read = useOrgReadNow();
   if (setup.provisioning.client?.status !== "active") {
     return null;
   }
-  return admin.state === "answered" ? signalsOf(admin.snapshot) : "unread";
+  if (read === null) {
+    return "waiting";
+  }
+  return read.admin.state === "answered"
+    ? signalsOf(read.admin.snapshot)
+    : "unread";
 };
 
 /** A look at Stephen, when one of his signals is over its bar. */
-const stephenNeedsOf = (
-  stephen: StephenSignals | "unread" | null
-): PlatformNeed[] => {
+const stephenNeedsOf = (stephen: Stephen): PlatformNeed[] => {
   const over =
-    stephen === null || stephen === "unread" ? 0 : overBars(stephen).size;
+    stephen === null || typeof stephen === "string"
+      ? 0
+      : overBars(stephen).size;
   return over > 0 ? [{ kind: "stephen", over }] : [];
 };
 
@@ -513,33 +519,6 @@ const standingTones: Readonly<Record<Standing, BadgeVariant>> = {
   offboarded: "default",
 };
 
-/** Its health, as a badge. */
-const HealthBadge = ({ standing }: { standing: Standing }) => (
-  <Badge dot variant={standingTones[standing]}>
-    {standingWords[standing]}
-  </Badge>
-);
-
-/**
- * Its health once its core answered: needing a look when its Stephen
- * does, else as the admin knows it; as the admin knows it too while his
- * numbers can't be read, which his group says.
- */
-const AnsweredHealth = ({
-  setup,
-  needs,
-}: {
-  setup: ClientSetup;
-  needs: PlatformNeed[];
-}) => (
-  <HealthBadge
-    standing={standingOf(setup, [
-      ...needs,
-      ...stephenNeedsOf(useStephen(setup)),
-    ])}
-  />
-);
-
 /** Its last deploy, in a few words: its release, how it ended, and when it started. */
 const lastDeployWords = (deploy: ClientSetup["deploy"]): ReactNode => {
   if (deploy === null) {
@@ -574,16 +553,19 @@ const setUpFact = (
   return { id: "setup", label: "Set up", value };
 };
 
-/** Its address, health, release and channel, last deploy and setting up, as facts. */
+/**
+ * Its address, health, release and channel, last deploy and setting up,
+ * as facts: its health as `standing`, or `waiting` while that waits on its
+ * core's answer.
+ */
 const statusFacts = (
   clientId: string,
   setup: ClientSetup,
-  needs: PlatformNeed[],
+  standing: Standing | "waiting",
   progress: ProvisioningProgress | null | undefined
 ): KeyValueItem[] => {
   const { provisioning, deploy } = setup;
   const { client } = provisioning;
-  const standing = standingOf(setup, needs);
   const runs = releaseOf(setup);
   const pinned = client?.pinnedReleaseId ?? null;
   let release = runs ?? "Nothing live yet";
@@ -594,20 +576,17 @@ const statusFacts = (
         : `${runs} on ${channelWords[client.channel]}${pinned === null ? "" : ", pinned"}`;
   }
   return [
-    {
-      id: "health",
-      label: "Health",
-      // Healthy by what the admin knows waits for how its Stephen fares,
-      // which may still say it needs a look: never green, then amber.
-      value:
-        standing === "healthy" ? (
-          <Suspense fallback={<Skeleton />}>
-            <AnsweredHealth needs={needs} setup={setup} />
-          </Suspense>
-        ) : (
-          <HealthBadge standing={standing} />
-        ),
-    },
+    standing === "waiting"
+      ? { id: "health", label: "Health", value: "", loading: true }
+      : {
+          id: "health",
+          label: "Health",
+          value: (
+            <Badge dot variant={standingTones[standing]}>
+              {standingWords[standing]}
+            </Badge>
+          ),
+        },
     {
       id: "address",
       label: "Address",
@@ -686,86 +665,32 @@ const AiPart = ({ status }: { status: Promise<AiStatusReport | null> }) => (
   </Group>
 );
 
-/** A need as a row, with what to do about it. */
-const NeedItems = ({
-  clientId,
-  needs,
-}: {
-  clientId: string;
-  needs: PlatformNeed[];
-}) =>
-  needs.map((need) => (
-    <Item key={need.kind}>
-      <ItemContent>
-        <ItemTitle>{needWords(need)}</ItemTitle>
-      </ItemContent>
-      <ItemActions>
-        <NeedAction clientId={clientId} need={need} />
-      </ItemActions>
-    </Item>
-  ));
-
-/** A look at its Stephen, once its core answered: rows of its own. */
-const StephenNeedItems = ({
-  clientId,
-  setup,
-}: {
-  clientId: string;
-  setup: ClientSetup;
-}) => (
-  <NeedItems clientId={clientId} needs={stephenNeedsOf(useStephen(setup))} />
-);
-
-/** What needs a look, headed. */
-const NeedsGroup = ({ children }: { children: ReactNode }) => (
-  <Group id="needs" title="What needs a look">
-    <ItemGroup aria-labelledby="needs" separated>
-      {children}
-    </ItemGroup>
-  </Group>
-);
-
-/** Its Stephen alone needing a look, once its core answered. */
-const StephenNeedsGroup = ({
-  clientId,
-  setup,
-}: {
-  clientId: string;
-  setup: ClientSetup;
-}) => {
-  const needs = stephenNeedsOf(useStephen(setup));
-  return needs.length === 0 ? null : (
-    <NeedsGroup>
-      <NeedItems clientId={clientId} needs={needs} />
-    </NeedsGroup>
-  );
-};
-
 /**
- * What needs someone at Grasp, each a row with what to do about it: what
- * the admin knows at once, and a look at its Stephen once its core
- * answered, under its own Suspense, so the rows shown never change.
+ * What needs someone at Grasp, each a row with what to do about it: a look
+ * at its Stephen added last, as its core answers, so no row shown moves.
  */
 const NeedsPart = ({
   clientId,
   needs,
-  setup,
 }: {
   clientId: string;
   needs: PlatformNeed[];
-  setup: ClientSetup;
 }) =>
-  needs.length === 0 ? (
-    <Suspense fallback={null}>
-      <StephenNeedsGroup clientId={clientId} setup={setup} />
-    </Suspense>
-  ) : (
-    <NeedsGroup>
-      <NeedItems clientId={clientId} needs={needs} />
-      <Suspense fallback={null}>
-        <StephenNeedItems clientId={clientId} setup={setup} />
-      </Suspense>
-    </NeedsGroup>
+  needs.length === 0 ? null : (
+    <Group id="needs" title="What needs a look">
+      <ItemGroup aria-labelledby="needs" separated>
+        {needs.map((need) => (
+          <Item key={need.kind}>
+            <ItemContent>
+              <ItemTitle>{needWords(need)}</ItemTitle>
+            </ItemContent>
+            <ItemActions>
+              <NeedAction clientId={clientId} need={need} />
+            </ItemActions>
+          </Item>
+        ))}
+      </ItemGroup>
+    </Group>
   );
 
 /** How its Stephen fares, while its core is asked. */
@@ -781,13 +706,16 @@ const StephenLoading = () => (
 
 /**
  * How its Stephen fares in the chat apps, as its core answers its page
- * now: a fact a signal, the ones over their bar marked; that they can't be
- * read while its core doesn't answer or refuses.
+ * now: a fact a signal, the ones over their bar marked; waiting while its
+ * core is asked; that they can't be read while it doesn't answer or
+ * refuses.
  */
-const StephenPart = ({ setup }: { setup: ClientSetup }) => {
-  const signals = useStephen(setup);
+const StephenPart = ({ signals }: { signals: Stephen }) => {
   if (signals === null) {
     return null;
+  }
+  if (signals === "waiting") {
+    return <StephenLoading />;
   }
   if (signals === "unread") {
     return (
@@ -1121,6 +1049,14 @@ export const Status = ({
   const lines = partValue(progress);
   const shown = lines !== undefined && lines !== null && showsProgress(lines);
   const going = shown && lines.state !== "ready";
+  const stephen = useStephen(setup);
+  const shownNeeds = [...needs, ...stephenNeedsOf(stephen)];
+  // Healthy by what the admin knows waits for how its Stephen fares, which
+  // may still say it needs a look: never green, then amber. While his
+  // numbers can't be read, as the admin knows it: his part says so.
+  const known = standingOf(setup, shownNeeds);
+  const health =
+    known === "healthy" && stephen === "waiting" ? "waiting" : known;
   return (
     <div {...stylex.props(styles.parts)}>
       <div {...stylex.props(active && styles.facts)}>
@@ -1135,7 +1071,7 @@ export const Status = ({
         >
           <KeyValueList
             divided
-            items={statusFacts(clientId, setup, needs, lines)}
+            items={statusFacts(clientId, setup, health, lines)}
             orientation="horizontal"
           />
           {/* For a day once every step is done, its steps and who is invited, folded. */}
@@ -1152,7 +1088,7 @@ export const Status = ({
         </Group>
         {active ? <AiPart status={aiStatus} /> : null}
       </div>
-      <NeedsPart clientId={clientId} needs={needs} setup={setup} />
+      <NeedsPart clientId={clientId} needs={shownNeeds} />
       {going ? (
         <ProvisioningProgressView progress={lines}>
           <StoppedAction clientId={clientId} needs={needs} setup={setup} />
@@ -1165,11 +1101,7 @@ export const Status = ({
         // Read again once what it runs changed: a deploy that ended.
         <LiveNumbers clientId={clientId} key={liveKeyOf(setup)} />
       ) : null}
-      {active ? (
-        <Suspense fallback={<StephenLoading />}>
-          <StephenPart setup={setup} />
-        </Suspense>
-      ) : null}
+      <StephenPart signals={stephen} />
       <WorkersPart clientId={clientId} setup={setup} />
     </div>
   );

@@ -59,7 +59,14 @@ import {
   useChildMatches,
   useRouter,
 } from "@tanstack/react-router";
-import { createContext, Fragment, Suspense, use, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  Suspense,
+  use,
+  useEffect,
+  useState,
+} from "react";
 import type { PropsWithChildren, ReactNode } from "react";
 
 import type { ClientAdmin } from "../clients/admin.ts";
@@ -142,6 +149,59 @@ export const useOrgRead = (): OrgRead => {
     );
   }
   return useSettled(read);
+};
+
+/** Whether `read` is still a read, rather than its answer. */
+const isUnderWay = (read: Deferred<OrgRead>): read is PromiseLike<OrgRead> =>
+  typeof Reflect.get(read, "then") === "function";
+
+/** Whether React marked `read` settled, as it does a thenable it read (`use`). */
+const isMarkedIn = (
+  read: PromiseLike<OrgRead>
+): read is PromiseLike<OrgRead> & { status: "fulfilled"; value: OrgRead } =>
+  Reflect.get(read, "status") === "fulfilled";
+
+/** `read` when it is in already: its answer, or a read React marked settled; else null. */
+const inAlready = (read: Deferred<OrgRead>): OrgRead | null => {
+  if (!isUnderWay(read)) {
+    return read;
+  }
+  return isMarkedIn(read) ? read.value : null;
+};
+
+/**
+ * What the page read of its organization's core as it stands now: null
+ * until it is in, never waiting for it, so a part that shows at once (a
+ * Setup) says what it can and adds the rest as the answer comes, without
+ * being swapped for anything. A newer read shows once it is in; until
+ * then, the one before.
+ */
+export const useOrgReadNow = (): OrgRead | null => {
+  const read = use(OrgReadContext);
+  if (read === null) {
+    throw new Error(
+      "What its core answers shows only on its organization's page."
+    );
+  }
+  const [now, setNow] = useState(() => inAlready(read));
+  useEffect(() => {
+    let current = true;
+    const answered = async () => {
+      try {
+        const answer = await read;
+        if (current) {
+          setNow(answer);
+        }
+      } catch {
+        // A read that fails is told by the page itself (`ReadNotes`).
+      }
+    };
+    void answered();
+    return () => {
+      current = false;
+    };
+  }, [read]);
+  return now;
 };
 
 /** The organization a section is of: only ever rendered under its page. */
