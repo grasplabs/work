@@ -501,7 +501,7 @@ export class ChatSession extends ConversationObject {
     // pi's turn, or a question being prepared that may carry it, which
     // holds the turn from before its first await (`#turn`).
     if (
-      (await this.activeTurn()) !== undefined ||
+      (await this.conversation.activeTurn()) !== undefined ||
       this.conversation.live !== undefined
     ) {
       throw agentErrors.create("agent.busy");
@@ -593,7 +593,7 @@ export class ChatSession extends ConversationObject {
         : undefined;
     if (
       this.conversation.live !== undefined ||
-      (await this.activeTurn()) !== undefined
+      (await this.conversation.activeTurn()) !== undefined
     ) {
       throw agentErrors.create("agent.busy");
     }
@@ -1024,7 +1024,7 @@ export class ChatSession extends ConversationObject {
     const listed = await this.conversation.transcript.listed();
     return (
       (listed !== undefined && listed.lastAt >= at) ||
-      (await this.activeTurn()) !== undefined
+      (await this.conversation.activeTurn()) !== undefined
     );
   }
 
@@ -1041,7 +1041,8 @@ export class ChatSession extends ConversationObject {
     await this.conversation.ownChat(personId);
     // pi's turn; or the question being prepared, whose stop is kept for it
     // as it is claimed.
-    const turnId = (await this.activeTurn()) ?? this.conversation.live?.id;
+    const turnId =
+      (await this.conversation.activeTurn()) ?? this.conversation.live?.id;
     if (turnId === undefined) {
       return false;
     }
@@ -1055,7 +1056,7 @@ export class ChatSession extends ConversationObject {
    */
   async sendNow(personId: string): Promise<void> {
     await this.conversation.ownChat(personId);
-    const turnId = await this.activeTurn();
+    const turnId = await this.conversation.activeTurn();
     if (turnId === undefined) {
       return;
     }
@@ -1583,10 +1584,6 @@ export class ChatSession extends ConversationObject {
     return await this.conversation.openCodeRun(...args);
   }
 
-  async closeCodeRun(...args: Parameters<AgentConversation["closeCodeRun"]>) {
-    return await this.conversation.closeCodeRun(...args);
-  }
-
   async endTurnRun(...args: Parameters<AgentConversation["endTurnRun"]>) {
     return await this.conversation.endTurnRun(...args);
   }
@@ -1595,16 +1592,8 @@ export class ChatSession extends ConversationObject {
     await this.conversation.codeRunOutput(...args);
   }
 
-  async runOutput(...args: Parameters<AgentConversation["runOutput"]>) {
-    return await this.conversation.runOutput(...args);
-  }
-
   async keepMade(...args: Parameters<AgentConversation["keepMade"]>) {
     await this.conversation.keepMade(...args);
-  }
-
-  codeRunRetention(...args: Parameters<AgentConversation["codeRunRetention"]>) {
-    return this.conversation.codeRunRetention(...args);
   }
 
   async turnGuard(...args: Parameters<AgentConversation["turnGuard"]>) {
@@ -1619,20 +1608,12 @@ export class ChatSession extends ConversationObject {
     return await this.conversation.run(...args);
   }
 
-  async queueQuestion(...args: Parameters<AgentConversation["queueQuestion"]>) {
-    return await this.conversation.queueQuestion(...args);
-  }
-
   async note(...args: Parameters<AgentConversation["note"]>) {
     await this.conversation.note(...args);
   }
 
   async decide(...args: Parameters<AgentConversation["decide"]>) {
     return await this.conversation.decide(...args);
-  }
-
-  async activeTurn(...args: Parameters<AgentConversation["activeTurn"]>) {
-    return await this.conversation.activeTurn(...args);
   }
 
   async turnUnderWay(...args: Parameters<AgentConversation["turnUnderWay"]>) {

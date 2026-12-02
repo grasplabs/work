@@ -15,7 +15,6 @@ import type {
   ChatChannel,
   ChatHeldAnswer,
   ChatHeldStep,
-  ChatOutput,
   ChatProvenance,
   ChatToolEvent,
   ChatWork,
@@ -57,7 +56,6 @@ import {
   ChatCodeRuns,
   newOutput,
   outputCheckMs,
-  outputOf,
   shownText,
   takeLine,
 } from "./chat-code-runs.ts";
@@ -901,19 +899,6 @@ export class AgentConversation {
   }
 
   /**
-   * Closes a code run of the chat as it ended (`status`), unless a
-   * revocation closed it first: how it ended.
-   */
-  async closeCodeRun(
-    personId: string,
-    runId: string,
-    status: CodeRunStatus
-  ): Promise<CodeRunStatus> {
-    await this.ownedBy(personId);
-    return this.runs.close(runId, status);
-  }
-
-  /**
    * Ends a code run of the chat's turn (`#endCodeRun`), and what it hands
    * on as read from outside: read once it is closed, when none of its
    * calls can record a read any more. A revoked run hands nothing on.
@@ -1076,12 +1061,6 @@ export class AgentConversation {
     }
     this.runs.output = output;
     this.#scheduleOutputCheck(output);
-  }
-
-  /** The code step running now's output as its person sees it; none between steps. */
-  async runOutput(personId: string): Promise<ChatOutput | null> {
-    await this.ownedBy(personId);
-    return outputOf(this.runs.output);
   }
 
   /** Reads revocations for `output` soon: at most once a second a run. */
@@ -1414,14 +1393,6 @@ export class AgentConversation {
     return (await this.factsOrNone()) === undefined
       ? null
       : this.runs.heldSources();
-  }
-
-  /**
-   * How many leases and outputs the object holds (`ChatCodeRuns.retention`):
-   * none open once every run ended.
-   */
-  codeRunRetention(): { open: number; closed: number; outputs: number } {
-    return this.runs.retention();
   }
 
   /**

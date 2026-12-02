@@ -22,6 +22,7 @@ import {
   codeResults,
   codeStep,
   model,
+  conversationIn,
   pausedReply,
   readApiStep,
   returnedText,
@@ -716,18 +717,25 @@ describe("chat agent code run retention", () => {
         testRunOpening
       );
       // oxlint-disable-next-line no-await-in-loop -- one run after the other
-      await object.closeCodeRun(personId, id, "completed");
+      await object.endTurnRun(personId, id, "completed");
       ids.push(id);
     }
-    const kept = {
-      retention: await object.codeRunRetention(),
-      // The oldest are forgotten, and answer as ended, unlogged.
-      oldest: await object.callFromCodeRun(personId, ids[0] ?? ""),
-      newest: await object.callFromCodeRun(personId, ids.at(-1) ?? ""),
-    };
+    // A late call of each: a closed lease kept answers its first as its
+    // own (`first`); one forgotten answers as ended, unlogged.
+    const late = [];
+    for (const id of ids) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      late.push(await object.callFromCodeRun(personId, id));
+    }
 
-    expect(kept).toStrictEqual({
-      retention: { open: 0, closed: endedRunsKept, outputs: 0 },
+    expect({
+      kept: late.filter(({ first }) => first).length,
+      open: late.filter(({ call }) => call !== "ended").length,
+      oldest: late[0],
+      newest: late.at(-1),
+    }).toStrictEqual({
+      kept: endedRunsKept,
+      open: 0,
       oldest: { call: "ended", first: false },
       newest: { call: "ended", first: true },
     });
@@ -752,19 +760,28 @@ describe("chat agent code run retention", () => {
       await ask("Run them.");
     }
 
-    // Read from the chat's own object's state after the runs, not inferred
-    // from their cleanup. What the runtime holds for them can't be read.
-    await expect(
-      runInDurableObject(chatObjectOf(stub, chat.id), (instance) =>
-        instance.codeRunRetention()
-      )
-    ).resolves.toStrictEqual({
-      open: 0,
-      // Each turn's recall before the question is a run of its own too.
-      closed: turns * 11,
-      outputs: 0,
-    });
     const records = await runRecords(stub, chat.id);
+    // No run left open, each turn's recall before the question among them:
+    // each answers a late call as ended; and no output object left over,
+    // shown or not. What the runtime holds for them can't be read.
+    const object = chatObjectOf(stub, chat.id);
+    const held = await runInDurableObject(object, (instance, state) => ({
+      runs: state.storage.sql
+        .exec<{ id: string }>("SELECT id FROM code_runs")
+        .toArray()
+        .map(({ id }) => id),
+      output: conversationIn(instance).runs.output,
+    }));
+    const late = [];
+    for (const id of held.runs) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      late.push(await object.admitFromCodeRun(chat.personId, id));
+    }
+    expect({
+      runs: held.runs.length,
+      open: late.filter(({ call }) => call === "open").length,
+      output: held.output,
+    }).toStrictEqual({ runs: turns * 11, open: 0, output: undefined });
     expect(
       records.map(({ status }) => String(status)).toSorted(byText)
     ).toStrictEqual(

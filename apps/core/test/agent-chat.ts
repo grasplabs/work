@@ -10,7 +10,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import type { Schema, Static } from "@earendil-works/pi-schema";
-import type { ChatHeldStep } from "@grasp-os/shared/chat";
+import type { ChatHeldStep, ChatOutput } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import {
   chatIdSchema,
@@ -32,6 +32,7 @@ import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
 import { resultRunId } from "../src/agent.ts";
 import type { ChannelConversation } from "../src/channel-conversation.ts";
 import { questionKind } from "../src/chat-agent.ts";
+import { outputOf } from "../src/chat-code-runs.ts";
 import { ShownDoc } from "../src/chat-harness.ts";
 import type { TurnStop } from "../src/chat-harness.ts";
 import type { ChatSession } from "../src/chat-session.ts";
@@ -201,6 +202,41 @@ export const heldStepIn = async (
   await runInDurableObject(
     object,
     async (instance) => await conversationIn(instance).heldStep(personId)
+  );
+
+/**
+ * The turn the chat on `object` runs, as its own object holds it
+ * (`AgentConversation.activeTurn`): opening pi for it, as a call does.
+ */
+export const activeTurnIn = async (
+  object: DurableObjectStub<ChatSession>
+): Promise<string | undefined> =>
+  await runInDurableObject(
+    object,
+    async (instance) => await conversationIn(instance).activeTurn()
+  );
+
+/**
+ * Queues `question` into turn `turnId` of the chat on `object`, as a
+ * question sent while it runs is (`AgentConversation.queueQuestion`).
+ */
+export const queueIn = async (
+  object: DurableObjectStub<ChatSession>,
+  turnId: string,
+  question: Parameters<AgentConversation["queueQuestion"]>[1]
+): Promise<boolean> =>
+  await runInDurableObject(
+    object,
+    async (instance) =>
+      await conversationIn(instance).queueQuestion(turnId, question)
+  );
+
+/** The code step running now's output on `object`, as its follow shows it; none between steps. */
+export const outputIn = async (
+  object: DurableObjectStub<ChatSession>
+): Promise<ChatOutput | null> =>
+  await runInDurableObject(object, (instance) =>
+    outputOf(conversationIn(instance).runs.output)
   );
 
 /**

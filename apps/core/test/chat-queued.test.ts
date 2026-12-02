@@ -13,7 +13,14 @@ import { AgentConversation } from "../src/agent-conversation.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
-import { chatOf, model, pausedReply, says, transcript } from "./agent-chat.ts";
+import {
+  chatOf,
+  model,
+  pausedReply,
+  queueIn,
+  says,
+  transcript,
+} from "./agent-chat.ts";
 import { withMembershipReads } from "./agent-code-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -498,9 +505,7 @@ describe("a question sent while the agent answers", slow, () => {
         },
         { timeout: 10_000 }
       );
-      await expect(
-        session().queueQuestion("turn-a", queued)
-      ).resolves.toBeTruthy();
+      await expect(queueIn(session(), "turn-a", queued)).resolves.toBeTruthy();
       await restart(session());
       // As its Workspace asks again once its call broke: the turn, and the
       // question it queued, sent again until the turn takes it.
@@ -508,7 +513,7 @@ describe("a question sent while the agent answers", slow, () => {
       await vi.waitFor(
         async () => {
           await expect(
-            session().queueQuestion("turn-a", queued)
+            queueIn(session(), "turn-a", queued)
           ).resolves.toBeTruthy();
         },
         { timeout: 10_000 }
@@ -582,7 +587,7 @@ describe("a question sent while the agent answers", slow, () => {
         { timeout: 10_000 }
       );
       await expect(
-        session().queueQuestion("turn-now", {
+        queueIn(session(), "turn-now", {
           id: "question-now",
           text: "Second?",
           files: [],

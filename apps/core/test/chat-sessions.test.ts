@@ -15,6 +15,7 @@ import { personOf } from "../src/connections.ts";
 import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import {
+  activeTurnIn,
   askIn,
   chatObjectOf,
   chatOf,
@@ -831,7 +832,7 @@ describe("a chat's ChatSession", () => {
     const { session, request } = sessionOf(asking, userId);
     // pi's tables, then a fault in them: the storage refuses the first
     // answer's entry, which fails pi as a storage error does.
-    await session().activeTurn();
+    await activeTurnIn(session());
     await runInDurableObject(session(), (_instance, state) => {
       state.storage.sql.exec(
         `CREATE TRIGGER test_fault BEFORE INSERT ON pi_entries WHEN NEW.record LIKE '%Never stored.%' AND NEW.record LIKE '%"stopReason":"stop"%' BEGIN SELECT RAISE(ABORT, 'Refused by the test'); END`
@@ -843,7 +844,7 @@ describe("a chat's ChatSession", () => {
       answer: end.answer,
       requests: provider.requests.length,
       // Open still: the next call needs no restart.
-      next: await session().activeTurn(),
+      next: await activeTurnIn(session()),
     }).toStrictEqual({
       outcome: "answered",
       answer: "Stored.",
@@ -862,7 +863,7 @@ describe("a chat's ChatSession", () => {
       says("Stored.")
     );
     const { session, request } = sessionOf(asking, userId);
-    await session().activeTurn();
+    await activeTurnIn(session());
     await runInDurableObject(session(), (_instance, state) => {
       state.storage.sql.exec(
         `CREATE TRIGGER test_fault BEFORE INSERT ON pi_entries WHEN NEW.record LIKE '%Never stored%' AND NEW.record LIKE '%"stopReason":"stop"%' BEGIN SELECT RAISE(ABORT, 'Refused by the test'); END`
@@ -883,7 +884,7 @@ describe("a chat's ChatSession", () => {
       ...Array.from({ length: 10 }, () => says("Never stored."))
     );
     const { session, request } = sessionOf(asking, userId);
-    await session().activeTurn();
+    await activeTurnIn(session());
     await runInDurableObject(session(), (_instance, state) => {
       state.storage.sql.exec(
         `CREATE TRIGGER test_fault BEFORE INSERT ON pi_entries WHEN NEW.record LIKE '%Never stored%' AND NEW.record LIKE '%"stopReason":"stop"%' BEGIN SELECT RAISE(ABORT, 'Refused by the test'); END`
@@ -1157,7 +1158,7 @@ describe("a chat's ChatSession", () => {
       };
       // A call still opens it: the turn given up on is settled, and the
       // next question answered.
-      const active = await session().activeTurn();
+      const active = await activeTurnIn(session());
       const next = await askIn(workspace(env, id), chat.id, {
         text: "Again?",
         model,
@@ -1672,7 +1673,7 @@ describe("a chat Pi 1.4 wrote", () => {
       );
     const before = await versions();
     // As the Workspace asks before a question: opens pi on this version.
-    await session.activeTurn();
+    await activeTurnIn(session);
     const opened = await versions();
     await asking.ask("Still there?");
     const answered = await versions();
@@ -1693,7 +1694,7 @@ describe("a chat Pi 1.4 wrote", () => {
     });
     // Opened as the object next serves a call: the turn its record holds
     // is the one under way, and goes on, its alarms waking it.
-    const active = await session.activeTurn();
+    const active = await activeTurnIn(session);
     await vi.waitFor(
       async () => {
         await runDurableObjectAlarm(session);
@@ -1703,7 +1704,7 @@ describe("a chat Pi 1.4 wrote", () => {
     );
     await vi.waitFor(
       async () => {
-        await expect(session.activeTurn()).resolves.toBeUndefined();
+        await expect(activeTurnIn(session)).resolves.toBeUndefined();
       },
       { timeout: 15_000 }
     );

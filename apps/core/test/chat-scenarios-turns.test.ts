@@ -206,6 +206,25 @@ describe("a chat's turn", slow, () => {
     });
   });
 
+  it("goes on once its chat's object restarted mid-answer while a tab follows it, without waiting for its alarm", async () => {
+    const ann = await member(idp);
+    const cut = pausedReply(says("Still here."), 5);
+    await fakeProvider(cut.reply, says("Still here."));
+    const chatId = await startChat(ann.api.chats, "Are you there?");
+    const tab = await openTab(ann.api.chats, chatId);
+    await writing(tab, "Still");
+
+    await restartChat(ann, chatId);
+    cut.release();
+    await settled(tab);
+
+    expect(tab.shown().at(-1)).toStrictEqual({
+      role: "assistant",
+      text: "Still here.",
+      end: "done",
+    });
+  });
+
   it("stops where it was when its person stops it, and the question asked right after is answered untouched by the stop", async () => {
     const ann = await member(idp);
     const stopped = pausedReply(says("A long answer about it."), 6);
