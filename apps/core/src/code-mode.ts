@@ -1184,16 +1184,33 @@ export const cutToBytes = (text: string, bytes: number): string => {
 /** The marker where output was cut, saying where. */
 export const cutMarker = `\n… (cut: over ${codeLimits.outputBytes} bytes of output)`;
 
-/** How {@link OutsideText} reads to the model. */
-const outsideTextNames: Record<OutsideText, string> = {
+/** How a connection's own words a run handed over read to the model, beside what it read of it. */
+const outsideTextNames: Record<Exclude<OutsideText, Carried>, string> = {
   tools: "its tools' names, descriptions and schemas",
   account: "its account's name",
 };
 
+/** What reached a run from a connection through something else it read. */
+type Carried = "app" | "brain";
+
+/**
+ * How what reached a run from a connection through something else reads
+ * to the model: named by what carried it, never `connection <id>` first,
+ * which names a connection the run read itself, as the person's "Read
+ * from" lists them (apps/web's step-result.ts).
+ */
+const carriedNames: Record<Carried, (connection: string) => string> = {
+  app: (connection) =>
+    `what an App returned, which may hold data from ${connection}`,
+  brain: (connection) => `what the Brain kept from ${connection}`,
+};
+
+const isCarried = (told: OutsideText): told is Carried => told in carriedNames;
+
 /**
  * An outside system a run read from: a connection, and the action of the
  * grant it read under (`null` for a read with no grant), or what the
- * connection itself says that the run handed over (`told`).
+ * connection gave that the run handed over without calling it (`told`).
  */
 export type OutsideRead =
   | { connectionId: string; action: string | null }
@@ -1201,25 +1218,34 @@ export type OutsideRead =
 
 /**
  * The outside systems a run read from, as the model reads them: each
- * connection once, with the actions it was read by and what of its own
- * words the run handed over.
+ * connection it read once, with the actions it was read by and what of
+ * its own words the run handed over; then each that reached it through
+ * something else it read (`carriedNames`), once for each.
  */
 const outsideNames = (readFrom: readonly OutsideRead[]): string[] => {
   const actions = new Map<string, Set<string>>();
+  const carried = new Set<string>();
   for (const read of readFrom) {
-    const of = actions.get(read.connectionId) ?? new Set();
-    if ("told" in read) {
+    const connection = `connection ${read.connectionId}`;
+    const of = actions.get(connection) ?? new Set();
+    if (!("told" in read)) {
+      if (read.action !== null) {
+        of.add(read.action);
+      }
+    } else if (isCarried(read.told)) {
+      carried.add(carriedNames[read.told](connection));
+      continue;
+    } else {
       of.add(outsideTextNames[read.told]);
-    } else if (read.action !== null) {
-      of.add(read.action);
     }
-    actions.set(read.connectionId, of);
+    actions.set(connection, of);
   }
-  return [...actions].map(([connectionId, of]) =>
-    of.size === 0
-      ? `connection ${connectionId}`
-      : `connection ${connectionId} (${[...of].join(", ")})`
-  );
+  return [
+    ...[...actions].map(([connection, of]) =>
+      of.size === 0 ? connection : `${connection} (${[...of].join(", ")})`
+    ),
+    ...carried,
+  ];
 };
 
 /**

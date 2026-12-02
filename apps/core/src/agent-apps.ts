@@ -2,13 +2,13 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import type { App, AppFiles, AppVersion } from "@grasp-os/shared/apps";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
 import { z } from "zod";
 
 import { asPerson, readDenied } from "./agent-person.ts";
 import {
   admitEffect,
   chatAuthority,
+  noteOutsideText,
   recordRunReads,
   RunApi,
 } from "./agent-scope.ts";
@@ -16,6 +16,7 @@ import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { callAppFunction } from "./app-functions.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
 import { sourcesOf } from "./app-provenance.ts";
+import type { AppSources } from "./app-provenance.ts";
 import { cancelRequest, requestText } from "./app-requests.ts";
 import { appFor, listApps, listVersions, readFiles } from "./apps.ts";
 import { callsApp, holdAppCall } from "./held-app-calls.ts";
@@ -49,24 +50,23 @@ const requestKindSchema = z.looseObject({
 });
 
 /**
- * Marks the chat of `scope` (private-reads.ts) before App `app`'s answer is
+ * Marks the chat of `scope` (private-reads.ts) before an App's answer is
  * handed over when the App may read through a person's own connection
- * (their mailbox, their drive: `sourcesOf`, through what it calls too),
+ * (their mailbox, their drive: its `sources`, through what it calls too),
  * as connect lets it for the person it acts for, or a shared one whose
  * audience isn't everyone (GRA-2322); or through anything
  * `sourcesOf` can't place (a connection connect no longer names, an App
  * past the walk's bounds, a kind of source no longer served), failing
- * closed. A chat marked already is left as it is, without the walk.
+ * closed. A chat marked already is left as it is.
  */
 const markIfReadsPrivate = async (
   env: Env,
   scope: AgentScope,
-  app: AppId
+  { connections, unresolved }: AppSources
 ): Promise<void> => {
   if (await mustConfirmForOthers(env, scope)) {
     return;
   }
-  const { connections, unresolved } = await sourcesOf(env, app);
   if (
     connections.some(
       ({ ownerUserId, audience }) =>
@@ -222,26 +222,40 @@ export class AppsApi extends RunApi {
                   chatId: scope.chatId,
                 }
               );
+              // A refusal of the platform's own (no such App, no role, no
+              // release, a call not allowed: `refusalOf`) hands over nothing
+              // of the App, and no release answered it: the model may
+              // explain it or try elsewhere. A failure the App's release
+              // answered may carry its data, as an answer does.
+              const refusedByPlatform =
+                !answer.result.ok && answer.manifestHash === null;
+              if (refusedByPlatform) {
+                return answer;
+              }
+              const sources = await sourcesOf(this.env, appId);
               // An App that may read through its person's own connection
               // (their mailbox: app-provenance.ts) hands over what only
               // they may read: the chat is marked first (private-reads.ts).
               if (answer.manifestHash !== null) {
-                await markIfReadsPrivate(this.env, scope, appId);
+                await markIfReadsPrivate(this.env, scope, sources);
               }
               // Recorded with the run before it is handed over: withheld
               // from the model once the agent or the person loses the App.
-              // A refusal of the platform's own (no such App, no role, no
-              // release, a call not allowed: `refusalOf`) hands over nothing
-              // of the App, and no release answered it, so it isn't: the
-              // model may explain it or try elsewhere. A failure the App's
-              // release answered may carry its data, and is.
-              const refusedByPlatform =
-                !answer.result.ok && answer.manifestHash === null;
-              if (!refusedByPlatform) {
-                await recordRunReads(this.env, scope, [
-                  appRead(action === "read" ? "query" : "write", appId),
-                ]);
-              }
+              await recordRunReads(this.env, scope, [
+                appRead(action === "read" ? "query" : "write", appId),
+              ]);
+              // What the App holds of each connection it may have read
+              // (in its store too, from earlier calls) is a third party's
+              // words: the run's result names each as outside data
+              // (code-mode.ts `describeRun`).
+              await noteOutsideText(
+                this.env,
+                scope,
+                sources.connections.map(({ id: connectionId }) => ({
+                  connectionId,
+                  told: "app" as const,
+                }))
+              );
               return answer;
             }
           );

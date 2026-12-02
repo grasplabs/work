@@ -207,6 +207,31 @@ export const captureGroupOf = (connectionId: string): SourceRef => {
   return { producer: "capture", id: connectionId };
 };
 
+/** The producers whose sources are keyed under the connection they were read through. */
+const readThroughConnection: ReadonlySet<SourceRef["producer"]> = new Set([
+  // A person's own read, kept whole (`captureGroupOf`, connection-capture-key.ts).
+  "capture",
+  // A shared connection's read, kept for its audience (shared-reads.ts `claimSharedRead`).
+  "connected",
+  // What native sync copied (brain-sync.ts `keyOf`).
+  "sync",
+]);
+
+/**
+ * The connection `source` was read through, if its producer keeps what a
+ * connection gave (a capture, a shared connection's read, native sync's
+ * copy): each keys it under the connection's ID, then "/", which the
+ * Brain holds a shared connection's to (brain-next.ts
+ * `refuseOtherConnectionReaders`). What a third party wrote, never the
+ * company's own words.
+ */
+export const connectionOfSource = (source: SourceRef): string | undefined => {
+  const slash = source.id.indexOf("/");
+  return readThroughConnection.has(source.producer) && slash > 0
+    ? source.id.slice(0, slash)
+    : undefined;
+};
+
 /**
  * Erases every capture through `personId`'s own connection `connectionId`
  * from their own store, the only store that holds any, and closes the
