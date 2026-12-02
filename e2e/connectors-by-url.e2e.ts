@@ -63,6 +63,20 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   await expect(
     person.getByRole("dialog", { name: "Linear is connected" })
   ).toBeVisible();
+  await person.keyboard.press("Escape");
+
+  // Nothing of it is used in chats until they allow it (GRA-2383): on its
+  // Access card, they allow every tool that only reads, in one go.
+  const noneAllowed = person.getByText(
+    /^Nothing in .+ can be used in chats yet/u
+  );
+  await expect(noneAllowed).toBeVisible();
+  const allowReads = person.getByRole("button", {
+    name: /^Allow the \d+ tools? that only reads?$/u,
+  });
+  await allowReads.click();
+  await expect(allowReads).toBeHidden();
+  await expect(noneAllowed).toBeHidden();
 
   // Their chat asks for it, they grant it there, and it reads through it.
   const { opener } = modelScripts.readsLinear;
