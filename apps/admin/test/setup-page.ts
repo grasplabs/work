@@ -1,6 +1,5 @@
 import { createElement } from "react";
 
-import type { Part } from "../src/admin/settled.tsx";
 import { OrgSetup } from "../src/admin/setup.tsx";
 import type { SetupTab } from "../src/admin/setup.tsx";
 import {
@@ -11,10 +10,7 @@ import {
   fetchClientHosting,
   fetchProvisioningProgress,
 } from "../src/hosting/functions.ts";
-import { callServerFn, rendered } from "./pages.ts";
-
-/** A part of the Setup as its route has it, once read. */
-const read = <T>(value: T): Part<T> => ({ status: "fulfilled", value });
+import { callServerFn, readPart, rendered } from "./pages.ts";
 
 /**
  * Client `clientId`'s Setup on `tab`, as `email` (a staff member) sees it:
@@ -48,11 +44,11 @@ export const setupPage = async (
   return await rendered(
     createElement(OrgSetup, {
       clientId,
-      setup: read(setup),
+      setup: readPart(setup),
       tab,
       aiStatus: Promise.resolve(aiStatus),
-      hosting: read(hosting),
-      progress: read(progress),
+      hosting: readPart(hosting),
+      progress: readPart(progress),
     })
   );
 };
