@@ -23,6 +23,7 @@ import { z } from "zod";
 
 import { clock, clockTasks } from "../src/clock.ts";
 import worker from "../src/index.ts";
+import { onboardingStore } from "../src/onboarding/store.ts";
 import { connectVersionMetadata } from "./connect-providers.ts";
 import { coreOrigin } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
@@ -37,7 +38,8 @@ import { testBinding } from "./test-env.ts";
 // - The endpoint telling it exists: a refused request answered otherwise
 //   than one to a path core has no route for.
 // - A refused request making core do anything: its clock armed.
-// - The answer leaking a secret, a resource's id or an error's words.
+// - The answer leaking a secret, a resource's id or an error's words, or
+//   naming anyone on the roster it counts.
 // - A binding or clock that doesn't answer passing as one that does.
 // - A database that doesn't answer passing as one on the release's last
 //   migration.
@@ -190,6 +192,8 @@ describe("the console's provisioning probe", () => {
         schema: { DB: lastCoreMigration() },
         // Its deploy asked for no closed start.
         startsClosed: false,
+        // No roster yet.
+        people: 0,
         bindings: {
           DB: true,
           FILES: true,
@@ -310,6 +314,7 @@ describe("the console's provisioning probe", () => {
       CONNECT: down(env.CONNECT, "connect isn't deployed"),
       DB: down(env.DB, "database 7d20e5c1b4 is gone"),
       APPS: down(env.APPS, "namespace 9b3e7d10aa isn't bound"),
+      ONBOARDING: down(env.ONBOARDING, "namespace 2a8f61c3e0 isn't bound"),
       // Neither sandbox runs App code: the host this test pool binds, nor
       // the Loader.
       ...(env.SANDBOX_HOST === undefined
@@ -321,14 +326,18 @@ describe("the console's provisioning probe", () => {
     const response = await probe(failing);
     warnings.mockRestore();
     const text = await response.text();
+    const answer = provisionProbeSchema.parse(JSON.parse(text));
 
-    expect(provisionProbeSchema.parse(JSON.parse(text))).toMatchObject({
+    // No count where the onboarding's object didn't answer: not a 0.
+    expect("people" in answer).toBeFalsy();
+    expect(answer).toMatchObject({
       schema: { DB: null },
       bindings: {
         DB: false,
         FILES: false,
         CONNECT: false,
         APPS: false,
+        ONBOARDING: false,
         WORKSPACES: true,
         LOADER: false,
         "connect.CLOCK": false,
@@ -337,9 +346,14 @@ describe("the console's provisioning probe", () => {
     });
     // None of why any of them failed.
     expect(
-      ["4f1c0a77d2", "9b3e7d10aa", "7d20e5c1b4", "51c2e9", "deployed"].filter(
-        (word) => text.includes(word)
-      )
+      [
+        "4f1c0a77d2",
+        "9b3e7d10aa",
+        "2a8f61c3e0",
+        "7d20e5c1b4",
+        "51c2e9",
+        "deployed",
+      ].filter((word) => text.includes(word))
     ).toStrictEqual([]);
   });
 
@@ -375,6 +389,41 @@ describe("the console's provisioning probe", () => {
     expect(provisionProbeSchema.parse(await response.json())).toMatchObject({
       release: "26.11.27.1",
     });
+  });
+
+  it("counts the people on the roster, someone away too, and names none of them", async () => {
+    await onboardingStore(env).saveRoster(
+      {
+        teams: [
+          {
+            id: "sales",
+            name: "Sales",
+            lead: "wilhelmina",
+            does: "",
+            off: false,
+          },
+        ],
+        people: ["wilhelmina", "ottoline", "bartholomew"].map((id, index) => ({
+          id,
+          name: `Name of ${id}`,
+          email: `${id}@acme.test`,
+          team: "sales",
+          title: "",
+          away: index === 2,
+        })),
+      },
+      { type: "system" }
+    );
+
+    const response = await probe();
+    const text = await response.text();
+
+    expect({
+      people: provisionProbeSchema.parse(JSON.parse(text)).people,
+      named: ["wilhelmina", "ottoline", "bartholomew"].filter((id) =>
+        text.includes(id)
+      ),
+    }).toStrictEqual({ people: 3, named: [] });
   });
 
   it("says it starts closed where its deploy says since when", async () => {

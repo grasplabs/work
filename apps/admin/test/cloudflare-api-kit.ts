@@ -168,6 +168,11 @@ export interface CoreState {
         asRelease?: string | null;
         /** What it names as each database's last migration instead of what the database has. */
         schemaAt?: Readonly<Record<string, string | null>>;
+        /**
+         * How many people it counts on its roster; absent, it counts none,
+         * as a core from before the count, or one that couldn't read it.
+         */
+        people?: number;
       };
   /**
    * How many more requests for its frontend (`/`) its core answers with

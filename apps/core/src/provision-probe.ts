@@ -18,6 +18,7 @@ import { consoleSigned } from "./console-signed.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import { holdsModelFiles } from "./embedder.ts";
 import { startsClosed } from "./onboarding/gate.ts";
+import { onboardingStore } from "./onboarding/store.ts";
 import { callSandboxed } from "./sandboxed.ts";
 
 // The admin's provisioning probe (spec 40.2 step 7,
@@ -43,9 +44,10 @@ import { callSandboxed } from "./sandboxed.ts";
 //   the signature verifies.
 // - Leaking what the answer is about: binding and task names from core's
 //   own code, each with a yes or no, core's and connect's version ids, the
-//   release and the client id the admin deployed, and the name of the last
-//   migration of each database, a file of core's own release. No resource
-//   id, no error message, no secret and nothing a client's people entered.
+//   release and the client id the admin deployed, the name of the last
+//   migration of each database, a file of core's own release, and how
+//   many people are on the roster. No resource id, no error message, no
+//   secret, nothing a client's people entered and no one by name.
 
 /** What a bucket is asked for: a key nothing writes, so the answer is "none". */
 const absentKey = "platform/probe";
@@ -93,6 +95,22 @@ export const connectVersion = async (env: Env): Promise<string | null> => {
       errorName: error instanceof Error ? error.name : typeof error,
     });
     return null;
+  }
+};
+
+/**
+ * How many people are on the roster, the order a rollout takes
+ * organizations in; undefined when the onboarding's object didn't answer,
+ * logged by its error's kind only.
+ */
+const headCount = async (env: Env): Promise<number | undefined> => {
+  try {
+    return await onboardingStore(env).headCount();
+  } catch (error) {
+    log.warn("probe.head_count_failed", {
+      errorName: error instanceof Error ? error.name : typeof error,
+    });
+    return undefined;
   }
 };
 
@@ -236,9 +254,9 @@ const modelFiles = (bucket: R2Bucket) => async () => {
 
 /**
  * Core as the probe finds it: the release its deploy named; each private
- * binding asked its no-op; its database's last migration; connect asked
- * to arm its clock, which also says its binding answers; core's own clock
- * armed.
+ * binding asked its no-op; its database's last migration; how many
+ * people are on its roster; connect asked to arm its clock, which also
+ * says its binding answers; core's own clock armed.
  */
 const probed = async (env: Env): Promise<ProvisionProbe> => {
   const namespaces = Object.entries(objectNamespaces(env));
@@ -254,6 +272,7 @@ const probed = async (env: Env): Promise<ProvisionProbe> => {
     connect,
     core,
     dbSchema,
+    people,
     ...namespaced
   ] = await Promise.all([
     answers("DB", d1(env.DB)),
@@ -267,6 +286,7 @@ const probed = async (env: Env): Promise<ProvisionProbe> => {
     registration("connect", async () => await env.CONNECT.ensureClock()),
     registration("core", async () => await clock(env).ensureRegistered()),
     lastMigration("DB", env.DB),
+    headCount(env),
     ...namespaces.map(
       async ([name, namespace]) => await answers(name, objects(env, namespace))
     ),
@@ -304,6 +324,7 @@ const probed = async (env: Env): Promise<ProvisionProbe> => {
       "connect.CLOCK": connect !== null,
     },
     startsClosed: startsClosed(env),
+    ...(people === undefined ? {} : { people }),
     clocks: { core, connect },
   };
 };
