@@ -711,9 +711,8 @@ describe("package versions stored for builds", () => {
         files: own.files.map(([path]) => path).toSorted(),
         types: own.types?.map(([path]) => path).toSorted(),
         others: own.others.toSorted(),
-        // What a build reads and counts of it: its index alone, the
-        // declaration files listed in it as any other file, never their
-        // records.
+        // What a build reads and counts of it: its index alone, which
+        // lists no declaration file: only the types section does.
         index: Object.keys(
           z.record(z.string(), z.unknown()).parse(JSON.parse(own.text))
         ).toSorted(),
@@ -725,11 +724,11 @@ describe("package versions stored for builds", () => {
       own: {
         files: ["index.js", "package.json"],
         types: ["index.d.ts", "lib/more.d.mts"],
-        others: ["README.md", "index.d.ts", "lib/more.d.mts"],
+        others: ["README.md"],
         index: ["files", "manifest", "nested", "others"],
         counted: true,
       },
-      past: { types: null, others: ["huge.d.ts", "index.d.ts"] },
+      past: { types: null, others: [] },
     });
   });
 
