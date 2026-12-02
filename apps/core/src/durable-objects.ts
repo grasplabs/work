@@ -29,17 +29,36 @@ const ownOf = (env: object): Own | undefined => {
   return typeof own === "object" && own !== null ? (own as Own) : undefined;
 };
 
-/** `env` belonging to `own` (`ownOf`), reading every binding through to `env`. */
+/**
+ * `env` belonging to `own` (`ownOf`): every binding read from `env`, and
+ * every one set or deleted set or deleted there, so what a test sets in
+ * an object's env holds for every object, as the runtime gives them all
+ * one env.
+ */
 const ownedBy = <E extends object>(env: E, own: Own): E =>
-  // SAFETY: an object made from `env` reads every binding of it.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  Object.create(env, { [ownKey]: { value: own } }) as E;
+  new Proxy(env, {
+    get: (target, property): unknown =>
+      property === ownKey ? own : Reflect.get(target, property),
+  });
 
 /** Whether `value` is an object's ID, as `get` takes one. */
 const isObjectId = (value: unknown): value is DurableObjectId =>
   typeof value === "object" &&
   value !== null &&
   typeof Reflect.get(value, "equals") === "function";
+
+/**
+ * Whether `namespace`'s object named `name` is the one of `id`: by its
+ * name first, so a namespace a test stands in with isn't asked for an ID
+ * for every other name.
+ */
+const isNamed = (
+  namespace: DurableObjectNamespace,
+  name: string,
+  id: DurableObjectId
+): boolean =>
+  (id.name === undefined || id.name === name) &&
+  namespace.idFromName(name).equals(id);
 
 /**
  * Refuses a stub of an object made by its own work: through `get` or
@@ -71,8 +90,7 @@ const refusingOwn = <T extends Rpc.DurableObjectBranded | undefined>(
         const itself =
           property === "get"
             ? isObjectId(first) && first.equals(id)
-            : property === "getByName" &&
-              target.idFromName(String(first)).equals(id);
+            : property === "getByName" && isNamed(target, String(first), id);
         if (itself) {
           const error = new Error(
             "An object's own work reached the object through a stub."
@@ -157,7 +175,7 @@ export const objectNamed = <T extends Rpc.DurableObjectBranded | undefined>(
 ): DurableObjectStub<T> => {
   const found = inJurisdiction(env, namespace);
   const own = ownOf(env);
-  if (own?.object !== undefined && found.idFromName(name).equals(own.id)) {
+  if (own?.object !== undefined && isNamed(found, name, own.id)) {
     // SAFETY: the object itself, whose methods its callers call and await
     // as they would its stub's: every answer is plain data either way.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
