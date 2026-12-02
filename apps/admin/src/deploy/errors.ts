@@ -114,11 +114,29 @@ export const startupRefusal = (error: unknown): DeployError | undefined =>
 export const storeSecretMissing = "store_secret_missing";
 
 /**
+ * What D1 says when a database took on more than it can for a moment, as
+ * its error's message starts, or a query's error wrapping it does
+ * (`D1_ERROR: `), reached as the cause of Drizzle's.
+ */
+const d1Overloaded = /^(?:D1_ERROR: )?D1 DB is overloaded\b/u;
+
+/** Whether `error`, or one it was caused by, is the admin's D1 database overloaded. */
+const isD1Overloaded = (error: unknown): boolean => {
+  for (let at = error; at instanceof Error; at = at.cause) {
+    if (d1Overloaded.test(at.message)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
  * A failure as the admin records it: a code, never a message. A step's own
  * failure has its `DeployError` code; a secret missing from Secrets Store
  * is `store_secret_missing: <its name>`, no client domain
  * `client_domain_unset`; the API's is `cloudflare_<status>`
- * and its error codes; anything else is `unexpected`.
+ * and its error codes; the admin's own database busy for a moment is
+ * `d1_overloaded`; anything else is `unexpected`.
  */
 export const errorCode = (error: unknown): string => {
   if (error instanceof DeployError) {
@@ -133,7 +151,7 @@ export const errorCode = (error: unknown): string => {
   if (error instanceof CloudflareApiError) {
     return ["cloudflare", error.status, ...error.codes].join("_");
   }
-  return "unexpected";
+  return isD1Overloaded(error) ? "d1_overloaded" : "unexpected";
 };
 
 /** A Cloudflare failure as `errorCode` records it: its status, then its codes. */

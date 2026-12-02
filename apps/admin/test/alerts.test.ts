@@ -352,6 +352,36 @@ CREATE TABLE t (id TEXT);`,
     ]);
   });
 
+  it("tells that setting an organization up needs a person once an episode, again in a new one, and once that it's set up, to the channel told", async () => {
+    await withWebhook();
+    await switchChannel("discord", true);
+    const clientId = await client();
+    const needs = (since: number) => ({
+      kind: "setup_needs_person" as const,
+      clientId,
+      reason: "stuck" as const,
+      code: "probe_unanswered",
+      since,
+    });
+
+    await alert(db, needs(1));
+    await deliver();
+    await alert(db, needs(1));
+    await deliver();
+    await alert(db, needs(2));
+    await deliver();
+    await alert(db, { kind: "set_up", clientId });
+    await deliver();
+
+    expect(
+      titlesOf(discord.posts).map((titles) => titles?.map(shown))
+    ).toStrictEqual([
+      [`Setup needs a person: ${clientId}`],
+      [`Setup needs a person: ${clientId}`],
+      [`Set up: ${clientId}`],
+    ]);
+  });
+
   it("tells of a rollout's halt and of a 429 block once each, however often a pass sees them, and of a halt after a resume again", async () => {
     const mail = mailbox();
     await switchChannel("mail", true);

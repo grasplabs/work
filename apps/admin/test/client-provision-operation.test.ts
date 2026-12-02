@@ -6,7 +6,13 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { auditEvents, clientProvisions, clients } from "../src/db/schema.ts";
+import { alert } from "../src/alerts/alert.ts";
+import {
+  alerts,
+  auditEvents,
+  clientProvisions,
+  clients,
+} from "../src/db/schema.ts";
 import { deployContext } from "../src/deploy/context.ts";
 import {
   allocateClientResources,
@@ -15,6 +21,7 @@ import {
 import {
   ProvisionOperationError,
   runClientProvision,
+  runOperationPhase,
   startClientProvision,
   startClientRelease,
 } from "../src/hosting/operation.ts";
@@ -61,6 +68,20 @@ import { useStoreSecrets } from "./secrets-store.ts";
 // client-provision-crashes.test.ts.
 
 mockCloudflareApi(token, cloudflare);
+
+/** The SQL a batch's statement sends, as Drizzle makes it. */
+const sqlOf = (statement: object): string => {
+  const made: unknown =
+    "toSQL" in statement && typeof statement.toSQL === "function"
+      ? Reflect.apply(statement.toSQL, statement, [])
+      : undefined;
+  return typeof made === "object" &&
+    made !== null &&
+    "sql" in made &&
+    typeof made.sql === "string"
+    ? made.sql
+    : "";
+};
 
 describe("provisioning a placed client", () => {
   useStoreSecrets({ deployer: token });
@@ -439,6 +460,131 @@ describe("provisioning a placed client", () => {
       status: "failed",
       step: null,
       error: "release_blob_mismatch",
+    });
+  });
+
+  it("tells, once it's set up, that its setup told as needing a person is over", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    // Told as needing a person, on no channel: its recovery reaches nobody.
+    await alert(db, {
+      kind: "setup_needs_person",
+      clientId,
+      reason: "stuck",
+      since: 0,
+    });
+    const kept = async () =>
+      await db
+        .select({ failing: alerts.failing })
+        .from(alerts)
+        .where(eq(alerts.key, `setup:${clientId}`))
+        .get();
+    const before = await kept();
+
+    await runClientProvision(context, held);
+
+    // Recovered, and as no channel took its failure, dropped with it.
+    expect({ before, after: await kept() }).toStrictEqual({
+      before: { failing: true },
+      after: undefined,
+    });
+  });
+
+  it("records it set up and its recovery in one write: neither without the other", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    await alert(db, {
+      kind: "setup_needs_person",
+      clientId,
+      reason: "stuck",
+      since: 0,
+    });
+    let refused = 0;
+    // The write that would record it set up is refused once.
+    const refusing = new Proxy(context.db, {
+      get: (target, name): unknown =>
+        name === "batch"
+          ? async (statements: Parameters<typeof target.batch>[0]) => {
+              const touchesAlerts = statements.some((statement) =>
+                /"alerts"/u.test(sqlOf(statement))
+              );
+              if (refused === 0 && touchesAlerts) {
+                refused += 1;
+                throw new Error("the write was refused");
+              }
+              return await target.batch(statements);
+            }
+          : Reflect.get(target, name, target),
+    });
+    const kept = async () =>
+      await db
+        .select({ failing: alerts.failing })
+        .from(alerts)
+        .where(eq(alerts.key, `setup:${clientId}`))
+        .get();
+
+    await failing(held, { ...context, db: refusing });
+    const refusedOperation = await operationOf(clientId);
+    const afterRefused = {
+      status: refusedOperation?.status,
+      alert: await kept(),
+    };
+    await runClientProvision(context, await attempt(clientId));
+
+    expect({
+      refused,
+      afterRefused,
+      done: (await operationOf(clientId).then((row) => row?.status)) ?? null,
+      alert: await kept(),
+    }).toStrictEqual({
+      refused: 1,
+      afterRefused: { status: "failed", alert: { failing: true } },
+      done: "done",
+      alert: undefined,
+    });
+  });
+
+  it("records how an attempt failed though the database was too busy at first, rather than leaving it to read as lost", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    let refused = 0;
+    // The first write is refused as D1 refuses it when overloaded.
+    const busy = new Proxy(context.db, {
+      get: (target, name): unknown =>
+        name === "batch"
+          ? async (statements: Parameters<typeof target.batch>[0]) => {
+              if (refused === 0) {
+                refused += 1;
+                throw new Error("Failed query", {
+                  cause: new Error(
+                    "D1 DB is overloaded. Too many resources consumed within a 10 second window."
+                  ),
+                });
+              }
+              return await target.batch(statements);
+            }
+          : Reflect.get(target, name, target),
+    });
+
+    // An admin whose STAGE names no stage: stopped before it reads anything.
+    const stopped = await runOperationPhase(
+      {
+        ...context,
+        db: busy,
+        router: { ...context.router, namespace: undefined },
+      },
+      held,
+      "preflight"
+    );
+
+    expect({
+      code: stopped?.code,
+      refused,
+      operation: await operationOf(clientId),
+    }).toMatchObject({
+      code: "stage_unset",
+      refused: 1,
+      operation: { status: "failed", error: "stage_unset" },
     });
   });
 
