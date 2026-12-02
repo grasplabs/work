@@ -361,7 +361,7 @@ const compile = (
 /** A program of `source` over the shared parts, sent to be linked, not yet asked whether it has: asking waits for it. */
 const linking = (
   gl: WebGLRenderingContext,
-  source: string
+  { source }: { source: string }
 ): WebGLProgram | null => {
   const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
   const fragment = compile(gl, gl.FRAGMENT_SHADER, COMMON + source);
@@ -403,7 +403,7 @@ const linked = (
 const programOf = (
   gl: WebGLRenderingContext,
   kind: BackdropScene | BackdropDither
-): WebGLProgram | null => linked(gl, linking(gl, KINDS[kind].source));
+): WebGLProgram | null => linked(gl, linking(gl, KINDS[kind]));
 
 /**
  * A program of the scenes' own: `source`'s main over the same light, noise, silk, palette and
@@ -413,7 +413,7 @@ const programOf = (
 export const sceneProgram = (
   gl: WebGLRenderingContext,
   source: string
-): WebGLProgram | null => linked(gl, linking(gl, source));
+): WebGLProgram | null => linked(gl, linking(gl, { source }));
 
 /**
  * How long a frame is. A scene is a ninth of the field's pixels and cheap, at twenty a second; a
@@ -922,7 +922,7 @@ const withProgram = (
     then(kept);
     return;
   }
-  const program = linking(gl, KINDS[kind].source);
+  const program = linking(gl, KINDS[kind]);
   const parallel = gl.getExtension("KHR_parallel_shader_compile");
   whenDone(
     () =>

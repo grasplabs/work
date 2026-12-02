@@ -31,7 +31,7 @@ const fakeGl = (sources: string[]): object => {
   });
 };
 
-/** The canvas's own methods, put back after each test. */
+/** The canvas's own methods, put back after each test; one it only inherited is taken off again. */
 const canvasOwn = ["getContext", "toDataURL"].map(
   (name) =>
     [
@@ -43,7 +43,9 @@ const canvasOwn = ["getContext", "toDataURL"].map(
 describe(stillPictureOf, () => {
   afterEach(() => {
     for (const [name, own] of canvasOwn) {
-      if (own !== undefined) {
+      if (own === undefined) {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, name);
+      } else {
         Reflect.defineProperty(HTMLCanvasElement.prototype, name, own);
       }
     }
