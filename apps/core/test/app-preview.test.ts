@@ -132,6 +132,25 @@ const writeDraftNow = async (
 };
 
 /**
+ * `writeDraftNow` while a test holds the build it starts: the write's wait
+ * for that build (pages.ts `withinBuildWait`) cut to a moment, through the
+ * build wait's own setting, so it answers the build as still being
+ * checked at once rather than after the whole wait.
+ */
+const writeDraftWhileHeld = async (
+  person: Person,
+  app: AppId,
+  changes: TestSource
+): Promise<number> => {
+  env.BUILD_WAIT_MS = "50";
+  try {
+    return await writeDraftNow(person, app, changes);
+  } finally {
+    delete env.BUILD_WAIT_MS;
+  }
+};
+
+/**
  * `writeDraftNow`, and the build of the preview it starts waited for,
  * which the test's next open then finds.
  */
@@ -1469,7 +1488,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       async (sandbox) => {
         // A change of its server code and page: its build waits on the
         // seal, held at the inspection of its code.
-        const written = await writeDraftNow(builder, app, {
+        const written = await writeDraftWhileHeld(builder, app, {
           "src/routes/index.tsx": deskSaying("Newest"),
           "server/notes.ts": resealedNotes(),
         });
@@ -1908,7 +1927,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         },
       },
       async () => {
-        await writeDraftNow(builder, app, {
+        await writeDraftWhileHeld(builder, app, {
           "src/routes/index.tsx": deskSaying("Lost"),
         });
         await until(() => keys.held !== undefined);
