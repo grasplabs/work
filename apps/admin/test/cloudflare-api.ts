@@ -1060,10 +1060,13 @@ const failed = (failure: Exclude<Failure, "lost">): Response => {
 
 const accountRoute = /^\/accounts\/(?<id>[^/]+)(?<rest>\/.*)?$/u;
 
-/** A call's body: JSON parsed, form data as such, anything else as text. */
+/** A call's body: JSON (a merge patch too) parsed, form data as such, anything else as text. */
 const readBody = async (request: Request): Promise<unknown> => {
   const type = request.headers.get("content-type") ?? "";
-  if (type.startsWith("application/json")) {
+  if (
+    type.startsWith("application/json") ||
+    type.startsWith("application/merge-patch+json")
+  ) {
     return await request.json();
   }
   if (type.startsWith("multipart/form-data")) {
