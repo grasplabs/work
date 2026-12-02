@@ -78,7 +78,8 @@
   // (src/console-signed.ts), is not listed here either: the admin gives it
   // on every client deploy, with ADMIN_CALL_SECRET_PREVIOUS while it
   // rotates. A core on its own premises has no admin and is set none: it
-  // refuses every admin call.
+  // refuses every admin call. Locally, `vp run dev` gives it from
+  // .dev.vars as a `--var` (scripts/core-dev-vars.ts).
   //
   // Sign-in is deployment config the admin sets, not listed here: the
   // `SIGN_IN` var (src/auth/config.ts) and the client secret of each IdP it
