@@ -32,7 +32,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
-/** An App made at `createdAt`, live with pages or not yet, archived or not. */
+/** An App made at `createdAt`, live with pages or not yet, archived or not, with a picture or none. */
 const overview = (
   name: string,
   createdAt: string,
@@ -41,7 +41,13 @@ const overview = (
     archived = false,
     role = "builder",
     owner = "user-1",
-  }: { archived?: boolean; role?: "user" | "builder"; owner?: string } = {}
+    picture = null,
+  }: {
+    archived?: boolean;
+    role?: "user" | "builder";
+    owner?: string;
+    picture?: string | null;
+  } = {}
 ): AppOverview => ({
   app: {
     id: appIdSchema.parse(crypto.randomUUID()),
@@ -63,7 +69,7 @@ const overview = (
     version: pages ? 1 : null,
     pages,
   },
-  picture: null,
+  picture,
 });
 
 const viewerOf = (
@@ -221,13 +227,17 @@ const placeOf = (name: string): Element => {
   return found;
 };
 
-/** What runs in the window of `name`: the address of the App in it, or what it says instead. */
+/** The window of `name`: the frame's first part, under its drawn ground. */
+const windowIn = (name: string): Element | null =>
+  placeOf(name).querySelector("article > div > div");
+
+/** What the window of `name` holds: the address of an App running in it, its picture, or what it says instead. */
 const windowOf = (name: string) => {
-  const place = placeOf(name);
+  const shows = windowIn(name);
   return {
-    runs: place.querySelector("iframe")?.getAttribute("src") ?? null,
-    // The window comes first in the card: its words are the card's first line.
-    says: place.querySelector("p")?.textContent ?? null,
+    runs: shows?.querySelector("iframe")?.getAttribute("src") ?? null,
+    picture: shows?.querySelector("img")?.getAttribute("src") ?? null,
+    says: shows?.querySelector("p")?.textContent ?? null,
   };
 };
 
@@ -374,9 +384,42 @@ describe(AppsOverview, () => {
       draft: windowOf("Holidays"),
       archived: windowOf("Old desk"),
     }).toStrictEqual({
-      live: { runs: null, says: "No preview yet" },
-      draft: { runs: null, says: "No preview yet" },
-      archived: { runs: null, says: "No preview yet" },
+      live: { runs: null, picture: null, says: "No preview yet" },
+      draft: { runs: null, picture: null, says: "No preview yet" },
+      archived: { runs: null, picture: null, says: "No preview yet" },
+    });
+  });
+
+  it("shows the picture core keeps of an App in its window, and its quiet line once that won't load", async () => {
+    const invoices = overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
+      picture: "/api/app-pictures/invoices/3",
+    });
+    await shown([
+      invoices,
+      overview("Holidays", "2026-10-20T08:00:00.000Z", true),
+    ]);
+    expect({
+      pictured: windowOf("Invoices"),
+      none: windowOf("Holidays"),
+    }).toStrictEqual({
+      pictured: {
+        runs: null,
+        picture: "/api/app-pictures/invoices/3",
+        says: null,
+      },
+      none: { runs: null, picture: null, says: "No preview yet" },
+    });
+
+    // Gone, or no longer the person's to see.
+    act(() => {
+      windowIn("Invoices")
+        ?.querySelector("img")
+        ?.dispatchEvent(new Event("error"));
+    });
+    expect(windowOf("Invoices")).toStrictEqual({
+      runs: null,
+      picture: null,
+      says: "No preview yet",
     });
   });
 
