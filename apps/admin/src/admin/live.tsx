@@ -53,7 +53,9 @@ const open = () => {
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const opened = new WebSocket(url);
   socket = opened;
+  let tookIt = false;
   opened.addEventListener("open", () => {
+    tookIt = true;
     attempts = 0;
     setDown(false);
     if (wasOpen) {
@@ -79,7 +81,11 @@ const open = () => {
     // Never opened, it still counts as open before: once it opens, the
     // page reads what it missed.
     wasOpen = true;
-    setDown(true);
+    // One that was open opens again unseen (the admin redeployed, or it
+    // grew old): the page is down only once an attempt fails.
+    if (!tookIt) {
+      setDown(true);
+    }
     reopening = setTimeout(open, Math.min(1000 * 2 ** attempts, longestMs));
     attempts += 1;
   });
@@ -133,6 +139,7 @@ const onShown = (listener: () => void) => {
  * Calls `read` whenever a change whose topic `heard` takes is told, and
  * once each time the socket opens again; one read at a time, and however
  * many changes are told while one is under way, one more read after it.
+ * A hidden tab reads once when it is seen again.
  * Answers whether the page is live: false while the socket is down.
  */
 export const useLive = (
@@ -162,14 +169,29 @@ export const useLive = (
         await readNow();
       }
     };
+    // Hidden, a tab only notes a read is due, and reads once when seen.
+    let due = false;
+    const readWhenSeen = () => {
+      if (document.visibilityState === "hidden") {
+        due = true;
+      } else {
+        due = false;
+        void readNow();
+      }
+    };
+    const seen = () => {
+      if (due && document.visibilityState === "visible") {
+        readWhenSeen();
+      }
+    };
+    document.addEventListener("visibilitychange", seen);
     const stop = listen({
       heard: (topic) => onHeard(topic),
-      read: () => {
-        void readNow();
-      },
+      read: readWhenSeen,
     });
     return () => {
       gone = true;
+      document.removeEventListener("visibilitychange", seen);
       stop();
     };
   }, []);

@@ -17,11 +17,19 @@ import { DurableObject, env, waitUntil } from "cloudflare:workers";
 /** Where a page opens its socket. */
 export const livePath = "/live";
 
+/**
+ * How long a socket is kept: past it, the next notice closes it and its
+ * page opens it again through Access, which refuses staff whose access
+ * ended meanwhile.
+ */
+const keptMs = 60 * 60 * 1000;
+
 export class AdminLive extends DurableObject<Env> {
   /** Takes a page's socket, held while the object hibernates. */
   override fetch(): Response {
     const { 0: page, 1: held } = new WebSocketPair();
     this.ctx.acceptWebSocket(held);
+    held.serializeAttachment(Date.now() + keptMs);
     return new Response(null, { status: 101, webSocket: page });
   }
 
@@ -29,7 +37,11 @@ export class AdminLive extends DurableObject<Env> {
   notify(topic: string): void {
     for (const socket of this.ctx.getWebSockets()) {
       try {
-        socket.send(topic);
+        if (Number(socket.deserializeAttachment()) < Date.now()) {
+          socket.close(1000, "Open it again");
+        } else {
+          socket.send(topic);
+        }
       } catch {
         // A socket closing as this runs: its page reads again on reopening.
       }

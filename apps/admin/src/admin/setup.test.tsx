@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   act,
@@ -208,15 +208,39 @@ describe("a Setup following what changes", () => {
     });
   });
 
-  it("says it isn't live while its socket is down, reads by hand, and reads once its socket opens again", async () => {
+  it("opens a dropped socket again unseen, and reads once when it does", async () => {
     const { calls, main } = await openSetup(setupOf());
     const reads = () =>
       calls.filter((call) => call.fn === "fetchClientSetup").length;
     await act(() => {
       socketNow().open();
     });
-    const live = main().includes("Not live just now.");
+    const before = reads();
 
+    // Dropped, as when the admin redeploys.
+    await act(() => {
+      socketNow().close();
+    });
+    const shownWhileDown = main().includes("Not live just now.");
+    await until(() => FakeLiveSocket.opened.length === 2);
+    await act(() => {
+      socketNow().open();
+    });
+    await settle();
+
+    expect({
+      shownWhileDown,
+      reopened: reads() - before,
+      shown: main().includes("Not live just now."),
+    }).toStrictEqual({ shownWhileDown: false, reopened: 1, shown: false });
+  });
+
+  it("says it isn't live while its socket can't open, reads by hand, and reads once it opens", async () => {
+    const { calls, main } = await openSetup(setupOf());
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+
+    // Refused before it ever opened.
     await act(() => {
       socketNow().close();
     });
@@ -229,7 +253,6 @@ describe("a Setup following what changes", () => {
     });
     await settle();
     const byHand = reads();
-    // Opened again, after its first wait.
     await until(() => FakeLiveSocket.opened.length === 2);
     await act(() => {
       socketNow().open();
@@ -237,17 +260,42 @@ describe("a Setup following what changes", () => {
     await settle();
 
     expect({
-      live,
       down,
       byHand: byHand - beforeHand,
-      reopened: reads() - byHand,
+      opened: reads() - byHand,
       liveAgain: main().includes("Not live just now."),
-    }).toStrictEqual({
-      live: false,
-      down: true,
-      byHand: 1,
-      reopened: 1,
-      liveAgain: false,
+    }).toStrictEqual({ down: true, byHand: 1, opened: 1, liveAgain: false });
+  });
+
+  it("reads nothing while the tab is hidden, and once when it is seen again", async () => {
+    const { calls } = await openSetup(setupOf());
+    const reads = () =>
+      calls.filter((call) => call.fn === "fetchClientSetup").length;
+    await act(() => {
+      socketNow().open();
+    });
+    const before = reads();
+    let visibility: DocumentVisibilityState = "hidden";
+    const shown = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+
+    await act(() => {
+      socketNow().tell("org:acme");
+      socketNow().tell("org:acme");
+    });
+    await settle();
+    const hidden = reads() - before;
+    visibility = "visible";
+    await act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await settle();
+    shown.mockRestore();
+
+    expect({ hidden, seen: reads() - before }).toStrictEqual({
+      hidden: 0,
+      seen: 1,
     });
   });
 });
