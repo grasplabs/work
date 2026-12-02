@@ -18,6 +18,7 @@ import { deckSourcesFor } from "../src/onboarding/opportunity-deck.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, routed, signedInApi, withSignIn } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // The opportunity deck asked for from Grasp's admin (src/admin-deck.ts).
 // The ways it can fail, tried first:
@@ -38,7 +39,7 @@ const staffEmail = "grace.hopper@grasp.test";
 /** `body`'s signature as the admin makes it, with the key `secret` gives for `purpose`. */
 const signatureOf = async (
   body: string,
-  secret = env.BETTER_AUTH_SECRET,
+  secret = adminCallSecret(),
   purpose = adminDeckPurpose
 ): Promise<string> => {
   const key = await hkdfHmacKey(secret, purpose, ["sign"]);
@@ -128,7 +129,7 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
         send(make, {
           signature: await signatureOf(
             make,
-            env.BETTER_AUTH_SECRET,
+            adminCallSecret(),
             adminKickoffPurpose
           ),
         }),

@@ -1,7 +1,7 @@
 /**
  * Asking a client's core for a report, as the grid asks for the onboarding
  * summary (onboarding.ts): through the router's route with the router
- * secret, signed with a key both derive from the client's auth secret for
+ * secret, signed with a key both derive from the client's admin call secret for
  * that report alone. Core answers what the report's schema says.
  */
 import "@tanstack/react-start/server-only";
@@ -14,7 +14,7 @@ import type { z } from "zod";
 
 import { clientDomain, deploySecrets, ifStored } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
-import { clientAuthSecret } from "../deploy/secrets.ts";
+import { clientAdminCallSecret } from "../deploy/secrets.ts";
 import { within } from "../live-reads.ts";
 import type { CoreAddress } from "./core-address.ts";
 import { healthTimeoutMs, routeOf } from "./grid.ts";
@@ -25,8 +25,8 @@ const encoder = new TextEncoder();
 export interface CoreReportRequest {
   core: CoreAddress;
   routerSecret: string;
-  /** The client's core auth secret, the signing key's source. */
-  authSecret: string;
+  /** The client's admin call secret, the signing key's source. */
+  callSecret: string;
   signal: AbortSignal;
 }
 
@@ -37,7 +37,7 @@ export interface CoreReportRequest {
  * Throws when the request fails without an answer.
  */
 export const signedCoreReport = async <T>(
-  { core, routerSecret, authSecret, signal }: CoreReportRequest,
+  { core, routerSecret, callSecret, signal }: CoreReportRequest,
   report: {
     path: string;
     purpose: string;
@@ -50,7 +50,7 @@ export const signedCoreReport = async <T>(
     ...report.fields,
     sentAt: new Date().toISOString(),
   });
-  const key = await hkdfHmacKey(authSecret, report.purpose, ["sign"]);
+  const key = await hkdfHmacKey(callSecret, report.purpose, ["sign"]);
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );
@@ -116,7 +116,7 @@ export const askClientCore = async <T>(
         return await ask({
           core: route.core,
           routerSecret: route.secret,
-          authSecret: await clientAuthSecret(
+          callSecret: await clientAdminCallSecret(
             secrets,
             clientId,
             route.generation

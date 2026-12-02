@@ -1291,7 +1291,7 @@ describe("provisioning a placed client", () => {
       secretWrites,
     }).toStrictEqual({
       rotating: {
-        core: ["ROUTER_SECRET_PREVIOUS"],
+        core: ["ADMIN_CALL_SECRET_PREVIOUS", "ROUTER_SECRET_PREVIOUS"],
         connect: [
           "CAPABILITY_SIGNING_KEY_PREVIOUS",
           "TOKEN_ENCRYPTION_KEY_PREVIOUS",
@@ -1307,7 +1307,7 @@ describe("provisioning a placed client", () => {
       },
       secretWrites: [
         "PATCH CAPABILITY_SIGNING_KEY_PREVIOUS",
-        "PATCH ROUTER_SECRET_PREVIOUS,STRAY_KEY",
+        "PATCH ROUTER_SECRET_PREVIOUS,ADMIN_CALL_SECRET_PREVIOUS,STRAY_KEY",
       ],
     });
 
@@ -1335,6 +1335,7 @@ describe("provisioning a placed client", () => {
       )
       .toSorted((a, b) => a.localeCompare(b));
     expect(removed).toStrictEqual([
+      "ADMIN_CALL_SECRET_PREVIOUS",
       "CAPABILITY_SIGNING_KEY_PREVIOUS",
       "ROUTER_SECRET_PREVIOUS",
       "STRAY_KEY",

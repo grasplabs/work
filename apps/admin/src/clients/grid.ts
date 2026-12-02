@@ -34,7 +34,7 @@ import { errorCode } from "../deploy/errors.ts";
 import { importedManifest } from "../deploy/release.ts";
 import { answeringVersion, mappedRoute } from "../deploy/router.ts";
 import type { RouterHosts } from "../deploy/router.ts";
-import { clientAuthSecret } from "../deploy/secrets.ts";
+import { clientAdminCallSecret } from "../deploy/secrets.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
 import type { AttentionReason } from "../hosting/attention.ts";
@@ -458,7 +458,11 @@ const onboardingOf = async (
   return await onboardingSummaryOf({
     core: route.core,
     routerSecret: route.secret,
-    authSecret: await clientAuthSecret(secrets, clientId, route.generation),
+    callSecret: await clientAdminCallSecret(
+      secrets,
+      clientId,
+      route.generation
+    ),
     signal: AbortSignal.any([signal, AbortSignal.timeout(healthTimeoutMs)]),
   });
 };

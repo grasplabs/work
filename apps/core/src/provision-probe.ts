@@ -14,7 +14,7 @@ import type {
 } from "@grasp-os/shared/provision-probe";
 
 import { clock } from "./clock.ts";
-import { consoleSigned } from "./console-signed.ts";
+import { deployerSigned } from "./console-signed.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import { holdsModelFiles } from "./embedder.ts";
 import { startsClosed } from "./onboarding/gate.ts";
@@ -321,7 +321,7 @@ export const provisionProbeResponse = async (
   if (request.method !== "POST") {
     return undefined;
   }
-  const asked = await consoleSigned(request.clone(), env, {
+  const asked = await deployerSigned(request.clone(), env, {
     purpose: provisionProbePurpose,
     schema: provisionProbeRequestSchema,
     maxBytes: provisionProbeMaxBytes,
@@ -352,7 +352,7 @@ export const connectVersionResponse = async (
   if (request.method !== "POST") {
     return undefined;
   }
-  const asked = await consoleSigned(request.clone(), env, {
+  const asked = await deployerSigned(request.clone(), env, {
     purpose: connectVersionPurpose,
     schema: provisionProbeRequestSchema,
     maxBytes: provisionProbeMaxBytes,

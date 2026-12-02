@@ -199,6 +199,14 @@ interface __BaseEnv_Env {
   LIVE_READ_LIMITS?: string;
   /** The router secret before the current one, while rotating (src/router-secret.ts). */
   ROUTER_SECRET_PREVIOUS?: string;
+  /**
+   * What the admin's calls are signed from (src/console-signed.ts,
+   * `adminSigned`), which the admin sets on every deploy. Unset on a core
+   * on its own premises, which no admin calls: it refuses them all.
+   */
+  ADMIN_CALL_SECRET?: string;
+  /** The admin's call secret before the current one, while rotating. */
+  ADMIN_CALL_SECRET_PREVIOUS?: string;
   /** Local dev only (src/router-secret.ts). */
   DEV_SKIP_ROUTER_SECRET?: string;
   /** Local dev and e2e only: a stand-in for Entra (src/auth/config.ts). */
