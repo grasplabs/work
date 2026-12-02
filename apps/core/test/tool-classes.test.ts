@@ -196,6 +196,9 @@ const off = classOff().message;
 /** What it reads of a tool nobody allowed on its connection, or Never. */
 const notChosen = connectErrors.create("connect.tool_off").message;
 
+/** What it reads of a tool an admin blocked over its connection. */
+const blockedByAdmin = connectErrors.create("connect.tool_blocked").message;
+
 /**
  * What `person` chooses for `tool` of `connectionId` on its page
  * (GRA-2383): "ok", or the code it was refused with.
@@ -376,7 +379,7 @@ describe("the classes a company turned on", setUpTime, () => {
     await expect(chat.answered()).resolves.toBe(
       answer({ list: "done", send: notChosen })
     );
-    await choose(admin, id, "users.sendMail.create", "never");
+    await choose(admin, id, "users.sendMail", "never");
     const never = await chatCalling(admin, person.userId, mailbox, id);
     await expect(never.answered()).resolves.toBe(
       answer({ list: "done", send: notChosen })
@@ -399,14 +402,14 @@ describe("the classes a company turned on", setUpTime, () => {
     expect({
       list: await choose(admin, id, "users.messages.list", "read"),
       // Grasp asks Microsoft for no right to send while the class is off.
-      send: await choose(admin, id, "users.sendMail.create", "write"),
+      send: await choose(admin, id, "users.sendMail", "write"),
     }).toStrictEqual({ list: "ok", send: "connection.tool_class_off" });
     await expect(chat.answered()).resolves.toBe(
       answer({ list: "done", send: notChosen })
     );
     const calls = await connectCalls(id);
     expect(
-      calls.filter(({ detail }) => detail.action === "users.sendMail.create")
+      calls.filter(({ detail }) => detail.action === "users.sendMail")
     ).toStrictEqual([]);
   });
 
@@ -416,7 +419,7 @@ describe("the classes a company turned on", setUpTime, () => {
     const { id, mailbox } = await ownGmail(person);
 
     await expect(
-      choose(person, id, "gmail.users.messages.send.create", "write")
+      choose(person, id, "gmail.users.messages.send", "write")
     ).resolves.toBe("connection.tool_class_off");
     await expect(chatSending(admin, person.userId, mailbox, id)).resolves.toBe(
       returnedText(notChosen)
@@ -438,7 +441,7 @@ describe("the classes a company turned on", setUpTime, () => {
       who: "everyone",
     });
     await choose(admin, id, "users.messages.list", "read");
-    await choose(admin, id, "users.sendMail.create", "write");
+    await choose(admin, id, "users.sendMail", "write");
     await admin.api.connections.setToolClass("reach-others", {
       who: "nobody",
     });
@@ -463,7 +466,7 @@ describe("the classes a company turned on", setUpTime, () => {
     });
     expect({
       list: await choose(admin, id, "users.messages.list", "read"),
-      send: await choose(admin, id, "users.sendMail.create", "write"),
+      send: await choose(admin, id, "users.sendMail", "write"),
     }).toStrictEqual({ list: "ok", send: "ok" });
 
     const theirs = await chatCalling(admin, inTeam.userId, mailbox, id);
@@ -488,7 +491,7 @@ describe("the classes a company turned on", setUpTime, () => {
     await admin.api.connections.setToolClass("reach-others", {
       who: "everyone",
     });
-    const readOfSend = await choose(admin, id, "users.sendMail.create", "read");
+    const readOfSend = await choose(admin, id, "users.sendMail", "read");
     const byMember = await choose(member, id, "users.messages.list", "read");
     const byStaff = await outcome(
       staff.connections.setToolChoice({
@@ -505,7 +508,7 @@ describe("the classes a company turned on", setUpTime, () => {
       staff: byStaff,
       shown: tools
         .filter(({ name }) =>
-          ["users.messages.list", "users.sendMail.create"].includes(name)
+          ["users.messages.list", "users.sendMail"].includes(name)
         )
         .map(({ name, readOnly, choice }) => ({ name, readOnly, choice })),
     }).toStrictEqual({
@@ -514,7 +517,7 @@ describe("the classes a company turned on", setUpTime, () => {
       staff: "connection.staff_not_allowed",
       shown: [
         { name: "users.messages.list", readOnly: true, choice: null },
-        { name: "users.sendMail.create", readOnly: false, choice: null },
+        { name: "users.sendMail", readOnly: false, choice: null },
       ],
     });
   });
@@ -556,7 +559,7 @@ describe("the classes a company turned on", setUpTime, () => {
       byMember,
       byAdmin,
       allowAgain,
-      // Its choice is no longer offered: refused before connect sees it.
+      // Refused as blocked, before connect sees it: nobody asks its owner.
       called: result?.text,
       listed: listed.find(({ name }) => name === tool)?.blocked,
     }).toStrictEqual({
@@ -564,7 +567,7 @@ describe("the classes a company turned on", setUpTime, () => {
       byMember: "role.forbidden",
       byAdmin: "ok",
       allowAgain: "connect.tool_blocked",
-      called: returnedText(notChosen),
+      called: returnedText(blockedByAdmin),
       listed: true,
     });
     const calls = await connectCalls(id);
@@ -590,7 +593,7 @@ describe("the classes a company turned on", setUpTime, () => {
       drive: choiceOf("drives.items.children.list"),
       teams: choiceOf("me.chats.list"),
       // A change is never allowed this way.
-      send: choiceOf("users.sendMail.create"),
+      send: choiceOf("users.sendMail"),
     }).toStrictEqual({
       some: true,
       list: "read",

@@ -484,7 +484,7 @@ export default class Connect
 
   async toolChoices(
     connectionIds: unknown
-  ): Promise<Record<string, Record<string, ToolChoice>>> {
+  ): Promise<Record<string, Record<string, ToolChoice | "blocked">>> {
     return await toolChoicesFor(this.env, connectionIds);
   }
 

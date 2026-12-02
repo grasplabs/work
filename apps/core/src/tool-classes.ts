@@ -494,6 +494,7 @@ export const checkedClassOf = (
  * (ungranted-reads.ts, `connectionGrants`). Neither the company's class
  * switches for the person, a pointer, nor an app's narrowing is asked.
  *
+ * Blocked by an admin over it: `connect.tool_blocked`, whatever its choice.
  * Nobody chose it, or it is Never: `connect.tool_off`. Read: only a tool
  * whose class is a read now (`connect.tool_not_read_only`). Write: a
  * change, which connect holds for its person to confirm, as it reads the
@@ -510,9 +511,12 @@ export const checkedClassOf = (
 const toolChoiceGate = (
   owner: ConnectionOwner,
   action: string,
-  choice: ToolChoice | undefined,
+  choice: ToolChoice | "blocked" | undefined,
   on: readonly CompanyToolClass[]
 ): ClassedCall => {
+  if (choice === "blocked") {
+    throw connectErrors.create("connect.tool_blocked");
+  }
   if (choice === undefined || choice === "never") {
     throw connectErrors.create("connect.tool_off");
   }
@@ -545,9 +549,9 @@ const chosenTools = (owner: Pick<ConnectionOwner, "source">): boolean =>
 
 /** The choice stored for `action` in `choices`, if one is (an own one). */
 const choiceIn = (
-  choices: Readonly<Record<string, ToolChoice>> | undefined,
+  choices: Readonly<Record<string, ToolChoice | "blocked">> | undefined,
   action: string
-): ToolChoice | undefined =>
+): ToolChoice | "blocked" | undefined =>
   choices !== undefined && Object.hasOwn(choices, action)
     ? choices[action]
     : undefined;
@@ -559,7 +563,7 @@ const choiceIn = (
 const toolChoicesOf = async (
   env: Env,
   ids: readonly string[]
-): Promise<Record<string, Record<string, ToolChoice>>> => {
+): Promise<Record<string, Record<string, ToolChoice | "blocked">>> => {
   const pages: string[][] = [];
   for (let start = 0; start < ids.length; start += connectionOwnersMax) {
     pages.push(ids.slice(start, start + connectionOwnersMax));
@@ -711,6 +715,7 @@ const gateRefusals: ReadonlySet<string> = new Set([
   "connect.app_reads_limited",
   "connect.tool_off",
   "connect.tool_not_read_only",
+  "connect.tool_blocked",
 ]);
 
 /** A tool of a connection, as `toolsClassedOn` names it. */

@@ -116,7 +116,7 @@ const sendingTurn = async (
     // while Reach others is on: off, nobody chose it.
     await person.api.connections.setToolChoice({
       connectionId: outlook.id,
-      tool: "users.sendMail.create",
+      tool: "users.sendMail",
       choice: "write",
     });
   }

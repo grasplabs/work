@@ -173,12 +173,12 @@ export const requireSuiteUnblocked = async (
 /**
  * The stored choices of the connections to connectors and native suites
  * `request` names (`ConnectApi.toolChoices`), by connection, then tool:
- * none for a tool an admin blocked over it, which no choice allows.
+ * `blocked` for a tool an admin blocked over it, which no choice allows.
  */
 export const toolChoicesFor = async (
   env: Env,
   request: unknown
-): Promise<Record<string, Record<string, ToolChoice>>> => {
+): Promise<Record<string, Record<string, ToolChoice | "blocked">>> => {
   const ids = connectErrors.parse(
     "connect.invalid",
     connectionOwnersSchema,
@@ -205,14 +205,18 @@ export const toolChoicesFor = async (
     Promise.all(chosenRows.map(async (row) => await blockedOver(env.DB, row))),
   ]);
   return Object.fromEntries(
-    chosenRows.map(({ id }, index) => [
-      id,
-      Object.fromEntries(
-        Object.entries(chosen.get(id) ?? {}).filter(
-          ([tool]) => blocked[index]?.has(tool) !== true
-        )
-      ),
-    ])
+    chosenRows.map(({ id }, index) => {
+      const over = blocked[index] ?? new Set<string>();
+      return [
+        id,
+        Object.fromEntries([
+          ...Object.entries(chosen.get(id) ?? {}).filter(
+            ([tool]) => !over.has(tool)
+          ),
+          ...[...over].map((tool) => [tool, "blocked" as const]),
+        ]),
+      ];
+    })
   );
 };
 

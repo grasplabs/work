@@ -373,7 +373,7 @@ describe("a suite's tool an admin blocked", () => {
       app: "connect.tool_blocked",
       allowAgain: "connect.tool_blocked",
       sent: 0,
-      offered: {},
+      offered: { "items.list": "blocked" },
       shown: true,
       unblocked: "ok",
     });

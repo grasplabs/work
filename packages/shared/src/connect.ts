@@ -2867,12 +2867,13 @@ export interface ConnectApi
   /**
    * The stored choice of each tool of each connection to a connector or a
    * native suite in `connectionIds` (at most `connectionOwnersMax`), by
-   * connection, then tool (GRA-2383). A tool with none is absent: refused
-   * as Never is. Composio connections and unknown IDs are left out.
+   * connection, then tool (GRA-2383); `blocked` for a tool an admin
+   * blocked over it, whatever its choice. A tool with none is absent:
+   * refused as Never is. Composio connections and unknown IDs are left out.
    */
   toolChoices: (
     connectionIds: readonly string[]
-  ) => Promise<Record<string, Record<string, ToolChoice>>>;
+  ) => Promise<Record<string, Record<string, ToolChoice | "blocked">>>;
   /**
    * Each tool of a connection to a connector or a native suite with its
    * choice (`ConnectionToolChoice`), for whoever sets them: an admin for a
