@@ -801,7 +801,7 @@ const PeopleTable = ({
       }
       description={
         noGuests
-          ? t`People outside your organization can’t be invited as guests: a guest signs in with a code sent by email, and Grasp sends no email here.`
+          ? t`No guests can be invited: they sign in with a code sent by email, and Grasp sends no email here.`
           : undefined
       }
       title={t`Team members`}

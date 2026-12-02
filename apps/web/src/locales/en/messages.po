@@ -12079,6 +12079,10 @@ msgstr "No first line"
 msgid "No goals yet."
 msgstr "No goals yet."
 
+#: src/routes/_shell.settings.members.tsx
+msgid "No guests can be invited: they sign in with a code sent by email, and Grasp sends no email here."
+msgstr "No guests can be invited: they sign in with a code sent by email, and Grasp sends no email here."
+
 #: src/settings/interviews.tsx
 msgid "No interviews yet"
 msgstr "No interviews yet"
@@ -14172,10 +14176,6 @@ msgstr "People can start these by asking him. A workflow's owner opens it to ask
 #: src/settings/teams.tsx
 msgid "People in {name}"
 msgstr "People in {name}"
-
-#: src/routes/_shell.settings.members.tsx
-msgid "People outside your organization can’t be invited as guests: a guest signs in with a code sent by email, and Grasp sends no email here."
-msgstr "People outside your organization can’t be invited as guests: a guest signs in with a code sent by email, and Grasp sends no email here."
 
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."

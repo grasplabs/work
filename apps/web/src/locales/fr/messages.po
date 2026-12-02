@@ -12079,6 +12079,10 @@ msgstr "Pas de première ligne"
 msgid "No goals yet."
 msgstr "Pas encore d’objectifs."
 
+#: src/routes/_shell.settings.members.tsx
+msgid "No guests can be invited: they sign in with a code sent by email, and Grasp sends no email here."
+msgstr "Aucun invité ne peut être ajouté : les invités se connectent avec un code reçu par e-mail, et Grasp n’envoie pas d’e-mail ici."
+
 #: src/settings/interviews.tsx
 msgid "No interviews yet"
 msgstr "Pas encore d’entretiens"
@@ -14172,10 +14176,6 @@ msgstr "Les gens peuvent les lancer en le lui demandant. Le propriétaire d’un
 #: src/settings/teams.tsx
 msgid "People in {name}"
 msgstr "Personnes dans {name}"
-
-#: src/routes/_shell.settings.members.tsx
-msgid "People outside your organization can’t be invited as guests: a guest signs in with a code sent by email, and Grasp sends no email here."
-msgstr "Les personnes extérieures à votre organisation ne peuvent pas être invitées : un invité se connecte avec un code reçu par e-mail, et Grasp n’envoie pas d’e-mail ici."
 
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
