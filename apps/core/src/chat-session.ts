@@ -3,7 +3,6 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
 import type {
   ChatFile,
-  ChatMade,
   ChatMessage,
   ChatPictureType,
   ChatPlan,
@@ -165,9 +164,7 @@ type Frame = Awaited<ReturnType<ChatTranscript["frameAfter"]>>;
  * A window of the chat (`ChatTranscript.window`), which a follow takes in
  * place of the messages it had, with what its first update says once.
  */
-type Window = Awaited<ReturnType<ChatTranscript["window"]>> & {
-  answeredBuilds: ChatMade[];
-};
+type Window = Awaited<ReturnType<ChatTranscript["window"]>>;
 
 /**
  * What one follower is sent next, as pi's log has it (`#followerRead`):
@@ -184,8 +181,7 @@ type FollowerRead = { replacedThrough: number | undefined } & (
 /**
  * The updates a follower is sent from `read` on: those it had (`had`), but
  * a new start for a window, which sends what the chat shows whole and says
- * once what goes with it (`first`, and `older`, `answeredBuilds`,
- * `unreadBefore`).
+ * once what goes with it (`first`, and `older`, `unreadBefore`).
  */
 const updatesFor = (
   read: FollowerRead,
@@ -197,9 +193,9 @@ const updatesFor = (
     updates.replacedThrough = read.replacedThrough;
     return updates;
   }
-  const { older, answeredBuilds, unreadBefore } = read.window;
+  const { older, unreadBefore } = read.window;
   return new ChatUpdates(
-    { ...first, older, answeredBuilds, unreadBefore },
+    { ...first, older, unreadBefore },
     read.replacedThrough
   );
 };
@@ -1224,15 +1220,10 @@ export class ChatSession extends ConversationObject {
 
   /**
    * The window a follow takes in place of what it had (`ChatTranscript.window`,
-   * opening at what its person hadn't read by `seen` when that fits), with
-   * what the chat's answered Builds made, read from the whole chat.
+   * opening at what its person hadn't read by `seen` when that fits).
    */
   async #windowRead(seen: number | null): Promise<Window> {
-    const { transcript } = this.conversation;
-    return {
-      ...(await transcript.window(seen)),
-      answeredBuilds: await transcript.answeredBuilds(),
-    };
+    return await this.conversation.transcript.window(seen);
   }
 
   /**

@@ -3,6 +3,7 @@
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
+  ChatHistoryPage,
   ChatQuestion,
   ChatUpdate,
   ChatWork,
@@ -48,7 +49,11 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { activeChat, setActiveChat } from "../chat/active-chat.ts";
+import {
+  activeChat,
+  forgetActiveChats,
+  setActiveChat,
+} from "../chat/active-chat.ts";
 import { ChatPanel } from "../chat/chat-panel.tsx";
 import { slotOf } from "../chat/chat-subject.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
@@ -351,7 +356,9 @@ const opened = async (
   /** A checkpoint or a version History opened read-only, if any. */
   shown?: ReadOnlyShown,
   /** How wide the preview is drawn, as the address says (`?width=`); by default as wide as there is room. */
-  width?: PreviewWidth
+  width?: PreviewWidth,
+  /** The chat's page before the one its watch sends (`ChatsApi.history`); by default not yet. */
+  earlier?: ChatHistoryPage
 ) => {
   // The App's chat: core never answers `forSubject` here. A chat that is
   // followed sends nothing yet and worked on nothing.
@@ -370,6 +377,10 @@ const opened = async (
     },
     efforts: async () => await Promise.resolve({}),
     summary: async () => await Promise.withResolvers<never>().promise,
+    history: async () =>
+      earlier === undefined
+        ? await Promise.withResolvers<never>().promise
+        : await Promise.resolve(earlier),
   };
   const pendingActions = { list: async () => await Promise.resolve([]) };
   const { drafts: kept, versions, ...rest } = apps;
@@ -2990,6 +3001,7 @@ describe(AppWorkspace, () => {
       ["runs", undefined],
       ["fails", "page.build_failed"],
       ["failsEarlier", "page.build_failed"],
+      ["failsNotBuiltHere", "page.build_failed"],
     ] as const) {
       const core = new PreviewingCore(refusal);
       socketsTo(core);
@@ -3001,10 +3013,10 @@ describe(AppWorkspace, () => {
         // Grasp's turn after the Build it that made the App, over.
         async (_chat, _after, received) => {
           received(
-            state === "failsEarlier"
+            state === "failsEarlier" || state === "failsNotBuiltHere"
               ? {
                   // A page of later turns: the Build it lies on an earlier
-                  // one, and core says it was answered.
+                  // one, which the page reads back to.
                   messages: [
                     {
                       id: 41,
@@ -3023,7 +3035,6 @@ describe(AppWorkspace, () => {
                     },
                   ],
                   older: true,
-                  answeredBuilds: [{ kind: "app", id: "invoice-desk" }],
                   partial: null,
                   running: false,
                   stopped: null,
@@ -3064,7 +3075,38 @@ describe(AppWorkspace, () => {
         undefined,
         async () => await Promise.resolve(draftOf("invoice-desk")),
         undefined,
-        async () => await Promise.resolve(changesOf())
+        async () => await Promise.resolve(changesOf()),
+        undefined,
+        undefined,
+        undefined,
+        {
+          messages: [
+            {
+              id: 1,
+              role: "user",
+              text: state === "failsEarlier" ? "Build it" : "Make me one.",
+              ...(state === "failsEarlier"
+                ? {
+                    built: {
+                      app: { id: "invoice-desk", name: "Invoices" },
+                      plan: "plan-1",
+                    },
+                  }
+                : {}),
+              at: "2026-10-20T08:00:00.000Z",
+            },
+            {
+              id: 2,
+              role: "assistant",
+              text: "Invoices is set up.",
+              code: [],
+              tools: [],
+              end: "done",
+              at: "2026-10-20T08:01:00.000Z",
+            },
+          ],
+          older: false,
+        }
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await act(async () => {
@@ -3087,6 +3129,8 @@ describe(AppWorkspace, () => {
         asked: sent.map(({ question }) => question.text),
       };
       takenDown();
+      // Each its own chat: nothing of the last carried to the next.
+      forgetActiveChats();
     }
 
     expect(seen).toStrictEqual({
@@ -3102,6 +3146,14 @@ describe(AppWorkspace, () => {
         notReady: true,
         controls: false,
         asked: ["Try again to set up Invoices."],
+      },
+      // No Build it of it in the whole chat: not set up here, so shown
+      // as ready, never "isn't ready yet".
+      failsNotBuiltHere: {
+        settingUp: false,
+        notReady: false,
+        controls: true,
+        asked: [],
       },
     });
   });

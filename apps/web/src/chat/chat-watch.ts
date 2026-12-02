@@ -180,13 +180,16 @@ export const readOlder = async (chatId: string): Promise<void> => {
 };
 
 /**
- * Chat `chatId` whole, as a copy or an export of it needs: the tab's view
- * of it, its earlier pages read before it (`ChatsApi.history`), never put
- * into the view the thread draws, which keeps only what the person read
- * back to. None when a read failed or the chat isn't shown.
+ * Chat `chatId` read back from the tab's view, its earlier pages read
+ * before it (`ChatsApi.history`) until `enough` holds of what was read, or
+ * `pagesMost` pages, or its start (`older` false then), never put into the
+ * view the thread draws, which keeps only what the person read back to.
+ * None when a read failed or the chat isn't shown.
  */
-export const readWhole = async (
-  chatId: string
+export const readBack = async (
+  chatId: string,
+  enough: (messages: readonly ChatMessage[]) => boolean,
+  pagesMost: number
 ): Promise<ChatView | undefined> => {
   const watch = watches.get(chatId);
   if (watch === undefined) {
@@ -197,7 +200,13 @@ export const readWhole = async (
   const pages: (readonly ChatMessage[])[] = [view.messages];
   let { older } = view;
   try {
-    for (let before = view.messages[0]?.id; older && before !== undefined;) {
+    for (
+      let before = view.messages[0]?.id;
+      older &&
+      before !== undefined &&
+      pages.length <= pagesMost &&
+      !enough(pages.toReversed().flat());
+    ) {
       const upTo = before;
       // oxlint-disable-next-line no-await-in-loop -- a page at a time, each before the last
       const page = await watch.core.withSession(
@@ -213,8 +222,17 @@ export const readWhole = async (
   } catch {
     return undefined;
   }
-  return { ...view, messages: pages.toReversed().flat(), older: false };
+  return { ...view, messages: pages.toReversed().flat(), older };
 };
+
+/**
+ * Chat `chatId` whole, as a copy or an export of it needs (`readBack` to
+ * its start). None when a read failed or the chat isn't shown.
+ */
+export const readWhole = async (
+  chatId: string
+): Promise<ChatView | undefined> =>
+  await readBack(chatId, () => false, Number.POSITIVE_INFINITY);
 
 /**
  * One subscribe function per chat (and connection), so React keeps its
