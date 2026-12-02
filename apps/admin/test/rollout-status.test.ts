@@ -10,7 +10,6 @@ import {
   clientDeploys,
   clientProvisions,
   clients,
-  clientWatch,
   releaseImportFailures,
   releases,
   rollouts,
@@ -49,28 +48,23 @@ const token = "test-deployer-token-rollout-status-3e9a1c";
 const cloudflare = mockCloudflareApi(token);
 mockAccess();
 
-/** `count` active placed organizations on Stable that run nothing yet, smallest first by `sizes`. */
-const waiting = async (sizes: readonly number[]): Promise<string[]> => {
+/** Active placed organizations on Stable that run nothing yet, added on day `days` of 2026: the earliest first. */
+const waiting = async (days: readonly number[]): Promise<string[]> => {
   const run = crypto.randomUUID().slice(0, 8);
-  const ids = sizes.map((_, index) => `status-${run}-${String(index)}`);
+  const added = days.map((day, index) => ({
+    id: `status-${run}-${String(index)}`,
+    createdAt: new Date(Date.UTC(2026, 0, day)),
+  }));
   await Promise.all(
-    ids.map(
-      async (id) =>
-        await placedClientRecord(cloudflare, { id, channel: "stable" })
-    )
+    added.map(async ({ id, createdAt }) => {
+      await placedClientRecord(cloudflare, { id, channel: "stable" });
+      await db
+        .update(clients)
+        .set({ status: "active", createdAt })
+        .where(eq(clients.id, id));
+    })
   );
-  await db
-    .update(clients)
-    .set({ status: "active" })
-    .where(inArray(clients.id, ids));
-  await db.insert(clientWatch).values(
-    ids.map((clientId, index) => ({
-      clientId,
-      readAt: now,
-      signals: JSON.stringify({ people: sizes[index] }),
-    }))
-  );
-  return ids;
+  return added.map(({ id }) => id);
 };
 
 /** Recent deploys of `release` taking `minutes` each, done, as how long a deploy takes is measured on. */
@@ -159,7 +153,7 @@ describe("the rollout status screens", () => {
     await releaseToEdge(env, [release]);
     await promote(env, staff, { channel: "beta", releaseId: release });
     await measured(release, [2, 2, 3, 3, 3, 4, 4, 5, 6, 6]);
-    const [large, small, middle] = await waiting([50, 1, 10]);
+    const [newest, oldest, middle] = await waiting([50, 1, 10]);
     await promote(env, staff, { channel: "stable", releaseId: release });
 
     const read = await stable();
@@ -174,9 +168,9 @@ describe("the rollout status screens", () => {
       },
     }).toStrictEqual({
       order: [
-        [small, "waiting", 1],
+        [oldest, "waiting", 1],
         [middle, "waiting", 2],
-        [large, "waiting", 3],
+        [newest, "waiting", 3],
       ],
       rollout: {
         status: "running",

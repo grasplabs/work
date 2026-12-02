@@ -13,7 +13,6 @@ import {
   clientDeploys,
   clientRuns,
   clients,
-  clientWatch,
   clientWorkers,
   leases,
   rollouts,
@@ -854,19 +853,21 @@ describe("release channels", () => {
     });
   });
 
-  it("deploys the smallest first, alone, halts at the third failure before the rest deploy, tells it once, and goes on once staff resume it", async () => {
+  it("deploys the oldest first, alone, halts at the third failure before the rest deploy, tells it once, and goes on once staff resume it", async () => {
     const before = await placedRelease("feat(core): before");
     const failing = await Promise.all(
       [1, 2, 3].map(async () => await live("stable", before))
     );
-    const largest = await live("stable", before);
-    // Their sizes, as the hourly watch reads them: the failing ones first.
-    const sized = [...failing, largest].map(({ clientId }, index) => ({
-      clientId,
-      readAt: new Date(),
-      signals: JSON.stringify({ people: index === 3 ? 50 : index + 1 }),
-    }));
-    await db.insert(clientWatch).values(sized);
+    const newest = await live("stable", before);
+    // When each was added: the failing ones first.
+    await Promise.all(
+      [...failing, newest].map(async ({ clientId }, index) => {
+        await db
+          .update(clients)
+          .set({ createdAt: new Date(Date.UTC(2026, 0, 1 + index)) })
+          .where(eq(clients.id, clientId));
+      })
+    );
     const release = await placedRelease("feat(core): fails on three");
     await using runs = followRuns();
     await promoteTo("beta", release);
@@ -888,8 +889,8 @@ describe("release channels", () => {
           return deploy?.status;
         })
       ),
-      largest: await releasesOf(largest.clientId),
-      stopped: await channelStoppedAt(largest.clientId),
+      newest: await releasesOf(newest.clientId),
+      stopped: await channelStoppedAt(newest.clientId),
       halts: await eventsOf("rollout.halt", id),
       told: await haltAlertsOf(id),
     };
@@ -901,11 +902,11 @@ describe("release channels", () => {
       halted,
       after,
       everyone: await Promise.all(
-        [...failing, largest].map(
+        [...failing, newest].map(
           async ({ clientId }) => await releasesOf(clientId)
         )
       ),
-      stopped: await channelStoppedAt(largest.clientId),
+      stopped: await channelStoppedAt(newest.clientId),
       resumed: await db
         .select({ actor: auditEvents.actor, detail: auditEvents.detail })
         .from(auditEvents)
@@ -928,9 +929,9 @@ describe("release channels", () => {
           failed: 3,
         },
         failed: ["failed", "failed", "failed"],
-        // One at a time while none was done, then halted: the largest
+        // One at a time while none was done, then halted: the newest
         // never started.
-        largest: on(before),
+        newest: on(before),
         stopped: "failed",
         halts: 1,
         told: 1,

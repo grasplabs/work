@@ -39,6 +39,9 @@ const releases: ChannelReleases = {
   stable: release,
 };
 
+/** A day `day` days into 2026: when an organization was added. */
+const addedOn = (day: number): Date => new Date(Date.UTC(2026, 0, 1 + day));
+
 const org = (
   id: string,
   overrides: Partial<Organization> = {}
@@ -50,7 +53,7 @@ const org = (
   secretsBehind: false,
   deploy: null,
   group: "normal",
-  size: 0,
+  createdAt: addedOn(0),
   platformFaults: 0,
   window: null,
   outsideWindowReleaseId: null,
@@ -183,47 +186,50 @@ const fleet = (count: number): Organization[] =>
     } else if (index % 7 === 0) {
       group = "own";
     }
-    return org(id, { group, size: (index * 37) % 23 });
+    return org(id, { group, createdAt: addedOn((index * 37) % 23) });
   });
 
 /** 1 for a late organization, else 0. */
 const late = (organization: Organization) =>
   organization.group === "late" ? 1 : 0;
 
-/** `organizations` in the order a rollout takes them: late ones last; each part by size, then id. */
+/** `organizations` in the order a rollout takes them: late ones last; each part oldest first, then by id. */
 const expectedOrder = (organizations: readonly Organization[]): string[] =>
   organizations
     .toSorted(
-      (a, b) => late(a) - late(b) || a.size - b.size || (a.id < b.id ? -1 : 1)
+      (a, b) =>
+        late(a) - late(b) ||
+        a.createdAt.getTime() - b.createdAt.getTime() ||
+        (a.id < b.id ? -1 : 1)
     )
     .map(({ id }) => id);
 
 describe("the order a rollout takes", () => {
-  it("deploys a release to one organization first, the smallest, whatever its group", () => {
+  it("deploys a release to one organization first, the oldest, whatever its group", () => {
     const organizations = [
-      org("a-small", { size: 1 }),
-      org("own-big", { group: "own", size: 90 }),
-      org("own-small", { group: "own", size: 5 }),
-      org("b-small", { size: 2 }),
+      org("a-old", { createdAt: addedOn(1) }),
+      org("own-new", { group: "own", createdAt: addedOn(90) }),
+      org("own-old", { group: "own", createdAt: addedOn(5) }),
+      org("b-old", { createdAt: addedOn(2) }),
     ];
 
     const { passes } = simulate(factsOf(organizations));
 
     expect(passes).toStrictEqual([
-      ["a-small"],
-      ["b-small", "own-small"],
-      ["own-big"],
+      ["a-old"],
+      ["b-old", "own-old"],
+      ["own-new"],
     ]);
   });
 
-  it("goes smallest first, ties by id, late ones last, unknown sizes as 0, a stored own like any other", () => {
+  it("goes oldest first, ties by id, late ones last, a stored own like any other", () => {
     const organizations = [
-      org("late-tiny", { group: "late", size: 0 }),
-      org("ours", { group: "own", size: 4 }),
-      org("c", { size: 3 }),
-      org("b", { size: 3 }),
-      org("unknown"),
-      org("a", { size: 10 }),
+      org("late-oldest", { group: "late", createdAt: addedOn(0) }),
+      org("ours", { group: "own", createdAt: addedOn(4) }),
+      org("c", { createdAt: addedOn(3) }),
+      org("b", { createdAt: addedOn(3) }),
+      org("first"),
+      org("a", { createdAt: addedOn(10) }),
     ];
     // Slow start past: plenty already on the release.
     const onIt = Array.from({ length: 20 }, (_, index) =>
@@ -233,12 +239,12 @@ describe("the order a rollout takes", () => {
     const plan = planPass(factsOf([...organizations, ...onIt]));
 
     expect(idsOf(plan.admit)).toStrictEqual([
-      "unknown",
+      "first",
       "b",
       "c",
       "ours",
       "a",
-      "late-tiny",
+      "late-oldest",
     ]);
   });
 });
@@ -412,9 +418,15 @@ describe("how many start at once", () => {
 
   it("gives a slot whose start was refused to the next in order", () => {
     const plan = planPass(
-      factsOf([org("a", { size: 1 }), org("b", { size: 2 })], {
-        skip: new Set(["a"]),
-      })
+      factsOf(
+        [
+          org("a", { createdAt: addedOn(1) }),
+          org("b", { createdAt: addedOn(2) }),
+        ],
+        {
+          skip: new Set(["a"]),
+        }
+      )
     );
 
     expect(idsOf(plan.admit)).toStrictEqual(["b"]);
@@ -504,7 +516,7 @@ describe("when a rollout halts", () => {
     let organizations: Organization[] = [
       org("a-stuck"),
       ...Array.from({ length: 5 }, (_, index) =>
-        org(`b-${String(index)}`, { size: 1 })
+        org(`b-${String(index)}`, { createdAt: addedOn(1) })
       ),
     ];
     const admitted: string[] = [];
@@ -652,7 +664,7 @@ describe("a channel moved mid-rollout", () => {
       deployed(org("old-failed-1"), "r-stable", "failed"),
       deployed(org("old-failed-2"), "r-stable", "failed"),
       deployed(org("old-failed-3"), "r-stable", "failed"),
-      org("on-old", { running: release, size: 1 }),
+      org("on-old", { running: release, createdAt: addedOn(1) }),
     ];
 
     const plan = planPass(
@@ -689,7 +701,7 @@ describe("deploys outside any rollout", () => {
         running: release,
         secretsBehind: true,
       }),
-      org("stable-waiting", { size: 1 }),
+      org("stable-waiting", { createdAt: addedOn(1) }),
       ...Array.from({ length: 5 }, (_, index) =>
         org(`stable-on-${String(index)}`, { running: release })
       ),
@@ -786,7 +798,7 @@ describe("maintenance windows", () => {
     const organizations = [
       org("a-windowed", { window: weeknights }),
       org("b"),
-      org("c", { size: 5 }),
+      org("c", { createdAt: addedOn(5) }),
     ];
 
     const result = simulate(factsOf(organizations));

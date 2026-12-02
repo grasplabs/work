@@ -4,9 +4,9 @@
  * or is done, and who starts deploying next. Nothing here reads or writes
  * anything, so the pass, its tests and the pages decide alike.
  *
- * - **Order.** A rollout takes its organizations by size, smallest first,
- *   then by id, the `late` ones last. Running rollouts take turns, one
- *   admission each, the one with fewest out first.
+ * - **Order.** A rollout takes its organizations oldest first, by when
+ *   each was added, then by id, the `late` ones last. Running rollouts
+ *   take turns, one admission each, the one with fewest out first.
  * - **Windows.** An organization with a maintenance window starts a run
  *   only while it's open (`isAdmissible`, src/rollout/windows.ts), unless
  *   staff let its release deploy outside it. Until then it's passed over:
@@ -102,8 +102,8 @@ export type RolloutGroup = "own" | "normal" | "late";
 /** One active organization as the pass reads it. */
 export interface Organization extends ClientFacts {
   group: RolloutGroup;
-  /** The people on its roster; 0 while unknown. */
-  size: number;
+  /** When it was added: a rollout takes the oldest first. */
+  createdAt: Date;
   /**
    * How many of its deploys of the same release, for the same rollout (or
    * none), ended in a platform fault in a row right before its last.
@@ -289,10 +289,10 @@ export const isHalting = (counts: RolloutCounts): boolean =>
 export const isRolloutDone = (counts: RolloutCounts): boolean =>
   counts.inFlight === 0 && counts.done === counts.following;
 
-/** Smallest first, then by id. */
-const bySize = (a: Organization, b: Organization): number => {
-  if (a.size !== b.size) {
-    return a.size - b.size;
+/** Oldest first, then by id. */
+const byAge = (a: Organization, b: Organization): number => {
+  if (a.createdAt.getTime() !== b.createdAt.getTime()) {
+    return a.createdAt.getTime() - b.createdAt.getTime();
   }
   if (a.id === b.id) {
     return 0;
@@ -300,9 +300,9 @@ const bySize = (a: Organization, b: Organization): number => {
   return a.id < b.id ? -1 : 1;
 };
 
-/** Late ones last; each part smallest first, then by id. */
+/** Late ones last; each part oldest first, then by id. */
 const byOrder = (a: Organization, b: Organization): number =>
-  Number(a.group === "late") - Number(b.group === "late") || bySize(a, b);
+  Number(a.group === "late") - Number(b.group === "late") || byAge(a, b);
 
 /**
  * Whether `organization` waits for a deploy, its window aside: one whose
@@ -574,7 +574,7 @@ export const planPass = (facts: PassFacts): PassPlan => {
           isWaiting(organization, releases, skip, now) &&
           isOutsideRollouts(organization, releases, current)
       )
-      .toSorted(bySize)
+      .toSorted(byAge)
       .slice(0, room);
     for (const organization of outside) {
       const target = targetOf(organization, releases);

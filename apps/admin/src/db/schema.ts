@@ -121,7 +121,7 @@ export const leases = sqliteTable("reconciler_lease", {
 /**
  * One channel's rollout of one release: started by a promotion, a
  * rollback or an import, it takes the channel's organizations to the
- * release, smallest to largest, the late ones last (src/rollout/plan.ts).
+ * release, oldest first, the late ones last (src/rollout/plan.ts).
  * It halts by itself when 3 have failed since it started or was last
  * resumed; only staff resume it. Done once every organization
  * on the channel runs the release; superseded once the channel points at
@@ -303,7 +303,7 @@ export const clients = sqliteTable(
      */
     closedFrom: timestamp("closed_from"),
     /**
-     * When a rollout reaches it: `normal`, smallest first; `late`, last
+     * When a rollout reaches it: `normal`, oldest first; `late`, last
      * (src/rollout/plan.ts). `own` reads as `normal` and is no longer
      * offered: a later contract can drop it.
      */

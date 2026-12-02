@@ -81,6 +81,9 @@ const kinds = {
 } as const satisfies Record<string, Partial<StatusOrganization>>;
 
 /** An organization running 26.11.39, nothing out. */
+/** A day `day` days into 2026: when an organization was added. */
+const addedOn = (day: number): Date => new Date(Date.UTC(2026, 0, 1 + day));
+
 const organization = (
   id: string,
   overrides: Partial<StatusOrganization>
@@ -92,7 +95,7 @@ const organization = (
   secretsBehind: false,
   deploy: null,
   group: "normal",
-  size: 0,
+  createdAt: addedOn(0),
   platformFaults: 0,
   window: null,
   outsideWindowReleaseId: null,
@@ -522,8 +525,8 @@ describe("the order a channel's organizations show in", () => {
       [
         // Pinned behind: it waits outside the rollout, with no place.
         organization("aaa-pinned", { pinnedReleaseId: "26.11.38" }),
-        organization("mmm-second", { size: 20 }),
-        organization("zzz-first", { size: 1 }),
+        organization("mmm-second", { createdAt: addedOn(20) }),
+        organization("zzz-first", { createdAt: addedOn(1) }),
       ],
       { names: new Map(), started: null }
     );

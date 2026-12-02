@@ -330,7 +330,8 @@ const failedOf = (
       secretsBehind: false,
       deploy: { ...failed, status: "failed" },
       group: "normal",
-      size: 0,
+      // Where it stands doesn't depend on when it was added.
+      createdAt: new Date(0),
       platformFaults: failed.platformFaults,
       window: null,
       outsideWindowReleaseId: null,
