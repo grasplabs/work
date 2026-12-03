@@ -19118,6 +19118,10 @@ msgid "The sender must sign with the new secret, which you see only once."
 msgstr "The sender must sign with the new secret, which you see only once."
 
 #: src/error-words.ts
+msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
+msgstr "The service changed how it talks to Grasp, so nothing was done. Try again."
+
+#: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 
@@ -19156,6 +19160,10 @@ msgstr "The service isn't responding, so nothing was connected. Try again in a m
 #: src/error-words.ts
 msgid "The service said: {said}"
 msgstr "The service said: {said}"
+
+#: src/error-words.ts
+msgid "The service talks to apps in a way Grasp can't use yet, so nothing was done. This connection can't be used until the service or Grasp changes."
+msgstr "The service talks to apps in a way Grasp can't use yet, so nothing was done. This connection can't be used until the service or Grasp changes."
 
 #: src/workflows/version-source.tsx
 msgid "The source files of version {sourceVersion}"

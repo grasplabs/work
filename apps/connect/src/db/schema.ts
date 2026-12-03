@@ -210,6 +210,11 @@ export const connections = sqliteTable(
     toolListReadAt: timestamp("tool_list_read_at"),
     toolListFreshUntil: timestamp("tool_list_fresh_until"),
     /**
+     * The MCP protocol version the server answered that read in, which
+     * its calls speak alone: a list kept without one is stale.
+     */
+    toolListProtocolVersion: text("tool_list_protocol_version"),
+    /**
      * When connect last started reading that list after an answer, as it
      * does for a stale one, whether the read worked or not: the next such
      * read waits a while (mcp-connectors.ts `refreshLater`). Null until

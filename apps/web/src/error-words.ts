@@ -366,6 +366,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connect.connection_changed": msg`This connection now uses a different account than when this was asked, so nothing was done. Ask for it again.`,
   "connect.server_unavailable": msg`The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening.`,
   "connect.rate_limited": msg`This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening.`,
+  "connect.server_changed": msg`The service changed how it talks to Grasp, so nothing was done. Try again.`,
+  "connect.server_unsupported": msg`The service talks to apps in a way Grasp can't use yet, so nothing was done. This connection can't be used until the service or Grasp changes.`,
   "connect.catalog_entry_not_found": msg`This connector isn't available.`,
   "connect.catalog_unavailable": msg`Some connectors can't be loaded right now. Try again in a few minutes.`,
   "connect.class_off": msg`Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on under Agents, on the company's first agent's page, under Access.`,

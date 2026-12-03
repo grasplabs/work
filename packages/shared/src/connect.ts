@@ -3648,6 +3648,16 @@ export const connectErrors = defineErrorFamily({
    */
   "connect.rate_limited":
     "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening.",
+  /**
+   * A connector's server no longer speaks the protocol version its tool
+   * was read in: the call isn't tried in another, and its tool list is
+   * read again, so trying again works.
+   */
+  "connect.server_changed":
+    "The service changed how it talks to Grasp, so nothing was done. Try again.",
+  /** A connector's server speaks no version of MCP that Grasp does. */
+  "connect.server_unsupported":
+    "The service talks to apps in a way Grasp can't use yet, so nothing was done. This connection can't be used until the service or Grasp changes.",
   "connect.catalog_entry_not_found": "This connector isn't available.",
   /** Composio's toolkits can't be listed or described right now. */
   "connect.catalog_unavailable":

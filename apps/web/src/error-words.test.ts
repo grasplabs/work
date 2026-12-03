@@ -157,6 +157,8 @@ const areaCodes: [string, string][] = [
     "connect.connection_changed": true,
     "connect.server_unavailable": true,
     "connect.rate_limited": true,
+    "connect.server_changed": true,
+    "connect.server_unsupported": true,
     "connect.catalog_entry_not_found": true,
     "connect.catalog_unavailable": true,
     "connect.class_off": true,

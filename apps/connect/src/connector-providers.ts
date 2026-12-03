@@ -414,6 +414,7 @@ export const prepareBuiltIn = async (
           .set({
             toolListReadAt: null,
             toolListFreshUntil: null,
+            toolListProtocolVersion: null,
             toolListTriedAt: null,
           })
           .where(and(ofIt, unmoved)),
