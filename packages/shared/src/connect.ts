@@ -3082,6 +3082,10 @@ export interface ConnectApi
 }
 
 /** Why connecting or disconnecting an account didn't work. */
+/** What a refusal of Grasp's own access by a provider says. */
+export const ownAccessRefusedMessage =
+  "Grasp couldn't finish this because its own access was refused, so nothing changed. Contact Grasp support.";
+
 export const connectionErrors = defineErrorFamily({
   "connection.invalid": "That isn't a valid connection request.",
   "connection.audience_changed":
@@ -3110,9 +3114,13 @@ export const connectionErrors = defineErrorFamily({
    */
   "connection.provider_refused":
     "This didn't finish at the service, so nothing changed. Try again.",
-  /** Composio refused connect's own key (401 or 403): trying again won't help. */
-  "connection.provider_forbidden":
-    "Grasp couldn't finish this because its own access was refused, so nothing changed. Contact Grasp support.",
+  /**
+   * The provider refused Grasp's own access (401 or 403) where no missing
+   * right explains it: Composio refused connect's key, or a provider
+   * refused the first read of a sign-in whose grant lacks no scope.
+   * Trying or signing in again won't help.
+   */
+  "connection.provider_forbidden": ownAccessRefusedMessage,
   "connection.provider_pending":
     "The service is still finishing the connection. Try connecting again in a minute.",
   "connection.provider_not_answering":

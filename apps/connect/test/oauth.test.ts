@@ -1052,6 +1052,44 @@ describe("reconnecting a connection whose access ran out", () => {
     });
   });
 
+  it("leaves a connection as it was when the provider refuses the first read of connecting it again", async () => {
+    const microsoft = providerFor("microsoft");
+    if (microsoft?.kind !== "oauth") {
+      throw new Error("Microsoft signs in with OAuth");
+    }
+    const anna = someone();
+    const account = {
+      ...ownAccount(anna),
+      granted: microsoft.scopes.join(" "),
+    };
+    const connectionId = await connectedThenRanOut(anna, account);
+    const before = await env.DB.prepare(
+      "SELECT status, account_addresses AS addresses FROM connections WHERE id = ?"
+    )
+      .bind(connectionId)
+      .first();
+    providers.state.profile = async () =>
+      await Promise.resolve(
+        Response.json(
+          { error: { code: "Authorization_RequestDenied" } },
+          { status: 403 }
+        )
+      );
+    const refused = await outcome(connectAccount(providers, anna, account));
+    const rows = await env.DB.prepare(
+      "SELECT id, status, account_addresses AS addresses, (SELECT count(*) FROM connection_tokens WHERE connection_id = connections.id) AS tokens FROM connections WHERE account_id = ?"
+    )
+      .bind(account.subject)
+      .all();
+
+    expect({ refused, rows: rows.results }).toStrictEqual({
+      refused: "connection.provider_forbidden",
+      // Still the one connection, waiting to be connected again, with
+      // what it held: none of the refused sign-in's tokens.
+      rows: [{ id: connectionId, ...before, tokens: 0 }],
+    });
+  });
+
   it("pauses nothing when the provider throttles reading the account's addresses", async () => {
     const anna = someone();
     const account = ownAccount(anna);

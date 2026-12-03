@@ -53,6 +53,13 @@ const filesPerChat = chatFilesMax;
 /** The largest file the Brain takes, in MB. */
 const uploadMax = uploadMaxBytes / 1024 / 1024;
 
+/**
+ * A provider's refusal of Grasp's own access, the same words wherever it
+ * comes from: connecting (`connection.provider_forbidden`) or a sync's
+ * read (`sync.refused`).
+ */
+const ownAccessRefused = msg`Grasp couldn't finish this because its own access was refused, so nothing changed. Contact Grasp support.`;
+
 const words: Readonly<Record<string, MessageDescriptor>> = {
   "permission.binding_not_found": msg`This setting no longer exists. Reload the page.`,
   "permission.undeclared": msg`The current version of this App no longer asks for this. Reload the page.`,
@@ -328,7 +335,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.provider_unavailable": msg`Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support.`,
   "connection.flow_invalid": msg`This connection attempt can't be finished. Try connecting again.`,
   "connection.provider_refused": msg`This didn't finish at the service, so nothing changed. Try again.`,
-  "connection.provider_forbidden": msg`Grasp couldn't finish this because its own access was refused, so nothing changed. Contact Grasp support.`,
+  "connection.provider_forbidden": ownAccessRefused,
   "connection.provider_pending": msg`The service is still finishing the connection. Try connecting again in a minute.`,
   "connection.provider_not_answering": msg`The service isn't responding, so nothing was connected. Try again in a minute.`,
   "connection.wrong_account": msg`This account isn't from your company. Connect your work account.`,
@@ -383,6 +390,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "sync.unacknowledged": msg`Confirm who will be able to read everything in these places before you save.`,
   "sync.not_shared": msg`You can choose places only on a connection shared with the company.`,
   "sync.throttled": msg`The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes.`,
+  "sync.refused": ownAccessRefused,
   "sync.provider_failed": msg`The service didn't respond, so it couldn't be read just now. Try again in a few minutes.`,
   "brain.gap_not_found": msg`This question is no longer open. Reload the page.`,
   "brain.gap_closed": msg`This question is already closed.`,

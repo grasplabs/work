@@ -350,9 +350,14 @@ export const emptyDrive = (): DriveWorld => ({
 
 /**
  * `person`'s own Google account connected, the one they sign in with,
- * with read access to Drive; its Drive as `drive` says.
+ * with read access to Drive, or every scope the consent asked for
+ * (`asked`); its Drive as `drive` says.
  */
-export const connectDrive = async (person: Person, drive = emptyDrive()) => {
+export const connectDrive = async (
+  person: Person,
+  drive = emptyDrive(),
+  grant: "drive" | "asked" = "drive"
+) => {
   // Their own account, the one they sign in with.
   const subject = String(person.person.email).replace(/@.*$/u, "");
   await driveHolds(subject, drive);
@@ -366,7 +371,9 @@ export const connectDrive = async (person: Person, drive = emptyDrive()) => {
       authorization,
       domain,
       subject,
-      "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.readonly"
+      grant === "asked"
+        ? (authorization.searchParams.get("scope") ?? "")
+        : "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.readonly"
     ),
     state: authorization.searchParams.get("state") ?? "",
   });

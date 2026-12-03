@@ -1,11 +1,12 @@
 import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncItem, SyncPageRequest } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { connections, erasedPeople } from "../src/db/schema.ts";
+import { providerFor } from "../src/providers.ts";
 import {
   addConnection,
   connectAccount,
@@ -38,10 +39,19 @@ const internet = fakeInternet(() => feed.answer());
 const sentToProvider = () =>
   internet.sent.filter(({ host }) => host === sampleHost);
 
-/** A person's own Microsoft account, connected to `server`. */
-const ownConnection = async (server = "sample-sync"): Promise<string> => {
+/**
+ * A person's own Microsoft account, connected to `server`, its grant what
+ * the consent asked for unless `granted` says.
+ */
+const ownConnection = async (
+  server = "sample-sync",
+  granted?: string
+): Promise<string> => {
   const person = someone();
-  const id = await connectAccount(providers, person, ownAccount(person));
+  const id = await connectAccount(providers, person, {
+    ...ownAccount(person),
+    ...(granted === undefined ? {} : { granted }),
+  });
   await drizzle(env.DB)
     .update(connections)
     .set({ server })
@@ -207,7 +217,7 @@ describe("reading a page of a sync", () => {
     expect(sentToProvider()).toStrictEqual([]);
   });
 
-  it("says when to list again, when to wait and when to reconnect, as the provider does", async () => {
+  it("says when to list again and when to wait, as the provider does", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -250,17 +260,52 @@ describe("reading a page of a sync", () => {
         error instanceof Error && "details" in error ? error.details : undefined
       )
     ).toStrictEqual([{ retryAfterMs: 30_000 }, { retryAfterMs: 30_000 }]);
+  });
 
+  it("says a refused read of a grant lacking no scope is refused, and makes one lacking a scope need reconnecting", async () => {
+    const microsoft = providerFor("microsoft");
+    if (microsoft?.kind !== "oauth") {
+      throw new Error("Microsoft signs in with OAuth");
+    }
+    const every = microsoft.scopes.join(" ");
+    const complete = await ownConnection("sample-sync", every);
+    const lacking = await ownConnection(
+      "sample-sync",
+      every.replace(` ${microsoft.scopes.at(-1) ?? ""}`, "")
+    );
     // A reason that is a code goes on to core, for its log.
-    vi.setSystemTime(Date.now() + 30_000);
     feed.answer = () =>
       new Response(null, {
         status: 401,
         headers: { "x-reason": "accessNotConfigured" },
       });
-    await expect(read(request)).rejects.toMatchObject({
-      code: "sync.inactive",
-      details: { reason: "accessNotConfigured" },
+    const refused = await read(firstPage(complete)).catch(
+      (error: unknown) => error
+    );
+    const reconnect = await read(firstPage(lacking)).catch(
+      (error: unknown) => error
+    );
+    const statuses = await drizzle(env.DB)
+      .select({ id: connections.id, status: connections.status })
+      .from(connections)
+      .where(inArray(connections.id, [complete, lacking]));
+
+    expect({
+      refused,
+      reconnect,
+      statuses: Object.fromEntries(
+        statuses.map(({ id, status }) => [id, status])
+      ),
+    }).toMatchObject({
+      refused: {
+        code: "sync.refused",
+        details: { reason: "accessNotConfigured" },
+      },
+      reconnect: {
+        code: "sync.inactive",
+        details: { reason: "accessNotConfigured" },
+      },
+      statuses: { [complete]: "active", [lacking]: "needs_reauth" },
     });
   });
 

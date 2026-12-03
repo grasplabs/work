@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { connectionAudienceSchema, connectionPersonSchema } from "./connect.ts";
+import {
+  connectionAudienceSchema,
+  connectionPersonSchema,
+  ownAccessRefusedMessage,
+} from "./connect.ts";
 import { defineErrorFamily } from "./errors.ts";
 
 // Native sync (GRA-1758, GRA-1759): what one synced item is, whichever
@@ -322,12 +326,13 @@ export const syncErrors = defineErrorFamily({
   /** No such connection, or its connector has no such sync. */
   "sync.not_found":
     "This connection no longer exists, or can no longer be read this way.",
-  /**
-   * The connection isn't active, or (details `refused: true`) its
-   * provider refused the read of an active one.
-   */
   "sync.inactive":
     "This connection stopped working and needs to be connected again.",
+  /**
+   * The provider refused an active connection's read, its grant lacking
+   * no scope: Grasp's own access, which connecting again doesn't fix.
+   */
+  "sync.refused": ownAccessRefusedMessage,
   /** Not the connection's own account or a place picked on it. */
   "sync.place_refused":
     "This isn't one of the places chosen for this connection.",

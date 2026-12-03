@@ -712,13 +712,15 @@ describe("syncing a person's own Drive", () => {
     });
   });
 
-  it("asks for reconnecting when the connection's grant can't read the Drive", async () => {
-    // Only what the classes on by default ask: no `drive.readonly`.
+  it("says Google refused a Drive the grant can't read, without asking to reconnect, when it lacks no scope the provider asks for", async () => {
+    // Only what the classes on by default ask: no `drive.readonly`, which
+    // connecting again wouldn't ask for either.
     const connectionId = await connected(
       syncGrant.replace(" https://www.googleapis.com/auth/drive.readonly", "")
     );
     await expect(read(connectionId, null)).rejects.toMatchObject({
-      code: "sync.inactive",
+      code: "sync.refused",
+      details: { reason: "insufficientPermissions" },
     });
   });
 

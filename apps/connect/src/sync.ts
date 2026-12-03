@@ -45,7 +45,7 @@ import { syncServer } from "./connectors.ts";
 import { auditOutbox, connections, syncPicks } from "./db/schema.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { McpError } from "./mcp.ts";
-import { pausedWait, pauseFor } from "./tokens.ts";
+import { markIfGrantLacks, pausedWait, pauseFor } from "./tokens.ts";
 
 /** A connector's answer that failed, as any of its sync's methods says. */
 const failedSchema = z.object({ failure: syncFailureSchema });
@@ -171,9 +171,10 @@ const failureError = ({
       );
     }
     case "inactive": {
-      // The provider refused an active connection's read: core waits a
-      // day before it reads again (brain-sync.ts `retryAt`).
-      return syncErrors.create("sync.inactive", { refused: true, ...named });
+      // The provider refused an active connection's read with a grant
+      // that lacks no scope (`sendToSync` checked): core waits an hour
+      // before it reads again (brain-sync.ts `retryAt`).
+      return syncErrors.create("sync.refused", named);
     }
     case "failed": {
       return syncErrors.create("sync.provider_failed", named);
@@ -280,6 +281,17 @@ const sendToSync = async (
     // to wait (by `isThrottled`, say), pauses the connection for every
     // caller, as the egress does for one it can see.
     const failure = failedSchema.safeParse(result).data?.failure;
+    // A refusal of a grant made before its connector asked for a right is
+    // for its person to reconnect, as a tool call's is (call.ts).
+    if (
+      failure?.code === "inactive" &&
+      (await markIfGrantLacks(env, connection.id))
+    ) {
+      throw syncErrors.create(
+        "sync.inactive",
+        failure.reason === undefined ? undefined : { reason: failure.reason }
+      );
+    }
     if (
       failure?.code === "throttled" &&
       failure.retryAfterSeconds !== undefined

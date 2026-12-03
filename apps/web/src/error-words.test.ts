@@ -177,6 +177,7 @@ const areaCodes: [string, string][] = [
     "sync.not_shared": true,
     "sync.restart": false,
     "sync.throttled": true,
+    "sync.refused": true,
     "sync.provider_failed": true,
   }),
   ...personCodes(brainGapErrors, {

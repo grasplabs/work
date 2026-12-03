@@ -659,13 +659,19 @@ describe("native sync", () => {
   );
 
   it(
-    "reads a source whose provider refuses an active connection's reads once a day, not every run",
+    "reads a source its provider refuses again an hour on, not every run, and goes on within that hour once access is back",
     setUpTime,
     async () => {
       const person = await signedInApi(idp, "user");
-      const refused = await connectDrive(person);
-      await driveHolds(refused.subject, {
-        ...drive(refused.email, markerOf()),
+      // Every scope asked for: a refusal no missing right explains.
+      const { connectionId, subject, email } = await connectDrive(
+        person,
+        undefined,
+        "asked"
+      );
+      const marker = markerOf();
+      await driveHolds(subject, {
+        ...drive(email, marker),
         refused: {
           error: {
             errors: [{ reason: "accessNotConfigured" }],
@@ -678,39 +684,50 @@ describe("native sync", () => {
         connectionId: z.string().optional(),
         code: z.string().optional(),
       });
-      // The Drive's refusals each run logs, a run an hour for a day.
-      const refusalsPerRun: number[] = [];
-      for (let hour = 0; hour <= 24; hour += 1) {
+      /** The Drive's refusals one run logs. */
+      const refusalsOfRun = async (): Promise<number> => {
         const warned: unknown[] = [];
         const spy = vi.spyOn(console, "warn").mockImplementation((line) => {
           warned.push(line);
         });
-        later(hour === 0 ? pollMs : 60 * 60 * 1000);
         try {
-          // oxlint-disable-next-line no-await-in-loop -- one run after another, as the clock runs them
           await sync();
         } finally {
           spy.mockRestore();
         }
-        refusalsPerRun.push(
-          warned.filter((line) => {
-            const read = logLine.safeParse(line).data;
-            return (
-              read?.event === "brain.sync.read_failed" &&
-              read.connectionId === refused.connectionId &&
-              read.code === "sync.inactive"
-            );
-          }).length
-        );
-      }
-      const [first = 0, ...day] = refusalsPerRun;
+        return warned.filter((line) => {
+          const read = logLine.safeParse(line).data;
+          return (
+            read?.event === "brain.sync.read_failed" &&
+            read.connectionId === connectionId &&
+            read.code === "sync.refused"
+          );
+        }).length;
+      };
+      later(pollMs);
+      const first = await refusalsOfRun();
+      later(pollMs);
+      const aRunLater = await refusalsOfRun();
+      // The API is turned on, and the person connects again meanwhile.
+      await driveHolds(subject, drive(email, marker));
+      await connectDrive(person, drive(email, marker), "asked");
+      later(pollMs);
+      await sync();
+      const beforeTheHour = await finds(person.userId, marker);
+      later(60 * 60 * 1000);
+      await sync();
 
-      // Read when it was first due, then once more within the day, at its
-      // daily time: never every run.
       expect({
         first,
-        runsThatRead: day.filter((count) => count > 0).length,
-      }).toStrictEqual({ first: 1, runsThatRead: 1 });
+        aRunLater,
+        beforeTheHour,
+        withinTheHour: await finds(person.userId, marker),
+      }).toStrictEqual({
+        first: 1,
+        aRunLater: 0,
+        beforeTheHour: false,
+        withinTheHour: true,
+      });
     }
   );
 
@@ -722,8 +739,9 @@ describe("native sync", () => {
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
       ]);
-      const disabled = await connectDrive(named);
-      const hostile = await connectDrive(worded);
+      // Every scope asked for: a refusal no missing right explains.
+      const disabled = await connectDrive(named, undefined, "asked");
+      const hostile = await connectDrive(worded, undefined, "asked");
       // What Google answers when the client's project hasn't turned on
       // the API.
       await driveHolds(disabled.subject, {
@@ -765,7 +783,7 @@ describe("native sync", () => {
         warned.flatMap((line) => {
           const read = logLine.safeParse(line).data;
           return read?.connectionId === connectionId &&
-            read.code === "sync.inactive"
+            read.code === "sync.refused"
             ? [{ event: read.event, code: read.code, reason: read.reason }]
             : [];
         });
@@ -780,14 +798,14 @@ describe("native sync", () => {
         named: [
           {
             event: "brain.sync.read_failed",
-            code: "sync.inactive",
+            code: "sync.refused",
             reason: "accessNotConfigured",
           },
         ],
         worded: [
           {
             event: "brain.sync.read_failed",
-            code: "sync.inactive",
+            code: "sync.refused",
             reason: undefined,
           },
         ],
