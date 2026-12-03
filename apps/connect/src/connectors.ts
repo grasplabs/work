@@ -156,7 +156,11 @@ const serverWith = (
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
 ): NativeMcpServer => {
-  const serve = connectorIsolate(env.LOADER, connector);
+  const serve = connectorIsolate(
+    env.LOADER,
+    connector,
+    props.connectionId ?? props.callId
+  );
   const egress = exports.ConnectorEgress({ props });
   return mcpServer(
     connectorEndpoint,
