@@ -1,16 +1,13 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
-import {
-  catalogBindingKinds,
-  workflowBindingTargetSchema,
-} from "@grasp-os/shared/workflow-resources";
+import { workflowBindingTargetSchema } from "@grasp-os/shared/workflow-resources";
 import type {
   EventIngressKind,
   ListedWorkflowBindingApproval,
   PendingWorkflowBindings,
   WorkflowBindingTarget,
 } from "@grasp-os/shared/workflow-resources";
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "./auth/identity.ts";
@@ -436,11 +433,7 @@ export const listWorkflowBindings = async (
       .where(
         and(
           eq(workflowBindingApprovals.workflowResourceId, workflow.id),
-          eq(workflowBindingApprovals.status, "active"),
-          // Of a kind still served: migration 0252 removed the rows of
-          // kinds there are no more, and this holds for a row an older
-          // core writes after a roll back.
-          inArray(workflowBindingApprovals.kind, [...catalogBindingKinds])
+          eq(workflowBindingApprovals.status, "active")
         )
       )
       .orderBy(asc(workflowBindingApprovals.alias)),

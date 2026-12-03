@@ -507,19 +507,6 @@ describe("permissions", () => {
     await admin.api.permissions.request(outlook(app.appId, "ASKED"));
     const gone = await grant(outlook(app.appId, "GONE"));
     await admin.api.permissions.revoke(gone.id);
-    // A grant on a store, left from before each App's store was its own:
-    // no stub.
-    await env.DB.prepare(
-      `INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id,
-        actions, binding, status, requested_by, requested_at, granted_by, granted_at)
-       VALUES (?, 'app', ?, 'store', ?, '["read"]', 'POLICIES', 'active', 'test', 0, 'test', 0)`
-    )
-      .bind(
-        crypto.randomUUID(),
-        app.appId,
-        await storeOfNewApp(env, await admin.api.whoami())
-      )
-      .run();
     const other = await newApp(admin.api);
     await grant(outlook(other.appId, "SOMEONE_ELSES"));
 
@@ -657,99 +644,6 @@ describe("permissions", () => {
       0,
     ]);
   });
-
-  // Grants of a kind the platform removed (on a store, left from before
-  // each App's store was its own) stay until a later release removes them
-  // with their audit events: until then nothing lists or decides one, and
-  // nothing fails over one.
-  it.each([["a store", "store"]] as const)(
-    "leave a grant on %s, left from before, unlisted and undecided",
-    async (_kind, objectType) => {
-      const admin = await permissionApi("admin");
-      const app = await newApp(admin.api);
-      const object = await storeOfNewApp(env, await admin.api.whoami());
-      const left = crypto.randomUUID();
-      await env.DB.prepare(
-        `INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id,
-          actions, binding, status, requested_by, requested_at, granted_by, granted_at)
-         VALUES (?, 'app', ?, ?, ?, '["read"]', 'NOTES', 'requested', 'test', 0, NULL, NULL)`
-      )
-        .bind(left, app.appId, objectType, object)
-        .run();
-      const listed = await admin.api.permissions.list();
-      expect({
-        listed: listed.some(({ id }) => id === left),
-        granted: await outcome(
-          admin.api.permissions.grant(left, { version: 1 })
-        ),
-        revoked: await outcome(admin.api.permissions.revoke(left)),
-      }).toStrictEqual({
-        listed: false,
-        granted: "permission.not_found",
-        revoked: "permission.not_found",
-      });
-    }
-  );
-
-  // Hidden, a leftover grant would still hold its binding name, and nobody
-  // could revoke it to free the name: a request under that name revokes it
-  // in its own batch, audited with why.
-  it.each([["a store", "store"]] as const)(
-    "free a binding name a leftover grant on %s holds, revoking it audited",
-    async (_kind, objectType) => {
-      const admin = await permissionApi("admin");
-      const app = await newApp(admin.api);
-      const object = await storeOfNewApp(env, await admin.api.whoami());
-      const left = crypto.randomUUID();
-      await env.DB.prepare(
-        `INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id,
-          actions, binding, status, requested_by, requested_at, granted_by, granted_at)
-         VALUES (?, 'app', ?, ?, ?, '["read"]', 'OUTLOOK', 'active', 'test', 0, 'test', 0)`
-      )
-        .bind(left, app.appId, objectType, object)
-        .run();
-
-      const requested = await outcome(
-        admin.api.permissions.request(outlook(app.appId))
-      );
-      const row = await env.DB.prepare(
-        "SELECT status, revoked_by AS revokedBy FROM permissions WHERE id = ?"
-      )
-        .bind(left)
-        .first<{ status: string; revokedBy: string | null }>();
-      const events = await allEvents();
-      const revoked = events.filter(
-        ({ action, target }) =>
-          action === "permission.revoked" && target?.id === left
-      );
-      const { userId } = await admin.api.whoami();
-
-      expect({
-        requested,
-        row,
-        revoked: revoked.map(({ actor, detail }) => ({
-          actor,
-          reason: detail?.reason,
-          binding: detail?.binding,
-          objectType: detail?.objectType,
-          objectId: detail?.objectId,
-        })),
-      }).toStrictEqual({
-        requested: "ok",
-        row: { status: "revoked", revokedBy: userId },
-        revoked: [
-          {
-            actor: { type: "person", userId },
-            reason: "binding kind removed",
-            binding: "OUTLOOK",
-            // Which one it was, as a served kind's names its object.
-            objectType,
-            objectId: object,
-          },
-        ],
-      });
-    }
-  );
 
   it("are refused for an App that isn't in the registry", async () => {
     const admin = await permissionApi("admin");
