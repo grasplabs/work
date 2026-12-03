@@ -7,8 +7,9 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { activeMember, organizationId } from "../auth/auth.ts";
+import { organizationId } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
+import { memberMayAct } from "../auth/membership-sql.ts";
 import { personOf, tenantOf } from "../connections.ts";
 import { members, users } from "../db/core/schema.ts";
 import { inJurisdiction } from "../durable-objects.ts";
@@ -86,7 +87,7 @@ const memberPerson = async (
         eq(members.organizationId, organizationId)
       )
     )
-    .where(and(eq(users.id, userId), activeMember(users.id)))
+    .where(and(eq(users.id, userId), memberMayAct(users.id)))
     .get();
   const role = roleSchema.safeParse(row?.role);
   if (row === undefined || !role.success) {

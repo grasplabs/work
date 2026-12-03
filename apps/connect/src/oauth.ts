@@ -227,9 +227,16 @@ const renewsInPlace = (
   provider.kind === "oauth" &&
   directoryProviderSchema.safeParse(provider.id).success;
 
-/** Only admins connect or disconnect what the organization shares. */
-const mayManage = (person: ConnectionPerson, scope: ConnectionScope): boolean =>
-  scope === "personal" || isAdmin(person.role);
+/**
+ * Only admins connect or disconnect what the organization shares; anyone
+ * of the company their own, but never Grasp's staff, who act as admins
+ * and have no personal presence in the company: a connection of theirs
+ * would bring their own accounts in, and nobody would ever take it away.
+ */
+const mayManage = (
+  person: ConnectionPerson,
+  scope: ConnectionScope
+): boolean => (scope === "personal" ? !person.staff : isAdmin(person.role));
 
 interface Ready {
   provider: OAuthProviderConfig;

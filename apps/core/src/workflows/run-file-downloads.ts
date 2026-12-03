@@ -1,6 +1,6 @@
 import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import { fileErrors } from "@grasp-os/shared/app-files";
-import { auditEventSchema } from "@grasp-os/shared/audit";
+import { actorOf, auditEventSchema } from "@grasp-os/shared/audit";
 import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import {
   authErrors,
@@ -10,6 +10,7 @@ import {
 } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import {
   runFileDownloadName,
   runFilesPath,
@@ -241,9 +242,10 @@ const downloadable = async (
  */
 const auditDownload = async (
   env: Env,
-  reader: string,
+  by: Pick<Identity, "userId" | "staff">,
   file: typeof workflowRunFiles.$inferSelect & { own: boolean }
 ): Promise<void> => {
+  const reader = by.userId;
   const action = "workflow.file.downloaded";
   const day = new Date().toISOString().slice(0, 10);
   const event = auditEventSchema.parse({
@@ -252,7 +254,7 @@ const auditDownload = async (
     // first was logged is a duplicate the log drops, never a conflict.
     at: `${day}T00:00:00.000Z`,
     source: "core",
-    actor: { type: "person", userId: reader },
+    actor: actorOf(by),
     action,
     target: { type: "workflow_resource", id: file.workflowResourceId },
     detail: {
@@ -390,7 +392,7 @@ export const runFileResponse = async (
       .from(workflowRunFileChunks)
       .where(eq(workflowRunFileChunks.fileId, file.id))
       .orderBy(asc(workflowRunFileChunks.index));
-    await auditDownload(env, person.userId, file);
+    await auditDownload(env, person, file);
     const endsAt = Date.now() + fileLimits.downloadMs;
     let next = 0;
     const body = new ReadableStream<Uint8Array>(

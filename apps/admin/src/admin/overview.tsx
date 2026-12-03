@@ -122,8 +122,9 @@ const useOf = (entry: ClientSummary | undefined): Use => {
   }
   switch (entry.state) {
     case "answered": {
+      // Without it, the company turned Grasp staff access off.
       return entry.summary.activity === null
-        ? { missing: "Not shared" }
+        ? { missing: "Staff access off" }
         : { activity: entry.summary.activity };
     }
     case "older": {

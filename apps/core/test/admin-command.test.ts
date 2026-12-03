@@ -21,7 +21,12 @@ import {
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { mockIdp } from "./idp.ts";
 import { team } from "./onboarding-team.ts";
-import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
+import {
+  auditedDuring,
+  keepStaffOut,
+  outcome,
+  signedInApi,
+} from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
 // Commands from Grasp's admin (src/admin-command.ts): every change staff
@@ -32,8 +37,8 @@ import { adminCallSecret } from "./test-env.ts";
 //   another purpose (the snapshot's key, the kickoff's, the chat's),
 //   changing the onboarding: refused, and nothing applies.
 // - A command caught on its way delivered later, or one malformed.
-// - Grasp steering while the company keeps it out: no staff window, one
-//   that closed, or staff access ended.
+// - Grasp steering while the company keeps its staff out (its Grasp staff
+//   access off).
 // - A command delivered twice applying twice, or twice at once; or one
 //   that failed never applying when delivered again.
 //
@@ -156,7 +161,7 @@ describe("commands from Grasp's admin", { timeout: 60_000 }, () => {
   it("are refused while the company keeps Grasp out, and the same command applies once it lets Grasp in again", async () => {
     const envelope = envelopeOf(pause);
     const { api: admin } = await signedInApi(idp, "admin");
-    await admin.orgSettings.updateStaffAccess({ on: false });
+    await keepStaffOut(admin);
     const out = await deliver(envelope);
     const refused = { status: out.status, code: await codeOf(out) };
     const { paused: pausedWhileOut } = await onboardingStore(env).view();
@@ -206,7 +211,7 @@ describe("commands from Grasp's admin", { timeout: 60_000 }, () => {
       await deliver(envelope);
       await deliver(envelope);
       await outcome(commands.newStart("nobody-by-this-id"));
-      await admin.orgSettings.updateStaffAccess({ on: false });
+      await keepStaffOut(admin);
       await deliver(envelopeOf({ type: "onboarding.resume", payload: {} }));
       await admin.orgSettings.updateStaffAccess({ on: true });
     });

@@ -23,6 +23,7 @@ import type {
 import {
   canBuild,
   isAdmin,
+  requireAdmin,
   roleErrors,
   roleSchema,
 } from "@grasp-os/shared/roles";
@@ -98,22 +99,16 @@ import type { SessionCheck } from "./session-check.ts";
 // decision Q10) fail with `permission.person_inactive`, since each call
 // checks the person is still a member.
 //
-// The organization always keeps an admin: every change of a membership or
-// a role is one conditional statement here that also requires the admin
-// making it still to be one. Better Auth's member routes are off
+// The organization always keeps an admin of its own: every change of a
+// membership or a role is one conditional statement here that also
+// requires the admin making it still to be one, and that another member
+// stays an admin (Grasp's staff never count as one). Better Auth's member routes are off
 // (`routes.ts`), since they read, then write.
 
 /** Logs a refusal, IDs only, and hands back the error to throw. */
 const refusal = (by: Identity, error: CodedError): CodedError => {
   log.warn("member.refused", { actor: by.userId, reason: error.code });
   return error;
-};
-
-/** Refuses anyone but an admin, logged. */
-const requireAdmin = (by: Identity): void => {
-  if (!isAdmin(by.role)) {
-    throw refusal(by, roleErrors.create("role.forbidden"));
-  }
 };
 
 /**
@@ -328,7 +323,16 @@ const recordRemoval = async (
   const db = drizzle(env.DB);
   const removed = sql`NOT ${notRemoved(userId)}`;
   // Whether or not they may act now: a suspended member is removed too.
-  const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(by.userId)}`;
+  // An admin only while another member stays one (`activeAdminExists`,
+  // as for a change of role): Grasp's staff are never that admin, so the
+  // company always keeps someone of its own who can keep them out.
+  const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(by.userId)}
+    AND (${activeAdminExists(userId)} OR NOT EXISTS (
+      SELECT 1 FROM ${members}
+      WHERE ${members.organizationId} = ${organizationId}
+        AND ${members.userId} = ${userId}
+        AND ${members.role} = 'admin'
+    ))`;
   const [keptForAll, keptForSome, inserted] = await auditedBatch(env, db, [
     // First, under the marker's own condition, while their membership and
     // teams are still there to say what they reached, in the role they
@@ -485,9 +489,13 @@ const removeMember = async (
       target,
       membership.id
     );
-    // Someone else's removal of them may have landed first; otherwise the
-    // admin stopped being one since their session was checked.
+    // Someone else's removal of them may have landed first; otherwise they
+    // are the company's last admin, or the admin stopped being one since
+    // their session was checked.
     if (!(removed || (await isRemoved(env, target)))) {
+      if (await stillAdmin(env, by.userId)) {
+        throw refusal(by, memberErrors.create("member.last_admin"));
+      }
       throw refusal(by, roleErrors.create("role.forbidden"));
     }
     identityChanged(env, [target]);

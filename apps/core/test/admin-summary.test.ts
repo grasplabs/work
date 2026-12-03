@@ -30,7 +30,12 @@ import { published } from "./apps.ts";
 import { logHead } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { seedResourceRun } from "./runs.ts";
-import { coreOrigin, signedInApi, signedInWithRole } from "./sign-in.ts";
+import {
+  coreOrigin,
+  keepStaffOut,
+  signedInApi,
+  signedInWithRole,
+} from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's admin's summary of a client (src/admin-summary.ts): only the
@@ -400,9 +405,8 @@ describe("the admin summary while the company keeps Grasp's staff out", () => {
       return adminSummarySchema.parse(await response.json());
     };
     const shared = await read();
-    await admin.orgSettings.updateStaffAccess({ on: false });
+    await keepStaffOut(admin);
     const ended = await read();
-    await admin.orgSettings.updateStaffAccess({ on: true });
 
     expect({
       shared: [shared.activity === null, shared.asked],

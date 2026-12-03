@@ -13,7 +13,16 @@ import {
 import { stephenReachFor } from "../src/channels/where.ts";
 import { slackApp, teamsBot } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
+import {
+  auditedDuring,
+  openRpc,
+  outcome,
+  signedIn,
+  signedInApi,
+  staffPerson,
+  unique,
+  whoami,
+} from "./sign-in.ts";
 
 // Linking a person's chat account to them (Settings › Security). The ways
 // it can fail, first: a link that links by being opened (chat apps
@@ -40,6 +49,32 @@ const sentLink = async (
 };
 
 describe("linking a chat account", { timeout: 60_000 }, () => {
+  it("is never Grasp staff's: no link opens or takes for them, and an account under a staff member answers as nobody", async () => {
+    const session = await signedIn(idp, "grasp-staff", staffPerson());
+    const { userId } = await whoami(session);
+    const { core } = await openRpc(session);
+    const staff = core.authenticate();
+    const { platformUserId, secret } = await sentLink();
+    const refused = {
+      preview: await outcome(staff.channelAccounts.preview(secret)),
+      link: await outcome(staff.channelAccounts.link(secret)),
+    };
+    // As if one had been kept for them: a chat app's sender is a member's.
+    await env.DB.prepare(
+      "INSERT INTO channel_accounts (id, platform, platform_user_id, user_id, name, linked_at, linked_how) VALUES (?, 'slack', ?, ?, NULL, ?, 'sign_in_link')"
+    )
+      .bind(crypto.randomUUID(), platformUserId, userId, Date.now())
+      .run();
+
+    expect({
+      refused,
+      sender: await personOnChannel(env, "slack", platformUserId),
+    }).toStrictEqual({
+      refused: { preview: "role.forbidden", link: "role.forbidden" },
+      sender: null,
+    });
+  });
+
   it("links nothing on opening: a preview shows whose it is and leaves it open", async () => {
     const me = await signedInApi(idp, "user");
     const { platformUserId, secret } = await sentLink();

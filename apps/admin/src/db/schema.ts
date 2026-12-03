@@ -235,6 +235,13 @@ export const clients = sqliteTable(
      */
     teamsBot: text("teams_bot"),
     /**
+     * Read by nothing: Grasp's staff access is the organization's own
+     * setting now (core's src/staff-access.ts). Kept until the admin before
+     * this one, which reads it, is gone from every stage; the next release
+     * drops it.
+     */
+    staffWindow: text("staff_window"),
+    /**
      * When staff last changed what a deploy sets on its core: its sign-in
      * or a setting (src/clients/settings.ts). A rollout deploys a client
      * whose latest done deploy started before this, even on the release

@@ -234,10 +234,10 @@ describe("every client's admin snapshot", () => {
     });
   });
 
-  it("tells a core that refuses the read, as one does once its company ended Grasp's staff access, from one whose answer isn't a snapshot, and never follows one that redirects", async () => {
+  it("tells a core whose company turned Grasp staff access off from one whose answer isn't a snapshot, and never follows one that redirects", async () => {
     const release = await importedRelease("feat(core): refusing cores");
     const ended = await liveClient(release);
-    ended.core.admin = "ended";
+    ended.core.admin = "staff_off";
     const garbled = await liveClient(release);
     garbled.core.admin = "garbled";
     const moved = await liveClient(release);
@@ -258,7 +258,7 @@ describe("every client's admin snapshot", () => {
       // The signed request and its router secret went nowhere else.
       redirected: cloudflare.redirected(),
     }).toMatchObject({
-      ended: { state: "unreachable", error: "refused" },
+      ended: { state: "unreachable", error: "staff_access_off" },
       garbled: { state: "unreachable", error: "invalid_answer" },
       moved: { state: "unreachable", error: "core_error" },
       redirected: [],

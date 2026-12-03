@@ -615,8 +615,15 @@ const answerAdmin = async (
     return new Response("Unauthorized", { status: 401 });
   }
   const asked = adminSnapshotRequestSchema.safeParse(JSON.parse(body));
-  if (!asked.success || core.admin === "ended") {
+  if (!asked.success) {
     return new Response("Forbidden", { status: 403 });
+  }
+  if (core.admin === "staff_off") {
+    // As core answers while the company keeps Grasp's staff out.
+    return Response.json(
+      { code: "onboarding.staff_only", message: "Only Grasp's staff do that." },
+      { status: 403, headers: { [requestIdHeader]: "request-staff-off" } }
+    );
   }
   core.adminReaders.push(asked.data.staff.email);
   if (core.admin === "garbled") {

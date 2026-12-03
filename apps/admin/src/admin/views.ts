@@ -95,6 +95,7 @@ const whyWords: Record<
   no_route: "the router has no route to it",
   unconfigured: "the admin can’t sign or route a request for it",
   not_served: "its release is older than the admin",
+  staff_access_off: "the organization has turned Grasp staff access off",
   refused: "it refused the admin’s request",
   core_error: "it answered with an error",
   invalid_answer: "what it answered can’t be read",
@@ -116,6 +117,9 @@ export const unreadWhy = (
 ): string => {
   if (admin.error === "not_deployed") {
     return "Its Grasp isn’t deployed yet, so there is nothing of it to read.";
+  }
+  if (admin.error === "staff_access_off") {
+    return "This organization has turned Grasp staff access off. Its admins can turn it back on in its settings.";
   }
   return `Its Grasp can’t be read now: ${whyWords[admin.error]}.`;
 };

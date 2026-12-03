@@ -7,6 +7,7 @@ import {
   linkOpenSchema,
 } from "@grasp-os/shared/app-links";
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import { actorOf } from "@grasp-os/shared/audit";
 import {
   authErrors,
   internalErrors,
@@ -242,7 +243,7 @@ const auditOpen = async (
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     outboxed(db, {
-      actor: { type: "person", userId: person.userId },
+      actor: actorOf(person),
       action: "app.link_opened",
       target: { type: "app", id: app },
       detail: {

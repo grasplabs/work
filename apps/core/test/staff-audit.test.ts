@@ -33,9 +33,8 @@ import { callWaitMs, targetMethods } from "./target-methods.ts";
 // Every view and action of Grasp's staff is in the client's audit log
 // (GRA-1087, its threat model): each ask, over `/rpc` or a route, writes
 // one entry the client's admins see, as "(Grasp staff)", naming what was
-// asked and never what it holds. Outside the onboarding a staff session is
-// refused (staff-scope.test.ts), and the attempt is still on record. The
-// ways it can fail, tried here:
+// asked and never what it holds; a refused ask is on record too. The ways
+// it can fail, tried here:
 // 1. A surface staff ask, answered or refused, writes no entry.
 // 2. A page asking again floods the log, or a view of something else is
 //    folded into another's entry.

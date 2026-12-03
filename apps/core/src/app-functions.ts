@@ -4,7 +4,7 @@ import type {
   WorkflowQueryName,
 } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
-import { delegateActorOf } from "@grasp-os/shared/audit";
+import { actorOf, delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
@@ -86,7 +86,7 @@ import type { CallingAgent } from "./workflow-start-intents.ts";
 /** What core resolved of the caller, for an invocation. */
 interface FunctionCaller {
   readonly by: Pick<Identity, "userId" | "role"> &
-    Partial<Pick<Identity, "teams">>;
+    Partial<Pick<Identity, "teams" | "staff">>;
   /** Where the call comes from (`InvocationOrigin`), as core resolved it. */
   readonly origin: InvocationOrigin;
   readonly requestId: string;
@@ -172,10 +172,13 @@ const keptUseRefusals =
  * Who makes a call core resolved for `person`, as the audit log names
  * them: the agent acting for them, else the person.
  */
-const callerActor = (person: string, agent?: CallingAgent): AuditActor =>
+const callerActor = (
+  person: Pick<Identity, "userId"> & Partial<Pick<Identity, "staff">>,
+  agent?: CallingAgent
+): AuditActor =>
   agent === undefined
-    ? { type: "person", userId: person }
-    : { type: "agent", agentId: agent.agentId, onBehalfOf: person };
+    ? actorOf({ userId: person.userId, staff: person.staff === true })
+    : { type: "agent", agentId: agent.agentId, onBehalfOf: person.userId };
 
 /**
  * The invocation of `release` for `caller`: the store from the release
@@ -234,7 +237,7 @@ export const invocationFor = async (
     release.store === null
       ? noStore()
       : await openStore(env, release.store.storeId);
-  const actor = callerActor(by.userId, agent);
+  const actor = callerActor(by, agent);
   return {
     principal: by.userId,
     actor,
@@ -574,7 +577,8 @@ const answeredPeople = async (
     requestId,
     agent,
   }: {
-    by: Pick<Identity, "userId" | "role" | "teams">;
+    by: Pick<Identity, "userId" | "role" | "teams"> &
+      Partial<Pick<Identity, "staff">>;
     app: unknown;
     call: FunctionRequest;
     refused: (error: unknown) => FunctionAnswer;
@@ -660,7 +664,8 @@ const observedInvocation = (
  */
 const currentResolution = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams"> &
+    Partial<Pick<Identity, "staff">>,
   app: unknown,
   call: FunctionRequest
 ) => {
@@ -710,7 +715,8 @@ const invokedCall = async (
     sources,
     refused,
   }: {
-    by: Pick<Identity, "userId" | "role" | "teams">;
+    by: Pick<Identity, "userId" | "role" | "teams"> &
+      Partial<Pick<Identity, "staff">>;
     release: Release;
     appId: AppId;
     path: string;
@@ -800,7 +806,8 @@ const isPageOnlyQuery = (name: WorkflowQueryName): boolean =>
 
 const callFunction = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams"> &
+    Partial<Pick<Identity, "staff">>,
   app: unknown,
   request: unknown,
   options: FunctionCallOptions
@@ -845,7 +852,7 @@ const callFunction = async (
     }
     return await answeredWorkflowQuery(env, {
       by,
-      caller: { app: appId, userId: by.userId },
+      caller: { app: appId, userId: by.userId, staff: by.staff === true },
       query: workflowQuery,
       call,
       release,
@@ -878,7 +885,8 @@ const callFunction = async (
  */
 export const functionById = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams"> &
+    Partial<Pick<Identity, "staff">>,
   app: AppId,
   id: string
 ): Promise<{ release: Release; fn: FunctionManifest }> => {
@@ -914,7 +922,8 @@ export const functionById = async (
  */
 export const callAppFunctionById = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams"> &
+    Partial<Pick<Identity, "staff">>,
   app: AppId,
   {
     id,
@@ -992,7 +1001,8 @@ export const callAppFunctionById = async (
  */
 export const callAppFunction = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams"> &
+    Partial<Pick<Identity, "staff">>,
   app: unknown,
   request: unknown,
   deadline = Date.now() + platformLimits.serverInvocationWallMs,
@@ -1029,7 +1039,8 @@ const workflowMutationOf = (request: unknown): FunctionRequest | undefined => {
  */
 const workflowMutationAnswer = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams"> &
+    Partial<Pick<Identity, "staff">>,
   app: unknown,
   call: FunctionRequest
 ): Promise<FunctionAnswer> => {
@@ -1037,7 +1048,7 @@ const workflowMutationAnswer = async (
   try {
     const { value, manifestHash } = await answerWorkflowMutation(
       env,
-      by,
+      { ...by, staff: by.staff === true },
       app,
       call
     );
@@ -1062,7 +1073,8 @@ const workflowMutationAnswer = async (
  */
 export const callPageFunction = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams"> &
+    Partial<Pick<Identity, "staff">>,
   app: unknown,
   request: unknown,
   deadline: number,
@@ -1128,7 +1140,8 @@ export interface EvaluatedQuery {
  */
 export const evaluateAppQuery = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams"> &
+    Partial<Pick<Identity, "staff">>,
   app: unknown,
   request: string,
   deadline: number,
@@ -1162,7 +1175,8 @@ export const evaluateAppQuery = async (
  */
 export const invokeAppAction = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams"> &
+    Partial<Pick<Identity, "staff">>,
   app: string,
   call: FunctionRequest,
   {

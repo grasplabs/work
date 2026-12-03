@@ -18,9 +18,8 @@ import { interviewLocaleSchema } from "./onboarding.ts";
 // from the client's admin call secret for this purpose alone, as it asks for the
 // admin snapshot (`admin-snapshot.ts`), and names the staff member
 // Cloudflare Access let in, whom core's audit log records. Core reads the
-// transcript and keeps it exactly as the staff page in the company's Grasp
-// did (core's onboarding/kickoff.ts), so what it brought seeds Stephen's
-// context for the first interviews the same way.
+// transcript and keeps it (core's onboarding/kickoff.ts), so what it
+// brought seeds Stephen's context for the first interviews.
 //
 // What can go wrong, and what stops it:
 //

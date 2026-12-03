@@ -296,8 +296,8 @@ const homeGroups = ({
   isAt: (to: string, fuzzy?: boolean) => boolean;
 }): AppShellNavGroup[] => {
   // Each company's apps asked for, added up: one asked for at two counts
-  // twice. A company that doesn't share it (it ended Grasp's staff
-  // access) isn't counted; one on a core from before the summary is
+  // twice. A company that doesn't share it (it turned Grasp staff access
+  // off) isn't counted; one on a core from before the summary is
   // counted from its snapshot.
   const asked = [...(organizations?.values() ?? [])].reduce(
     (sum, entry) => sum + askedOf(entry),

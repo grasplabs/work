@@ -17,7 +17,7 @@ import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
 import { deckSourcesFor } from "../src/onboarding/opportunity-deck.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
-import { auditedDuring, routed, signedInApi } from "./sign-in.ts";
+import { auditedDuring, keepStaffOut, routed, signedInApi } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
 // The opportunity deck asked for from Grasp's admin (src/admin-deck.ts).
@@ -151,12 +151,11 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
 
   it("is refused while the company keeps Grasp out, and owes nothing", async () => {
     const { api: admin } = await signedInApi(idp, "admin");
-    await admin.orgSettings.updateStaffAccess({ on: false });
+    await keepStaffOut(admin);
     const out = await Promise.all([
       asAdmin({ kind: "make" }),
       asAdmin({ kind: "read" }),
     ]);
-    await admin.orgSettings.updateStaffAccess({ on: true });
     const result = await Promise.all(
       out.map(async (response) => ({
         status: response.status,

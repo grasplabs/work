@@ -15,12 +15,13 @@ import { notesApp } from "./preview-drafts.ts";
 import {
   callAuth,
   countingSessionReads,
+  keepStaffOut,
   openRpc,
-  signedIn,
-  staffPerson,
   outcome,
+  signedIn,
   signedInApi,
   signedInWithRole,
+  staffPerson,
   untilConnected,
   whoami,
 } from "./sign-in.ts";
@@ -190,16 +191,9 @@ describe("an open connection, as an admin changes who its person is", () => {
     const staff = await openRpc(staffSession);
     const { userId } = await staff.core.authenticate().whoami();
     await untilConnected(userId, 1);
-    // The admin's connection has closed by then: the switch goes back to
-    // unset, as each file starts.
-    onTestFinished(async () => {
-      await env.DB.prepare(
-        "DELETE FROM org_settings WHERE kind = 'staff_access'"
-      ).run();
-    });
     using _clock = heldClock();
 
-    await admin.api.orgSettings.updateStaffAccess({ on: false });
+    await keepStaffOut(admin.api);
 
     await expect(staff.closed).resolves.toBe(sessionEndedCloseCode);
   });

@@ -11,7 +11,7 @@ import type { EndedSession } from "@grasp-os/shared/sign-in";
 import { newWebSocketRpcSession } from "capnweb";
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { expect, vi } from "vite-plus/test";
+import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { workspace } from "../src/durable-objects.ts";
@@ -579,4 +579,20 @@ export const onlyAdmins = async (...userIds: string[]): Promise<void> => {
   )
     .bind(...userIds)
     .run();
+};
+
+/**
+ * Turns Grasp staff access off as `admin`, one of the company's admins,
+ * and back to unset as the test ends, as each file starts: through the
+ * database, as the admin's connection may be closed by then.
+ */
+export const keepStaffOut = async (admin: {
+  orgSettings: { updateStaffAccess: (settings: { on: boolean }) => unknown };
+}): Promise<void> => {
+  onTestFinished(async () => {
+    await env.DB.prepare(
+      "DELETE FROM org_settings WHERE kind = 'staff_access'"
+    ).run();
+  });
+  await admin.orgSettings.updateStaffAccess({ on: false });
 };

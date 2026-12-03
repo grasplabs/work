@@ -493,8 +493,6 @@ export const signInStaff = async (): Promise<Person> => {
 /**
  * The admin the deployment names, signed in now: let in while the
  * platform waits for Grasp's go, and never signed out by the gate.
- * Grasp's staff have nothing to do in the workspace (apps/web's
- * routes/staff.tsx).
  */
 export const signInConfiguredAdmin = async (): Promise<Person> => {
   const cookie = await signInAs(localAdmin);

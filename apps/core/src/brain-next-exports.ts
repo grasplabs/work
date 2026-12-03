@@ -1,3 +1,4 @@
+import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
@@ -145,7 +146,7 @@ const entryOf = (
   detail: Record<string, AuditDetailValue>,
   target: { type: string; id: string } = organization
 ) => ({
-  actor: { type: "person", userId: person.userId } as const,
+  actor: actorOf(person),
   action,
   target,
   requestId,

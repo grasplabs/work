@@ -2516,6 +2516,13 @@ export const onboardingGate = sqliteTable("onboarding_gate", {
   threshold: integer().notNull(),
   /** When Grasp's go last opened it. */
   openedAt: timestamp("opened_at"),
+  /**
+   * Read by nothing: the staff window it held is gone (staff-access.ts).
+   * Kept until every organization runs the release that stopped reading
+   * it, as the release before selects every column of this table; the
+   * next release drops it.
+   */
+  staffEndedAt: timestamp("staff_ended_at"),
 });
 
 /**

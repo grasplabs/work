@@ -7,9 +7,8 @@
  * (src/clients/admin.ts): through the router's route with the router
  * secret, signed with the key both derive from that client's admin call secret
  * for this purpose alone, naming the staff member Access let in, whom
- * core's audit log records. Core reads the transcript and keeps it as the
- * staff page in the company's Grasp did, so what it brought seeds the
- * company's first interviews the same way.
+ * core's audit log records. Core reads the transcript and keeps it, so
+ * what it brought seeds the company's first interviews.
  *
  * The admin keeps nothing of it: not the transcript, nor what core
  * answers, which says which of the ten things it brought and the

@@ -9,6 +9,7 @@ import type {
   WorkflowMutationName,
 } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   expectedMessageOf,
@@ -212,7 +213,7 @@ export const isWorkflowMutationPath = (contractId: string): boolean =>
 
 /** Who asks, and through which App's current release. */
 interface Asking {
-  readonly by: { readonly userId: string };
+  readonly by: Pick<Identity, "userId" | "staff">;
   readonly app: AppId;
   readonly version: number;
   readonly release: Release;
@@ -234,7 +235,7 @@ export interface Resolved {
  */
 const askingOf = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: unknown
 ): Promise<Asking> => {
   const found = await usableApp(env, by, app);
@@ -1525,7 +1526,7 @@ const sent = async (
     if (code !== undefined) {
       await auditedBatch(env, db, [
         outboxed(db, {
-          actor: { type: "person", userId: asking.by.userId },
+          actor: actorOf(asking.by),
           action: "workflow.event.refused",
           target: { type: "workflow_run", id: row.id },
           detail: { ...detail, code },
@@ -1539,7 +1540,7 @@ const sent = async (
   await auditedBatch(env, db, [
     outboxed(db, {
       // The person, whose click on the App's page sent it.
-      actor: { type: "person", userId: asking.by.userId },
+      actor: actorOf(asking.by),
       action: "workflow.event.sent",
       target: { type: "workflow_run", id: row.id },
       detail: {
@@ -1603,7 +1604,7 @@ const argsOf = <Args>(schema: z.ZodType<Args>, args: Json): Args => {
  */
 export const answerWorkflowMutation = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: unknown,
   call: MutationCall
 ): Promise<{ value: Json; manifestHash: string }> => {
@@ -1704,11 +1705,13 @@ export const startCallIn = async (
 export interface WorkflowCaller {
   readonly app: string;
   readonly userId: string;
+  /** Grasp staff: what they send is on record as theirs. */
+  readonly staff: boolean;
 }
 
 /** `caller` asking through `release`, the App's current one. */
 const askingFor = (caller: WorkflowCaller, release: Release): Asking => ({
-  by: { userId: caller.userId },
+  by: { userId: caller.userId, staff: caller.staff },
   app: appIdSchema.parse(caller.app),
   version: release.manifest.resourceVersion,
   release,

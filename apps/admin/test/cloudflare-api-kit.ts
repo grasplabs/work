@@ -210,11 +210,11 @@ export interface CoreState {
    * What its core answers the admin's signed admin snapshot request
    * with (@grasp-os/shared/admin-snapshot): a company with nothing begun
    * unless set; `absent` for a core from before the snapshot, which
-   * answers 404; `ended` for one whose company ended Grasp's staff
-   * access, which refuses it (403); `garbled` for one that answers
-   * something that isn't a snapshot.
+   * answers 404; `staff_off` for one whose company turned Grasp staff
+   * access off, which refuses it (403, `onboarding.staff_only`);
+   * `garbled` for one that answers something that isn't a snapshot.
    */
-  admin?: AdminSnapshot | "absent" | "ended" | "garbled";
+  admin?: AdminSnapshot | "absent" | "staff_off" | "garbled";
   /** True for a core that answers the AI status request with a redirect elsewhere. */
   aiRedirect?: boolean;
   /**

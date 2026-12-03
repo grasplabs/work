@@ -252,6 +252,7 @@ export const adminSummaryOf = async (
     },
     needs: needsOf(snapshot),
     connectors: connectorsOf(snapshot.integrations),
+    staffAccess: shared ? "on" : "off",
     asked: shared ? snapshot.asked.length : null,
     activity,
   };

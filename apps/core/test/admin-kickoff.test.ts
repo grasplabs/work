@@ -18,7 +18,7 @@ import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { auditedDuring, routed, signedInApi } from "./sign-in.ts";
+import { auditedDuring, keepStaffOut, routed, signedInApi } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
 // The kickoff brought in from Grasp's admin (src/admin-kickoff.ts,
@@ -30,12 +30,12 @@ import { adminCallSecret } from "./test-env.ts";
 // - A request caught on its way sent again later, or one malformed:
 //   refused.
 // - A file too large, not base64, or of a kind that isn't a transcript.
-// - Grasp acting while the company keeps it out: no staff window, or the
-//   company's admin ended staff access, before or while it is read.
+// - Grasp acting while the company keeps its staff out (its Grasp staff
+//   access off), before or while it is read.
 // - What was said leaving the company's Grasp in the answer.
 //
-// Then that it seeds Stephen's context as the staff page did, on record by
-// the staff member the admin names. The model provider behind connect is
+// Then that it seeds Stephen's context, on record by the staff member the
+// admin names. The model provider behind connect is
 // the outside system (test/model-provider.ts).
 
 const idp = mockIdp();
@@ -293,13 +293,12 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
     const before = await keptAt();
     const { api: admin } = await signedInApi(idp, "admin");
     const { requests, result } = await answering([answer], async () => {
-      await admin.orgSettings.updateStaffAccess({ on: false });
+      await keepStaffOut(admin);
       const out = await Promise.all([
         asAdmin(pasted(dutch)),
         asAdmin({ kind: "read" }),
         asAdmin({ kind: "answer", field: "languages", text: "Nederlands" }),
       ]);
-      await admin.orgSettings.updateStaffAccess({ on: true });
       return await Promise.all(
         out.map(async (response) => ({
           status: response.status,
@@ -328,10 +327,9 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
       [answer],
       async () => await asAdmin(pasted(dutch)),
       async () => {
-        await admin.orgSettings.updateStaffAccess({ on: false });
+        await keepStaffOut(admin);
       }
     );
-    await admin.orgSettings.updateStaffAccess({ on: true });
     expect({
       status: result.status,
       code: await codeOf(result),
@@ -345,7 +343,7 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
     });
   });
 
-  it("seeds Stephen's context as the staff page did, on record by the staff member, and tells the admin what it brought but never what was said", async () => {
+  it("seeds Stephen's context, on record by the staff member, and tells the admin what it brought but never what was said", async () => {
     const { result } = await answering([answer], async () => {
       const seen: { status: number; body: unknown } = {
         status: 0,

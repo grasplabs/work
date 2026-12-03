@@ -10,9 +10,9 @@ import { z } from "zod";
 
 import { chatAuthority, chatContext } from "../agent-scope.ts";
 import type { AgentScope } from "../agent-scope.ts";
-import { activeMember } from "../auth/auth.ts";
 import type { Member } from "../auth/identity.ts";
 import { memberOf } from "../auth/identity.ts";
+import { memberMayAct } from "../auth/membership-sql.ts";
 import { chatRefOf, ofChat } from "../chat-ref.ts";
 import { chatWorkflowOffers, workflowResources } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
@@ -151,7 +151,7 @@ export const offerStart = async (
         id,
         // NULL, which fails the insert, once they are no longer a member:
         // removed, or erased after, as the turn that offers it ran.
-        userId: sql`(SELECT ${person.userId} WHERE ${activeMember(person.userId)})`,
+        userId: sql`(SELECT ${person.userId} WHERE ${memberMayAct(person.userId)})`,
         ...chatRefOf(scope),
         workflowId: workflow.id,
         workflowName: workflow.name,

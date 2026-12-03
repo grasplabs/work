@@ -722,6 +722,16 @@ describe("whose account", () => {
     expect(providers.revocations()).toStrictEqual([]);
     expect(providers.grantHolds(account)).toBeTruthy();
   });
+
+  it("is never Grasp staff's own: they connect what the organization shares, as an admin, and nothing of their own", async () => {
+    const staff: ConnectionPerson = { ...someone("admin"), staff: true };
+    const started = await Promise.all(
+      (["personal", "shared"] as const).map(
+        async (scope) => await outcome(startAs(staff, { scope }))
+      )
+    );
+    expect(started).toStrictEqual(["role.forbidden", "ok"]);
+  });
 });
 
 /** The connection's status and whether it has tokens, as stored. */

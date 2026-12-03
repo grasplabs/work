@@ -501,7 +501,7 @@ describe("an organization's overview", () => {
     }).toStrictEqual({ many: [true, true, true], few: true, chart: true });
   });
 
-  it("says how a company uses Grasp isn't shared once it ended Grasp's staff access", async () => {
+  it("says a company turned Grasp staff access off where how it uses Grasp would be", async () => {
     const ready = readySnapshot("Acme");
     const summary = answeredSummary({ client: acme });
     const { container } = await openAdmin("/organizations/acme", {
@@ -515,12 +515,20 @@ describe("an organization's overview", () => {
       }),
       fetchClientSummaries: [
         summary.state === "answered"
-          ? { ...summary, summary: { ...summary.summary, activity: null } }
+          ? {
+              ...summary,
+              summary: {
+                ...summary.summary,
+                staffAccess: "off",
+                activity: null,
+                asked: null,
+              },
+            }
           : summary,
       ],
       ...setupAnswers,
     });
-    expect(figuresOf(container).match(/Not shared/gu)?.length).toBe(4);
+    expect(figuresOf(container).match(/Staff access off/gu)?.length).toBe(4);
   });
 
   it("asks again for what failed on the overview when staff read the page again, and says a missing Grasp AI figure isn't reported", async () => {

@@ -135,12 +135,15 @@ export const adminSummarySchema = z.object({
     .object({ works: count, again: count, stopped: count })
     .nullable(),
   /**
-   * How many apps the company asked Grasp to add; null once the company
-   * ended Grasp's staff access, as it then gets only what running the
-   * service needs (onboarding, needs, connectors).
+   * Whether the company lets Grasp's staff in (core's staff-access.ts).
+   * Off, its admins turned Grasp staff access off: Grasp's admin then gets
+   * only what running the service needs (onboarding, needs, connectors),
+   * and its snapshot, kickoff, commands and deck are refused.
    */
+  staffAccess: z.enum(["on", "off"]),
+  /** How many apps the company asked Grasp to add; null while `staffAccess` is off. */
   asked: count.nullable(),
-  /** How the company uses Grasp; null once it ended Grasp's staff access, as `asked`. */
+  /** How the company uses Grasp; null while `staffAccess` is off, as `asked`. */
   activity: z
     .object({
       /** Workflow runs started on each of the last 30 UTC days, oldest first, as they stand now. */

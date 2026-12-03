@@ -22,7 +22,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { keepAuditEvent } from "./audit-outbox.ts";
-import { guestNow, mayAct, organizationId } from "./auth/auth.ts";
+import { activeMember, guestNow, mayAct, organizationId } from "./auth/auth.ts";
 import { realEmail } from "./auth/directory-members.ts";
 import { members, teamMembers, teams, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
@@ -376,16 +376,12 @@ const personUser = async (
       .select({
         name: users.name,
         email: users.email,
-        member: sql<number>`${mayAct(userId)}`,
+        // Grasp's staff too, as the admin they are here.
+        member: sql<number>`${activeMember(userId)}`,
       })
       .from(users)
-      .innerJoin(members, eq(members.userId, users.id))
       .where(
-        and(
-          eq(members.organizationId, organizationId),
-          eq(members.userId, userId),
-          or(mayAct(userId), guestNow(userId))
-        )
+        and(eq(users.id, userId), or(activeMember(userId), guestNow(userId)))
       )
       .get(),
     roles(),

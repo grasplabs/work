@@ -73,7 +73,6 @@ import {
   isAdmin,
   requireAdmin,
   roleErrors,
-  roleSchema,
 } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
@@ -117,9 +116,8 @@ import {
   keepAuditEvent,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
 import { providerIds, signInConfig } from "./auth/config.ts";
-import { identify } from "./auth/identity.ts";
+import { identify, memberOf as memberOfUser } from "./auth/identity.ts";
 import { eraseCaptures } from "./brain-next-origins.ts";
 import { listAppRequests, requestApp } from "./catalog-requests.ts";
 import {
@@ -315,29 +313,25 @@ export const memberOf = async (
   env: Env,
   userId: string
 ): Promise<{ identity: Identity; person: ConnectionPerson } | null> => {
-  const [row] = await drizzle(env.DB)
-    .select({ role: members.role, email: users.email, name: users.name })
-    .from(members)
-    .innerJoin(users, eq(users.id, members.userId))
-    .where(
-      and(
-        eq(members.organizationId, organizationId),
-        eq(members.userId, userId),
-        activeMember(members.userId)
-      )
-    )
-    .limit(1);
-  const role = roleSchema.safeParse(row?.role);
-  if (row === undefined || !role.success) {
+  const [member, [user]] = await Promise.all([
+    memberOfUser(env.DB, userId),
+    drizzle(env.DB)
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1),
+  ]);
+  if (member === undefined || user === undefined) {
     return null;
   }
   const identity: Identity = {
     userId,
-    email: row.email,
-    name: row.name,
-    role: role.data,
+    email: user.email,
+    name: user.name,
+    role: member.role,
     teams: [],
-    staff: false,
+    // Grasp's staff too, as the admin they are here (auth/identity.ts).
+    staff: member.staff,
     expiresAt: new Date().toISOString(),
   };
   return { identity, person: await personOf(env, identity) };

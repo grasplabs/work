@@ -217,8 +217,9 @@ const missingWords = (row: Row): string => {
       return "Not read now";
     }
     case "answered": {
-      // Its summary is in, without how it uses Grasp: it ended Grasp's staff access.
-      return "Not shared";
+      // Its summary is in, without how it uses Grasp: it turned Grasp
+      // staff access off.
+      return "Staff access off";
     }
     default: {
       return row.entry satisfies never;

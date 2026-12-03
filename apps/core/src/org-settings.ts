@@ -33,7 +33,11 @@ import { ownAgentsKind } from "./own-agents-switch.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { staffAccessKind, staffAccessOnSql } from "./staff-access.ts";
+import {
+  staffAccessKind,
+  staffAccessOn,
+  staffAccessOnSql,
+} from "./staff-access.ts";
 
 // The organization's settings an admin keeps beside its name and time
 // zone (@grasp-os/shared/org-settings): billing, whether people may have
@@ -313,7 +317,9 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
       offered:
         signInConfig(this.#env)?.staff !== undefined ||
         isSet(this.#env.ADMIN_CALL_SECRET),
-      ...(await readSetting(this.#env, staffAccess)),
+      // As every check of who acts reads it, so the card never says
+      // otherwise (staff-access.ts).
+      on: await staffAccessOn(this.#env),
     };
   }
 

@@ -29,6 +29,7 @@ import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
   coreOrigin,
+  keepStaffOut,
   openRpc,
   routed,
   signedIn,
@@ -329,7 +330,7 @@ describe("the admin snapshot while the company keeps Grasp's staff out", () => {
   it("is refused, nobody's read on record, and answered again once it lets them in", async () => {
     await running();
     const { api: admin } = await signedInApi(idp, "admin");
-    await admin.orgSettings.updateStaffAccess({ on: false });
+    await keepStaffOut(admin);
 
     const responses: Response[] = [];
     const events = await auditedDuring(async () => {

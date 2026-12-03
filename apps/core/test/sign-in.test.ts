@@ -26,12 +26,13 @@ import {
   entraPerson,
   finishSignIn,
   googlePerson,
+  keepStaffOut,
   openRpc,
   routed,
   sessionCookieName,
-  signIn,
   signedIn,
   signedInApi,
+  signIn,
   staffPerson,
   startSignIn,
   whoami,
@@ -509,7 +510,7 @@ describe("Grasp staff access", () => {
   it("keeps Grasp's staff out while the organization says so: signed out at once, refused with its reason, and let in again once it lets them", async () => {
     const before = await signedIn(idp, "grasp-staff", staffPerson());
     const { api: admin } = await signedInApi(idp, "admin");
-    await admin.orgSettings.updateStaffAccess({ on: false });
+    await keepStaffOut(admin);
     const out = {
       session: await whoami(before).catch(
         (error: unknown) => authErrors.codeOf(error) ?? error
@@ -533,9 +534,8 @@ describe("Grasp staff access", () => {
     const started = await startSignIn("grasp-staff");
     const callback = idp.authorize(started.authorizationUrl, staffPerson());
     const { api: admin } = await signedInApi(idp, "admin");
-    await admin.orgSettings.updateStaffAccess({ on: false });
+    await keepStaffOut(admin);
     const finished = await finishSignIn(callback, { cookie: started.cookie });
-    await admin.orgSettings.updateStaffAccess({ on: true });
     expect(finished.headers.getSetCookie().join(",")).not.toContain(
       `${sessionCookieName}=`
     );

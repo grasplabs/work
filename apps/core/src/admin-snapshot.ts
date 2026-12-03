@@ -13,6 +13,7 @@ import type {
 import { dayOf, METER_PURPOSES } from "@grasp-os/shared/admin/org-record";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import type { Plan } from "@grasp-os/shared/onboarding";
 import { staffWorksSchema } from "@grasp-os/shared/onboarding-staff";
 import type { StaffWorks } from "@grasp-os/shared/onboarding-staff";
@@ -373,9 +374,11 @@ export const adminSnapshotResponse = async (
   }
   if (!(await staffAccessOn(env))) {
     log.info("admin.snapshot.refused", { reason: "staff_access_off" });
+    // As the kickoff and commands say it: the admin tells it apart from
+    // a request it didn't sign right.
     return errorResponse(
       403,
-      requestErrors.create("request.forbidden"),
+      onboardingErrors.create("onboarding.staff_only"),
       requestId
     );
   }

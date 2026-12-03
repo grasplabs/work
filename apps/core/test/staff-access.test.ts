@@ -1,6 +1,8 @@
 import { auditExportPath } from "@grasp-os/shared/audit-log";
-import { describe, expect, it } from "vite-plus/test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
+import { appendAuditEvent } from "../src/audit-outbox.ts";
 import { mockIdp } from "./idp.ts";
 import {
   endedRun,
@@ -8,8 +10,11 @@ import {
   jsonWorkflowAppsOf,
   publishedWorkflow,
 } from "./json-workflow-apps.ts";
+import { signInConfig } from "./sign-in-config.ts";
 import {
   auditedDuring,
+  keepStaffOut,
+  onlyAdmins,
   openRpc,
   outcome,
   routed,
@@ -17,6 +22,7 @@ import {
   signedInApi,
   staffPerson,
   unique,
+  whoami,
 } from "./sign-in.ts";
 
 // Grasp's staff on a client's deployment (Nick, 2 December 2026: "staff
@@ -31,7 +37,12 @@ import {
 // - Staff acting without a trace, or as someone else.
 // - A deployment that never set the switch keeping staff out.
 // - Staff flipping the switch themselves.
-// - Staff staying in once it is off.
+// - Staff staying in once it is off, or once the deployment names another
+//   staff Workspace or none.
+// - Staff taking the company's last admin of its own, after which nobody
+//   could keep them out.
+// - What staff did, or an agent did for them, missing from the audit
+//   log's "Only Grasp staff".
 
 const idp = mockIdp();
 
@@ -117,11 +128,10 @@ describe("the organization's switch", () => {
       staff.orgSettings.updateStaffAccess({ on: false })
     );
     const events = await auditedDuring(async () => {
-      await admin.orgSettings.updateStaffAccess({ on: false });
+      await keepStaffOut(admin);
     });
     const { core } = await openRpc(session);
     const after = await outcome(core.authenticate().whoami());
-    await admin.orgSettings.updateStaffAccess({ on: true });
 
     expect({
       before,
@@ -134,5 +144,75 @@ describe("the organization's switch", () => {
       changed: [["org_settings.staff_access.updated", "person"]],
       after: "auth.unauthenticated",
     });
+  });
+});
+
+describe("Grasp's staff as admins", () => {
+  it("never take the company's last admin of its own: they remove admins until one is left, which stays", async () => {
+    const [first, second] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "admin"),
+    ]);
+    await onlyAdmins(first.userId, second.userId);
+    const { api: staff } = await staffOn();
+
+    const removed = {
+      first: await outcome(staff.members.remove(first.userId)),
+      last: await outcome(staff.members.remove(second.userId)),
+    };
+    const { role: stays } = await whoami(second.session);
+
+    expect({ ...removed, stays }).toStrictEqual({
+      first: "ok",
+      last: "member.last_admin",
+      stays: "admin",
+    });
+  });
+
+  it("are out at their next request once the deployment names another staff Workspace, or none", async () => {
+    const session = await signedIn(idp, "grasp-staff", staffPerson());
+    const was = env.SIGN_IN;
+    onTestFinished(() => {
+      Reflect.set(env, "SIGN_IN", was);
+    });
+    const outWith = async (staff?: unknown): Promise<string> => {
+      Reflect.set(env, "SIGN_IN", { ...signInConfig, staff });
+      return await outcome(whoami(session));
+    };
+
+    expect({
+      another: await outWith({
+        ...signInConfig.staff,
+        hostedDomain: "elsewhere.test",
+      }),
+      none: await outWith(),
+    }).toStrictEqual({
+      another: "auth.unauthenticated",
+      none: "auth.unauthenticated",
+    });
+  });
+
+  it('are found by the audit log\'s "Only Grasp staff", with what an agent did for them', async () => {
+    const { api: admin } = await signedInApi(idp, "admin");
+    const { api: staff } = await staffOn();
+    const { userId } = await staff.whoami();
+    const { id: app } = await staff.apps.create({ name: "Staff's own" });
+    // What the chat's agent did for them in a turn of theirs.
+    await appendAuditEvent(env, {
+      actor: { type: "agent", agentId: "agent-chat", onBehalfOf: userId },
+      action: "agent.call",
+      target: { type: "app", id: app },
+    });
+    const { records } = await admin.audit.search({ actorType: "staff" });
+    const found = records.flatMap(({ event }) =>
+      event === null ? [] : [[event.action, event.actor.type]]
+    );
+
+    expect(found).toStrictEqual(
+      expect.arrayContaining([
+        ["app.created", "staff"],
+        ["agent.call", "agent"],
+      ])
+    );
   });
 });
