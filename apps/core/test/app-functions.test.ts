@@ -1,12 +1,13 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import type { FunctionResult } from "@grasp-os/shared/functions";
+import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
@@ -386,6 +387,49 @@ const titlesOn = (page: Json): (Json | undefined)[] => {
 };
 
 describe("an App's functions", { timeout: 120_000 }, () => {
+  it("log each run with where it came from and its kind, and nothing of the App or the person", async () => {
+    const notes = await sealedNotes();
+    const request = JSON.stringify({
+      reference: referenceTo(notes.release, "notes.list"),
+      args: { pagination: {} },
+    });
+    const info = vi.spyOn(console, "info");
+    await callPageFunction(
+      env,
+      notes.owner,
+      notes.app,
+      request,
+      Date.now() + 30_000
+    );
+    await callAppFunction(
+      env,
+      notes.owner,
+      notes.app,
+      request,
+      undefined,
+      undefined,
+      undefined,
+      {
+        agentId: "agent-stand-in",
+        workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
+        chatId: chatIdSchema.parse(crypto.randomUUID()),
+      }
+    );
+    const ran = info.mock.calls
+      .map(([line]: unknown[]) => line)
+      .filter(
+        (line): line is Record<string, unknown> =>
+          isRecord(line) && line.event === "function.ran"
+      )
+      .map(({ requestId: _requestId, ...fields }) => fields);
+    info.mockRestore();
+
+    expect(ran).toStrictEqual([
+      { event: "function.ran", origin: "page", kind: "query", depth: 0 },
+      { event: "function.ran", origin: "agent", kind: "query", depth: 0 },
+    ]);
+  });
+
   it("run the complete Notes functions from the sealed release, in its sandbox", async () => {
     const notes = await sealedNotes();
     const id = valueOf(

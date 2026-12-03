@@ -240,6 +240,7 @@ export const invocationFor = async (
   const actor = callerActor(by, agent);
   return {
     principal: by.userId,
+    origin,
     actor,
     sensitiveReads: keptSensitiveReads(env, {
       actor,
