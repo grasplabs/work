@@ -60,5 +60,11 @@
     "reason": "The filled forms of the message and pause icons, for a header whose icons are filled.",
     "since": "2026-11-24",
     "pullRequest": "https://github.com/grasplabs/damsko/pull/66"
+  },
+  {
+    "path": "src/lib/stick-to-bottom.ts",
+    "reason": "Reading back, the row the follower holds stays the one held through the scroll its own hold makes, unless it has left the log (noting the row in view afresh then took a row just drawn above, still at its estimated size, whose measuring moved the reader by about 10 px); and a scroll that is not its own notes the row in view at once, so a jump to a row is never undone by the next size change.",
+    "since": "2026-12-03",
+    "pullRequest": "https://github.com/grasplabs/damsko/pull/111"
   }
 ]
