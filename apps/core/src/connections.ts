@@ -1706,6 +1706,10 @@ export const handleConnectionCallback = async (
         params.get("connected_account_id"),
         identifierMaxLength
       ),
+      // What a suite's grant must hold to be kept: the classes on now, as
+      // the consent comes back, not as it started.
+      classes: await classesOn(env),
+      sharedMailbox: await anyMailboxPointed(env),
     });
     // The accounts it proves are theirs, for the reader lists the Brain
     // copies (GRA-1761): failed, the flow fails, and connecting again in

@@ -91,6 +91,7 @@ import { atHosts, grantedAsAsked, renewedAsGranted } from "./providers.ts";
 import type {
   ApiKeyProviderConfig,
   ConnectorServer,
+  ConsentAsked,
   LoginProviderConfig,
   OAuthClientCredentials,
   OAuthProviderConfig,
@@ -992,8 +993,9 @@ const keepAccount = async (
 /**
  * Keeps the tokens a flow came back with, once they are known to be for an
  * account the person may connect: for a suite, in the organization's
- * tenant; for an app, one the app's lookup names; and as `keepAccount`
- * says. Tokens that aren't kept are dropped (`dropMint`).
+ * tenant; for an app, one the app's lookup names; granted what `asked`
+ * needs (`grantedAsAsked`); and as `keepAccount` says. Tokens that aren't
+ * kept are dropped (`dropMint`).
  */
 const keepTokens = async (
   env: Env,
@@ -1001,6 +1003,7 @@ const keepTokens = async (
   flow: FlowRow,
   person: ConnectionPerson,
   tokens: TokenSet,
+  asked: ConsentAsked,
   refuse: Refuse
 ): Promise<string> => {
   const { provider, client } = setUp;
@@ -1041,7 +1044,7 @@ const keepTokens = async (
         : "connection.provider_refused"
     );
   }
-  if (!grantedAsAsked(provider, tokens)) {
+  if (!grantedAsAsked(provider, tokens, asked)) {
     return await refusal("connection.scopes_refused");
   }
   const { refreshToken } = tokens;
@@ -1344,7 +1347,16 @@ const finishFlow = async (
   env: Env,
   person: ConnectionPerson,
   flow: FlowRow | undefined,
-  { code, error, iss }: Pick<FinishConnection, "code" | "error" | "iss">
+  {
+    code,
+    error,
+    iss,
+    classes,
+    sharedMailbox,
+  }: Pick<
+    FinishConnection,
+    "code" | "error" | "iss" | "classes" | "sharedMailbox"
+  >
 ): Promise<{ connectionId: string; returnTo: string }> => {
   const refuse: Refuse = async (
     reason,
@@ -1438,6 +1450,7 @@ const finishFlow = async (
     heldTo(open, flow, tokens),
     person,
     tokens,
+    { classes, sharedMailbox },
     refuse
   );
   if (directory && !before.has(connectionId)) {

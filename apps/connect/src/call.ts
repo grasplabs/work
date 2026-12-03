@@ -10,7 +10,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import { connectErrors } from "@grasp-os/shared/connect";
+import { connectErrors, toolClassOf } from "@grasp-os/shared/connect";
 import type {
   ConnectCall,
   ConnectResult,
@@ -164,6 +164,26 @@ const isAccessDenied = (
   }
   return accessDeniedSchema.safeParse(parsed).success;
 };
+
+/**
+ * Whether a native connector's tool was refused access because the
+ * connection's grant lacks the rights of the tool's own class, which marks
+ * it for its person to reconnect, in place (tokens.ts `markIfGrantLacks`).
+ * Any other refusal is the provider's to tell, with its reason: the
+ * connection stays connected, its tokens kept.
+ */
+const refusedForRights = async (
+  env: Env,
+  connection: Connection,
+  tool: McpTool,
+  result: McpToolResult
+): Promise<boolean> =>
+  isAccessDenied(connection, result) &&
+  (await markIfGrantLacks(
+    env,
+    connection.id,
+    toolClassOf(nativeAction(connection, tool.name).declared)
+  ));
 
 /** Most characters of a tool's error text connect logs. */
 const maxLoggedErrorChars = 500;
@@ -718,6 +738,11 @@ const readOnce = async (
   if (didNothing(connection.serverKind, read)) {
     throw await notPerformed(env, connection, read);
   }
+  // Refused for a right its grant lacks: answered as on any connection
+  // that needs connecting again, once marked so.
+  if (await refusedForRights(env, connection, tool, read)) {
+    throw connectErrors.create("connect.connection_inactive");
+  }
   const keep = keepOf(connection, answered);
   return {
     ...answerOf(read),
@@ -847,15 +872,12 @@ const sendClaimed = async (
     throw await notPerformed(env, connection, done);
   }
   // ...or the provider refused it access, and the connection's grant lacks
-  // a right its connector asks for now: it is marked for its person to
-  // reconnect, in place, and the call answered as on any connection that
-  // needs it. A native connector's refusal comes before it acts (policy.ts
+  // a right of the tool's class: it is marked for its person to reconnect,
+  // in place, and the call answered as on any connection that needs it. A
+  // native connector's refusal comes before it acts (policy.ts
   // `uncertainFailure`), so the key is freed, as for a call that did
   // nothing: the same call goes through once they have reconnected.
-  if (
-    isAccessDenied(connection, done) &&
-    (await markIfGrantLacks(env, connection.id))
-  ) {
+  if (await refusedForRights(env, connection, tool, done)) {
     await (recovering ? store.spend() : store.release());
     throw connectErrors.create("connect.connection_inactive");
   }

@@ -15,6 +15,7 @@ import { retryRevocations } from "../src/revocations.ts";
 import {
   auditEvents,
   callAs,
+  classesNow,
   clientOrigin,
   outcome,
   runMaintenance,
@@ -236,6 +237,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       [anna, ben].map(async (person, index) => {
         const { code, state, iss } = linearItself.consent(urls[index] ?? "");
         const { connectionId } = await exports.default.finishConnection({
+          ...classesNow,
           person,
           state,
           code,
@@ -513,7 +515,13 @@ describe("a built-in connector serving its vendor's MCP server", () => {
 
     const { code, state, iss } = linearItself.consent(url);
     const finished = await outcome(
-      exports.default.finishConnection({ person: ben, state, code, iss })
+      exports.default.finishConnection({
+        ...classesNow,
+        person: ben,
+        state,
+        code,
+        iss,
+      })
     );
     expect({
       finished,
@@ -541,7 +549,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     const finished = await outcome(
       finishConnection(
         { ...env, DB: movingDb },
-        { person: ben, state, code, iss }
+        { person: ben, ...classesNow, state, code, iss }
       )
     );
     expect({

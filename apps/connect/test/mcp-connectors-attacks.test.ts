@@ -10,6 +10,7 @@ import {
   appFor,
   auditEvents,
   callAs,
+  classesNow,
   connectWith,
   outcome,
   someone,
@@ -434,6 +435,7 @@ describe("a connector's server", () => {
       });
       return await outcome(
         exports.default.finishConnection({
+          ...classesNow,
           person,
           state: consent.state,
           code: consent.code,

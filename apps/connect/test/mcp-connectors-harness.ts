@@ -18,7 +18,13 @@ import { z } from "zod";
 
 import builtCode from "#test-url-connector";
 
-import { agentFor, clientOrigin, originOf, someone } from "./connect.ts";
+import {
+  agentFor,
+  classesNow,
+  clientOrigin,
+  originOf,
+  someone,
+} from "./connect.ts";
 import type { Call } from "./connect.ts";
 import { linearCopyOrigin, linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
@@ -243,6 +249,7 @@ export const connectLinear = async (
     await startLinear(connector, person, scope)
   );
   const { connectionId } = await exports.default.finishConnection({
+    ...classesNow,
     person,
     state,
     code,

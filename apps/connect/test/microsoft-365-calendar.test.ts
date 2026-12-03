@@ -28,6 +28,7 @@ import {
   mailboxPath,
   providers,
   readEvent,
+  readOnlyCalendarClasses,
   readOnlyCalendars,
   requests,
   statusOf,
@@ -512,8 +513,13 @@ describe("the Microsoft 365 connector's calendar writes, when something goes wro
     });
   });
 
-  it("report a connection made before it could write calendars for reconnecting, in place, and go through once it is", async () => {
-    const connection = await connectedWith(readOnlyCalendars);
+  it("report a connection granted without the right to write calendars for reconnecting, in place, and go through once it is", async () => {
+    // Connected while Change own was off; a call of its class comes after
+    // (turned on, its connections are asked again: class-rights.ts).
+    const connection = await connectedWith(
+      readOnlyCalendars,
+      readOnlyCalendarClasses
+    );
     graph.failWrite(403, accessDenied);
     const refused = await outcome(createFocusTime(connection, "run-5:hold"));
     const status = await statusOf(connection);
@@ -522,7 +528,11 @@ describe("the Microsoft 365 connector's calendar writes, when something goes wro
     // and the same call goes out under its key.
     const reconnected = await connectAccount(providers, connection.person, {
       ...ownAccount(connection.person),
-      granted: grantOf([...readOnlyCalendars, "Calendars.ReadWrite"]),
+      granted: grantOf([
+        ...readOnlyCalendars,
+        "Calendars.ReadWrite",
+        "Notes.ReadWrite",
+      ]),
     });
     const again = await outcome(createFocusTime(connection, "run-5:hold"));
     expect({
@@ -545,7 +555,10 @@ describe("the Microsoft 365 connector's calendar writes, when something goes wro
   });
 
   it("let every call Graph refused before the connection was marked go through once it is reconnected", async () => {
-    const connection = await connectedWith(readOnlyCalendars);
+    const connection = await connectedWith(
+      readOnlyCalendars,
+      readOnlyCalendarClasses
+    );
     // A second call is refused while the first's refusal is still on its
     // way: the second marks the connection, so the first finds it marked.
     let second = "";
@@ -556,7 +569,11 @@ describe("the Microsoft 365 connector's calendar writes, when something goes wro
     const first = await outcome(createFocusTime(connection, "run-7:first"));
     await connectAccount(providers, connection.person, {
       ...ownAccount(connection.person),
-      granted: grantOf([...readOnlyCalendars, "Calendars.ReadWrite"]),
+      granted: grantOf([
+        ...readOnlyCalendars,
+        "Calendars.ReadWrite",
+        "Notes.ReadWrite",
+      ]),
     });
     const again = [
       await outcome(createFocusTime(connection, "run-7:first")),

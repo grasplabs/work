@@ -1,5 +1,6 @@
 import { maxRetryAfterSeconds } from "@grasp-os/runtime/connector";
 import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { and, eq, exists, isNull, like, lte, not, or, sql } from "drizzle-orm";
@@ -29,6 +30,7 @@ import {
 } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke, revocable } from "./owed-revokes.ts";
+import { holdsClassRights, rightsFor } from "./provider-rights.ts";
 import {
   bearer,
   providerFor,
@@ -376,20 +378,27 @@ const markDead = async (
 };
 
 /**
- * Marks the connection for reconnecting when its provider refused one of
- * its writes and its tokens weren't granted every scope its provider asks
- * for now: a connection made before its connector asked for a right (one
- * a write of its came to need) can't get it without
- * the person consenting again, and reconnecting keeps its ID and its
- * permissions (oauth.ts `reconnect`). One granted all of them was refused
- * for another reason, and stays as it is; so does one whose grant connect
- * doesn't know (tokens stored before it kept them), until a refresh tells
- * it. Whether it is marked now: by this call, or by another refused while
- * this one was on its way, which took its tokens with it.
+ * Marks the connection for reconnecting when its provider refused a call
+ * of a tool of class `toolClass` and its tokens weren't granted the rights
+ * that class needs: a connection whose grant lacks them (one made before
+ * its connector asked for a right, or renewed with less) can't get them
+ * without the person consenting again, and reconnecting keeps its ID and
+ * its permissions (oauth.ts `reconnect`). Where its provider asks by
+ * class, that class's rights only (`holdsClassRights`), not those of
+ * classes the company may have off: a grant holding them was refused for
+ * another reason (an item the person may not open, a service switched
+ * off), which is the provider's answer to give, and the connection stays
+ * as it is. A shared mailbox's rights aren't counted: turning one on asks
+ * for them (class-rights.ts). A provider not asked by class is held to
+ * every scope it asks for (`scopesLacking`). One whose grant connect
+ * doesn't know (tokens stored before it kept them) stays too, until a
+ * refresh tells it. Whether it is marked now: by this call, or by another
+ * refused while this one was on its way, which took its tokens with it.
  */
 export const markIfGrantLacks = async (
   env: Env,
-  connectionId: string
+  connectionId: string,
+  toolClass: CompanyToolClass
 ): Promise<boolean> => {
   const connection = await drizzle(env.DB)
     .select({ provider: connections.provider, status: connections.status })
@@ -402,14 +411,14 @@ export const markIfGrantLacks = async (
   if (row === undefined) {
     return connection?.status === "needs_reauth";
   }
-  if (
-    provider?.kind !== "oauth" ||
-    row.grantedScopes === null ||
-    scopesLacking(provider, row.grantedScopes).length === 0
-  ) {
+  if (provider?.kind !== "oauth" || row.grantedScopes === null) {
     return false;
   }
-  return await markDead(env, provider.id, row, "scopes_missing");
+  const lacks =
+    rightsFor(provider.id, [toolClass]) === undefined
+      ? scopesLacking(provider, row.grantedScopes).length > 0
+      : !holdsClassRights(provider.id, row.grantedScopes, [toolClass]);
+  return lacks && (await markDead(env, provider.id, row, "scopes_missing"));
 };
 
 interface RefreshContext {

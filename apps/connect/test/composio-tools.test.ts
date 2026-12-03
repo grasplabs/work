@@ -13,6 +13,7 @@ import {
   auditEvents,
   callAs,
   chatOrigin,
+  classesNow,
   clientOrigin,
   composioSession,
   outcome,
@@ -846,6 +847,7 @@ describe("the admin's allowlist, when they connect", () => {
     const { url } = await start(allowed, admin);
     const { state } = composio.authorize(url);
     await exports.default.finishConnection({
+      ...classesNow,
       person: admin,
       state,
     });
@@ -914,6 +916,7 @@ describe("the admin's allowlist, when they connect", () => {
     const { url } = await start(rules, admin);
     const { state } = composio.authorize(url);
     await exports.default.finishConnection({
+      ...classesNow,
       person: admin,
       state,
     });

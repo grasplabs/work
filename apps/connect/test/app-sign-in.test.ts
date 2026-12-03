@@ -11,6 +11,7 @@ import { connectApp, fakeApps, startApp } from "./app-provider.ts";
 import type { AppAccount } from "./app-provider.ts";
 import {
   auditEvents,
+  classesNow,
   clientOrigin,
   outcome,
   someone,
@@ -86,7 +87,9 @@ const personWithAccount = (
 };
 
 const finish = async (person: ConnectionPerson, state: string, code: string) =>
-  await outcome(exports.default.finishConnection({ person, state, code }));
+  await outcome(
+    exports.default.finishConnection({ ...classesNow, person, state, code })
+  );
 
 const connectionRow = async (id: string) =>
   await drizzle(env.DB)
@@ -142,6 +145,7 @@ describe("an OAuth app", () => {
     // 256 random bits each; the verifier stays in connect.
     expect(`${state} ${challenge}`).toMatch(/^[\w-]{43} [\w-]{43}$/u);
     const { connectionId } = await exports.default.finishConnection({
+      ...classesNow,
       person,
       state: stateOf(url),
       code: apps.authorize(url.href, account),

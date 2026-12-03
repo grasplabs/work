@@ -28,6 +28,7 @@ import type { z } from "zod";
 import { clockTasks, report } from "../src/clock.ts";
 import { connectionTokens, connections } from "../src/db/schema.ts";
 import Connect from "../src/index.ts";
+import { classesOnByDefault } from "../src/provider-rights.ts";
 import type { Account, fakeProviders } from "./oauth-provider.ts";
 import { acmeDomain, acmeTenant } from "./provider-config.ts";
 
@@ -339,6 +340,15 @@ export const startAs = async (
   return new URL(url);
 };
 
+/**
+ * What core sends with a consent that comes back: the classes on now, as
+ * a company has them until an admin changes them, and no shared mailbox.
+ */
+export const classesNow = {
+  classes: [...classesOnByDefault],
+  sharedMailbox: false,
+};
+
 /** The state a started flow carries through the browser. */
 export const stateOf = (url: URL): string =>
   url.searchParams.get("state") ?? "";
@@ -354,8 +364,11 @@ export const connectAccount = async (
   options: StartOptions = {}
 ): Promise<string> => {
   const url = await startAs(person, { provider: account.provider, ...options });
+  // As core sends them back: what the consent started with.
   const { connectionId } = await exports.default.finishConnection({
     person,
+    classes: options.classes ?? classesNow.classes,
+    sharedMailbox: options.sharedMailbox ?? false,
     state: stateOf(url),
     code: providers.authorize(url.href, account),
   });

@@ -15,6 +15,7 @@ import { appProvider, grantedAsAsked, providerFor } from "../src/providers.ts";
 import type { OAuthProviderConfig } from "../src/providers.ts";
 import {
   auditEvents,
+  classesNow,
   clientOrigin,
   outcome,
   runMaintenance,
@@ -196,6 +197,7 @@ describe("a connector's declared sign-in", () => {
       scope: [...signIn, "Items.ReadWrite"].toSorted(),
     });
     const { connectionId } = await exports.default.finishConnection({
+      ...classesNow,
       person,
       state: stateOf(url),
       code: app.authorize(url, account),
@@ -572,24 +574,28 @@ describe("threat model", () => {
       // Names an object has of its own: no right, and nothing they take in.
       inherited: "openid constructor __proto__ hasOwnProperty",
     };
+    const connected: Record<string, string> = {};
     const ids: Record<string, string> = {};
     for (const [name, granted] of Object.entries(grants)) {
       app.options.granted = granted;
       const person = someone();
       // oxlint-disable-next-line no-await-in-loop -- each with its own grant
-      ids[name] = await connect(person, accountOf(person));
+      connected[name] = await outcome(
+        connect(person, accountOf(person), { classes: ["read-own"] }).then(
+          (id) => {
+            ids[name] = id;
+          }
+        )
+      );
     }
-    await exports.default.requireClassRights({ classes: ["read-own"] });
-    expect({
-      prefixed: await statusOf(ids.prefixed ?? ""),
-      inside: await statusOf(ids.inside ?? ""),
-      inherited: await statusOf(ids.inherited ?? ""),
-    }).toStrictEqual({
-      prefixed: "active",
-      inside: "needs_reauth",
-      inherited: "needs_reauth",
+    expect(connected).toStrictEqual({
+      prefixed: "ok",
+      inside: "connection.scopes_refused",
+      inherited: "connection.scopes_refused",
     });
-    // A class whose rights it was never granted asks it again too.
+    // A class whose rights it was never granted asks it again.
+    await exports.default.requireClassRights({ classes: ["read-own"] });
+    await expect(statusOf(ids.prefixed ?? "")).resolves.toBe("active");
     await exports.default.requireClassRights({ classes: ["reach-others"] });
     await expect(statusOf(ids.prefixed ?? "")).resolves.toBe("needs_reauth");
   });
@@ -645,12 +651,12 @@ describe("threat model", () => {
     // A comma alone lists none.
     const none = await answered(",");
     expect({
-      asAsked: grantedAsAsked(provider, joined),
+      asAsked: grantedAsAsked(provider, joined, classesNow),
       holds: holdsClassRights("sample-tenant", joined.scope ?? null, [
         "read-own",
         "change-own",
       ]),
-      none: grantedAsAsked(provider, none),
+      none: grantedAsAsked(provider, none, classesNow),
     }).toStrictEqual({ asAsked: true, holds: true, none: false });
   });
 

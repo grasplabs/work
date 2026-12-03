@@ -486,6 +486,17 @@ export const finishConnectionSchema = z.strictObject({
    * (`connected_account_id`): it must be the one the flow made.
    */
   connectedAccountId: identifierSchema.optional(),
+  /**
+   * The classes the company has on for anyone now, as the consent comes
+   * back (core's tool-classes.ts): a suite's grant must hold their rights,
+   * or nothing is connected (connect's providers.ts `grantedAsAsked`).
+   */
+  classes: z.array(companyToolClassSchema).max(companyToolClasses.length),
+  /**
+   * Whether the company points Stephen at a shared mailbox for anyone now:
+   * Microsoft 365's grant must then hold shared mailboxes' rights too.
+   */
+  sharedMailbox: z.boolean(),
 });
 export type FinishConnection = z.input<typeof finishConnectionSchema>;
 
@@ -3133,9 +3144,11 @@ export const connectionErrors = defineErrorFamily({
   "connection.not_offered":
     "Your company doesn't offer this connection. An admin can offer it.",
   /**
-   * The access granted wasn't exactly what the connection asks for, no
-   * more and no less (providers.ts `grantedAsAsked`): Microsoft 365's and
-   * Google Workspace's, and a connector's whose sign-in lists its rights.
+   * The access granted wasn't what the connection needs (providers.ts
+   * `grantedAsAsked`): for Microsoft 365, Google Workspace and a connector
+   * whose sign-in lists its rights by class, less than the classes on as
+   * the consent came back need, or no list of it; for the directory's and
+   * the documents' connections, anything but exactly what they ask for.
    */
   "connection.scopes_refused":
     "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again.",

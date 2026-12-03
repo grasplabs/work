@@ -18,7 +18,13 @@ import {
 } from "../src/db/schema.ts";
 import { idempotencyStore } from "../src/idempotency.ts";
 import { connectApp, fakeApps, startApp } from "./app-provider.ts";
-import { auditEvents, outcome, someone, stateOf } from "./connect.ts";
+import {
+  auditEvents,
+  classesNow,
+  outcome,
+  someone,
+  stateOf,
+} from "./connect.ts";
 import { sampleOAuthAuthHost } from "./fixtures/sample-oauth-connector.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
@@ -401,6 +407,7 @@ describe("erasing a person in connect", () => {
 
     const refused = await outcome(
       exports.default.finishConnection({
+        ...classesNow,
         person,
         state: stateOf(url),
         code: apps.authorize(url.href, account),
@@ -552,6 +559,7 @@ describe("erasing a person in connect", () => {
         const url = await startApp(person);
         await markErasure(person);
         return await exports.default.finishConnection({
+          ...classesNow,
           person,
           state: stateOf(url),
           code: apps.authorize(

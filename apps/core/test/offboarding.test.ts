@@ -1,4 +1,6 @@
 import {
+  companyToolClasses,
+  defaultToolClassAudiences,
   disconnectPersonalMaxOwners,
   oauthFlowLifetimeMs,
 } from "@grasp-os/shared/connect";
@@ -422,6 +424,17 @@ describe("connect's offboarding call", () => {
   });
 });
 
+/**
+ * What core sends with a consent that comes back, for a company that
+ * changed no class: the classes on by default, and no shared mailbox.
+ */
+const classesNow = {
+  classes: companyToolClasses.filter(
+    (each) => defaultToolClassAudiences[each].who !== "nobody"
+  ),
+  sharedMailbox: false,
+};
+
 describe("removing a member, while their OAuth flows are open", () => {
   it("spends the flows they started, so none finishes into a connection", async () => {
     const admin = await signedInApi(idp, "admin");
@@ -441,6 +454,7 @@ describe("removing a member, while their OAuth flows are open", () => {
           { provider: "microsoft", subject: String(person.person.oid) },
         ],
       },
+      ...classesNow,
       state: authorization.searchParams.get("state") ?? "",
       code: consentCode(authorization, acmeTenant, String(person.person.oid)),
     });
@@ -470,6 +484,7 @@ describe("removing a member, while their OAuth flows are open", () => {
     const authorization = new URL(url);
     const { connectionId } = await env.CONNECT.finishConnection({
       person: owner,
+      ...classesNow,
       state: authorization.searchParams.get("state") ?? "",
       code: consentCode(authorization, acmeTenant, String(person.person.oid)),
     });

@@ -17,6 +17,7 @@ import { providerFor } from "../src/providers.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   auditEvents,
+  classesNow,
   clientOrigin,
   connectAccount,
   mailboxAccount,
@@ -69,7 +70,13 @@ const finish = async (
   error?: string
 ) =>
   await outcome(
-    exports.default.finishConnection({ person, state, code, error })
+    exports.default.finishConnection({
+      ...classesNow,
+      person,
+      state,
+      code,
+      error,
+    })
   );
 
 const base64Url43 = /^[\w-]{43}$/u;
@@ -427,6 +434,7 @@ describe("finishing a connection", () => {
     const url = await startAs(anna, { returnTo: "/chat/42?tab=files" });
     const code = providers.authorize(url.href, ownAccount(anna));
     const finished = await exports.default.finishConnection({
+      ...classesNow,
       person: anna,
       state: stateOf(url),
       code,
@@ -447,6 +455,7 @@ describe("tokens", () => {
     const url = await startAs(anna, { provider: "google" });
     const code = providers.authorize(url.href, ownAccount(anna, "google"));
     const finished = await exports.default.finishConnection({
+      ...classesNow,
       person: anna,
       state: stateOf(url),
       code,
@@ -849,6 +858,7 @@ const cameBack = async (
   const url = await startAs(person, { provider: account.provider, scope });
   return {
     person,
+    ...classesNow,
     state: stateOf(url),
     code: providers.authorize(url.href, account),
   };

@@ -68,11 +68,12 @@ const connectShared = async (admin: Admin, granted?: string) => {
 };
 
 /**
- * A grant that holds Read company's rights, and a shared mailbox's, to read
- * and send from it, as pointing Stephen at one asks for.
+ * A grant that holds the defaults' rights (a consent short of them isn't
+ * kept), Read company's, and a shared mailbox's, to read and send from
+ * it, as pointing Stephen at one asks for: none to send from its own.
  */
 const readCompanyGrant =
-  "openid profile email offline_access User.Read Mail.ReadWrite Mail.ReadWrite.Shared Mail.Send.Shared Files.Read.All Sites.Read.All Calendars.Read.Shared Tasks.Read";
+  "openid profile email offline_access User.Read MailboxSettings.Read Mail.ReadWrite Mail.ReadWrite.Shared Mail.Send.Shared Calendars.ReadWrite Calendars.Read.Shared Files.ReadWrite.All Files.Read.All Sites.Read.All Tasks.ReadWrite Tasks.Read Notes.ReadWrite";
 
 /**
  * A grant that holds the rights of every class but Change company's, as
@@ -627,5 +628,62 @@ describe("the classes a company turned on", setUpTime, () => {
         reading.includes(right)
       )
     ).toStrictEqual(["Chat.Read", "OnlineMeetingTranscript.Read.All"]);
+  });
+
+  it("keep someone's consent only if it was granted what the classes on as it comes back need", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const mailbox = String(person.person.email);
+    const [subject = "", domain = ""] = mailbox.split("@");
+    const consent = async () => {
+      const { url } = await person.api.connections.start({
+        provider: "google",
+        scope: "personal",
+      });
+      return new URL(url);
+    };
+    /** Comes back granted all it asked: the refusal it ends with, if any. */
+    const comeBack = async (authorization: URL) => {
+      const response = await routed(
+        `/api/connections/callback?${new URLSearchParams({
+          code: consentCode(
+            authorization,
+            domain,
+            subject,
+            authorization.searchParams.get("scope") ?? ""
+          ),
+          state: authorization.searchParams.get("state") ?? "",
+        }).toString()}`,
+        { headers: { cookie: person.session } }
+      );
+      return new URL(
+        response.headers.get("location") ?? "/",
+        "https://acme.test"
+      ).searchParams.get("connectionError");
+    };
+    const connected = async () => {
+      const listed = await person.api.connections.list();
+      return listed.filter(({ accountName }) => accountName === mailbox).length;
+    };
+
+    // Started before Read company was turned on, which asks Drive's reading.
+    const started = await consent();
+    await admin.api.connections.setToolClass("read-company", {
+      who: "everyone",
+    });
+    const refused = await comeBack(started);
+    const afterRefusal = await connected();
+    const accepted = await comeBack(await consent());
+    expect({
+      refused,
+      afterRefusal,
+      accepted,
+      afterAccepting: await connected(),
+    }).toStrictEqual({
+      refused: "connection.scopes_refused",
+      afterRefusal: 0,
+      accepted: null,
+      afterAccepting: 1,
+    });
   });
 });
