@@ -14,8 +14,9 @@
  *   same limit: an env inherits none, so one left out is no limit there;
  * - for a platform Worker (the admin, the router, the connect gateway), names every Cloudflare
  *   resource, and declares the routes it answers on, as the shared names
- *   module (@grasp-os/shared/names) does, at the top level for production
- *   and in `env.staging` for staging.
+ *   module (@grasp-os/shared/names) does, and traces the share of requests
+ *   its stage gets (`traceSampleRate`, @grasp-os/shared/trace-sampling), at
+ *   the top level for production and in `env.staging` for staging.
  * `check-wrangler-configs.ts` runs it on every wrangler config in the repo.
  */
 import {
@@ -31,6 +32,7 @@ import {
   platformRoutes,
 } from "@grasp-os/shared/names";
 import type { PlatformWorker, Stage } from "@grasp-os/shared/names";
+import { traceSampleRate } from "@grasp-os/shared/trace-sampling";
 
 import { parseJsonc } from "./jsonc.ts";
 
@@ -197,6 +199,17 @@ const stageNameErrors = (
       `the Secrets Store secret of ${String(binding)}`,
       field(secret, "secret_name"),
       storeSecretName(String(binding), stage)
+    );
+  }
+  // The stage's share of requests traced: staging's set in env.staging,
+  // as one inherited from the top level would be production's.
+  const sampled: unknown = field(
+    field(field(config, "observability"), "traces"),
+    "head_sampling_rate"
+  );
+  if (sampled !== traceSampleRate(stage)) {
+    errors.push(
+      `${where}: observability.traces.head_sampling_rate is ${String(sampled)}, not ${traceSampleRate(stage)}.`
     );
   }
   // The gateway's mail from the stage's one sender alone.

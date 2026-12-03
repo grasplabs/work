@@ -2606,7 +2606,8 @@ const upload = async (
     worker,
     rendered.bindings,
     vars,
-    secrets
+    secrets,
+    ownStageOf(loaded)
   );
   const fingerprint = await uploadFingerprint(context.secrets.clientKey, {
     target,
