@@ -39,8 +39,6 @@ export interface DayCard {
   tags: string[];
   /** The hue its band is turned to, by what it is; left out, the light's own green. */
   hue?: AppCardGroundHue;
-  /** Its name in a few words, for the sidebar ("Van Dijk renewal"); its title otherwise. */
-  short?: string;
   /** Its time today, where it has one ("11:00"). */
   at?: string;
   /** What it is, with its time where it has one ("Van Dijk renewal at 11:00"). */

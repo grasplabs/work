@@ -673,7 +673,7 @@ const PageColumn = ({ children }: { children: ReactNode }) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(inboxStyles.column)}>
-      <SiteHeader crumbs={[{ label: t`Inbox` }]} />
+      <SiteHeader crumbs={[{ label: t`Home` }]} />
       {children}
     </div>
   );

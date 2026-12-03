@@ -3,12 +3,6 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 // @vitest-environment happy-dom
-import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
-import {
-  AppShellNav,
-  AppShellNavEmpty,
-} from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
-import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -24,14 +18,11 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { useInboxGroups, useWaitingItems } from "./sidebar-inbox.tsx";
+import { useWaitingItems } from "./sidebar-inbox.tsx";
 
-// The sidebar's Inbox view against core's feed of what waits, faked as the
-// page reaches it over RPC, in the product's sidebar: Today, to the
-// inbox, and its three layouts; then the day by its parts, what waits in
-// Now or Later today beside the day's own cards, each to its place in the
-// inbox; and listing them marks no notification read, as only the inbox
-// does, and counts no notification already read.
+// What the sidebar's Home row counts, against core's feed of what waits,
+// faked as the page reaches it over RPC: counting marks no notification
+// read, as only the inbox does, and counts no notification already read.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -128,19 +119,7 @@ const shown = async (feed: WaitingFeed, who: Identity = identity) => {
   };
   const Frame = () => {
     const items = useWaitingItems(who);
-    const groups = useInboxGroups(items);
-    return (
-      <>
-        <output>{items?.length}</output>
-        <AppShellSidebar>
-          <AppShellNav aria-label="Inbox" groups={groups}>
-            {groups.length === 0 ? (
-              <AppShellNavEmpty>Nothing waits for you.</AppShellNavEmpty>
-            ) : null}
-          </AppShellNav>
-        </AppShellSidebar>
-      </>
-    );
+    return <output>{items?.length}</output>;
   };
   const rootRoute = createRootRoute({ component: Frame });
   const router: AnyRouter = createRouter({
@@ -157,9 +136,7 @@ const shown = async (feed: WaitingFeed, who: Identity = identity) => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <SidebarProvider>
-          <RouterProvider router={router} />
-        </SidebarProvider>
+        <RouterProvider router={router} />
       </I18nProvider>
     );
     await router.load();
@@ -167,55 +144,16 @@ const shown = async (feed: WaitingFeed, who: Identity = identity) => {
   return { markRead, listAll };
 };
 
-/** Each row's link and its name, without its second line. */
-const rows = (): { href: string; name: string }[] =>
-  [...document.querySelectorAll<HTMLAnchorElement>("nav a")].map((link) => ({
-    href: link.getAttribute("href") ?? "",
-    name: link.querySelector("span span")?.textContent ?? link.textContent,
-  }));
-
 const counted = (): string =>
   document.querySelector("output")?.textContent ?? "";
 
-describe("the sidebar's inbox", () => {
+describe("what the sidebar counts as waiting", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
-  });
-
-  it("leads to the day, its layouts, then each thing in its part of the day", async () => {
-    await shown(feedOf([heldWrite, question]));
-    await vi.waitFor(() => {
-      expect(counted()).toBe("2");
-    });
-    const links = rows().map(({ href }) => href);
-    // Today, the inbox, then its layouts.
-    expect(links.slice(0, 7)).toStrictEqual([
-      "/inbox",
-      "/inbox?v=day",
-      "/inbox?v=quiet",
-      "/inbox?v=who",
-      "/inbox?v=focus",
-      "/inbox?v=lab",
-      "/inbox?v=basis",
-    ]);
-    // What waits, each to its place in the inbox, beside the day's cards.
-    expect(links).toStrictEqual(
-      expect.arrayContaining([
-        "/inbox?item=held%3Awrite-1",
-        "/inbox?item=asked%3Anote-1",
-        "/inbox?item=day%3Avan-dijk",
-      ])
-    );
-    // What waits on the person has a part of its own, after the day's.
-    expect(links.indexOf("/inbox?item=held%3Awrite-1")).toBeGreaterThan(
-      links.indexOf("/inbox?item=day%3Avan-dijk")
-    );
-    expect(document.body.textContent).toContain("Later today");
-    expect(document.body.textContent).toContain("What waits on you");
   });
 
   it("marks no notification read by listing it", async () => {
@@ -242,13 +180,10 @@ describe("the sidebar's inbox", () => {
     expect(listAll).not.toHaveBeenCalled();
   });
 
-  it("lists the day's own cards when nothing waits", async () => {
+  it("counts nothing when nothing waits", async () => {
     await shown(feedOf([]));
     await vi.waitFor(() => {
       expect(counted()).toBe("0");
     });
-    const links = rows().map(({ href }) => href);
-    expect(links).toContain("/inbox?item=day%3Avan-dijk");
-    expect(links).toContain("/inbox?item=day%3Asupplier-contracts");
   });
 });

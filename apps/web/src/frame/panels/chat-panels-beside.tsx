@@ -64,10 +64,13 @@ export const ChatPanelsBeside = ({
   card,
   panels,
   cover,
+  style,
 }: {
   card: ReactNode;
   panels: ChatPanels;
   cover: ReturnType<typeof useChatCover>;
+  /** Its place beside the sidebar (the sidebar's glide, sidebar-glide.ts). */
+  style?: stylex.StyleXStyles;
 }) => {
   const { t } = useLingui();
   // Where focus stood in the page's card when the chat last covered it.
@@ -80,7 +83,7 @@ export const ChatPanelsBeside = ({
     onClose: handleClose,
   } = panels;
   return (
-    <div {...stylex.props(styles.room)}>
+    <div {...stylex.props(styles.room, style)}>
       <Panels
         aside={false}
         card={card}

@@ -175,7 +175,7 @@ test("the deal's onboarding moves to another step, saved to Attio, and back with
   await expectNoError(page);
 });
 
-test("on the day, a card finishes to its head with Undo and then Reopen, the list keeps step, and a thumbs down asks why", async ({
+test("on the day, a card finishes to its head with Undo and then Reopen, the list keeps step, and a rating stays until pressed again", async ({
   pageOf,
 }) => {
   const { admin } = peopleIn("inbox");
@@ -189,7 +189,7 @@ test("on the day, a card finishes to its head with Undo and then Reopen, the lis
   const list = page.getByRole("list", { name: "What needs you" });
 
   // The list shows its first rows, then all of them, then the first again.
-  const zoom = list.getByRole("button", { name: /^Join the supplier review/u });
+  const zoom = list.getByRole("button", { name: /^Supplier review at /u });
   await expect(zoom).toBeHidden();
   await page.getByRole("button", { name: /^Show all \d+$/u }).click();
   await expect(zoom).toBeVisible();
@@ -203,7 +203,7 @@ test("on the day, a card finishes to its head with Undo and then Reopen, the lis
   await row.click();
   const card = stream.locator('[data-thing="sharepoint"]');
   await expect(card).toBeInViewport();
-  await expect(card).toHaveAttribute("aria-current", "true");
+  await expect(row).toHaveAttribute("aria-current", "true");
 
   // Done: the card keeps its head, ticked, with what was done and when.
   await card.getByRole("button", { name: "Mark done" }).click();
@@ -220,16 +220,17 @@ test("on the day, a card finishes to its head with Undo and then Reopen, the lis
   await card.getByRole("button", { name: "Reopen" }).click();
   await expect(card.getByRole("button", { name: "Mark done" })).toBeVisible();
 
-  // Thumbs down: why, inside the card, then thanks.
+  // A rating stays pressed until pressed again; up and down exclude each other.
   await card.hover();
-  await card.getByRole("button", { name: "This didn't help" }).click();
-  const why = card.getByLabel("What was off?");
-  await why.getByRole("button", { name: "Not relevant" }).click();
-  await expect(why).toHaveCount(0);
-  await expect(card).toContainText("Thanks. I'll keep that in mind.");
-  await expect(
-    card.getByRole("button", { name: "This didn't help" })
-  ).toHaveAttribute("aria-pressed", "true");
+  const useful = card.getByRole("button", { name: "Useful", exact: true });
+  const notUseful = card.getByRole("button", { name: "Not useful" });
+  await notUseful.click();
+  await expect(notUseful).toHaveAttribute("aria-pressed", "true");
+  await useful.click();
+  await expect(useful).toHaveAttribute("aria-pressed", "true");
+  await expect(notUseful).toHaveAttribute("aria-pressed", "false");
+  await useful.click();
+  await expect(useful).toHaveAttribute("aria-pressed", "false");
   await expectNoError(page);
 });
 

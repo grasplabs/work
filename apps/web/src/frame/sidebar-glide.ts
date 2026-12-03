@@ -1,0 +1,134 @@
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+
+import { motion } from "./motion.stylex.ts";
+
+// How the sidebar folds on a wide window: the sidebar stays still underneath
+// and the page's card glides over it, flat, with no shadow or light of its
+// own; it glides back to show it. (A narrow window keeps Damsko's sheet.)
+//
+// The glide moves the card's start edge, its width following it frame by
+// frame, so what is centred on the page glides with it and nothing snaps
+// when it lands; the sidebar's content fades and drifts as the card covers
+// it. Under reduced motion it is at once.
+
+// How far the sidebar's content drifts as it fades, and how far into the
+// card's move it starts to come back. Damsko has no token for either.
+const DRIFT = "8px";
+const LAG = 0.15;
+
+const foldedIn = (key: string) => {
+  try {
+    return localStorage.getItem(key) === "false";
+  } catch {
+    return false;
+  }
+};
+
+const keep = (key: string, folded: boolean) => {
+  try {
+    localStorage.setItem(key, String(!folded));
+  } catch {
+    // Storage refused (a private window, a full disk): the choice lasts the page.
+  }
+};
+
+/**
+ * Whether the card lies over the sidebar, and the toggle that moves it there
+ * and back. The choice is kept under `key`, as Damsko keeps whether the
+ * sidebar is open ("false" is folded). The sidebar is out of reach (inert)
+ * while covered.
+ */
+export const useGlide = (key: string) => {
+  const [folded, setFolded] = useState(() => foldedIn(key));
+  const moving = useRef(false);
+  const faded = useRef<Animation[]>([]);
+
+  useEffect(() => {
+    const sidebar = document.querySelector<HTMLElement>(
+      '[data-slot="sidebar-container"]'
+    );
+    if (sidebar !== null) {
+      sidebar.inert = folded;
+    }
+  }, [folded]);
+
+  const toggle = () => {
+    if (moving.current) {
+      return;
+    }
+    const next = !folded;
+    // After Damsko's own write under the same key, which follows the
+    // sidebar it keeps open underneath.
+    keep(key, next);
+    const card = document.querySelector<HTMLElement>(
+      '[data-slot="sidebar-inset"]'
+    );
+    // What moves: the card, or the room it shares with the chat's panels.
+    const mover =
+      document.querySelector<HTMLElement>('[data-slot="app-shell-column"]')
+        ?.parentElement ?? card;
+    const sidebar = document.querySelector<HTMLElement>(
+      '[data-slot="sidebar-container"]'
+    );
+    const still =
+      card === null ||
+      mover === null ||
+      sidebar === null ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still) {
+      setFolded(next);
+      return;
+    }
+    const time = Number(motion.drawer.replace(/ms$/u, ""));
+    const fade = Number(motion.fade.replace(/ms$/u, ""));
+    // Where the card's start stands now, and where it stands once moved:
+    // the margin goes from one to the other, a frame at a time, so the
+    // page's width follows the card and what is centred on it glides with
+    // it, with nothing left to snap into place when it lands.
+    const from = getComputedStyle(mover).marginInlineStart;
+    flushSync(() => {
+      setFolded(next);
+    });
+    const to = getComputedStyle(mover).marginInlineStart;
+    if (from === to) {
+      return;
+    }
+    moving.current = true;
+    const glide = mover.animate(
+      [{ marginInlineStart: from }, { marginInlineStart: to }],
+      { duration: time, easing: motion.easeDrawer }
+    );
+    // The sidebar's own content fades and drifts a little to the start as the
+    // card covers it, done well before the card lands; it comes back a touch
+    // after the card starts to leave. Its ground stays still.
+    const content = [
+      ...sidebar.querySelectorAll<HTMLElement>(
+        '[data-slot="sidebar-header"], [data-slot="sidebar-levels"], [data-slot="sidebar-footer"]'
+      ),
+    ];
+    for (const each of faded.current) {
+      each.cancel();
+    }
+    const shown = { opacity: 1, transform: "translateX(0)" };
+    const gone = { opacity: 0, transform: `translateX(-${DRIFT})` };
+    faded.current = content.map((each) =>
+      each.animate(
+        next ? [shown, gone] : [gone, shown],
+        next
+          ? { duration: fade, easing: motion.easeOut, fill: "forwards" }
+          : {
+              duration: fade,
+              delay: time * LAG,
+              easing: motion.easeOut,
+              fill: "backwards",
+            }
+      )
+    );
+    glide.onfinish = () => {
+      moving.current = false;
+    };
+  };
+
+  return { folded, toggle };
+};

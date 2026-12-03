@@ -32,6 +32,7 @@ import {
   ChatPanelsBeside,
   useChatCover,
 } from "./panels/chat-panels-beside.tsx";
+import { useGlide } from "./sidebar-glide.ts";
 
 /**
  * Where the person's sidebar choices are kept in this browser: whether it
@@ -122,6 +123,25 @@ const styles = stylex.create({
     inset: { default: size.sidebarCardGap, [media.maxSm]: 0 },
     margin: 0,
   },
+  // The sidebar's glide (sidebar-glide.ts): what stands beside the sidebar
+  // (the card, or the room of the card and the chat) lies over the sidebar,
+  // which stays still under it.
+  over: { position: "relative", zIndex: 2 },
+  // Folded: the card's start where the folded sidebar leaves it, over the
+  // sidebar's room.
+  glided: {
+    marginInlineStart: {
+      default: null,
+      [media.lg]: `calc(${size.sidebarCardGap} - ${size.sidebarWidth})`,
+    },
+  },
+  // The same for the card and the chat's room, whose card keeps its margin.
+  roomGlided: {
+    marginInlineStart: {
+      default: null,
+      [media.lg]: `calc(-1 * ${size.sidebarWidth})`,
+    },
+  },
 });
 
 /**
@@ -200,7 +220,8 @@ const useDockHeight = (on: boolean): number | null => {
  * The signed-in product's frame, composed from Damsko's AppShell parts:
  * the sidebar (AppShellSidebar, in app-sidebar.tsx) beside the page, or a
  * sheet from the start on a narrow window, folded as the person left it
- * (`storageKey`); the page's card (AppShellCard, the main landmark) with
+ * (`storageKey`), the card gliding over it to fold it (sidebar-glide.ts);
+ * the page's card (AppShellCard, the main landmark) with
  * the AI providers' banner across its top, the page under it with its own
  * bar (SiteHeader) and, when the page has one, its side panel
  * (page-panel.tsx), and over its foot what stays at hand on every page
@@ -232,6 +253,7 @@ export const AppFrame = ({
   children: ReactNode;
 }) => {
   const page = usePublishedPage();
+  const { folded, toggle: handleFold } = useGlide(sidebarKey);
   const dockHeight = useDockHeight(dockRoom);
   const cover = useChatCover(panels);
   const { covered, phone } = cover.place;
@@ -263,7 +285,12 @@ export const AppFrame = ({
           ) : null}
         </>
       }
-      style={[panels !== undefined && styles.card, covered && styles.spans]}
+      style={[
+        panels !== undefined && styles.card,
+        covered && styles.spans,
+        panels === undefined && styles.over,
+        panels === undefined && folded && styles.glided,
+      ]}
     >
       <PageWithPanel chatButtonRoom={chatBeside} dockHeight={dockHeight}>
         <AppShellContent ref={page}>
@@ -276,12 +303,25 @@ export const AppFrame = ({
     // Damsko's Toaster (below) is the app's one place for toasts: a page
     // mounts none of its own and calls Damsko's `toast`.
     <>
-      <SidebarProvider storageKey={sidebarKey}>
+      {/* The sidebar itself stays open and still; its toggle glides the
+          card over it (sidebar-glide.ts). The key still keeps its groups. */}
+      <SidebarProvider onOpenChange={handleFold} open storageKey={sidebarKey}>
         <AppSidebar core={core} identity={identity} />
+        {/* Folded, the sidebar is open under the card, so this says
+            "folded" where Damsko's page bar looks (its fold button shows
+            when a folded sidebar stands in the frame). */}
+        {folded ? (
+          <span data-slot="sidebar" data-state="collapsed" hidden />
+        ) : null}
         {panels === undefined ? (
           card
         ) : (
-          <ChatPanelsBeside card={card} cover={cover} panels={panels} />
+          <ChatPanelsBeside
+            card={card}
+            cover={cover}
+            panels={panels}
+            style={[styles.over, folded && styles.roomGlided]}
+          />
         )}
         {dock === undefined ? null : (
           <div {...stylex.props(styles.dockLayer)}>

@@ -50,7 +50,6 @@ type CardWords = Pick<
   DayCard,
   "title" | "why" | "action" | "ask" | "tags" | "choices"
 > & {
-  short: string;
   facts: string[][];
   points: string[];
   /** Each source's detail, in the card's order: its own, then the brief's. */
@@ -70,7 +69,6 @@ const english: DayWords = {
   note: "The Van Dijk renewal at 11:00 matters most today. Five replies are drafted and wait for you.",
   cards: {
     vanDijk: {
-      short: "Van Dijk renewal",
       tags: ["11:00", "Renewal"],
       title: "Van Dijk renewal at 11:00",
       why: "Thomas still waits on the 3-year price. Grasp drafted the quote from last year's terms.",
@@ -95,9 +93,8 @@ const english: DayWords = {
       ],
     },
     femke: {
-      short: "Femke's hiring plan",
       tags: ["Before Thursday", "Hiring"],
-      title: "Femke waits on the hiring plan",
+      title: "Review Femke's hiring plan",
       why: "It goes to the board on Thursday and needs your sign-off first.",
       facts: [],
       choices: [],
@@ -110,9 +107,8 @@ const english: DayWords = {
       details: ["Hiring plan", "Hiring plan, 30 Nov", "Q1 hiring plan"],
     },
     lisa: {
-      short: "Lisa Martens",
       tags: ["14:00", "Interview"],
-      title: "Interview with Lisa Martens at 14:00",
+      title: "Lisa Martens interview at 14:00",
       why: "Her CV and the round-1 scorecard are ready, with three questions on her pipeline story.",
       facts: [],
       choices: [],
@@ -131,9 +127,8 @@ const english: DayWords = {
       ],
     },
     drafts: {
-      short: "5 drafts",
       tags: ["5 drafts", "Email"],
-      title: "5 replies drafted",
+      title: "Send 5 drafted replies",
       why: "In your voice, from this morning's email. Nothing is sent until you say so.",
       facts: [],
       choices: [],
@@ -148,9 +143,8 @@ const english: DayWords = {
       details: ["5 threads", "5 threads, this morning"],
     },
     noord: {
-      short: "Noord Freight onboarding",
       tags: ["Won", "€36K"],
-      title: "Noord Freight signed",
+      title: "Draft the Noord Freight onboarding plan",
       why: "Joost expects the onboarding plan by Thursday.",
       facts: [
         ["Deal", "€36K"],
@@ -167,7 +161,6 @@ const english: DayWords = {
       details: ["Deal won", "Noord Freight", "Thread with Joost"],
     },
     contracts: {
-      short: "Supplier contracts",
       tags: ["Question"],
       title: "Who owns supplier contracts now?",
       why: "Pieter moved to finance, and three contracts still name him.",
@@ -188,7 +181,6 @@ const dutch: DayWords = {
   note: "De verlenging met Van Dijk om 11:00 is vandaag het belangrijkst. Vijf antwoorden staan klaar en wachten op je.",
   cards: {
     vanDijk: {
-      short: "Verlenging Van Dijk",
       tags: ["11:00", "Verlenging"],
       title: "Verlenging Van Dijk om 11:00",
       why: "Thomas wacht nog op de prijs voor 3 jaar. Grasp zette de offerte klaar op basis van vorig jaar.",
@@ -213,9 +205,8 @@ const dutch: DayWords = {
       ],
     },
     femke: {
-      short: "Wervingsplan Femke",
       tags: ["Voor donderdag", "Werving"],
-      title: "Femke wacht op het wervingsplan",
+      title: "Bekijk het wervingsplan van Femke",
       why: "Het gaat donderdag naar het bestuur en heeft eerst jouw akkoord nodig.",
       facts: [],
       choices: [],
@@ -228,7 +219,6 @@ const dutch: DayWords = {
       details: ["Wervingsplan", "Wervingsplan, 30 nov", "Wervingsplan Q1"],
     },
     lisa: {
-      short: "Lisa Martens",
       tags: ["14:00", "Sollicitatie"],
       title: "Gesprek met Lisa Martens om 14:00",
       why: "Haar cv en de scorekaart van ronde 1 staan klaar, met drie vragen over haar pipeline.",
@@ -249,9 +239,8 @@ const dutch: DayWords = {
       ],
     },
     drafts: {
-      short: "5 concepten",
       tags: ["5 concepten", "E-mail"],
-      title: "5 antwoorden klaargezet",
+      title: "Verstuur 5 conceptantwoorden",
       why: "In jouw toon, op de mail van vanochtend. Er gaat niets weg tot jij het zegt.",
       facts: [],
       choices: [],
@@ -266,9 +255,8 @@ const dutch: DayWords = {
       details: ["5 gesprekken", "5 gesprekken, vanochtend"],
     },
     noord: {
-      short: "Onboarding Noord Freight",
       tags: ["Gewonnen", "€36K"],
-      title: "Noord Freight heeft getekend",
+      title: "Schrijf het onboardingplan voor Noord Freight",
       why: "Joost verwacht het onboardingplan voor donderdag.",
       facts: [
         ["Deal", "€36K"],
@@ -285,7 +273,6 @@ const dutch: DayWords = {
       details: ["Deal gewonnen", "Noord Freight", "Mail met Joost"],
     },
     contracts: {
-      short: "Leverancierscontracten",
       tags: ["Vraag"],
       title: "Wie beheert nu de leverancierscontracten?",
       why: "Pieter is naar finance gegaan, en drie contracten noemen hem nog.",
@@ -321,7 +308,6 @@ const dayIn = ({ note, cards }: DayWords): Day => {
     sources: DaySource[]
   ): DayCard => ({
     ...rest,
-    short: words.short,
     tags: words.tags,
     title: words.title,
     why: words.why,

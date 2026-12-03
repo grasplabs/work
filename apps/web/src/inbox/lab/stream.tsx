@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
-import { Input } from "@grasp-os/ui/components/input";
+import { Heading } from "@grasp-os/ui/components/heading";
 import {
   Item,
   ItemContent,
@@ -15,6 +15,7 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
+import { MessageAction } from "@grasp-os/ui/components/message";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   Tooltip,
@@ -171,26 +172,6 @@ export const dayStyles = stylex.create({
   },
   intro: { display: "flex", flexDirection: "column", gap: space["4"] },
   name: { color: colors.mutedForeground },
-  // The greeting: the sans at the display size where the column has room
-  // for it on one line, a step down where it has not; it never wraps.
-  hello: {
-    margin: 0,
-    whiteSpace: "nowrap",
-    fontFamily: font.sans,
-    fontWeight: font.weightNormal,
-    fontSize: {
-      default: font.headingMd,
-      "@container (width >= 24rem)": font.headingLg,
-      "@container (width >= 33rem)": font.headingXl,
-    },
-    lineHeight: {
-      default: font.headingMdLine,
-      "@container (width >= 24rem)": font.headingLgLine,
-      "@container (width >= 33rem)": font.headingXlLine,
-    },
-    letterSpacing: font.trackingUiTitle,
-    color: colors.foreground,
-  },
   said: { display: "flex", flexDirection: "column", margin: 0 },
   stream: {
     display: "flex",
@@ -321,13 +302,7 @@ export const dayStyles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   shown: { opacity: 1 },
-  thumb: {
-    display: "inline-flex",
-    animationName: swapIn,
-    animationDuration: motionVars.swap,
-    animationTimingFunction: duration.ease,
-  },
-  // What follows the head (a reason asked, the body) starts with the hairline.
+  // What follows the head (the body) starts with the hairline.
   under: {
     borderBlockStartWidth: size.hairline,
     borderBlockStartStyle: "solid",
@@ -346,22 +321,6 @@ export const dayStyles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  ask: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["3"],
-    paddingBlock: space["4"],
-    paddingInline: space["5"],
-  },
-  reasons: { display: "flex", flexWrap: "wrap", gap: space["2"] },
-  thanks: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    paddingBlock: space["3"],
-    paddingInline: space["5"],
-    color: colors.mutedForeground,
-  },
 });
 
 /** Where an item stands: open, finished, or put off until later. */
@@ -376,8 +335,6 @@ export interface Life {
   /** A small card opened whole. */
   working: boolean;
   feedback?: "up" | "down";
-  reason?: string;
-  note?: string;
 }
 
 /** Every thing's life on the day, by its id. */
@@ -490,8 +447,6 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
   const launchPlan = i18n.locale.startsWith("nl")
     ? "Lanceringsplan"
     : "Launch plan";
-  const subject =
-    tools.linear.thing?.name.split(" · ").at(1) ?? tools.linear.title;
   const supplierClock = new Intl.DateTimeFormat(i18n.locale, {
     hour: "2-digit",
     minute: "2-digit",
@@ -506,8 +461,8 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
       id: "drafts",
       app: apps.gmail,
       title: plural(drafted, {
-        one: "Review the reply I drafted",
-        other: "Review # replies I drafted",
+        one: "Send # drafted reply",
+        other: "Send # drafted replies",
       }),
       body: <DraftsBody bare drafts={day.drafts} />,
       ask: plural(drafted, {
@@ -552,7 +507,7 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
     {
       id: "meeting",
       app: calendar,
-      title: t`Prepare for the Van Dijk renewal at ${clock}`,
+      title: t`Van Dijk renewal at ${clock}`,
       body: <MeetingBody bare meeting={day.meeting} />,
       ask: t`Prepare me for the Van Dijk renewal at ${clock}: where the deal stands, what Finance and Thomas asked, and a pricing position I can defend in two sentences.`,
       main: {
@@ -619,7 +574,7 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
     {
       id: "message",
       app: apps.slack,
-      title: t`Tell #finance about Kestrel's new payment terms`,
+      title: t`Update #finance on Kestrel payment terms`,
       body: <MessageEdit message={day.message} />,
       ask: t`Before I post in #finance: is my message about Kestrel's new payment terms clear, and does it tell Finance what they need to do?`,
       main: {
@@ -632,7 +587,7 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
     {
       id: "deal",
       app: apps.attio,
-      title: t`Kick off onboarding for Noord Freight`,
+      title: t`Start Noord Freight onboarding`,
       body: <DealBody bare deal={day.deal} />,
       ask: t`Noord Freight just signed. What should their first two weeks of onboarding look like, and who on our side needs to be involved?`,
       main: {
@@ -690,7 +645,7 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
           id: "linear",
           app: linear.app,
           opened: tools.linear.thing !== undefined,
-          title: t`Pick up GRA-214: ${subject}`,
+          title: t`Fix the Kestrel invoice import`,
           small: t({ message: "High priority", context: "a card's detail" }),
           body: linear.body,
           ask: t`Summarise GRA-214: what's asked, what's blocking it, and the first step I could take today.`,
@@ -710,7 +665,7 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
       : {
           id: "zoom",
           app: zoom.app,
-          title: t`Join the supplier review at ${supplierClock}`,
+          title: t`Supplier review at ${supplierClock}`,
           small: t({ message: "45 min", context: "a call's length" }),
           body: (
             <Text as="p" color="muted" size="sm">
@@ -754,13 +709,24 @@ const useWhen = () => {
   };
 };
 
-/** Thumbs up or down on whether the card helped. */
+/**
+ * Whether the card was useful, as Damsko's message actions rate an answer:
+ * a quiet icon button with its tooltip, a rating given stays pressed (its
+ * icon filled) until it is pressed again, and up and down exclude each
+ * other. Nothing else in the card moves.
+ */
 const Thumbs = ({ lived, thing }: { lived: Lived; thing: Thing }) => {
   const { t } = useLingui();
   const { life, change } = lived;
   const tool = thing.app.name;
   const up = life.feedback === "up";
   const down = life.feedback === "down";
+  const rate = (rating: "up" | "down") => {
+    change((was) => ({
+      ...was,
+      feedback: was.feedback === rating ? undefined : rating,
+    }));
+  };
   return (
     <span
       {...stylex.props(
@@ -768,45 +734,30 @@ const Thumbs = ({ lived, thing }: { lived: Lived; thing: Thing }) => {
         life.feedback !== undefined && dayStyles.shown
       )}
     >
-      <Button
-        aria-label={t`This helped`}
-        aria-pressed={up}
+      <MessageAction
+        aria-label={t({ message: "Useful", context: "rates a card" })}
         onClick={() => {
-          change((was) => ({ ...was, feedback: up ? undefined : "up" }));
+          rate("up");
         }}
-        size="icon-xs"
-        tooltip={up ? t`Thanks, glad it helped` : undefined}
-        variant="ghost"
+        pressed={up}
       >
-        <span key={up ? "up" : "rest"} {...stylex.props(up && dayStyles.thumb)}>
-          <Icon icon={up ? ThumbsUpFilledIcon : ThumbsUpIcon} />
-        </span>
-      </Button>
-      <Button
-        aria-label={t`This didn't help`}
-        aria-pressed={down}
+        <Icon icon={up ? ThumbsUpFilledIcon : ThumbsUpIcon} />
+      </MessageAction>
+      <MessageAction
+        aria-label={t({ message: "Not useful", context: "rates a card" })}
         onClick={() => {
-          change((was) => ({
-            ...was,
-            feedback: down ? undefined : "down",
-            reason: undefined,
-          }));
+          rate("down");
         }}
-        size="icon-xs"
-        variant="ghost"
+        pressed={down}
       >
-        <span
-          key={down ? "down" : "rest"}
-          {...stylex.props(down && dayStyles.thumb)}
-        >
-          <Icon icon={down ? ThumbsDownFilledIcon : ThumbsDownIcon} />
-        </span>
-      </Button>
+        <Icon icon={down ? ThumbsDownFilledIcon : ThumbsDownIcon} />
+      </MessageAction>
       {thing.opened === true ? null : (
         <Button
           aria-label={t`Open in ${tool}`}
           asChild
-          size="icon-xs"
+          size="icon-sm"
+          tooltip={t`Open in ${tool}`}
           variant="ghost"
         >
           <a href={thing.app.href} rel="noopener noreferrer" target="_blank">
@@ -815,66 +766,6 @@ const Thumbs = ({ lived, thing }: { lived: Lived; thing: Thing }) => {
         </Button>
       )}
     </span>
-  );
-};
-
-/** After a thumbs down: why, in a row that grows open in the card, then a thank-you. */
-const Why = ({ lived }: { lived: Lived }) => {
-  const { t } = useLingui();
-  const { life, change } = lived;
-  const [note, setNote] = useState(life.note ?? "");
-  const reasons = [
-    t({ message: "Not relevant", context: "why a card did not help" }),
-    t({ message: "Wrong timing", context: "why a card did not help" }),
-    t({ message: "Already handled", context: "why a card did not help" }),
-    t({ message: "Something else", context: "why a card did not help" }),
-  ];
-  const down = life.feedback === "down" && life.status === "open";
-  return (
-    <>
-      <Fold
-        aria-label={t`What was off?`}
-        open={down && life.reason === undefined}
-        style={dayStyles.under}
-      >
-        <div {...stylex.props(dayStyles.ask, untilDamsko.regularLabels)}>
-          <Text as="p" color="muted" size="sm">
-            {t`What was off?`}
-          </Text>
-          <div {...stylex.props(dayStyles.reasons)}>
-            {reasons.map((reason) => (
-              <Button
-                key={reason}
-                onClick={() => {
-                  change((was) => ({ ...was, reason, note: note.trim() }));
-                }}
-                size="xs"
-                variant="outline"
-              >
-                {reason}
-              </Button>
-            ))}
-          </div>
-          <Input
-            aria-label={t`Add a note (optional)`}
-            onChange={(event) => {
-              setNote(event.target.value);
-            }}
-            placeholder={t`Add a note (optional)`}
-            size="sm"
-            value={note}
-          />
-        </div>
-      </Fold>
-      <Fold open={down && life.reason !== undefined} style={dayStyles.under}>
-        <div {...stylex.props(dayStyles.thanks)}>
-          <Icon icon={CheckIcon} />
-          <Text as="span" color="muted" size="sm">
-            {t`Thanks. I'll keep that in mind.`}
-          </Text>
-        </div>
-      </Fold>
-    </>
   );
 };
 
@@ -1280,8 +1171,6 @@ export const ThingCard = ({
               />
             </div>
           </Fold>
-          {/* Asked under the body, after a thumbs down in the head. */}
-          <Why lived={lived} />
         </div>
       </li>
     </Card>
@@ -1625,10 +1514,12 @@ export const StreamDay = ({
       <div {...stylex.props(dayStyles.page)}>
         <div {...stylex.props(dayStyles.left)}>
           <div {...stylex.props(dayStyles.intro)}>
-            {/* A display heading in the sans, which Damsko's Heading has not (its large sizes are the serif). */}
-            <h1 {...stylex.props(dayStyles.hello, arriving && arrival.rise(0))}>
-              {words} <span {...stylex.props(dayStyles.name)}>{first}</span>
-            </h1>
+            {/* The page title as the chat page's greeting has it: Damsko's serif at 32px. */}
+            <div {...stylex.props(arriving && arrival.rise(0))}>
+              <Heading level={1} size="lg">
+                {words} <span {...stylex.props(dayStyles.name)}>{first}</span>
+              </Heading>
+            </div>
             <p {...stylex.props(dayStyles.said)}>
               <span {...stylex.props(arriving && arrival.rise(1))}>
                 <Text as="span" color="muted" size="lg">

@@ -469,10 +469,6 @@ msgstr "{count, plural, one {# team} other {# teams}}"
 msgid "{count, plural, one {# test} other {# tests}}"
 msgstr "{count, plural, one {# test} other {# tests}}"
 
-#: src/inbox/sidebar-inbox.tsx
-msgid "{count, plural, one {# thing today} other {# things today}}"
-msgstr "{count, plural, one {# thing today} other {# things today}}"
-
 #: src/brain/brain.ts
 msgid "{count, plural, one {# time waster} other {# time wasters}}"
 msgstr "{count, plural, one {# time waster} other {# time wasters}}"
@@ -677,8 +673,8 @@ msgid "{drafted, plural, one {Go through the reply you drafted for me. Flag it i
 msgstr "{drafted, plural, one {Go through the reply you drafted for me. Flag it if it promises something, mentions a price or date, or needs an attachment, so I know whether to read it before sending.} other {Go through the # replies you drafted for me. Flag any that promise something, mention a price or date, or need an attachment, so I know which to read before sending.}}"
 
 #: src/inbox/lab/stream.tsx
-msgid "{drafted, plural, one {Review the reply I drafted} other {Review # replies I drafted}}"
-msgstr "{drafted, plural, one {Review the reply I drafted} other {Review # replies I drafted}}"
+msgid "{drafted, plural, one {Send # drafted reply} other {Send # drafted replies}}"
+msgstr "{drafted, plural, one {Send # drafted reply} other {Send # drafted replies}}"
 
 #: src/apps/app-webhooks.tsx
 msgid "{dropped, plural, one {# event wasn't sent: too many were waiting for this address.} other {# events weren't sent: too many were waiting for this address.}}"
@@ -2711,10 +2707,6 @@ msgstr "Add a logo"
 msgid "Add a note"
 msgstr "Add a note"
 
-#: src/inbox/lab/stream.tsx
-msgid "Add a note (optional)"
-msgstr "Add a note (optional)"
-
 #: src/frame/ui-words.tsx
 msgid "Add a picture"
 msgstr "Add a picture"
@@ -3215,11 +3207,6 @@ msgstr "Allow it"
 #: src/brain/opportunities-page.tsx
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
 msgstr "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
-
-#: src/inbox/lab/stream.tsx
-msgctxt "why a card did not help"
-msgid "Already handled"
-msgstr "Already handled"
 
 #: src/connections/request-app-dialog.tsx
 msgid "Already here, in case you mean one of these"
@@ -8622,6 +8609,10 @@ msgstr "Five or more people asked Stephen “{wording}” and he didn't know. As
 msgid "Five or more people asked Stephen “{wording}” and he didn't know. Who in the company can answer it, so he knows it from now on?"
 msgstr "Five or more people asked Stephen “{wording}” and he didn't know. Who in the company can answer it, so he knows it from now on?"
 
+#: src/inbox/lab/stream.tsx
+msgid "Fix the Kestrel invoice import"
+msgstr "Fix the Kestrel invoice import"
+
 #: src/drafts/share-with-team.tsx
 msgid "Fix these problems the check found, so it can be published:"
 msgstr "Fix these problems the check found, so it can be published:"
@@ -9914,6 +9905,8 @@ msgid "Hold to delete the key"
 msgstr "Hold to delete the key"
 
 #: src/frame/app-sidebar.tsx
+#: src/inbox/inbox-page.tsx
+#: src/inbox/inbox-pending.tsx
 msgid "Home"
 msgstr "Home"
 
@@ -10329,8 +10322,6 @@ msgstr "In your apps"
 msgid "In your own words, as you would tell a colleague."
 msgstr "In your own words, as you would tell a colleague."
 
-#: src/frame/app-sidebar.tsx
-#: src/inbox/inbox-page.tsx
 #: src/inbox/inbox-pending.tsx
 msgid "Inbox"
 msgstr "Inbox"
@@ -10973,10 +10964,6 @@ msgctxt "joins a video meeting"
 msgid "Join"
 msgstr "Join"
 
-#: src/inbox/lab/stream.tsx
-msgid "Join the supplier review at {supplierClock}"
-msgstr "Join the supplier review at {supplierClock}"
-
 #: src/activity/audit-words.ts
 msgid "Joined from the directory, writing to Stephen"
 msgstr "Joined from the directory, writing to Stephen"
@@ -11140,10 +11127,6 @@ msgstr "Key …{last} · {region}"
 #: src/inbox/report-viewer.tsx
 msgid "Keyboard shortcuts"
 msgstr "Keyboard shortcuts"
-
-#: src/inbox/lab/stream.tsx
-msgid "Kick off onboarding for Noord Freight"
-msgstr "Kick off onboarding for Noord Freight"
 
 #: src/apps/resource-bindings.tsx
 #: src/brain/memories-page.tsx
@@ -13609,11 +13592,6 @@ msgstr "Not read: add it again"
 msgid "Not read: no connection"
 msgstr "Not read: no connection"
 
-#: src/inbox/lab/stream.tsx
-msgctxt "why a card did not help"
-msgid "Not relevant"
-msgstr "Not relevant"
-
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
 msgid "Not removed"
@@ -13723,6 +13701,11 @@ msgstr "Not used in the last 30 days"
 #: src/settings/ai-providers.tsx
 msgid "Not used yet"
 msgstr "Not used yet"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "rates a card"
+msgid "Not useful"
+msgstr "Not useful"
 
 #: src/frame/ui-words.tsx
 msgid "not valid"
@@ -13928,10 +13911,6 @@ msgstr "Nothing uses them until you approve. Known malware is always refused."
 #: src/inbox/lab/basis-clear.tsx
 msgid "Nothing waits for you"
 msgstr "Nothing waits for you"
-
-#: src/frame/app-sidebar.tsx
-msgid "Nothing waits for you."
-msgstr "Nothing waits for you."
 
 #: src/apps/app-data.tsx
 msgid "Nothing was added. Fix these rows and try again."
@@ -15343,10 +15322,6 @@ msgstr "Pick the three things that matter most, and say why."
 msgid "Pick the three things that matter most."
 msgstr "Pick the three things that matter most."
 
-#: src/inbox/lab/stream.tsx
-msgid "Pick up GRA-214: {subject}"
-msgstr "Pick up GRA-214: {subject}"
-
 #: src/agents/setup/abilities-step.tsx
 msgid "Pick what it may do. You can change this later."
 msgstr "Pick what it may do. You can change this later."
@@ -15490,10 +15465,6 @@ msgstr "Prague"
 msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Preference"
-
-#: src/inbox/lab/stream.tsx
-msgid "Prepare for the Van Dijk renewal at {clock}"
-msgstr "Prepare for the Van Dijk renewal at {clock}"
 
 #: src/inbox/lab/stream.tsx
 msgid "Prepare me for the supplier review at {supplierClock}: who is joining, what is open with each supplier, and what I should push for."
@@ -18607,11 +18578,6 @@ msgstr "Someone's word"
 msgid "Something else"
 msgstr "Something else"
 
-#: src/inbox/lab/stream.tsx
-msgctxt "why a card did not help"
-msgid "Something else"
-msgstr "Something else"
-
 #: src/error-words.ts
 msgid "Something kept changing while the name was being freed up. Try again in a moment."
 msgstr "Something kept changing while the name was being freed up. Try again in a moment."
@@ -18813,6 +18779,10 @@ msgstr "Start each day knowing the few things that matter most."
 #: src/inbox/item-detail.tsx
 msgid "Start it"
 msgstr "Start it"
+
+#: src/inbox/lab/stream.tsx
+msgid "Start Noord Freight onboarding"
+msgstr "Start Noord Freight onboarding"
 
 #: src/inbox/lab/stream.tsx
 msgid "Start on it"
@@ -19153,6 +19123,10 @@ msgstr "Summary writer"
 msgid "Sums up the week's work for the team."
 msgstr "Sums up the week's work for the team."
 
+#: src/inbox/lab/stream.tsx
+msgid "Supplier review at {supplierClock}"
+msgstr "Supplier review at {supplierClock}"
+
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
 msgid "Suppliers"
@@ -19455,10 +19429,6 @@ msgstr "Teams for {label}"
 msgid "Technical details"
 msgstr "Technical details"
 
-#: src/inbox/lab/stream.tsx
-msgid "Tell #finance about Kestrel's new payment terms"
-msgstr "Tell #finance about Kestrel's new payment terms"
-
 #: src/onboarding/plan-story.tsx
 msgid "Tell me again"
 msgstr "Tell me again"
@@ -19563,14 +19533,6 @@ msgstr "Thanks for the document. I’ll review it before talking to anyone."
 #: src/onboarding/documents-step.tsx
 msgid "Thanks for the documents. I’ll review them before talking to anyone."
 msgstr "Thanks for the documents. I’ll review them before talking to anyone."
-
-#: src/inbox/lab/stream.tsx
-msgid "Thanks, glad it helped"
-msgstr "Thanks, glad it helped"
-
-#: src/inbox/lab/stream.tsx
-msgid "Thanks. I'll keep that in mind."
-msgstr "Thanks. I'll keep that in mind."
 
 #: src/onboarding/sources-step.tsx
 msgid "Thanks. I’ll only read what you’ve shared with me there."
@@ -21305,7 +21267,6 @@ msgid "This didn't finish at the service, so nothing changed. Try again."
 msgstr "This didn't finish at the service, so nothing changed. Try again."
 
 #: src/inbox/lab/basis-peeks.tsx
-#: src/inbox/lab/stream.tsx
 msgid "This didn't help"
 msgstr "This didn't help"
 
@@ -21407,7 +21368,6 @@ msgid "This has the same changes as a version an admin turned off, so it can't b
 msgstr "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it."
 
 #: src/inbox/lab/basis-peeks.tsx
-#: src/inbox/lab/stream.tsx
 msgid "This helped"
 msgstr "This helped"
 
@@ -22180,11 +22140,6 @@ msgctxt "chats from today"
 msgid "Today"
 msgstr "Today"
 
-#: src/inbox/sidebar-inbox.tsx
-msgctxt "sidebar: the inbox's whole day"
-msgid "Today"
-msgstr "Today"
-
 #: src/inbox/lab/sources.tsx
 msgctxt "the calendar's day"
 msgid "Today"
@@ -22676,6 +22631,10 @@ msgstr "Up to {maxSize}"
 msgid "Up to {most}."
 msgstr "Up to {most}."
 
+#: src/inbox/lab/stream.tsx
+msgid "Update #finance on Kestrel payment terms"
+msgstr "Update #finance on Kestrel payment terms"
+
 #: src/activity/audit-words.ts
 msgid "Updated Grasp"
 msgstr "Updated Grasp"
@@ -22820,6 +22779,11 @@ msgstr "Used in this order when the default's provider is down"
 msgid "Used something only its person can read, so what it writes for others waits for them"
 msgstr "Used something only its person can read, so what it writes for others waits for them"
 
+#: src/inbox/lab/stream.tsx
+msgctxt "rates a card"
+msgid "Useful"
+msgstr "Useful"
+
 #: src/labels.ts
 msgid "User"
 msgstr "User"
@@ -22881,6 +22845,10 @@ msgstr "Values couldn't be loaded."
 #: src/apps/app-data.tsx
 msgid "Values were erased with the person who wrote them."
 msgstr "Values were erased with the person who wrote them."
+
+#: src/inbox/lab/stream.tsx
+msgid "Van Dijk renewal at {clock}"
+msgstr "Van Dijk renewal at {clock}"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -23014,7 +22982,6 @@ msgid "Viewed something as Grasp staff"
 msgstr "Viewed something as Grasp staff"
 
 #: src/activity/audit-event.tsx
-#: src/frame/app-sidebar.tsx
 msgid "Views"
 msgstr "Views"
 
@@ -23096,10 +23063,6 @@ msgstr "Waiting for {0}"
 #: src/connections/connect-dialog.tsx
 msgid "Waiting for {app}"
 msgstr "Waiting for {app}"
-
-#: src/inbox/sidebar-inbox.tsx
-msgid "Waiting for {duration}"
-msgstr "Waiting for {duration}"
 
 #: src/workflows/runs.tsx
 msgid "Waiting for {label}, which has been limiting requests since {since}. The run goes on by itself once {label} responds normally."
@@ -23841,7 +23804,6 @@ msgid "What to show of the traces"
 msgstr "What to show of the traces"
 
 #: src/inbox/inbox-pending.tsx
-#: src/inbox/sidebar-inbox.tsx
 msgid "What waits on you"
 msgstr "What waits on you"
 
@@ -23860,10 +23822,6 @@ msgstr "What was finished, changed or started this week, in the team's apps and 
 #: src/brain/brain-atlas.ts
 msgid "What was heard, written and connected"
 msgstr "What was heard, written and connected"
-
-#: src/inbox/lab/stream.tsx
-msgid "What was off?"
-msgstr "What was off?"
 
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "what was said"
@@ -24620,11 +24578,6 @@ msgstr "Written"
 #: src/brain/work-knowledge.tsx
 msgid "Written in a document"
 msgstr "Written in a document"
-
-#: src/inbox/lab/stream.tsx
-msgctxt "why a card did not help"
-msgid "Wrong timing"
-msgstr "Wrong timing"
 
 #: src/chat/thread.tsx
 msgid "Wrote {file}"
