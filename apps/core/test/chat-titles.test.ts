@@ -253,7 +253,7 @@ describe("a new chat's title", () => {
     await expect(listedTitle(ann, chat)).resolves.toBe("Contract");
   });
 
-  it("keeps the seed, and the turn answers, when the call fails or answers no title: several lines, a refusal, too long, nothing; never asked again of a dearer model", async () => {
+  it("keeps the seed, and the turn answers, when the call fails or answers no title: several lines, a refusal, too long, an escape it read, nothing; never asked again of a dearer model", async () => {
     const ann = await person();
     const answers: ProviderReply[] = [
       { status: 500 },
@@ -264,6 +264,8 @@ describe("a new chat's title", () => {
       says(
         "A title that goes on and on well past the few words a title should ever take"
       ),
+      // What it read of a paste that starts with a byte-order mark.
+      says(String.raw`\u{FEFF}Quarterly report`),
       says(""),
     ];
     const provider = await fakeProvider(

@@ -8,7 +8,11 @@ import type {
   ChatSavedMemory,
 } from "@grasp-os/shared/brain-memories";
 import { lazy } from "@grasp-os/shared/lazy";
-import { unseenShown, unseenShownNote } from "@grasp-os/shared/unseen-shown";
+import {
+  shownEscape,
+  unseenShown,
+  unseenShownNote,
+} from "@grasp-os/shared/unseen-shown";
 import { z } from "zod";
 
 import { rememberName } from "./agent-messages.ts";
@@ -149,14 +153,19 @@ const wordsOf = (text: string): string[] =>
       isWordLike === true ? [segment.toLocaleLowerCase()] : []
   );
 
+/** Every escape of a character nobody sees, in text shown (`unseenShown`). */
+const escapes = new RegExp(shownEscape, "gu");
+
 /**
- * Whether `quote` is whole words of what the person said (`said`), in
- * order, whatever the spaces, punctuation and case between them.
+ * Whether `quote` is whole words of what the person said (`said`, shown),
+ * in order, whatever the spaces, punctuation and case between them. At
+ * least one is a word they wrote, not of an escape: a quote of hidden
+ * characters alone says nothing of theirs.
  */
 export const isTheirWords = (said: string, quote: string): boolean => {
   const quoted = wordsOf(quote);
   const words = wordsOf(said);
-  if (quoted.length === 0) {
+  if (wordsOf(quote.replaceAll(escapes, " ")).length === 0) {
     return false;
   }
   return words.some((_, at) =>
@@ -368,8 +377,9 @@ const notTheirWords =
  * The tool for one turn of `scope`'s chat, which the person's message
  * started: only in the person's own chat, in Grasp's app or their direct
  * message on a chat app, in a turn they started. `said` reads what they
- * said in the turn when a save is checked: that message, and those they
- * sent while it ran, which it took in (chat-harness.ts `queueQuestion`).
+ * said in the turn when a save is checked, one message's words each: that
+ * message, and those they sent while it ran, which it took in
+ * (chat-harness.ts `queueQuestion`).
  * `answering` gives
  * the agent's last words before it as the turn's model is given them,
  * read when a save is checked: what the chat may no longer read never
@@ -378,7 +388,7 @@ const notTheirWords =
 export const rememberTool = (
   env: Env,
   scope: Omit<AgentScope, "runId">,
-  said: () => Promise<string>,
+  said: () => Promise<readonly string[]>,
   answering: () => string | undefined
 ) =>
   defineTool<typeof parameters, ChatSavedMemory>({
@@ -395,10 +405,13 @@ export const rememberTool = (
       if (isNamedMe(input.about)) {
         throw new Error(namedMe);
       }
-      // As the chat's model read them (chat-agent.ts `questionsShown`):
-      // the quote it gives is of that text, and the check reads no
-      // character the person never saw as letters.
-      const words = unseenShown(await said());
+      // As the chat's model read them, each question shown alone
+      // (chat-agent.ts `questionsShown`; whether a direction mark shows
+      // turns on the rest of its text): the quote it gives is of that
+      // text, and the check reads no character the person never saw as
+      // letters.
+      const questions = await said();
+      const words = questions.map(unseenShown).join("\n\n");
       if (!isTheirWords(words, input.quote)) {
         throw new Error(notTheirWords);
       }

@@ -521,6 +521,65 @@ const holding = async (key: string): Promise<string[]> =>
       )
   );
 
+describe("a quote of what a source hides", () => {
+  it("is held while the text says it, as extraction shows the text: at a version's add, a late add and the catch-up after a restore", async () => {
+    const group = unique("g");
+    const access: Access = { kind: "audience", group };
+    const source = unique("doc");
+    const reader: PersonReader = { person: unique("p"), groups: [group] };
+    // A date in a left-to-right embedding, as a mail's HTML may wrap one:
+    // extraction's model reads each control as an escape, and copies it.
+    const line = `${source} renews on \u202A1 March 2027\u202C`;
+    const quote = String.raw`${source} renews on \u{202A}1 March 2027\u{202C}`;
+    const versionOf = async (text: string) => {
+      const { version } = await shared().addSource({
+        source,
+        change: crypto.randomUUID(),
+        text,
+        access,
+      });
+      return version;
+    };
+    const first = await versionOf(`${line}. Hello.`);
+    const remembered = async (entity: string | undefined, statement: string) =>
+      await shared().addMemories({
+        change: crypto.randomUUID(),
+        access,
+        entities: [
+          entity === undefined
+            ? { key: "c", kind: "customer", names: [`${source} Group`] }
+            : { key: "c", id: entity, kind: "customer" },
+        ],
+        memories: [
+          {
+            about: "c",
+            type: "fact",
+            statement,
+            speaker: { kind: "outside" },
+            basis: { kind: "source", source, version: first, quote },
+          },
+        ],
+      });
+    const { entities } = await remembered(
+      undefined,
+      `${source} renews in March.`
+    );
+    await versionOf(`Hello. ${line}, signed.`);
+    const atAdd = await endedOf(source, reader);
+    // On the first version, added after the second: judged late.
+    await remembered(entities.c, `${source} renews on 1 March 2027.`);
+    const late = await endedOf(source, reader);
+    await unjudge(source);
+    await caughtUp();
+
+    expect({
+      atAdd,
+      late,
+      caughtUp: await endedOf(source, reader),
+    }).toStrictEqual({ atAdd: 0, late: 0, caughtUp: 0 });
+  });
+});
+
 describe("what the catch-up leaves behind it", () => {
   it("holds no source's key once the source whose turn it was is erased, nor a turn once nothing is left", async () => {
     const { source } = await outSource(2);

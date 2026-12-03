@@ -910,6 +910,48 @@ describe("extracting memories", () => {
     });
   });
 
+  it("keeps what it drew quoting a character the source hides, as the model read it, current while later versions still say it", async () => {
+    const token = unique("t");
+    const name = unique("Initech");
+    // An outlook bullet, then a date in a left-to-right embedding: the
+    // model reads each as an escape, and copies it into its quote.
+    const said = `\uF0B7 ${name} renews on \u202A1 March 2027\u202C`;
+    const quote = String.raw`\u{F0B7} ${name} renews on \u{202A}1 March 2027\u{202C}`;
+    answers.set(
+      token,
+      answering({
+        entities: [{ key: "c", kind: "customer", names: [name] }],
+        memories: [
+          {
+            about: "c",
+            attribute: "renewal_date",
+            date: { kind: "date", date: "2027-03-01" },
+            type: "fact",
+            statement: `${name} renews on 1 March 2027.`,
+            quote,
+          },
+        ],
+      })
+    );
+    const group = unique("ops");
+    const source = unique("doc");
+    await added(`${token}: Terms.\n${said}.`, audience(group), {
+      extract: fromOutside(),
+      source,
+    });
+    await tick();
+    const reader = { person: unique("p"), groups: [group] };
+    const drawn = await readAs(reader, name);
+    // The next version says it still, word for word: nothing to extract.
+    await added(`Terms, as signed.\n${said}.`, audience(group), { source });
+    const kept = await readAs(reader, name);
+
+    expect({
+      drawn: drawn.map(({ value }) => value),
+      kept: kept.map(({ value }) => value),
+    }).toStrictEqual({ drawn: ["2027-03-01"], kept: ["2027-03-01"] });
+  });
+
   it("gives what a model drew from a restricted text only to its readers, whatever public text it quotes", async () => {
     const token = unique("t");
     const name = unique("Initech");

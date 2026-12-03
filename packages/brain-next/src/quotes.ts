@@ -1,3 +1,5 @@
+import { unseenShown } from "@grasp-os/shared/unseen-shown";
+
 import { isWholeKey } from "./contract.ts";
 import { isThread } from "./erasure.ts";
 import { sequenceOf } from "./words.ts";
@@ -7,7 +9,10 @@ import { sequenceOf } from "./words.ts";
 // its source's current one is out when the current version's text holds
 // no run of words equal to its quote, as search folds words
 // (`sequenceOf`); a quote of no words is held by no text, as extraction
-// reads it. Whether a memory is out depends on two things alone, its
+// reads it. The text is read as extraction reads it, each character
+// nobody sees shown as an escape (`unseenShown`, extraction.ts `textOf`):
+// a quote copies an escape as the model read it, and is held while the
+// text still says it. Whether a memory is out depends on two things alone, its
 // quote and its source's current version, and is kept true in the
 // transaction that changes either: a version's add (`judgeVersion`, from
 // sources.ts `record`, against the text in hand) and a late add, a memory
@@ -122,8 +127,8 @@ const holdsBetween = (
 };
 
 /**
- * `text`, its folded words indexed once: each word as a number, and where
- * each is written. A quote is looked for only in the stretches of the text
+ * `text`, shown as extraction reads it (above), its folded words indexed
+ * once: each word as a number, and where each is written. A quote is looked for only in the stretches of the text
  * its rarest word can start a match in (each place of that word, less its
  * place in the quote), joined where they overlap, and each stretch scanned
  * by Knuth–Morris–Pratt: so a quote costs at most a pass over the text
@@ -132,7 +137,7 @@ const holdsBetween = (
 export const quoteIndexOf = (text: string): QuoteIndex => {
   const ids = new Map<string, number>();
   const vocabulary: string[] = [];
-  const folded = sequenceOf(text);
+  const folded = sequenceOf(unseenShown(text));
   const words = new Int32Array(folded.length);
   const places: number[][] = [];
   for (const [at, word] of folded.entries()) {
