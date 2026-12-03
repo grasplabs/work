@@ -54,7 +54,6 @@ import {
   channelThreads,
   channelLinks,
   chatWorkflowOffers,
-  invitations,
   memberRemovals,
   notifications,
   chatAudiences,
@@ -124,8 +123,8 @@ import { erasedChatPin } from "./workflows/run-evidence.ts";
 //   confirmed is frozen in `person_erasures`.
 // - They don't come back: their email goes, but a keyed hash of it stays
 //   (`emailHashOf`, erased-people.ts), which sign-in (auth.ts) and
-//   invitations (members.ts) check, as a removal keeps them out by their
-//   ID. So does a keyed hash of every subject their sign-in accounts
+//   inviting a guest (guest-members.ts) check, as a removal keeps them out
+//   by their ID. So does a keyed hash of every subject their sign-in accounts
 //   named (`subjectsOf`): their Entra object id above all, which Teams
 //   names them by and the directory would make them a member again by
 //   (directory-members.ts), and their first sign-in checks too. The email
@@ -557,9 +556,7 @@ const interview: ErasureStep = {
  * How they were reached, and what reached them (GRA-1182): their chat
  * accounts on every platform, the sign-in links they used to link one
  * (which carry their name there), their conversations with the agent,
- * the workflow offers it made them, the invitations made to the address
- * that was theirs, found by its keyed hash (`person_erasures`), so
- * whichever area runs first, their notifications, and their teams.
+ * the workflow offers it made them, their notifications, and their teams.
  * And what Stephen kept of what they asked him outside Grasp (labels, no
  * words: channels/stephen-requests.ts).
  * Their conversations with the platform's assistant in chat apps
@@ -574,10 +571,7 @@ const channels: ErasureStep = {
   erase: async (env, userId) => {
     const db = drizzle(env.DB);
     const [erasure] = await db
-      .select({
-        emailHash: personErasures.emailHash,
-        keyVersion: personErasures.emailKeyVersion,
-      })
+      .select({ userId: personErasures.userId })
       .from(personErasures)
       .where(eq(personErasures.userId, userId));
     if (erasure === undefined) {
@@ -587,43 +581,6 @@ const channels: ErasureStep = {
       // oxlint-disable-next-line no-await-in-loop -- one conversation at a time
       await channelConversation(env, ref).eraseFor(userId);
     }
-    // Under the key their hash was made with only: one made with an older
-    // key matches no address hashed now (erased-people.ts), so their
-    // invitations aren't found, and stay, until a rotation re-keys it.
-    // Their address is the one whose hash is theirs: each address hashed
-    // once, as invitations store it in any case.
-    let address: string | undefined;
-    if (erasure.keyVersion === emailKeyVersion) {
-      const invited = await db
-        .selectDistinct({ email: sql<string>`lower(${invitations.email})` })
-        .from(invitations);
-      for (const { email } of invited) {
-        // oxlint-disable-next-line no-await-in-loop -- one address at a time
-        if ((await emailHashOf(env, email)) === erasure.emailHash) {
-          address = email;
-          break;
-        }
-      }
-    }
-    // By the address itself, in one statement, however many invitations
-    // went to it. Only those made before the erasure was asked for: none
-    // could be made to it after (members.ts refuses an erased address)
-    // until an admin released it and someone else was invited under it,
-    // whose invitation stays.
-    const theirInvitations =
-      address === undefined
-        ? []
-        : [
-            db.delete(invitations).where(
-              and(
-                sql`lower(${invitations.email}) = ${address}`,
-                sql`${invitations.createdAt} <= (
-                  SELECT ${personErasures.requestedAt} FROM ${personErasures}
-                  WHERE ${personErasures.userId} = ${userId}
-                )`
-              )
-            ),
-          ];
     await db.batch([
       db.delete(channelAccounts).where(eq(channelAccounts.userId, userId)),
       db.delete(channelLinks).where(eq(channelLinks.usedBy, userId)),
@@ -637,7 +594,6 @@ const channels: ErasureStep = {
       db
         .delete(chatWorkflowOffers)
         .where(eq(chatWorkflowOffers.userId, userId)),
-      ...theirInvitations,
       db.delete(notifications).where(eq(notifications.personId, userId)),
       db.delete(teamMembers).where(eq(teamMembers.userId, userId)),
       // What an admin pinned of their teams (directory-teams.ts), whatever
@@ -1310,8 +1266,9 @@ export const releaseAddress = async (
   email: unknown
 ): Promise<{ released: boolean }> => {
   requireAdmin(by);
+  // No address is no erased person's.
   if (typeof email !== "string" || email.trim() === "") {
-    throw memberErrors.create("member.invite_email");
+    return { released: false };
   }
   const db = drizzle(env.DB);
   const hash = await emailHashOf(env, email);

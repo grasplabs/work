@@ -1,8 +1,8 @@
 /**
  * An organization being set up, on its Setup (src/hosting/progress.ts):
  * one calm row per thing that happens, its state, and how long it has
- * taken. Once live its Setup says so in one fact, its steps and who is
- * invited under it (src/admin/setup-status.tsx). Codes and the technical
+ * taken. Once live its Setup says so in one fact, its steps and its
+ * admins under it (src/admin/setup-status.tsx). Codes and the technical
  * part only under each row's Details.
  */
 import type {
@@ -132,7 +132,7 @@ const Steps = ({ progress }: { progress: ProvisioningProgress }) => (
   </ItemGroup>
 );
 
-/** Its steps once every one is done, and who is invited: under its Setup's "Set up" fact. */
+/** Its steps once every one is done, and its admins: under its Setup's "Set up" fact. */
 export const ReadySteps = ({
   progress,
 }: {
@@ -141,7 +141,7 @@ export const ReadySteps = ({
   <div {...stylex.props(styles.steps)}>
     {progress.admins.length === 0 ? null : (
       <Text color="muted" size="sm">
-        {`Invited: ${progress.admins.join(", ")}. They become admins when they first sign in.`}
+        {`${progress.admins.join(", ")}: an admin from their first sign-in.`}
       </Text>
     )}
     <Steps progress={progress} />

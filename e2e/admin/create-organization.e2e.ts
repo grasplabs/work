@@ -51,7 +51,7 @@ test("staff create an organization in three fields, and watch it set itself up",
   await expect(
     steps.getByText(`Reserving ${clientId}.grasp.test`)
   ).toBeVisible();
-  await expect(steps.getByText("Inviting admins")).toBeVisible();
+  await expect(steps.getByText("Setting up its admins")).toBeVisible();
   // Its storage made by itself, with nobody clicking anything: its line
   // says so, or every step is done already and its facts say so.
   await expect(

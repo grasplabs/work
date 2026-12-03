@@ -310,8 +310,6 @@ export const rpcParamNames: ParamNames = {
     "erase": ["userId","name"],
     "erasure": ["userId"],
     "guests": [],
-    "invitations": [],
-    "invite": ["email","role"],
     "inviteGuest": ["email"],
     "list": [],
     "releaseAddress": ["email"],
@@ -321,7 +319,6 @@ export const rpcParamNames: ParamNames = {
     "revokeSessions": ["userId"],
     "setRole": ["userId","role"],
     "teams": [],
-    "withdrawInvitation": ["invitationId"],
   },
   "ModelsRpc": {
     "settings": [],

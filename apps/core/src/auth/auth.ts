@@ -1,6 +1,6 @@
 import type { sso } from "@better-auth/sso";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
+import { actorOf } from "@grasp-os/shared/audit";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -10,7 +10,7 @@ import {
   teamNameKey,
 } from "@grasp-os/shared/onboarding";
 import { newOrganizationName } from "@grasp-os/shared/organization";
-import { guestRole, roleSchema } from "@grasp-os/shared/roles";
+import { guestRole } from "@grasp-os/shared/roles";
 import { routerClientIpHeader } from "@grasp-os/shared/router";
 import type { SignInRefusal } from "@grasp-os/shared/sign-in";
 import type { AuthContext } from "better-auth";
@@ -24,7 +24,7 @@ import { betterAuth } from "better-auth/minimal";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { organization } from "better-auth/plugins/organization";
 import { defaultAc } from "better-auth/plugins/organization/access";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
@@ -39,10 +39,8 @@ import {
 import {
   auditedBatch,
   keepAuditEvent,
-  outboxedEventWhere,
   outboxedIfChanged,
   outboxedWhere,
-  storedEvent,
 } from "../audit-outbox.ts";
 import {
   accounts,
@@ -261,144 +259,14 @@ const restoreAdmin = async (env: Env, userId: string): Promise<void> => {
 };
 
 /**
- * That an invitation (a row of `invitations`) is open at `now`, as SQL: in
- * the organization, nobody has taken it up or withdrawn it, it hasn't
- * lapsed, and whoever made it is still an admin, so an admin's demotion or
- * removal also ends what they invited. Listing, inviting and joining all
- * read it (`members.ts`), and joining checks it again in the statements
- * that act on it.
- */
-export const openInvitationAt = (env: Pick<Env, "SIGN_IN">, now: number): SQL =>
-  and(
-    eq(invitations.organizationId, organizationId),
-    eq(invitations.status, "pending"),
-    sql`${invitations.expiresAt} > ${now}`,
-    activeMember(env, invitations.inviterId, ["admin"])
-  ) ?? sql`0`;
-
-/** That invitation `id` is open at `now`, as SQL on its own. */
-const isOpenInvitation = (
-  env: Pick<Env, "SIGN_IN">,
-  id: string,
-  now: number
-): SQL => sql`EXISTS (
-  SELECT 1 FROM ${invitations}
-  WHERE ${invitations.id} = ${id} AND ${openInvitationAt(env, now)}
-)`;
-
-/** The open invitation of `email`, if any: the newest. */
-const openInvitation = async (
-  env: Env,
-  email: string,
-  now: number
-): Promise<{ id: string; role: string } | undefined> => {
-  const [invitation] = await drizzle(env.DB)
-    .select({ id: invitations.id, role: invitations.role })
-    .from(invitations)
-    .where(and(eq(invitations.email, email), openInvitationAt(env, now)))
-    .orderBy(desc(invitations.createdAt))
-    .limit(1);
-  const role = roleSchema.safeParse(invitation?.role);
-  return invitation && role.success
-    ? { id: invitation.id, role: role.data }
-    : undefined;
-};
-
-/**
- * What joining gives someone signing in with `email` at `now`: admin for
- * a configured admin; otherwise the role of their open invitation, only
- * while it is still open as the statement that gives it runs (`role`, as
- * SQL), or `user`. `taken` is the role the invitation is taken up with;
- * `configuredAdmin` whether they are one.
- * The one rule for a new member (`ensureMember`) and for a member the
- * directory made before they signed in (`adoptDirectoryMember`).
- */
-const joiningOf = async (
-  env: Env,
-  admins: readonly string[],
-  email: string | undefined,
-  now: number
-): Promise<{
-  role: SQL;
-  invitation: { id: string; taken: string } | undefined;
-  configuredAdmin: boolean;
-}> => {
-  const configuredAdmin = email !== undefined && admins.includes(email);
-  const invitation =
-    email === undefined ? undefined : await openInvitation(env, email, now);
-  if (configuredAdmin) {
-    return {
-      configuredAdmin,
-      role: sql`'admin'`,
-      invitation:
-        invitation === undefined
-          ? undefined
-          : { id: invitation.id, taken: "admin" },
-    };
-  }
-  return invitation === undefined
-    ? { configuredAdmin, role: sql`'user'`, invitation: undefined }
-    : {
-        configuredAdmin,
-        role: sql`CASE WHEN ${isOpenInvitation(env, invitation.id, now)} THEN ${invitation.role} ELSE 'user' END`,
-        invitation: { id: invitation.id, taken: invitation.role },
-      };
-};
-
-/**
- * The statements that take up `invitation` for `userId`, as they join, and
- * record it, only where `joined` holds as they run and the invitation is
- * still open then: taken up once, by the join that gave its role. `taken`
- * is whether they did, as SQL for the batch's later statements.
- */
-const takingUp = (
-  env: Pick<Env, "SIGN_IN">,
-  db: DrizzleD1Database,
-  invitation: { id: string; taken: string },
-  userId: string,
-  now: number,
-  joined: SQL
-): { statements: [BatchItem<"sqlite">, BatchItem<"sqlite">]; taken: SQL } => {
-  const accepted = createAuditEvent(
-    {
-      actor: actorOf({ userId, staff: false }),
-      action: "member.invitation.accepted",
-      target: { type: "invitation", id: invitation.id },
-      detail: { userId, role: invitation.taken },
-    },
-    "core"
-  );
-  return {
-    statements: [
-      db
-        .update(invitations)
-        .set({ status: "accepted" })
-        .where(
-          and(
-            eq(invitations.id, invitation.id),
-            openInvitationAt(env, now),
-            joined
-          )
-        ),
-      outboxedEventWhere(db, accepted, sql`changes() > 0`),
-    ],
-    taken: storedEvent(accepted.id),
-  };
-};
-
-/**
  * Makes someone signing in from the client's IdP a member of the deployment's
  * organization, creating it on the first sign-in, unless an admin removed
  * them. Runs on every sign-in, so a membership whose creation failed is
  * created next time; an existing one, and its role, is kept, except that a
  * configured admin is made admin again when nobody else is one.
  *
- * Someone joining takes up their open invitation (`members.ts`), in one
- * batch with the membership: the membership gets the invited role only if
- * the invitation is still open as the insert runs, so one withdrawn, lapsed
- * or orphaned since it was read gives nothing; and it is taken up, audited,
- * only by the insert that made them a member, this one. A configured admin
- * joins as admin, and takes up an invitation too.
+ * A configured admin joins as admin, anyone else as a user: an admin gives
+ * them another role once they are a member (`members.ts`).
  *
  * The removal check is part of the insert itself, one statement: a removal
  * records its marker before it deletes the membership (`members.ts`), so
@@ -443,12 +311,7 @@ const ensureMember = async (
     return false;
   }
   const now = new Date();
-  const { role, invitation, configuredAdmin } = await joiningOf(
-    env,
-    config.admins,
-    email,
-    now.getTime()
-  );
+  const configuredAdmin = email !== undefined && config.admins.includes(email);
   await db
     .insert(organizations)
     .values({
@@ -458,27 +321,13 @@ const ensureMember = async (
       createdAt: now,
     })
     .onConflictDoNothing();
-  const memberId = crypto.randomUUID();
-  const join = db
+  await db
     .insert(members)
     .select(
-      sql`SELECT ${memberId}, ${organizationId}, ${userId}, ${role}, ${now.getTime()}, NULL, NULL
+      sql`SELECT ${crypto.randomUUID()}, ${organizationId}, ${userId}, ${configuredAdmin ? "admin" : "user"}, ${now.getTime()}, NULL, NULL
         WHERE ${notRemoved(userId)}`
     )
     .onConflictDoNothing();
-  await (invitation === undefined
-    ? join
-    : auditedBatch(env, db, [
-        join,
-        ...takingUp(
-          env,
-          db,
-          invitation,
-          userId,
-          now.getTime(),
-          sql`EXISTS (SELECT 1 FROM ${members} WHERE ${members.id} = ${memberId})`
-        ).statements,
-      ]));
   if (configuredAdmin) {
     await restoreAdmin(env, userId);
   }
@@ -495,22 +344,6 @@ const emailOf = async (
     .from(users)
     .where(eq(users.id, userId));
   return user?.email;
-};
-
-/**
- * Whether an admin's open invitation makes `email` an admin as they join:
- * they come in while the gate is closed as the admin they are about to
- * be, so an admin can bring another in for the onboarding.
- */
-const invitedAsAdmin = async (
-  env: Env,
-  email: string | undefined
-): Promise<boolean> => {
-  if (email === undefined) {
-    return false;
-  }
-  const invitation = await openInvitation(env, email.toLowerCase(), Date.now());
-  return invitation?.role === "admin";
 };
 
 /**
@@ -568,7 +401,6 @@ const gateLetsIn = async (
   const email = await emailOf(env, userId);
   return (
     (await mayComeIn(env, config, email)) ||
-    (await invitedAsAdmin(env, email)) ||
     (await directoryAdmin(env, await entraOidOf(env, userId)))
   );
 };
@@ -597,54 +429,38 @@ const interviewInvites = async (
 };
 
 /**
- * The statements that make a member the directory made before they signed
- * in join, at their first sign-in (`adoptDirectoryMember`), in its batch
- * after `moved` (the account moved to them there).
+ * The statements that make a configured admin the directory made a member
+ * before they signed in an admin, at their first sign-in
+ * (`adoptDirectoryMember`), in its batch after `moved` (the account moved
+ * to them there); none for anyone else, who stays as the directory made
+ * them.
  */
 const joinedAs = (
-  env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
-  joining: Awaited<ReturnType<typeof joiningOf>>,
+  configuredAdmin: boolean,
   memberId: string,
   membershipId: string | undefined,
-  moved: SQL,
-  now: number
+  moved: SQL
 ): BatchItem<"sqlite">[] => {
+  if (!configuredAdmin) {
+    return [];
+  }
   // Their first sign-in is their join, decided in the batch once the
   // account moved, and only while they may act (someone suspended, whose
-  // sign-in `ensureMember` refuses after this, hasn't joined). Their
-  // invitation first: taken up while they have the role the directory
-  // made them with or the one it gives, never over one an admin gave them
-  // since. Then the role, raised only from that one, so nothing is ever
-  // lowered: the invitation's where it was taken up, a configured admin's,
-  // or none. A configured admin's raise is recorded by the take-up's event
-  // where there was one, else by its own: whichever the batch did.
+  // sign-in `ensureMember` refuses after this, hasn't joined). The role is
+  // raised only from the one the directory made them with, never over one
+  // an admin gave them since, so nothing is ever lowered; recorded where
+  // it is.
   const joins = sql`${moved} AND ${mayAct(memberId)}`;
-  const memberWith = (held: SQL) => sql`EXISTS (
-    SELECT 1 FROM ${members}
-    WHERE ${members.organizationId} = ${organizationId}
-      AND ${members.userId} = ${memberId}
-      AND ${members.role} IN ${held}
-  )`;
-  const invited =
-    joining.invitation === undefined
-      ? undefined
-      : takingUp(
-          env,
-          db,
-          joining.invitation,
-          memberId,
-          now,
-          sql`${joins} AND ${memberWith(sql`(${joining.invitation.taken}, 'user')`)}`
-        );
-  const taken = invited?.taken ?? sql`0`;
-  const raisedTo = joining.configuredAdmin
-    ? sql`'admin'`
-    : sql`CASE WHEN ${taken} THEN ${joining.invitation?.taken ?? "user"} ELSE 'user' END`;
+  const isUser = and(
+    eq(members.organizationId, organizationId),
+    eq(members.userId, memberId),
+    eq(members.role, "user")
+  );
   return [
-    ...(invited?.statements ?? []),
-    ...(joining.configuredAdmin && membershipId !== undefined
-      ? [
+    ...(membershipId === undefined
+      ? []
+      : [
           outboxedWhere(
             db,
             {
@@ -653,21 +469,10 @@ const joinedAs = (
               target: { type: "member", id: membershipId },
               detail: { userId: memberId, role: "admin", reason: "joined" },
             },
-            sql`${joins} AND ${memberWith(sql`('user')`)} AND NOT ${taken}`
+            sql`${joins} AND EXISTS (SELECT 1 FROM ${members} WHERE ${isUser})`
           ),
-        ]
-      : []),
-    db
-      .update(members)
-      .set({ role: raisedTo })
-      .where(
-        and(
-          eq(members.organizationId, organizationId),
-          eq(members.userId, memberId),
-          eq(members.role, "user"),
-          joins
-        )
-      ),
+        ]),
+    db.update(members).set({ role: "admin" }).where(and(isUser, joins)),
   ];
 };
 
@@ -737,14 +542,11 @@ export const adoptDirectoryMember = async (
     return userId;
   }
   const memberId = held.userId;
-  // Their first sign-in is when they join: it gives them what a join gives
-  // a new member (`joiningOf`), by the address it brings, as `ensureMember`
-  // would have, had the directory not made them a member first.
-  const joining = await joiningOf(
-    env,
-    signInConfig(env)?.admins ?? [],
-    fresh.email.toLowerCase(),
-    now.getTime()
+  // Their first sign-in is when they join: a configured admin, by the
+  // address it brings, joins as admin, as `ensureMember` would have made
+  // them, had the directory not made them a member first.
+  const configuredAdmin = (signInConfig(env)?.admins ?? []).includes(
+    fresh.email.toLowerCase()
   );
   const [membership] = await db
     .select({ id: members.id })
@@ -778,13 +580,11 @@ export const adoptDirectoryMember = async (
     }
   };
   const joiningStatements = joinedAs(
-    env,
     db,
-    joining,
+    configuredAdmin,
     memberId,
     membership?.id,
-    moved,
-    now.getTime()
+    moved
   );
   // One batch, in order: the account moves, the user made for it goes
   // (freeing their address), the member takes their name and address, and
@@ -904,10 +704,10 @@ const tieAtSignIn = async (env: Env, userId: string): Promise<void> => {
 /**
  * Why someone whose ID token passed its checks may not come in now:
  * Grasp's staff while the organization keeps them out (staff-access.ts);
- * anyone else while the company is onboarding, but for its admins (and
- * whoever an admin invited as one) and those an interview link went to,
- * for their interview alone (onboarding/gate.ts). Before any user or
- * membership is made.
+ * anyone else while the company is onboarding, but for its admins (those
+ * the config names, and members who are admins, the directory's among
+ * them) and those an interview link went to, for their interview alone
+ * (onboarding/gate.ts). Before any user or membership is made.
  */
 const comingInRefusal = async (
   env: Env,
@@ -921,7 +721,6 @@ const comingInRefusal = async (
   }
   const mayCome =
     (await mayComeIn(env, config, email)) ||
-    (await invitedAsAdmin(env, email)) ||
     (provider === providerIds.entra && (await directoryAdmin(env, oid))) ||
     (await interviewInvites(env, email));
   return mayCome ? undefined : "not_open_yet";
@@ -991,9 +790,10 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
     if (!(await ensureMember(env, config, userId))) {
       return false;
     }
-    // Asked again of the member they now are: an invitation that let them
-    // in as an admin may have been withdrawn before they joined, and they
-    // joined as a user, whom a closed gate keeps out.
+    // Asked again of the member they now are: whoever came in as the
+    // directory's admin by their object id but wasn't folded into that
+    // member joined as a user, and the gate may have closed or their role
+    // changed since it was asked; a closed gate keeps a user out.
     if (!(await memberMayBeIn(env, config, userId))) {
       return false;
     }

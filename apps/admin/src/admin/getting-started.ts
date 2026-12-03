@@ -118,7 +118,7 @@ export const startItems = (facts: StartFacts): StartItem[] => {
       title: "Its admin can sign in",
       detail:
         admins.length > 0
-          ? `${admins.join(", ")}: an admin from their first sign-in, and they can invite more.`
+          ? `${admins.join(", ")}: an admin from their first sign-in.`
           : "Nobody is named as its admin: nobody can start its onboarding.",
     },
   ];

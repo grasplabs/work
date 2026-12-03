@@ -2227,6 +2227,13 @@
       "when": 1796295768073,
       "tag": "0317_app_tool_classes_dropped",
       "breakpoints": true
+    },
+    {
+      "idx": 318,
+      "version": "6",
+      "when": 1796338079317,
+      "tag": "0318_invitations_deleted",
+      "breakpoints": true
     }
   ]
 }

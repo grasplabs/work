@@ -143,24 +143,6 @@ export interface DirectoryRead {
   deletedFailure: DirectoryDeletedFailure | null;
 }
 
-/**
- * An admin's invitation, not taken up yet: the role `email` gets when they
- * first sign in through the organization's IdP. Grasp sends no email;
- * whoever invites tells them.
- */
-export interface Invitation {
-  id: string;
-  /** Lowercased, in one of the deployment's sign-in domains. */
-  email: string;
-  role: Role;
-  /** Who invited them, by name. */
-  invitedBy: string;
-  /** When (ISO 8601). */
-  invitedAt: string;
-  /** When it lapses unused (ISO 8601): they then join as users. */
-  expiresAt: string;
-}
-
 /** Where one area of a person's erasure stands. */
 export interface ErasureArea {
   /** The area, as the erasure names it: `identity` and so on. */
@@ -202,9 +184,9 @@ export interface ErasurePreview {
   areas: string[];
   /**
    * Whether the address that was theirs is kept out once they're erased:
-   * signing in or being invited under it is refused, until an admin
-   * releases it (`releaseAddress`) because the company gave it to someone
-   * else.
+   * signing in or being invited as a guest under it is refused, until an
+   * admin releases it (`releaseAddress`) because the company gave it to
+   * someone else.
    */
   addressKeptOut: boolean;
 }
@@ -270,16 +252,6 @@ export interface MembersApi {
    * organization without an admin.
    */
   setRole: (userId: string, role: Role) => Promise<void>;
-  /** The invitations nobody has taken up yet, newest first. */
-  invitations: () => Promise<Invitation[]>;
-  /**
-   * Invites `email` as `role`: their first sign-in makes them a member
-   * with it. Refused for an address outside the sign-in domains, someone
-   * who is a member already, removed, or invited already.
-   */
-  invite: (email: string, role: Role) => Promise<Invitation>;
-  /** Withdraws an invitation nobody has taken up: they'd join as users. */
-  withdrawInvitation: (invitationId: string) => Promise<void>;
   /**
    * The organization's guests, by address. An admin removes one as any
    * member (`remove`), which ends their sessions.
@@ -385,19 +357,13 @@ export const memberErrors = defineErrorFamily({
     "Another admin changed their role at the same time. Check it, and try again.",
   "member.last_admin":
     "Your company needs at least one admin. Make someone else an admin first.",
-  "member.invite_email":
-    "Use an email address at one of the domains your company signs in with.",
-  "member.invite_member": "They're a member already.",
   "member.invite_removed":
     "Removed people can't be invited again. If they were erased and their address is now someone else's, an admin can release it in Settings › Members and roles.",
-  "member.invite_pending": "They're invited already.",
   "member.guest_email": "Enter a valid email address.",
   "member.guest_refused":
     "This address belongs to someone in your company or at Grasp, so it can't be a guest's.",
   "member.guest_no_mail":
     "Guests sign in with a code sent by email, and Grasp sends no email here, so nobody can be invited as a guest.",
-  "member.invitation_not_found":
-    "This invitation is no longer open: it was accepted or withdrawn.",
   "member.erase_not_removed":
     "Remove them from your company first: only someone removed can be erased.",
   "member.invalid": "That isn't a page of this list as it was shown.",

@@ -165,7 +165,6 @@ const membersOf = (snapshot: AdminSnapshot): Member[] =>
     email: member.email,
     title: "",
     role: roleOf(member.role),
-    invited: member.joinedAt.slice(0, 10),
     joined: member.joinedAt.slice(0, 10),
   }));
 

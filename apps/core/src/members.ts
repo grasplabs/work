@@ -15,7 +15,6 @@ import type {
   Erasure,
   ErasurePreview,
   Guest,
-  Invitation,
   Member,
   MembersApi,
   RemovedPeoplePage,
@@ -29,10 +28,9 @@ import {
 } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, asc, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { z } from "zod";
 
 import { revocationsOf, tellKept } from "./access-revocations.ts";
 import type { KeptRevocation } from "./access-revocations.ts";
@@ -49,10 +47,8 @@ import {
   isRemoved,
   memberNotRemoved,
   notRemoved,
-  openInvitationAt,
   organizationId,
 } from "./auth/auth.ts";
-import { signInConfig } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { personOf } from "./connections.ts";
@@ -60,11 +56,9 @@ import {
   channelAccounts,
   directoryPeople,
   directoryReads,
-  invitations,
   memberRemovals,
   members,
   notifications,
-  personErasures,
   sessions,
   skillShares,
   teamMembers,
@@ -75,7 +69,6 @@ import {
 import { inList } from "./db/d1.ts";
 import { directoryPlacementOf } from "./directory-placement.ts";
 import { directoryKinds } from "./directory-ties.ts";
-import { emailHashOf, erasedAddress } from "./erased-people.ts";
 import { guestsOf, inviteGuest } from "./guest-members.ts";
 import { identityChanged } from "./identity-changes.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
@@ -793,244 +786,6 @@ export const retryDisconnects = async (env: Env): Promise<void> => {
   );
 };
 
-// Invitations: people join by signing in through the organization's IdP,
-// as users, so an invitation is an admin naming the role someone gets on
-// that first sign-in (`ensureMember`, auth.ts). Grasp sends no email.
-// They live in Better Auth's `invitations` table, whose routes stay off
-// (routes.ts): each change here is one conditional statement, audited,
-// that also requires the admin making it still to be one. Events carry
-// the invitation's ID and role, never the address.
-
-/** How long an invitation can be taken up: after that, they join as users. */
-const invitationLifetimeMs = 30 * 24 * 60 * 60 * 1000;
-
-const inviteEmailSchema = z.email().max(254).toLowerCase();
-
-/** The lowercased domain of `email`, as sign-in reads it (claims.ts). */
-const domainOf = (email: string): string =>
-  email.slice(email.lastIndexOf("@") + 1);
-
-/** That an account with `email` holds a membership now, as SQL. */
-const isMemberEmail = (email: string): SQL => sql`EXISTS (
-  SELECT 1 FROM ${members} JOIN ${users} ON ${users.id} = ${members.userId}
-  WHERE ${members.organizationId} = ${organizationId}
-    AND lower(${users.email}) = ${email}
-)`;
-
-/** That an admin removed an account with `email`, as SQL. */
-const isRemovedEmail = (email: string): SQL => sql`EXISTS (
-  SELECT 1 FROM ${memberRemovals}
-    JOIN ${users} ON ${users.id} = ${memberRemovals.userId}
-  WHERE ${memberRemovals.organizationId} = ${organizationId}
-    AND lower(${users.email}) = ${email}
-)`;
-
-/** That `email` has an open invitation at `now` (`openInvitationAt`), as SQL. */
-const isInvitedEmail = (
-  env: Pick<Env, "SIGN_IN">,
-  email: string,
-  now: Date
-): SQL => sql`EXISTS (
-  SELECT 1 FROM ${invitations}
-  WHERE ${invitations.email} = ${email} AND ${openInvitationAt(env, now.getTime())}
-)`;
-
-/** The organization's open invitations, newest first. For admins. */
-const listInvitations = async (
-  env: Env,
-  by: Identity
-): Promise<Invitation[]> => {
-  requireAdmin(by);
-  const rows = await drizzle(env.DB)
-    .select({
-      id: invitations.id,
-      email: invitations.email,
-      role: invitations.role,
-      invitedBy: users.name,
-      invitedAt: invitations.createdAt,
-      expiresAt: invitations.expiresAt,
-    })
-    .from(invitations)
-    .innerJoin(users, eq(users.id, invitations.inviterId))
-    .where(openInvitationAt(env, Date.now()))
-    .orderBy(desc(invitations.createdAt), asc(invitations.id));
-  return rows.flatMap(({ role, invitedAt, expiresAt, ...invitation }) => {
-    const parsed = roleSchema.safeParse(role);
-    return parsed.success
-      ? [
-          {
-            ...invitation,
-            role: parsed.data,
-            invitedAt: invitedAt.toISOString(),
-            expiresAt: expiresAt.toISOString(),
-          },
-        ]
-      : [];
-  });
-};
-
-/** Why an invitation of `email` went in nowhere, read after the fact. */
-const inviteRefusal = async (
-  env: Env,
-  email: string,
-  erased: SQL,
-  now: Date
-): Promise<CodedError> => {
-  const row = await drizzle(env.DB).get<{
-    member: number;
-    removed: number;
-    erased: number;
-    invited: number;
-  }>(
-    sql`SELECT ${isMemberEmail(email)} AS member,
-      ${isRemovedEmail(email)} AS removed,
-      ${erased} AS erased,
-      ${isInvitedEmail(env, email, now)} AS invited`
-  );
-  if (row.removed === 1 || row.erased === 1) {
-    return memberErrors.create("member.invite_removed");
-  }
-  if (row.member === 1) {
-    return memberErrors.create("member.invite_member");
-  }
-  if (row.invited === 1) {
-    return memberErrors.create("member.invite_pending");
-  }
-  return roleErrors.create("role.forbidden");
-};
-
-/**
- * Invites `email` as `role`. One statement puts it in, and only while
- * nobody with that address is a member or removed, nobody invited them
- * already, and the admin still is one, so two admins inviting the same
- * person at once make one invitation.
- */
-const inviteMember = async (
-  env: Env,
-  by: Identity,
-  email: unknown,
-  role: unknown
-): Promise<Invitation> => {
-  requireAdmin(by);
-  const parsedRole = roleSchema.safeParse(role);
-  if (!parsedRole.success) {
-    throw refusal(by, memberErrors.create("member.role_invalid"));
-  }
-  const address = inviteEmailSchema.safeParse(
-    typeof email === "string" ? email.trim() : email
-  );
-  const domains = signInConfig(env)?.domains ?? [];
-  if (!(address.success && domains.includes(domainOf(address.data)))) {
-    throw refusal(by, memberErrors.create("member.invite_email"));
-  }
-  // Someone erased: their address is gone from `users`, but they were
-  // removed, and stay out (person-erasure.ts). Checked by the insert
-  // itself, as an erasure that finishes after a read would let the
-  // address in again: once erased, it is no longer a removed member's.
-  const db = drizzle(env.DB);
-  const erased = sql`EXISTS (
-    SELECT 1 FROM ${personErasures}
-    WHERE ${erasedAddress(await emailHashOf(env, address.data))}
-  )`;
-  const id = crypto.randomUUID();
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + invitationLifetimeMs);
-  const [inserted] = await auditedBatch(env, db, [
-    db
-      .insert(invitations)
-      .select(
-        sql`SELECT ${id}, ${organizationId}, ${address.data}, ${parsedRole.data},
-          NULL, 'pending', ${expiresAt.getTime()}, ${now.getTime()}, ${by.userId}
-          WHERE NOT ${isMemberEmail(address.data)}
-            AND NOT ${isRemovedEmail(address.data)}
-            AND NOT ${erased}
-            AND NOT ${isInvitedEmail(env, address.data, now)}
-            AND ${isActiveAdmin(env, by.userId)}`
-      )
-      .returning({ id: invitations.id }),
-    outboxedIfChanged(db, {
-      actor: actorOf(by),
-      action: "member.invited",
-      target: { type: "invitation", id },
-      detail: { role: parsedRole.data },
-    }),
-  ]);
-  if (inserted.length === 0) {
-    throw refusal(by, await inviteRefusal(env, address.data, erased, now));
-  }
-  const [inviter] = await db
-    .select({ name: users.name })
-    .from(users)
-    .where(eq(users.id, by.userId));
-  return {
-    id,
-    email: address.data,
-    role: parsedRole.data,
-    invitedBy: inviter?.name ?? "",
-    invitedAt: now.toISOString(),
-    expiresAt: expiresAt.toISOString(),
-  };
-};
-
-/**
- * Withdraws the invitation `invitationId` while nobody has taken it up and
- * the admin still is one, in one statement.
- */
-const withdrawInvitation = async (
-  env: Env,
-  by: Identity,
-  invitationId: unknown
-): Promise<void> => {
-  requireAdmin(by);
-  const parsed = identifierSchema.safeParse(invitationId);
-  if (!parsed.success) {
-    throw refusal(by, memberErrors.create("member.invitation_not_found"));
-  }
-  const db = drizzle(env.DB);
-  const [invitation] = await db
-    .select({ role: invitations.role })
-    .from(invitations)
-    .where(
-      and(
-        eq(invitations.id, parsed.data),
-        eq(invitations.organizationId, organizationId),
-        eq(invitations.status, "pending")
-      )
-    );
-  if (!invitation) {
-    throw refusal(by, memberErrors.create("member.invitation_not_found"));
-  }
-  const [withdrawn] = await auditedBatch(env, db, [
-    db
-      .update(invitations)
-      .set({ status: "canceled" })
-      .where(
-        and(
-          eq(invitations.id, parsed.data),
-          eq(invitations.organizationId, organizationId),
-          eq(invitations.status, "pending"),
-          isActiveAdmin(env, by.userId)
-        )
-      )
-      .returning({ id: invitations.id }),
-    outboxedIfChanged(db, {
-      actor: actorOf(by),
-      action: "member.invitation.withdrawn",
-      target: { type: "invitation", id: parsed.data },
-      detail: { role: invitation.role },
-    }),
-  ]);
-  if (withdrawn.length > 0) {
-    return;
-  }
-  throw refusal(
-    by,
-    (await stillAdmin(env, by.userId))
-      ? memberErrors.create("member.invitation_not_found")
-      : roleErrors.create("role.forbidden")
-  );
-};
-
 /**
  * A signed-in admin's `members`. Every call checks the session first,
  * then the caller's role.
@@ -1082,26 +837,6 @@ export class MembersRpc extends CoreRpcTarget implements MembersApi {
   async setRole(userId: string, role: Role): Promise<void> {
     await withPerson(this.#check, async (person) => {
       await setMemberRole(this.#env, person, userId, role);
-    });
-  }
-
-  async invitations(): Promise<Invitation[]> {
-    return await withPerson(
-      this.#check,
-      async (person) => await listInvitations(this.#env, person)
-    );
-  }
-
-  async invite(email: string, role: Role): Promise<Invitation> {
-    return await withPerson(
-      this.#check,
-      async (person) => await inviteMember(this.#env, person, email, role)
-    );
-  }
-
-  async withdrawInvitation(invitationId: string): Promise<void> {
-    await withPerson(this.#check, async (person) => {
-      await withdrawInvitation(this.#env, person, invitationId);
     });
   }
 

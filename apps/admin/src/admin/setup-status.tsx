@@ -1078,7 +1078,7 @@ export const Status = ({
             items={statusFacts(clientId, setup, health, lines)}
             orientation="horizontal"
           />
-          {/* For a day once every step is done, its steps and who is invited, folded. */}
+          {/* For a day once every step is done, its steps and its admins, folded. */}
           {shown && !going ? (
             <Collapsible fitContent>
               <CollapsibleTrigger>Its steps</CollapsibleTrigger>

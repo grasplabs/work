@@ -169,8 +169,6 @@ export type AccountEvent = { on: string } & (
   | { kind: "contractStarts" }
   | { kind: "agreement"; paper: keyof Agreed }
   | { kind: "connected"; name: string }
-  /** People invited into the platform that day. */
-  | { kind: "invited"; count: number }
   /** People who made their account that day. */
   | { kind: "joined"; count: number }
   /** A workflow went live. */
@@ -187,7 +185,6 @@ const HISTORY_ORDER: (LogEvent | AccountEvent)["kind"][] = [
   "lead",
   "told",
   "joined",
-  "invited",
   "connected",
   "contractStarts",
   "agreement",
@@ -198,7 +195,7 @@ const HISTORY_ORDER: (LogEvent | AccountEvent)["kind"][] = [
 
 /**
  * Everything that happened at a company so far, the newest first: its interviews day by day, and
- * around them the contract, the agreements, what it connected, who was invited and came in, and
+ * around them the contract, the agreements, what it connected, who came in, and
  * each workflow going live.
  */
 export const historyOf = (view: AdminView): (LogEvent | AccountEvent)[] => {
@@ -224,21 +221,14 @@ export const historyOf = (view: AdminView): (LogEvent | AccountEvent)[] => {
   for (const integration of view.integrations) {
     add({ kind: "connected", on: integration.since, name: integration.name });
   }
-  const members = view.members.filter((member) => member.state !== "removed");
-  for (const [kind, of] of [
-    ["invited", (member: (typeof members)[number]) => member.invited],
-    ["joined", (member: (typeof members)[number]) => member.joined],
-  ] as const) {
-    const days = new Map<string, number>();
-    for (const member of members) {
-      const on = of(member);
-      if (present(on)) {
-        days.set(on, (days.get(on) ?? 0) + 1);
-      }
+  const joined = new Map<string, number>();
+  for (const member of view.members) {
+    if (member.state !== "removed" && present(member.joined)) {
+      joined.set(member.joined, (joined.get(member.joined) ?? 0) + 1);
     }
-    for (const [on, count] of days) {
-      add({ kind, on, count });
-    }
+  }
+  for (const [on, count] of joined) {
+    add({ kind: "joined", on, count });
   }
   for (const work of view.value.works) {
     if (work.live && present(work.run?.since)) {

@@ -5,10 +5,9 @@ import { test } from "./csp.ts";
 import { peopleIn, signInTo } from "./people.ts";
 import { toastSaying } from "./said.ts";
 
-// Members and roles, and the workspace, as an admin keeps them: inviting
-// someone, making teams, changing a role, signing someone out everywhere
-// and removing them, and the workspace's name and time zone, which
-// everyone sees.
+// Members and roles, and the workspace, as an admin keeps them: making
+// teams, changing a role, signing someone out everywhere and removing
+// them, and the workspace's name and time zone, which everyone sees.
 
 test("an admin signs someone out everywhere, then removes them, and is told what that disconnected", async ({
   context,
@@ -101,58 +100,6 @@ test("lets an admin rename the workspace and set its time zone, and shows them t
   await zone.click();
   await page.getByRole("option", { name: "UTC", exact: true }).click();
   await expect(zone).toHaveValue(/^UTC/u);
-});
-
-test("invites someone with a role, says what each role may do, and withdraws the invitation", async ({
-  context,
-  page,
-}) => {
-  const { admin } = peopleIn("memberInvites");
-  await signInTo(context, admin);
-  await page.goto("/settings/members");
-  // What each role may do opens from Roles in the members' head.
-  await page.getByRole("button", { name: "Roles" }).click();
-  await expect(
-    page.getByText(/^Manages people, teams and permissions/u)
-  ).toBeVisible();
-  await page.keyboard.press("Escape");
-
-  await page.getByRole("button", { name: "Invite", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Invite people" });
-  // Grasp UI's tag input: a combobox, which suggests as it is typed in.
-  const addresses = dialog.getByRole("combobox", { name: "Email addresses" });
-  // An address outside the organization's domains: core refuses it, and it stays marked.
-  await addresses.fill("someone@elsewhere.test");
-  await addresses.press("Enter");
-  await dialog.getByRole("button", { name: "Send invites" }).click();
-  await expect(
-    dialog.getByText(
-      /Use an email address at one of the domains your company signs in with/u
-    )
-  ).toBeVisible();
-  // The first Backspace goes to the refused address's tag, the second takes it away.
-  await addresses.press("Backspace");
-  await page.keyboard.press("Backspace");
-
-  const email = `invited-${crypto.randomUUID().slice(0, 8)}@acme.test`;
-  await addresses.fill(email);
-  await addresses.press("Enter");
-  await dialog.getByRole("combobox", { name: "Role" }).click();
-  await page.getByRole("option", { name: /^Builder/u }).click();
-  await dialog.getByRole("button", { name: "Send invites" }).click();
-  await expect(dialog).toBeHidden();
-
-  // The invited stand in the people's table, a state of their row.
-  await page.getByRole("searchbox", { name: "Search members" }).fill(email);
-  const members = page.getByRole("table", { name: "Members" });
-  const row = members.getByRole("row").filter({ hasText: email });
-  await expect(row).toContainText("Invited");
-  await expect(row).toContainText("Builder");
-  await members.getByRole("button", { name: `Actions for ${email}` }).click();
-  await page.getByRole("menuitem", { name: "Withdraw invitation" }).click();
-  await expect(
-    members.getByRole("button", { name: `Actions for ${email}` })
-  ).toHaveCount(0);
 });
 
 test("an admin makes a team, puts someone in it and takes them off, renames it and deletes it", async ({

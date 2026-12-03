@@ -7,8 +7,8 @@
  * The lines are the operation's own steps (`provisionSteps`,
  * src/hosting/operation.ts), each in exactly one line (`cloudLines`, a
  * test holds them to it), so the view can't drift from what runs; then
- * its admins, invited once it's live. An on-prem organization
- * has the steps of its install connecting instead, which arrive with
+ * its admins, who are admins from their first sign-in once it's live. An
+ * on-prem organization has the steps of its install connecting instead, which arrive with
  * GRA-1291: until then they wait, and say so.
  */
 import "@tanstack/react-start/server-only";
@@ -420,7 +420,7 @@ export const provisioningProgress = async (
   const ready = client.status === "active" || operation?.status === "done";
   lines.push({
     id: "admins",
-    label: "Inviting admins",
+    label: "Setting up its admins",
     state: ready ? "done" : "waiting",
     details: admins.map(
       (email) =>

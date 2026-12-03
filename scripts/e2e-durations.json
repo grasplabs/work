@@ -60,7 +60,6 @@
   "[chromium] › web.e2e.ts › an admin changes a member's role": 3,
   "[chromium] › web.e2e.ts › an admin makes a team, puts someone in it and takes them off, renames it and deletes it": 5.5,
   "[chromium] › web.e2e.ts › an admin signs someone out everywhere, then removes them, and is told what that disconnected": 3,
-  "[chromium] › web.e2e.ts › invites someone with a role, says what each role may do, and withdraws the invitation": 2.8,
   "[chromium] › web.e2e.ts › lets an admin rename the workspace and set its time zone, and shows them to everyone": 4.6,
   "[chromium] › workflow-drawn-decides.e2e.ts › a builder draws an approval with Grasp, an admin names who answers it, the run ends with the approver's answer, and a signed webhook starts another": 15.6,
   "[chromium] › writer-app.e2e.ts › a person watches a draft stream in, then cancels a slow one": 6.5

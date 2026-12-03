@@ -18,6 +18,19 @@ export const copyText = async (text: string): Promise<boolean> => {
   }
 };
 
+/** Copies `email`, and says so; a refused clipboard says that instead. */
+export const copyEmail = async (
+  email: string,
+  words: { copied: string; failed: string }
+): Promise<void> => {
+  const done = await copyText(email);
+  if (done) {
+    toast.success(words.copied, { description: email });
+  } else {
+    toast.error(words.failed);
+  }
+};
+
 /**
  * Copies text still being put together (a whole chat, read first), and
  * says whether it worked. The clipboard is handed the text's promise at

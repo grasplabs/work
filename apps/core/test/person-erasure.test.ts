@@ -49,6 +49,7 @@ import { appWith, seal } from "./sealed-apps.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
+  entraPerson,
   googlePerson,
   openRpc,
   outcome,
@@ -74,9 +75,8 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // - someone other than one of the client's admins asking: the person
 //   themselves, a builder, Grasp staff, an agent;
 // - an erasure that stops halfway, and is never finished;
-// - the erased person coming back: signing in again, or being invited,
-//   under the email that was theirs, or signing in as who they were under
-//   another address;
+// - the erased person coming back: signing in again under the email that
+//   was theirs, or as who they were under another address;
 // - their name lost from the company's records, so nobody can tell who
 //   did what;
 // - a record of it with more than IDs, or recorded twice.
@@ -325,16 +325,6 @@ const pathOf = (
   rows: readonly { person: string; path: string | null }[],
   id: string
 ): string | null => rows.find((row) => row.person === id)?.path ?? null;
-
-/** How many invitations went to `address`, in any case. */
-const invitedOf = async (address: string): Promise<number> => {
-  const row = await env.DB.prepare(
-    "SELECT count(*) AS count FROM invitations WHERE lower(email) = lower(?)"
-  )
-    .bind(address)
-    .first<{ count: number }>();
-  return row?.count ?? 0;
-};
 
 /** Connects `person`'s own Microsoft account as a personal connection. */
 const connectOwnAccount = async (person: Person): Promise<string> => {
@@ -919,7 +909,7 @@ describe("erasing a person", () => {
     );
   });
 
-  it("keeps them out: signing in again under their old email gives no session, and they can't be invited back", async () => {
+  it("keeps them out: signing in again under their old email gives no session", async () => {
     const { admin, person } = await removedPerson();
     await admin.api.members.erase(person.userId, String(person.person.name));
 
@@ -930,9 +920,6 @@ describe("erasing a person", () => {
       users: 0,
       accounts: 0,
     });
-    await expect(
-      outcome(admin.api.members.invite(String(person.person.email), "user"))
-    ).resolves.toBe("member.invite_removed");
     const listed = await admin.api.members.list();
     expect(listed.map(({ email }) => email)).not.toContain(
       String(person.person.email)
@@ -957,68 +944,6 @@ describe("erasing a person", () => {
     }).toStrictEqual({
       session: undefined,
       stored: { users: 0, accounts: 0 },
-    });
-  });
-
-  it("keeps their address out of an invitation even when the erasure finishes as it is made", async () => {
-    const { admin, person } = await removedPerson();
-    const email = String(person.person.email);
-    // Core's database as the invitation reaches it: just before its insert
-    // runs, after every check before it, the erasure runs to its end.
-    const inserts = new WeakSet<D1PreparedStatement>();
-    let erasing: Promise<unknown> | undefined;
-    const real = env.DB;
-    // The statement, and every binding of it, known as the insert.
-    const tagged = (statement: D1PreparedStatement): D1PreparedStatement => {
-      inserts.add(statement);
-      const bind = statement.bind.bind(statement);
-      statement.bind = (...values) => tagged(bind(...values));
-      return statement;
-    };
-    const interleaved: D1Database = {
-      prepare: (query) => {
-        const statement = real.prepare(query);
-        return /^insert into "invitations"/iu.test(query)
-          ? tagged(statement)
-          : statement;
-      },
-      batch: async <T>(statements: D1PreparedStatement[]) => {
-        if (statements.some((statement) => inserts.has(statement))) {
-          erasing ??= admin.api.members.erase(
-            person.userId,
-            String(person.person.name)
-          );
-          await erasing;
-        }
-        return await real.batch<T>(statements);
-      },
-      exec: async (query) => await real.exec(query),
-      // oxlint-disable-next-line typescript/no-deprecated -- D1Database still has it
-      dump: async () => await real.dump(),
-      withSession: (constraint) => real.withSession(constraint),
-    };
-    const { core } = await openRpc(admin.session, {
-      coreEnv: { ...env, DB: interleaved },
-    });
-
-    const invited = await outcome(
-      core.authenticate().members.invite(email, "user")
-    );
-
-    const after = await admin.api.members.erasure(person.userId);
-    const invitations = await env.DB.prepare(
-      "SELECT count(*) AS count FROM invitations WHERE lower(email) = lower(?)"
-    )
-      .bind(email)
-      .first<{ count: number }>();
-    expect({
-      erased: typeof after.erasure?.completedAt,
-      invited,
-      invitations: invitations?.count,
-    }).toStrictEqual({
-      erased: "string",
-      invited: "member.invite_removed",
-      invitations: 0,
     });
   });
 
@@ -1268,7 +1193,12 @@ describe("erasing a person", () => {
       ).resolves.toStrictEqual({ released: false });
     });
 
-    const invited = await admin.api.members.invite(email, "user");
+    // Someone the company gave the address to signs in under it.
+    const newOwner = await signIn(
+      idp,
+      "microsoft",
+      entraPerson(acmeTenant, email.split("@")[1], { email })
+    );
     const after = await admin.api.members.erasure(person.userId);
     const released = audited.filter(
       ({ action }) => action === "member.address.released"
@@ -1276,13 +1206,13 @@ describe("erasing a person", () => {
     expect({
       before: before.addressKeptOut,
       after: after.addressKeptOut,
-      invited: invited.email,
+      newOwner: newOwner.session !== undefined,
       released: released.map(({ actor, detail }) => ({ actor, detail })),
       text: JSON.stringify(released).includes(email.split("@")[0] ?? email),
     }).toStrictEqual({
       before: true,
       after: false,
-      invited: email.toLowerCase(),
+      newOwner: true,
       released: [
         {
           actor: { type: "person", userId: admin.userId },
@@ -3193,10 +3123,9 @@ describe("erasing a person", () => {
     });
   });
 
-  it("takes out how they were reached: their chat accounts and links, conversations, offers, invitations to their old address, notifications, teams, and what they asked Stephen", async () => {
+  it("takes out how they were reached: their chat accounts and links, conversations, offers, notifications, teams, and what they asked Stephen", async () => {
     const { admin, person } = await removedPerson();
     const { userId } = person;
-    const email = String(person.person.email);
     const now = Date.now();
     // What came back, or was left, since they were removed.
     await env.DB.batch([
@@ -3220,15 +3149,6 @@ describe("erasing a person", () => {
         "INSERT INTO chat_workflow_offers (id, user_id, workspace_id, chat_id, workflow_id, workflow_name, input, created_at, expires_at) VALUES (?, ?, 'workspace', 'chat', 'workflow', 'Follow-up', '{}', ?, ?)"
       ).bind(crypto.randomUUID(), userId, now, now + 60_000),
       env.DB.prepare(
-        "INSERT INTO invitations (id, organization_id, email, role, status, expires_at, created_at, inviter_id) VALUES (?, 'organization', ?, 'user', 'accepted', ?, ?, ?)"
-      ).bind(
-        crypto.randomUUID(),
-        email.toUpperCase(),
-        now + 60_000,
-        now,
-        admin.userId
-      ),
-      env.DB.prepare(
         "INSERT INTO notifications (id, person_id, type, created_at, updated_at) VALUES (?, ?, 'gap_asked', ?, ?)"
       ).bind(crypto.randomUUID(), userId, now, now),
       env.DB.prepare(
@@ -3246,13 +3166,6 @@ describe("erasing a person", () => {
       ).bind(crypto.randomUUID(), team, userId, now),
     ]);
     const seeded = await rowsOf("team_members", "user_id", userId);
-    // Someone else's, which stays.
-    const other = `other-${crypto.randomUUID().slice(0, 8)}@acme.test`;
-    await env.DB.prepare(
-      "INSERT INTO invitations (id, organization_id, email, role, status, expires_at, created_at, inviter_id) VALUES (?, 'organization', ?, 'user', 'pending', ?, ?, ?)"
-    )
-      .bind(crypto.randomUUID(), other, now + 60_000, now, admin.userId)
-      .run();
 
     await admin.api.members.erase(userId, String(person.person.name));
 
@@ -3265,8 +3178,6 @@ describe("erasing a person", () => {
       notifications: await rowsOf("notifications", "person_id", userId),
       teams: await rowsOf("team_members", "user_id", userId),
       requests: await rowsOf("stephen_requests", "person_id", userId),
-      invitedThem: await invitedOf(email),
-      invitedOther: await invitedOf(other),
     }).toStrictEqual({
       seeded: 1,
       accounts: 0,
@@ -3276,114 +3187,7 @@ describe("erasing a person", () => {
       notifications: 0,
       teams: 0,
       requests: 0,
-      invitedThem: 0,
-      invitedOther: 1,
     });
-  });
-
-  it("takes out every invitation to their old address, however many there were", async () => {
-    const { admin, person } = await removedPerson();
-    const email = String(person.person.email);
-    const now = Date.now();
-    await env.DB.batch(
-      Array.from({ length: 150 }, (_, index) =>
-        env.DB.prepare(
-          "INSERT INTO invitations (id, organization_id, email, role, status, expires_at, created_at, inviter_id) VALUES (?, 'organization', ?, 'user', 'canceled', ?, ?, ?)"
-        ).bind(
-          crypto.randomUUID(),
-          index % 2 === 0 ? email : email.toUpperCase(),
-          now + 60_000,
-          now - index,
-          admin.userId
-        )
-      )
-    );
-
-    const erased = await admin.api.members.erase(
-      person.userId,
-      String(person.person.name)
-    );
-
-    expect({
-      channels: erased.areas.find(({ area }) => area === "channels")?.state,
-      invited: await invitedOf(email),
-    }).toStrictEqual({ channels: "complete", invited: 0 });
-  });
-
-  it("keeps the invitation of someone the address was released to while their erasure ran", async () => {
-    const { admin, person } = await removedPerson();
-    const email = String(person.person.email);
-    const now = Date.now();
-    await env.DB.prepare(
-      "INSERT INTO invitations (id, organization_id, email, role, status, expires_at, created_at, inviter_id) VALUES (?, 'organization', ?, 'user', 'accepted', ?, ?, ?)"
-    )
-      .bind(crypto.randomUUID(), email, now + 60_000, now, admin.userId)
-      .run();
-    // Core's database as the erasure reaches it: just before the batch
-    // that takes out their invitations, after it read which were theirs,
-    // an admin releases the address and invites its new owner.
-    const deletes = new WeakSet<D1PreparedStatement>();
-    const tagged = (statement: D1PreparedStatement): D1PreparedStatement => {
-      deletes.add(statement);
-      const bind = statement.bind.bind(statement);
-      statement.bind = (...values) => tagged(bind(...values));
-      return statement;
-    };
-    let reinvited: Promise<{ id: string }> | undefined;
-    const real = env.DB;
-    const interleaved: D1Database = {
-      prepare: (query) => {
-        const statement = real.prepare(query);
-        return /^delete from "invitations"/iu.test(query)
-          ? tagged(statement)
-          : statement;
-      },
-      batch: async <T>(statements: D1PreparedStatement[]) => {
-        if (statements.some((statement) => deletes.has(statement))) {
-          reinvited ??= (async () => {
-            await admin.api.members.releaseAddress(email);
-            return await admin.api.members.invite(email, "user");
-          })();
-          await reinvited;
-        }
-        return await real.batch<T>(statements);
-      },
-      exec: async (query) => await real.exec(query),
-      // oxlint-disable-next-line typescript/no-deprecated -- D1Database still has it
-      dump: async () => await real.dump(),
-      withSession: (constraint) => real.withSession(constraint),
-    };
-    // Their address goes first, their invitations on a later try: the
-    // area that takes them out fails the first time, as it would on a
-    // failure of the database, and the clock runs it again.
-    const trigger = `keep_channels_${person.userId.replaceAll("-", "_")}`;
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO channel_accounts (id, platform, platform_user_id, user_id, name, linked_at, linked_how) VALUES (?, 'teams', ?, ?, 'Them on Teams', ?, 'sign_in_link')"
-      ).bind(crypto.randomUUID(), `teams-${person.userId}`, person.userId, now),
-      env.DB.prepare(
-        `CREATE TRIGGER ${trigger} BEFORE DELETE ON channel_accounts
-         WHEN OLD.user_id = '${person.userId}'
-         BEGIN SELECT RAISE(ABORT, 'held by the test'); END`
-      ),
-    ]);
-    await admin.api.members.erase(person.userId, String(person.person.name));
-    await env.DB.prepare(`DROP TRIGGER ${trigger}`).run();
-
-    await runMinuteTasks({ DB: interleaved });
-
-    const newOwner = await reinvited;
-    const { results } = await env.DB.prepare(
-      "SELECT id FROM invitations WHERE lower(email) = lower(?)"
-    )
-      .bind(email)
-      .all<{ id: string }>();
-    const after = await admin.api.members.erasure(person.userId);
-    expect({
-      invitations: results.map(({ id }) => id),
-      channels: after.erasure?.areas.find(({ area }) => area === "channels")
-        ?.state,
-    }).toStrictEqual({ invitations: [newOwner?.id], channels: "complete" });
   });
 
   it("empties their personal connections in connect, revoked at the provider, and leaves everyone else's as they were", async () => {

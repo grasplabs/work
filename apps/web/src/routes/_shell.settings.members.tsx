@@ -1,7 +1,6 @@
 import { memberErrors } from "@grasp-os/shared/members";
 import type {
   Guest,
-  Invitation,
   Member,
   RemovedPeoplePage,
   RemovedPerson,
@@ -18,7 +17,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@grasp-os/ui/components/alert-dialog";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { DataTable } from "@grasp-os/ui/components/data-table";
 import type { DataTableColumn } from "@grasp-os/ui/components/data-table";
@@ -71,6 +69,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useId, useState, useSyncExternalStore } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { copyEmail } from "../copy.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { formatDate } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -80,11 +79,6 @@ import { loadFromCore } from "../load-from-core.tsx";
 import { DirectoryReads } from "../settings/directory-reads.tsx";
 import { RemovedActions, useRemovedPeople } from "../settings/erasures.tsx";
 import { GuestActions } from "../settings/guests.tsx";
-import {
-  copyEmail,
-  InvitationActions,
-  InviteButton,
-} from "../settings/invitations.tsx";
 import { MemberSuspension } from "../settings/member-suspension.tsx";
 import { roleItems, roleLines } from "../settings/roles.ts";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
@@ -96,11 +90,13 @@ import { useNarrow } from "../use-narrow.ts";
 // pattern has it: one compact card of people, each with their face, their
 // email, whether the directory suspended them and why
 // (settings/member-suspension.tsx), their role on one edge and a menu to
-// end their sessions or remove them for good; the invitations nobody has taken up yet; and at its foot
-// the people removed, quiet, and a way to erase them
-// (settings/erasures.tsx). Guests, people outside the company invited to
-// what is shared with them, are rows of the same table with a menu of
-// their own (settings/guests.tsx). Then where the directory's daily read
+// end their sessions or remove them for good; and at its foot the people
+// removed, quiet, and a way to erase them
+// (settings/erasures.tsx). Nobody is added here: people join as they
+// first sign in with their company's account, which the card's head says.
+// Guests, people outside the company invited to what is shared with them,
+// are rows of the same table with a menu of their own
+// (settings/guests.tsx). Then where the directory's daily read
 // stands, once one was tried (settings/directory-reads.tsx). The teams
 // have their own page (settings/teams.tsx). Core checks the role on every call; anyone else
 // sees why they can't. The admin's own row has no actions: core refuses
@@ -111,8 +107,8 @@ import { useNarrow } from "../use-narrow.ts";
 const styles = stylex.create({
   page: { display: "flex", flexDirection: "column", gap: space["5"] },
   // As wide as the old frame's own search (176px), on a phone too: beside
-  // the Roles mark and Invite it still fits the card's line (its actions
-  // never shrink).
+  // the Roles mark it still fits the card's line (its actions never
+  // shrink).
   search: { width: "176px" },
   // The search's empty frame while the people are read: an Input's height,
   // corner and hairline edge, its icon where it will be.
@@ -460,18 +456,16 @@ const OwnRole = ({ role, label }: { role: Role; label: string }) => (
   </Select>
 );
 
-/** One row of the people's table: a member, a guest, an invitation or someone removed, with its date. */
+/** One row of the people's table: a member, a guest or someone removed, with its date. */
 interface PersonRow {
   key: string;
-  kind: "member" | "guest" | "invited" | "removed";
+  kind: "member" | "guest" | "removed";
   name: string;
   email: string;
-  /** When they joined, were invited or were removed. */
+  /** When they joined, were let in as a guest or were removed. */
   at: string;
-  invitedBy?: string;
   member?: Member;
   guest?: Guest;
-  invitation?: Invitation;
   removed?: RemovedPerson;
 }
 
@@ -481,22 +475,18 @@ interface PeopleWords {
   since: string;
   role: string;
   guest: string;
-  invited: string;
+  /** Under the card's title: how people join, as nobody is added here. */
+  joins: string;
   yourRole: string;
   roleOf: (name: string) => string;
-  /** On a phone, in place of an invited person's second line. */
-  invitedShort: (date: string) => string;
-  invitedOn: (date: string, by: string) => string;
   removedOn: (date: string) => string;
   removed: string;
   erased: string;
 }
 
-/** The role a row's person has or would join as, in words: for search and sorting. */
-const roleOf = (row: PersonRow): string => {
-  const role = row.member?.role ?? row.invitation?.role;
-  return role === undefined ? "" : roleLabel(role);
-};
+/** The role a row's person has, in words: for search and sorting. */
+const roleOf = (row: PersonRow): string =>
+  row.member === undefined ? "" : roleLabel(row.member.role);
 
 /** The people's columns' words, in the reader's language. */
 const usePeopleWords = (): PeopleWords => {
@@ -506,22 +496,17 @@ const usePeopleWords = (): PeopleWords => {
     since: t`Since`,
     role: t`Role`,
     guest: t`Guest`,
-    invited: t`Invited`,
+    joins: t`People join when they first sign in with their work account.`,
     yourRole: t`Your role`,
     roleOf: (name) => t`Role of ${name}`,
-    invitedShort: (date) => t`Invited ${date}`,
-    invitedOn: (date, by) => t`${date} by ${by}`,
     removedOn: (date) => t`Removed ${date}`,
     removed: t`Removed`,
     erased: t`Erased`,
   };
 };
 
-/** A row's state in words, so the search finds people by it: invited, removed or erased. */
+/** A row's state in words, so the search finds people by it: removed or erased. */
 const stateOf = (row: PersonRow, words: PeopleWords): string => {
-  if (row.kind === "invited") {
-    return words.invited;
-  }
   if (row.kind !== "removed") {
     return "";
   }
@@ -553,21 +538,14 @@ const peopleColumns = ({
       value: (row) => `${row.name} ${row.email} ${stateOf(row, words)}`,
       cell: (row) => {
         const date = formatDate(row.at);
-        // On a phone Since steps aside: an invited or removed person's state stands under the name.
-        if (narrow && row.kind === "invited") {
-          return (
-            <PersonCell detail={words.invitedShort(date)} name={row.name} />
-          );
-        }
+        // On a phone Since steps aside: a removed person's state stands under the name.
         if (narrow && row.kind === "removed") {
           return <PersonCell detail={words.removedOn(date)} name={row.name} />;
         }
         const person = (
           <PersonCell
             name={row.name}
-            {...(row.kind === "invited" || row.email === ""
-              ? {}
-              : { detail: row.email })}
+            {...(row.email === "" ? {} : { detail: row.email })}
           />
         );
         // Suspended by the directory: why, and where the way out is, under them.
@@ -587,16 +565,6 @@ const peopleColumns = ({
       value: (row) => row.at,
       cell: (row) => {
         const date = formatDate(row.at);
-        if (row.kind === "invited") {
-          return (
-            <span {...stylex.props(styles.rowEnd)}>
-              <Badge size="sm" variant="info">
-                {words.invited}
-              </Badge>
-              {words.invitedOn(date, row.invitedBy ?? "")}
-            </span>
-          );
-        }
         if (row.kind === "removed") {
           return (
             <Text as="span" size="sm" color="muted">
@@ -635,15 +603,6 @@ const peopleColumns = ({
             </Select>
           );
         }
-        if (row.invitation !== undefined) {
-          // What they join as, which nobody changes here: as one's own role reads.
-          return (
-            <OwnRole
-              label={words.roleOf(row.name)}
-              role={row.invitation.role}
-            />
-          );
-        }
         if (row.member === undefined) {
           return null;
         }
@@ -665,9 +624,6 @@ const peopleColumns = ({
       control: true,
       value: () => "",
       cell: (row) => {
-        if (row.invitation !== undefined) {
-          return <InvitationActions invitation={row.invitation} />;
-        }
         if (row.removed !== undefined) {
           return <RemovedActions person={row.removed} />;
         }
@@ -693,21 +649,19 @@ const peopleColumns = ({
 /**
  * The people as one table, the library's Members pattern as Ruben chose it
  * (with headers): Name with the face and email, Since with the date each
- * joined, was invited (and by whom) or was removed, and Role with what can
- * be done; the count, the search and Invite on the head's one line; paged
- * twenty at a time, the search over everyone. Guests, invited and removed
- * people are states of a row.
+ * joined or was removed, and Role with what can be done; the count and the
+ * search on the head's one line, and how people join under it; paged
+ * twenty at a time, the search over everyone. Guests and removed people
+ * are states of a row.
  */
 const PeopleTable = ({
   members,
   guests,
-  invitations,
   removed,
   me,
 }: {
   members: Member[];
   guests: Guest[];
-  invitations: Invitation[];
   removed: RemovedPeoplePage;
   me: string;
 }) => {
@@ -737,15 +691,6 @@ const PeopleTable = ({
       at: guest.invitedAt,
       guest,
     })),
-    ...invitations.map((invitation) => ({
-      key: invitation.id,
-      kind: "invited" as const,
-      name: invitation.email,
-      email: invitation.email,
-      at: invitation.invitedAt,
-      invitedBy: invitation.invitedBy,
-      invitation,
-    })),
     ...gone.people.map((person) => ({
       key: person.userId,
       kind: "removed" as const,
@@ -773,9 +718,9 @@ const PeopleTable = ({
               value={search}
             />
           </InputGroup>
-          <InviteButton />
         </>
       }
+      description={words.joins}
       flush
       footer={
         gone.more ? (
@@ -816,14 +761,8 @@ const PeopleTable = ({
         pageSize={pageSize}
         query={search}
         getRowId={(row) => row.key}
-        // Someone invited is not here yet: their row fades toward its end.
         // Someone removed is greyed, their menu kept clear.
-        getRowStatus={(row) => {
-          if (row.kind === "invited") {
-            return "pending";
-          }
-          return row.kind === "removed" ? "removed" : undefined;
-        }}
+        getRowStatus={(row) => (row.kind === "removed" ? "removed" : undefined)}
         rows={rows}
         unit={{ one: t`person`, other: t`people` }}
       />
@@ -844,7 +783,6 @@ const MembersPage = () => {
       {page.state === "ready" ? (
         <PeopleTable
           guests={page.data.guests}
-          invitations={page.data.invitations}
           me={identity.userId}
           members={page.data.members}
           removed={page.data.removed}
@@ -874,16 +812,16 @@ const MembersPending = () => {
   return (
     <SettingsGroup
       actions={
-        // Roles and Invite need no data, so they stand as they will; the
-        // search waits as its field's empty frame, in the search's box.
+        // Roles needs no data, so it stands as it will; the search waits
+        // as its field's empty frame, in the search's box.
         <>
           <RolesButton />
           <div aria-hidden="true" {...stylex.props(styles.searchWait)}>
             <Icon icon={SearchIcon} />
           </div>
-          <InviteButton />
         </>
       }
+      description={words.joins}
       flush
       loading
       title=""
@@ -914,12 +852,11 @@ export const Route = createFileRoute("/_shell/settings/members")({
   component: MembersPage,
   loader: async ({ context: { core } }) =>
     await loadFromCore(core, async (session) => {
-      const [members, invitations, guests, removed] = await Promise.all([
+      const [members, guests, removed] = await Promise.all([
         session.members.list(),
-        session.members.invitations(),
         session.members.guests(),
         session.members.removed(),
       ]);
-      return { members, invitations, guests, removed };
+      return { members, guests, removed };
     }),
 });

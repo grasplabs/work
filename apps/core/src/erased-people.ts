@@ -8,8 +8,9 @@ import { derivedHmacKey } from "./derived-keys.ts";
 
 // Who was erased (GRA-903, person-erasure.ts), by the email that was
 // theirs: their address is gone from `users`, so this is what keeps them
-// out when they sign in (auth.ts) or are invited (members.ts) again under
-// it. Kept apart so sign-in reads it without the erasure itself.
+// out when they sign in (auth.ts) or are invited as a guest
+// (guest-members.ts) again under it. Kept apart so sign-in reads it
+// without the erasure itself.
 //
 // The hash is an HMAC under a key derived for this purpose alone from the
 // deployment's auth secret (derived-keys.ts): per deployment, from its
@@ -18,8 +19,8 @@ import { derivedHmacKey } from "./derived-keys.ts";
 //
 // Rotating the auth secret changes the key, so no hash made before it
 // matches any more: until a rotation re-keys them, which nothing does yet,
-// every person erased before it can sign in or be invited again under the
-// address that was theirs. A rotation must keep that in mind.
+// every person erased before it can sign in or be invited as a guest again
+// under the address that was theirs. A rotation must keep that in mind.
 //
 // The hash keeps out an address, not a person: one the company gives to
 // someone else later stays out too, until an admin releases it

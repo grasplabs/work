@@ -15,8 +15,8 @@ import { daysBetween } from "./org-record.ts";
 
 /**
  * The company behind an onboarding, as Grasp keeps it: its own details, who Grasp deals with
- * there, the contract and the agreements that go with it, who is invited into its platform, and
- * what it connected. Each is the organization's own, with what a person at Grasp changed here on
+ * there, the contract and the agreements that go with it, who is in its platform, and what it
+ * connected. Each is the organization's own, with what a person at Grasp changed here on
  * top. Days are ISO dates; `today` is always given, so the same day gives the same answer. Pure.
  */
 
@@ -176,8 +176,8 @@ export const agreementsOf = (org: Org, state: OrgState): AgreementView[] =>
     };
   });
 
-/** Where someone stands with the platform: their invitation waits, they are ready for when it opens, they are in, or their access was taken away. */
-export type MemberState = "invited" | "ready" | "active" | "removed";
+/** Where someone stands with the platform: ready for when it opens, in, or their access was taken away. */
+export type MemberState = "ready" | "active" | "removed";
 
 export interface MemberView extends Omit<Member, "seen"> {
   state: MemberState;
@@ -185,30 +185,22 @@ export interface MemberView extends Omit<Member, "seen"> {
   seen: string | null;
   /** Grasp gave them another role than they had. */
   changed: boolean;
-  /** Grasp invited them here, on the company's request. */
-  byGrasp: boolean;
-  /** The day their invitation was sent again. */
-  resent: string | null;
 }
 
-/** Everyone invited into the company's platform by `asOf`, in the order they were invited. */
+/** Everyone who made their account in the company's platform by `asOf`, in the order they did. */
 export const membersOf = (
   view: OrgView,
   asOf: string,
   open: boolean
 ): MemberView[] => {
   const { org, state } = view;
-  const mine = new Set(state.invited.map((member) => member.id));
-  return [...org.members, ...state.invited]
-    .filter((member) => member.invited <= asOf)
+  return org.members
+    .filter((member) => member.joined <= asOf)
     .map((member): MemberView => {
       const role: MemberRole = state.roles[member.id] ?? member.role;
-      const joined = member.joined !== undefined && member.joined <= asOf;
-      let stands: MemberState = "invited";
+      let stands: MemberState = open ? "active" : "ready";
       if (state.removed.includes(member.id)) {
         stands = "removed";
-      } else if (joined) {
-        stands = open ? "active" : "ready";
       }
       return {
         ...member,
@@ -222,13 +214,11 @@ export const membersOf = (
             ? member.seen
             : null,
         changed: role !== member.role,
-        byGrasp: mine.has(member.id),
-        resent: state.resent[member.id] ?? null,
       };
     });
 };
 
-/** How many of the seats the contract gives are taken: everyone invited whose access was not taken away. */
+/** How many of the seats the contract gives are taken: everyone whose access was not taken away. */
 export const seatsOf = (
   members: MemberView[],
   contract: Contract

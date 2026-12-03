@@ -94,7 +94,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // in their own workspace go with it, and those of their chat app
   // conversations with the channels area.
   "core.chat_audiences": { erased: "workspace" },
-  "core.invitations": { erased: "channels" },
+  // The organization plugin's invitations, kept empty: Grasp has none
+  // (people join by signing in), none of the plugin's routes for them is
+  // on (routes.ts) and nothing writes it, but the plugin reads it when a
+  // team is deleted.
+  "core.invitations": { none: "kept empty, never written" },
   "core.teams": { none: "member_count is a count" },
   "core.team_members": { erased: "removal" },
   "core.staff_list_synced": { none: "a version number, no person" },

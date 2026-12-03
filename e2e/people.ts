@@ -559,7 +559,6 @@ const cast = {
   revokesByHand: { admin: "admin", owner: "user" },
   memberErasure: { admin: "admin", leaving: "user" },
   workspaceSettings: { admin: "admin", member: "user" },
-  memberInvites: { admin: "admin" },
   teams: { admin: "admin", member: "user" },
   roleChange: { admin: "admin", one: "user" },
   connections: { admin: "admin", user: "user" },

@@ -296,7 +296,7 @@ export const TeamDialog = ({
                     <EmptyHeader>
                       <EmptyTitle>{t`No one by that name`}</EmptyTitle>
                       <EmptyDescription>
-                        {t`Invite them from the people list first.`}
+                        {t`People appear here once they've signed in to Grasp.`}
                       </EmptyDescription>
                     </EmptyHeader>
                   </Empty>

@@ -68,7 +68,7 @@ export type TrailEntry = { at: number } & (
   | { what: "company"; field: keyof Company }
   | { what: "contract"; field: keyof Contract }
   | { what: "contact"; role: ContactRole }
-  | { what: "invited" | "removed" | "restored" | "resent"; member: string }
+  | { what: "removed" | "restored"; member: string }
   | { what: "role"; member: string; role: MemberRole }
   | { what: "asked"; integration: string }
 );

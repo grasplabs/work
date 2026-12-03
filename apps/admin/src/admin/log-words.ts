@@ -62,11 +62,6 @@ const happenedAround = (event: AccountEvent): string => {
     case "connected": {
       return `${event.name} was connected.`;
     }
-    case "invited": {
-      return event.count === 1
-        ? "1 person was invited into the platform."
-        : `${event.count} people were invited into the platform.`;
-    }
     case "joined": {
       return `${counted(event.count, "person", "people")} made their account.`;
     }
@@ -125,7 +120,6 @@ const aroundKinds: ReadonlySet<string> = new Set<AccountEvent["kind"]>([
   "contractStarts",
   "agreement",
   "connected",
-  "invited",
   "joined",
   "live",
 ]);

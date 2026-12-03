@@ -275,8 +275,8 @@ describe("an organization's records", () => {
       added,
       "29 Sep 2026 In place: The company’s look at the risks to its people. The company",
       "25 Sep 2026 In place: Agreement on handling data. The company",
-      "23 Sep 2026 1 person made their account. The company 1 person was invited into the platform. The company",
-      "22 Sep 2026 1 person made their account. The company 1 person was invited into the platform. The company",
+      "23 Sep 2026 1 person made their account. The company",
+      "22 Sep 2026 1 person made their account. The company",
     ];
     const at = lines.map((line) => text.indexOf(line));
 

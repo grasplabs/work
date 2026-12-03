@@ -12,16 +12,10 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import {
-  activeMember,
-  notRemoved,
-  openInvitationAt,
-  organizationId,
-} from "./auth/auth.ts";
+import { activeMember, notRemoved, organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { guestNow } from "./auth/membership-sql.ts";
 import {
-  invitations,
   memberRemovals,
   members,
   organizations,
@@ -36,17 +30,15 @@ import { mailSends } from "./mail.ts";
 // to them (auth/guest-codes.ts) and reaches nothing of the company
 // (identity.ts, membership-sql.ts `mayAct`). Inviting makes their Better
 // Auth user and a `guest` membership at once, as the directory makes a
-// member (auth/directory-members.ts): no invitation row, and no user made
-// at sign-in. What stops each way it could be misused (the threat model
+// member (auth/directory-members.ts): no user is made at sign-in. What stops each way it could be misused (the threat model
 // is on the issue):
 //
 // - Taking a colleague's address, to lock them out of their own sign-in
 //   (account linking is off, so their SSO would find someone else's user)
 //   or to sign in as them: refused for any address a user holds already
 //   (a member, suspended, removed, someone signed in for an interview,
-//   Grasp staff who signed in), an erased person's, one an open member
-//   invitation names, a configured admin's, and any at the company's own
-//   sign-in domains or Grasp staff's.
+//   Grasp staff who signed in), an erased person's, a configured admin's,
+//   and any at the company's own sign-in domains or Grasp staff's.
 // - Someone who may not build inviting: admins and builders who may act
 //   alone, checked in the statement that makes the guest.
 // - Unseen: inviting is audited as the inviter, by the guest's user ID.
@@ -154,8 +146,8 @@ export const inviteGuest = async (
   }
   const db = drizzle(env.DB);
   // Someone erased: their address is gone from `users`, kept only as a
-  // keyed hash (person-erasure.ts). Checked by the insert itself, as the
-  // member invitation does (members.ts).
+  // keyed hash (person-erasure.ts). Checked by the insert itself, as an
+  // erasure that finishes after a read would let the address in again.
   const erased = sql`EXISTS (
     SELECT 1 FROM ${personErasures}
     WHERE ${erasedAddress(await emailHashOf(env, address.data))}
@@ -183,11 +175,6 @@ export const inviteGuest = async (
         sql`SELECT ${userId}, '', ${address.data}, 0, NULL, ${now}, ${now}
           WHERE NOT ${isUserEmail(address.data)}
             AND NOT ${erased}
-            AND NOT EXISTS (
-              SELECT 1 FROM ${invitations}
-              WHERE ${invitations.email} = ${address.data}
-                AND ${openInvitationAt(env, now)}
-            )
             AND ${activeMember(env, by.userId, ["admin", "builder"])}`
       )
       .onConflictDoNothing(),

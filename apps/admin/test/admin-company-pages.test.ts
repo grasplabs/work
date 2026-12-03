@@ -86,7 +86,7 @@ describe("the company pages, in the admin", () => {
       steps: [
         `Reserving ${client.id}.grasp.test`,
         "Installing Grasp",
-        "Inviting admins",
+        "Setting up its admins",
       ].every((line) => html.includes(line)),
       onStatus: html.includes('aria-labelledby="hosting"'),
       place: hosting.includes("Place and start provisioning"),

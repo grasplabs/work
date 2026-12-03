@@ -254,15 +254,6 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     text: msg`Let an erased member's old address in again`,
   },
   { action: "member.role", text: msg`Changed a member's role` },
-  { action: "member.invited", text: msg`Invited someone` },
-  {
-    action: "member.invitation.withdrawn",
-    text: msg`Withdrew an invitation`,
-  },
-  {
-    action: "member.invitation.accepted",
-    text: msg`Joined through an invitation`,
-  },
   {
     action: "member.joined_from_directory",
     text: msg`Joined from the directory, writing to Stephen`,

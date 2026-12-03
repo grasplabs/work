@@ -82,7 +82,6 @@ const shown = async ({ staff = false } = {}): Promise<[string, Role][]> => {
   const known = {
     members: {
       list: async () => await Promise.resolve(members),
-      invitations: async () => await Promise.resolve([]),
       guests: async () => await Promise.resolve([]),
       removed: async () => await Promise.resolve({ people: [bo], more: false }),
       setRole: async (userId: string, role: Role): Promise<void> => {

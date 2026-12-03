@@ -241,7 +241,7 @@ export interface Paper {
   file: string;
 }
 
-/** Someone invited into a company's platform. Dates are ISO days. */
+/** Someone in a company's platform. Dates are ISO days. */
 export interface Member {
   id: string;
   name: string;
@@ -249,10 +249,8 @@ export interface Member {
   /** Their job: "COO". */
   title: string;
   role: MemberRole;
-  /** The day their invitation went out. */
-  invited: string;
-  /** The day they made their account; none while the invitation waits. */
-  joined?: string;
+  /** The day they made their account. */
+  joined: string;
   /** The last day they were in, once the platform is open. */
   seen?: string;
   /** Someone at Grasp, who is in the company's workspace to help. */
@@ -353,14 +351,10 @@ export interface OrgState {
   contacts: Partial<Record<ContactRole, Contact>>;
   /** The day each agreement was put in place here, for the ones that came in by hand. */
   papers: Partial<Record<keyof Agreed, string>>;
-  /** People Grasp invited into the platform itself, on the company's request. */
-  invited: Member[];
   /** What members may do, where Grasp changed it. */
   roles: Record<string, MemberRole>;
   /** Members whose access Grasp took away. */
   removed: string[];
-  /** Invitations sent again, and the day. */
-  resent: Record<string, string>;
   /** Integrations Grasp asked the company's admin to sign in to again, and the day. */
   asked: Record<string, string>;
 }
@@ -408,10 +402,8 @@ export const NOTHING_BY_HAND: Omit<
   contract: {},
   contacts: {},
   papers: {},
-  invited: [],
   roles: {},
   removed: [],
-  resent: {},
   asked: {},
 };
 
@@ -459,7 +451,7 @@ export interface Org {
   contract: Contract;
   /** The agreements that are signed, as they were signed. */
   papers: { processing?: Paper; assessment?: Paper; council?: Paper };
-  /** Everyone invited into its platform. */
+  /** Everyone who made their account in its platform. */
   members: Member[];
   /** What it connected, in its own onboarding and after. */
   integrations: Integration[];

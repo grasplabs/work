@@ -295,7 +295,8 @@ export const memberRemovals = sqliteTable(
  * records (`users` keeps both, and nothing else). `name` is the name the
  * admin confirmed, frozen. `emailHash` is a keyed hash of the email they
  * had (erased-people.ts), never the email: what keeps them out when they
- * sign in or are invited again under it, until an admin releases it.
+ * sign in or are invited as a guest again under it, until an admin
+ * releases it.
  * Each area of the erasure is a row of `personErasureAreas`; it is done
  * once every one of them is (`completedAt`).
  */
@@ -563,8 +564,10 @@ export const chatAudiences = sqliteTable(
 );
 
 /**
- * Part of the organization plugin's model. Invitations aren't offered: people
- * join by signing in with the deployment's IdP.
+ * Part of the organization plugin's model, kept empty: Grasp has no
+ * invitations (people join by signing in with the deployment's IdP), none
+ * of the plugin's routes for them is on (routes.ts) and nothing writes it.
+ * It stays because the plugin reads it whenever a team is deleted.
  */
 export const invitations = sqliteTable(
   "invitations",

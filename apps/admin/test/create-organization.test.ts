@@ -310,7 +310,7 @@ describe("creating an organization", () => {
             "done",
           ],
           [`Publishing ${clientId}.grasp.test`, "done"],
-          ["Inviting admins", "done"],
+          ["Setting up its admins", "done"],
         ],
       },
     });

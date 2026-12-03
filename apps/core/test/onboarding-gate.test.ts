@@ -22,6 +22,7 @@ import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
   entraPerson,
+  googlePerson,
   openRpc,
   outcome,
   refusal,
@@ -89,6 +90,10 @@ const fromDirectory = async (role: "admin" | "user") => {
   return { person, member };
 };
 
+/** The refusal a sign-in was sent back with, if any. */
+const errorOf = (location: string | null | undefined) =>
+  new URL(location ?? "", "https://x.test").searchParams.get("error");
+
 /** Every test leaves the deployment open, as it found it. */
 const reopen = async () => {
   await adminCommands().open();
@@ -130,36 +135,29 @@ describe("while the company is onboarding", () => {
     });
   });
 
-  it("is every admin's to come in for, whoever made them one or invited them as one, and no other member's", async () => {
-    // Admins the deployment's config doesn't name: one a member already,
-    // one an admin's invitation makes one as they join.
+  it("is every admin's to come in for, whoever made them one, and no other member's", async () => {
+    // An admin the deployment's config doesn't name, made one by another
+    // admin; a member who is a user; and someone of the company who never
+    // signed in, whom nobody can make an admin before they do.
     const second = await signedInWithRole(idp, "admin");
-    const inviter = await signedInApi(idp, "admin");
-    const invited = entraPerson(acmeTenant);
-    await inviter.api.members.invite(String(invited.email), "admin");
     const member = await signedInWithRole(idp, "user");
     await adminCommands().close();
 
     const again = await signIn(idp, "microsoft", second.person);
-    const joined = await signIn(idp, "microsoft", invited);
     const waiting = await signIn(idp, "microsoft", member.person);
-    const joinedAs =
-      joined.session === undefined ? undefined : await whoami(joined.session);
+    const newcomer = await signIn(idp, "google", googlePerson());
     expect({
       kept: await signedInStill(second.session),
       again: again.session !== undefined,
-      joinedAs: joinedAs?.role,
       member: await signedInStill(member.session),
-      waiting: new URL(
-        waiting.location ?? "",
-        "https://x.test"
-      ).searchParams.get("error"),
+      waiting: errorOf(waiting.location),
+      newcomer: errorOf(newcomer.location),
     }).toStrictEqual({
       kept: true,
       again: true,
-      joinedAs: "admin",
       member: false,
       waiting: "not_open_yet",
+      newcomer: "not_open_yet",
     });
   });
 
@@ -215,9 +213,9 @@ describe("while the company is onboarding", () => {
   });
 
   it("holds a session, once someone joined, only for who they joined as: an admin while it is closed, anyone once it opens", async () => {
-    // What is asked again after a membership is made: an invitation that
-    // let someone in as an admin, withdrawn before they joined, leaves a
-    // user, whom the closed gate keeps out.
+    // What is asked again after a membership is made: whoever joined as a
+    // user, the gate closed or their role lowered since they were let in,
+    // is kept out while it is closed.
     const config = signInConfig(env);
     if (config === undefined) {
       throw new Error("The tests' deployment has sign-in");

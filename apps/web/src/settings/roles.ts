@@ -6,8 +6,8 @@ import { msg } from "@lingui/core/macro";
 
 import { roleLabel } from "../labels.ts";
 
-// The three roles in the product's own words: the members' role Select,
-// their Roles popover and the Invite dialog all read them from here.
+// The three roles in the product's own words: the members' role Select
+// and their Roles popover both read them from here.
 
 /** What each role may do, in one line each. */
 export const roleLines: Record<Role, MessageDescriptor> = {

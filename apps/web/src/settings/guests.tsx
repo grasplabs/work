@@ -27,8 +27,8 @@ import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { copyEmail } from "../copy.ts";
 import { useCore } from "../use-core.ts";
-import { copyEmail } from "./invitations.tsx";
 
 // A guest's menu in the people's table (Settings › Members and roles): a
 // guest is someone outside the company invited by address, who reaches

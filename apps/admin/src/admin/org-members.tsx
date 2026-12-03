@@ -4,10 +4,10 @@
  * few figures, then each member a row (a card on a phone) with their
  * email, where they stand and their role; a row writes to them.
  *
- * Core sends its members once they made their account, so nobody here
- * is still invited, and it doesn't say which of them is Grasp's own
- * staff. Nor are the prototype's invitation, role change and taking
- * access away here: the admin can't do those in a company's Grasp.
+ * Core sends its members once they made their account, and it doesn't
+ * say which of them is Grasp's own staff. Nor are the prototype's role
+ * change and taking access away here: the admin can't do those in a
+ * company's Grasp.
  */
 import type { MemberView } from "@grasp-os/shared/admin/admin-account";
 import type { MemberRole } from "@grasp-os/shared/admin/onboarding-admin";
@@ -47,15 +47,9 @@ const roleWords: Record<MemberRole, string> = {
 
 /** Where someone stands, in one line with its days. */
 const standsLine = (member: MemberView): string => {
-  const invited = formatDate(member.invited);
-  const joined = member.joined === undefined ? "" : formatDate(member.joined);
+  const joined = formatDate(member.joined);
   if (member.state === "removed") {
     return "Access taken away";
-  }
-  if (member.state === "invited") {
-    return member.resent === null
-      ? `Invited on ${invited}`
-      : `Invited on ${invited}, and again on ${formatDate(member.resent)}`;
   }
   if (member.state === "ready") {
     return `Ready since ${joined}`;

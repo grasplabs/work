@@ -231,7 +231,7 @@ const NewTeamButton = ({
           setOpen(true);
         }}
         size="sm"
-        // Quiet and at the fields' height, as Invite beside the people.
+        // Quiet and at the fields' height, as the people's own actions.
         variant="outline"
       >
         <Icon icon={PlusIcon} />

@@ -566,10 +566,6 @@ msgstr "{count, plural, one {Inicia # flujo de trabajo} other {Inicia # flujos d
 msgid "{count, plural, one {The # tool} other {All # tools}}"
 msgstr "{count, plural, one {La # herramienta} other {Las # herramientas}}"
 
-#: src/settings/invitations.tsx
-msgid "{count, plural, one {This is not an email address:} other {These are not email addresses:}} {listed}"
-msgstr "{count, plural, one {Esto no es una dirección de correo:} other {Estas no son direcciones de correo:}} {listed}"
-
 #: src/workflows/run-detail.tsx
 msgid "{count, plural, one {This run started without # kept value: it came from something that has since been removed.} other {This run started without # kept values: they came from something that has since been removed.}}"
 msgstr "{count, plural, one {Esta ejecución se inició sin # valor guardado: venía de algo que ya se ha eliminado.} other {Esta ejecución se inició sin # valores guardados: venían de algo que ya se ha eliminado.}}"
@@ -623,10 +619,6 @@ msgstr "{current}/{count}"
 #: src/workflows/today-lanes.tsx
 msgid "{cutOff, plural, one {# earlier run today isn't shown: only the latest fit} other {# earlier runs today aren't shown: only the latest fit}}"
 msgstr "{cutOff, plural, one {# ejecución anterior de hoy no se muestra: solo caben las más recientes} other {# ejecuciones anteriores de hoy no se muestran: solo caben las más recientes}}"
-
-#: src/routes/_shell.settings.members.tsx
-msgid "{date} by {by}"
-msgstr "{date} por {by}"
 
 #: src/settings/interviews.tsx
 msgid "{day} of {days}"
@@ -1775,10 +1767,6 @@ msgstr "{unseen} de {total} nombradas, sin verse en uso"
 msgid "{used} / {max}"
 msgstr "{used} / {max}"
 
-#: src/settings/invitations.tsx
-msgid "{value} is already added."
-msgstr "{value} ya está añadido."
-
 #: src/frame/ui-words.tsx
 msgid "{value} is not one of the choices"
 msgstr "{value} no es una de las opciones"
@@ -2343,10 +2331,6 @@ msgstr "Acciones"
 msgctxt "a table's row actions"
 msgid "Actions"
 msgstr "Acciones"
-
-#: src/settings/invitations.tsx
-msgid "Actions for {email}"
-msgstr "Acciones para {email}"
 
 #: src/drafts/draft-history.tsx
 msgid "Actions for {label}"
@@ -4317,7 +4301,6 @@ msgstr "No se puede mostrar ahora."
 #: src/settings/event-sources.tsx
 #: src/settings/interview-links.tsx
 #: src/settings/interview-teams.tsx
-#: src/settings/invitations.tsx
 #: src/settings/org-card.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
@@ -4681,8 +4664,8 @@ msgid "Chat"
 msgstr "Chat"
 
 #: src/settings/erasures.tsx
-msgid "Chat accounts, invitations and notifications"
-msgstr "Cuentas de chat, invitaciones y notificaciones"
+msgid "Chat accounts and notifications"
+msgstr "Cuentas de chat y notificaciones"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -5546,7 +5529,6 @@ msgstr "Copenhague"
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/guests.tsx
-#: src/settings/invitations.tsx
 msgid "Copied"
 msgstr "Copiado"
 
@@ -5585,7 +5567,6 @@ msgstr "Copiar como Markdown"
 
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
-#: src/settings/invitations.tsx
 msgid "Copy email"
 msgstr "Copiar correo"
 
@@ -7041,7 +7022,6 @@ msgid "Email address"
 msgstr "Correo electrónico"
 
 #: src/onboarding/people-add.tsx
-#: src/settings/invitations.tsx
 msgid "Email addresses"
 msgstr "Direcciones de correo"
 
@@ -7168,10 +7148,6 @@ msgstr "Escribe un tipo de evento."
 #: src/settings/erasures.tsx
 msgid "Enter the address to let in again."
 msgstr "Escribe la dirección que vuelve a tener acceso."
-
-#: src/settings/invitations.tsx
-msgid "Enter the email of at least one person to invite."
-msgstr "Escribe el correo de al menos una persona para invitarla."
 
 #: src/settings/interview-links.tsx
 msgid "Enter their email address."
@@ -8882,10 +8858,6 @@ msgstr "Grasp no envía correos aquí, así que no puede enviar este recordatori
 msgid "Grasp sends no email here, so you send any reminder yourself."
 msgstr "Grasp no envía correos aquí, así que cualquier recordatorio lo envías tú."
 
-#: src/settings/invitations.tsx
-msgid "Grasp sends no email, so let them know."
-msgstr "Grasp no envía ningún correo, así que avísales."
-
 #: src/apps/app-webhooks.tsx
 msgid "Grasp sends this App's events to each address, signed with its secret. Until an admin approves an address, it gets IDs and the event only, never what someone sent in a form."
 msgstr "Grasp envía los eventos de esta aplicación a cada dirección, firmados con su secreto. Hasta que un administrador apruebe una dirección, solo recibe los ID y el evento, nunca lo que alguien envió en un formulario."
@@ -9691,30 +9663,13 @@ msgid "Interviews finished, day by day"
 msgstr "Entrevistas terminadas, día a día"
 
 #: src/projects/project-view.tsx
-#: src/settings/invitations.tsx
 msgid "Invite"
 msgstr "Invitar"
-
-#: src/settings/invitations.tsx
-msgid "Invite people"
-msgstr "Invitar a personas"
-
-#: src/settings/team-members-dialog.tsx
-msgid "Invite them from the people list first."
-msgstr "Invítalos primero desde la lista de personas."
-
-#: src/routes/_shell.settings.members.tsx
-msgid "Invited"
-msgstr "Invitado"
 
 #: src/chat/draft-card.tsx
 msgctxt "an event's guests"
 msgid "Invited"
 msgstr "Invitados"
-
-#: src/routes/_shell.settings.members.tsx
-msgid "Invited {date}"
-msgstr "Invitado el {date}"
 
 #: src/activity/audit-words.ts
 msgid "Invited a guest"
@@ -9727,10 +9682,6 @@ msgstr "¿Eres invitado?"
 #: src/brain/brain.ts
 msgid "Invited for step 2"
 msgstr "Invitado al paso 2"
-
-#: src/activity/audit-words.ts
-msgid "Invited someone"
-msgstr "Invitó a alguien"
 
 #: src/agents/agent-templates.ts
 #: src/agents/new-agent.tsx
@@ -10202,10 +10153,6 @@ msgstr "Su trabajo"
 #: src/activity/audit-words.ts
 msgid "Joined from the directory, writing to Stephen"
 msgstr "Se unió desde el directorio, al escribir a Stephen"
-
-#: src/activity/audit-words.ts
-msgid "Joined through an invitation"
-msgstr "Se unió mediante una invitación"
 
 #: src/activity/audit-log.tsx
 msgid "JSON"
@@ -11649,10 +11596,6 @@ msgstr "Nombra a las personas solo por lo que hicieron, nunca para culpar."
 msgid "Name where the answer comes from."
 msgstr "Indica de dónde sale la respuesta."
 
-#: src/settings/invitations.tsx
-msgid "name@company.com"
-msgstr "nombre@empresa.com"
-
 #: src/brain/brain.ts
 msgid "Named by"
 msgstr "Mencionada por"
@@ -12539,10 +12482,6 @@ msgstr "Aún no añadida"
 msgid "Not allowed"
 msgstr "No permitida"
 
-#: src/settings/invitations.tsx
-msgid "not an email address"
-msgstr "no es una dirección de correo"
-
 #: src/brain/page-properties.tsx
 msgid "Not answered yet"
 msgstr "Aún sin respuesta"
@@ -12609,7 +12548,6 @@ msgid "Not connected yet"
 msgstr "Aún no conectada"
 
 #: src/frame/ui-words.tsx
-#: src/settings/invitations.tsx
 msgid "Not copied"
 msgstr "No copiado"
 
@@ -12671,18 +12609,6 @@ msgstr "No está en el directorio."
 #: src/brain/brain.ts
 msgid "Not interviewed yet."
 msgstr "Aún sin entrevista."
-
-#: src/settings/invitations.tsx
-msgid "not invited"
-msgstr "no invitado"
-
-#: src/settings/invitations.tsx
-msgid "Not invited: {notInvited}."
-msgstr "No invitados: {notInvited}."
-
-#: src/settings/invitations.tsx
-msgid "Not invited: {notInvited}. {sent, plural, one {The other invitation went.} other {The other # invitations went.}}"
-msgstr "No invitados: {notInvited}. {sent, plural, one {La otra invitación se envió.} other {Las otras # invitaciones se enviaron.}}"
 
 #: src/brain/brain-source-contents.tsx
 msgid "Not listed"
@@ -12768,7 +12694,6 @@ msgid "Not saved yet. Trying again."
 msgstr "Aún no guardado. Se intenta de nuevo."
 
 #: src/onboarding/campaign/campaign-asks.tsx
-#: src/settings/invitations.tsx
 msgid "Not sent"
 msgstr "No enviado"
 
@@ -14058,10 +13983,6 @@ msgstr "Pega una clave API de tu proveedor. Le pagas directamente."
 msgid "Paste one or more email addresses first."
 msgstr "Pega primero una o más direcciones de correo."
 
-#: src/settings/invitations.tsx
-msgid "Paste several at once, split by commas or lines."
-msgstr "Pega varias a la vez, separadas por comas o líneas."
-
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
@@ -14193,6 +14114,10 @@ msgctxt "column: how many people"
 msgid "People"
 msgstr "Personas"
 
+#: src/settings/team-members-dialog.tsx
+msgid "People appear here once they've signed in to Grasp."
+msgstr "Aparecen aquí en cuanto inician sesión en Grasp."
+
 #: src/settings/stephen-settings.tsx
 msgid "People can start these by asking him. A workflow's owner opens it to asking on its page."
 msgstr "La gente puede iniciarlos pidiéndoselo. El propietario de un flujo de trabajo lo abre a peticiones en su página."
@@ -14200,6 +14125,10 @@ msgstr "La gente puede iniciarlos pidiéndoselo. El propietario de un flujo de t
 #: src/settings/teams.tsx
 msgid "People in {name}"
 msgstr "Personas en {name}"
+
+#: src/routes/_shell.settings.members.tsx
+msgid "People join when they first sign in with their work account."
+msgstr "Las personas se unen al iniciar sesión por primera vez con su cuenta de trabajo."
 
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
@@ -15695,7 +15624,6 @@ msgid "Rocket"
 msgstr "Cohete"
 
 #: src/routes/_shell.settings.members.tsx
-#: src/settings/invitations.tsx
 msgid "Role"
 msgstr "Rol"
 
@@ -16476,10 +16404,6 @@ msgstr "Enviar de nuevo"
 msgid "Send answer"
 msgstr "Enviar respuesta"
 
-#: src/settings/invitations.tsx
-msgid "Send invites"
-msgstr "Enviar invitaciones"
-
 #: src/apps/app-webhooks.tsx
 msgid "Send it when"
 msgstr "Enviarlo cuando"
@@ -16517,7 +16441,6 @@ msgid "Send your team this message first. Grasp’s staff pick the interview day
 msgstr "Antes, envía este mensaje a tu equipo. El equipo de Grasp elige contigo el día de las entrevistas."
 
 #: src/settings/interview-teams.tsx
-#: src/settings/invitations.tsx
 msgid "Sending"
 msgstr "Enviando"
 
@@ -19450,14 +19373,6 @@ msgid "They'll find it under Workflows, and run it as it is now."
 msgstr "Lo encontrarán en Workflows y lo ejecutarán tal como está ahora."
 
 #: src/error-words.ts
-msgid "They're a member already."
-msgstr "Ya es miembro."
-
-#: src/error-words.ts
-msgid "They're invited already."
-msgstr "Ya está invitada."
-
-#: src/error-words.ts
 msgid "They're removed, but some of their personal connections aren't disconnected yet. Grasp keeps trying by itself."
 msgstr "Se ha quitado a esta persona, pero algunas de sus conexiones personales aún no se han desconectado. Grasp lo sigue intentando por su cuenta."
 
@@ -20017,10 +19932,6 @@ msgstr "Esta entrevista está abierta en otra pestaña. Sigue allí o continúa 
 #: src/interview/composer.tsx
 msgid "This interview went on in another window. You now see that one."
 msgstr "Esta entrevista siguió en otra ventana. Ahora ves esa."
-
-#: src/error-words.ts
-msgid "This invitation is no longer open: it was accepted or withdrawn."
-msgstr "Esta invitación ya no está abierta: se aceptó o se retiró."
 
 #: src/onboarding/documents-step.tsx
 msgid "This is a great moment to give me some context. A process doc, onboarding guide, or price list helps me understand your day-to-day. The more context I have upfront, the sharper my questions to your team will be."
@@ -21278,10 +21189,6 @@ msgstr "Usar {name} en este chat"
 #: src/connections/request-app-dialog.tsx
 msgid "Use an address that starts with http:// or https://."
 msgstr "Usa una dirección que empiece por http:// o https://."
-
-#: src/error-words.ts
-msgid "Use an email address at one of the domains your company signs in with."
-msgstr "Usa una dirección de correo de uno de los dominios con los que inicia sesión tu empresa."
 
 #: src/settings/ai-providers.tsx
 msgid "Use an OpenAI-compatible endpoint"
@@ -22779,17 +22686,9 @@ msgstr "Con todo lo que traen"
 msgid "Withdraw instead"
 msgstr "Mejor retirarme"
 
-#: src/settings/invitations.tsx
-msgid "Withdraw invitation"
-msgstr "Retirar la invitación"
-
 #: src/activity/audit-words.ts
 msgid "Withdrew a held write to an App, as something its chat read was erased"
 msgstr "Retiró un cambio retenido en una aplicación, porque se borró algo que leyó su chat"
-
-#: src/activity/audit-words.ts
-msgid "Withdrew an invitation"
-msgstr "Retiró una invitación"
 
 #: src/brain/opportunities-page.tsx
 msgid "Within the hour of the step before"

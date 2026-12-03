@@ -45,8 +45,8 @@ import { directoryProviderId, signInConfig } from "./config.ts";
 //   the same object id, is folded into that member (`adoptDirectoryMember`
 //   in auth.ts) rather than making a second.
 // - An admin made from the directory: members made here are users, never
-//   admins, and take up no invitation (invitations are by email) until
-//   their first sign-in brings their address.
+//   admins, until an admin makes them one; a configured admin is made one
+//   at their first sign-in, which brings their address.
 //
 // The daily read makes its people members by the same statements
 // (directory-people.ts), each listed person it places in a team.
