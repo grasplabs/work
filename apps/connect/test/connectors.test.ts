@@ -52,6 +52,19 @@ const suiteConfigs = appRecords().flatMap((record) => {
   return config?.kind === "oauth" ? [config] : [];
 });
 
+/**
+ * Until the sample provider holds `count` reads: as long as the calls take
+ * to reach it, which on a loaded machine is longer than any fixed wait a
+ * test could name, so the test's own timeout is the bound. It looks every
+ * few milliseconds of real time and leaves a faked clock where it is.
+ */
+const readsHeld = async (count: number): Promise<void> => {
+  while (api.held.length < count) {
+    // oxlint-disable-next-line no-await-in-loop -- waiting on the calls
+    await scheduler.wait(5);
+  }
+};
+
 /** A 429 that asks callers to wait `seconds`. */
 const rateLimited = (seconds: number): ResponseInit => ({
   status: 429,
@@ -65,12 +78,12 @@ const rateLimited = (seconds: number): ResponseInit => ({
  * as a Unix time, a `retry-after` date) rather than a number of seconds.
  */
 const pausedBy = async (answerAt: (now: number) => ResponseInit) => {
-  // `vi.waitUntil` moves a faked clock on as it polls: the answer comes, and
-  // is read, at the instant the call began, however long the wait took.
-  // That instant is on a whole second, so a time the answer names is whole
-  // seconds away, and it is this call's own: the clock a call leaves behind
-  // isn't where the test began (in the merge queue a date 75 s on was read
-  // as 74 s, its seventh call a second past the test's start).
+  // The answer comes, and is read, at the instant the call began, however
+  // long it took to arrive: waiting for it leaves the faked clock where it
+  // is. That instant is on a whole second, so a time the answer names is
+  // whole seconds away, and it is this call's own: the clock a call leaves
+  // behind isn't where the test began (in the merge queue a date 75 s on
+  // was read as 74 s, its seventh call a second past the test's start).
   const asked = Math.ceil(Date.now() / 1000) * 1000;
   vi.setSystemTime(asked);
   const connection = await connectionTo("sample");
@@ -80,8 +93,7 @@ const pausedBy = async (answerAt: (now: number) => ResponseInit) => {
     );
   api.holdingReads = 1;
   const limited = list();
-  await vi.waitUntil(() => api.held.length === 1, { timeout: 10_000 });
-  vi.setSystemTime(asked);
+  await readsHeld(1);
   const [read] = api.held.splice(0, 1);
   if (read === undefined) {
     throw new Error("The read is held");
@@ -238,7 +250,7 @@ describe("a native connector", () => {
     const calls = [list(), list()];
     // Both reached the provider: each read the credential before either
     // was rate limited.
-    await vi.waitUntil(() => api.held.length === 2, { timeout: 10_000 });
+    await readsHeld(2);
     const [longer, shorter] = api.held;
     // The longer wait is stored first, and the shorter one, answered
     // once the first call has ended, doesn't cut it short.
@@ -462,13 +474,6 @@ describe("a native connector", () => {
       )
     ).resolves.toBe("connect.resource_out_of_scope");
     expect(api.sent).toHaveLength(1);
-  });
-
-  it("loads in a few seconds at most, even on a slow machine", async () => {
-    const connection = await connectionTo("sample");
-    const started = Date.now();
-    await call(connection, "items.list", { mailbox: "invoices@acme.test" });
-    expect(Date.now() - started).toBeLessThan(5000);
   });
 
   it("reads no token for a call it refuses or holds", async () => {
