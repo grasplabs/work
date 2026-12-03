@@ -66,6 +66,7 @@ describe("a client's derived secrets", () => {
         permissionId: "permission-outlook",
         context: { type: "app" as const, appId: "app-invoices" },
       },
+      classesOn: ["read-own" as const, "change-own" as const],
     };
     const authority = authoritySchema.parse({
       subject: { type: "app", appId: "app-invoices" },

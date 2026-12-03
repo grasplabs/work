@@ -24,6 +24,7 @@ import {
   auditEvents,
   callAs,
   chatOrigin,
+  classesNow,
   outcome,
   runMaintenance,
   serverUrl,
@@ -127,6 +128,7 @@ const confirm = async (
       action: held.action,
       idempotencyKey: held.idempotencyKey,
       origin: chatOrigin,
+      classesOn: classesNow.classes,
       decision: { kind: "confirm", pendingActionId: held.id },
       ...call,
       ...signed,
@@ -150,6 +152,7 @@ const readOutcome = async (
     capability: await signedAs(authority, {
       ...stated,
       origin: chatOrigin,
+      classesOn: classesNow.classes,
       ...signed,
     }),
   });

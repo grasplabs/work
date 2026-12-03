@@ -6,7 +6,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { signInConfig } from "../auth/config.ts";
 import { onOrigin, personOf, tenantOf } from "../connections.ts";
 import { startOAuthConnection } from "../oauth-relay.ts";
-import { anyMailboxPointed, classesOn } from "../tool-classes.ts";
+import { consentAsked } from "../tool-classes.ts";
 
 // What the onboarding connects, from one of its steps: the admin starts a
 // flow at connect, consents at the provider, and the browser comes back
@@ -61,8 +61,7 @@ export const startOnboardingConnection = async (
     scope: "shared",
     ...(tenant === undefined ? {} : { tenant }),
     returnTo: `${back.pathname}${back.search}`,
-    classes: await classesOn(env),
-    sharedMailbox: await anyMailboxPointed(env),
+    ...(await consentAsked(env)),
   });
 };
 
