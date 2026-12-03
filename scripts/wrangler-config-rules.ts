@@ -27,6 +27,7 @@ import {
   storeSecretName,
   adminHost,
   clientDomain,
+  platformMailSender,
   platformRoutes,
 } from "@grasp-os/shared/names";
 import type { PlatformWorker, Stage } from "@grasp-os/shared/names";
@@ -196,6 +197,14 @@ const stageNameErrors = (
       `the Secrets Store secret of ${String(binding)}`,
       field(secret, "secret_name"),
       storeSecretName(String(binding), stage)
+    );
+  }
+  // The gateway's mail from the stage's one sender alone.
+  for (const mail of list(field(config, "send_email"))) {
+    expect(
+      `the senders of ${String(field(mail, "name"))}`,
+      JSON.stringify(field(mail, "allowed_sender_addresses")),
+      JSON.stringify([platformMailSender(stage).address])
     );
   }
   if (worker === "admin") {

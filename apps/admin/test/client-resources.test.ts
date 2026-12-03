@@ -52,6 +52,11 @@ const observeDatabases = async (
 };
 
 /** Each of `manifest`'s Workers rendered for a client, by app. */
+/** How a Workers for Platforms namespace takes a Worker: its services and its mail through the gateway. */
+const inNamespace = {
+  connectGateway: platformWorkerName("connect-gateway", "production"),
+};
+
 const renderAll = (
   manifest: ReleaseManifest,
   placement: ClientPlacement,
@@ -60,7 +65,7 @@ const renderAll = (
   Object.fromEntries(
     Object.entries(manifest.workers).map(([app, worker]) => [
       app,
-      renderClientWorker(worker, placement, inventory),
+      renderClientWorker(worker, placement, inventory, inNamespace),
     ])
   );
 
@@ -95,7 +100,14 @@ const boundTo = (
       return String(binding.bucket_name);
     }
     case "service": {
-      return String(binding.service);
+      // Through the gateway: the client's own script its props name, or,
+      // for the mail, nothing of the client's.
+      const props: unknown = binding.props;
+      const script: unknown =
+        typeof props === "object" && props !== null
+          ? Reflect.get(props, "script")
+          : undefined;
+      return typeof script === "string" ? script : undefined;
     }
     case "durable_object_namespace": {
       return `${worker.scriptName}:${String(binding.class_name)}`;
@@ -105,6 +117,19 @@ const boundTo = (
     }
   }
 };
+
+/** Whether a rendered binding is the gateway's mail. */
+const ownMail = (binding: Record<string, unknown>): boolean =>
+  binding.entrypoint === "Mail";
+
+/** Binding kinds rendering maps onto a client's resources, or the gateway. */
+const mapped: ReadonlySet<string> = new Set([
+  "d1",
+  "r2_bucket",
+  "service",
+  "durable_object_namespace",
+  "send_email",
+]);
 
 /** Every string anywhere in `value`. */
 const stringsIn = (value: unknown): string[] => {
@@ -221,7 +246,7 @@ describe("a client's resources", () => {
     // Core binds its own connect, databases and buckets, all of them a's.
     expect({
       script: coreA?.scriptName,
-      connect: bindingOf(coreA, "CONNECT")?.service,
+      connect: gatewayScriptOf(bindingOf(coreA, "CONNECT")?.props),
       db: bindingOf(coreA, "DB")?.id,
       files: bindingOf(coreA, "FILES"),
     }).toStrictEqual({
@@ -286,15 +311,17 @@ describe("a client's resources", () => {
             )
         )
       );
-      // ...a binding that names none of it is the release's own, as is...
+      // ...a binding that names none of it is the release's own, as is,
+      // but the mail, which the gateway sends...
       for (const [app, worker] of Object.entries(rendered)) {
         expect(
           worker.bindings.filter(
-            (binding) => boundTo(worker, binding) === undefined
+            (binding) =>
+              boundTo(worker, binding) === undefined && !ownMail(binding)
           )
         ).toStrictEqual(
           realRelease.workers[app]?.bindings.filter(
-            (binding) => boundTo(worker, binding) === undefined
+            (binding) => !mapped.has(binding.type)
           )
         );
       }
@@ -392,7 +419,8 @@ describe("a client's resources", () => {
           ],
         },
         placement,
-        observed
+        observed,
+        inNamespace
       )
     ).toThrow(expect.objectContaining({ code: "resource_missing" }));
     await expect(
@@ -523,21 +551,24 @@ describe("rendering a client's Worker", () => {
       Object.fromEntries(
         roles.map((role) => [
           role,
-          codeOf(() => renderClientWorker(core, a.placement, swapped(role))),
+          codeOf(() =>
+            renderClientWorker(core, a.placement, swapped(role), inNamespace)
+          ),
         ])
       )
     ).toStrictEqual(
       Object.fromEntries(roles.map((role) => [role, "foreign_resource"]))
     );
     // b's whole inventory under a's placement, and a's under b's own.
-    expect(() => renderClientWorker(core, a.placement, b.inventory)).toThrow(
-      expect.objectContaining({ code: "foreign_resource" })
-    );
+    expect(() =>
+      renderClientWorker(core, a.placement, b.inventory, inNamespace)
+    ).toThrow(expect.objectContaining({ code: "foreign_resource" }));
     expect(() =>
       renderClientWorker(
         core,
         { ...b.placement, clientId: a.clientId },
-        a.inventory
+        a.inventory,
+        inNamespace
       )
     ).toThrow(expect.objectContaining({ code: "foreign_resource" }));
   });
@@ -548,7 +579,8 @@ describe("rendering a client's Worker", () => {
       renderClientWorker(
         { ...core, bindings: [...core.bindings, binding] },
         a.placement,
-        a.inventory
+        a.inventory,
+        inNamespace
       );
     expect(
       render({
@@ -566,13 +598,6 @@ describe("rendering a client's Worker", () => {
         script_name: "grasp-os-connect",
       })
     ).toThrow(expect.objectContaining({ code: "unsupported_binding" }));
-    expect(
-      render({
-        type: "send_email",
-        name: "MAIL",
-        destination_address: "$MAIL_TO",
-      })
-    ).toThrow(expect.objectContaining({ code: "unknown_placeholder" }));
     expect(render({ type: "d1", name: "EXTRA", id: "$D1_EXTRA_ID" })).toThrow(
       expect.objectContaining({ code: "unknown_placeholder" })
     );
@@ -625,6 +650,45 @@ describe("rendering a client's Worker", () => {
     ).toThrow(expect.objectContaining({ code: "unsupported_binding" }));
   });
 
+  it("binds the mail to the gateway's Mail in a namespace, with props naming the client alone and none of the release's own limits", async () => {
+    const { core, a, b } = await setUp();
+    const mailOf = (placement: typeof a.placement) =>
+      renderClientWorker(
+        {
+          ...core,
+          bindings: core.bindings.map((binding) =>
+            binding.type === "send_email"
+              ? {
+                  ...binding,
+                  allowed_sender_addresses: ["ceo@acme.test"],
+                  destination_address: "$MAIL_TO",
+                }
+              : binding
+          ),
+        },
+        placement,
+        placement === a.placement ? a.inventory : b.inventory,
+        inNamespace
+      ).bindings.find(({ name }) => name === "EMAIL");
+
+    expect({ a: mailOf(a.placement), b: mailOf(b.placement) }).toStrictEqual({
+      a: {
+        type: "service",
+        name: "EMAIL",
+        service: inNamespace.connectGateway,
+        entrypoint: "Mail",
+        props: { organization: a.clientId },
+      },
+      b: {
+        type: "service",
+        name: "EMAIL",
+        service: inNamespace.connectGateway,
+        entrypoint: "Mail",
+        props: { organization: b.clientId },
+      },
+    });
+  });
+
   it("refuses any binding that would take the Durable Objects out of the EU", async () => {
     const { a } = await setUp();
     const name = "DURABLE_OBJECT_JURISDICTION";
@@ -644,7 +708,8 @@ describe("rendering a client's Worker", () => {
             renderClientWorker(
               { ...worker, bindings: [...worker.bindings, binding] },
               a.placement,
-              a.inventory
+              a.inventory,
+              inNamespace
             )
           )
         )
@@ -670,9 +735,9 @@ describe("rendering a client's Worker", () => {
     if (core === undefined) {
       throw new Error("The test release has no core");
     }
-    expect(() => renderClientWorker(core, placement, inventory)).toThrow(
-      expect.objectContaining({ code: "resource_missing" })
-    );
+    expect(() =>
+      renderClientWorker(core, placement, inventory, inNamespace)
+    ).toThrow(expect.objectContaining({ code: "resource_missing" }));
 
     // Once observed, its id doesn't change.
     const database = inventory.find(({ kind }) => kind === "d1_database");

@@ -155,6 +155,7 @@ describe("a client's sign-in", () => {
     it("lets Grasp's Workspace sign in with Google as admins of the onboarding while a window is open, on a client that signs in with Entra", () => {
       const config = derivedCoreConfig({
         clientId: "acme",
+        stage: "production",
         signIn: record,
         domain: "grasp.test",
         apps: { entraClientId, googleClientId },
@@ -175,6 +176,7 @@ describe("a client's sign-in", () => {
         signInConfigSchema.parse(
           derivedCoreConfig({
             clientId: "acme",
+            stage: "production",
             signIn: record,
             domain: "grasp.test",
             apps: { entraClientId, googleClientId },
@@ -196,6 +198,7 @@ describe("a client's sign-in", () => {
     it("gives a window without Grasp's staff sign-in while the admin has no Google app", () => {
       const config = derivedCoreConfig({
         clientId: "acme",
+        stage: "production",
         signIn: record,
         domain: "grasp.test",
         apps: { entraClientId },
