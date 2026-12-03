@@ -166,10 +166,10 @@ const followed = async (
 ) => {
   const Page = () => {
     const [worked, setWorked] = useState<readonly ChatWork[]>(noChatWork);
-    const { draft, revision, built } = useDraft(subject, worked, options);
+    const { draft, revision, told } = useDraft(subject, worked, options);
     const entry =
-      built !== undefined && "refresh" in built.preview
-        ? built.preview.refresh.entry
+      told?.preview !== undefined && "refresh" in told.preview
+        ? told.preview.refresh.entry
         : undefined;
     return (
       <>

@@ -331,13 +331,12 @@ const startAsking = (
 
 interface FrameProps extends FrameSource {
   /**
-   * With `preview`: the newest revision of the App's draft, which the
-   * preview open in the frame takes as it changes, without starting
-   * again (page-host.ts `runPreview`).
+   * With `preview`: the App's draft's newest revision as told, with its
+   * preview's build once core pushed it, which the preview open in the
+   * frame takes as it changes, without starting again (page-host.ts
+   * `runPreview`).
    */
-  revision?: number;
-  /** With `preview`: the newest build of its preview core pushed (`DraftTold`). */
-  built?: Required<DraftTold> | undefined;
+  told?: DraftTold | undefined;
   title: string;
   onState: (state: PageState) => void;
   onOpened: (appName: string) => void;
@@ -360,8 +359,7 @@ const Frame = ({
   preview,
   point,
   version,
-  revision,
-  built,
+  told,
   title,
   onState,
   onOpened,
@@ -373,25 +371,21 @@ const Frame = ({
   const core = useCore();
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
   // Read by the start, not a reason to start again: one object for the
-  // frame's whole life, which each newer revision and build is passed on
-  // through.
+  // frame's whole life, which each newer telling is passed on through.
   const tellings = useRef<DraftTellings>({
-    latest: revision,
-    built,
+    latest: told?.revision,
+    built: told?.preview === undefined ? undefined : told,
     listener: undefined,
   });
   useEffect(() => {
-    if (revision !== undefined) {
-      tellings.current.latest = revision;
-      tellings.current.listener?.revised(revision);
+    if (told !== undefined) {
+      tellings.current.latest = told.revision;
+      if (told.preview !== undefined) {
+        tellings.current.built = told;
+      }
+      tellings.current.listener?.(told);
     }
-  }, [revision]);
-  useEffect(() => {
-    if (built !== undefined) {
-      tellings.current.built = built;
-      tellings.current.listener?.built(built);
-    }
-  }, [built]);
+  }, [told]);
   useEffect(
     () =>
       frame
@@ -562,8 +556,7 @@ const startingCover = (state: PageState, preview: boolean): ReactNode =>
  */
 const FramedPage = ({
   source,
-  revision,
-  built,
+  told,
   title,
   bar,
   embedded,
@@ -578,10 +571,8 @@ const FramedPage = ({
   onPublish,
 }: {
   source: FrameSource;
-  /** The App's preview's: the draft's newest revision (`FrameProps`). */
-  revision?: number;
-  /** The App's preview's: the newest build core pushed (`FrameProps`). */
-  built?: Required<DraftTold> | undefined;
+  /** The App's preview's: the draft's newest revision as told (`FrameProps`). */
+  told?: DraftTold | undefined;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -608,6 +599,7 @@ const FramedPage = ({
   /** Publishes the App's draft as it is (`PageFrameProps`). */
   onPublish?: () => Promise<boolean>;
 }) => {
+  const revision = told?.revision;
   const [state, setState] = useState<PageState>({ status: "loading" });
   // That the preview started afresh by itself, having taken what one
   // frame takes: said until the page does anything else.
@@ -832,8 +824,7 @@ const FramedPage = ({
           {...(source.preview === undefined ? {} : { preview: source.preview })}
           {...(source.point === undefined ? {} : { point: source.point })}
           {...(source.version === undefined ? {} : { version: source.version })}
-          {...(revision === undefined ? {} : { revision })}
-          built={built}
+          told={told}
         />
       </FrameCover>
     </div>
@@ -919,9 +910,9 @@ export const PageFrame = ({
  * preview: its server code changes nothing and reads no real data, and
  * what goes wrong goes to the agent. With `point`, of that checkpoint of
  * the draft, or with `version`, of that version of the App, read-only.
- * `onEnded` is told once it failed (`FrameProps`). Without either, the
- * draft's newest `revision` says a write is on its way, and each `built`,
- * its build as core pushed it, comes into the open frame: each write
+ * `onEnded` is told once it failed (`FrameProps`). Without either, each
+ * newer revision of the draft as told (`told`) says a write is on its
+ * way, and its build, once core pushed it, comes into the open frame: each write
  * shows without starting it again, at the route it shows. In the workspace,
  * with no bar of its own (`bare`), what it is doing told to the
  * workspace's (`onStatus`); on the draft's full page
@@ -932,8 +923,7 @@ export const PreviewFrame = ({
   app,
   point,
   version,
-  revision,
-  built,
+  told,
   at,
   onMoved,
   ownPath,
@@ -947,8 +937,7 @@ export const PreviewFrame = ({
   app: string;
   point?: number | undefined;
   version?: number | undefined;
-  revision?: number;
-  built?: Required<DraftTold> | undefined;
+  told?: DraftTold | undefined;
   at?: string | undefined;
   onMoved?: (href: string, push: boolean) => void;
   ownPath?: (pathname: string) => boolean;
@@ -981,8 +970,7 @@ export const PreviewFrame = ({
         ...(version === undefined ? {} : { version }),
       }}
       title={t`Your version of the App`}
-      {...(latest && revision !== undefined ? { revision } : {})}
-      built={latest ? built : undefined}
+      told={latest ? told : undefined}
       {...(at === undefined ? {} : { at })}
       {...(onMoved === undefined ? {} : { onMoved })}
       {...(ownPath === undefined ? {} : { ownPath })}

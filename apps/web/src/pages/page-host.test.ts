@@ -1030,8 +1030,8 @@ describe("a preview on the tab's connection", () => {
       listener: undefined,
     };
     const preview = await previewFollowing(tab.link, tellings);
-    tellings.listener?.revised(2);
-    tellings.listener?.built(builtAt(2));
+    tellings.listener?.({ revision: 2 });
+    tellings.listener?.(builtAt(2));
     await vi.waitFor(() => {
       expect(preview.handed).toStrictEqual(["desk-2"]);
     });
@@ -1058,8 +1058,8 @@ describe("a preview on the tab's connection", () => {
     // The connection dropped and is back: the page follows the draft
     // again and is told the latest, the same build; then a newer write's,
     // the one it missed while it was down.
-    tellings.listener?.built(builtAt(2));
-    tellings.listener?.built(builtAt(3));
+    tellings.listener?.(builtAt(2));
+    tellings.listener?.(builtAt(3));
     await vi.waitFor(() => {
       expect(preview.handed).toStrictEqual(["desk-2", "desk-3"]);
     });

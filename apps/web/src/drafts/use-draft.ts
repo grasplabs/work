@@ -1,7 +1,7 @@
 import type { ChatWork } from "@grasp-os/shared/chat";
 import type { Draft, DraftTold } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { follow } from "../chat/follow-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
@@ -172,11 +172,11 @@ interface Built {
 
 /**
  * The subject's draft as read last, the newest revision of it the page
- * knows (`revision`: the watch's, ahead of the read of it), and the newest
- * build of an App's preview core pushed (`built`), for a page that hosts
- * its frame (`builds`); each undefined until the first lands, and for no
- * subject (`undefined`: one the person doesn't build), which reads
- * nothing.
+ * knows (`revision`: the watch's, ahead of the read of it), and that
+ * revision as told (`told`), with its preview's build when core pushed
+ * one of it to a page that hosts the preview's frame (`builds`); each
+ * undefined until the first lands, and for no subject (`undefined`: one
+ * the person doesn't build), which reads nothing.
  */
 export const useDraft = (
   subject: Subject | undefined,
@@ -186,7 +186,7 @@ export const useDraft = (
 ): {
   draft: Draft | undefined;
   revision: number | undefined;
-  built: Required<DraftTold> | undefined;
+  told: DraftTold | undefined;
   reread: () => void;
 } => {
   const core = useCore();
@@ -241,16 +241,25 @@ export const useDraft = (
     told !== undefined && told.kind === kind && told.id === id
       ? told.revision
       : undefined;
+  const revision =
+    draft === undefined && heard === undefined
+      ? undefined
+      : Math.max(draft?.revision ?? -1, heard ?? -1);
+  const ofSubject =
+    built !== undefined && built.kind === kind && built.id === id
+      ? built.told
+      : undefined;
+  const newest = useMemo(
+    (): DraftTold | undefined =>
+      revision === undefined || ofSubject?.revision === revision
+        ? ofSubject
+        : { revision },
+    [revision, ofSubject]
+  );
   return {
     draft,
-    revision:
-      draft === undefined && heard === undefined
-        ? undefined
-        : Math.max(draft?.revision ?? -1, heard ?? -1),
-    built:
-      built !== undefined && built.kind === kind && built.id === id
-        ? built.told
-        : undefined,
+    revision,
+    told: newest,
     reread: () => {
       reader.current?.read();
     },

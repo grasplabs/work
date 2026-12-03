@@ -45,8 +45,7 @@ export const DraftPreview = ({
   app,
   at,
   width,
-  revision,
-  built,
+  told,
   name,
   shown,
   onEnded,
@@ -60,10 +59,8 @@ export const DraftPreview = ({
   at?: string | undefined;
   /** How wide it is drawn. */
   width?: PreviewWidth;
-  /** The draft's newest revision. */
-  revision: number;
-  /** The newest build of its preview core pushed (`useDraft`). */
-  built?: Required<DraftTold> | undefined;
+  /** The draft's newest revision as told, with its preview's build (`useDraft`). */
+  told: DraftTold | undefined;
   name: string;
   shown: ReadOnlyShown | undefined;
   /** Told once the frame failed (`PreviewFrame`). */
@@ -90,8 +87,7 @@ export const DraftPreview = ({
         key={`${app}:${point ?? ""}:${version ?? ""}`}
         point={point}
         version={version}
-        revision={revision}
-        built={built}
+        told={told}
         {...(onEnded === undefined ? {} : { onEnded })}
         {...(onRunning === undefined ? {} : { onRunning })}
         {...(onReload === undefined ? {} : { onReload })}

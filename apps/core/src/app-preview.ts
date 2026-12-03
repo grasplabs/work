@@ -118,10 +118,10 @@ import { watcherHandlers } from "./socket-watchers.ts";
 const pollMs = 100;
 
 /**
- * The pauses before a build of the draft that stopped at a bound
- * (`page.build_slow`) is built again while a page follows it, one per
- * try: each build is a whole compile, so a few, each longer. Past them,
- * its pages are told it didn't build.
+ * The pauses before a pass builds again the draft whose build stopped at
+ * a bound (`page.build_slow`) while a page follows it, one per try
+ * (`#buildsAgain`): each build is a whole compile, so a few, each longer.
+ * Past them, its pages are told it didn't build.
  */
 const slowRetryMs = [1000, 2000, 4000] as const;
 
@@ -317,13 +317,8 @@ export class AppPreview extends CoreObject {
   #draft: DraftStore | undefined;
   /** The pages that follow the draft (draft-followers.ts). */
   readonly #followers = new DraftFollowers(this.ctx);
-  /** What `#tellBuilt` told the pages last, so a pass that settled nothing new tells nothing. */
-  #toldBuilt: string | undefined;
-  /**
-   * The draft's revision whose build stopped at a bound, how many times
-   * it was built again since, and when it is built next (`#tellBuilt`).
-   */
-  #slowRetry: { revision: number; tries: number; at?: number } | undefined;
+  /** Ends a pass's pause before building again (`#buildsAgain`): a write landed. */
+  #landed: (() => void) | undefined;
   /**
    * Each write's stages in core, by the revision it landed at, for its
    * line (`#revised`): never another write's, a failed one's never kept.
@@ -340,10 +335,7 @@ export class AppPreview extends CoreObject {
 
   /** Sets the object's one alarm for the soonest of its duties: its draft's audit. */
   #wake(): void {
-    wakeFor(this.ctx, [
-      () => this.#draft?.nextWake() ?? null,
-      () => this.#slowRetry?.at ?? null,
-    ]);
+    wakeFor(this.ctx, [() => this.#draft?.nextWake() ?? null]);
   }
 
   /**
@@ -394,6 +386,7 @@ export class AppPreview extends CoreObject {
   async #revised(revision: number): Promise<void> {
     const landed = Date.now();
     this.#followers.tell(revision);
+    this.#landed?.();
     const prepared = await this.prepare();
     const built = prepared?.line;
     // Its write's, kept as the write answered, by now; those of revisions
@@ -528,21 +521,8 @@ export class AppPreview extends CoreObject {
     return await this.#store().claim(live, by, claimed);
   }
 
-  /**
-   * Hands what the draft audited to the log, while any is left; builds the
-   * draft again once a build that stopped at a bound is due (`#tellBuilt`);
-   * otherwise, with pages following and no retry pending, brings what they
-   * hear up to the draft (`#resume`): an object just started has lost the
-   * retry it was waiting for.
-   */
+  /** Hands what the draft audited to the log, while any is left. */
   override async alarm(): Promise<void> {
-    const retry = this.#slowRetry;
-    if (retry?.at !== undefined && retry.at <= Date.now()) {
-      delete retry.at;
-      this.ctx.waitUntil(this.prepare());
-    } else if (retry === undefined && this.#followers.followed()) {
-      this.ctx.waitUntil(this.#resume());
-    }
     await this.#store().drainAudit(loneNotesPerDrain);
   }
 
@@ -550,13 +530,11 @@ export class AppPreview extends CoreObject {
    * A page of the person the request names follows the App's draft
    * (draft-followers.ts): core's Worker's socket, once core checked they
    * build the App (drafts-rpc.ts). What it hears is brought up to the
-   * draft (`#resume`), unless a retry is pending, which tells it.
+   * draft (`#resume`).
    */
   override fetch(request: Request): Response {
     const followed = this.#followers.follow(request);
-    if (this.#slowRetry === undefined) {
-      this.ctx.waitUntil(this.#resume());
-    }
+    this.ctx.waitUntil(this.#resume());
     return followed;
   }
 
@@ -565,10 +543,12 @@ export class AppPreview extends CoreObject {
    * page follows it: what was built while none followed (a version gone
    * live under a draft that changes nothing, whose build ran only while a
    * page followed, `activated`), and what an object restarted (a deploy,
-   * an eviction) lost of a build under way. The build kept, when it is the
-   * draft as it is now and this release didn't refuse it, is told again,
-   * which the pages that heard it already take once; built again by
-   * nobody, a release's build too (`opened`). Anything else is built.
+   * an eviction, which closes the pages' sockets, so they follow again)
+   * lost of a build under way, or of its pauses before it is built again
+   * (`#buildsAgain`). The build kept, when it is the draft as it is now
+   * and this release didn't refuse it, is told, which is nothing when it
+   * is what the pages heard last; built again by nobody, a release's
+   * build too (`opened`). Anything else is built.
    */
   async #resume(): Promise<void> {
     if (this.#results.discarded || draftErased(this.ctx.storage)) {
@@ -1219,28 +1199,64 @@ export class AppPreview extends CoreObject {
       this.#dropBuilt();
     }
     return await this.#results.prepare(async () => {
-      let prepared: Prepared | undefined;
-      try {
-        prepared = await this.#prepareNow();
-      } catch (error) {
-        // The draft or its staging couldn't be read: the next to ask builds.
-        log.warn("preview.unprepared", {
-          appId: this.#app,
-          ...errorFields(error),
-        });
-        const { revision } = this.#stored();
-        prepared = {
-          line: { appId: this.#app, revision, outcome: "unread" },
-          answer: {
-            revision,
-            outcome: "unchecked",
-            builds: unchecked("The draft couldn't be read now: check again."),
-          },
-        };
+      let prepared = await this.#buildNow();
+      for (const pause of slowRetryMs) {
+        // oxlint-disable-next-line no-await-in-loop -- one pause, then one build, at a time
+        if (!(await this.#buildsAgain(pause))) {
+          break;
+        }
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        prepared = await this.#buildNow();
       }
       await this.#tellBuilt();
       return prepared;
     });
+  }
+
+  /** A pass's build (`#prepareNow`), never throwing: one whose draft or staging couldn't be read says so. */
+  async #buildNow(): Promise<Prepared | undefined> {
+    try {
+      return await this.#prepareNow();
+    } catch (error) {
+      // The draft or its staging couldn't be read: the next to ask builds.
+      log.warn("preview.unprepared", {
+        appId: this.#app,
+        ...errorFields(error),
+      });
+      const { revision } = this.#stored();
+      return {
+        line: { appId: this.#app, revision, outcome: "unread" },
+        answer: {
+          revision,
+          outcome: "unchecked",
+          builds: unchecked("The draft couldn't be read now: check again."),
+        },
+      };
+    }
+  }
+
+  /**
+   * Whether the pass builds the draft again, after `pause`: its build
+   * stopped at a bound (`page.build_slow`, not its code's own failure)
+   * while a page follows, and no write landed in the pause, which ends it
+   * at once and is built by the pass after.
+   */
+  async #buildsAgain(pause: number): Promise<boolean> {
+    const { revision } = this.#stored();
+    const failed = this.#results.failure(revision);
+    if (failed === undefined || failed.own || !this.#followers.followed()) {
+      return false;
+    }
+    const landed = Promise.withResolvers<null>();
+    this.#landed = () => {
+      landed.resolve(null);
+    };
+    try {
+      await Promise.race([scheduler.wait(pause), landed.promise]);
+    } finally {
+      this.#landed = undefined;
+    }
+    return this.#stored().revision === revision;
   }
 
   /**
@@ -1249,14 +1265,13 @@ export class AppPreview extends CoreObject {
    * open frame takes it without asking: the build kept, once it is the
    * draft as it is now (`#builtFor`); or why the draft's own code doesn't
    * build, its frames keeping the last build that did; nothing while it
-   * builds. A build that stopped at a bound (`page.build_slow`) is built
-   * again a few times while a page follows (`slowRetryMs`), its pages told
-   * only once those are spent. Told once per build or failure, so a pass
-   * that settled nothing new tells nothing; a restart may tell the same
-   * again, which a page takes once (web's preview-updates.ts). What a
-   * write landed while it looked is that write's pass's to tell. Never
-   * throws: a telling lost is told by the next pass, or read as the page
-   * follows again.
+   * builds. A build that stopped at a bound (`page.build_slow`) is told
+   * once the pass built it again a few times (`#buildsAgain`). The same as
+   * the latest telling is told nobody (draft-followers.ts), so a pass that
+   * settled nothing new tells nothing, after a restart too. What a write
+   * landed while it looked is that write's pass's to tell. Never throws: a
+   * telling lost is told by the next pass, or read as the page follows
+   * again.
    */
   async #tellBuilt(): Promise<void> {
     if (this.#results.discarded || draftErased(this.ctx.storage)) {
@@ -1266,73 +1281,26 @@ export class AppPreview extends CoreObject {
       const { revision } = this.#stored();
       const failed = this.#results.failure(revision);
       const kept = await this.#kept();
-      let told: { key: string; preview: PreviewTold } | undefined;
+      let told: PreviewTold | undefined;
       if (
         failed?.own !== true &&
         kept !== undefined &&
         (await this.#builtFor(kept, revision))
       ) {
+        told = { refresh: kept.refresh };
+      } else if (failed !== undefined) {
         told = {
-          key: `${String(revision)} ${kept.artifact}`,
-          preview: { refresh: kept.refresh },
-        };
-      } else if (
-        failed !== undefined &&
-        !this.#retryingSlow(revision, failed)
-      ) {
-        const code = isExpectedError(failed.error)
-          ? failed.error.code
-          : "error";
-        told = {
-          key: `${String(revision)} ${code}`,
-          preview: { failed: code },
+          failed: isExpectedError(failed.error) ? failed.error.code : "error",
         };
       }
       // A newer write landed as it looked: never told over that one's.
-      if (
-        told === undefined ||
-        told.key === this.#toldBuilt ||
-        this.#stored().revision !== revision
-      ) {
+      if (told === undefined || this.#stored().revision !== revision) {
         return;
       }
-      this.#toldBuilt = told.key;
-      // Whatever was retried is settled now: a build, or why there is none.
-      if (this.#slowRetry !== undefined) {
-        this.#slowRetry = undefined;
-        this.#wake();
-      }
-      this.#followers.tell(revision, told.preview);
+      this.#followers.tell(revision, told);
     } catch (error) {
       log.warn("preview.untold", { appId: this.#app, ...errorFields(error) });
     }
-  }
-
-  /**
-   * Whether the draft at `revision`, whose build `failed`, is built again
-   * by itself: a build that stopped at a bound (not its code's own
-   * failure), while a page follows and tries are left (`slowRetryMs`).
-   * Sets the object's alarm for the next try.
-   */
-  #retryingSlow(revision: number, failed: { own: boolean }): boolean {
-    if (failed.own || !this.#followers.followed()) {
-      return false;
-    }
-    const retry =
-      this.#slowRetry?.revision === revision
-        ? this.#slowRetry
-        : { revision, tries: 0 };
-    const pause = slowRetryMs[retry.tries];
-    if (pause === undefined) {
-      return false;
-    }
-    this.#slowRetry = {
-      revision,
-      tries: retry.tries + 1,
-      at: Date.now() + pause,
-    };
-    this.#wake();
-    return true;
   }
 
   /**
