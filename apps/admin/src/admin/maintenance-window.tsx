@@ -49,8 +49,8 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import { useState } from "react";
 
-import { deployOutsideWindowFn, setWindowFn } from "../rollout/functions.ts";
 import { thenRefresh } from "../use-action.ts";
+import { deployOutsideWindowFn, setWindowFn } from "./deployer-acts.ts";
 import type { Refresh } from "./setup-actions.tsx";
 import { Actions, Failure, FormStack, Group } from "./setup-parts.tsx";
 import { useRolloutAction } from "./use-rollout-action.ts";

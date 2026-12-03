@@ -10,6 +10,7 @@ import { env } from "cloudflare:workers";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { setSealedSecretFn } from "../src/admin/deployer-acts.ts";
 import {
   fetchPlatform,
   fetchClientGrid,
@@ -20,7 +21,6 @@ import {
   fetchProvisioningProgress,
 } from "../src/admin/deployer-reads.ts";
 import { slackAppManifest } from "../src/admin/slack-app.ts";
-import { setSealedSecretFn } from "../src/clients/functions.ts";
 import {
   fetchClientAdmin,
   fetchClientAdmins,

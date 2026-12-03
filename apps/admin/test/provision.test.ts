@@ -1,24 +1,27 @@
+import { provisionInputSchema } from "@grasp-os/shared/deployer/organizations";
+import type { ProvisionInput } from "@grasp-os/shared/deployer/organizations";
 import { notStartedWords } from "@grasp-os/shared/deployer/stop-words";
 import { env } from "cloudflare:workers";
 import { asc, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  discardClientFn,
+  placeAndProvisionFn,
+  startClient,
+} from "../src/admin/deployer-acts.ts";
+import { setStripeCustomerFn } from "../src/billing/functions.ts";
+import {
   auditEvents,
   clientProvisions,
   clients,
   orgLinks,
 } from "../src/db/schema.ts";
-import { placeAndProvisionFn } from "../src/hosting/functions.ts";
-import {
-  createClient,
-  provisionInputSchema,
-} from "../src/provision/control.ts";
-import type { ProvisionInput } from "../src/provision/control.ts";
-import { startClient } from "../src/provision/functions.ts";
+import { deployer } from "../src/deployer.ts";
+import { createClient } from "../src/provision/control.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
-import { mockAccess } from "./access.ts";
+import { accessJwt, mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { db, onChannel, release, staff } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";
@@ -55,6 +58,9 @@ const inputOf = (input: Partial<ProvisionInput> = {}): ProvisionInput => ({
   clientId: `client-${crypto.randomUUID().slice(0, 8)}`,
   name: "Acme",
   signIn,
+  onboarding: "full",
+  hosting: "grasp_cloud",
+  jurisdiction: "eu",
   ...input,
 });
 
@@ -77,16 +83,6 @@ const codeOf = async (promise: Promise<unknown>): Promise<unknown> => {
     await promise;
   } catch (error) {
     return error instanceof Error && "code" in error ? error.code : "thrown";
-  }
-  return "resolved";
-};
-
-/** What `promise` was refused with, as its message, or `resolved`. */
-const messageOf = async (promise: Promise<unknown>): Promise<string> => {
-  try {
-    await promise;
-  } catch (error) {
-    return error instanceof Error ? error.message : "thrown";
   }
   return "resolved";
 };
@@ -262,6 +258,88 @@ describe("adding a client", () => {
     });
   });
 
+  it("says it's added and being set up, and what to check, when the links left for its id can't be cleared", async () => {
+    const input = inputOf();
+    await db
+      .insert(orgLinks)
+      .values({ clientId: input.clientId, stripeCustomerId: "cus_leftover" });
+    // The admin's database refusing to clear them, for this id alone.
+    const trigger = `hold_links_${input.clientId.replaceAll("-", "_")}`;
+    await env.DB.prepare(
+      `CREATE TRIGGER ${trigger} BEFORE DELETE ON org_links WHEN old.client_id = '${input.clientId}' BEGIN SELECT RAISE(ABORT, 'held by the test'); END`
+    ).run();
+
+    let result: unknown;
+    try {
+      result = await withoutStage(
+        async () =>
+          await callServerFn(startClient, input, { email: staff.email })
+      );
+    } finally {
+      await env.DB.prepare(`DROP TRIGGER ${trigger}`).run();
+    }
+
+    const row = await clientRow(input.clientId);
+    expect({ result, status: row?.status }).toStrictEqual({
+      result: { clientId: input.clientId, refused: "links_not_cleared" },
+      status: "provisioning",
+    });
+  });
+
+  it("shows a discarded organization's links nowhere, starts one given its id again unlinked, and keeps the links saved for that one", async () => {
+    const input = inputOf();
+    const add = async () =>
+      await withoutStage(
+        async () =>
+          await callServerFn(startClient, input, { email: staff.email })
+      );
+    const link = async (customerId: string) =>
+      await callServerFn(
+        setStripeCustomerFn,
+        { clientId: input.clientId, customerId },
+        { email: staff.email }
+      );
+    const linksOf = async () =>
+      await db
+        .select({ customerId: orgLinks.stripeCustomerId })
+        .from(orgLinks)
+        .where(eq(orgLinks.clientId, input.clientId));
+    // What the admin shows organizations from, links included.
+    const shown = async () =>
+      await deployer(env).read(await accessJwt(staff.email), {
+        kind: "grid",
+        clientId: input.clientId,
+      });
+
+    await add();
+    await link("cus_FirstCompany1");
+    const discarded = await callServerFn(
+      discardClientFn,
+      { clientId: input.clientId },
+      { email: staff.email }
+    );
+    const afterDiscard = await shown();
+    const again = await add();
+    const linksAgain = await linksOf();
+    const relinked = await link("cus_NextCompany22");
+
+    expect({
+      discarded,
+      afterDiscard,
+      again,
+      linksAgain,
+      relinked,
+      kept: await linksOf(),
+    }).toStrictEqual({
+      discarded: { refused: null },
+      afterDiscard: { answer: [] },
+      again: { clientId: input.clientId, refused: null },
+      linksAgain: [],
+      relinked: { changed: true, refused: null },
+      kept: [{ customerId: "cus_NextCompany22" }],
+    });
+  });
+
   it("keeps the onboarding staff chose for it, and none for the whole onboarding", async () => {
     const chosen = inputOf();
     const whole = inputOf();
@@ -341,15 +419,18 @@ describe("adding a client", () => {
 
   it("refuses, recording nothing, an admin without a domain or the sign-in's OAuth app, an id that can't be a hostname, a sign-in no admin can use and an Attio id that isn't one", async () => {
     const input = inputOf();
-    const reserved = await messageOf(
-      createClient(env, staff, { ...input, clientId: "www" })
-    );
-    const admins = await messageOf(
-      createClient(env, staff, {
-        ...input,
-        signIn: { ...signIn, admins: ["ada@elsewhere.test"] },
-      })
-    );
+    const staffToken = await accessJwt(staff.email);
+    // As the deployer reads a command, whoever sends it.
+    const reserved = await deployer(env).act(staffToken, {
+      kind: "createOrganization",
+      ...input,
+      clientId: "www",
+    });
+    const admins = await deployer(env).act(staffToken, {
+      kind: "createOrganization",
+      ...input,
+      signIn: { ...signIn, admins: ["ada@elsewhere.test"] },
+    });
 
     expect({
       domain: await codeOf(
@@ -359,8 +440,8 @@ describe("adding a client", () => {
       app: await codeOf(
         createClient({ ...env, GOOGLE_CLIENT_ID: "" }, staff, input)
       ),
-      reserved: reserved.includes("a reserved name"),
-      admins: admins.includes("ada@elsewhere.test can't sign in"),
+      reserved,
+      admins,
       attio: await codeOf(
         callServerFn(
           startClient,
@@ -373,8 +454,8 @@ describe("adding a client", () => {
     }).toStrictEqual({
       domain: "domain_not_set",
       app: "sign_in_app_missing",
-      reserved: true,
-      admins: true,
+      reserved: { refused: "invalid_command" },
+      admins: { refused: "invalid_command" },
       attio: "thrown",
       row: undefined,
       audited: [],

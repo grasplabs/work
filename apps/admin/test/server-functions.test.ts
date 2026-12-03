@@ -9,17 +9,15 @@ import {
   rotateSecretsFn,
   setSealedSecretFn,
   setSignInFn,
-} from "../src/clients/functions.ts";
-import { act, adminDatabase } from "../src/db/act.ts";
-import { auditEvents, channels, clients } from "../src/db/schema.ts";
-import { setMaintenanceWindow } from "../src/rollout/channels.ts";
-import {
   deployOutsideWindowFn,
   pinClientFn,
   promoteReleaseFn,
   setChannelFn,
   setWindowFn,
-} from "../src/rollout/functions.ts";
+} from "../src/admin/deployer-acts.ts";
+import { act, adminDatabase } from "../src/db/act.ts";
+import { auditEvents, channels, clients } from "../src/db/schema.ts";
+import { setMaintenanceWindow } from "../src/rollout/channels.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";

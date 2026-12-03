@@ -68,10 +68,9 @@ import type { ReactNode } from "react";
 
 import { overBars, signalsOf } from "../clients/stephen-signals.ts";
 import type { StephenSignals } from "../clients/stephen-signals.ts";
-import { retryProvisioningFn } from "../hosting/functions.ts";
-import { retryClientFn } from "../rollout/functions.ts";
 import { thenRefresh, useAction } from "../use-action.ts";
 import { aiStatusLine, graspAiLine } from "./ai-status-words.ts";
+import { retryProvisioningFn, retryClientFn } from "./deployer-acts.ts";
 import { fetchDrift } from "./deployer-reads.ts";
 import { UnreadSection } from "./failure.tsx";
 import { formatTime } from "./format.ts";

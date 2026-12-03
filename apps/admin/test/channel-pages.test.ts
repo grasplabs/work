@@ -4,6 +4,10 @@ import { and, eq, ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  promoteReleaseFn,
+  resumeRolloutFn,
+} from "../src/admin/deployer-acts.ts";
+import {
   auditEvents,
   channels,
   clientDeploys,
@@ -11,7 +15,6 @@ import {
   rollouts,
 } from "../src/db/schema.ts";
 import { RELEASE_LIST_LIMIT } from "../src/releases/queries.ts";
-import { promoteReleaseFn, resumeRolloutFn } from "../src/rollout/functions.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { promote, releaseToEdge } from "./edge.ts";

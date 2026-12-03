@@ -10,6 +10,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { retryProvisioningFn } from "../src/admin/deployer-acts.ts";
 import { clientGrid } from "../src/clients/grid.ts";
 import {
   alerts,
@@ -24,7 +25,6 @@ import {
   markNeedsAttention,
   needsAttentionAction,
 } from "../src/hosting/attention.ts";
-import { retryProvisioningFn } from "../src/hosting/functions.ts";
 import {
   reconcileClient,
   reconcileProvisioning,
@@ -84,6 +84,8 @@ const added = async (
 ): Promise<string> =>
   await createClient(env, staff, {
     hosting,
+    jurisdiction: "eu",
+    onboarding: "full",
     clientId: `acme-${crypto.randomUUID().slice(0, 8)}`,
     name: "Acme",
     signIn: {

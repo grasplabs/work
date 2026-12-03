@@ -18,6 +18,10 @@ import type {
   SettingsErrorCode,
   StaffWindow,
   SealedSecretName,
+  SealedSecretInput,
+  SignInInput,
+  StaffWindowInput,
+  TeamsBotInput,
 } from "@grasp-os/shared/deployer/organizations";
 import {
   adminUnreachable,
@@ -49,17 +53,6 @@ export class SettingsError extends Error {
     this.code = code;
   }
 }
-
-const clientIdSchema = z.string().min(1);
-
-/**
- * A sign-in as the page sends it, checked here rather than by the server
- * function's validator, so a refusal comes back as its code.
- */
-export const signInInputSchema = z.object({
-  clientId: clientIdSchema,
-  signIn: z.unknown(),
-});
 
 /** Throws `unknown_client` unless the admin has client `clientId`. */
 const assertClient = async (
@@ -129,10 +122,10 @@ const clientKey = async (env: Env): Promise<string | null> => {
 export const setSignIn = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof signInInputSchema>
+  input: SignInInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, signIn } = signInInputSchema.parse(input);
+  const { clientId, signIn } = input;
   const parsed = clientSignInSchema.safeParse(signIn);
   if (!parsed.success) {
     const unreachable = parsed.error.issues.some(
@@ -200,17 +193,6 @@ export const setSignIn = async (
     }
   );
 };
-
-/**
- * A secret to seal as the page sends it: its value checked here rather
- * than by the server function's validator, so a refusal comes back as its
- * code and never carries the value back with it.
- */
-export const sealedSecretInputSchema = z.object({
-  clientId: clientIdSchema,
-  name: z.enum(clientSealedSecrets.name.enumValues),
-  value: z.unknown(),
-});
 
 /**
  * A secret's value: printable ASCII without spaces, as Entra's client
@@ -317,10 +299,10 @@ const writeSealed = async (
 export const setSealedSecret = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof sealedSecretInputSchema>
+  input: SealedSecretInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, name, value } = sealedSecretInputSchema.parse(input);
+  const { clientId, name, value } = input;
   const trimmed = typeof value === "string" ? value.trim() : "";
   if (!isSecretOf(name, trimmed)) {
     throw new SettingsError(
@@ -350,16 +332,6 @@ export const setSealedSecret = async (
 };
 
 /**
- * A Teams bot as the page sends it, checked here rather than by the
- * server function's validator, so a refusal comes back as its code. Null
- * takes the bot away.
- */
-export const teamsBotInputSchema = z.object({
-  clientId: clientIdSchema,
-  bot: z.unknown(),
-});
-
-/**
  * Sets client `clientId`'s Teams bot (src/clients/teams-bot.ts), or takes
  * it away with null, as `staff`: audited (`client.teams_bot`, with the
  * bot's app id, tenant and secret's expiry, none of them secret) and
@@ -372,10 +344,10 @@ export const teamsBotInputSchema = z.object({
 export const setTeamsBot = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof teamsBotInputSchema>
+  input: TeamsBotInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, bot } = teamsBotInputSchema.parse(input);
+  const { clientId, bot } = input;
   const parsed = bot === null ? null : teamsBotSchema.safeParse(bot);
   if (parsed !== null && !parsed.success) {
     throw new SettingsError(
@@ -419,17 +391,6 @@ export const setTeamsBot = async (
   );
 };
 
-/**
- * A staff window as the page asks for it: how many days from now, at most
- * seven, and what it lets Grasp's staff reach (the onboarding alone,
- * unless staff ask for everything).
- */
-export const staffWindowInputSchema = z.object({
-  clientId: clientIdSchema,
-  days: z.unknown(),
-  scope: z.unknown().optional(),
-});
-
 const staffWindowAskSchema = z.object({
   days: z.int().min(1).max(staffWindowMaxDays),
   scope: z.enum(["full", "onboarding"]).default("onboarding"),
@@ -449,11 +410,11 @@ const staffWindowAskSchema = z.object({
 export const openStaffWindow = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof staffWindowInputSchema>,
+  input: StaffWindowInput,
   now: Date = new Date()
 ): Promise<StaffWindow> => {
   const db = adminDatabase(env.DB);
-  const { clientId, ...ask } = staffWindowInputSchema.parse(input);
+  const { clientId, ...ask } = input;
   const asked = staffWindowAskSchema.safeParse(ask);
   if (!asked.success) {
     throw new SettingsError(
@@ -514,10 +475,9 @@ export const openStaffWindow = async (
 export const closeStaffWindow = async (
   env: Env,
   staff: Staff,
-  input: { clientId: string }
+  { clientId }: { clientId: string }
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const clientId = clientIdSchema.parse(input.clientId);
   await assertClient(db, clientId);
   const now = new Date();
   return await actIfChanged(

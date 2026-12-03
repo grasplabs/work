@@ -4,6 +4,13 @@ import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  deletePlacedClientFn,
+  discardClientFn,
+  offboardPlacedClientFn,
+  placeAndProvisionFn,
+  pinClientFn,
+} from "../src/admin/deployer-acts.ts";
+import {
   fetchClientGrid,
   fetchClientHosting,
   fetchOffboardedClients,
@@ -20,17 +27,10 @@ import {
 } from "../src/db/schema.ts";
 import { DiscardError, discardClient } from "../src/hosting/discard.ts";
 import {
-  deletePlacedClientFn,
-  discardClientFn,
-  offboardPlacedClientFn,
-  placeAndProvisionFn,
-} from "../src/hosting/functions.ts";
-import {
   allocateClientResources,
   placeClient,
 } from "../src/hosting/inventory.ts";
 import { getClientHosting } from "../src/hosting/placement.ts";
-import { pinClientFn } from "../src/rollout/functions.ts";
 import { claimRun } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";

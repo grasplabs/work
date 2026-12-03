@@ -53,6 +53,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import type { LiveStatus, Reach } from "../clients/org-live.ts";
+import { thenRefresh } from "../use-action.ts";
+import { ChangeDialog } from "./change-dialog.tsx";
 import {
   applySettingsFn,
   closeStaffWindowFn,
@@ -61,11 +64,9 @@ import {
   setSealedSecretFn,
   setSignInFn,
   setTeamsBotFn,
-} from "../clients/functions.ts";
-import type { LiveStatus, Reach } from "../clients/org-live.ts";
-import { pinClientFn, setChannelFn } from "../rollout/functions.ts";
-import { thenRefresh } from "../use-action.ts";
-import { ChangeDialog } from "./change-dialog.tsx";
+  pinClientFn,
+  setChannelFn,
+} from "./deployer-acts.ts";
 import { fetchClientLive, fetchTeamsPackageFn } from "./deployer-reads.ts";
 import { formatTime } from "./format.ts";
 import { Actions, Facts, Failure, FormStack, Group } from "./setup-parts.tsx";

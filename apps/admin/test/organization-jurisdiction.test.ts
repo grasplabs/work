@@ -5,6 +5,10 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import {
+  placeAndProvisionFn,
+  startClient,
+} from "../src/admin/deployer-acts.ts";
 import { fetchClientHosting } from "../src/admin/deployer-reads.ts";
 import { cloudflareApi } from "../src/cloudflare/api.ts";
 import {
@@ -15,12 +19,10 @@ import {
 } from "../src/db/schema.ts";
 import { signInApps } from "../src/deploy/context.ts";
 import type { DeploySecrets } from "../src/deploy/secrets.ts";
-import { placeAndProvisionFn } from "../src/hosting/functions.ts";
 import {
   runClientProvision,
   startClientProvision,
 } from "../src/hosting/operation.ts";
-import { startClient } from "../src/provision/functions.ts";
 import { claimRun } from "../src/runners.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
