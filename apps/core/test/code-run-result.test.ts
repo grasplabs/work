@@ -132,7 +132,7 @@ describe("a run's result", () => {
     });
 
     // A long run of written backslashes before other text, cut after it:
-    // kept as written, the cut never searched from each backslash again.
+    // kept as written, in linear time.
     const run = "\\".repeat(30_000);
     const { returned: afterRun } = readResult(
       describeRun({
@@ -141,15 +141,33 @@ describe("a run's result", () => {
       })
     );
 
+    // A value of nothing but written backslashes, or of control
+    // characters each shown as an escape, cut: as much as fits stays.
+    const [backslashes, controls] = ["\\", "\u0001"].map((each) => {
+      const text = describeRun({
+        status: "completed",
+        result: JSON.stringify(each.repeat(codeLimits.outputBytes)),
+      });
+      const { returned } = readResult(text);
+      return {
+        kept: typeof returned === "string" ? returned.slice(0, 15) : returned,
+        full: utf8Bytes(text) > codeLimits.outputBytes - 32,
+      };
+    });
+
     expect({
       cuts,
       afterRun:
         typeof afterRun === "string" &&
         afterRun.startsWith(`${run}xy`) &&
         /^y+$/u.test(afterRun.slice(run.length + 1)),
+      backslashes,
+      controls,
     }).toStrictEqual({
       cuts: Array.from({ length: 10 }, () => ""),
       afterRun: true,
+      backslashes: { kept: "\\".repeat(15), full: true },
+      controls: { kept: String.raw`\u{1}`.repeat(3), full: true },
     });
   });
 

@@ -1272,12 +1272,12 @@ const cutForJson = (text: string, bytes: number): string => {
   // A character past U+FFFF starting at the last unit kept is cut in two.
   const split = (text.codePointAt(low - 1) ?? 0) > 0xff_ff;
   const kept = text.slice(0, split ? low - 1 : low);
-  // An escape cut short, `\u{E00`, would read as another character.
-  // Matched only from the first backslash of a run: tried from each, a
-  // long run before other text would take quadratic time.
+  // An escape cut short, `\u{E00`, would read as another character: its
+  // one backslash goes, and what of `u{` and its digits follows, never
+  // the written backslashes before it.
   return kept.length === text.length
     ? kept
-    : kept.replace(/(?<!\\)\\+(?:u(?:\{[0-9A-F]*)?)?$/u, "");
+    : kept.replace(/\\(?:u(?:\{[0-9A-F]*)?)?$/u, "");
 };
 
 /**
