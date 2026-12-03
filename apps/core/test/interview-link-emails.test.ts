@@ -352,11 +352,12 @@ describe("the interview link emails", () => {
     });
   });
 
-  it("never tell the company's admin whether someone finished, and are sent again to the address the admin corrected", async () => {
+  it("never tell the company's admin whether someone finished, remind nobody at an address that bounced, and are sent again to the address the admin corrected", async () => {
     const { api } = await signedInApi(idp, "admin");
     const store = onboardingStore(env);
     const start = startMonday();
-    // Uli finishes; Uma doesn't, and her reminder fails; Ute's link fails.
+    // Uli finishes; Uma doesn't, and her reminder fails; Ute's link fails,
+    // so Grasp reminds her of nothing until it reached her.
     // Confirmed: new people on a list saved while a plan is set wait.
     await api.onboarding.confirmRoster({
       teams: [{ id: "fin", name: "Finance", lead: null }],
@@ -372,12 +373,10 @@ describe("the interview link emails", () => {
       assessment: true,
       council: "none",
     });
-    // Ute's reminder fails too: it goes to the same address.
     const mail = await captureMail(
       store,
       "sent",
       "sent",
-      "E_RECIPIENT_SUPPRESSED",
       "E_RECIPIENT_SUPPRESSED",
       "E_RECIPIENT_SUPPRESSED"
     );
@@ -437,6 +436,10 @@ describe("the interview link emails", () => {
       ({ action }) => action === "onboarding.mail.resent"
     );
     const afterAgain = await told();
+    // Her link reached her: Grasp's reminder, its wait long passed, goes
+    // on the next run.
+    const remindedNext = await store.remindDue(morning(start, 4));
+    await store.deliverMail(Date.parse(morning(start, 4)));
     // Emailed links aren't the admin's to send (`fresh`); Ute's failed, so hers is.
     const unfinished = { team: "Finance", out: true };
     expect({
@@ -449,6 +452,7 @@ describe("the interview link emails", () => {
       ]),
       names: JSON.stringify(resent).includes("ute"),
       reminded,
+      remindedNext,
       tried: mail.tried.map(whichTo),
       again: mail.sent.slice(sentBefore).map(whichTo),
       afterLinks,
@@ -459,17 +463,17 @@ describe("the interview link emails", () => {
       noAddress: "onboarding.no_address",
       resent: [["staff", { type: "onboarding", id: "onboarding" }, {}]],
       names: false,
-      reminded: ["uma", "ute"],
+      reminded: ["uma"],
+      remindedNext: ["ute"],
       tried: [
         ["uli@acme.test", "link"],
         ["uma@acme.test", "link"],
         ["ute@acme.test", "link"],
         ["uma@acme.test", "reminder"],
-        ["ute@acme.test", "reminder"],
         ["ute@acme-mail.test", "link"],
         ["ute@acme-mail.test", "reminder"],
       ],
-      // Both of hers, to the address the admin corrected.
+      // Her link, then her reminder, to the address the admin corrected.
       again: [
         ["ute@acme-mail.test", "link"],
         ["ute@acme-mail.test", "reminder"],
@@ -487,7 +491,7 @@ describe("the interview link emails", () => {
       },
       staffSaw: [
         ["uma", "reminder"],
-        ["ute", "reminder"],
+        ["ute", "link"],
       ],
       afterAgain: { ...unfinished, fresh: false, mailFailed: false },
     });
@@ -500,10 +504,11 @@ describe("the interview link emails", () => {
     const today = new Date().toISOString().slice(0, 10);
     const yesterday = addDays(today, -1);
     // Every reminder fails. Then Pam finishes, Pat withdraws, Pia deletes
-    // her interview; Pol's link had failed too and he is still owed it;
-    // Peg is sent hers again and finishes before it goes. In the order
-    // their mails go: by the roster for links, by id for reminders. Pip
-    // withdraws before reminder day: never reminded at all.
+    // her interview; Peg is sent hers again and finishes before it goes.
+    // Pol's link failed, so Grasp's reminder waits until it reached him: it
+    // goes on the run after staff send his link again. In the order their
+    // mails go: by the roster for links, by id for reminders. Pip withdraws
+    // before reminder day: never reminded at all.
     const [pam, pat, pia, pol, peg, pip] = ["pa", "pb", "pc", "pd", "pe", "pf"];
     const owed = [pam, pat, pia, pol, peg];
     const people = [...owed, pip];
@@ -516,7 +521,7 @@ describe("the interview link emails", () => {
       "E_RECIPIENT_SUPPRESSED",
       "sent",
       "sent",
-      ...owed.map(() => "E_RECIPIENT_SUPPRESSED"),
+      ...owed.filter((id) => id !== pol).map(() => "E_RECIPIENT_SUPPRESSED"),
       // Peg's, sent again: the service is busy, so it waits.
       "E_RATE_LIMIT_EXCEEDED"
     );
@@ -578,16 +583,21 @@ describe("the interview link emails", () => {
     await store.deliverMail(Date.now() + 2 * dayMs);
     const polAgain = await outcome(adminCommands().sendMailAgain(pol));
     await store.deliverMail(Date.now() + 2 * dayMs);
+    const nextRun = `${addDays(today, 6)}T08:00:00.000Z`;
+    const remindedNext = await store.remindDue(nextRun);
+    await store.deliverMail(Date.parse(nextRun));
 
     expect({
       reminded,
+      remindedNext,
       pipReminded,
       notOwed,
       pegAgain,
       polAgain,
       after: mail.tried.slice(triedBefore).map(whichTo),
     }).toStrictEqual({
-      reminded: owed,
+      reminded: owed.filter((id) => id !== pol),
+      remindedNext: [pol],
       pipReminded: null,
       notOwed: [
         "onboarding.reminder_not_owed",
@@ -609,8 +619,9 @@ describe("the interview link emails", () => {
     const { api } = await signedInApi(idp, "admin");
     const store = onboardingStore(env);
     const start = startMonday();
-    // Vic's link fails; the admin puts his address right before reminder
-    // day, so the reminder reaches him.
+    // Vic's link fails; the admin puts his address right on the list and
+    // nudges his team, so a reminder reaches him (Grasp's own never
+    // follows a link that bounced).
     const mail = await captureMail(store, "E_RECIPIENT_SUPPRESSED");
     const vicAt = async (email: string) =>
       await api.onboarding.confirmRoster({
@@ -627,7 +638,13 @@ describe("the interview link emails", () => {
     await store.releaseDue(morning(start));
     await store.deliverMail(Date.parse(morning(start)));
     await vicAt("vic@acme-mail.test");
-    await store.remindDue(morning(start, 3));
+    const own = await store.remindDue(morning(start, 3));
+    const { roster: listed } = await store.view();
+    await store.nudge(
+      listed?.teams[0]?.id ?? "",
+      { type: "system" },
+      morning(start, 3)
+    );
     await store.deliverMail(Date.parse(morning(start, 3)));
     /** What the admin and staff are told of Vic's mail. */
     const told = async () => {
@@ -645,10 +662,12 @@ describe("the interview link emails", () => {
     await store.deliverMail(Date.parse(morning(start, 3)));
     const after = await told();
     expect({
+      own,
       tried: mail.tried.map(whichTo),
       before,
       after,
     }).toStrictEqual({
+      own: [],
       tried: [
         ["vic@acme.test", "link"],
         ["vic@acme-mail.test", "reminder"],

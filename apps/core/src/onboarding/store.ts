@@ -7895,9 +7895,11 @@ export class Onboarding extends CoreObject {
     if (roster === null) {
       return [];
     }
-    // Only to whom their link reached: a link mail of Grasp's went (or
-    // bounced, which the admin is told of), or the admin marked it sent.
-    // A link still the admin's to send gets none by itself.
+    // Only to whom their link reached: a link mail of Grasp's went, or the
+    // admin marked it sent. A link still the admin's to send, or whose
+    // mail bounced, gets none by itself: never to an address known to
+    // bounce. Once the admin corrects it and the link mail goes, the next
+    // run reminds them.
     const mails = this.#linkMails();
     return this.#owedReminders(roster)
       .filter(
@@ -7905,8 +7907,7 @@ export class Onboarding extends CoreObject {
           link.remindedAt === null &&
           dayOf(now) >=
             addWorkingDays(dayOf(link.sentAt), remindAfterWorkingDays) &&
-          (link.takenAt !== null ||
-            (mails.has(link.person) && mails.get(link.person) !== "queued"))
+          (link.takenAt !== null || mails.get(link.person) === "sent")
       )
       .map(({ person, sentAt }) => ({ person, sentAt }));
   }
