@@ -311,3 +311,80 @@ describe("a program's process past its memory, or idle", () => {
     }
   }, 120_000);
 });
+
+describe("the pool's places, kept processes holding some", () => {
+  let on: Awaited<ReturnType<typeof stack>>;
+
+  beforeAll(async () => {
+    // Two places: two kept processes fill them.
+    on = await stack({ processes: 2 });
+  }, 120_000);
+
+  afterAll(async () => {
+    await on.supervisor.stop();
+    cleanUp();
+  });
+
+  /** Keeps a process for `key`, as its call ends. */
+  const keepOne = async (key: string): Promise<void> => {
+    await on.served("a", key);
+    await vi.waitFor(
+      () => {
+        expect(
+          saw(on.logged, "sandbox.program_kept", { program: key })
+        ).toBeTruthy();
+      },
+      { timeout: 10_000 }
+    );
+  };
+
+  /** Keeps a process for `first`, then one for `second`. */
+  const keepFor = async (first: string, second: string): Promise<void> => {
+    await keepOne(first);
+    await keepOne(second);
+  };
+
+  it("starts App code at once with every place held by an idle kept process, which gives its place up", async () => {
+    const first = keyOf("a");
+    const second = keyOf("b");
+    await keepFor(first, second);
+
+    const app = await on.app();
+
+    expect({
+      app: app.status,
+      gaveUp: saw(on.logged, "sandbox.program_replaced", {
+        program: first,
+        why: "place",
+      }),
+    }).toStrictEqual({ app: "ok", gaveUp: true });
+  }, 60_000);
+
+  it("never gives up a kept process while it serves its program's call", async () => {
+    const serving = keyOf("a");
+    const idle = keyOf("b");
+    await keepFor(serving, idle);
+
+    const calling = on.served("a", serving, "slow");
+    // On its kept process, before the App's code asks for a place.
+    await vi.waitFor(
+      () => {
+        expect(
+          saw(on.logged, "sandbox.program_reused", { program: serving })
+        ).toBeTruthy();
+      },
+      { timeout: 10_000 }
+    );
+    const app = await on.app();
+    const call = await calling;
+
+    expect({
+      app: app.status,
+      served: call.served,
+      idleGaveUp: saw(on.logged, "sandbox.program_replaced", {
+        program: idle,
+        why: "place",
+      }),
+    }).toStrictEqual({ app: "ok", served: 2, idleGaveUp: true });
+  }, 60_000);
+});

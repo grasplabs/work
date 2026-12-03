@@ -459,11 +459,7 @@ export const loadAppCompiler = async (
  * and `packageBuilderSettings` give them a Loader isolate.
  */
 export interface PlatformCode {
-  /**
-   * The program and its release (`compiler:<version>`): the name its warm
-   * isolate has in a Loader, and the key a sandbox host keeps it loaded
-   * under between calls.
-   */
+  /** The program and its release (`compiler:<version>`), as its warm isolate is named in a Loader. */
   name: string;
   mainModule: string;
   modules: Record<
@@ -479,48 +475,7 @@ export interface PlatformCode {
  * on-prem, where core hands a program to each sandbox process that keeps
  * it loaded, on that process's first call of it.
  */
-const platformCodeReader = reader<PlatformCode>(true, platformCodeTurns);
-
-/**
- * `code` named for the bytes it is: its name and release, and the start of
- * a SHA-256 over each module's name, type and the SHA-256 of its bytes, in
- * order (each module hashed where it lies: no copy of 30 MB of code in
- * core's isolate). A sandbox host keeps a program loaded under that name,
- * so two codes never share one, whatever their release says (a test's
- * stand-in in a program's place).
- */
-const namedForItsBytes = async (code: PlatformCode): Promise<PlatformCode> => {
-  const encoder = new TextEncoder();
-  const parts = await Promise.all(
-    Object.entries(code.modules).map(async ([name, { type, bytes }]) => {
-      const digest = await crypto.subtle.digest("SHA-256", bytes);
-      const hex = [...new Uint8Array(digest)]
-        .map((byte) => byte.toString(16).padStart(2, "0"))
-        .join("");
-      return `${JSON.stringify(name)} ${type} ${hex}`;
-    })
-  );
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    encoder.encode(parts.join("\n"))
-  );
-  const hex = [...new Uint8Array(digest).subarray(0, 12)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-  return { ...code, name: `${code.name}:${hex}` };
-};
-
-/** The platform code read under `key` (`platformCodeReader`), named for its bytes. */
-const platformCodeRead = async (
-  assets: Fetcher,
-  key: string,
-  read: () => Promise<PlatformCode>
-): Promise<PlatformCode> =>
-  await platformCodeReader(
-    assets,
-    key,
-    async () => await namedForItsBytes(await read())
-  );
+const platformCodeRead = reader<PlatformCode>(true, platformCodeTurns);
 
 /**
  * The App compiler's code, read from core's static assets once per

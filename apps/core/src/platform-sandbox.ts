@@ -115,7 +115,7 @@ import {
 // holding them there would put the compiler in every process of the pool
 // (App code's too), and tie the supervisor to the release's build output.
 // Core hands a program over on the first call of each process that keeps
-// it (its key names its bytes: @grasp-os/compiler `PlatformCode.name`),
+// it (its key names its bytes: `keyOfCode`),
 // and none of it on the calls after, as Cloudflare's Loader asks for a
 // warm isolate's code only to start it (`startAppCompiler`).
 
@@ -528,9 +528,49 @@ const askingForPlace = async <T>(build: () => Promise<T>): Promise<T> => {
   }
 };
 
+/** `bytes` as lowercase hex. */
+const hexOf = (bytes: ArrayBuffer): string =>
+  [...new Uint8Array(bytes)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+
+/** Each program's key, by the code core read for it (kept for the isolate's life). */
+const codeKeys = new WeakMap<PlatformCode, Promise<string>>();
+
+/**
+ * `code`'s key: its name and release, and the start of a SHA-256 over each
+ * module's name, type and the SHA-256 of its bytes, in order (each module
+ * hashed where it lies: no copy of 30 MB of code in core's isolate), so a
+ * sandbox host keeps a program loaded under a name that says what loads,
+ * whatever its release says (a test's stand-in in a program's place).
+ * Made on its program's first call in this isolate, then kept with its
+ * code.
+ */
+const keyOfCode = async (code: PlatformCode): Promise<string> => {
+  const known = codeKeys.get(code);
+  if (known !== undefined) {
+    return await known;
+  }
+  const made = (async () => {
+    const parts = await Promise.all(
+      Object.entries(code.modules).map(
+        async ([name, { type, bytes }]) =>
+          `${JSON.stringify(name)} ${type} ${hexOf(await crypto.subtle.digest("SHA-256", bytes))}`
+      )
+    );
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(parts.join("\n"))
+    );
+    return `${code.name}:${hexOf(digest).slice(0, 24)}`;
+  })();
+  codeKeys.set(code, made);
+  return await made;
+};
+
 /**
  * The key `program`'s code (`code`, its name, release and bytes) is kept
- * loaded under on the sandbox host between calls: one process per program
+ * loaded under on the sandbox host between calls (`keyOfCode`): one process per program
  * and release, every App's calls in turn, one at a time. Side by side
  * with what hosted keeps warm in core's Loader (`inCore`):
  *
@@ -561,11 +601,11 @@ const askingForPlace = async <T>(build: () => Promise<T>): Promise<T> => {
  * ultracite-worker.ts; the compiler's Tailwind readings and suggestions,
  * keyed by class name, classes.ts).
  */
-const programKey = (
+const programKey = async (
   program: PlatformProgram,
   code: PlatformCode
-): string | undefined =>
-  program === "package-builder" ? undefined : code.name;
+): Promise<string | undefined> =>
+  program === "package-builder" ? undefined : await keyOfCode(code);
 
 /**
  * The runner on the sandbox host: a session for each call, as
@@ -586,7 +626,7 @@ const onHost = (
     run: async (program, method, args, options) => {
       const code = await programCode[program](env.ASSETS);
       const passed = sessionArgs(args);
-      const key = programKey(program, code);
+      const key = await programKey(program, code);
       const call = async (kept?: string): Promise<unknown> =>
         await askingForPlace(
           async () =>

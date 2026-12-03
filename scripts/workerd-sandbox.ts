@@ -56,7 +56,10 @@
  *   with it. It is replaced after `programMaxCalls`, once a call
  *   left it past `programMaxRssBytes`, or after `programIdleMs` idle; one
  *   process per program, the one of a release before going as the next
- *   release's is kept. Between two calls of one key it
+ *   release's is kept. A kept process holds one of the pool's places, and
+ *   an idle one gives it up, oldest first, the moment a call needs a place
+ *   and none is free: calls running and processes kept together never
+ *   pass the pool's places. Between two calls of one key it
  *   keeps the program's own module state, as a warm isolate on Cloudflare
  *   does, which keeps nothing of an App's input (apps/core/src/
  *   platform-sandbox.ts, `programKey`).
@@ -315,13 +318,12 @@ const defaults = {
    * Cloudflare's 128 MB isolate holds it to: about 400 MB for one page.
    * The builder's owner holds half the pool by default, so with four
    * processes, builds may hold up to 2 GiB together, beside App code's
-   * 256 MiB each; and beside them, idle between their calls, at most one
-   * process per platform program kept loaded (the compiler, the type
-   * checker, Ultracite: a release's going as the next one's is kept),
-   * each at most `programMaxRssBytes` once its call ended, 1.5 GiB
-   * together. A kept process serving a call counts once, as one of the
-   * builds. So at most about 4 GiB with four processes: what GRA-367's
-   * cgroup must leave room for.
+   * 256 MiB each: 2.5 GiB. A process kept loaded for a platform program
+   * between its calls holds one of the pool's places, at most
+   * `programMaxRssBytes`, and gives it up when a call needs a place and
+   * none is free: kept in the two places App code would use, two of them
+   * hold up to 1 GiB where App code holds 512 MiB, so at most 3 GiB with
+   * four processes: what GRA-367's cgroup must leave room for.
    */
   maxMemoryLimitBytes: 1024 * MIB,
   platformOwners: defaultPlatformOwners,
@@ -2394,16 +2396,37 @@ class SandboxPool {
     // An idle process, while fewer calls run than the pool's size; for a
     // child, past it: each running parent has at most one, so the pool
     // never runs more than twice its size.
+    // A process kept for a program holds one of the pool's places while
+    // kept: one taken for its program's call keeps that place, and one
+    // idle gives its place up (`#giveUpKept`) the moment a call needs a
+    // place and none is free.
     const take = (): HostProcess | undefined => {
-      if (reserved?.() !== true && this.#busy >= this.#settings.processes) {
+      const { processes } = this.#settings;
+      if (reserved?.() !== true && this.#busy >= processes) {
         return undefined;
       }
       const loaded =
         program === undefined ? undefined : this.#programs.get(program);
       if (loaded !== undefined && this.#dropProgram(loaded)) {
+        this.#settings.log({
+          event: "sandbox.program_reused",
+          pid: loaded.pid,
+          program,
+        });
         return loaded;
       }
-      return this.#idle.shift();
+      if (reserved?.() === true) {
+        return this.#idle.shift();
+      }
+      while (
+        this.#busy + this.#programs.size >= processes &&
+        this.#giveUpKept(program)
+      ) {
+        // One idle kept process at a time, oldest first.
+      }
+      return this.#busy + this.#programs.size < processes
+        ? this.#idle.shift()
+        : undefined;
     };
     this.#waiting += 1;
     try {
@@ -2455,6 +2478,26 @@ class SandboxPool {
     } else {
       this.#keepProgram(host, host.program);
     }
+  }
+
+  /**
+   * Retires the idle process kept longest for a program other than
+   * `except`, giving its place up: whether there was one.
+   */
+  #giveUpKept(except: string | undefined): boolean {
+    for (const [kept, host] of this.#programs) {
+      if (kept !== except && this.#dropProgram(host)) {
+        this.#settings.log({
+          event: "sandbox.program_replaced",
+          pid: host.pid,
+          program: kept,
+          why: "place",
+        });
+        void this.#retire(host);
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Takes `host` out of the programs' idle processes: whether it was one. */
