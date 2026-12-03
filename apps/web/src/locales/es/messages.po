@@ -3633,6 +3633,10 @@ msgstr "Como lo define el código de la App"
 msgid "As the company has it"
 msgstr "Como lo tiene la empresa"
 
+#: src/onboarding/team-step.tsx
+msgid "As you may have heard, we’re working with Grasp to map out where we as an organization can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters."
+msgstr "Como quizá ya sabéis, estamos trabajando con Grasp para ver en qué puntos podemos trabajar de forma más inteligente con IA como organización. Sobre todo queremos ver dónde se va hoy demasiado tiempo en trabajo manual, volver a teclear datos y tareas repetitivas, para poder automatizarlas y que nos quede más tiempo para el trabajo que de verdad importa."
+
 #: src/settings/ai-providers.tsx
 msgid "As your endpoint names it, such as llama-3.3-70b"
 msgstr "Como lo llama tu endpoint, por ejemplo llama-3.3-70b"
@@ -18217,6 +18221,10 @@ msgstr "Gracias por el documento. Lo revisaré antes de hablar con nadie."
 msgid "Thanks for the documents. I’ll review them before talking to anyone."
 msgstr "Gracias por los documentos. Los revisaré antes de hablar con nadie."
 
+#: src/onboarding/team-step.tsx
+msgid "Thanks in advance for thinking along!"
+msgstr "¡Gracias de antemano por participar!"
+
 #: src/onboarding/sources-step.tsx
 msgid "Thanks. I’ll only read what you’ve shared with me there."
 msgstr "Gracias. Solo leeré lo que hayas compartido allí."
@@ -18320,6 +18328,10 @@ msgstr "Son más personas de las que puedo admitir: hasta 2.000 en hasta 120 equ
 #: src/onboarding/leads-step.tsx
 msgid "That’s more people than I can take: up to 2,000."
 msgstr "Son más personas de las que puedo admitir: hasta 2.000."
+
+#: src/onboarding/team-step.tsx
+msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 25 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
+msgstr "Por eso esta semana recibirás un enlace personal para una conversación con Stephen, el entrevistador de IA de Grasp. Stephen te hará algunas preguntas concretas sobre tu trabajo diario y sobre lo que más te gustaría hacer más fácil o más rápido. La conversación dura unos 25 minutos y puedes hablar o escribir. Intenta terminar la entrevista en la semana siguiente a recibir el enlace."
 
 #: src/frame/ui-words.tsx
 msgid "The {many} did not load"
@@ -20494,10 +20506,6 @@ msgstr "Este webhook ya no existe."
 msgid "This week"
 msgstr "Esta semana"
 
-#: src/onboarding/team-step.tsx
-msgid "This week you’ll get a short personal link to talk with Stephen, Grasp’s AI interviewer. It takes 20 minutes at most, by voice or by typing."
-msgstr "Esta semana recibirás un enlace personal breve para hablar con Stephen, el entrevistador de IA de Grasp. Dura 20 minutos como mucho, hablando o escribiendo."
-
 #: src/error-words.ts
 msgid "This work is no longer in the Brain."
 msgstr "Este trabajo ya no está en el Brain."
@@ -20645,6 +20653,10 @@ msgstr "Para"
 msgctxt "an email's recipients"
 msgid "To"
 msgstr "Para"
+
+#: src/onboarding/team-step.tsx
+msgid "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
+msgstr "Para hacerlo bien, no queremos adivinar desde fuera qué se puede mejorar. Vosotros sabéis mejor que nadie cómo funciona el trabajo en la práctica y dónde se atasca."
 
 #: src/settings/interview-links.tsx
 msgid "To send"
@@ -21745,10 +21757,6 @@ msgstr "Enviamos la invitación de nuevo enseguida."
 msgid "We start {day}."
 msgstr "Empezamos el {day}."
 
-#: src/onboarding/team-step.tsx
-msgid "We want to spend less time on repetitive work, so there’s more time for our clients. This is about how work flows, not about jobs."
-msgstr "Queremos dedicar menos tiempo al trabajo repetitivo, para tener más tiempo para nuestros clientes. Se trata de cómo fluye el trabajo, no de puestos."
-
 #: src/onboarding/plan-story.tsx
 msgid "We wrap up on {close}, once I’ve heard from almost everyone."
 msgstr "El {close} cerramos, cuando haya hablado con casi todos."
@@ -22684,6 +22692,10 @@ msgstr "Con {person}"
 msgctxt "a change's source: deleted with a record it pointed at"
 msgid "with a record it referred to"
 msgstr "con un registro al que hacía referencia"
+
+#: src/onboarding/team-step.tsx
+msgid "With everything you share, we’ll make a clear overview of where AI can really help us, so we can then make the best improvements together."
+msgstr "Con todo lo que compartáis, haremos un resumen claro de dónde nos puede ayudar de verdad la IA, para después hacer juntos las mejores mejoras."
 
 #. Folder of the conversations with the board: the vision conversation and its check-ins
 #: src/brain/brain.ts
