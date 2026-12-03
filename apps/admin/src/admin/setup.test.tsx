@@ -1105,7 +1105,8 @@ describe("where an organization's release stands", () => {
     }).toStrictEqual({ runs: true, should: true, where: true });
   });
 
-  it("says, apart from the release it should run, that it waits for the admin to be updated, and nothing of it once it doesn't", async () => {
+  it("says once, under where it is, that it waits for the admin to be updated, marking the release it should run, and nothing of it once it doesn't", async () => {
+    const sentence = "Waits for the admin to be updated.";
     const shown = async (targetWaitsForAdmin: boolean) => {
       const page = await openReleases(
         {
@@ -1116,15 +1117,36 @@ describe("where an organization's release stands", () => {
           outsideWindowReleaseId: null,
           secretsBehind: false,
         },
-        { target: "26.11.40", targetWaitsForAdmin }
+        {
+          target: "26.11.40",
+          targetWaitsForAdmin,
+          standing: {
+            id: "acme",
+            name: "Acme",
+            state: "waiting",
+            windowOpensAt: null,
+            place: null,
+            late: null,
+            held: false,
+            step: null,
+            since: null,
+            reason: null,
+            running: "26.11.39",
+            pinnedReleaseId: null,
+            error: null,
+            retrying: targetWaitsForAdmin ? "waits_for_admin" : null,
+          },
+        }
       );
       const words = page.main();
+      const marked = [
+        ...document.querySelectorAll("main [data-slot=badge]"),
+      ].map((badge) => badge.textContent?.trim());
       return {
-        apart: words.includes(
-          "Should run26.11.40Waits for the admin to be updated."
-        ),
-        said: words.includes("Waits for the admin to be updated."),
-        release: words.includes("Should run26.11.40"),
+        times: words.split(sentence).length - 1,
+        where: words.includes(`Where it is${sentence}`),
+        release: words.includes("Should run26.11.40Where it is"),
+        marked: marked.includes("26.11.40"),
       };
     };
 
@@ -1132,8 +1154,8 @@ describe("where an organization's release stands", () => {
       waiting: await shown(true),
       notWaiting: await shown(false),
     }).toStrictEqual({
-      waiting: { apart: true, said: true, release: true },
-      notWaiting: { apart: false, said: false, release: true },
+      waiting: { times: 1, where: true, release: true, marked: true },
+      notWaiting: { times: 0, where: false, release: true, marked: false },
     });
   });
 

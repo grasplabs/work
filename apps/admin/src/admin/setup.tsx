@@ -52,7 +52,7 @@ import { ClientHosting } from "./client-hosting.tsx";
 import { UnreadPart, UnreadSection } from "./failure.tsx";
 import { NotLive, useLive } from "./live.tsx";
 import { WhenItTakesReleases } from "./maintenance-window.tsx";
-import { clientWords, waitsForAdminWords } from "./rollout-words.ts";
+import { clientWords } from "./rollout-words.ts";
 import { partValue } from "./settled.tsx";
 import type { Part } from "./settled.tsx";
 import {
@@ -86,8 +86,6 @@ const styles = stylex.create({
   // The tabs, then the tab's parts a step further apart than the lines within each.
   page: { display: "flex", flexDirection: "column", gap: space["8"] },
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
-  // A release, and what holds it, each its own line.
-  stacked: { display: "flex", flexDirection: "column", gap: space["1"] },
 });
 
 /** The section's tabs, in order: how it stands first. */
@@ -121,20 +119,13 @@ const wherePlaces: ReadonlySet<ClientProgress["state"]> = new Set([
   "set_aside",
 ]);
 
-/** The release it should run, and whether that waits for the admin to be updated. */
+/**
+ * The release it should run, marked while it waits for the admin to be
+ * updated: "Where it is" says so.
+ */
 const shouldRunFact = ({ target, targetWaitsForAdmin }: ClientSetup): Fact => ({
   label: "Should run",
-  value:
-    target !== null && targetWaitsForAdmin ? (
-      <span {...stylex.props(styles.stacked)}>
-        <span>{target}</span>
-        <Text as="span" color="muted" size="sm">
-          {waitsForAdminWords}
-        </Text>
-      </span>
-    ) : (
-      (target ?? "No release on its channel yet")
-    ),
+  value: target ?? "No release on its channel yet",
   attention: target === null || targetWaitsForAdmin,
 });
 
