@@ -611,7 +611,11 @@ const outsideIn = (db: DrizzleD1Database, nodes: readonly string[]) =>
  */
 const guestsIn = (db: DrizzleD1Database, nodes: readonly string[]) =>
   db
-    .select({ id: appsTable.id, node: appsTable.id })
+    .select({
+      id: appsTable.id,
+      // Its own name: the same column twice would read back as one.
+      node: sql<string>`${appsTable.id}`.as("node"),
+    })
     .from(appsTable)
     .where(
       and(
