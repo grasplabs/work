@@ -20,10 +20,10 @@ import {
   silentlyRetitle,
 } from "./page-client.ts";
 import { openRpc } from "./sign-in.ts";
+import { watchStore } from "./store-watch-sockets.ts";
 
 // Live queries (spec 11) under load: what a person follows is charged to
-// their budget and bounded by the store's watches, and a write the store
-// never told of is still found. page-client-loss.test.ts has the rest:
+// their budget and bounded by the store's watches. page-client-loss.test.ts has the rest:
 // what a refusal, a lease and a lost subscription leave, and the room a
 // page leaves.
 
@@ -110,19 +110,17 @@ describe("live queries under load", { timeout: 180_000 }, () => {
     const others = Math.ceil(
       storeMaxWatches / querySubscriptionLimits.perPerson
     );
-    const held: string[] = [];
+    const held: Awaited<ReturnType<typeof watchStore>>[] = [];
     for (let person = 0; person < others; person += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one person's at a time
-      const ids = await Promise.all(
+      const theirs = await Promise.all(
         Array.from(
           { length: querySubscriptionLimits.perPerson },
-          async () =>
-            await store.watch(storeId, `other-${person}`, {}, () => {
-              // Another page, still there.
-            })
+          // Another page, still there.
+          async () => await watchStore(store, storeId, `other-${person}`, {})
         )
       );
-      held.push(...ids.map(({ id }) => id));
+      held.push(...theirs);
     }
     const { client } = clientFor(opened);
     const list = reading(client, api.list, { pagination: {} });
@@ -130,11 +128,9 @@ describe("live queries under load", { timeout: 180_000 }, () => {
     expect(list.now()).toStrictEqual({ value: undefined, error: undefined });
 
     // Some of the others stop following: this page gets its turn.
-    await Promise.all(
-      held.slice(0, 10).map(async (id) => {
-        await store.unwatch(id);
-      })
-    );
+    for (const watch of held.slice(0, 10)) {
+      watch.close();
+    }
 
     await vi.waitFor(
       () => {
@@ -166,35 +162,5 @@ describe("live queries under load", { timeout: 180_000 }, () => {
     await eventually(() => {
       expect(titlesOf(joiner.received[0])).toStrictEqual(["Changed since"]);
     });
-  });
-
-  it("finds a write the store never told of by checking its watch now and then", async () => {
-    const opened = await openedApp();
-    const api = apiOf(opened.release);
-    await clientFor(opened).client.mutation(api.create, { title: "Original" });
-    vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout"],
-      shouldAdvanceTime: true,
-    });
-    try {
-      const follower = pageFollower();
-      await opened.pages
-        .frame(opened.app, opened.lease)
-        .watchQuery(requestOf(api.list, { pagination: {} }), follower.callback);
-      await eventually(() => {
-        expect(titlesOf(follower.received.at(-1))).toStrictEqual(["Original"]);
-      });
-
-      await silentlyRetitle(opened, "Found later");
-      await vi.advanceTimersByTimeAsync(querySubscriptionLimits.livenessMs);
-
-      await eventually(() => {
-        expect(titlesOf(follower.received.at(-1))).toStrictEqual([
-          "Found later",
-        ]);
-      });
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

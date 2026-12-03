@@ -1,11 +1,12 @@
-import { defineSchema, defineTable } from "@grasp-os/runtime/app";
+import { defineSchema, defineTable, v } from "@grasp-os/runtime/app";
 import { manifestText, schemaManifest } from "@grasp-os/runtime/host";
 import { querySubscriptionLimits } from "@grasp-os/shared/pages";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { evictDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { storeMaxWatches } from "../src/store-watches.ts";
+import { watchEnds } from "../src/socket-watchers.ts";
 import {
+  commit,
   newStore,
   noteFields,
   objectOf,
@@ -13,7 +14,8 @@ import {
   v1,
   withCategory,
 } from "./notes-stores.ts";
-import { applied } from "./store-schemas.ts";
+import { applied, newRecordId } from "./store-schemas.ts";
+import { watchStore } from "./store-watch-sockets.ts";
 
 /** The notes of v1, each read only by its owner now. */
 const ownersOnly = manifestText(
@@ -24,79 +26,92 @@ const ownersOnly = manifestText(
   )
 );
 
-// The live queries a business store's object keeps (store-watches.ts),
-// through its RPC surface as core calls it: told of every write that
-// moves a table's generation, a schema change's as much as a commit;
-// and its bounds, which watches whose pages are gone must not fill for
-// everyone.
+/** The notes of v1, and eleven more tables: more than a socket has tags for. */
+const manyTables = manifestText(
+  schemaManifest(
+    defineSchema({
+      notes: defineTable(noteFields).access({
+        read: "appMembers",
+        write: "appMembers",
+      }),
+      ...Object.fromEntries(
+        Array.from({ length: 11 }, (_, index) => [
+          `extra${index}`,
+          defineTable({ label: v.string().max(20) }).access({
+            read: "appMembers",
+            write: "appMembers",
+          }),
+        ])
+      ),
+    })
+  )
+);
 
-/**
- * A watcher as core passes one, and what it was told. One whose page
- * is gone (`answers` false) never answers, as a connection that died
- * without a word doesn't.
- */
-const watcherOf = (answers = true) => {
-  const told: string[][] = [];
-  // The store waits for what its call of a watcher answers: a dead one's
-  // never comes, which is the point.
-  // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- see above
-  const watcher: (tables: string[]) => void = async (tables) => {
-    told.push(tables);
-    if (!answers) {
-      await Promise.withResolvers<never>().promise;
-    }
-  };
-  return { told, watcher };
-};
+// The live queries a business store's object tells of its writes
+// (store-watches.ts), each a socket as core's Worker opens one: told of
+// every write that moves a table its query read, a schema change's as much
+// as a commit's, through hibernation; and its bounds, which pages gone
+// without a word must not fill for everyone.
 
-/** The store's current generation of `notes`. */
-const notesGeneration = async (
-  store: Awaited<ReturnType<typeof newStore>>
-): Promise<number> => {
-  const generations = await objectOf(store).generations(store.id, ["notes"]);
-  return generations.notes ?? 0;
+/** The store's current generation of each of `tables`. */
+const generationsOf = async (
+  store: Awaited<ReturnType<typeof newStore>>,
+  tables: string[]
+): Promise<Record<string, number>> =>
+  await objectOf(store).generations(store.id, tables);
+
+/** Inserts one note into `store` under `schemaHash`. */
+const addNote = async (
+  store: Awaited<ReturnType<typeof newStore>>,
+  schemaHash: string
+): Promise<void> => {
+  await commit(store, schemaHash, [
+    {
+      op: "insert",
+      table: "notes",
+      id: newRecordId(),
+      fields: { title: "Another" },
+    },
+  ]);
 };
 
 describe("a store's live queries", { timeout: 120_000 }, () => {
   it("tells a watch of a schema change that rewrote records, not only of commits", async () => {
     const { store } = await storeOfNotes(3);
-    const { told, watcher } = watcherOf();
-    await objectOf(store).watch(
+    const watch = await watchStore(
+      objectOf(store),
       store.id,
       "ada",
-      { notes: await notesGeneration(store) },
-      watcher
+      await generationsOf(store, ["notes"])
     );
 
     await store.applySchema(applied(withCategory));
 
     await vi.waitFor(() => {
-      expect(told).toContainEqual(["notes"]);
+      expect(watch.told).toStrictEqual([["notes"]]);
     });
   });
 
   it("tells a watch of a schema change that only changes who may read", async () => {
     const { store } = await storeOfNotes(2);
-    const { told, watcher } = watcherOf();
-    await objectOf(store).watch(
+    const watch = await watchStore(
+      objectOf(store),
       store.id,
       "ada",
-      { notes: await notesGeneration(store) },
-      watcher
+      await generationsOf(store, ["notes"])
     );
 
     await store.applySchema(applied(ownersOnly));
 
     await vi.waitFor(() => {
-      expect(told).toContainEqual(["notes"]);
+      expect(watch.told).toStrictEqual([["notes"]]);
     });
   });
 
   it("tells a watch of a reset of the store's data, its table past every generation it read", async () => {
     const { store } = await storeOfNotes(5);
-    const read = await notesGeneration(store);
-    const { told, watcher } = watcherOf();
-    await objectOf(store).watch(store.id, "ada", { notes: read }, watcher);
+    const read = await generationsOf(store, ["notes"]);
+    const watch = await watchStore(objectOf(store), store.id, "ada", read);
 
     await objectOf(store).resetData(store.id, {
       actor: { type: "person", userId: "ada" },
@@ -105,81 +120,125 @@ describe("a store's live queries", { timeout: 120_000 }, () => {
     });
 
     await vi.waitFor(() => {
-      expect(told).toContainEqual(["notes"]);
+      expect(watch.told).toStrictEqual([["notes"]]);
     });
-    await expect(notesGeneration(store)).resolves.toBeGreaterThan(read);
+    await expect(generationsOf(store, ["notes"])).resolves.not.toStrictEqual(
+      read
+    );
   });
 
-  it("answers that a write moved past a new watch's read with its ID, not through a watcher core can't match yet", async () => {
+  it("tells a watch at once of a write that landed between its query's read and its socket", async () => {
     const { store } = await storeOfNotes(1);
-    const { told, watcher } = watcherOf();
-    const generation = await notesGeneration(store);
+    const { notes = 0 } = await generationsOf(store, ["notes"]);
 
-    const made = await objectOf(store).watch(
+    const watch = await watchStore(objectOf(store), store.id, "ada", {
+      notes: notes - 1,
+    });
+
+    await vi.waitFor(() => {
+      expect(watch.told).toStrictEqual([["notes"]]);
+    });
+  });
+
+  it("tells a write only to the watches whose query read the table it moved, each write once", async () => {
+    const store = await newStore();
+    const { schemaHash } = await store.applySchema(applied(manyTables));
+    const now = await generationsOf(store, ["notes", "extra0"]);
+    const ofNotes = await watchStore(objectOf(store), store.id, "ada", {
+      notes: now.notes ?? 0,
+    });
+    const ofExtra = await watchStore(objectOf(store), store.id, "ada", {
+      extra0: now.extra0 ?? 0,
+    });
+
+    await addNote(store, schemaHash);
+    await vi.waitFor(() => {
+      expect(ofNotes.told).toStrictEqual([["notes"]]);
+    });
+    await commit(store, schemaHash, [
+      {
+        op: "insert",
+        table: "extra0",
+        id: newRecordId(),
+        fields: { label: "Other" },
+      },
+    ]);
+    await addNote(store, schemaHash);
+
+    await vi.waitFor(() => {
+      expect({ notes: ofNotes.told, extra: ofExtra.told }).toStrictEqual({
+        notes: [["notes"], ["notes"]],
+        extra: [["extra0"]],
+      });
+    });
+  });
+
+  it("tells a query that read more tables than its socket has tags for of a write to any of them", async () => {
+    const store = await newStore();
+    const { schemaHash } = await store.applySchema(applied(manyTables));
+    const tables = [
+      "notes",
+      ...Array.from({ length: 11 }, (_, i) => `extra${i}`),
+    ];
+    const watch = await watchStore(
+      objectOf(store),
       store.id,
       "ada",
-      { notes: generation - 1 },
-      watcher
+      await generationsOf(store, tables)
     );
-    await scheduler.wait(100);
 
-    expect({ moved: made.moved, told }).toStrictEqual({
-      moved: true,
-      told: [],
+    await commit(store, schemaHash, [
+      {
+        op: "insert",
+        table: "extra10",
+        id: newRecordId(),
+        fields: { label: "Last" },
+      },
+    ]);
+
+    await vi.waitFor(() => {
+      expect(watch.told).toStrictEqual([["extra10"]]);
     });
   });
 
-  it("lets go of everyone's dead watches when the store is full, so a newcomer still gets one", async () => {
+  it("tells a watch of a write made while its object slept, its socket kept", async () => {
+    const { store, schemaHash } = await storeOfNotes(1);
+    const watch = await watchStore(
+      objectOf(store),
+      store.id,
+      "ada",
+      await generationsOf(store, ["notes"])
+    );
+
+    // Hibernated: its memory gone, the socket kept.
+    await evictDurableObject(objectOf(store));
+    await addNote(store, schemaHash);
+
+    await vi.waitFor(() => {
+      expect(watch.told).toStrictEqual([["notes"]]);
+    });
+  });
+
+  it("lets go of a person's oldest watch past their bound, never another person's", async () => {
     const store = await newStore();
     await store.applySchema(applied(v1));
-    const people = Math.ceil(
-      storeMaxWatches / querySubscriptionLimits.perPerson
-    );
-    const dead = watcherOf(false).watcher;
-    for (let person = 0; person < people; person += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one person's at a time
-      await Promise.all(
-        Array.from(
-          { length: querySubscriptionLimits.perPerson },
-          async () =>
-            await objectOf(store).watch(store.id, `gone-${person}`, {}, dead)
-        )
-      );
+    const read = await generationsOf(store, ["notes"]);
+    const other = await watchStore(objectOf(store), store.id, "grace", read);
+    const theirs: Awaited<ReturnType<typeof watchStore>>[] = [];
+    for (let at = 0; at < querySubscriptionLimits.perPerson; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in order: the first is the oldest
+      theirs.push(await watchStore(objectOf(store), store.id, "ada", read));
     }
 
-    await expect(
-      objectOf(store).watch(store.id, "newcomer", {}, watcherOf().watcher)
-    ).resolves.toHaveProperty("id");
-  });
+    const newest = await watchStore(objectOf(store), store.id, "ada", read);
 
-  it("brings a later alarm forward so it sweeps soon after a watch", async () => {
-    const store = await newStore();
-    await store.applySchema(applied(v1));
-    const hour = 60 * 60 * 1000;
-    await runInDurableObject(objectOf(store), async (_instance, state) => {
-      await state.storage.setAlarm(Date.now() + hour);
+    await vi.waitFor(() => {
+      expect(theirs[0]?.closed).toStrictEqual([watchEnds.displaced]);
     });
-
-    await objectOf(store).watch(store.id, "ada", {}, watcherOf().watcher);
-
-    const alarm = await runInDurableObject(
-      objectOf(store),
-      async (_instance, state) => await state.storage.getAlarm()
-    );
-    expect((alarm ?? Number.POSITIVE_INFINITY) - Date.now()).toBeLessThan(
-      10 * 60 * 1000
-    );
-  });
-
-  it("sweeps the watches whose pages are gone from its alarm", async () => {
-    const store = await newStore();
-    await store.applySchema(applied(v1));
-    const gone = watcherOf(false);
-    await objectOf(store).watch(store.id, "ada", {}, gone.watcher);
-
-    await runDurableObjectAlarm(objectOf(store));
-
-    // Asked whether it is still there (with no tables), and let go of.
-    expect(gone.told).toStrictEqual([[]]);
+    expect({
+      status: newest.status,
+      other: other.closed,
+      second: theirs[1]?.closed,
+    }).toStrictEqual({ status: 101, other: [], second: [] });
   });
 });

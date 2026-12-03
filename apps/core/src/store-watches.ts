@@ -1,284 +1,216 @@
-import { errorFields, log } from "@grasp-os/shared/log";
-import { querySubscriptionLimits, pageErrors } from "@grasp-os/shared/pages";
+import { querySubscriptionLimits } from "@grasp-os/shared/pages";
+import { storeMaxTables } from "@grasp-os/shared/store-limits";
+import { tableNameSchema } from "@grasp-os/shared/stores";
+import { z } from "zod";
+
+import {
+  acceptWatcher,
+  closeWatcher,
+  makeRoom,
+  personWatcherSchema,
+  sendFrame,
+  setWatcherState,
+  watchEnds,
+  watchersOf,
+} from "./socket-watchers.ts";
 
 // The live queries a business store's object tells of its writes
 // (data-store.ts): each one core is keeping fresh for a page
-// (query-subscriptions.ts), by the tables its last read read and the
-// generation it read each at. Every write that moves a table's generation
-// (a commit, a schema change that rewrote records) is told here once its
-// transaction is over (store-host.ts, `onTablesMoved`), and every watch
-// that read one of those tables at an older generation is told; core
-// reads that query again. Threat model, and how each is closed:
+// (query-subscriptions.ts) is a socket core's Worker opened to the store
+// (upstream.ts), which hibernates with it (socket-watchers.ts), so a page
+// left open on a store nobody writes costs nothing. The socket carries the
+// tables its query read and the generation it read each at, and is tagged
+// by each of those tables. Every write that moves a table's generation (a
+// commit, a schema change that rewrote records) is told here once its
+// transaction is over (store-host.ts, `onTablesMoved`): the sockets
+// tagged by a table it moved, whose read is older, are told its name, and
+// core reads that query again. A write wakes no page that didn't read its
+// tables, and no object but the store, which the write woke already.
+// Threat model, and how each is closed:
 //
 // - A change slips between a query's read and its watch (read, then
-//   subscribe): a watch is registered with the generations its read saw,
-//   compared with the store's current ones as it is registered, with
-//   nothing awaited between, and told at once when one moved on.
-// - A write is lost between its commit and the telling (the object dies
-//   in between): the watches die with the object. Core hears of that
-//   when its watcher is let go, and in any case at its next `rewatch`,
-//   which it makes now and then for every watch and which answers false
-//   for one this object doesn't hold; it then reads the query again and
-//   watches anew, comparing generations as above. So no durable record of
-//   the telling is needed.
-// - A telling twice, or late: a watch is told only of a table it read at
-//   an older generation than the one named.
-// - Pages gone without a word fill the object with watches: core holds
-//   a page to its subscriptions; this object holds each person to
-//   `querySubscriptionLimits.perPerson` and the store to
-//   `storeMaxWatches`. Before refusing one, it lets go of every watch
-//   whose watcher no longer answers: the person's at their bound, and
-//   everyone's at the store's (each at most once per `sweepGapMs`), and
-//   everyone's from the alarm (`sweep`). A watcher that fails to take a
-//   telling is let go at once. A refusal at the store's bound is one core
-//   tries again later, never one that stops a page for good.
-// - One slow page holds up the rest: each telling goes on by itself.
+//   subscribe): the socket names the generations its read saw, compared
+//   with the store's own as it is accepted, with nothing awaited between,
+//   and told at once when one moved on.
+// - A write lands while a socket is down (the object reset, a deploy):
+//   core opens it again from what its query last read, compared as
+//   above, so the write is told then. Nothing durable is needed.
+// - A telling twice, or late: a socket is told only of a table it read at
+//   an older generation than the one now, and takes that generation as
+//   told, so each write is told once. A telling a read already saw only
+//   reads the query again, whose answer is the same and pushes nothing
+//   (query-subscriptions.ts `#publish`).
+// - Pages gone without a word fill the object: a socket whose Worker is
+//   gone is closed by the runtime; this object holds each person to
+//   `querySubscriptionLimits.perPerson` sockets, their oldest let go of,
+//   and the store to `storeMaxWatches`, past which a page's watch is
+//   refused for core to try again later.
 // - Telling leaks data: a telling carries table names only, to core,
 //   which reads the query again as its person before anything reaches a
 //   page.
 
-/**
- * Core's watcher of one live query, as the store keeps it: called with
- * the names of the tables a write changed, or with none to see whether
- * it is still there.
- */
-export type StoreWatcher = Rpc.Stub<(tables: string[]) => void>;
-
 /** Most watches one store keeps at once, across everyone. */
 export const storeMaxWatches = 10_000;
 
-/** How long a watcher has to answer whether it is still there. */
-const pingMs = 2000;
+/**
+ * Most tables a socket is tagged by, one tag each: the Hibernation API
+ * takes 10 tags a socket, one of which names the person. A query that read
+ * more is tagged as reading any (`anyTable`), and its read compared at
+ * each write.
+ */
+const maxTableTags = 9;
 
-/** The least time between two sweeps of one person's watches, or of all. */
-const sweepGapMs = 5000;
+/** The tag of a socket whose query read more tables than it has tags for. */
+const anyTable = "*";
 
-interface Watch {
-  readonly principal: string;
-  readonly watcher: StoreWatcher;
-  /** The tables its query read, at the generation it read each. */
-  readSet: Record<string, number>;
-}
+/** The tag of a socket of a query that read `table`. */
+const tableTag = (table: string): string => `t:${table}`;
 
-/** Resolves `true` once `work` settles, or `false` after `ms`. */
-const answersWithin = async (
-  work: Promise<unknown>,
-  ms: number
-): Promise<boolean> => {
-  const { promise, resolve } = Promise.withResolvers<boolean>();
-  const timer = setTimeout(() => {
-    resolve(false);
-  }, ms);
-  const settles = async (): Promise<void> => {
-    try {
-      await work;
-      resolve(true);
-    } catch {
-      resolve(false);
-    }
-  };
-  // A watcher that never answers is not waited for past `ms`.
-  void settles();
+/** The tag of a socket of `principal`'s. */
+const principalTag = (principal: string): string => `p:${principal}`;
+
+/** What a query read: each table, at the generation it read it. */
+const readSetSchema = z
+  .record(tableNameSchema, z.int().nonnegative())
+  .refine((read) => Object.keys(read).length <= storeMaxTables);
+
+/** What a watch's socket carries: whose it is, and what its query read. */
+const storeWatcherSchema = personWatcherSchema.extend({
+  readSet: readSetSchema,
+});
+
+/** What a watch is told: the tables a write moved past its read. */
+export const storeToldSchema = z.object({ tables: z.array(z.string()) });
+
+/** The address core opens a watch of `storeId` at, for `principal`'s query that read `readSet`. */
+export const storeWatchUrl = (
+  storeId: string,
+  principal: string,
+  readSet: Readonly<Record<string, number>>
+): string =>
+  `https://store/watch?${new URLSearchParams({
+    store: storeId,
+    principal,
+    read: JSON.stringify(readSet),
+  }).toString()}`;
+
+/** The tables of `readSet` that `generations` moved past. */
+const movedPast = (
+  readSet: Readonly<Record<string, number>>,
+  generations: Readonly<Record<string, number>>
+): string[] =>
+  Object.entries(readSet).flatMap(([table, read]) => {
+    const now = Object.hasOwn(generations, table)
+      ? generations[table]
+      : undefined;
+    return now !== undefined && now > read ? [table] : [];
+  });
+
+/**
+ * Tells `socket`, which carries `state`, of the tables `generations` moved
+ * past its read, if any, and takes them as told.
+ */
+const tellIfMoved = (
+  socket: WebSocket,
+  state: z.infer<typeof storeWatcherSchema>,
+  generations: Readonly<Record<string, number>>
+): void => {
+  const tables = movedPast(state.readSet, generations);
+  if (tables.length === 0) {
+    return;
+  }
+  const readSet = { ...state.readSet };
+  for (const table of tables) {
+    readSet[table] = generations[table] ?? readSet[table] ?? 0;
+  }
+  setWatcherState(socket, { ...state, readSet });
+  sendFrame(socket, { tables });
+};
+
+/**
+ * Accepts core's socket for a live query of `request`'s store, which read
+ * the tables its address names at those generations (`storeWatchUrl`),
+ * and tells it at once of any that `current` (the store's generations now,
+ * read with nothing awaited since; it throws for another store) moved
+ * past. Answers the upgrade, or a 400 for a request that isn't one or
+ * another store's, or a 429 at the store's bound.
+ */
+export const acceptStoreWatch = (
+  ctx: DurableObjectState,
+  request: Request,
+  current: (
+    storeId: string,
+    tables: readonly string[]
+  ) => Record<string, number>
+): Response => {
+  const url = new URL(request.url);
+  const storeId = url.searchParams.get("store");
+  const principal = url.searchParams.get("principal");
+  let readSet: z.infer<typeof readSetSchema> | undefined;
   try {
-    return await promise;
-  } finally {
-    clearTimeout(timer);
+    readSet = readSetSchema.parse(
+      JSON.parse(url.searchParams.get("read") ?? "")
+    );
+  } catch {
+    readSet = undefined;
+  }
+  if (
+    request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
+    url.pathname !== "/watch" ||
+    storeId === null ||
+    principal === null ||
+    principal === "" ||
+    readSet === undefined
+  ) {
+    return new Response(null, { status: 400 });
+  }
+  const tables = Object.keys(readSet);
+  let generations: Record<string, number>;
+  try {
+    generations = current(storeId, tables);
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  makeRoom(
+    watchersOf(ctx, storeWatcherSchema, principalTag(principal)),
+    principal,
+    querySubscriptionLimits.perPerson
+  );
+  if (ctx.getWebSockets().length >= storeMaxWatches) {
+    return new Response(null, { status: 429 });
+  }
+  const state = { personId: principal, readSet };
+  const { socket, response } = acceptWatcher(ctx, state, [
+    principalTag(principal),
+    ...(tables.length > maxTableTags ? [anyTable] : tables.map(tableTag)),
+  ]);
+  tellIfMoved(socket, state, generations);
+  return response;
+};
+
+/**
+ * Tells every watch whose query read one of the tables `moved` names at
+ * an older generation (store-host.ts, `onTablesMoved`): only those tagged
+ * by one of them, or as reading any.
+ */
+export const tellStoreWatches = (
+  ctx: DurableObjectState,
+  moved: Readonly<Record<string, number>>
+): void => {
+  const seen = new Set<WebSocket>();
+  for (const tag of [...Object.keys(moved).map(tableTag), anyTable]) {
+    for (const { socket, state } of watchersOf(ctx, storeWatcherSchema, tag)) {
+      if (!seen.has(socket)) {
+        seen.add(socket);
+        tellIfMoved(socket, state, moved);
+      }
+    }
   }
 };
 
-/** The watches one store's object keeps, in memory: a restart drops them. */
-export class StoreWatches {
-  readonly #watches = new Map<string, Watch>();
-  /** How many watches each person holds. */
-  readonly #counts = new Map<string, number>();
-  /** When each person's watches, and everyone's (`""`), were last swept. */
-  readonly #swept = new Map<string, number>();
-  /** Whether its store was discarded (`clear`): it keeps nothing more. */
-  #cleared = false;
-
-  /** How many watches it holds. */
-  get size(): number {
-    return this.#watches.size;
+/** Ends every watch: the store was discarded, and is written no more. */
+export const endStoreWatches = (ctx: DurableObjectState): void => {
+  for (const socket of ctx.getWebSockets()) {
+    closeWatcher(socket, watchEnds.gone, "Gone");
   }
-
-  /**
-   * Keeps `watcher` (dup'd: the call's own stub ends with the call) for
-   * `principal`'s query, which read the tables of `readSet` at those
-   * generations. Answers the watch's ID, and whether `current` (the
-   * store's generations now, read with nothing awaited since) has moved
-   * past any of them already; or refuses with
-   * `page.too_many_queries`, for core to try again later.
-   */
-  async watch(
-    principal: string,
-    readSet: Record<string, number>,
-    watcher: StoreWatcher,
-    current: () => Record<string, number>
-  ): Promise<{ id: string; moved: boolean }> {
-    if (this.#countOf(principal) >= querySubscriptionLimits.perPerson) {
-      await this.#sweepOnce(principal);
-    }
-    if (this.#watches.size >= storeMaxWatches) {
-      await this.#sweepOnce("");
-    }
-    // A watch that waited on a sweep while the store was discarded is
-    // kept by nothing: no alarm sweeps a discarded store's watches.
-    if (this.#cleared) {
-      throw new Error("This store was discarded: it keeps no watches.");
-    }
-    if (
-      this.#countOf(principal) >= querySubscriptionLimits.perPerson ||
-      this.#watches.size >= storeMaxWatches
-    ) {
-      throw pageErrors.create("page.too_many_queries");
-    }
-    const id = crypto.randomUUID();
-    this.#watches.set(id, { principal, watcher: watcher.dup(), readSet });
-    this.#counts.set(principal, this.#countOf(principal) + 1);
-    // Whether a write moved what it read since: answered with its ID
-    // rather than told through the watcher, which core can only match to
-    // the watch once it has the ID.
-    const moved = StoreWatches.#moved(readSet, current()).length > 0;
-    return { id, moved };
-  }
-
-  /**
-   * Moves watch `id` on to what its query read again (`readSet`), told at
-   * once as `watch` tells; false when there is no such watch (this
-   * object restarted since), which then has to be made again.
-   */
-  rewatch(
-    id: string,
-    readSet: Record<string, number>,
-    current: () => Record<string, number>
-  ): boolean {
-    const watch = this.#watches.get(id);
-    if (watch === undefined) {
-      return false;
-    }
-    watch.readSet = readSet;
-    this.#check(id, current());
-    return true;
-  }
-
-  /** Lets go of watch `id`, if it is still kept. */
-  unwatch(id: string): void {
-    const watch = this.#watches.get(id);
-    if (watch === undefined) {
-      return;
-    }
-    this.#watches.delete(id);
-    const left = this.#countOf(watch.principal) - 1;
-    if (left > 0) {
-      this.#counts.set(watch.principal, left);
-    } else {
-      this.#counts.delete(watch.principal);
-    }
-    watch.watcher[Symbol.dispose]();
-  }
-
-  /** Lets go of every watch it keeps, and keeps none after: its store was discarded. */
-  clear(): void {
-    this.#cleared = true;
-    for (const id of this.#watches.keys()) {
-      this.unwatch(id);
-    }
-  }
-
-  /**
-   * Tells every watch that read one of `tables` at an older generation
-   * than the one named: a write changed it since. Returns at once.
-   */
-  changed(tables: Readonly<Record<string, number>>): void {
-    for (const id of this.#watches.keys()) {
-      this.#check(id, tables);
-    }
-  }
-
-  /** Lets go of every watch whose watcher doesn't answer (the alarm's). */
-  async sweep(): Promise<void> {
-    await this.#sweepOf([...this.#watches]);
-  }
-
-  /** The tables of `generations` watch `id` read at an older one. */
-  #check(id: string, generations: Readonly<Record<string, number>>): void {
-    const watch = this.#watches.get(id);
-    if (watch === undefined) {
-      return;
-    }
-    const moved = StoreWatches.#moved(watch.readSet, generations);
-    if (moved.length > 0) {
-      void this.#tell(id, watch, moved);
-    }
-  }
-
-  /** The tables of `readSet` that `generations` moved past. */
-  static #moved(
-    readSet: Readonly<Record<string, number>>,
-    generations: Readonly<Record<string, number>>
-  ): string[] {
-    return Object.entries(readSet).flatMap(([table, read]) => {
-      const now = Object.hasOwn(generations, table)
-        ? generations[table]
-        : undefined;
-      return now !== undefined && now > read ? [table] : [];
-    });
-  }
-
-  async #tell(id: string, watch: Watch, tables: string[]): Promise<void> {
-    try {
-      await watch.watcher(tables);
-    } catch (error) {
-      log.info("store.watcher_gone", errorFields(error));
-      if (this.#watches.get(id) === watch) {
-        this.unwatch(id);
-      }
-    }
-  }
-
-  #countOf(principal: string): number {
-    return this.#counts.get(principal) ?? 0;
-  }
-
-  /**
-   * Sweeps `principal`'s watches (everyone's for `""`), unless they were
-   * swept within `sweepGapMs`: a page at its bound asking over and over
-   * pings them once, not on every ask.
-   */
-  async #sweepOnce(principal: string): Promise<void> {
-    const now = Date.now();
-    if (
-      now - (this.#swept.get(principal) ?? Number.NEGATIVE_INFINITY) <
-      sweepGapMs
-    ) {
-      return;
-    }
-    // Only sweeps within the gap matter: older ones are forgotten, so
-    // this holds at most the people swept in the last `sweepGapMs`.
-    for (const [who, at] of this.#swept) {
-      if (now - at >= sweepGapMs) {
-        this.#swept.delete(who);
-      }
-    }
-    this.#swept.set(principal, now);
-    await this.#sweepOf(
-      [...this.#watches].filter(
-        ([, watch]) => principal === "" || watch.principal === principal
-      )
-    );
-  }
-
-  /** Lets go of each of `watches` whose watcher doesn't answer. */
-  async #sweepOf(watches: readonly [string, Watch][]): Promise<void> {
-    const answers = await Promise.all(
-      watches.map(
-        async ([, watch]) => await answersWithin(watch.watcher([]), pingMs)
-      )
-    );
-    for (const [index, [id, watch]] of watches.entries()) {
-      if (answers[index] !== true && this.#watches.get(id) === watch) {
-        this.unwatch(id);
-      }
-    }
-  }
-}
+};
