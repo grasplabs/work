@@ -55,11 +55,14 @@ const suiteConfigs = appRecords().flatMap((record) => {
 /**
  * Until the sample provider holds `count` reads: as long as the calls take
  * to reach it, which on a loaded machine is longer than any fixed wait a
- * test could name, so the test's own timeout is the bound. It looks every
- * few milliseconds of real time and leaves a faked clock where it is.
+ * test could name, so the test's own timeout is the bound. It ends with
+ * the test (`signal`, the test's own), so a test that timed out never
+ * takes the next one's held reads. It looks every few milliseconds of
+ * real time and leaves a faked clock where it is.
  */
-const readsHeld = async (count: number): Promise<void> => {
+const readsHeld = async (count: number, signal: AbortSignal): Promise<void> => {
   while (api.held.length < count) {
+    signal.throwIfAborted();
     // oxlint-disable-next-line no-await-in-loop -- waiting on the calls
     await scheduler.wait(5);
   }
@@ -76,8 +79,12 @@ const rateLimited = (seconds: number): ResponseInit => ({
  * answered its first read with `answerAt(now)`: `now` is the instant of
  * the answer, in Unix seconds, for an answer that names a time (a reset
  * as a Unix time, a `retry-after` date) rather than a number of seconds.
+ * `signal` is the test's own, which ends its wait (`readsHeld`).
  */
-const pausedBy = async (answerAt: (now: number) => ResponseInit) => {
+const pausedBy = async (
+  signal: AbortSignal,
+  answerAt: (now: number) => ResponseInit
+) => {
   // The answer comes, and is read, at the instant the call began, however
   // long it took to arrive: waiting for it leaves the faked clock where it
   // is. That instant is on a whole second, so a time the answer names is
@@ -93,7 +100,7 @@ const pausedBy = async (answerAt: (now: number) => ResponseInit) => {
     );
   api.holdingReads = 1;
   const limited = list();
-  await readsHeld(1);
+  await readsHeld(1, signal);
   const [read] = api.held.splice(0, 1);
   if (read === undefined) {
     throw new Error("The read is held");
@@ -236,7 +243,9 @@ describe("a native connector", () => {
     });
   });
 
-  it("pauses a connection its provider rate limits, for every caller, until the provider's time passes", async () => {
+  it("pauses a connection its provider rate limits, for every caller, until the provider's time passes", async ({
+    signal,
+  }) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -250,7 +259,7 @@ describe("a native connector", () => {
     const calls = [list(), list()];
     // Both reached the provider: each read the credential before either
     // was rate limited.
-    await readsHeld(2);
+    await readsHeld(2, signal);
     const [longer, shorter] = api.held;
     // The longer wait is stored first, and the shorter one, answered
     // once the first call has ended, doesn't cut it short.
@@ -289,13 +298,15 @@ describe("a native connector", () => {
     });
   });
 
-  it("pauses a connection for as long as its provider's rate limit reset, or a 503's wait, says", async () => {
+  it("pauses a connection for as long as its provider's rate limit reset, or a 503's wait, says", async ({
+    signal,
+  }) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
     expect({
-      resetAt: await pausedBy((now) => ({
+      resetAt: await pausedBy(signal, (now) => ({
         status: 429,
         headers: {
           "x-ratelimit-reset": String(now + 90),
@@ -303,19 +314,19 @@ describe("a native connector", () => {
         },
       })),
       // A limit not used up isn't the one the 429 is for: a minute.
-      notUsedUp: await pausedBy((now) => ({
+      notUsedUp: await pausedBy(signal, (now) => ({
         status: 429,
         headers: {
           "x-ratelimit-reset": String(now + 3000),
           "x-ratelimit-remaining": "12",
         },
       })),
-      resetIn: await pausedBy(() => ({
+      resetIn: await pausedBy(signal, () => ({
         status: 429,
         headers: { "X-HubSpot-RateLimit-Reset": "45" },
       })),
       // Of a vendor's limits per minute and per day, the earliest reset.
-      earliest: await pausedBy((now) => ({
+      earliest: await pausedBy(signal, (now) => ({
         status: 429,
         headers: [
           ["x-ratelimit-reset-minute", "40"],
@@ -323,37 +334,37 @@ describe("a native connector", () => {
         ],
       })),
       // A reset in milliseconds, or one already past, isn't read: a minute.
-      inMilliseconds: await pausedBy((now) => ({
+      inMilliseconds: await pausedBy(signal, (now) => ({
         status: 429,
         headers: { "x-ratelimit-reset": String((now + 30) * 1000) },
       })),
-      past: await pausedBy((now) => ({
+      past: await pausedBy(signal, (now) => ({
         status: 429,
         headers: { "x-ratelimit-reset": String(now - 5) },
       })),
-      date: await pausedBy((now) => ({
+      date: await pausedBy(signal, (now) => ({
         status: 429,
         headers: {
           "retry-after": new Date((now + 75) * 1000).toUTCString(),
         },
       })),
       // Not an HTTP-date, so ignored, as RFC 9110 says: a minute.
-      notADate: await pausedBy(() => ({
+      notADate: await pausedBy(signal, () => ({
         status: 429,
         headers: { "retry-after": "1.5" },
       })),
-      unavailable: await pausedBy(() => ({
+      unavailable: await pausedBy(signal, () => ({
         status: 503,
         headers: { "retry-after": "20" },
       })),
-      forbidden: await pausedBy(() => ({
+      forbidden: await pausedBy(signal, () => ({
         status: 403,
         headers: { "retry-after": "25" },
       })),
       // A 503 or 403 that names no wait is an outage or a refusal, not a
       // rate limit.
-      outage: await pausedBy(() => ({ status: 503 })),
-      refusal: await pausedBy(() => ({ status: 403 })),
+      outage: await pausedBy(signal, () => ({ status: 503 })),
+      refusal: await pausedBy(signal, () => ({ status: 403 })),
     }).toStrictEqual({
       resetAt: { code: "connect.rate_limited", retryAfterSeconds: 90 },
       notUsedUp: { code: "connect.rate_limited", retryAfterSeconds: 60 },
