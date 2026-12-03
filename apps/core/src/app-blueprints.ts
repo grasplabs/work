@@ -591,6 +591,7 @@ export const createFromBlueprint = async (
     draftMadeLiveBy: null,
     draftErasedAt: null,
     draftEraseTriedAt: null,
+    guestSharedAt: null,
   };
   const versionRow: VersionRow = {
     appId: app,
