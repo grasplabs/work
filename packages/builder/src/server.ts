@@ -187,9 +187,12 @@ export const builderServer = (place: BuildPlace) => {
       return await work(Date.now());
     } catch (error) {
       if (error instanceof BuildError) {
-        return error.kind === "refused"
-          ? json(422, { refusal: error.message })
-          : json(503, { unavailable: true });
+        if (error.kind === "refused") {
+          return json(422, { refusal: error.message });
+        }
+        // Why, in the builder's own log: nothing of whose build it was.
+        console.error(`builder.unavailable: ${error.message}`);
+        return json(503, { unavailable: true });
       }
       throw error;
     } finally {

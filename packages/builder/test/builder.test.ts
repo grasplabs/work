@@ -685,6 +685,24 @@ describe("the package builder", () => {
     });
   });
 
+  describe("its store", () => {
+    it("leaves every folder and file it makes readable by the build's user, which can't write them", async () => {
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      await built(
+        refusalApp({ "index.js": "export const value = 1;" }),
+        builder({}, storeDir)
+      );
+      const modes = pathsUnder(storeDir)
+        .filter((at) => !lstatSync(path.join(storeDir, at)).isSymbolicLink())
+        .map((at) => lstatSync(path.join(storeDir, at)).mode % 0o1000);
+
+      expect(modes.length).toBeGreaterThan(0);
+      expect(
+        modes.filter((mode) => mode !== 0o755 && mode !== 0o644)
+      ).toStrictEqual([]);
+    });
+  });
+
   describe("its limits", () => {
     const fixture = refusalApp({ "index.js": "export const value = 1;" });
 

@@ -23,6 +23,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
+  chmod,
   link,
   mkdir,
   mkdtemp,
@@ -293,6 +294,9 @@ export const storeAt = (
     const making = await mkdtemp(path.join(work, "making-"));
     try {
       await make(making);
+      // Readable by the build's user, which only reads the store: a
+      // temporary folder is made for its owner alone.
+      await chmod(making, 0o755);
       await writeFile(path.join(making, "complete"), "");
       await rm(at, { recursive: true, force: true });
       await mkdir(path.dirname(at), { recursive: true });
