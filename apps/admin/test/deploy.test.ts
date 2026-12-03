@@ -1,9 +1,16 @@
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
+import {
+  manifestKey,
+  releaseManifestSchema,
+  sha256OfBytes,
+} from "@grasp-os/shared/release";
 import { env } from "cloudflare:workers";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, like } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import {
+  alerts,
   auditEvents,
   channels,
   clientDeploys,
@@ -11,8 +18,10 @@ import {
   clientRuns,
   clients,
   clientWorkers,
+  releases,
 } from "../src/db/schema.ts";
 import { retryClient } from "../src/rollout/channels.ts";
+import { rolloutLimits } from "../src/rollout/plan.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { checkRevocation } from "../src/rollout/shared-secrets.ts";
 import { deliveredShared } from "../src/rollout/targets.ts";
@@ -156,6 +165,26 @@ const deployOf = async (clientId: string) =>
     .where(eq(clientDeploys.clientId, clientId))
     .get()) ?? null;
 
+/**
+ * Release `releaseId` as one built at this admin's config shape: its
+ * manifest rewritten so, as an admin updated to the shape it was built at
+ * would read it.
+ */
+const atAdminShape = async (releaseId: string): Promise<void> => {
+  const stored = await env.RELEASES.get(manifestKey(releaseId));
+  const manifest = releaseManifestSchema.parse(
+    JSON.parse((await stored?.text()) ?? "{}")
+  );
+  const text = JSON.stringify({ ...manifest, coreConfigShape });
+  await env.RELEASES.put(manifestKey(releaseId), text);
+  await db
+    .update(releases)
+    .set({
+      manifestSha256: await sha256OfBytes(new TextEncoder().encode(text)),
+    })
+    .where(eq(releases.id, releaseId));
+};
+
 /** The runner client `clientId` has, if any. */
 const runnerOf = async (clientId: string) => {
   const [row] = await db
@@ -291,6 +320,47 @@ describe("a client's deploy", () => {
       restored: true,
       runs: on(before),
       runner: null,
+    });
+  });
+
+  it("holds a release whose core reads a newer config than the admin writes, setting nobody aside and telling nobody, and takes it out once the admin reaches its shape", async () => {
+    const before = await placedRelease("feat(core): before");
+    await releaseToEdge(env, [before]);
+    const client = await live(before);
+    const newer = await placedRelease("feat(core): a newer shape", {
+      coreConfigShape: coreConfigShape + 1,
+    });
+    await using runs = followRuns();
+
+    await releaseToEdge(env, [newer]);
+    // More passes than set an organization aside after faults in a row.
+    for (
+      let pass = 0;
+      pass < rolloutLimits.platformFaultsToSetAside + 2;
+      pass += 1
+    ) {
+      // oxlint-disable-next-line no-await-in-loop -- one pass at a time
+      await runs.converge();
+    }
+    const held = {
+      deploy: await deployOf(client.clientId),
+      runs: await releasesOf(client.clientId),
+      alerts: await db
+        .select({ key: alerts.key })
+        .from(alerts)
+        .where(like(alerts.key, `%${client.clientId}%`)),
+    };
+    // The admin reaches the release's shape: the release reads exactly
+    // what it writes now.
+    await atAdminShape(newer);
+    await runs.converge();
+
+    expect({
+      held,
+      after: await releasesOf(client.clientId),
+    }).toStrictEqual({
+      held: { deploy: null, runs: on(before), alerts: [] },
+      after: on(newer),
     });
   });
 

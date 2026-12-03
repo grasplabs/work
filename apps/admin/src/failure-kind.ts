@@ -178,6 +178,14 @@ export const failureKind = (code: string): FailureKind => {
     : "person";
 };
 
+/**
+ * Whether a failure recorded as `code` only waits for this admin to be
+ * updated (`admin_older_than_release`): never the release's or the
+ * organization's doing, so it never counts toward setting one aside.
+ */
+export const waitsForAdmin = (code: string | null): boolean =>
+  code === "admin_older_than_release";
+
 /** Whether a failure recorded as `code` passes: the platform's, or transient. */
 export const passes = (code: string): boolean => {
   const kind = failureKind(code);
