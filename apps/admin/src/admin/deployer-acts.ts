@@ -4,8 +4,8 @@
  * staff member's Access token, which the deployer verifies again and acts
  * as. Each answers what the act did, or why it was refused, as its code,
  * which the page words; anything else fails. What the admin keeps of its
- * own about an organization (its links, src/admin/org-links.ts) it does
- * itself, after the act.
+ * own about a new organization (its links, src/admin/org-links.ts) it
+ * sets itself, after the act.
  */
 import { actCommandSchemas } from "@grasp-os/shared/deployer";
 import type { ActAnswer, ActCommand } from "@grasp-os/shared/deployer";
@@ -139,21 +139,16 @@ export const deletePlacedClientFn = createServerFn({ method: "POST" })
 
 /**
  * Discards an organization that was never placed and has nothing
- * anywhere, then its links of the admin's: its id is free, and another
- * organization given it starts with none.
+ * anywhere: its id is free. Its links of the admin's are left as they
+ * are: links are only shown for an organization the directory has, and an
+ * organization given its id later starts with none (`startClient`).
  */
 export const discardClientFn = createServerFn({ method: "POST" })
   .validator(actCommandSchemas.discard)
-  .handler(async ({ data, context }) => {
-    const discarded = await pipelineAct(context.accessToken, {
-      kind: "discard",
-      ...data,
-    });
-    if (discarded.refused === null) {
-      await clearOrgLinks(adminDatabase(env.DB), data.clientId);
-    }
-    return discarded;
-  });
+  .handler(
+    async ({ data, context }) =>
+      await pipelineAct(context.accessToken, { kind: "discard", ...data })
+  );
 
 export const applySettingsFn = createServerFn({ method: "POST" })
   .validator(actCommandSchemas.applySettings)

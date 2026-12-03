@@ -6,9 +6,11 @@ import { asc, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  discardClientFn,
   placeAndProvisionFn,
   startClient,
 } from "../src/admin/deployer-acts.ts";
+import { setStripeCustomerFn } from "../src/billing/functions.ts";
 import {
   auditEvents,
   clientProvisions,
@@ -281,6 +283,60 @@ describe("adding a client", () => {
     expect({ result, status: row?.status }).toStrictEqual({
       result: { clientId: input.clientId, refused: "links_not_cleared" },
       status: "provisioning",
+    });
+  });
+
+  it("shows a discarded organization's links nowhere, starts one given its id again unlinked, and keeps the links saved for that one", async () => {
+    const input = inputOf();
+    const add = async () =>
+      await withoutStage(
+        async () =>
+          await callServerFn(startClient, input, { email: staff.email })
+      );
+    const link = async (customerId: string) =>
+      await callServerFn(
+        setStripeCustomerFn,
+        { clientId: input.clientId, customerId },
+        { email: staff.email }
+      );
+    const linksOf = async () =>
+      await db
+        .select({ customerId: orgLinks.stripeCustomerId })
+        .from(orgLinks)
+        .where(eq(orgLinks.clientId, input.clientId));
+    // What the admin shows organizations from, links included.
+    const shown = async () =>
+      await deployer(env).read(await accessJwt(staff.email), {
+        kind: "grid",
+        clientId: input.clientId,
+      });
+
+    await add();
+    await link("cus_FirstCompany1");
+    const discarded = await callServerFn(
+      discardClientFn,
+      { clientId: input.clientId },
+      { email: staff.email }
+    );
+    const afterDiscard = await shown();
+    const again = await add();
+    const linksAgain = await linksOf();
+    const relinked = await link("cus_NextCompany22");
+
+    expect({
+      discarded,
+      afterDiscard,
+      again,
+      linksAgain,
+      relinked,
+      kept: await linksOf(),
+    }).toStrictEqual({
+      discarded: { refused: null },
+      afterDiscard: { answer: [] },
+      again: { clientId: input.clientId, refused: null },
+      linksAgain: [],
+      relinked: { changed: true, refused: null },
+      kept: [{ customerId: "cus_NextCompany22" }],
     });
   });
 

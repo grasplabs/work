@@ -24,7 +24,6 @@ import {
   clients,
   clientRuns,
   clientSealedSecrets,
-  orgLinks,
 } from "../src/db/schema.ts";
 import { DiscardError, discardClient } from "../src/hosting/discard.ts";
 import {
@@ -485,11 +484,6 @@ describe("placing a client and provisioning it, through the admin's entry", () =
       { action: "client.provision_placed", clientId: busy },
       { kind: "provision_placed", runId: `${busy}-p1` }
     );
-    // Each linked to Stripe: the admin's own record of it.
-    await db.insert(orgLinks).values([
-      { clientId: mistaken, stripeCustomerId: "cus_mistaken" },
-      { clientId: placed, stripeCustomerId: "cus_placed" },
-    ]);
     const discard = async (clientId: string) =>
       await callServerFn(discardClientFn, { clientId }, { email: caller });
 
@@ -503,10 +497,6 @@ describe("placing a client and provisioning it, through the admin's entry", () =
         .select({ clientId: clientSealedSecrets.clientId })
         .from(clientSealedSecrets)
         .where(eq(clientSealedSecrets.clientId, mistaken)),
-      links: await db
-        .select({ clientId: orgLinks.clientId })
-        .from(orgLinks)
-        .where(eq(orgLinks.clientId, mistaken)),
     };
 
     expect({
@@ -517,19 +507,14 @@ describe("placing a client and provisioning it, through the admin's entry", () =
       unknown: await discard("nobody-here"),
       busy: await discard(busy),
       kept: await placementOf(placed),
-      keptLink: await db
-        .select({ customerId: orgLinks.stripeCustomerId })
-        .from(orgLinks)
-        .where(eq(orgLinks.clientId, placed)),
     }).toStrictEqual({
       discarded: { refused: null },
-      left: { client: [], sealedSecrets: [], links: [] },
+      left: { client: [], sealedSecrets: [] },
       discardedBy: [caller],
       placed: { refused: "placed" },
       unknown: { refused: "client_unknown" },
       busy: { refused: "client_busy" },
       kept: { destinationId: shared },
-      keptLink: [{ customerId: "cus_placed" }],
     });
 
     // Its id is free for the next client.
