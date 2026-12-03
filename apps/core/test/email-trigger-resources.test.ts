@@ -43,6 +43,7 @@ import {
   own,
   runsOf,
   storedObjects,
+  stringOrNull,
 } from "./email-triggers.ts";
 import type { Person, Starting } from "./email-triggers.ts";
 import { mockIdp } from "./idp.ts";
@@ -440,6 +441,54 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
       runs: await runCount(trigger.id),
       addressAudited: mentioned.length,
     }).toStrictEqual({ statuses: [422, 422], runs: 0, addressAudited: 0 });
+  });
+
+  it("refuse a message with no sender, audited, where the workflow takes its sender as an email address", async () => {
+    // A From RFC 5322's grammar doesn't read, and no SPF pass of the
+    // envelope sender to stand in for it: the run's `from` is empty, which
+    // an argument held to be an email address refuses.
+    const { trigger, address } = await emailTrigger({
+      definition: () =>
+        JSON.stringify({
+          $schema: workflowSchemaUrl,
+          args: objectOf({
+            subject: { kind: "string" },
+            from: { kind: "string", email: true },
+            stored: stringOrNull,
+            attachments: { kind: "array", item: attachment },
+          }),
+          returns: objectOf({ subject: { kind: "string" } }),
+          result: { subject: { $expr: "args.subject" } },
+          steps: [],
+        }),
+    });
+
+    const readable = await post(
+      address,
+      invoiceMail({ to: address, subject: "Readable" })
+    );
+    const unreadable = await post(
+      address,
+      invoiceMail({
+        to: address,
+        subject: "Unreadable",
+        from: "Doe, Ben <ben@acme.test>",
+      })
+    );
+    const runs = await runsOf(trigger.id);
+
+    expect({
+      statuses: [readable.status, unreadable.status],
+      runs: runs.map(
+        ({ input }) =>
+          z.object({ subject: z.string() }).parse(inputOf(input)).subject
+      ),
+      refused: await refusalsOf(trigger.id),
+    }).toStrictEqual({
+      statuses: [202, 202],
+      runs: ["Readable"],
+      refused: ["workflow.start_invalid"],
+    });
   });
 
   it("drop mail sent automatically or from the deployment's own domain, audited, never bounced, and take a forged From for untrusted data only", async () => {
