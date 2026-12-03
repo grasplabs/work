@@ -53,8 +53,13 @@ const tearingSession = async (torn: number) => {
                 return {};
               };
             }
-            // An RPC stub's methods call through it whatever `this` is.
-            return Reflect.get(stub, method);
+            // An RPC stub's methods call through it whatever `this` is;
+            // its `fetch` (a live query's socket, store-watches.ts) only
+            // on the stub itself.
+            const found: unknown = Reflect.get(stub, method);
+            return method === "fetch" && typeof found === "function"
+              ? found.bind(stub)
+              : found;
           },
         });
     },

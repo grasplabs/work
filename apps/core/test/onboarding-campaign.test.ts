@@ -110,8 +110,10 @@ const seeded = async ({ noAddress }: { noAddress?: string } = {}) => {
     { processing: true, assessment: true, council: "none" },
     by
   );
-  // The first mail of all, Oda's, fails for good.
+  // The first mail of all, Oda's, fails for good. Each day's mail goes on
+  // that day, the store's clock on it: a mail waits a day at most.
   const mail = await captureMail(store, "E_RECIPIENT_SUPPRESSED");
+  vi.setSystemTime(Date.parse(day(0)));
   await store.releaseDue(day(0));
   await store.deliverMail();
   await store.noteInterview({
@@ -121,8 +123,10 @@ const seeded = async ({ noAddress }: { noAddress?: string } = {}) => {
     completedAt: day(1),
   });
   // Nobody drew Sales' map: its links go once the wait for its lead is over.
+  vi.setSystemTime(Date.parse(day(6)));
   await store.releaseDue(day(6));
   await store.deliverMail();
+  vi.setSystemTime(testDayStartsAt);
   const talked = async (key: string, on: number, finished = true) => {
     await store.noteInterview({
       person: `${key}-${id}`,

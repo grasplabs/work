@@ -164,15 +164,6 @@ const recordOnce = async (
   ]);
 };
 
-/** The usage records under way in the background in this isolate. */
-const underWay = new Set<Promise<void>>();
-
-/** `usage` once written, then no longer under way (it never throws). */
-const forgotten = async (usage: Promise<void>): Promise<void> => {
-  await usage;
-  underWay.delete(usage);
-};
-
 /** Records `record`'s usage and health once its event is stored. Never throws. */
 const recordUsage = async (
   env: Env,
@@ -217,17 +208,7 @@ export const recordResponse = async (
     await usage;
     return;
   }
-  underWay.add(usage);
-  waitUntil(forgotten(usage));
-};
-
-/**
- * Settles once every usage record this isolate began in the background
- * is written (or failed): for a reader that must see what it just spent,
- * such as a test measuring what a trial cost.
- */
-export const usageRecorded = async (): Promise<void> => {
-  await Promise.all(underWay);
+  waitUntil(usage);
 };
 
 /** How each provider's requests fared last, by whose key. */

@@ -17,8 +17,10 @@ import {
 // (socket-watchers.ts): a draft nobody writes costs nothing, however many
 // pages follow it. Every change the draft lands is told to each
 // (`tell`), so every open page of the subject takes it at once, whoever
-// made it. Core checks the caller builds the subject before it follows,
-// and again before each push reaches the page (drafts-rpc.ts).
+// made it; so is each build an App's preview settled of it (app-preview.ts
+// `#tellBuilt`), so an open preview takes it without asking. Core checks
+// the caller builds the subject before it follows, and again before each
+// push reaches the page (drafts-rpc.ts).
 //
 // Each telling is numbered, and the latest kept: a socket opened after a
 // reset, or one opened late, names the last telling its page took and is
@@ -38,10 +40,39 @@ import {
 const watchersPerPerson = 20;
 
 /**
- * A telling: its number, and the revision it told. What a follower's
- * socket is sent, and the latest one kept.
+ * What an App's preview settled of the draft's revision (app-preview.ts
+ * `#tellBuilt`): the build of its pages for a frame to take, by their
+ * modules' addresses and sizes, never their code; or why it didn't build,
+ * as its error's code.
  */
-export const draftToldSchema = z.object({ seq: z.int(), revision: z.int() });
+const previewToldSchema = z.union([
+  z.strictObject({
+    refresh: z.strictObject({
+      revision: z.int(),
+      entry: z.string(),
+      modules: z.record(z.string(), z.int()),
+      css: z.string(),
+      kit: z.array(z.string()),
+      kitOpened: z.int(),
+      appVersion: z.int().optional(),
+    }),
+  }),
+  z.strictObject({ failed: z.string() }),
+]);
+
+/** What a telling says of an App's preview (`previewToldSchema`). */
+export type PreviewTold = z.infer<typeof previewToldSchema>;
+
+/**
+ * A telling: its number, the revision it told, and, of an App's draft,
+ * what its preview settled of it. What a follower's socket is sent, and
+ * the latest one kept.
+ */
+export const draftToldSchema = z.object({
+  seq: z.int(),
+  revision: z.int(),
+  preview: previewToldSchema.optional(),
+});
 
 type DraftTold = z.infer<typeof draftToldSchema>;
 
@@ -62,9 +93,16 @@ export class DraftFollowers {
     return told.success ? told.data : undefined;
   }
 
-  /** The draft is at `revision` now: every page that follows it hears so. */
-  tell(revision: number): void {
-    const told = { seq: (this.#told()?.seq ?? 0) + 1, revision };
+  /**
+   * The draft is at `revision` now, its preview's build of it `preview`
+   * when one settled: every page that follows it hears so.
+   */
+  tell(revision: number, preview?: PreviewTold): void {
+    const told = {
+      seq: (this.#told()?.seq ?? 0) + 1,
+      revision,
+      ...(preview === undefined ? {} : { preview }),
+    };
     this.#ctx.storage.kv.put(toldKey, told);
     for (const { socket } of watchersOf(this.#ctx, personWatcherSchema)) {
       sendFrame(socket, told);
@@ -101,6 +139,11 @@ export class DraftFollowers {
       sendFrame(socket, told);
     }
     return response;
+  }
+
+  /** Whether any page follows the draft now. */
+  followed(): boolean {
+    return watchersOf(this.#ctx, personWatcherSchema).length > 0;
   }
 
   /** The subject is gone (`reason`): its pages stop following, nothing kept. */

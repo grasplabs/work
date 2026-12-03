@@ -4647,9 +4647,12 @@ export class Onboarding extends CoreObject {
           .all();
         const roster = this.#roster();
         if (out !== undefined && roster !== null && plan !== null) {
+          // Queued now, marked as the link it carries: a mail waits a day
+          // at most from when it is queued (mail-outbox.ts).
           this.#queuePersonMail(
             { roster, plan, said, person, sentAt: out.sentAt },
-            "link"
+            "link",
+            new Date().toISOString()
           );
         }
       }

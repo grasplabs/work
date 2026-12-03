@@ -1,4 +1,7 @@
-import { connectorIsolateRequests } from "@grasp-os/runtime/connector";
+import {
+  connectorIsolateRequests,
+  providerReasonIn,
+} from "@grasp-os/runtime/connector";
 import { auditActorSchema, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
 import type {
@@ -344,7 +347,10 @@ const syncGroupOf = (connectionId: string): SourceRef => ({
   id: connectionId,
 });
 
-/** The key of an item in its `generation`. */
+/**
+ * The key of an item in its `generation`, read back as the connection's
+ * by brain-next-origins.ts `connectionOfSource`.
+ */
 const keyOf = async (
   connectionId: string,
   feed: string,
@@ -1838,12 +1844,25 @@ const release = async (
   );
 };
 
+/** The details of an error connect threw, if it has any. */
+const detailsOf = (error: unknown): unknown =>
+  typeof error === "object" && error !== null && "details" in error
+    ? error.details
+    : undefined;
+
+/**
+ * What a log of a failed read says of `error`: its code, the provider's
+ * reason where connect passed one on (`accessNotConfigured`), and its name.
+ */
+const readFailure = (error: unknown) => ({
+  code: syncErrors.codeOf(error),
+  reason: providerReasonIn(detailsOf(error)),
+  errorName: errorName(error),
+});
+
 /** How long a throttled read waits: as the provider said, else until the next run. */
 const retryAfterOf = (error: unknown): number => {
-  const details =
-    typeof error === "object" && error !== null && "details" in error
-      ? error.details
-      : undefined;
+  const details = detailsOf(error);
   const after: unknown =
     typeof details === "object" && details !== null
       ? Reflect.get(details, "retryAfterMs")
@@ -2187,12 +2206,10 @@ const syncPage = async (
       );
       return;
     }
-    if (code === undefined) {
-      log.warn("brain.sync.read_failed", {
-        connectionId: source.connectionId,
-        errorName: errorName(error),
-      });
-    }
+    log.warn("brain.sync.read_failed", {
+      connectionId: source.connectionId,
+      ...readFailure(error),
+    });
     await release(
       applying,
       now + (code === "sync.throttled" ? retryAfterOf(error) : pollMs),
@@ -2346,7 +2363,7 @@ const listPlaces = async (
     const code = syncErrors.codeOf(error);
     log.warn("brain.sync.places_failed", {
       connectionId: listing.connectionId,
-      errorName: errorName(error),
+      ...readFailure(error),
     });
     spend(budget, 1);
     // The connector no longer knows the cursor (an expired folder-list

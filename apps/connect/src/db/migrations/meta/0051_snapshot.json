@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "717809bd-293d-421c-8753-b3932a6dcdca",
+  "id": "1943406a-606e-4a58-92af-3d5b3c2f61a1",
   "prevId": "e216fc03-3870-45e0-afce-6bee6af59fed",
   "tables": {
     "ai_provider_keys": {
@@ -521,6 +521,73 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "connection_tool_choices": {
+      "name": "connection_tool_choices",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tool": {
+          "name": "tool",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "choice": {
+          "name": "choice",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "chosen_by": {
+          "name": "chosen_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "chosen_at": {
+          "name": "chosen_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "connection_tool_choices_connection_id_connections_id_fk": {
+          "name": "connection_tool_choices_connection_id_connections_id_fk",
+          "tableFrom": "connection_tool_choices",
+          "tableTo": "connections",
+          "columnsFrom": [
+            "connection_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "connection_tool_choices_connection_id_tool_pk": {
+          "columns": [
+            "connection_id",
+            "tool"
+          ],
+          "name": "connection_tool_choices_connection_id_tool_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
@@ -1385,13 +1452,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "dropping_since": {
-          "name": "dropping_since",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -2060,6 +2120,52 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "suite_blocked_tools": {
+      "name": "suite_blocked_tools",
+      "columns": {
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "blocked_by": {
+          "name": "blocked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "blocked_at": {
+          "name": "blocked_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "suite_blocked_tools_provider_name_pk": {
+          "columns": [
+            "provider",
+            "name"
+          ],
+          "name": "suite_blocked_tools_provider_name_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },

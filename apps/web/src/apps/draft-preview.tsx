@@ -1,3 +1,4 @@
+import type { DraftTold } from "@grasp-os/shared/drafts";
 import { useLingui } from "@lingui/react/macro";
 
 import { FrameLoading } from "../pages/frame-cover.tsx";
@@ -45,6 +46,7 @@ export const DraftPreview = ({
   at,
   width,
   revision,
+  built,
   name,
   shown,
   onEnded,
@@ -60,6 +62,8 @@ export const DraftPreview = ({
   width?: PreviewWidth;
   /** The draft's newest revision. */
   revision: number;
+  /** The newest build of its preview core pushed (`useDraft`). */
+  built?: Required<DraftTold> | undefined;
   name: string;
   shown: ReadOnlyShown | undefined;
   /** Told once the frame failed (`PreviewFrame`). */
@@ -87,6 +91,7 @@ export const DraftPreview = ({
         point={point}
         version={version}
         revision={revision}
+        built={built}
         {...(onEnded === undefined ? {} : { onEnded })}
         {...(onRunning === undefined ? {} : { onRunning })}
         {...(onReload === undefined ? {} : { onReload })}

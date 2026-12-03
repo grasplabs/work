@@ -25,7 +25,7 @@ import {
   clientSealedSecrets,
   clientWorkers,
 } from "../db/schema.ts";
-import { importedManifest } from "../deploy/release.ts";
+import { importedManifest, needsNewerAdmin } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import { bucketNames, databaseNames } from "../deploy/resources.ts";
 import { getProvisioning } from "../provision/queries.ts";
@@ -64,18 +64,26 @@ const movingFromOf = async (
   return row?.what === "release" ? (row.previous ?? null) : null;
 };
 
-/** Where client `provisioning` stands in its rollout, and what it ran before a deploy under way. */
+/**
+ * Where client `provisioning` stands in its rollout, and what it ran
+ * before a deploy under way. `waits` is whether the release it should run
+ * waits for the admin, as Setup read it (`targetOf`): read once, so
+ * "Should run" and "Where it is" agree.
+ */
 const standingOf = async (
   env: Env,
   provisioning: ProvisioningView,
-  deploy: ClientSetup["deploy"],
+  {
+    deploy,
+    waits,
+  }: { deploy: ClientSetup["deploy"]; waits: ReadonlyMap<string, boolean> },
   now: Date
 ): Promise<Pick<ClientSetup, "standing" | "movingFrom">> => {
   const { clientId, client } = provisioning;
   return {
     standing:
       client.status === "active"
-        ? await clientProgressOf(env, clientId, now)
+        ? await clientProgressOf(env, clientId, now, waits)
         : null,
     movingFrom:
       deploy?.status === "deploying"
@@ -155,6 +163,17 @@ const resourcesOf = async (
   };
 };
 
+/** The release client `clientId` should run, and whether it waits for the admin to be updated. */
+const targetOf = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  clientId: string
+): Promise<{ target: string | null; waits: boolean }> => {
+  const targeted = await targetReleaseOf(db, clientId);
+  const target = targeted?.releaseId ?? null;
+  return { target, waits: await needsNewerAdmin(db, store, target) };
+};
+
 /** Client `clientId`'s last deploy by the rollout pass. */
 const deployOf = async (
   db: AdminDatabase,
@@ -193,16 +212,23 @@ export const getClientSetup = async (
     })
     .from(clients)
     .where(eq(clients.id, clientId));
-  const [settings, sealedSecrets, workers, listed, deploy, history] =
-    await Promise.all([
-      clientSettings(db, clientId),
-      sealedSecretsOf(db, clientId),
-      workersOf(db, clientId),
-      listReleases(db),
-      deployOf(db, clientId),
-      clientHistory(db, clientId),
-    ]);
-  const target = await targetReleaseOf(db, clientId);
+  const [
+    settings,
+    sealedSecrets,
+    workers,
+    listed,
+    deploy,
+    history,
+    { target, waits },
+  ] = await Promise.all([
+    clientSettings(db, clientId),
+    sealedSecretsOf(db, clientId),
+    workersOf(db, clientId),
+    listReleases(db),
+    deployOf(db, clientId),
+    clientHistory(db, clientId),
+    targetOf(db, env.RELEASES, clientId),
+  ]);
   // Core's release is the one its people meet.
   const runs =
     workers.find(({ worker }) => worker === "core")?.releaseId ?? null;
@@ -234,8 +260,14 @@ export const getClientSetup = async (
     newestReleaseId: listed.releases[0]?.id ?? null,
     moreReleases:
       listed.releases.length > setupReleaseLimit || listed.older !== null,
-    target: target?.releaseId ?? null,
-    ...(await standingOf(env, provisioning, deploy, now)),
+    target,
+    targetWaitsForAdmin: waits,
+    ...(await standingOf(
+      env,
+      provisioning,
+      { deploy, waits: new Map(target === null ? [] : [[target, waits]]) },
+      now
+    )),
     readAt: now,
     maintenance: maintenanceOf(
       account,

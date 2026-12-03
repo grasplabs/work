@@ -76,7 +76,7 @@ const consumer = (name: string) => [
 ];
 
 describe("the admin's Worker for cf", () => {
-  it("names every resource for its stage, from the stage's view of wrangler.jsonc", () => {
+  it("names every resource for its stage, and traces its stage's share of requests, from the stage's view of wrangler.jsonc", () => {
     const production = cfWorker(wranglerText, "production", deployed);
     const staging = cfWorker(wranglerText, "staging", deployed);
     expect({
@@ -115,6 +115,9 @@ describe("the admin's Worker for cf", () => {
       crons: staging.triggers?.filter((each) => each.type === "scheduled")
         .length,
       redacted: staging.observability?.redactQueryString,
+      traced: [production, staging].map(
+        (worker) => worker.observability?.traces?.headSamplingRate
+      ),
     }).toStrictEqual({
       names: ["grasp-admin", "grasp-admin-staging"],
       databases: [
@@ -146,6 +149,7 @@ describe("the admin's Worker for cf", () => {
       ],
       crons: 1,
       redacted: true,
+      traced: [0.1, 1],
     });
   });
 

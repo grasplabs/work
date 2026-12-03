@@ -482,6 +482,78 @@ const dkimDomain = (info: ResultInfo): string | null =>
   domainOf(info.properties.get("header.d") ?? info.properties.get("header.i"));
 
 /**
+ * The results of `method` Email Routing recorded of a message with
+ * `headers` (`trustedResults`); none when its ARC headers don't read.
+ */
+const trustedResultsOf = (
+  headers: readonly Header[]
+): ((method: string) => ResultInfo[]) => {
+  let results: ResultInfo[] = [];
+  try {
+    results = trustedResults(headers);
+  } catch (error) {
+    if (!(error instanceof Error && error.cause === notTheGrammar)) {
+      throw error;
+    }
+  }
+  return (method) => results.filter((info) => info.method === method);
+};
+
+/**
+ * The one SPF result of `spfs` that counts: its check of the envelope
+ * sender (`smtp.mailfrom`) when there is one, else its first (of the HELO
+ * name, which Email Routing writes ahead of it). What `authenticationOf`
+ * reports and `envelopeVouched` reads, so the two never disagree.
+ */
+const spfResultOf = (spfs: readonly ResultInfo[]): ResultInfo | undefined =>
+  spfs.find((info) => info.properties.has("smtp.mailfrom")) ?? spfs[0];
+
+/**
+ * Whether `checked`, the `smtp.mailfrom` of an SPF result, is the
+ * envelope sender `envelopeFrom`: the same address, its domain in any
+ * case. A bare domain never is: Email Routing writes the whole address,
+ * and a result whose property is only a domain may be one a sender wrote
+ * into Email Routing's comment by its envelope sender's quoted local part
+ * (`"x) ; spf=pass … (y"@bank.test`), closing the comment and taking the
+ * property Email Routing wrote after it.
+ */
+const isEnvelopeSender = (
+  checked: string | undefined,
+  envelopeFrom: string
+): boolean => {
+  const at = checked?.lastIndexOf("@") ?? -1;
+  const domain = domainOf(envelopeFrom);
+  return (
+    checked !== undefined &&
+    at > 0 &&
+    domain !== null &&
+    domainOf(checked) === domain &&
+    checked.slice(0, at) ===
+      envelopeFrom.slice(0, envelopeFrom.lastIndexOf("@"))
+  );
+};
+
+/**
+ * Whether Email Routing's own SPF check (see above) passed the envelope
+ * sender `envelopeFrom` of a message with `headers`: the SPF result it
+ * reports (`spfResultOf`) a `pass` of exactly that address. Only then
+ * does the envelope sender say which domain sent the mail: Email Routing
+ * takes mail that passes SPF or DKIM, so mail signed by its sender's own
+ * domain arrives whatever envelope sender it names. Never its HELO's
+ * check, which vouches for a host, not the envelope sender.
+ */
+export const envelopeVouched = (
+  headers: readonly Header[],
+  envelopeFrom: string
+): boolean => {
+  const spf = spfResultOf(trustedResultsOf(headers)("spf"));
+  return (
+    spf?.result === "pass" &&
+    isEnvelopeSender(spf.properties.get("smtp.mailfrom"), envelopeFrom)
+  );
+};
+
+/**
  * What SPF, DKIM and DMARC said of a message with `headers`, from
  * `fromAddress` (its From header's), as Email Routing recorded it (see
  * above); each `null` when nothing core reads says. SPF's is its check of
@@ -493,19 +565,8 @@ export const authenticationOf = (
   headers: readonly Header[],
   fromAddress: string | undefined
 ): Authentication => {
-  let results: ResultInfo[] = [];
-  try {
-    results = trustedResults(headers);
-  } catch (error) {
-    if (!(error instanceof Error && error.cause === notTheGrammar)) {
-      throw error;
-    }
-  }
-  const of = (method: string) =>
-    results.filter((info) => info.method === method);
-  const spfs = of("spf");
-  const spf =
-    spfs.find((info) => info.properties.has("smtp.mailfrom")) ?? spfs[0];
+  const of = trustedResultsOf(headers);
+  const spf = spfResultOf(of("spf"));
   const from = domainOf(fromAddress);
   const dkims = of("dkim");
   const alignedDkims = dkims.filter((info) => aligned(dkimDomain(info), from));

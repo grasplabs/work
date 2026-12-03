@@ -63,7 +63,8 @@ const sha256Hex = async (text: string): Promise<string> =>
  * source. An outside ID is hashed, never put in a key as it is, so none
  * reaches another kind's keys or lengthens it. (A connection ID too long
  * for a source's id is refused by core's Brain module, as any producer's
- * id is.)
+ * id is.) Read back as the connection's by brain-next-origins.ts
+ * `connectionOfSource`.
  */
 export const captureIdOf = async (
   connectionId: string,
@@ -81,7 +82,8 @@ export const captureIdOf = async (
  * another order are the same call, whose next version a read again makes,
  * and two different calls never share a key. Hashed, never kept: an
  * argument may be anything the agent typed. Tagged `answer`, so no call's
- * arguments ever make the key of a native item (`captureIdOf`).
+ * arguments ever make the key of a native item (`captureIdOf`). Read back
+ * as the connection's by brain-next-origins.ts `connectionOfSource`.
  */
 export const answerCaptureIdOf = async (
   connectionId: string,

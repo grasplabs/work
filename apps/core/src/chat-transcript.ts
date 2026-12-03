@@ -200,6 +200,12 @@ export const chatSaidSchema = z
   .max(saidPageMessages);
 export type ChatSaid = z.infer<typeof chatSaidSchema>;
 
+/** A page of what a chat's messages said (`ChatTranscript.saidAfter`), and the last message it went through. */
+export interface SaidPage {
+  said: ChatSaid;
+  through: number;
+}
+
 /**
  * Most bytes of messages one frame to a page carries: a follow's update,
  * a page of its history. Well inside what a follow holds for a page
@@ -524,10 +530,7 @@ export class ChatTranscript {
    * most a page ({@link saidPageMessages}, about {@link saidPageChars}
    * characters), and the ID of the last message the page went through.
    */
-  async saidAfter(
-    after: number,
-    upTo: number
-  ): Promise<{ said: ChatSaid; through: number }> {
+  async saidAfter(after: number, upTo: number): Promise<SaidPage> {
     const said: ChatSaid = [];
     let through = after;
     let chars = 0;

@@ -4,9 +4,10 @@
  * (test/global-setup.ts). Its `files` sync reads the sample provider's
  * change feed of the connection's own account and passes it on as neutral
  * items, as a real connector's sync does. It is naive on purpose: it
- * passes the provider's next position on as the cursor unchecked, and asks
- * for whatever path the cursor `probe-<path>` names, so the tests show
- * what connect refuses of a connector's sync.
+ * passes the provider's next position on as the cursor unchecked, and its
+ * reason for a refusal (`x-reason`) too, and asks for whatever path the
+ * cursor `probe-<path>` names, so the tests show what connect refuses of
+ * a connector's sync.
  */
 import { defineConnector } from "@grasp-os/connector-kit/connector";
 import {
@@ -58,11 +59,13 @@ export default defineConnector({
           throw new ToolError("The provider is throttling reads", {
             code: "throttled",
             retryAfterSeconds: Number(response.headers.get("retry-after")),
+            reason: response.headers.get("x-reason") ?? undefined,
           });
         }
         if (response.status === 401 && !response.headers.has(egressHeader)) {
           throw new ToolError("The provider refused access", {
             code: "access_denied",
+            reason: response.headers.get("x-reason") ?? undefined,
           });
         }
         if (!response.ok) {
