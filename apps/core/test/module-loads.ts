@@ -14,19 +14,22 @@
  * (December 2026). In production nothing like it exists: a release loads
  * its chunks in workerd itself.
  *
- * So a module this runner has evaluated is answered from its own cache,
- * with nothing asked (a test run changes no file), and any other is asked
- * about by each import for itself. A module still evaluating is still
- * awaited by every import of it, as a module evaluates once: the modules
- * core imports lazily are evaluated before any object runs
- * (start-each-file.ts, from `lazyImports` in lazy-imports.ts).
+ * So a module this runner has been answered about is answered from its own
+ * cache, with nothing asked (a test run changes no file): evaluated, or
+ * still evaluating, which every import of it awaits. Any other is asked
+ * about by each import for itself, and an answer about a module another
+ * import had one for first never resets it (`invalidate`): two imports
+ * that asked at once evaluate it once. The modules core imports lazily are
+ * evaluated before any object runs (start-each-file.ts, from
+ * `lazyImports` in lazy-imports.ts).
  *
- * The runner has no public way to do either, so this reads its internals,
- * here alone, as written against Vite 8.3.0's `ModuleRunner` (bundled by
- * vite-plus-core 0.3.3, `dist/vite/node/module-runner.js`): `cachedModule`,
- * `getModuleInformation` and `evaluatedModules`. A runner without them
- * fails every file's setup with what changed, and module-loads.test.ts
- * fails should an import ever wait on another's again.
+ * The runner has no public way to do any of it, so this reads its
+ * internals, here alone, as written against Vite 8.3.0's `ModuleRunner`
+ * (bundled by vite-plus-core 0.3.3, `dist/vite/node/module-runner.js`):
+ * `cachedModule`, `getModuleInformation`, `evaluatedModules` and
+ * `transport`. A runner without them fails every file's setup with what
+ * changed, and module-loads.test.ts fails should an import ever wait on
+ * another's again, or a module evaluate twice.
  */
 import { runnerOf } from "./background-calls.ts";
 
@@ -50,6 +53,9 @@ interface RunnerInternals {
     readonly getModuleByUrl: (url: string) => ModuleNode | undefined;
     readonly idToModuleMap: Map<string, ModuleNode>;
   };
+  readonly transport: {
+    invoke: (name: string, data: unknown[]) => Promise<unknown>;
+  };
 }
 
 /** Marks a runner whose imports load for themselves, so it is changed once. */
@@ -58,6 +64,7 @@ const ownLoads = Symbol.for("grasp.own-module-loads");
 /** What of {@link RunnerInternals} `runner` lacks, by name. */
 const missingOf = (runner: object): string[] => {
   const evaluated: unknown = Reflect.get(runner, "evaluatedModules");
+  const transport: unknown = Reflect.get(runner, "transport");
   return [
     typeof Reflect.get(runner, "cachedModule") === "function"
       ? []
@@ -71,6 +78,11 @@ const missingOf = (runner: object): string[] => {
     Reflect.get(evaluated, "idToModuleMap") instanceof Map
       ? []
       : ["evaluatedModules"],
+    typeof transport === "object" &&
+    transport !== null &&
+    typeof Reflect.get(transport, "invoke") === "function"
+      ? []
+      : ["transport"],
   ].flat();
 };
 
@@ -110,7 +122,9 @@ export const loadEachImportItself = (): void => {
   const { evaluatedModules, getModuleInformation } = internals;
   internals.cachedModule = async (url, importer) => {
     const known = evaluatedModules.getModuleByUrl(url);
-    if (known?.evaluated === true && known.meta !== undefined) {
+    // Asked about already, by this import or another: evaluated, being
+    // evaluated (the import awaits that evaluation) or about to be.
+    if (known?.meta !== undefined) {
       return known;
     }
     return await Reflect.apply(getModuleInformation, internals, [
@@ -118,6 +132,31 @@ export const loadEachImportItself = (): void => {
       importer,
       known,
     ]);
+  };
+  // Two imports that asked at once each get an answer, both saying to
+  // throw away what an earlier answer made of the module: the second reset
+  // the module the first had evaluated, or was evaluating, and it
+  // evaluated twice. A test run changes no file, so an answer about a
+  // module another import has had one for keeps what was made of it.
+  const { transport } = internals;
+  const { invoke } = transport;
+  transport.invoke = async (name, data) => {
+    const answer: unknown = await Reflect.apply(invoke, transport, [
+      name,
+      data,
+    ]);
+    const [url] = data;
+    if (
+      name === "fetchModule" &&
+      typeof url === "string" &&
+      typeof answer === "object" &&
+      answer !== null &&
+      Reflect.get(answer, "invalidate") === true &&
+      evaluatedModules.getModuleByUrl(url)?.meta !== undefined
+    ) {
+      return { ...answer, invalidate: false };
+    }
+    return answer;
   };
   Reflect.set(internals, ownLoads, true);
 };

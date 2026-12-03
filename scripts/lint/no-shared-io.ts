@@ -22,7 +22,9 @@
  *   (`=`, `??=`, `||=`, `&&=`) or added (`.set`, `.add`, `.push`).
  *
  * Types are read as written: a value whose type the code doesn't spell is
- * for review.
+ * for review. Not caught: a type alias of one, a module variable with no
+ * type holding a named async function's result, a member assigned one
+ * (`holder.pending = fetch(…)`), and a class's static field.
  */
 
 interface Node {

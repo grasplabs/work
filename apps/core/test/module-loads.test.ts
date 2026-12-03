@@ -73,6 +73,15 @@ const holdingQuestions = async (
   }
 };
 
+/** How often counted-module.ts has been evaluated in this runtime, under any URL. */
+const evaluations = (): number => {
+  const counted: unknown = Reflect.get(
+    globalThis,
+    Symbol.for("grasp.counted-module-evaluations")
+  );
+  return typeof counted === "number" ? counted : 0;
+};
+
 /** A new object of core's, to import from. */
 const anObject = () =>
   env.WORKSPACES.getByName(`module-loads-${crypto.randomUUID()}`);
@@ -118,6 +127,32 @@ describe("loading modules in core's test runtime", () => {
         "an import of a loaded module waited on a question to Vitest"
       ).resolves.toStrictEqual(["loaded", "loaded"]);
       expect(hold.asked).toBe(0);
+    });
+  });
+
+  it("evaluates a module once for two objects that import it at the same time, both asking for it", async () => {
+    const url = `./fixtures/counted-module.ts?load=${crypto.randomUUID()}`;
+    const before = evaluations();
+    await holdingQuestions(url, async (hold) => {
+      const imported = async () =>
+        await runInDurableObject(anObject(), async () => {
+          const module: unknown = await import(url);
+          return String(Reflect.get(module ?? {}, "evaluation"));
+        });
+      const both = Promise.all([imported(), imported()]);
+      // Each asked for itself, neither answered yet.
+      await expect(until(() => hold.asked >= 2, 10_000)).resolves.toBeTruthy();
+      hold.released = true;
+      const [first, second] = await within(both, 10_000).then((answer) =>
+        answer === "timed out" ? ["timed out", "timed out"] : answer
+      );
+      expect({
+        same: first === second,
+        evaluated: evaluations() - before,
+      }).toStrictEqual({
+        same: true,
+        evaluated: 1,
+      });
     });
   });
 });

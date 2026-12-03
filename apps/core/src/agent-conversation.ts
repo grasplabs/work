@@ -2202,10 +2202,17 @@ export class AgentConversation {
       if (this.erasing || (await this.factsOrNone()) === undefined) {
         throw agentErrors.create("agent.chat_not_found");
       }
-      if (this.#current === undefined && this.#viewer === undefined) {
-        // Never opened beside pi's own open in its block, which takes no
-        // read: after it, pi may be open.
-        await this.#inBlock;
+      // Never opened beside pi's own open in its block, which takes no
+      // read: after it, pi may be open. Another block can begin while this
+      // waits for one, so it waits again until none began meanwhile, and
+      // then takes the viewer with nothing awaited in between.
+      while (this.#current === undefined && this.#viewer === undefined) {
+        const block = this.#inBlock;
+        // oxlint-disable-next-line no-await-in-loop -- one block after another
+        await block;
+        if (this.#inBlock === block) {
+          break;
+        }
       }
       if (this.#current !== undefined) {
         return await this.#current.shown(range, limit);
@@ -2351,9 +2358,17 @@ export class AgentConversation {
     // outside the block: one beside the open in the block waited with it
     // until the block reset the object. None begins while the block runs
     // (`#inBlock`).
-    const viewer = this.#viewer;
-    if (viewer !== undefined) {
+    // Each viewer that began while this waited for the one before, until
+    // none began meanwhile; the block then starts with nothing awaited in
+    // between.
+    for (
+      let viewer = this.#viewer, waited: Viewer | undefined;
+      viewer !== undefined && viewer !== waited;
+      viewer = this.#viewer
+    ) {
+      waited = viewer;
       try {
+        // oxlint-disable-next-line no-await-in-loop -- one viewer after another
         await viewer.opened;
       } catch {
         // A viewer that failed to open holds nothing.
