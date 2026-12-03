@@ -6,17 +6,15 @@
  * deployer's read of each account, and its own of each core
  * (src/clients/org-live.ts).
  */
+import { readQuerySchemas } from "@grasp-os/shared/deployer";
 import { changeSchema } from "@grasp-os/shared/deployer/change";
-import { releaseIdSchema } from "@grasp-os/shared/release-id";
+import { organizationSchema } from "@grasp-os/shared/deployer/client-id";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { z } from "zod";
 
 import { defaultLiveOptions, gridLive } from "../clients/org-live.ts";
 import type { LiveStatus } from "../clients/org-live.ts";
 import { pipelineRead } from "./pipeline-read.ts";
-
-const clientSchema = z.object({ clientId: z.string().min(1) });
 
 /** Every client, as the deployer recorded it. */
 export const fetchClientGrid = createServerFn({ method: "GET" }).handler(
@@ -31,7 +29,7 @@ export const fetchGridLive = createServerFn({ method: "GET" }).handler(
 
 /** Client `clientId`'s live columns alone, read anew, for its own page. */
 export const fetchClientLive = createServerFn({ method: "GET" })
-  .validator(clientSchema)
+  .validator(organizationSchema)
   .handler(async ({ data, context }): Promise<LiveStatus | null> => {
     const live = await gridLive(
       env,
@@ -44,7 +42,7 @@ export const fetchClientLive = createServerFn({ method: "GET" })
 
 /** Client `clientId`'s Setup, as the deployer has it. */
 export const fetchClientSetup = createServerFn({ method: "GET" })
-  .validator(clientSchema)
+  .validator(organizationSchema)
   .handler(
     async ({ data, context }) =>
       await pipelineRead(env, context.accessToken, {
@@ -55,7 +53,7 @@ export const fetchClientSetup = createServerFn({ method: "GET" })
 
 /** Client `clientId`'s Teams app package, to download. */
 export const fetchTeamsPackageFn = createServerFn({ method: "GET" })
-  .validator(clientSchema)
+  .validator(organizationSchema)
   .handler(
     async ({ data, context }) =>
       await pipelineRead(env, context.accessToken, {
@@ -66,7 +64,7 @@ export const fetchTeamsPackageFn = createServerFn({ method: "GET" })
 
 /** Client `clientId`'s hosting: where it's placed, and what it has there. */
 export const fetchClientHosting = createServerFn({ method: "GET" })
-  .validator(clientSchema)
+  .validator(organizationSchema)
   .handler(
     async ({ data, context }) =>
       await pipelineRead(env, context.accessToken, {
@@ -77,7 +75,7 @@ export const fetchClientHosting = createServerFn({ method: "GET" })
 
 /** Client `clientId`'s setting up, line by line. */
 export const fetchProvisioningProgress = createServerFn({ method: "GET" })
-  .validator(clientSchema)
+  .validator(organizationSchema)
   .handler(
     async ({ data, context }) =>
       await pipelineRead(env, context.accessToken, {
@@ -100,7 +98,7 @@ export const fetchReleases = createServerFn({ method: "GET" }).handler(
 
 /** Release `id`, with its history and the companies whose core runs it. */
 export const fetchRelease = createServerFn({ method: "GET" })
-  .validator(z.object({ id: releaseIdSchema }))
+  .validator(readQuerySchemas.release)
   .handler(
     async ({ data, context }) =>
       await pipelineRead(env, context.accessToken, {
@@ -134,7 +132,7 @@ export const previewChangeFn = createServerFn({ method: "GET" })
 
 /** What runs in client `clientId`'s account, read from Cloudflare now. */
 export const fetchDrift = createServerFn({ method: "GET" })
-  .validator(clientSchema)
+  .validator(organizationSchema)
   .handler(
     async ({ data, context }) =>
       await pipelineRead(env, context.accessToken, {
@@ -163,7 +161,7 @@ export const fetchReadiness = createServerFn({ method: "GET" }).handler(
 
 /** Client `clientId`'s trail, for its log. */
 export const fetchOrganizationTrail = createServerFn({ method: "GET" })
-  .validator(clientSchema)
+  .validator(organizationSchema)
   .handler(
     async ({ data, context }) =>
       await pipelineRead(env, context.accessToken, {
@@ -174,7 +172,7 @@ export const fetchOrganizationTrail = createServerFn({ method: "GET" })
 
 /** Whether `clientId` is free for a new organization, or why it isn't. */
 export const checkClientIdFn = createServerFn({ method: "GET" })
-  .validator(z.object({ clientId: z.string().max(100) }))
+  .validator(readQuerySchemas.clientIdAvailable)
   .handler(
     async ({ data, context }) =>
       await pipelineRead(env, context.accessToken, {

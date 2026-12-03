@@ -6,7 +6,6 @@
  */
 import "@tanstack/react-start/server-only";
 import { clientIdProblem } from "@grasp-os/shared/deployer/client-id";
-import { provisionInputSchema } from "@grasp-os/shared/deployer/organizations";
 import type { ProvisionInput } from "@grasp-os/shared/deployer/organizations";
 import { eq } from "drizzle-orm";
 
@@ -56,15 +55,14 @@ export const createClient = async (
   input: ProvisionInput
 ): Promise<string> => {
   const db = adminDatabase(env.DB);
-  const parsed = provisionInputSchema.parse(input);
-  const { clientId } = parsed;
+  const { clientId } = input;
   if (clientDomain(env) === null) {
     throw new ProvisionError(
       "domain_not_set",
       "Set CLIENT_DOMAIN on the admin before adding a client"
     );
   }
-  const missing = missingSignInApp(parsed.signIn, signInApps(env));
+  const missing = missingSignInApp(input.signIn, signInApps(env));
   if (missing !== null) {
     throw new ProvisionError(
       "sign_in_app_missing",
@@ -79,12 +77,12 @@ export const createClient = async (
       .insert(clients)
       .values({
         id: clientId,
-        name: parsed.name,
-        signIn: JSON.stringify(parsed.signIn),
-        hosting: parsed.hosting,
-        jurisdiction: parsed.jurisdiction,
-        startingFlow: parsed.onboarding === "full" ? null : parsed.onboarding,
-        closedFrom: parsed.onboarding === "none" ? null : now,
+        name: input.name,
+        signIn: JSON.stringify(input.signIn),
+        hosting: input.hosting,
+        jurisdiction: input.jurisdiction,
+        startingFlow: input.onboarding === "full" ? null : input.onboarding,
+        closedFrom: input.onboarding === "none" ? null : now,
         createdBy: staff.email,
         createdAt: now,
         updatedAt: now,
@@ -94,9 +92,9 @@ export const createClient = async (
       action: "client.create",
       clientId,
       detail: {
-        hosting: parsed.hosting,
-        jurisdiction: parsed.jurisdiction,
-        onboarding: parsed.onboarding,
+        hosting: input.hosting,
+        jurisdiction: input.jurisdiction,
+        onboarding: input.onboarding,
       },
     }
   );

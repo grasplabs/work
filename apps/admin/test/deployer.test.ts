@@ -53,6 +53,17 @@ const actorsOf = async (clientId: string, action: string) => {
   return events.map(({ actor }) => actor);
 };
 
+/**
+ * `value` as a query or command, though its type says it can't be one: as
+ * another Worker could send it, the deployer no longer behind the admin's
+ * own checks.
+ */
+const sent = (value: unknown): never =>
+  // SAFETY: the deployer takes what any caller sends; these tests send
+  // what the types forbid, to see it refused.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  value as never;
+
 /** How many audit events the admin holds. */
 const eventCount = async (): Promise<number> => {
   const events = await db.select({ id: auditEvents.id }).from(auditEvents);
@@ -165,6 +176,70 @@ describe("the deployer's interface", () => {
       outcomes: tokens.map(() => ({ refused: "unverified_token" })),
       kept: [{ id: added }],
       events: 0,
+    });
+  });
+
+  it("refuses an act of no kind it does, or not as its kind's are, doing nothing", async () => {
+    const acme = await liveClient();
+    const token = await accessJwt(email);
+    const before = await eventCount();
+    const dispatchedBefore = cloudflare.dispatched().length;
+
+    const outcomes = await Promise.all(
+      [
+        { kind: "nope", clientId: acme.clientId },
+        { kind: "constructor" },
+        { kind: "__proto__" },
+        { kind: "toString" },
+        { clientId: acme.clientId },
+        null,
+        // The export guard takes only a yes it was given as one.
+        {
+          kind: "deleteResources",
+          clientId: acme.clientId,
+          exportConfirmed: "yes",
+        },
+        { kind: "discard", clientId: 42 },
+      ].map(async (command) => await deployer(env).act(token, sent(command)))
+    );
+
+    expect({
+      outcomes,
+      events: (await eventCount()) - before,
+      dispatched: cloudflare.dispatched().length - dispatchedBefore,
+    }).toStrictEqual({
+      outcomes: Array.from({ length: 8 }, () => ({
+        refused: "invalid_command",
+      })),
+      events: 0,
+      dispatched: 0,
+    });
+  });
+
+  it("refuses a read of no kind it answers, or not as its kind's are, reading nothing", async () => {
+    const acme = await liveClient();
+    const token = await accessJwt(email);
+    const askedBefore = cloudflare.coreRequests().length;
+
+    const outcomes = await Promise.all(
+      [
+        { kind: "nope" },
+        { kind: "constructor" },
+        { kind: "__proto__" },
+        { kind: "hasOwnProperty" },
+        { kind: "drift", clientId: 42 },
+        { kind: "drift" },
+        { kind: "live", clientIds: [acme.clientId], concurrency: -1 },
+        "drift",
+      ].map(async (query) => await deployer(env).read(token, sent(query)))
+    );
+
+    expect({
+      outcomes,
+      asked: cloudflare.coreRequests().length - askedBefore,
+    }).toStrictEqual({
+      outcomes: Array.from({ length: 8 }, () => ({ refused: "invalid_query" })),
+      asked: 0,
     });
   });
 

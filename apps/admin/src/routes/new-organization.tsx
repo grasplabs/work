@@ -345,6 +345,9 @@ const NewOrganization = () => {
           filter: (match) => match.routeId === rootRouteId,
           sync: true,
         });
+      }
+      // Added in part, it stays here to say what to check.
+      if (result.refused === null) {
         await navigate({
           to: "/organizations/$clientId/setup",
           params: { clientId: result.clientId },

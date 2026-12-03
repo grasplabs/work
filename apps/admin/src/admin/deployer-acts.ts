@@ -9,6 +9,7 @@
  */
 import { actCommandSchemas } from "@grasp-os/shared/deployer";
 import type { ActAnswer, ActCommand } from "@grasp-os/shared/deployer";
+import type { CreateResult } from "@grasp-os/shared/deployer/hosting";
 import { log } from "@grasp-os/shared/log";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
@@ -27,10 +28,19 @@ const pipelineAct = async <Command extends ActCommand>(
 ): Promise<ActAnswer<Command>> => {
   const act = await deployer(env).act(token, command);
   if ("refused" in act) {
-    throw new Error("The deployer refused the act: its token didn't verify");
+    throw new Error(`The deployer refused the act: ${act.refused}`);
   }
   return act.answer;
 };
+
+/**
+ * What adding an organization answers: the deployer's answer, or that it
+ * was added but the links an earlier organization with its id left could
+ * not be cleared (`links_not_cleared`), for staff to check on Details.
+ */
+export type StartResult =
+  | CreateResult
+  | { clientId: string; refused: "links_not_cleared" };
 
 /**
  * Adds an organization, which starts its provisioning at once when nothing
@@ -49,7 +59,7 @@ export const startClient = createServerFn({ method: "POST" })
       attioCompanyId: z.string().trim().toLowerCase().pipe(z.uuid()).optional(),
     })
   )
-  .handler(async ({ data, context }) => {
+  .handler(async ({ data, context }): Promise<StartResult> => {
     const { attioCompanyId, ...create } = data;
     const created = await pipelineAct(context.accessToken, {
       kind: "createOrganization",
@@ -59,7 +69,16 @@ export const startClient = createServerFn({ method: "POST" })
       return created;
     }
     const { clientId } = created;
-    await clearOrgLinks(adminDatabase(env.DB), clientId);
+    try {
+      await clearOrgLinks(adminDatabase(env.DB), clientId);
+    } catch (error) {
+      // Added and provisioning all the same: said so, with what to check.
+      log.error("client.links_not_cleared", {
+        clientId,
+        error: failureCode(error),
+      });
+      return { clientId, refused: "links_not_cleared" };
+    }
     if (attioCompanyId !== undefined) {
       try {
         await setAttioCompany(env, context.staff, {

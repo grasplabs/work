@@ -10,9 +10,10 @@
 import { z } from "zod";
 
 import type { TrailEntry } from "../admin/trail.ts";
-import type { Change } from "./change.ts";
+import { releaseIdSchema } from "../release-id.ts";
+import { changeSchema } from "./change.ts";
 import type { Channel } from "./channel-ids.ts";
-import { placeInputSchema } from "./hosting.ts";
+import { clientIdSchema, organizationSchema } from "./client-id.ts";
 import type {
   ClientHostingView,
   CreateResult,
@@ -49,7 +50,6 @@ import {
   pinSchema,
   promoteSchema,
   resumeSchema,
-  retryClientSchema,
   windowSchema,
 } from "./rollout.ts";
 import type {
@@ -88,32 +88,52 @@ export type ReleaseDetail = ReleaseView & {
 /** A client's drift as read from its account just now, and whether it runs the shared secrets. */
 export type DriftCheck = ClientDrift & { sharedSecretsCurrent: boolean | null };
 
-/** What staff read of the deploy pipeline, by kind. */
-export type ReadQuery =
-  | { kind: "grid"; clientId?: string }
-  | {
-      kind: "live";
-      clientIds: string[];
-      /** How many clients at once, and how long one may take all told. */
-      concurrency: number;
-      rowDeadlineMs: number;
-    }
-  | { kind: "setup"; clientId: string }
-  | { kind: "hosting"; clientId: string }
-  | { kind: "provisioning"; clientId: string }
-  | { kind: "offboarded" }
-  | { kind: "teamsPackage"; clientId: string }
-  | { kind: "releases" }
-  | { kind: "release"; id: string }
-  | { kind: "channels" }
-  | { kind: "platform" }
-  | { kind: "changePreview"; change: Change }
-  | { kind: "drift"; clientId: string }
-  | { kind: "revocation" }
-  | { kind: "alertChannels" }
-  | { kind: "readiness" }
-  | { kind: "trail"; clientId: string }
-  | { kind: "clientIdAvailable"; clientId: string };
+/** Nothing but its kind. */
+const noFields = z.object({});
+
+/**
+ * What staff read of the deploy pipeline, by kind: each query's fields'
+ * schema, which the deployer reads a query by before it answers.
+ */
+export const readQuerySchemas = {
+  /** Every organization's row, or the one `clientId` names. */
+  grid: z.object({ clientId: clientIdSchema.optional() }),
+  live: z.object({
+    clientIds: z.array(clientIdSchema),
+    /** How many clients at once, and how long one may take all told. */
+    concurrency: z.int().positive(),
+    rowDeadlineMs: z.int().positive(),
+  }),
+  setup: organizationSchema,
+  hosting: organizationSchema,
+  provisioning: organizationSchema,
+  offboarded: noFields,
+  teamsPackage: organizationSchema,
+  releases: noFields,
+  release: z.object({ id: releaseIdSchema }),
+  channels: noFields,
+  platform: noFields,
+  changePreview: z.object({ change: changeSchema }),
+  drift: organizationSchema,
+  revocation: noFields,
+  alertChannels: noFields,
+  readiness: noFields,
+  trail: organizationSchema,
+  /** Any id as staff typed it: its answer says what's wrong with it. */
+  clientIdAvailable: z.object({ clientId: z.string().max(100) }),
+} as const;
+
+type ReadSchemas = typeof readQuerySchemas;
+
+/** The fields `Schema` gives back: none for a kind that has none. */
+type FieldsOf<Schema extends z.ZodObject> = keyof Schema["shape"] extends never
+  ? object
+  : z.output<Schema>;
+
+/** What staff read of the deploy pipeline: a query of one kind. */
+export type ReadQuery = {
+  [Kind in keyof ReadSchemas]: { kind: Kind } & FieldsOf<ReadSchemas[Kind]>;
+}[keyof ReadSchemas];
 
 /** What each kind of read answers. */
 export interface ReadAnswers {
@@ -154,9 +174,6 @@ export interface DirectoryEntry {
   generation: number;
 }
 
-/** An organization a change names, by its id. */
-const organizationCommand = z.object({ clientId: z.string().min(1) });
-
 /** An alert channel a change names. */
 const alertCommand = z.object({ channel: z.enum(alertChannelIds) });
 
@@ -168,31 +185,33 @@ const alertCommand = z.object({ channel: z.enum(alertChannelIds) });
 export const actCommandSchemas = {
   /** Adds an organization, and starts its provisioning when nothing keeps it. */
   createOrganization: provisionInputSchema,
-  placeAndProvision: placeInputSchema,
+  /** Provisions it, on the release it should run, in its stage's destination. */
+  placeAndProvision: organizationSchema,
   /** Resumes its provisioning at once, its automatic retries counting again. */
-  retryProvisioning: organizationCommand,
+  retryProvisioning: organizationSchema,
   /** Unroutes a placed organization at once, deleting nothing. */
-  offboard: organizationCommand,
+  offboard: organizationSchema,
   /** Deletes an offboarded organization's resources, once its retention is over. */
-  deleteResources: organizationCommand.extend({ exportConfirmed: z.boolean() }),
+  deleteResources: organizationSchema.extend({ exportConfirmed: z.boolean() }),
   /** Discards an organization that was never placed and has nothing anywhere: its id is free. */
-  discard: organizationCommand,
+  discard: organizationSchema,
   /** Applies its settings now: a deploy of the release it runs, live at once. */
-  applySettings: organizationCommand,
+  applySettings: organizationSchema,
   setSignIn: signInInputSchema,
   /** Opens Grasp's staff window on it for 1 to 7 days, once applied. */
   openStaffWindow: staffWindowInputSchema,
   /** Closes Grasp's staff window on it, once applied. */
-  closeStaffWindow: organizationCommand,
+  closeStaffWindow: organizationSchema,
   /** Seals a secret of its own, replacing the one it had; nothing reads one back. */
   setSealedSecret: sealedSecretInputSchema,
   /** Sets its Teams bot, or takes it away with null, from its next deploy. */
   setTeamsBot: teamsBotInputSchema,
   /** Rotates its derived secrets; changed false while the last rotation isn't live, or went live too recently. */
-  rotateSecrets: organizationCommand,
+  rotateSecrets: organizationSchema,
   promoteRelease: promoteSchema,
   resumeRollout: resumeSchema,
-  retryClient: retryClientSchema,
+  /** Retries its failed deploy. */
+  retryClient: organizationSchema,
   pinClient: pinSchema,
   setChannel: channelSchema,
   setWindow: windowSchema,
@@ -205,7 +224,7 @@ type ActSchemas = typeof actCommandSchemas;
 
 /** What staff change in the deploy pipeline: a command of one kind. */
 export type ActCommand = {
-  [Kind in keyof ActSchemas]: { kind: Kind } & z.output<ActSchemas[Kind]>;
+  [Kind in keyof ActSchemas]: { kind: Kind } & FieldsOf<ActSchemas[Kind]>;
 }[keyof ActSchemas];
 
 /** What each kind of act answers: what it did, or why it was refused. */
@@ -237,23 +256,35 @@ export interface ActAnswers {
 /** What an act of `Command` answers. */
 export type ActAnswer<Command extends ActCommand> = ActAnswers[Command["kind"]];
 
-/** A read or act the deployer refused: Access vouches for no staff member by its token. */
-export interface TokenRefused {
-  refused: "unverified_token";
+/**
+ * A read the deployer refused: Access vouches for no staff member by its
+ * token, or the query is of no kind it answers, or not as that kind's are.
+ */
+export interface ReadRefused {
+  refused: "unverified_token" | "invalid_query";
+}
+
+/**
+ * An act the deployer refused, doing nothing: Access vouches for no staff
+ * member by its token, or the command is of no kind it does, or not as
+ * that kind's are.
+ */
+export interface ActRefused {
+  refused: "unverified_token" | "invalid_command";
 }
 
 /** The deployer, as the admin reaches it. */
 export interface Deployer {
-  /** What `query` asks, for the staff member Access token `token` names; refused for a token that doesn't verify. */
+  /** What `query` asks, for the staff member Access token `token` names; refused for a token that doesn't verify, or a query it can't read. */
   read: <Query extends ReadQuery>(
     token: string,
     query: Query
-  ) => Promise<{ answer: ReadAnswer<Query> } | TokenRefused>;
-  /** Does `command`, as the staff member Access token `token` names; refused for a token that doesn't verify. */
+  ) => Promise<{ answer: ReadAnswer<Query> } | ReadRefused>;
+  /** Does `command`, as the staff member Access token `token` names; refused for a token that doesn't verify, or a command it can't read. */
   act: <Command extends ActCommand>(
     token: string,
     command: Command
-  ) => Promise<{ answer: ActAnswer<Command> } | TokenRefused>;
+  ) => Promise<{ answer: ActAnswer<Command> } | ActRefused>;
   /** Every organization, as everyone may know it. */
   directory: () => Promise<DirectoryEntry[]>;
 }

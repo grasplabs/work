@@ -340,13 +340,6 @@ export const operationPhases = [
 
 export type OperationPhase = (typeof operationPhases)[number];
 
-/** What staff ask: provision `clientId`, on the release it should run, in its stage's destination. */
-export const placeInputSchema = z.object({
-  clientId: z.string().min(1),
-});
-
-export type PlaceInput = z.infer<typeof placeInputSchema>;
-
 /** What adding an organization answers: the organization, or why it was refused. */
 export type CreateResult =
   | { clientId: string; refused: null }

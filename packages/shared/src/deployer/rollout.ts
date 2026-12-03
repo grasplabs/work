@@ -10,6 +10,7 @@ import { isTimeZone } from "../workflows.ts";
 import type { Change } from "./change.ts";
 import type { Channel } from "./channel-ids.ts";
 import { channelIds } from "./channel-ids.ts";
+import { organizationSchema } from "./client-id.ts";
 import { operationPhases } from "./hosting.ts";
 import type { WorkerDeployment } from "./hosting.ts";
 import type { ReleaseChanges } from "./releases.ts";
@@ -400,12 +401,10 @@ export type PromoteInput = z.infer<typeof promoteSchema>;
 /** Resuming a channel's halted rollout. */
 export const resumeSchema = z.object({ channel: z.enum(channelIds) });
 
-/** Retrying one client's failed deploy. */
-export const retryClientSchema = z.object({ clientId: z.string().min(1) });
+export type ResumeInput = z.infer<typeof resumeSchema>;
 
 /** Pinning a client: to a release, or to none (unpinned), from the channel and pin the page showed. */
-export const pinSchema = z.object({
-  clientId: z.string().min(1),
+export const pinSchema = organizationSchema.extend({
   releaseId: releaseIdSchema.nullable(),
   ...shownSchema,
 });
@@ -413,8 +412,7 @@ export const pinSchema = z.object({
 export type PinInput = z.infer<typeof pinSchema>;
 
 /** Moving a client to a channel, from the channel and pin the page showed. */
-export const channelSchema = z.object({
-  clientId: z.string().min(1),
+export const channelSchema = organizationSchema.extend({
   channel: z.enum(channelIds),
   ...shownSchema,
 });
@@ -422,8 +420,7 @@ export const channelSchema = z.object({
 export type ChannelInput = z.infer<typeof channelSchema>;
 
 /** Setting a client's maintenance window, or taking it away (`null`). */
-export const windowSchema = z.object({
-  clientId: z.string().min(1),
+export const windowSchema = organizationSchema.extend({
   window: maintenanceWindowSchema.nullable(),
 });
 
@@ -433,10 +430,11 @@ export type WindowInput = z.infer<typeof windowSchema>;
  * Letting a client's release deploy outside its maintenance window: the
  * release the staff member confirmed.
  */
-export const outsideWindowSchema = z.object({
-  clientId: z.string().min(1),
+export const outsideWindowSchema = organizationSchema.extend({
   releaseId: releaseIdSchema,
 });
+
+export type OutsideWindowInput = z.infer<typeof outsideWindowSchema>;
 
 /** What a change to a rollout answers: done, or why it was refused. */
 export type RolloutChange =

@@ -9,6 +9,7 @@ import { staffWindowMaxMs } from "../deployment-config.ts";
 import { flowPresetNames } from "../onboarding-flow.ts";
 import { newClientIdSchema } from "../router.ts";
 import type { Channel } from "./channel-ids.ts";
+import { organizationSchema } from "./client-id.ts";
 import type {
   AttentionReason,
   NotStarted,
@@ -304,49 +305,50 @@ export interface ClientSetup {
   history: HistoryEntry[];
 }
 
-/** An organization's id, as a change names it. */
-export const clientIdSchema = z.string().min(1);
-
 /**
  * A sign-in as the page sends it, checked here rather than by the server
  * function's validator, so a refusal comes back as its code.
  */
-export const signInInputSchema = z.object({
-  clientId: clientIdSchema,
+export const signInInputSchema = organizationSchema.extend({
   signIn: z.unknown(),
 });
+
+export type SignInInput = z.infer<typeof signInInputSchema>;
 
 /**
  * A staff window as the page asks for it: how many days from now, at most
  * seven, and what it lets Grasp's staff reach (the onboarding alone,
  * unless staff ask for everything).
  */
-export const staffWindowInputSchema = z.object({
-  clientId: clientIdSchema,
+export const staffWindowInputSchema = organizationSchema.extend({
   days: z.unknown(),
   scope: z.unknown().optional(),
 });
+
+export type StaffWindowInput = z.infer<typeof staffWindowInputSchema>;
 
 /**
  * A secret to seal as the page sends it: its value checked here rather
  * than by the server function's validator, so a refusal comes back as its
  * code and never carries the value back with it.
  */
-export const sealedSecretInputSchema = z.object({
-  clientId: clientIdSchema,
+export const sealedSecretInputSchema = organizationSchema.extend({
   name: z.enum(sealedSecretNames),
   value: z.unknown(),
 });
+
+export type SealedSecretInput = z.infer<typeof sealedSecretInputSchema>;
 
 /**
  * A Teams bot as the page sends it, checked here rather than by the
  * server function's validator, so a refusal comes back as its code. Null
  * takes the bot away.
  */
-export const teamsBotInputSchema = z.object({
-  clientId: clientIdSchema,
+export const teamsBotInputSchema = organizationSchema.extend({
   bot: z.unknown(),
 });
+
+export type TeamsBotInput = z.infer<typeof teamsBotInputSchema>;
 
 /** What staff fill in to add a client. */
 export const provisionInputSchema = z.object({
@@ -369,7 +371,7 @@ export const provisionInputSchema = z.object({
   jurisdiction: z.enum(jurisdictions).default("eu"),
 });
 
-export type ProvisionInput = z.input<typeof provisionInputSchema>;
+export type ProvisionInput = z.output<typeof provisionInputSchema>;
 
 /** What a change to an organization's settings answers: whether it changed anything, or why it was refused. */
 export type SettingsChange =

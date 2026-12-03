@@ -84,6 +84,8 @@ const added = async (
 ): Promise<string> =>
   await createClient(env, staff, {
     hosting,
+    jurisdiction: "eu",
+    onboarding: "full",
     clientId: `acme-${crypto.randomUUID().slice(0, 8)}`,
     name: "Acme",
     signIn: {

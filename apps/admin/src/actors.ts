@@ -1,7 +1,8 @@
 /**
  * How the deployer does each kind of act staff ask of it
  * (`@grasp-os/shared/deployer`, src/deployer.ts): as the staff member the
- * token named, each refusal answered as its code, anything else failing.
+ * token named, on a command its kind's schema read already, each refusal
+ * answered as its code, anything else failing.
  */
 import "@tanstack/react-start/server-only";
 import type { ActAnswers, ActCommand } from "@grasp-os/shared/deployer";
@@ -132,7 +133,6 @@ export const actors: {
     command: Extract<ActCommand, { kind: Kind }>
   ) => Promise<ActAnswers[Kind]>;
 } = {
-  // Each act parses its command as its own input, which leaves out its kind.
   createOrganization: async (env, staff, create) => {
     let clientId: string;
     try {

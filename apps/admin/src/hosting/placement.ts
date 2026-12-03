@@ -10,7 +10,6 @@
  */
 import "@tanstack/react-start/server-only";
 import type {
-  PlaceInput,
   ClientHostingView,
   NotStarted,
   OrganizationHosting,
@@ -218,7 +217,7 @@ export class PlacementError extends Error {
 export const placeAndProvision = async (
   env: Env,
   staff: Actor,
-  input: PlaceInput
+  input: { clientId: string }
 ): Promise<string> => {
   const db = adminDatabase(env.DB);
   const { clientId } = input;

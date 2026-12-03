@@ -13,18 +13,15 @@
  */
 import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import {
-  clientIdSchema,
-  sealedSecretInputSchema,
-  signInInputSchema,
-  staffWindowInputSchema,
-  teamsBotInputSchema,
-  teamsBotSchema,
-} from "@grasp-os/shared/deployer/organizations";
+import { teamsBotSchema } from "@grasp-os/shared/deployer/organizations";
 import type {
   SettingsErrorCode,
   StaffWindow,
   SealedSecretName,
+  SealedSecretInput,
+  SignInInput,
+  StaffWindowInput,
+  TeamsBotInput,
 } from "@grasp-os/shared/deployer/organizations";
 import {
   adminUnreachable,
@@ -125,10 +122,10 @@ const clientKey = async (env: Env): Promise<string | null> => {
 export const setSignIn = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof signInInputSchema>
+  input: SignInInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, signIn } = signInInputSchema.parse(input);
+  const { clientId, signIn } = input;
   const parsed = clientSignInSchema.safeParse(signIn);
   if (!parsed.success) {
     const unreachable = parsed.error.issues.some(
@@ -302,10 +299,10 @@ const writeSealed = async (
 export const setSealedSecret = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof sealedSecretInputSchema>
+  input: SealedSecretInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, name, value } = sealedSecretInputSchema.parse(input);
+  const { clientId, name, value } = input;
   const trimmed = typeof value === "string" ? value.trim() : "";
   if (!isSecretOf(name, trimmed)) {
     throw new SettingsError(
@@ -347,10 +344,10 @@ export const setSealedSecret = async (
 export const setTeamsBot = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof teamsBotInputSchema>
+  input: TeamsBotInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, bot } = teamsBotInputSchema.parse(input);
+  const { clientId, bot } = input;
   const parsed = bot === null ? null : teamsBotSchema.safeParse(bot);
   if (parsed !== null && !parsed.success) {
     throw new SettingsError(
@@ -413,11 +410,11 @@ const staffWindowAskSchema = z.object({
 export const openStaffWindow = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof staffWindowInputSchema>,
+  input: StaffWindowInput,
   now: Date = new Date()
 ): Promise<StaffWindow> => {
   const db = adminDatabase(env.DB);
-  const { clientId, ...ask } = staffWindowInputSchema.parse(input);
+  const { clientId, ...ask } = input;
   const asked = staffWindowAskSchema.safeParse(ask);
   if (!asked.success) {
     throw new SettingsError(
@@ -478,10 +475,9 @@ export const openStaffWindow = async (
 export const closeStaffWindow = async (
   env: Env,
   staff: Staff,
-  input: { clientId: string }
+  { clientId }: { clientId: string }
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const clientId = clientIdSchema.parse(input.clientId);
   await assertClient(db, clientId);
   const now = new Date();
   return await actIfChanged(

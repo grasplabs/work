@@ -3,23 +3,29 @@
  * the one way in to the deploy pipeline from the admin's screens, chat
  * and MCP, in this Worker for now, the shape it keeps as its own. Each
  * read and act verifies the staff member's forwarded Access token here,
- * where it happens (src/access-token.ts `staffOfToken`), and refuses one
- * that doesn't verify, as a value; an act is done as the staff member it
- * names (src/actors.ts). `directory` takes no token and only reads.
+ * where it happens (src/access-token.ts `staffOfToken`), then reads the
+ * query or command by its kind's schema in the contract, relying on no
+ * check its caller made: a token that doesn't verify, or a query or
+ * command of no kind or not as its kind's are, is refused as a value,
+ * before anything is read or done. An act is done as the staff member the
+ * token names (src/actors.ts). `directory` takes no token and only reads.
  */
 import "@tanstack/react-start/server-only";
+import { actCommandSchemas, readQuerySchemas } from "@grasp-os/shared/deployer";
 import type {
   ActAnswer,
   ActCommand,
+  ActRefused,
   Deployer,
   DirectoryEntry,
   ReadAnswer,
   ReadAnswers,
   ReadQuery,
-  TokenRefused,
+  ReadRefused,
 } from "@grasp-os/shared/deployer";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { and, eq } from "drizzle-orm";
+import type { z } from "zod";
 
 import { staffOfToken } from "./access-token.ts";
 import { actors } from "./actors.ts";
@@ -168,20 +174,54 @@ const readers: {
     await clientIdAvailability(adminDatabase(env.DB), clientId),
 };
 
+/** Whether `kind` is one of `schemas`' own kinds: never a name every object has. */
+const isKindOf = <Schemas extends Record<string, z.ZodObject>>(
+  schemas: Schemas,
+  kind: unknown
+): kind is keyof Schemas & string =>
+  typeof kind === "string" && Object.hasOwn(schemas, kind);
+
+/**
+ * `asked`, a query or command, as its kind's schema in `schemas` reads it:
+ * its kind, and its fields as the schema gives them back; null when it
+ * has no such kind, or isn't as that kind's are.
+ */
+const checkedOf = <Schemas extends Record<string, z.ZodObject>>(
+  schemas: Schemas,
+  asked: unknown
+): { kind: keyof Schemas & string; fields: object } | null => {
+  if (typeof asked !== "object" || asked === null || !("kind" in asked)) {
+    return null;
+  }
+  const { kind } = asked;
+  if (!isKindOf(schemas, kind)) {
+    return null;
+  }
+  const parsed = schemas[kind]?.safeParse(asked);
+  return parsed?.success === true ? { kind, fields: parsed.data } : null;
+};
+
 /** The deployer of `env`'s pipeline. */
 export const deployer = (env: Env): Deployer => ({
   read: async <Query extends ReadQuery>(
     token: string,
     query: Query
-  ): Promise<{ answer: ReadAnswer<Query> } | TokenRefused> => {
+  ): Promise<{ answer: ReadAnswer<Query> } | ReadRefused> => {
     if ((await staffOfToken(token, env)) === null) {
       return { refused: "unverified_token" };
     }
+    const checked = checkedOf(readQuerySchemas, query);
+    if (checked === null) {
+      return { refused: "invalid_query" };
+    }
+    const { kind, fields } = checked;
+    const reader = readers[kind];
     // SAFETY: `readers` has a reader for each kind, taking a query of
-    // that kind (its type says so); TypeScript can't carry a generic
-    // query's kind through the lookup, so the call takes it as any kind's.
+    // that kind (its type says so), and `fields` are as that kind's schema
+    // gives them back; TypeScript can't carry the kind through the lookup,
+    // so the call takes it as any kind's.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    const answer: unknown = await readers[query.kind](env, query as never);
+    const answer: unknown = await reader(env, { ...fields, kind } as never);
     // SAFETY: the reader of the query's own kind answers that kind's answer.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return { answer: answer as ReadAnswer<Query> };
@@ -189,16 +229,24 @@ export const deployer = (env: Env): Deployer => ({
   act: async <Command extends ActCommand>(
     token: string,
     command: Command
-  ): Promise<{ answer: ActAnswer<Command> } | TokenRefused> => {
+  ): Promise<{ answer: ActAnswer<Command> } | ActRefused> => {
     const staff = await staffOfToken(token, env);
     if (staff === null) {
       return { refused: "unverified_token" };
     }
-    const actor = actors[command.kind];
+    const checked = checkedOf(actCommandSchemas, command);
+    if (checked === null) {
+      return { refused: "invalid_command" };
+    }
+    const { kind, fields } = checked;
+    const actor = actors[kind];
     // SAFETY: as for `readers` above: `actors` has an actor for each kind,
-    // taking a command of that kind.
+    // taking a command of that kind, as its schema gives it back.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    const answer: unknown = await actor(env, staff, command as never);
+    const answer: unknown = await actor(env, staff, {
+      ...fields,
+      kind,
+    } as never);
     // SAFETY: the actor of the command's own kind answers that kind's answer.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return { answer: answer as ActAnswer<Command> };

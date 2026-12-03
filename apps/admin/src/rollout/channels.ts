@@ -28,15 +28,6 @@
 import "@tanstack/react-start/server-only";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
-import {
-  channelSchema,
-  outsideWindowSchema,
-  pinSchema,
-  promoteSchema,
-  resumeSchema,
-  retryClientSchema,
-  windowSchema,
-} from "@grasp-os/shared/deployer/rollout";
 import type {
   ChannelInput,
   PinInput,
@@ -44,6 +35,8 @@ import type {
   WindowInput,
   Promotion,
   PromotionEvent,
+  OutsideWindowInput,
+  ResumeInput,
 } from "@grasp-os/shared/deployer/rollout";
 import { canMove } from "@grasp-os/shared/release-apply";
 import {
@@ -377,7 +370,7 @@ export const promoteRelease = async (
   input: PromoteInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { channel, releaseId, fromReleaseId } = promoteSchema.parse(input);
+  const { channel, releaseId, fromReleaseId } = input;
   await assertDeployable(db, releaseId);
   const pointing = await channelReleases(db);
   const current = pointing[channel];
@@ -498,10 +491,10 @@ export const toEdge = (
 export const resumeRollout = async (
   env: Env,
   staff: Staff,
-  input: z.infer<typeof resumeSchema>
+  input: ResumeInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { channel } = resumeSchema.parse(input);
+  const { channel } = input;
   const halted = await db
     .select({ id: rollouts.id, releaseId: rollouts.releaseId })
     .from(rollouts)
@@ -550,10 +543,9 @@ export const resumeRollout = async (
 export const retryClient = async (
   env: Env,
   staff: Staff,
-  input: z.infer<typeof retryClientSchema>
+  { clientId }: { clientId: string }
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId } = retryClientSchema.parse(input);
   await actIfChanged(
     db,
     staff,
@@ -669,7 +661,7 @@ export const setClientChannel = async (
   input: ChannelInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, channel, ...shown } = channelSchema.parse(input);
+  const { clientId, channel, ...shown } = input;
   const { fromChannel } = shown;
   const changed =
     fromChannel !== channel &&
@@ -714,7 +706,7 @@ export const pinClient = async (
   input: PinInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, releaseId, ...shown } = pinSchema.parse(input);
+  const { clientId, releaseId, ...shown } = input;
   const { fromChannel, fromPinnedReleaseId } = shown;
   if (releaseId !== null) {
     await assertDeployable(db, releaseId);
@@ -767,7 +759,7 @@ export const setMaintenanceWindow = async (
   input: WindowInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, window } = windowSchema.parse(input);
+  const { clientId, window } = input;
   await assertClient(db, clientId);
   const stored = window === null ? null : JSON.stringify(window);
   const current = clients.maintenanceWindow;
@@ -823,11 +815,11 @@ export const setMaintenanceWindow = async (
 export const deployOutsideWindow = async (
   env: Env,
   staff: Staff,
-  input: z.infer<typeof outsideWindowSchema>,
+  input: OutsideWindowInput,
   now = new Date()
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, releaseId } = outsideWindowSchema.parse(input);
+  const { clientId, releaseId } = input;
   const client = await db
     .select({
       window: clients.maintenanceWindow,
