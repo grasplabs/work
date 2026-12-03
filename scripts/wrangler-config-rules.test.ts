@@ -382,6 +382,44 @@ describe("platform names", () => {
     });
   });
 
+  it("refuse a gateway whose package builder keeps tarballs in another stage's bucket, or outside the EU", () => {
+    const keeping = (production: object, staging: object) =>
+      JSON.stringify({
+        ...JSON.parse(gateway()),
+        r2_buckets: [{ binding: "PACKAGES", ...production }],
+        env: {
+          staging: {
+            name: "grasp-connect-gateway-staging",
+            vars: { STAGE: "staging" },
+            observability: tracing(1),
+            r2_buckets: [{ binding: "PACKAGES", ...staging }],
+          },
+        },
+      });
+    const production = { bucket_name: "grasp-packages", jurisdiction: "eu" };
+    const staging = {
+      bucket_name: "grasp-packages-staging",
+      jurisdiction: "eu",
+    };
+    expect({
+      own: platformNameErrors(gatewayFile, keeping(production, staging)),
+      swapped: platformNameErrors(gatewayFile, keeping(staging, production)),
+      anywhere: platformNameErrors(
+        gatewayFile,
+        keeping({ bucket_name: "grasp-packages" }, staging)
+      ),
+    }).toStrictEqual({
+      own: [],
+      swapped: [
+        `${gatewayFile}: the bucket of PACKAGES is grasp-packages-staging, not grasp-packages.`,
+        `${gatewayFile} (env staging): the bucket of PACKAGES is grasp-packages, not grasp-packages-staging.`,
+      ],
+      anywhere: [
+        `${gatewayFile}: the jurisdiction of PACKAGES is undefined, not eu.`,
+      ],
+    });
+  });
+
   it("refuse a staging secret under production's name in the store, and a production one under staging's", () => {
     expect({
       own: platformNameErrors(

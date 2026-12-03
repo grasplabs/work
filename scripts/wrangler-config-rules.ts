@@ -28,6 +28,7 @@ import {
   storeSecretName,
   adminHost,
   clientDomain,
+  packagesBucketName,
   platformMailSender,
   platformRoutes,
 } from "@grasp-os/shared/names";
@@ -211,6 +212,21 @@ const stageNameErrors = (
     errors.push(
       `${where}: observability.traces.head_sampling_rate is ${String(sampled)}, not ${traceSampleRate(stage)}.`
     );
+  }
+  // The package builder's tarballs in the stage's own bucket, in the EU.
+  for (const bucket of list(field(config, "r2_buckets"))) {
+    if (worker === "connect-gateway") {
+      expect(
+        `the bucket of ${String(field(bucket, "binding"))}`,
+        field(bucket, "bucket_name"),
+        packagesBucketName(stage)
+      );
+      expect(
+        `the jurisdiction of ${String(field(bucket, "binding"))}`,
+        field(bucket, "jurisdiction"),
+        "eu"
+      );
+    }
   }
   // The gateway's mail from the stage's one sender alone.
   for (const mail of list(field(config, "send_email"))) {

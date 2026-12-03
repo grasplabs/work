@@ -17,8 +17,12 @@ export default defineProject({
         compatibilityFlags: [],
         // workerd has no jurisdictions (src/mail-quota.ts).
         bindings: { STAGE: "staging", DURABLE_OBJECT_JURISDICTION: "none" },
+        // The package builder's bucket and objects; no container runs
+        // locally, so its tests stop at the objects (test/builder.test.ts).
+        r2Buckets: ["PACKAGES"],
         durableObjects: {
           MAIL_QUOTA: { className: "MailQuota", useSQLite: true },
+          BUILDERS: { className: "BuilderInstance", useSQLite: true },
         },
         // A connect the gateway reaches over real RPC
         // (test/connect-stand-in.ts), behind the tests' stand-in namespace.

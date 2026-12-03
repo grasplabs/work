@@ -1,4 +1,7 @@
-import { gatewayScriptOf } from "@grasp-os/shared/connect-gateway";
+import {
+  gatewayScriptOf,
+  packageBuilderService,
+} from "@grasp-os/shared/connect-gateway";
 import { platformWorkerName } from "@grasp-os/shared/names";
 import { releaseManifestSchema } from "@grasp-os/shared/release";
 import type { ReleaseManifest } from "@grasp-os/shared/release";
@@ -684,6 +687,47 @@ describe("rendering a client's Worker", () => {
         name: "EMAIL",
         service: inNamespace.connectGateway,
         entrypoint: "Mail",
+        props: { organization: b.clientId },
+      },
+    });
+  });
+
+  it("binds the package builder to the gateway's Builder in a namespace, with props naming the client alone", async () => {
+    const { core, a, b } = await setUp();
+    const builderOf = (placement: typeof a.placement) =>
+      renderClientWorker(
+        {
+          ...core,
+          bindings: [
+            ...core.bindings,
+            {
+              type: "service",
+              name: "PACKAGE_BUILDER",
+              service: packageBuilderService,
+            },
+          ],
+        },
+        placement,
+        placement === a.placement ? a.inventory : b.inventory,
+        inNamespace
+      ).bindings.find(({ name }) => name === "PACKAGE_BUILDER");
+
+    expect({
+      a: builderOf(a.placement),
+      b: builderOf(b.placement),
+    }).toStrictEqual({
+      a: {
+        type: "service",
+        name: "PACKAGE_BUILDER",
+        service: inNamespace.connectGateway,
+        entrypoint: "Builder",
+        props: { organization: a.clientId },
+      },
+      b: {
+        type: "service",
+        name: "PACKAGE_BUILDER",
+        service: inNamespace.connectGateway,
+        entrypoint: "Builder",
         props: { organization: b.clientId },
       },
     });
