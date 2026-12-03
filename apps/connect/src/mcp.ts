@@ -255,30 +255,18 @@ const eventReader = (id: number) => {
 };
 
 /**
- * The answer to request `id`: the JSON body, or the first event carrying it
- * in an event stream (which the server may keep open after it). Reads at
- * most `maxBytes`.
+ * Reads `response` as text as it arrives, at most `maxBytes`, handing
+ * each part to `take` until it gives an answer, and the end once it has
+ * all; then stops the rest, which a server may keep open.
  */
-const readResponse = async (
+const readText = async <T>(
   response: Response,
-  id: number,
-  maxBytes: number
-): Promise<RpcResponse | undefined> => {
-  const isStream = (response.headers.get("content-type") ?? "").startsWith(
-    "text/event-stream"
-  );
+  maxBytes: number,
+  take: (text: string) => T | undefined
+): Promise<T | undefined> => {
   const reader = response.body?.getReader();
   const decoder = new TextDecoder();
-  const events = eventReader(id);
-  const parts: string[] = [];
   let bytes = 0;
-  const add = (text: string): RpcResponse | undefined => {
-    if (isStream) {
-      return events.add(text);
-    }
-    parts.push(text);
-    return undefined;
-  };
   try {
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- a stream is read in order
@@ -298,16 +286,41 @@ const readResponse = async (
           true
         );
       }
-      const answer = add(decoder.decode(bytesRead, { stream: true }));
+      const answer = take(decoder.decode(bytesRead, { stream: true }));
       if (answer !== undefined) {
         return answer;
       }
     }
   } finally {
-    // Stops a stream the server keeps open once the answer is in.
     await reader?.cancel();
   }
-  const answer = add(decoder.decode());
+  return take(decoder.decode());
+};
+
+/**
+ * The answer to request `id`: the JSON body, or the first event carrying it
+ * in an event stream (which the server may keep open after it). Reads at
+ * most `maxBytes`.
+ */
+const readResponse = async (
+  response: Response,
+  id: number,
+  maxBytes: number
+): Promise<RpcResponse | undefined> => {
+  const isStream = (response.headers.get("content-type") ?? "").startsWith(
+    "text/event-stream"
+  );
+  const events = eventReader(id);
+  const parts: string[] = [];
+  const answer = await readText<RpcResponse>(
+    response,
+    maxBytes,
+    isStream
+      ? events.add
+      : (text) => {
+          parts.push(text);
+        }
+  );
   if (isStream) {
     return answer ?? events.end();
   }
@@ -393,12 +406,36 @@ export interface McpServer {
 /** An MCP server that also takes a native connector's own methods. */
 export interface NativeMcpServer extends McpServer {
   /**
-   * Sends one request of a method of a native connector's own, not MCP's
-   * (a sync page, `syncMethod`): its result, unchecked. Throws
-   * {@link McpError} if it didn't answer.
+   * Sends one request of any method, after the handshake: a native
+   * connector's own (a sync page, `syncMethod`), or MCP's for a server
+   * that speaks only older revisions (`modernMcpServer`). Its result,
+   * unchecked. Throws {@link McpError} if it didn't answer.
    */
   send: (method: string, params: Record<string, Json>) => Promise<unknown>;
 }
+
+/** A header value as it is, when it is plain visible ASCII. */
+const plainHeaderValue =
+  /^[\u0021-\u007E](?:[\u0020-\u007E]*[\u0021-\u007E])?$/u;
+
+/** What a Base64 header value looks like (`=?base64?…?=`). */
+const base64Sentinel = /^=\?base64\?.*\?=$/u;
+
+/**
+ * `value` as an MCP request header carries it: as it is when it is plain
+ * visible ASCII, otherwise as UTF-8 in Base64 between the spec's markers,
+ * so no value of a server's or a person's can add or end a header.
+ */
+export const mcpHeaderValue = (value: string): string => {
+  if (plainHeaderValue.test(value) && !base64Sentinel.test(value)) {
+    return value;
+  }
+  let binary = "";
+  for (const byte of new TextEncoder().encode(value)) {
+    binary += String.fromCodePoint(byte);
+  }
+  return `=?base64?${btoa(binary)}?=`;
+};
 
 /** What a call past its deadline fails with, as an aborted fetch does. */
 const tookTooLong = (): DOMException =>
@@ -446,12 +483,25 @@ export const mcpServer = (
     }
   };
 
-  const post = async (body: object, signal: AbortSignal): Promise<Response> => {
+  const post = async (
+    body: { jsonrpc: "2.0"; id?: number; method: string; params?: object },
+    signal: AbortSignal
+  ): Promise<Response> => {
     const headers = new Headers({
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": version,
+      // Its method and tool where 2026-07-28 has them, which an older
+      // server ignores: what a connection's gate reads (mcp-connectors.ts).
+      "mcp-method": body.method,
     });
+    const name =
+      body.params !== undefined && "name" in body.params
+        ? body.params.name
+        : undefined;
+    if (typeof name === "string") {
+      headers.set("mcp-name", mcpHeaderValue(name));
+    }
     if (sessionId !== null) {
       headers.set("mcp-session-id", sessionId);
     }
@@ -637,6 +687,15 @@ export const mcpServer = (
 // above reads them: capped, and validated before anything uses them.
 // Native connectors and Composio keep the 2025-06-18 handshake above until
 // they move onto this kind (GRA-1374) or go (GRA-2329).
+//
+// A server that speaks only older revisions, which begin with that
+// handshake, is spoken to through the client above, once its answer to a
+// 2026-07-28 request says so as the specification defines it
+// (`speaksOnlyOlder`). The request goes through the same `send` (so the
+// same gate, URL and credential), within the same deadline, read up to the
+// same cap, and its result is read as the newest's is: only how it is
+// framed changes. Each client asks in 2026-07-28 first, so nothing of an
+// older answer is remembered past the one list or call it served.
 
 /** The protocol version connectors made from a URL speak. */
 export const modernProtocolVersion = "2026-07-28";
@@ -649,29 +708,6 @@ const clientMeta = {
     version: "1.0.0",
   },
   "io.modelcontextprotocol/clientCapabilities": {},
-};
-
-/** A header value as it is, when it is plain visible ASCII. */
-const plainHeaderValue =
-  /^[\u0021-\u007E](?:[\u0020-\u007E]*[\u0021-\u007E])?$/u;
-
-/** What a Base64 header value looks like (`=?base64?…?=`). */
-const base64Sentinel = /^=\?base64\?.*\?=$/u;
-
-/**
- * `value` as an MCP request header carries it: as it is when it is plain
- * visible ASCII, otherwise as UTF-8 in Base64 between the spec's markers,
- * so no value of a server's or a person's can add or end a header.
- */
-export const mcpHeaderValue = (value: string): string => {
-  if (plainHeaderValue.test(value) && !base64Sentinel.test(value)) {
-    return value;
-  }
-  let binary = "";
-  for (const byte of new TextEncoder().encode(value)) {
-    binary += String.fromCodePoint(byte);
-  }
-  return `=?base64?${btoa(binary)}?=`;
 };
 
 /** A tool as a modern server lists it: nothing in it read yet. */
@@ -698,6 +734,70 @@ const listedServerToolSchema = z.object({
   outputSchema: z.unknown().optional(),
   annotations: z.unknown().optional(),
 });
+
+/** The requests of the older revisions' handshake, which run no tool. */
+export const handshakeMethods: ReadonlySet<string> = new Set([
+  "initialize",
+  "notifications/initialized",
+]);
+
+/**
+ * The unsupported-version error's code (2026-07-28, basic/versioning),
+ * and the codes the revision keeps for its own errors, which no one else
+ * may send (basic, "Error Codes").
+ */
+const unsupportedVersionCode = -32_022;
+const modernErrorCodes = { lowest: -32_099, highest: -32_020 };
+
+const unsupportedVersionSchema = z.object({ supported: z.array(z.string()) });
+
+/** A protocol version before 2026-07-28: one that begins with a handshake. */
+const isOlderVersion = (version: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/u.test(version) && version < modernProtocolVersion;
+
+/** `response`'s body as text, read up to `maxBytes`. */
+const cappedText = async (
+  response: Response,
+  maxBytes: number
+): Promise<string> => {
+  const parts: string[] = [];
+  await readText<never>(response, maxBytes, (text) => {
+    parts.push(text);
+  });
+  return parts.join("");
+};
+
+/**
+ * Whether `response`, a 2026-07-28 request's answer, says its server
+ * speaks only older revisions, as Streamable HTTP's "Backward
+ * Compatibility" defines it: a 400 whose body, read up to the cap, is no
+ * error of 2026-07-28's own (a code from -32020 to -32099), or is the
+ * unsupported-version error naming an older version as supported and not
+ * 2026-07-28. Any other status, a modern error, a timeout or a dropped
+ * connection says no such thing.
+ */
+const speaksOnlyOlder = async (response: Response): Promise<boolean> => {
+  if (response.status !== 400) {
+    return false;
+  }
+  const error = parseMessage(
+    await cappedText(response, maxResponseBytes)
+  )?.error;
+  if (
+    error === undefined ||
+    error.code < modernErrorCodes.lowest ||
+    error.code > modernErrorCodes.highest
+  ) {
+    return true;
+  }
+  const refused = unsupportedVersionSchema.safeParse(error.data);
+  return (
+    error.code === unsupportedVersionCode &&
+    refused.success &&
+    !refused.data.supported.includes(modernProtocolVersion) &&
+    refused.data.supported.some(isOlderVersion)
+  );
+};
 
 /** A result says it is complete, or says nothing (2026-07-28 requires it). */
 const completeResultSchema = z.object({
@@ -740,12 +840,34 @@ export const modernMcpServer = (
   // included; a timer rather than `AbortSignal.timeout`, so it ends with
   // the request it belongs to.
   const endsAt = Date.now() + callTimeoutMs;
+  /** The handshake client, once the server said it speaks only older revisions. */
+  let older: NativeMcpServer | undefined;
+
+  /** `result` of `method`, as long as it is complete. */
+  const completed = (method: string, result: unknown): unknown => {
+    if (!completeResultSchema.safeParse(result).success) {
+      throw new McpError(`The server didn't complete ${method}`);
+    }
+    return result;
+  };
+
+  /** `method` through the handshake client, within what is left of the deadline. */
+  const throughHandshake = async (
+    method: string,
+    params: Record<string, Json>
+  ): Promise<unknown> => {
+    older ??= mcpServer(endpoint, send, maxResponseBytes, endsAt - Date.now());
+    return completed(method, await older.send(method, params));
+  };
 
   const request = async (
     method: string,
-    params: Record<string, unknown>,
+    params: Record<string, Json>,
     headers: Readonly<Record<string, string>> = {}
   ): Promise<unknown> => {
+    if (older !== undefined) {
+      return await throughHandshake(method, params);
+    }
     const id = nextId;
     nextId += 1;
     const sent = new Headers(headers);
@@ -757,6 +879,7 @@ export const modernMcpServer = (
       sent.set("mcp-name", mcpHeaderValue(params.name));
     }
     let message: RpcResponse | undefined;
+    let onlyOlder = false;
     const timeout = new AbortController();
     const timer = setTimeout(
       () => {
@@ -782,11 +905,17 @@ export const modernMcpServer = (
           signal: timeout.signal,
         })
       );
-      if (!response.ok) {
-        await response.body?.cancel();
+      onlyOlder = await speaksOnlyOlder(response);
+      if (!onlyOlder && !response.ok) {
+        // A 400's body was read already, to see whether it says that.
+        if (!response.bodyUsed) {
+          await response.body?.cancel();
+        }
         throw new McpError(`The server answered ${response.status}`);
       }
-      message = await readResponse(response, id, maxResponseBytes);
+      message = onlyOlder
+        ? undefined
+        : await readResponse(response, id, maxResponseBytes);
     } catch (error) {
       // A connection that failed or timed out may have delivered the request.
       throw error instanceof McpError
@@ -794,6 +923,10 @@ export const modernMcpServer = (
         : new McpError(`${method} failed`, error);
     } finally {
       clearTimeout(timer);
+    }
+    if (onlyOlder) {
+      // A 400 refused the request unrun; it goes again, as the handshake's.
+      return await throughHandshake(method, params);
     }
     if (message === undefined) {
       throw new McpError(`No readable answer to ${method}`);
@@ -803,10 +936,7 @@ export const modernMcpServer = (
         `The server refused ${method} (${message.error.code})`
       );
     }
-    if (!completeResultSchema.safeParse(message.result).success) {
-      throw new McpError(`The server didn't complete ${method}`);
-    }
-    return message.result;
+    return completed(method, message.result);
   };
 
   return {

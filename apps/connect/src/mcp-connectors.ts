@@ -60,7 +60,12 @@ import {
 } from "./db/schema.ts";
 import { ownerErased } from "./erased-people.ts";
 import { isPublicName } from "./mcp-discovery.ts";
-import { McpError, mcpHeaderValue, modernMcpServer } from "./mcp.ts";
+import {
+  handshakeMethods,
+  McpError,
+  mcpHeaderValue,
+  modernMcpServer,
+} from "./mcp.ts";
 import type { ListedServerTool, McpServer, McpTool } from "./mcp.ts";
 import { pauseAsked } from "./pause.ts";
 import {
@@ -103,7 +108,8 @@ import { vaultFor } from "./vault.ts";
 // - a tool an admin blocked on the connector is offered to nobody and
 //   refused at the call, before anything goes out;
 // - a call goes only to the server's own URL, by POST, as `tools/call` of
-//   the one tool it names, or as `tools/list` (`serverFor`), with the
+//   the one tool it names, or as `tools/list` (`serverFor`), after an
+//   older server's handshake where it speaks only that (mcp.ts), with the
 //   connection's credential added there and nowhere else; no redirect is
 //   followed, and every answer is capped and read as mcp.ts reads them;
 // - what a server says of its own call (its provenance, that it did
@@ -456,9 +462,12 @@ const serverFor = async (
     if (
       request.method !== "POST" ||
       request.url !== row.url ||
-      !allows(
-        request.headers.get("mcp-method") ?? "",
-        request.headers.get("mcp-name")
+      !(
+        handshakeMethods.has(request.headers.get("mcp-method") ?? "") ||
+        allows(
+          request.headers.get("mcp-method") ?? "",
+          request.headers.get("mcp-name")
+        )
       )
     ) {
       throw new McpError("Connect doesn't send that request");
