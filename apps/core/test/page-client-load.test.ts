@@ -130,17 +130,21 @@ describe("live queries under load", { timeout: 180_000 }, () => {
     }
     const { client } = clientFor(opened);
     const list = reading(client, api.list, { pagination: {} });
-    await scheduler.wait(3000);
-    expect(list.now()).toStrictEqual({ value: undefined, error: undefined });
+    // Its read is shown as the store is asked for its watch, which, full,
+    // refuses it: the page keeps what it shows and follows again.
+    await eventually(() => {
+      expect(shown(list.now())).toStrictEqual([]);
+    });
 
     // Some of the others stop following: this page gets its turn.
     for (const watch of held.slice(0, 10)) {
       watch.close();
     }
+    await clientFor(opened).client.mutation(api.create, { title: "Its turn" });
 
     await vi.waitFor(
       () => {
-        expect(shown(list.now())).toStrictEqual([]);
+        expect(shown(list.now())).toStrictEqual(["Its turn"]);
       },
       { timeout: 60_000, interval: 100 }
     );

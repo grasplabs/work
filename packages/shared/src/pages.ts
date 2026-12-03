@@ -348,14 +348,13 @@ export const querySubscriptionLimits = {
    * each holds a watch in the App's store.
    */
   perPerson: 500,
-  /** How long core gathers a query's changes before it reads it again. */
-  coalesceMs: 50,
   /**
-   * The longest it gathers them: the window stretches with how many of
-   * the connection's queries wait to be read, so a write that wakes a
-   * page's every query is read in fewer, later rounds, not a flood.
+   * How long core waits before it reads a query again after writes tore
+   * its read (`query.concurrent_change`), doubled with each torn read in a
+   * row. Any other change is read at once; changes that come while a read
+   * of the query runs or waits are gathered into the one read after it.
    */
-  maxCoalesceMs: 2000,
+  tornReadWaitMs: 100,
   /** Reads of live queries one connection runs at once; the rest wait. */
   concurrentReads: 4,
   /**

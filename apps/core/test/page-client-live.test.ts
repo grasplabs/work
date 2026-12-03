@@ -1,5 +1,6 @@
 import { GraspClient } from "@grasp-os/runtime/host";
 import type { ClientTransport } from "@grasp-os/runtime/host";
+import { storeIdSchema } from "@grasp-os/shared/ids";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -32,6 +33,7 @@ import {
   memberOf,
   withSecrets,
 } from "./page-client.ts";
+import { holdNextSocket, holdPageReads } from "./page-revocation.ts";
 import { openRpc, outcome } from "./sign-in.ts";
 
 // Live queries (spec 11): what a page's `useQuery` does through the same
@@ -73,6 +75,20 @@ const countingTransport = (transport: ClientTransport) => {
       };
     },
   };
+};
+
+/**
+ * Waits until `done` holds, on the runtime's own clock, which a test's
+ * fake timers leave running: `vi.waitFor` would move the fake clock on.
+ */
+const until = async (done: () => boolean): Promise<void> => {
+  for (let look = 0; !done(); look += 1) {
+    if (look > 1000) {
+      throw new Error("It never came");
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one look after the other
+    await scheduler.wait(10);
+  }
 };
 
 describe("live queries", { timeout: 120_000 }, () => {
@@ -325,7 +341,7 @@ describe("live queries", { timeout: 120_000 }, () => {
     );
   });
 
-  it("follows again after the store restarts, and shows a change saved just before", async () => {
+  it("follows again after the store restarts right after a change it showed, and shows the next", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const { client } = clientFor(opened);
@@ -336,15 +352,15 @@ describe("live queries", { timeout: 120_000 }, () => {
 
     const other = clientFor(opened).client;
     await other.mutation(api.create, { title: "Before the restart" });
-    // Restarted, as a deploy restarts it, right after the commit: what
-    // it held of the page's watch is gone with it.
+    await eventually(() => {
+      expect(shown(list.now())).toStrictEqual(["Before the restart"]);
+    });
+    // Restarted, as a deploy restarts it, right after: what it held of the
+    // page's watch is gone with it.
     await runInDurableObject(storeObjectOf(opened), (_store, state) => {
       state.abort("Restarted by the test");
     }).catch(() => {
       // Aborting fails the call that aborted: that is the restart.
-    });
-    await eventually(() => {
-      expect(shown(list.now())).toStrictEqual(["Before the restart"]);
     });
     await other.mutation(api.create, { title: "After the restart" });
 
@@ -1214,3 +1230,104 @@ describe(
     });
   }
 );
+
+describe("reading a live query again", { timeout: 120_000 }, () => {
+  it("starts reading again as a write lands, with no wait before it", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const pageSize = 7;
+    const list = reading(clientFor(opened).client, api.list, {
+      pagination: { pageSize },
+    });
+    await eventually(() => {
+      expect(shown(list.now())).toStrictEqual([]);
+    });
+    const reads = await holdPageReads(opened, pageSize);
+    // The test's clock drives every timer core sets: it never moves here,
+    // so a read that waited for one would never start.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await clientFor(opened).client.mutation(api.create, { title: "At once" });
+      await until(() => reads.count() === 1);
+      reads.release();
+      await until(
+        () => JSON.stringify(shown(list.now())) === JSON.stringify(["At once"])
+      );
+    } finally {
+      vi.useRealTimers();
+      reads.restore();
+    }
+  });
+
+  it("reads ten writes in quick succession at most twice, and ends on the newest", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const pageSize = 12;
+    const list = reading(clientFor(opened).client, api.list, {
+      pagination: { pageSize },
+    });
+    await eventually(() => {
+      expect(shown(list.now())).toStrictEqual([]);
+    });
+    const reads = await holdPageReads(opened, pageSize);
+    try {
+      const { client } = clientFor(opened);
+      const [first, ...rest] = Array.from(
+        { length: 10 },
+        (_, note) => `Note ${note}`
+      );
+      // The first write's read starts, and is held while the rest land.
+      await client.mutation(api.create, { title: first ?? "" });
+      await eventually(() => {
+        expect(reads.count()).toBe(1);
+      });
+      for (const title of rest) {
+        // oxlint-disable-next-line no-await-in-loop -- one write after the other
+        await client.mutation(api.create, { title });
+      }
+      // Every write is told while that read is held.
+      await scheduler.wait(500);
+      reads.release();
+
+      await eventually(() => {
+        expect(shown(list.now())).toStrictEqual([first, ...rest].toReversed());
+      });
+      // Anything still to read is read by now.
+      await scheduler.wait(1000);
+      expect(reads.count()).toBe(2);
+    } finally {
+      reads.restore();
+    }
+  });
+
+  it("shows a new query's first result while the store takes its watch, and a write made before it took it", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const storeId = storeIdSchema.parse(opened.release.store?.storeId);
+    const watching = await holdNextSocket(storeObjectOf(opened), storeId);
+    try {
+      const counted = countingTransport(pageTransport(opened, opened.pages));
+      const list = reading(new GraspClient(counted.transport), api.list, {
+        pagination: {},
+      });
+      await eventually(() => {
+        expect(watching.held()).toBeTruthy();
+      });
+      // Shown though the store hasn't taken the watch yet.
+      await eventually(() => {
+        expect(shown(list.now())).toStrictEqual([]);
+      });
+      await clientFor(opened).client.mutation(api.create, {
+        title: "Before the watch",
+      });
+      watching.release();
+
+      await eventually(() => {
+        expect(shown(list.now())).toStrictEqual(["Before the watch"]);
+      });
+      expect(counted.follows()).toBe(1);
+    } finally {
+      watching.undo();
+    }
+  });
+});
