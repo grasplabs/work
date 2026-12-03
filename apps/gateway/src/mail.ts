@@ -19,8 +19,9 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 // is held to `MAIL_LIMIT` a minute (wrangler.jsonc says how many, and
 // why), counted by Cloudflare per organization: past it, the mail is
 // refused as Email Sending refuses a burst (`E_RATE_LIMIT_EXCEEDED`),
-// which core's outbox tries again later with a backoff. Only a mail the
-// sender takes counts. Logged: the organization, what became of the mail
+// which core's outbox tries again a minute later. A mail the sender
+// refuses doesn't count; every one it hands Email Sending does, whatever
+// Email Sending answers. Logged: the organization, what became of the mail
 // and Email Sending's message id for it, never an address, a subject or a
 // word of it.
 
@@ -42,13 +43,18 @@ const organizationOf = (props: unknown): string | undefined => {
     : undefined;
 };
 
-/** The `E_…` code of what a send threw, or `unknown`. */
+/** Email Sending's code for its own failure, which core tries again. */
+const internalError = "E_INTERNAL_SERVER_ERROR";
+
+/** The `E_…` code of what a send threw; Email Sending's own failure for none. */
 const codeOf = (error: unknown): string => {
   const code: unknown =
     typeof error === "object" && error !== null
       ? Reflect.get(error, "code")
       : undefined;
-  return typeof code === "string" ? code : "unknown";
+  return typeof code === "string" && /^E_[A-Z_]+$/u.test(code)
+    ? code
+    : internalError;
 };
 
 export class Mail extends WorkerEntrypoint<MailEnv> {
@@ -56,12 +62,15 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
   async send(message: unknown): Promise<EmailSendResult> {
     const props: unknown = Reflect.get(this.ctx, "props");
     const organization = organizationOf(props);
-    const stage = stageNamed(this.env.STAGE);
-    if (organization === undefined || stage === undefined) {
-      log.warn("gateway.mail_refused", {
-        organization: organization ?? "none",
-      });
+    if (organization === undefined) {
+      log.warn("gateway.mail_refused", { organization: "none" });
       throw mailError("E_SENDER_NOT_VERIFIED", "Not a sender here");
+    }
+    // The gateway's own setting: core tries the mail again once it's fixed.
+    const stage = stageNamed(this.env.STAGE);
+    if (stage === undefined) {
+      log.error("gateway.mail_no_stage", { organization });
+      throw mailError(internalError, "The gateway has no stage");
     }
     try {
       const mail = mailOf(message, platformMailSender(stage));
@@ -81,8 +90,11 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
       });
       return sent;
     } catch (error) {
-      log.warn("gateway.mail_not_sent", { organization, code: codeOf(error) });
-      throw error;
+      // Answered in one shape whatever threw it: a fresh error with the
+      // code as its own property, which crosses the binding back to core.
+      const code = codeOf(error);
+      log.warn("gateway.mail_not_sent", { organization, code });
+      throw mailError(code, "The mail wasn't sent");
     }
   }
 }

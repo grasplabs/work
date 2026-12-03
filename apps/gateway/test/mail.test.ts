@@ -1,10 +1,13 @@
 import { mailMaxBytes } from "@grasp-os/mail/sender";
+import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Mail } from "../src/mail.ts";
 
 // The gateway's mail (src/mail.ts), with Cloudflare's Email Sending stood
-// in for: no `send_email` delivers locally. That a Workers for Platforms
+// in for: no `send_email` delivers locally. The last test reaches it as a
+// core does, across a service binding with props, on local Email Sending
+// and a local limit of one mail a minute (vite.config.ts). That a Workers for Platforms
 // user Worker reaches a named entrypoint with the props its binding sets
 // was tried on a real namespace (2026-12-03, a throwaway pair). Cloudflare's
 // rate limiter is stood in for too, one window at a time. The ways it can
@@ -18,7 +21,8 @@ import { Mail } from "../src/mail.ts";
 //    or its burst holds back another's mail; or a mail past the limit is
 //    refused for good rather than tried again.
 // 4. Email Sending's refusal loses its code on the way back to core, which
-//    sorts what is tried again by it.
+//    sorts what is tried again by it; or a failure of the gateway's own
+//    (no stage set, a transport error with no code) ends a mail for good.
 // 5. A log line names an address, a subject or a word of a mail.
 
 const staging = {
@@ -81,7 +85,8 @@ const rateLimiter = (limit: number) => {
 const mailFor = (
   props: unknown,
   binding: object,
-  limiter: object = rateLimiter(100)
+  limiter: object = rateLimiter(100),
+  stage = "staging"
 ) => {
   const context = {
     props,
@@ -90,7 +95,7 @@ const mailFor = (
   };
   const made: unknown = Reflect.construct(Mail, [
     context,
-    { STAGE: "staging", MAIL: binding, MAIL_LIMIT: limiter },
+    { STAGE: stage, MAIL: binding, MAIL_LIMIT: limiter },
   ]);
   if (!(made instanceof Mail)) {
     throw new TypeError("expected the mail entrypoint");
@@ -298,6 +303,34 @@ describe("the gateway's mail", () => {
     ).resolves.toBe("E_DAILY_LIMIT_EXCEEDED");
   });
 
+  it("answers a failure of its own, no stage set or a transport error with no code, as one core tries again", async () => {
+    const sending = emailSending();
+    const failing = {
+      send: async () => await Promise.reject(new TypeError("no code")),
+    };
+
+    expect({
+      noStage: await outcome(
+        async () =>
+          await mailFor(
+            { organization: "acme" },
+            sending.binding,
+            rateLimiter(100),
+            "preview"
+          ).send(handed())
+      ),
+      noCode: await outcome(
+        async () =>
+          await mailFor({ organization: "acme" }, failing).send(handed())
+      ),
+      given: sending.given.length,
+    }).toStrictEqual({
+      noStage: "E_INTERNAL_SERVER_ERROR",
+      noCode: "E_INTERNAL_SERVER_ERROR",
+      given: 0,
+    });
+  });
+
   it("logs whose mail it was and what became of it, never an address, a subject or a word of it", async () => {
     const lines: unknown[] = [];
     vi.spyOn(console, "info").mockImplementation((line: unknown) => {
@@ -337,6 +370,29 @@ describe("the gateway's mail", () => {
         },
       ],
       named: false,
+    });
+  });
+
+  it("answers a core across its binding with each refusal's code, holding each organization to its own limit", async () => {
+    const across = async (props: object, more = {}): Promise<string> =>
+      await outcome(
+        async () => await exports.Mail({ props }).send(handed(more))
+      );
+    const acme = { organization: crypto.randomUUID() };
+    const globex = { organization: crypto.randomUUID() };
+
+    expect({
+      first: await across(acme),
+      over: await across(acme),
+      other: await across(globex),
+      malformed: await across(acme, { to: "oli@acme.test, x@y.test" }),
+      noOrganization: await across({}),
+    }).toStrictEqual({
+      first: "sent",
+      over: "E_RATE_LIMIT_EXCEEDED",
+      other: "sent",
+      malformed: "E_VALIDATION_ERROR",
+      noOrganization: "E_SENDER_NOT_VERIFIED",
     });
   });
 });

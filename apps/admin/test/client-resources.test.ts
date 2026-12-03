@@ -51,12 +51,12 @@ const observeDatabases = async (
   return await clientInventory(db, inventory[0]?.clientId ?? "");
 };
 
-/** Each of `manifest`'s Workers rendered for a client, by app. */
 /** How a Workers for Platforms namespace takes a Worker: its services and its mail through the gateway. */
 const inNamespace = {
   connectGateway: platformWorkerName("connect-gateway", "production"),
 };
 
+/** Each of `manifest`'s Workers rendered for a client, by app. */
 const renderAll = (
   manifest: ReleaseManifest,
   placement: ClientPlacement,

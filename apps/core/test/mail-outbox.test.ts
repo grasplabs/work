@@ -2,7 +2,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { MailToQueue } from "../src/mail-outbox.ts";
-import { captureMail, setStoreEnv } from "./mail-capture.ts";
+import {
+  captureMail,
+  deliverUntil,
+  limitMail,
+  releaseRoster,
+  setStoreEnv,
+} from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { auditedDuring } from "./sign-in.ts";
@@ -13,6 +19,8 @@ import { auditedDuring } from "./sign-in.ts";
 //
 // - A mail going twice: queued twice, or delivered twice.
 // - A mail lost to a quota or a passing failure.
+// - A burst run into the gateway's limit, or a rate limit's refusals
+//   spending a mail's tries until it ends failed.
 // - A mail that can never go retried for nothing, or failing unseen: a
 //   suppressed recipient, a sender not verified, no sender at all.
 // - Someone's link in a log or the audit log, rather than only in their
@@ -99,6 +107,52 @@ describe("the mail outbox", () => {
       tried: 2,
       sent: 1,
       state: "sent",
+    });
+  });
+
+  it("sends a roster larger than one delivery at its pace, none refused under the gateway's limit", async () => {
+    const store = newStore();
+    const mail = await limitMail(store, 200);
+    const released = await releaseRoster(store, 250);
+    const from = Date.now();
+    const done = await deliverUntil(store, from, from + 60 * minuteMs, mail);
+    expect({
+      released: released.length,
+      done,
+      sent: mail.sent.length,
+      refused: mail.tried.length - mail.sent.length,
+    }).toStrictEqual({ released: 250, done: null, sent: 250, refused: 0 });
+  });
+
+  it("tries a mail a rate limit held back again after a minute, without counting it as a try", async () => {
+    const store = newStore();
+    // Held back more often than a mail is ever tried.
+    const mail = await captureMail(
+      store,
+      ...Array.from({ length: 13 }, () => "E_RATE_LIMIT_EXCEEDED")
+    );
+    await store.sendMail(note("note/busy"));
+    await store.deliverMail();
+    const from = Date.now();
+    await store.deliverMail(from + 30 * 1000);
+    const early = mail.tried.length;
+    for (let minute = 1; minute <= 12; minute += 1) {
+      // oxlint-disable-next-line no-await-in-loop
+      await store.deliverMail(from + minute * (minuteMs + 1000));
+    }
+    const waiting = await store.mailOf("note/busy");
+    await store.deliverMail(from + 13 * (minuteMs + 1000));
+    const sent = await store.mailOf("note/busy");
+    expect({
+      early,
+      waiting: [waiting?.state, waiting?.attempts, waiting?.reason],
+      tried: mail.tried.length,
+      sent: [sent?.state, sent?.attempts],
+    }).toStrictEqual({
+      early: 1,
+      waiting: ["queued", 0, "E_RATE_LIMIT_EXCEEDED"],
+      tried: 14,
+      sent: ["sent", 1],
     });
   });
 

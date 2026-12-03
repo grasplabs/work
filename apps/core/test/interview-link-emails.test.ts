@@ -15,7 +15,7 @@ import { onboardingStore } from "../src/onboarding/store.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm, onLink, participate } from "./interview-link.ts";
-import { captureMail, setStoreEnv } from "./mail-capture.ts";
+import { captureMail, deliverUntil, setStoreEnv } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import { openLink } from "./onboarding-team.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -1069,12 +1069,10 @@ describe("the interview link emails", () => {
       council: "none",
     });
     await store.releaseDue();
-    // Every link mail goes, fifty a delivery: a reminder follows only a
-    // link that reached its person.
-    for (let delivery = 0; delivery < size / 50; delivery += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one delivery after another
-      await store.deliverMail();
-    }
+    // Every link mail goes, fifty a delivery, at the outbox's pace: a
+    // reminder follows only a link that reached its person.
+    const from = Date.now();
+    await deliverUntil(store, from, from + 60 * 60 * 1000);
     // The rows the store's own database reads while it reminds them all.
     const cursors: { rowsRead: number }[] = [];
     await runInDurableObject(store, (_instance, state) => {
