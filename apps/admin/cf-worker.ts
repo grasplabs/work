@@ -369,6 +369,15 @@ export const cfWorker = (
     );
   }
   const observability = objectOf(config.observability);
+  // The stage's share of requests traced, held to
+  // @grasp-os/shared/trace-sampling by check:wrangler-configs, as this
+  // file reaches no workspace package.
+  const sampleRate = objectOf(observability.traces).head_sampling_rate;
+  if (typeof sampleRate !== "number") {
+    throw new TypeError(
+      `Set observability.traces.head_sampling_rate in apps/admin/wrangler.jsonc for ${stage}`
+    );
+  }
   const codeUpdate = objectOf(config.durable_objects).code_update_strategy;
   const classes = classBindings(config, name);
   const { domains, routes } = addresses(config);
@@ -385,7 +394,10 @@ export const cfWorker = (
       logs: {
         invocationLogs: objectOf(observability.logs).invocation_logs === true,
       },
-      traces: { enabled: objectOf(observability.traces).enabled === true },
+      traces: {
+        enabled: objectOf(observability.traces).enabled === true,
+        headSamplingRate: sampleRate,
+      },
     },
     domains,
     triggers: [

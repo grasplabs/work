@@ -193,11 +193,20 @@ const stagingRoutes = [
   { pattern: "*.staging.ongrasp.app/*", zone_name: "ongrasp.app" },
 ];
 
+/** Observability that traces `rate` of requests, as each stage sets its own. */
+const tracing = (rate: number) => ({
+  enabled: true,
+  redact_query_string: true,
+  logs: { invocation_logs: false },
+  traces: { enabled: true, head_sampling_rate: rate },
+});
+
 /** A router config in both stages, with `overrides` merged over each. */
 const router = (overrides: { production?: object; staging?: object } = {}) =>
   JSON.stringify({
     name: "grasp-router",
     vars: { STAGE: "production" },
+    observability: tracing(0.01),
     routes: productionRoutes,
     ratelimits: [{ name: "A", namespace_id: "1001" }],
     dispatch_namespaces: [
@@ -208,6 +217,7 @@ const router = (overrides: { production?: object; staging?: object } = {}) =>
       staging: {
         name: "grasp-router-staging",
         vars: { STAGE: "staging" },
+        observability: tracing(1),
         routes: stagingRoutes,
         ratelimits: [{ name: "A", namespace_id: "2001" }],
         dispatch_namespaces: [
@@ -231,11 +241,13 @@ const gateway = (routing?: object) =>
   JSON.stringify({
     name: "grasp-connect-gateway",
     vars: { STAGE: "production" },
+    observability: tracing(0.01),
     ...routing,
     env: {
       staging: {
         name: "grasp-connect-gateway-staging",
         vars: { STAGE: "staging" },
+        observability: tracing(1),
       },
     },
   });
@@ -272,6 +284,7 @@ describe("platform names", () => {
         JSON.stringify({
           name: "grasp-router",
           vars: { STAGE: "production" },
+          observability: tracing(0.01),
           routes: productionRoutes,
         })
       ),
@@ -285,6 +298,26 @@ describe("platform names", () => {
       shared: ["1001"],
       noStaging: [
         `${routerFile}: add env.staging, the staging platform's names.`,
+      ],
+    });
+  });
+
+  it("refuse a platform Worker that traces another share of requests than its stage's, staging's inherited from production too", () => {
+    expect({
+      production: platformNameErrors(
+        routerFile,
+        router({ production: { observability: tracing(1) } })
+      ),
+      inherited: platformNameErrors(
+        routerFile,
+        router({ staging: { observability: undefined } })
+      ),
+    }).toStrictEqual({
+      production: [
+        `${routerFile}: observability.traces.head_sampling_rate is 1, not 0.01.`,
+      ],
+      inherited: [
+        `${routerFile} (env staging): observability.traces.head_sampling_rate is undefined, not 1.`,
       ],
     });
   });
@@ -327,6 +360,7 @@ describe("platform names", () => {
           staging: {
             name: "grasp-connect-gateway-staging",
             vars: { STAGE: "staging" },
+            observability: tracing(1),
             send_email: [{ name: "MAIL", allowed_sender_addresses: staging }],
           },
         },

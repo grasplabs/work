@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
+import type { Stage } from "@grasp-os/shared/names";
 /**
  * One of a release's Workers as the Workers API takes it: its metadata
  * with the account's resources filled in, and its modules and static
@@ -9,6 +10,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
  * src/deploy/secrets.ts.
  */
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
+import { traceSampleRate } from "@grasp-os/shared/trace-sampling";
 import mime from "mime";
 import { z } from "zod";
 
@@ -147,6 +149,10 @@ export const workerLimits = {
  * The secrets go in the upload itself, as the API takes them: one version
  * with all of them, and exactly them, so no version ever runs without one
  * or with one it's no longer given.
+ *
+ * Its observability is the release's, its traces sampled at `stage`'s
+ * rate (@grasp-os/shared/trace-sampling): a release is built once and runs
+ * in both stages, so its manifest carries no rate.
  */
 export const renderedWorkerUpload = (
   store: ReleaseStore,
@@ -155,7 +161,8 @@ export const renderedWorkerUpload = (
   worker: WorkerEntry,
   bindings: readonly Record<string, unknown>[],
   vars: Readonly<Record<string, unknown>>,
-  secrets: readonly Secret[]
+  secrets: readonly Secret[],
+  stage: Stage
 ): WorkerUpload => {
   const modules = worker.modules.map((file): WorkerModule => ({
     name: file.name,
@@ -180,7 +187,13 @@ export const renderedWorkerUpload = (
         text: value,
       })),
     ],
-    observability: worker.observability,
+    observability: {
+      ...worker.observability,
+      traces: {
+        ...worker.observability.traces,
+        head_sampling_rate: traceSampleRate(stage),
+      },
+    },
     code_update_strategy: durableObjectCodeUpdate,
     limits: workerLimits[app],
     ...(worker.assets === undefined

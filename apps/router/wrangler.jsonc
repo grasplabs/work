@@ -28,7 +28,10 @@
     "enabled": true,
     "redact_query_string": true,
     "logs": { "invocation_logs": false },
-    "traces": { "enabled": true },
+    // Its stage's share of requests traced (@grasp-os/shared/trace-sampling):
+    // production's here, staging's in `env.staging`, whose observability
+    // replaces this whole, as Wrangler merges it.
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 },
   },
   // The hostname map the admin writes: hostname -> { clientId, coreUrl,
   // generation } (@grasp-os/shared/router), titled grasp-router-hosts
@@ -118,6 +121,12 @@
   "env": {
     "staging": {
       "name": "grasp-router-staging",
+      "observability": {
+        "enabled": true,
+        "redact_query_string": true,
+        "logs": { "invocation_logs": false },
+        "traces": { "enabled": true, "head_sampling_rate": 1 },
+      },
       "routes": [
         { "pattern": "*.staging.ongrasp.app/*", "zone_name": "ongrasp.app" },
       ],

@@ -60,7 +60,7 @@ import {
   liveClient,
   attempt,
 } from "./client-provision-harness.ts";
-import type { ApiCall } from "./cloudflare-api-kit.ts";
+import type { AccountState, ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { scriptStartupTimeMs } from "./cloudflare-api-workers.ts";
 import { clientScripts } from "./grasp-account.ts";
@@ -85,6 +85,21 @@ const markedScripts = async (clientId: string): Promise<string[]> => {
       .record(z.string(), z.object({ script: z.string().optional() }).loose())
       .parse(JSON.parse(row?.sending ?? "{}"))
   ).flatMap(({ script }) => (script === undefined ? [] : [script]));
+};
+
+/** The observability a placed client's core and connect were last uploaded with, in `stage`'s namespace. */
+const observabilityOf = async (
+  { account, clientId }: { account: AccountState; clientId: string },
+  stage: Stage
+): Promise<unknown[]> => {
+  const { core, connect } = await scriptsOf(clientId);
+  return [core, connect].map(
+    (script) =>
+      account.namespaces
+        .get(clientsNamespace(stage))
+        ?.get(script)
+        ?.versions.at(-1)?.metadata.observability
+  );
 };
 
 describe("provisioning a placed client", () => {
@@ -1468,6 +1483,35 @@ describe("provisioning a placed client", () => {
     }).toStrictEqual({
       core: [ofCore, ofCore],
       connect: [ofConnect, ofConnect],
+    });
+  });
+
+  it("traces every request of a staging client's Workers and a production share of a production client's, and keeps their observability otherwise as the release sets it", async () => {
+    const manifest = await importRelease();
+    const production = await setUp(manifest);
+    const staging = await setUp(manifest, clientsNamespace("staging"));
+    await expect(failing(production.held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    await expect(
+      failing(staging.held, {
+        ...unbound,
+        router: { ...unbound.router, namespace: clientsNamespace("staging") },
+      })
+    ).resolves.toMatchObject({ code: "probe_unqualified" });
+
+    // The release's own observability, its traces sampled.
+    const inProduction = {
+      enabled: true,
+      traces: { head_sampling_rate: 0.01 },
+    };
+    const inStaging = { enabled: true, traces: { head_sampling_rate: 1 } };
+    expect({
+      production: await observabilityOf(production, "production"),
+      staging: await observabilityOf(staging, "staging"),
+    }).toStrictEqual({
+      production: [inProduction, inProduction],
+      staging: [inStaging, inStaging],
     });
   });
 
