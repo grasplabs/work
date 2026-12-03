@@ -327,6 +327,13 @@ export default defineConfig({
               "vp run --filter @grasp-os/core dev",
             ]),
         `--local --port ${routedCorePort} --inspector-port ${coreInspectorPort}`,
+        // Over HTTPS, with the origin's certificate (e2e/stack.ts), from
+        // the environment, so no path is shell syntax: wrangler dev
+        // rewrites the headers that name the address it was asked at to
+        // the one it passes on, scheme and all, so it is asked at the
+        // origin's own, as the router's stand-in does
+        // (e2e/router-stand-in.ts).
+        '--local-protocol https --https-key-path "$E2E_CERTIFICATE_DIR/key.pem" --https-cert-path "$E2E_CERTIFICATE_DIR/cert.pem"',
         // Core as a release builds it, from its source too: none of the
         // local stack's shortcuts behind `import.meta.env.DEV`
         // (apps/core/src/env.d.ts), which the release's bundle doesn't

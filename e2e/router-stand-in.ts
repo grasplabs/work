@@ -14,7 +14,11 @@
  * a stack busy building another test's App, its requests reached core
  * seconds late, queued 6 at a time, and a page missed its test's wait
  * (December 2026). Core (workerd) speaks only HTTP/1.1: the requests go
- * on to it over a connection each, all at once. WebSockets open over
+ * on to it over a connection each, all at once, over HTTPS with the same
+ * certificate, so the address wrangler dev is asked at is the origin's
+ * own: it rewrites any header naming the host it was asked at (`Origin`,
+ * `Location`) to the address it passes on, scheme and all, and core
+ * refuses an `Origin` that isn't the deployment's. WebSockets open over
  * HTTP/1.1, which this answers too: it doesn't offer them over HTTP/2
  * (RFC 8441), so browsers don't ask for that.
  *
@@ -23,13 +27,13 @@
  *
  *   node e2e/router-stand-in.ts
  */
-import { Agent, request as forward } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createSecureServer } from "node:http2";
 import type { Http2ServerRequest, Http2ServerResponse } from "node:http2";
-import { connect } from "node:net";
+import { Agent, request as forward } from "node:https";
 import type { Duplex, Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { connect } from "node:tls";
 
 import { routerSecretHeader } from "../packages/shared/src/router.ts";
 import {
@@ -39,7 +43,10 @@ import {
   routedCorePort,
 } from "./stack.ts";
 
-const agent = new Agent({ keepAlive: true });
+const { key, cert } = originCertificate();
+
+/** Core's address trusts the run's certificate, which it answers with. */
+const agent = new Agent({ keepAlive: true, ca: cert });
 
 /**
  * The request's headers as HTTP/1.1 has them, with the router secret,
@@ -153,40 +160,39 @@ const answer = (
 
 /** A WebSocket's opening, and every byte after it both ways, as sent. */
 const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-  const upstream = connect(routedCorePort, "localhost", () => {
-    const headers = Object.entries(routedHeaders(request)).flatMap(
-      ([name, value]) =>
-        (Array.isArray(value) ? value : [value ?? ""]).map(
-          (each) => `${name}: ${each}\r\n`
-        )
-    );
-    upstream.write(
-      `${request.method} ${request.url} HTTP/1.1\r\n${headers.join("")}\r\n`
-    );
-    upstream.write(head);
-    // Either side gone, or failing, takes the other with it; one that
-    // ends passes its end on.
-    const bothGone = () => {
-      socket.destroy();
-      upstream.destroy();
-    };
-    void relay(upstream, socket, bothGone);
-    void relay(socket, upstream, bothGone);
-  });
-  // Either side failing before core answered the connection.
+  const upstream = connect(
+    { port: routedCorePort, host: "localhost", ca: cert },
+    () => {
+      const headers = Object.entries(routedHeaders(request)).flatMap(
+        ([name, value]) =>
+          (Array.isArray(value) ? value : [value ?? ""]).map(
+            (each) => `${name}: ${each}\r\n`
+          )
+      );
+      upstream.write(
+        `${request.method} ${request.url} HTTP/1.1\r\n${headers.join("")}\r\n`
+      );
+      upstream.write(head);
+      // One side that ends passes its end on. Piped, not in a pipeline:
+      // two pipelines on a TLS socket add more listeners than Node allows
+      // one without a warning, and the handlers below already take either
+      // side with the other.
+      socket.pipe(upstream).pipe(socket);
+    }
+  );
+  // Either side failing takes the other with it.
   upstream.on("error", () => {
     socket.destroy();
   });
   socket.on("error", () => {
     upstream.destroy();
   });
-  // The browser gone before core answered the connection.
+  // The browser gone, before core answered the connection or after.
   socket.on("close", () => {
     upstream.destroy();
   });
 };
 
-const { key, cert } = originCertificate();
 for (const address of ["127.0.0.1", "::1"]) {
   createSecureServer({ key, cert, allowHTTP1: true }, answer)
     .on("upgrade", upgrade)
