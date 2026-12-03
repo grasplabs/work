@@ -38,7 +38,7 @@ import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { textOf } from "./brain-next-surfaces.ts";
 import { mockIdp } from "./idp.ts";
 import { noProducers } from "./no-producers.ts";
-import { callAuth, routed, signedInApi } from "./sign-in.ts";
+import { routed, signedInApi } from "./sign-in.ts";
 
 // Files uploaded straight into the Brain on Brain › Sources (GRA-1824),
 // through core's RPC (`session.brainSources`), from the threat model on
@@ -1877,11 +1877,7 @@ describe("uploading a file straight into the Brain", () => {
         crypto.randomUUID()
       );
       // Removed as an admin removes a team.
-      const removed = await callAuth(
-        "/organization/remove-team",
-        admin.session,
-        { teamId, organizationId }
-      );
+      await admin.api.members.deleteTeam(teamId);
       const { uploads } = await admin.api.brainSources.sharedUploads();
       const shown = (id: string) => {
         const upload = uploads.find(({ source }) => source.id === id);
@@ -1902,7 +1898,6 @@ describe("uploading a file straight into the Brain", () => {
       const rowsLeft = await rowsWith(forTeam.source.id);
 
       expect({
-        removed: removed.status,
         teamLeft: teamLeft.length,
         forTeam: shown(forTeam.source.id),
         forAll: shown(forAll.source.id),
@@ -1910,7 +1905,6 @@ describe("uploading a file straight into the Brain", () => {
         rows: rowsLeft.length,
         actions: await actionsOf(forTeam.source.id),
       }).toStrictEqual({
-        removed: 200,
         teamLeft: 0,
         forTeam: { name: null, readers: teamReaders(teamId), teamName: null },
         forAll: { name: "Handbook.vtt", readers: everyone, teamName: null },

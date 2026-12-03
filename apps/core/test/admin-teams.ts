@@ -1,32 +1,31 @@
-import { z } from "zod";
+import { env } from "cloudflare:workers";
 
-import { callAuth, unique } from "./sign-in.ts";
+import { openRpc, unique } from "./sign-in.ts";
 
 /**
- * A new team with `members`, made by `admin` through sign-in's own
- * endpoints, as the admin pages make one; returns its ID.
+ * The `members` of whoever holds `session`, on a connection of their own
+ * to core with `coreEnv`: the team changes the admin pages make (core's
+ * organization-teams.ts).
+ */
+export const teamsAs = async (session: string, coreEnv: Env = env) => {
+  const { core } = await openRpc(session, { coreEnv });
+  return await core.authenticate().members;
+};
+
+/**
+ * A new team with `members`, made by `admin` as the admin pages make one;
+ * returns its ID.
  */
 export const newTeam = async (
   admin: { session: string },
-  members: { userId: string }[]
+  members: { userId: string }[],
+  name = `Team ${unique()}`
 ): Promise<string> => {
-  const created = await callAuth("/organization/create-team", admin.session, {
-    name: `Team ${unique()}`,
-  });
-  const { id } = z.object({ id: z.string() }).parse(await created.json());
+  const teams = await teamsAs(admin.session);
+  const { id } = await teams.createTeam(name);
   for (const member of members) {
     // oxlint-disable-next-line no-await-in-loop -- one member at a time
-    const added = await callAuth(
-      "/organization/add-team-member",
-      admin.session,
-      {
-        teamId: id,
-        userId: member.userId,
-      }
-    );
-    if (!added.ok) {
-      throw new Error(`Adding ${member.userId} to the team failed`);
-    }
+    await teams.addTeamMember(id, member.userId);
   }
   return id;
 };

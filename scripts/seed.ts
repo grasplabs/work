@@ -33,7 +33,6 @@ import { onboardingErrors, planDays } from "@grasp-os/shared/onboarding";
 import { organizationErrors } from "@grasp-os/shared/organization";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
-import { z } from "zod";
 
 import { appDefinition, appFiles } from "./seed/app-files.ts";
 import { apps, decisionResponse } from "./seed/apps.ts";
@@ -44,7 +43,6 @@ import { companyName, people, roster, teamNames } from "./seed/company.ts";
 import type { Person, PersonKey, TeamName } from "./seed/company.ts";
 import { definitionText } from "./seed/definitions.ts";
 import {
-  authCall,
   localD1,
   localObject,
   localObjectFile,
@@ -84,29 +82,22 @@ const mapLimited = async <T, R>(
   return results;
 };
 
-/** A team, as Better Auth's organization plugin returns it. */
-const teamSchema = z.object({ id: z.string(), name: z.string() });
-
 /**
- * The teams, each with its people (their user IDs by email), created
- * through Better Auth as an admin does.
+ * The teams, each with its people (their user IDs by email), made as an
+ * admin makes them in Settings › Members.
  */
 const seedTeams = async (
   adminSession: Session,
   userIds: ReadonlyMap<string, string>
 ): Promise<Map<TeamName, string>> => {
-  const existing = z
-    .array(teamSchema)
-    .parse(await authCall(adminSession, "/organization/list-teams"));
+  const existing = await adminSession.api.members.teams();
   const ids = new Map<TeamName, string>();
   for (const name of teamNames) {
     const found = existing.find((team) => team.name === name);
     const team =
       found ??
-      teamSchema.parse(
-        // oxlint-disable-next-line no-await-in-loop -- one team at a time
-        await authCall(adminSession, "/organization/create-team", { name })
-      );
+      // oxlint-disable-next-line no-await-in-loop -- one team at a time
+      (await adminSession.api.members.createTeam(name));
     ids.set(name, team.id);
   }
   const inTeam = core.prepare(
@@ -118,10 +109,7 @@ const seedTeams = async (
       const teamId = ids.get(name);
       if (teamId !== undefined && inTeam.get(teamId, userId) === undefined) {
         // oxlint-disable-next-line no-await-in-loop -- one change at a time
-        await authCall(adminSession, "/organization/add-team-member", {
-          teamId,
-          userId,
-        });
+        await adminSession.api.members.addTeamMember(teamId, userId);
       }
     }
   }

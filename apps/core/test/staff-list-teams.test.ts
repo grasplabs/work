@@ -8,6 +8,7 @@ import { z } from "zod";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { intoMembersTeams, syncTeams } from "../src/staff-list-teams.ts";
 import { adminCommands } from "./admin-command.ts";
+import { newTeam, teamsAs } from "./admin-teams.ts";
 import { add, markerWord, textsFor } from "./brain-next-leaks-harness.ts";
 import { landingAt } from "./d1-landing.ts";
 import { mockIdp } from "./idp.ts";
@@ -18,12 +19,10 @@ import {
   mapped,
   team as teamOnTheList,
 } from "./onboarding-team.ts";
-import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
-  callAuth,
   openRpc,
-  routed,
+  outcome,
   signedInApi,
   unique,
 } from "./sign-in.ts";
@@ -66,13 +65,8 @@ const emailOf = (person: Admin): string =>
   z.string().parse(person.person.email);
 
 /** A team made in Settings › Members, as an admin makes one. */
-const settingsTeam = async (admin: Admin, name: string): Promise<string> => {
-  const made = await callAuth("/organization/create-team", admin.session, {
-    name,
-  });
-  const { id } = z.object({ id: z.string() }).parse(await made.json());
-  return id;
-};
+const settingsTeam = async (admin: Admin, name: string): Promise<string> =>
+  await newTeam(admin, [], name);
 
 /** Which of a team's columns hold a value, as Better Auth reads its row. */
 const shapeOf = async (id: string) => {
@@ -148,10 +142,7 @@ const asAnEarlierReleaseWrote = async (): Promise<void> => {
 /** Puts `userId` in the members' team named `name` by hand, as an admin does in Settings: the teams after. */
 const inTeamByHand = async (admin: Admin, name: string, userId: string) => {
   const before = await membersTeams(admin);
-  await callAuth("/organization/add-team-member", admin.session, {
-    teamId: before.get(name)?.id,
-    userId,
-  });
+  await admin.api.members.addTeamMember(before.get(name)?.id ?? "", userId);
   return await membersTeams(admin);
 };
 
@@ -200,14 +191,6 @@ const withOneRenameLost = (): Env => {
       },
     });
   return { ...env, ONBOARDING: namespace(env.ONBOARDING) };
-};
-
-/** A Settings › Members answer: its status and Better Auth's error code, if any. */
-const answerOf = async (response: Response) => {
-  const { code } = z
-    .object({ code: z.string().optional() })
-    .parse(await response.json());
-  return { status: response.status, code };
 };
 
 describe("the staff list's teams", { timeout: 120_000 }, () => {
@@ -292,24 +275,17 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     const ops = first.get(`Ops ${tag}`) ?? "";
     const old = first.get(`Old ${tag}`) ?? "";
 
-    await callAuth("/organization/update-team", admin.session, {
-      teamId: ops,
-      data: { name: `Operations ${tag}` },
-    });
+    await admin.api.members.renameTeam(ops, `Operations ${tag}`);
     const listed = await listTeams(admin);
     // What every member reads of the company's teams.
     const { teams: read } = await member.api.brain.read();
-    const refused = await callAuth("/organization/remove-team", admin.session, {
-      teamId: old,
-    });
+    const refused = await outcome(admin.api.members.deleteTeam(old));
     // Off the list, it goes as any other.
     await admin.api.onboarding.confirmRoster({
       teams: [{ id: ops, name: `Operations ${tag}`, lead: null }],
       people: [{ id: `cy-${tag}`, name: "Cy", team: ops }],
     });
-    const removed = await callAuth("/organization/remove-team", admin.session, {
-      teamId: old,
-    });
+    const removed = await outcome(admin.api.members.deleteTeam(old));
     // Its id never comes back, on a draft or a confirm: the list sending it
     // again gets a team of a new id.
     const { roster: redrafted } = await admin.api.onboarding.saveRoster({
@@ -335,15 +311,15 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     expect({
       listed: listed.get(`Operations ${tag}`),
       read: read.find(({ id }) => id === ops)?.name,
-      refused: await answerOf(refused),
-      removed: removed.status,
+      refused,
+      removed,
       again: again !== undefined && again !== old,
       drafted: drafted !== undefined && drafted !== old,
     }).toStrictEqual({
       listed: ops,
       read: `Operations ${tag}`,
-      refused: { status: 409, code: "STAFF_LIST_TEAM_ON_LIST" },
-      removed: 200,
+      refused: "team.on_staff_list",
+      removed: "ok",
       again: true,
       drafted: true,
     });
@@ -454,7 +430,7 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     });
   });
 
-  it("make a confirmed team as Better Auth makes one in Settings, under the id the draft gave it", async () => {
+  it("make a confirmed team as one is made in Settings, under the id the draft gave it", async () => {
     const admin = await signedInApi(idp, "admin");
     const tag = unique();
     const settings = await settingsTeam(admin, `Made ${tag}`);
@@ -490,9 +466,7 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
       held: async () => await store.heldTeams(),
     });
     // ...an admin deletes Board in Settings before the store keeps it...
-    const deleted = await callAuth("/organization/remove-team", admin.session, {
-      teamId: board,
-    });
+    const deleted = await outcome(admin.api.members.deleteTeam(board));
     await store.saveRoster(named, by, { confirmed: false, minted });
     // ...and the next confirm sends the list as it read it back.
     const { roster: draft } = await admin.api.onboarding.view();
@@ -507,13 +481,13 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     const texts = await textsFor(ann.userId, marker);
 
     expect({
-      deleted: deleted.status,
+      deleted,
       draftKeptOld: named.teams[0]?.id === board,
       newId: again !== undefined && again !== board,
       annIn: teams.get(`Board ${tag}`)?.memberIds.includes(ann.userId),
       reads: texts.some((text) => text.includes(marker)),
     }).toStrictEqual({
-      deleted: 200,
+      deleted: "ok",
       draftKeptOld: true,
       newId: true,
       annIn: true,
@@ -556,9 +530,7 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     });
     // Settings refuses, the confirmed list naming it; code of an earlier
     // release deletes it all the same.
-    const deleted = await callAuth("/organization/remove-team", admin.session, {
-      teamId: board,
-    });
+    const deleted = await outcome(admin.api.members.deleteTeam(board));
     await env.DB.prepare("DELETE FROM teams WHERE id = ?").bind(board).run();
     // ...and the stale confirm goes on: Board held and minted, to it.
     const stale = rosterSchema.parse(listed(board, sales));
@@ -574,11 +546,16 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     const texts = await textsFor(ann.userId, marker);
 
     expect({
-      deleted: deleted.status,
+      deleted,
       newId: again !== undefined && again !== board,
       annIn: teams.get(`Board ${tag}`)?.memberIds.includes(ann.userId),
       reads: texts.some((text) => text.includes(marker)),
-    }).toStrictEqual({ deleted: 409, newId: true, annIn: true, reads: false });
+    }).toStrictEqual({
+      deleted: "team.on_staff_list",
+      newId: true,
+      annIn: true,
+      reads: false,
+    });
   });
 
   it("never make a team again under an id the list made while its confirm ran, when the admin deleted it in between", async () => {
@@ -787,10 +764,7 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     }
     const id = first.teams[0]?.id ?? "";
     // The page holds the list as it was; the team is renamed in Settings.
-    await callAuth("/organization/update-team", admin.session, {
-      teamId: id,
-      data: { name: `Revenue ${tag}` },
-    });
+    await admin.api.members.renameTeam(id, `Revenue ${tag}`);
     const { roster: confirmed } =
       await admin.api.onboarding.confirmRoster(first);
     const teams = await membersTeams(admin);
@@ -833,16 +807,9 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     };
     const { roster: drafted } = await admin.api.onboarding.saveRoster(listed);
     const create = async (name: string) =>
-      await answerOf(
-        await callAuth("/organization/create-team", admin.session, { name })
-      );
+      await outcome(admin.api.members.createTeam(name));
     const rename = async (name: string) =>
-      await answerOf(
-        await callAuth("/organization/update-team", admin.session, {
-          teamId: ops,
-          data: { name },
-        })
-      );
+      await outcome(admin.api.members.renameTeam(ops, name));
     const refused = {
       same: await create(`Caf\u00E9 ${tag}`),
       otherCase: await create(` CAFE\u0301 ${tag.toUpperCase()}`),
@@ -851,15 +818,12 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     // A free name, then only its own name in another case: both go through.
     const free = await rename(`Operations ${tag}`);
     const ownInCaps = await rename(`OPERATIONS ${tag}`);
-    const passed = [free.status, ownInCaps.status];
+    const passed = [free, ownInCaps];
     const { roster: confirmed } = await admin.api.onboarding.confirmRoster(
       drafted ?? listed
     );
     const teams = await admin.api.members.teams();
-    const notMadeYet = {
-      status: 409,
-      code: "STAFF_LIST_TEAM_NOT_MADE_YET",
-    };
+    const notMadeYet = "team.name_on_staff_list";
 
     expect({
       refused,
@@ -868,7 +832,7 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
       sameId: confirmed?.teams[0]?.id === drafted?.teams[0]?.id,
     }).toStrictEqual({
       refused: { same: notMadeYet, otherCase: notMadeYet, renamed: notMadeYet },
-      passed: [200, 200],
+      passed: ["ok", "ok"],
       named: 1,
       sameId: true,
     });
@@ -885,24 +849,18 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
       people: [{ id: `bo-${tag}`, name: "Bo", team: "one" }],
     });
     const [one, two] = (first?.teams ?? []).map(({ id }) => id);
-    const rename = async (teamId: string | undefined, name: string, on: Env) =>
-      await routed(
-        "/api/auth/organization/update-team",
-        {
-          method: "POST",
-          headers: {
-            origin: clientOrigin,
-            cookie: admin.session,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({ teamId, data: { name } }),
-        },
-        on
-      );
+    const rename = async (
+      teamId: string | undefined,
+      name: string,
+      on: Env
+    ): Promise<string> => {
+      const teams = await teamsAs(admin.session, on);
+      return await outcome(teams.renameTeam(teamId ?? "", name));
+    };
     // The list's copy of the first rename is lost; the second goes through.
     const lostRename = await rename(one, `Uno ${tag}`, withOneRenameLost());
     const nextRename = await rename(two, `Dos ${tag}`, env);
-    const answered = [lostRename.status, nextRename.status];
+    const answered = [lostRename, nextRename];
     const settingsNames = async () => {
       const teams = await membersTeams(admin);
       return [one, two].map(
@@ -929,7 +887,7 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
       saved: saved.teams.map(({ name }) => name),
       after: await settingsNames(),
     }).toStrictEqual({
-      answered: [200, 200],
+      answered: ["ok", "ok"],
       lostCopy: [`One ${tag}`, `Dos ${tag}`],
       before: [`Uno ${tag}`, `Dos ${tag}`],
       saved: [`Uno ${tag}`, `Dos ${tag}`],
@@ -964,25 +922,20 @@ describe("the staff list's teams", { timeout: 120_000 }, () => {
     await add(`Board minutes ${marker}`, { kind: "team", teamId: board });
     // A draft leaves Board out; the confirmed list still names it.
     await admin.api.onboarding.saveRoster(listed(ids, false));
-    const refused = await callAuth("/organization/remove-team", admin.session, {
-      teamId: board,
-    });
+    const refused = await outcome(admin.api.members.deleteTeam(board));
     // Deleted all the same, past Settings; then a rename in Settings makes
     // the confirmed list's teams again.
     await env.DB.prepare("DELETE FROM teams WHERE id = ?").bind(board).run();
-    await callAuth("/organization/update-team", admin.session, {
-      teamId: ids[0],
-      data: { name: `Revenue ${tag}` },
-    });
+    await admin.api.members.renameTeam(ids[0] ?? "", `Revenue ${tag}`);
     const row = await env.DB.prepare("SELECT id FROM teams WHERE id = ?")
       .bind(board)
       .first();
 
     expect({
-      refused: await answerOf(refused),
+      refused,
       madeAgain: row !== null,
     }).toStrictEqual({
-      refused: { status: 409, code: "STAFF_LIST_TEAM_ON_LIST" },
+      refused: "team.on_staff_list",
       madeAgain: false,
     });
   });

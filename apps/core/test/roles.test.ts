@@ -2,8 +2,8 @@ import { authErrors } from "@grasp-os/shared/errors";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
+import { newTeam, teamsAs } from "./admin-teams.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -40,16 +40,8 @@ describe("roles and teams", () => {
     const { core: adminCore } = await openRpc(admin.session);
     using adminSession = adminCore.authenticate();
     await adminSession.members.setRole(person.userId, "builder");
-    const created = await callAuth("/organization/create-team", admin.session, {
-      name: "Finance",
-    });
-    const team = z.object({ id: z.string() }).parse(await created.json());
-    const added = await callAuth(
-      "/organization/add-team-member",
-      admin.session,
-      { teamId: team.id, userId: person.userId }
-    );
-    expect(added.status).toBe(200);
+    const team = await adminSession.members.createTeam("Finance");
+    await adminSession.members.addTeamMember(team.id, person.userId);
     using _clock = letSessionRecheckPass();
 
     await expect(session.whoami()).resolves.toMatchObject({
@@ -70,10 +62,10 @@ describe("roles and teams", () => {
       );
       expect(raised).toBe("role.forbidden");
       // oxlint-disable-next-line no-await-in-loop -- one person at a time
-      const team = await callAuth("/organization/create-team", person.session, {
-        name: `${role}'s own team`,
-      });
-      expect(team.status).toBe(403);
+      const team = await outcome(
+        core.authenticate().members.createTeam(`${role}'s own team`)
+      );
+      expect(team).toBe("role.forbidden");
       // oxlint-disable-next-line no-await-in-loop -- one person at a time
       await expect(whoami(person.session)).resolves.toMatchObject({ role });
     }
@@ -116,10 +108,11 @@ describe("a removed member", () => {
       (error: unknown) => error
     );
     expect(authErrors.codeOf(refusal)).toBe("auth.unauthenticated");
-    const team = await callAuth("/organization/create-team", admin.session, {
-      name: "Still here",
-    });
-    expect(team.status).toBe(403);
+    const { core } = await openRpc(admin.session);
+    const team = await outcome(
+      core.authenticate().members.createTeam("Still here")
+    );
+    expect(team).toBe("auth.unauthenticated");
   });
 });
 
@@ -127,29 +120,14 @@ describe("member and team changes", () => {
   it("are audited with who made them, and identifiers only", async () => {
     const admin = await signedInAs("admin");
     const person = await signedInAs("user");
+    const teams = await teamsAs(admin.session);
     let teamId = "";
     const audited = await auditedDuring(async () => {
-      const created = await callAuth(
-        "/organization/create-team",
-        admin.session,
-        { name: "Finance" }
-      );
-      ({ id: teamId } = z
-        .object({ id: z.string() })
-        .parse(await created.json()));
-      await callAuth("/organization/add-team-member", admin.session, {
-        teamId,
-        userId: person.userId,
-      });
-      await callAuth("/organization/remove-team-member", admin.session, {
-        teamId,
-        userId: person.userId,
-      });
-      await callAuth("/organization/update-team", admin.session, {
-        teamId,
-        data: { name: "Finance and legal" },
-      });
-      await callAuth("/organization/remove-team", admin.session, { teamId });
+      ({ id: teamId } = await teams.createTeam("Finance"));
+      await teams.addTeamMember(teamId, person.userId);
+      await teams.removeTeamMember(teamId, person.userId);
+      await teams.renameTeam(teamId, "Finance and legal");
+      await teams.deleteTeam(teamId);
     });
 
     const actor = { type: "person", userId: admin.userId };
@@ -186,14 +164,9 @@ describe("member and team changes", () => {
 
   it("keep their audit event when the audit log is down, and append it later", async () => {
     const admin = await signedInAs("admin");
+    const teams = await teamsAs(admin.session);
     const teamId = await whileLogDown(async () => {
-      const created = await callAuth(
-        "/organization/create-team",
-        admin.session,
-        { name: "Finance" }
-      );
-      expect(created.status).toBe(200);
-      const { id } = z.object({ id: z.string() }).parse(await created.json());
+      const { id } = await teams.createTeam("Finance");
       // It waits in the outbox while the log is down.
       await expect(waitingInOutbox(env.DB, "team.created", id)).resolves.toBe(
         1
@@ -213,22 +186,17 @@ describe("member and team changes", () => {
 
   it("aren't audited when refused", async () => {
     const person = await signedInAs("user");
+    const teams = await teamsAs(person.session);
     const audited = await auditedDuring(async () => {
-      await callAuth("/organization/create-team", person.session, {
-        name: "Mine",
-      });
+      await outcome(teams.createTeam("Mine"));
     });
     expect(audited).toStrictEqual([]);
   });
 });
 
 /** A team named `name`, made with `session`: its ID. */
-const teamOf = async (session: string, name: string): Promise<string> => {
-  const created = await callAuth("/organization/create-team", session, {
-    name,
-  });
-  return z.object({ id: z.string() }).parse(await created.json()).id;
-};
+const teamOf = async (session: string, name: string): Promise<string> =>
+  await newTeam({ session }, [], name);
 
 describe("teams, as admins manage them", () => {
   it("are listed with their members for admins, also teams they aren't in", async () => {
@@ -236,11 +204,8 @@ describe("teams, as admins manage them", () => {
     const person = await signedInAs("user");
     const teamId = await teamOf(admin.session, "Sales");
     const emptyId = await teamOf(admin.session, "Legal");
-    await callAuth("/organization/add-team-member", admin.session, {
-      teamId,
-      userId: person.userId,
-    });
     const { core } = await openRpc(admin.session);
+    await core.authenticate().members.addTeamMember(teamId, person.userId);
 
     const listed = await core.authenticate().members.teams();
 
@@ -268,20 +233,16 @@ describe("teams, as admins manage them", () => {
       await expect(outcome(core.authenticate().members.teams())).resolves.toBe(
         "role.forbidden"
       );
-      const changes: [path: string, body: unknown][] = [
-        ["/organization/update-team", { teamId, data: { name: "Mine" } }],
-        ["/organization/add-team-member", { teamId, userId: person.userId }],
-        ["/organization/remove-team-member", { teamId, userId: admin.userId }],
-        ["/organization/remove-team", { teamId }],
-      ];
-      for (const [path, body] of changes) {
-        // oxlint-disable-next-line no-await-in-loop -- one change at a time
-        const refused = await callAuth(path, person.session, body);
-        expect({ path, status: refused.status }).toStrictEqual({
-          path,
-          status: 403,
-        });
-      }
+      const { members } = core.authenticate();
+      // oxlint-disable-next-line no-await-in-loop -- one person at a time
+      const refused = await Promise.all([
+        outcome(members.createTeam("Mine")),
+        outcome(members.renameTeam(teamId, "Mine")),
+        outcome(members.addTeamMember(teamId, person.userId)),
+        outcome(members.removeTeamMember(teamId, admin.userId)),
+        outcome(members.deleteTeam(teamId)),
+      ]);
+      expect(refused).toStrictEqual(refused.map(() => "role.forbidden"));
     }
     const { core } = await openRpc(admin.session);
     await expect(core.authenticate().members.teams()).resolves.toContainEqual({
@@ -298,14 +259,7 @@ describe("teams, as admins manage them", () => {
     await teamOf(admin.session, "Finance");
     for (const { id } of await session.members.teams()) {
       // oxlint-disable-next-line no-await-in-loop -- one team at a time
-      const removed = await callAuth(
-        "/organization/remove-team",
-        admin.session,
-        {
-          teamId: id,
-        }
-      );
-      expect(removed.status).toBe(200);
+      await session.members.deleteTeam(id);
     }
     await expect(session.members.teams()).resolves.toStrictEqual([]);
   });
@@ -327,6 +281,12 @@ describe("Better Auth routes", () => {
       ],
       ["/organization/leave", { organizationId: "organization" }],
       ["/organization/delete", { organizationId: "organization" }],
+      // Teams are core's to change (organization-teams.ts).
+      ["/organization/create-team", { name: "Mine" }],
+      ["/organization/update-team", { teamId: "t", data: { name: "Mine" } }],
+      ["/organization/remove-team", { teamId: "t" }],
+      ["/organization/add-team-member", { teamId: "t", userId: "u" }],
+      ["/organization/remove-team-member", { teamId: "t", userId: "u" }],
       ["/update-user", { name: "Someone else" }],
       ["/change-email", { newEmail: "x@evil.example" }],
       ["/delete-user", {}],

@@ -72,8 +72,8 @@ import { useTeamChange } from "./use-team-change.ts";
 // many are in it; making one, renaming it, deleting it, and who is in it.
 // Everything that is shared with a team ("Chosen teams") picks from these,
 // and so does the onboarding's staff list, which names these same teams
-// (GRA-2055). Better Auth checks the role on every
-// change and core on every read; only admins see this tab at all.
+// (GRA-2055). Core checks the role on every change and every read
+// (team-changes.ts); only admins see this tab at all.
 
 const styles = stylex.create({
   // The team's name opens it: a button that looks like the row's title.
@@ -222,6 +222,7 @@ const NewTeamButton = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
+  const core = useCore();
   const [open, setOpen] = useState(false);
   const { run } = useTeamChange(onChanged);
   return (
@@ -243,7 +244,7 @@ const NewTeamButton = ({
         onSave={async (name) =>
           await run(
             async () => {
-              await createTeam(name);
+              await createTeam(core, name);
             },
             t`The team couldn't be created. Try again.`
           )
@@ -282,6 +283,7 @@ const TeamRow = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
+  const core = useCore();
   const [deleting, setDeleting] = useState(false);
   const { busy, failure, run } = useTeamChange(onChanged);
   const { name } = team;
@@ -295,7 +297,7 @@ const TeamRow = ({
   const remove = async (): Promise<void> => {
     const refused = await run(
       async () => {
-        await deleteTeam(team.id);
+        await deleteTeam(core, team.id);
       },
       t`${name} couldn't be deleted. Try again.`
     );

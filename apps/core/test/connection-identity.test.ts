@@ -13,7 +13,6 @@ import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";
 import { notesApp } from "./preview-drafts.ts";
 import {
-  callAuth,
   countingSessionReads,
   keepStaffOut,
   openRpc,
@@ -109,12 +108,7 @@ describe("an open connection, as an admin changes who its person is", () => {
         teams: [expect.objectContaining({ id: team })],
       });
     });
-    const left = await callAuth(
-      "/organization/remove-team-member",
-      admin.session,
-      { teamId: team, userId: member.userId }
-    );
-    expect(left.ok).toBeTruthy();
+    await admin.api.members.removeTeamMember(team, member.userId);
 
     await vi.waitFor(async () => {
       await expect(member.api.whoami()).resolves.toMatchObject({ teams: [] });
@@ -175,10 +169,7 @@ describe("an open connection, as an admin changes who its person is", () => {
     await untilConnected(member.userId, 1);
     using _clock = heldClock();
 
-    const removed = await callAuth("/organization/remove-team", admin.session, {
-      teamId: team,
-    });
-    expect(removed.ok).toBeTruthy();
+    await admin.api.members.deleteTeam(team);
 
     await vi.waitFor(async () => {
       await expect(member.api.whoami()).resolves.toMatchObject({ teams: [] });

@@ -1,9 +1,9 @@
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { z } from "zod";
 
 import { recordEvents, shareAudiencesAs } from "../src/brain-next.ts";
+import { newTeam } from "./admin-teams.ts";
 import { inStoreOf } from "./brain-next-out-reads.ts";
 import { landingAt, withD1ValueLimit } from "./d1-landing.ts";
 import {
@@ -18,7 +18,6 @@ import { runClockTask } from "./maintenance.ts";
 import { acmeTenant, entraClient } from "./sign-in-config.ts";
 import {
   auditedDuring,
-  callAuth,
   entraPerson,
   signedIn,
   whoami,
@@ -64,14 +63,10 @@ const signsIn = async (oid: string, claims: Record<string, unknown> = {}) => {
   return { userId, role, name: String(person.name) };
 };
 
-const idSchema = z.object({ id: z.string() });
-
 /** A members' team an admin made, by a new name: its id and name. */
-const newTeam = async (session: string) => {
+const teamNamedAnew = async (session: string) => {
   const name = `Team ${crypto.randomUUID()}`;
-  const made = await callAuth("/organization/create-team", session, { name });
-  const { id } = idSchema.parse(await made.json());
-  return { id, name };
+  return { id: await newTeam({ session }, [], name), name };
 };
 
 /** The members whose accounts name `oid`: who, by which provider. */
@@ -131,7 +126,7 @@ const suspended = async (userId: string | undefined): Promise<boolean> =>
 describe("a person the directory's read places, before they sign in", () => {
   it("is a member from that read on, in their team, under the name the directory gives and no address, recorded once as the system's", async () => {
     const { admin } = await connectedDirectory(idp);
-    const team = await newTeam(admin.session);
+    const team = await teamNamedAnew(admin.session);
     const oid = crypto.randomUUID();
     await directoryHolds([
       user({ id: oid, displayName: "Ada Lovelace", department: team.name }),
@@ -192,7 +187,7 @@ describe("a person the directory's read places, before they sign in", () => {
 
   it("is taken back in the same batch, unrecorded, when its join places them nowhere: their team deleted just before it", async () => {
     const { admin } = await connectedDirectory(idp);
-    const team = await newTeam(admin.session);
+    const team = await teamNamedAnew(admin.session);
     const oid = crypto.randomUUID();
     await directoryHolds([user({ id: oid, department: team.name })]);
     const { coreEnv, landed } = landingAt(readsBatch, "before", async () => {
@@ -221,7 +216,7 @@ describe("a person the directory's read places, before they sign in", () => {
 
   it("is never made for a turned-off account or a guest, though their department names a team", async () => {
     const { admin } = await connectedDirectory(idp);
-    const team = await newTeam(admin.session);
+    const team = await teamNamedAnew(admin.session);
     const [off, guest] = [crypto.randomUUID(), crypto.randomUUID()];
     await directoryHolds([
       user({ id: off, department: team.name, accountEnabled: false }),
@@ -238,7 +233,7 @@ describe("a person the directory's read places, before they sign in", () => {
 
   it("is never made again for someone an admin removed, nor for someone erased, though the directory still places them", async () => {
     const { admin } = await connectedDirectory(idp);
-    const team = await newTeam(admin.session);
+    const team = await teamNamedAnew(admin.session);
     const [removedOid, erasedOid] = [crypto.randomUUID(), crypto.randomUUID()];
     const removed = await signsIn(removedOid);
     const erased = await signsIn(erasedOid);
@@ -266,7 +261,7 @@ describe("a person the directory's read places, before they sign in", () => {
 
   it("is that same member at their first sign-in, by the object ID their token names in whatever case, never a second one", async () => {
     const { admin } = await connectedDirectory(idp);
-    const team = await newTeam(admin.session);
+    const team = await teamNamedAnew(admin.session);
     const oid = crypto.randomUUID();
     await directoryHolds([user({ id: oid, department: team.name })]);
     await readAt(nextDay());
@@ -292,7 +287,7 @@ describe("a person the directory's read places, before they sign in", () => {
 
   it("is one member when their first sign-in lands between the read's snapshot and its batch, whatever case their token gives the object ID in", async () => {
     const { admin } = await connectedDirectory(idp);
-    const team = await newTeam(admin.session);
+    const team = await teamNamedAnew(admin.session);
     const oid = crypto.randomUUID();
     await directoryHolds([user({ id: oid, department: team.name })]);
     let userId = "";
@@ -328,7 +323,7 @@ describe("a person the directory's read places, before they sign in", () => {
 
   it("is made through a mapped group too, but never for a turned-off account the group lists, nor recorded as one suspended", async () => {
     const { admin } = await connectedDirectory(idp);
-    const team = await newTeam(admin.session);
+    const team = await teamNamedAnew(admin.session);
     const [on, off] = [crypto.randomUUID(), crypto.randomUUID()];
     await directoryHolds([
       user({ id: on }),
@@ -358,8 +353,8 @@ describe("a person the directory's read places, before they sign in", () => {
   it("is moved by a later read when their department changes", async () => {
     const { admin } = await connectedDirectory(idp);
     const [first, second] = [
-      await newTeam(admin.session),
-      await newTeam(admin.session),
+      await teamNamedAnew(admin.session),
+      await teamNamedAnew(admin.session),
     ];
     const oid = crypto.randomUUID();
     await directoryHolds([user({ id: oid, department: first.name })]);
@@ -377,7 +372,7 @@ describe("a person the directory's read places, before they sign in", () => {
 
   it("is suspended when their account is turned off, and when it is deleted", async () => {
     const { admin } = await connectedDirectory(idp);
-    const team = await newTeam(admin.session);
+    const team = await teamNamedAnew(admin.session);
     const [off, deleted] = [crypto.randomUUID(), crypto.randomUUID()];
     await directoryHolds([
       user({ id: off, department: team.name }),
@@ -402,10 +397,7 @@ describe("a person the directory's read places, before they sign in", () => {
     const { admin } = await connectedDirectory(idp);
     // A short name: the directory's own JSON stays under D1's value.
     const name = `M${crypto.randomUUID().slice(0, 8)}`;
-    const made = await callAuth("/organization/create-team", admin.session, {
-      name,
-    });
-    const { id: team } = idSchema.parse(await made.json());
+    const team = await newTeam(admin, [], name);
     const count = 3000;
     await directoryHolds(
       Array.from({ length: count }, () =>
@@ -449,7 +441,7 @@ const stepsOf = async (team: string): Promise<unknown[]> =>
  */
 const filledTeam = async (count: number) => {
   const { admin } = await connectedDirectory(idp);
-  const team = await newTeam(admin.session);
+  const team = await teamNamedAnew(admin.session);
   const oids = Array.from({ length: count }, () => crypto.randomUUID());
   await directoryHolds(oids.map((id) => user({ id, department: team.name })));
   await readAt(nextDay());

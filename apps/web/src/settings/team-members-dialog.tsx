@@ -40,6 +40,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
+import type { CoreConnection } from "../core-connection.ts";
+import { useCore } from "../use-core.ts";
 import { addTeamMember, removeTeamMember, renameTeam } from "./team-changes.ts";
 import { useTeamChange } from "./use-team-change.ts";
 
@@ -48,7 +50,7 @@ import { useTeamChange } from "./use-team-change.ts";
 // tick them; ticked means in the team. Who is in it stands first, ticked,
 // in the order set as the dialog opens, so ticking never moves a row. Save
 // changes renames it and puts on and takes off whoever changed, through
-// Better Auth's organization routes (team-changes.ts), then reads the
+// core (team-changes.ts), then reads the
 // teams again; a refused change keeps the dialog open with what was asked.
 
 const styles = stylex.create({
@@ -168,25 +170,26 @@ const teamFirst = (
 
 /** Renames `team` to `name` if it changed, and puts on and takes off whoever changed. */
 const saveTeam = async (
+  core: Pick<CoreConnection, "withSession">,
   team: OrganizationTeam,
   name: string,
   chosen: readonly string[]
 ): Promise<void> => {
   if (name !== team.name) {
-    await renameTeam(team.id, name);
+    await renameTeam(core, team.id, name);
   }
   const before = new Set(team.memberIds);
   const after = new Set(chosen);
   for (const userId of chosen) {
     if (!before.has(userId)) {
       // oxlint-disable-next-line no-await-in-loop -- one change at a time, so a refusal says where it stopped
-      await addTeamMember(team.id, userId);
+      await addTeamMember(core, team.id, userId);
     }
   }
   for (const userId of team.memberIds) {
     if (!after.has(userId)) {
       // oxlint-disable-next-line no-await-in-loop -- one change at a time, as above
-      await removeTeamMember(team.id, userId);
+      await removeTeamMember(core, team.id, userId);
     }
   }
 };
@@ -206,6 +209,7 @@ export const TeamDialog = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
+  const core = useCore();
   const [name, setName] = useState(team?.name ?? "");
   const [chosen, setChosen] = useState<string[]>(team?.memberIds ?? []);
   const [query, setQuery] = useState("");
@@ -238,7 +242,7 @@ export const TeamDialog = ({
     // Core's refusal, in words: the staff list's, or that only admins change teams.
     const refused = await run(
       async () => {
-        await saveTeam(team, trimmed, chosen);
+        await saveTeam(core, team, trimmed, chosen);
       },
       t`${current} couldn't be saved. Try again.`
     );

@@ -12,12 +12,12 @@ import { runClockTask } from "./maintenance.ts";
 import { acmeTenant, entraClient } from "./sign-in-config.ts";
 import {
   auditedDuring,
-  callAuth,
   entraPerson,
   signedIn,
   unique,
   whoami,
   withSignIn,
+  outcome,
 } from "./sign-in.ts";
 
 // The teams a confirm of the onboarding's staff list makes in Settings ›
@@ -129,18 +129,15 @@ describe("a confirmed staff list's teams", { timeout: 120_000 }, () => {
     });
     const before = Object.keys(await teamsTagged(admin, tag));
 
-    const made = await callAuth("/organization/create-team", admin.session, {
-      name: `Other ${tag}`,
-    });
-    await made.body?.cancel();
+    const made = await outcome(admin.api.members.createTeam(`Other ${tag}`));
 
     expect({
       before,
-      made: made.status,
+      made,
       after: Object.keys(await teamsTagged(admin, tag)).toSorted(),
     }).toStrictEqual({
       before: [`Ops ${tag}`],
-      made: 200,
+      made: "ok",
       after: [`Ops ${tag}`, `Other ${tag}`].toSorted(),
     });
   });

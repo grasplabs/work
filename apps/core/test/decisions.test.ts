@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { newTeam } from "./admin-teams.ts";
+import { newTeam, teamsAs } from "./admin-teams.ts";
 import { allEvents } from "./audit-events.ts";
 import { confirmedAnswer } from "./decisions.ts";
 import { mockIdp } from "./idp.ts";
@@ -18,7 +18,6 @@ import { runMinuteTasks } from "./maintenance.ts";
 import { aroundEngine, resumed, stopped, whileEngineRefuses } from "./runs.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
-  callAuth,
   entraPerson,
   openRpc,
   outcome,
@@ -72,12 +71,8 @@ const joinTeam = async (
   teamId: string,
   person: Person
 ): Promise<void> => {
-  const response = await callAuth(
-    "/organization/add-team-member",
-    admin.session,
-    { teamId, userId: person.userId }
-  );
-  expect(response.ok).toBeTruthy();
+  const teams = await teamsAs(admin.session);
+  await teams.addTeamMember(teamId, person.userId);
 };
 
 const leaveTeam = async (
@@ -85,12 +80,8 @@ const leaveTeam = async (
   teamId: string,
   person: Person
 ): Promise<void> => {
-  const response = await callAuth(
-    "/organization/remove-team-member",
-    admin.session,
-    { teamId, userId: person.userId }
-  );
-  expect(response.ok).toBeTruthy();
+  const teams = await teamsAs(admin.session);
+  await teams.removeTeamMember(teamId, person.userId);
 };
 
 /**

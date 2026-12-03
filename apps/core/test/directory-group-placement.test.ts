@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
+import { newTeam, teamsAs } from "./admin-teams.ts";
 import { landingAt } from "./d1-landing.ts";
 import {
   connectedDirectory,
@@ -19,7 +19,6 @@ import { runClockTask } from "./maintenance.ts";
 import { acmeTenant, entraClient } from "./sign-in-config.ts";
 import {
   auditedDuring,
-  callAuth,
   entraPerson,
   signedIn,
   whoami,
@@ -61,13 +60,9 @@ const member = async () => {
   return { oid, userId, session, person };
 };
 
-const idSchema = z.object({ id: z.string() });
-
 /** A members' team an admin made in Settings › Members. */
-const teamNamed = async (session: string, name: string): Promise<string> => {
-  const made = await callAuth("/organization/create-team", session, { name });
-  return idSchema.parse(await made.json()).id;
-};
+const teamNamed = async (session: string, name: string): Promise<string> =>
+  await newTeam({ session }, [], name);
 
 /** An admin's hand change of `userId` in `teamId`, in Settings › Members. */
 const byHand = async (
@@ -76,12 +71,10 @@ const byHand = async (
   teamId: string,
   userId: string
 ): Promise<void> => {
-  const response = await callAuth(
-    `/organization/${change}-team-member`,
-    session,
-    { teamId, userId }
-  );
-  await response.body?.cancel();
+  const teams = await teamsAs(session);
+  await (change === "add"
+    ? teams.addTeamMember(teamId, userId)
+    : teams.removeTeamMember(teamId, userId));
 };
 
 /** The teams `userId` is in. */

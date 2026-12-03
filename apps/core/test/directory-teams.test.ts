@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
+import { newTeam, teamsAs } from "./admin-teams.ts";
 import { landingAt, withD1ValueLimit } from "./d1-landing.ts";
 import {
   connectedDirectory,
@@ -10,11 +10,10 @@ import {
 } from "./directory.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
-import { acmeTenant, clientOrigin, entraClient } from "./sign-in-config.ts";
+import { acmeTenant, entraClient } from "./sign-in-config.ts";
 import {
   auditedDuring,
-  callAuth,
-  routed,
+  outcome,
   entraPerson,
   signedIn,
   whoami,
@@ -56,53 +55,27 @@ const memberWith = async (oid: string) => {
   return { oid, userId, name: String(person.name) };
 };
 
-const idSchema = z.object({ id: z.string() });
-
 /** A members' team an admin made in Settings › Members, by `name`. */
-const teamNamed = async (session: string, name: string): Promise<string> => {
-  const made = await callAuth("/organization/create-team", session, { name });
-  return idSchema.parse(await made.json()).id;
-};
+const teamNamed = async (session: string, name: string): Promise<string> =>
+  await newTeam({ session }, [], name);
 
-/** An admin's hand change of `userId` in `teamId`, in Settings › Members. */
+/**
+ * An admin's hand change of `userId` in `teamId`, in Settings › Members,
+ * through core with `coreEnv`: "ok", or the code it was refused with.
+ */
 const byHand = async (
   session: string,
   change: "add" | "remove",
   teamId: string,
-  userId: string
-): Promise<number> => {
-  const response = await callAuth(
-    `/organization/${change}-team-member`,
-    session,
-    { teamId, userId }
+  userId: string,
+  coreEnv: Env = env
+): Promise<string> => {
+  const teams = await teamsAs(session, coreEnv);
+  return await outcome(
+    change === "add"
+      ? teams.addTeamMember(teamId, userId)
+      : teams.removeTeamMember(teamId, userId)
   );
-  await response.body?.cancel();
-  return response.status;
-};
-
-/** `byHand`, through core with `coreEnv`. */
-const byHandOn = async (
-  coreEnv: Env,
-  session: string,
-  change: "add" | "remove",
-  teamId: string,
-  userId: string
-): Promise<number> => {
-  const response = await routed(
-    `/api/auth/organization/${change}-team-member`,
-    {
-      method: "POST",
-      headers: {
-        origin: clientOrigin,
-        cookie: session,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ teamId, userId }),
-    },
-    coreEnv
-  );
-  await response.body?.cancel();
-  return response.status;
 };
 
 /** Two teams an admin made, by id, and each one's name. */
@@ -190,11 +163,7 @@ describe("the directory's teams", () => {
     const events = await auditedDuring(async () => {
       await readAt(nextDay());
     });
-    const renamed = await callAuth("/organization/update-team", admin.session, {
-      teamId: finance,
-      data: { name: "Finance and control" },
-    });
-    await renamed.body?.cancel();
+    await admin.api.members.renameTeam(finance, "Finance and control");
     await directoryHolds([
       user({ id: ann.oid, department: "Finance" }),
       user({ id: ben.oid, department: "Finance" }),
@@ -342,7 +311,7 @@ describe("the directory's teams", () => {
     });
   });
 
-  it("writes the membership key Better Auth writes for the same pair, so Better Auth finds the read's membership as its own", async () => {
+  it("writes the membership key a hand add writes for the same pair, so a hand add finds the read's membership as its own", async () => {
     const { admin } = await connectedDirectory(idp);
     const ops = await teamNamed(admin.session, `Ops ${crypto.randomUUID()}`);
     const name = await env.DB.prepare("SELECT name FROM teams WHERE id = ?")
@@ -350,14 +319,14 @@ describe("the directory's teams", () => {
       .first<string>("name");
     const eva = await memberWith(crypto.randomUUID());
     await byHand(admin.session, "add", ops, eva.userId);
-    const [byBetterAuth] = await membershipsOf(eva.userId);
+    const [byHandAdd] = await membershipsOf(eva.userId);
     await byHand(admin.session, "remove", ops, eva.userId);
     await admin.api.members.releaseTeamPin(eva.userId, ops);
     await directoryHolds([user({ id: eva.oid, department: name ?? "" })]);
     await readAt(nextDay());
     const [byRead] = await membershipsOf(eva.userId);
 
-    // Better Auth's own add finds it, and makes no second.
+    // A hand add finds it, and makes no second.
     const addedAgain = await byHand(admin.session, "add", ops, eva.userId);
 
     expect({
@@ -365,9 +334,9 @@ describe("the directory's teams", () => {
       addedAgain,
       after: await membershipsOf(eva.userId),
     }).toStrictEqual({
-      byRead: { teamId: ops, key: byBetterAuth?.key, made: 1 },
-      addedAgain: 200,
-      after: [{ teamId: ops, key: byBetterAuth?.key, made: 1 }],
+      byRead: { teamId: ops, key: byHandAdd?.key, made: 1 },
+      addedAgain: "ok",
+      after: [{ teamId: ops, key: byHandAdd?.key, made: 1 }],
     });
   });
 
@@ -436,14 +405,7 @@ describe("the directory's teams", () => {
       user({ id: jan.oid, department: nameOf(kept) }),
     ]);
     const { coreEnv, landed } = landingAt(readsBatch, "before", async () => {
-      const removed = await callAuth(
-        "/organization/remove-team",
-        admin.session,
-        {
-          teamId: deleted,
-        }
-      );
-      await removed.body?.cancel();
+      await admin.api.members.deleteTeam(deleted);
       await admin.api.members.remove(jan.userId);
     });
 
@@ -687,12 +649,7 @@ describe("the directory's teams", () => {
     const tom = await memberWith(crypto.randomUUID());
     await directoryHolds([user({ id: tom.oid, department: name ?? "" })]);
     const { coreEnv, landed } = landingAt(readsBatch, "before", async () => {
-      const renamed = await callAuth(
-        "/organization/update-team",
-        admin.session,
-        { teamId: team, data: { name: `New ${crypto.randomUUID()}` } }
-      );
-      await renamed.body?.cancel();
+      await admin.api.members.renameTeam(team, `New ${crypto.randomUUID()}`);
     });
 
     await readAt(nextDay(), { DB: coreEnv.DB });
@@ -921,8 +878,7 @@ describe("the directory's teams", () => {
     const { admin } = await connectedDirectory(idp);
     const team = await teamNamed(admin.session, `Both ${crypto.randomUUID()}`);
     const yan = await memberWith(crypto.randomUUID());
-    // The removal lands after Better Auth checked the membership, before
-    // the add's pin is written.
+    // The removal lands as the add's batch, its pin first, is made.
     const { coreEnv, landed } = landingAt(
       /insert into "team_pins"/u,
       "before",
@@ -931,7 +887,7 @@ describe("the directory's teams", () => {
       }
     );
 
-    await byHandOn(coreEnv, admin.session, "add", team, yan.userId);
+    await byHand(admin.session, "add", team, yan.userId, coreEnv);
     const pinned = await env.DB.prepare(
       "SELECT count(*) AS n FROM team_pins WHERE user_id = ?"
     )
@@ -951,15 +907,14 @@ describe("the directory's teams", () => {
     });
   });
 
-  it("still places someone in a team an admin's hand add to it failed for", async () => {
+  it("pins nobody when an admin's hand add fails, so the read still places them", async () => {
     const { admin } = await connectedDirectory(idp);
     const team = await teamNamed(admin.session, `Fail ${crypto.randomUUID()}`);
     const name = await env.DB.prepare("SELECT name FROM teams WHERE id = ?")
       .bind(team)
       .first<string>("name");
     const zoe = await memberWith(crypto.randomUUID());
-    // Better Auth's own write of the membership fails, after its before
-    // hook pinned the pair.
+    // The write of the membership fails, in the batch that pins the pair.
     const failing = new Proxy(env.DB, {
       get: (target, key) => {
         if (key === "prepare") {
@@ -974,24 +929,30 @@ describe("the directory's teams", () => {
           : value;
       },
     });
-    const status = await byHandOn(
-      { ...env, DB: failing },
-      admin.session,
-      "add",
-      team,
-      zoe.userId
-    );
+    const added = await byHand(admin.session, "add", team, zoe.userId, {
+      ...env,
+      DB: failing,
+    });
     const failed = await teamsOf(zoe.userId);
+    const pins = await env.DB.prepare(
+      "SELECT count(*) AS n FROM team_pins WHERE user_id = ?"
+    )
+      .bind(zoe.userId)
+      .first<number>("n");
     await directoryHolds([user({ id: zoe.oid, department: name ?? "" })]);
 
     await readAt(nextDay());
 
-    expect({ status, failed, placed: await teamsOf(zoe.userId) }).toStrictEqual(
-      {
-        status: 500,
-        failed: [],
-        placed: [team],
-      }
-    );
+    expect({
+      added,
+      failed,
+      pins,
+      placed: await teamsOf(zoe.userId),
+    }).toStrictEqual({
+      added: "internal.unexpected",
+      failed: [],
+      pins: 0,
+      placed: [team],
+    });
   });
 });

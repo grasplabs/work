@@ -5,10 +5,6 @@ import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { relayRedirectUri } from "@grasp-os/shared/oauth-relay";
-import {
-  staffListTeamRefusals,
-  teamNameKey,
-} from "@grasp-os/shared/onboarding";
 import { newOrganizationName } from "@grasp-os/shared/organization";
 import { guestRole, roleSchema } from "@grasp-os/shared/roles";
 import { routerClientIpHeader } from "@grasp-os/shared/router";
@@ -31,11 +27,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import {
-  teamAccessMayHaveDropped,
-  teamGone,
-  tellKept,
-} from "../access-revocations.ts";
+import { tellKept } from "../access-revocations.ts";
 import {
   auditedBatch,
   keepAuditEvent,
@@ -56,7 +48,7 @@ import {
   users,
   verifications,
 } from "../db/core/schema.ts";
-import { pinTeamMember, placeMember } from "../directory-teams.ts";
+import { placeMember } from "../directory-teams.ts";
 import { directoryKinds, tieSignedIn } from "../directory-ties.ts";
 import {
   isErasedEmail,
@@ -68,7 +60,6 @@ import { mayComeIn, memberMayBeIn } from "../onboarding/gate.ts";
 import { onboardingStore } from "../onboarding/store.ts";
 import { keepSignInAddress } from "../source-readers.ts";
 import { staffAccessOn } from "../staff-access.ts";
-import { namedOnListUnmade } from "../staff-list-teams.ts";
 import { checkClaims } from "./claims.ts";
 import {
   devIdpOrigin,
@@ -119,21 +110,15 @@ const sessionMs = 12 * hour;
 const staffSessionMs = 8 * hour;
 
 /**
- * Roles as the organization plugin checks them. Admins manage teams (the
- * plugin asks for `member: update` and `member: delete` to put someone on
- * a team or take them off); builders and users manage nothing here.
- * Memberships and roles aren't the plugin's: core changes them
- * (`members.ts`), each in one statement that keeps the organization an
- * admin, which the plugin's read-then-write routes can't, so those routes
- * are off. Admin is also the plugin's creator role, which the plugin
- * allows everything it offers; the route allowlist (`routes.ts`) decides
- * what that is.
+ * Roles as the organization plugin names them, granting nothing: none of
+ * its routes that checks a permission is on (`routes.ts`). Memberships,
+ * roles and teams aren't the plugin's: core changes them (`members.ts`,
+ * organization-teams.ts), each in statements that check the admin making
+ * the change still is one, which the plugin's read-then-write routes
+ * can't. Admin is also the plugin's creator role.
  */
 const roles = {
-  admin: defaultAc.newRole({
-    member: ["update", "delete"],
-    team: ["create", "update", "delete"],
-  }),
+  admin: defaultAc.newRole({}),
   builder: defaultAc.newRole({}),
   user: defaultAc.newRole({}),
   // Someone outside the company: nothing here, as nowhere else (`mayAct`).
@@ -1074,53 +1059,6 @@ const withoutTokens = <T extends Record<string, unknown>>(account: T) => ({
   },
 });
 
-/** The ids a member or team change names; nothing else is recorded. */
-const changeSchema = z.looseObject({
-  teamId: z.string().optional(),
-  userId: z.string().optional(),
-});
-const returnedSchema = z.looseObject({ id: z.string().optional() });
-
-type Change = z.infer<typeof changeSchema>;
-type Returned = z.infer<typeof returnedSchema>;
-
-/**
- * The team changes that are audited (R16): what each records, from the
- * request and what the route returned. Identifiers only.
- */
-const auditedChanges: Record<
-  string,
-  (
-    change: Change,
-    returned: Returned
-  ) => Pick<AuditEntry, "action" | "target" | "detail">
-> = {
-  "/organization/create-team": (_change, returned) => ({
-    action: "team.created",
-    target: { type: "team", id: returned.id ?? "unknown" },
-  }),
-  "/organization/update-team": (change) => ({
-    action: "team.updated",
-    target: { type: "team", id: change.teamId ?? "unknown" },
-  }),
-  "/organization/remove-team": (change) => ({
-    action: "team.deleted",
-    target: { type: "team", id: change.teamId ?? "unknown" },
-  }),
-  // A hand add or removal pins the pair (`pinTeamMember`): the directory's
-  // read leaves it as the admin set it until an admin lets it.
-  "/organization/add-team-member": (change) => ({
-    action: "team.member.added",
-    target: { type: "team", id: change.teamId ?? "unknown" },
-    detail: { userId: change.userId ?? null, pinned: "in" },
-  }),
-  "/organization/remove-team-member": (change) => ({
-    action: "team.member.removed",
-    target: { type: "team", id: change.teamId ?? "unknown" },
-    detail: { userId: change.userId ?? null, pinned: "out" },
-  }),
-};
-
 /**
  * Better Auth's SSO plugin, loaded the first time an Auth is made: it
  * brings SAML and XML parsing, which would cost every isolate's startup
@@ -1130,21 +1068,6 @@ const auditedChanges: Record<
 const loadSso = async (): Promise<typeof sso> => {
   const { sso: plugin } = await import("@better-auth/sso");
   return plugin;
-};
-
-/**
- * Refuses a team made or renamed in Settings › Members under a name the
- * staff list gives a team it hasn't made yet (GRA-2055): the confirm keeps
- * the list's team by its id, so it would be a second of the name.
- */
-const refuseNameOnListUnmade = async (env: Env, name: string) => {
-  if (await namedOnListUnmade(env, name)) {
-    throw new APIError("CONFLICT", {
-      code: staffListTeamRefusals.notMadeYet,
-      message:
-        "A team on the staff list has this name. It appears here once the staff list is confirmed.",
-    });
-  }
 };
 
 /** The code a sign-in is refused with while the gate is closed to all. */
@@ -1190,15 +1113,6 @@ const refuseUnlessGuest = async (
   }
 };
 
-/** Who is in team `teamId` now. */
-const teamMemberIds = async (env: Env, teamId: string): Promise<string[]> => {
-  const rows = await drizzle(env.DB)
-    .select({ userId: teamMembers.userId })
-    .from(teamMembers)
-    .where(eq(teamMembers.teamId, teamId));
-  return rows.map(({ userId }) => userId);
-};
-
 const createAuth = (
   env: Env,
   config: SignInConfig,
@@ -1206,8 +1120,6 @@ const createAuth = (
   ssoOf: typeof sso
 ) => {
   const db = drizzle(env.DB);
-  /** Who was in each team being deleted, read before it goes (`beforeDeleteTeam`). */
-  const leavingTeam = new Map<string, string[]>();
   // Guests' one way in (guest-codes.ts): never a member's, never a user
   // made. Codes are kept hashed, and mailed by core alone.
   const codes = emailOTP({
@@ -1427,27 +1339,6 @@ const createAuth = (
           throw new APIError("FORBIDDEN", { message: "Not a member." });
         }
       }),
-      after: createAuthMiddleware(async (context) => {
-        const describe = auditedChanges[context.path];
-        const { returned } = context.context;
-        if (describe === undefined || returned instanceof Error) {
-          return;
-        }
-        const actor = await getSessionFromCtx(context);
-        if (!actor) {
-          return;
-        }
-        await record(env, {
-          actor: actorOf({
-            userId: actor.user.id,
-            staff: actor.session.staff === true,
-          }),
-          ...describe(
-            changeSchema.parse(context.body ?? {}),
-            returnedSchema.safeParse(returned).data ?? {}
-          ),
-        });
-      }),
     },
     plugins: [
       codes,
@@ -1467,101 +1358,10 @@ const createAuth = (
         },
         allowUserToCreateOrganization: false,
         disableOrganizationDeletion: true,
-        // An organization may have no teams at all: an admin deletes
-        // the last one as any other (Settings › Members).
-        teams: { enabled: true, allowRemovingAllTeams: true },
-        // Leaving a team, or the team's deletion, can take a role in each
-        // App shared with it away: their hosts tell the open pages to
-        // look again (access-revocations.ts).
-        organizationHooks: {
-          // An admin's hand change of a membership, pinned ahead of Better
-          // Auth's own write (directory-teams.ts): the directory's read
-          // never undoes it. These two routes alone change a membership
-          // by hand (routes.ts keeps the others off).
-          beforeAddTeamMember: async ({ teamMember }) => {
-            // Teams are the company's: a guest is never in one, nor is
-            // anyone else who may not act (`mayAct`).
-            if (await mayNotAct(env, teamMember.userId)) {
-              throw new APIError("FORBIDDEN", { message: "Not a member." });
-            }
-            await pinTeamMember(
-              env,
-              teamMember.teamId,
-              teamMember.userId,
-              true
-            );
-          },
-          beforeRemoveTeamMember: async ({ teamMember }) => {
-            await pinTeamMember(
-              env,
-              teamMember.teamId,
-              teamMember.userId,
-              false
-            );
-          },
-          // Their teams are part of who they are: their open connections
-          // answer with the new ones from the next call (identity-changes.ts).
-          // oxlint-disable-next-line require-await
-          afterAddTeamMember: async ({ teamMember }) => {
-            identityChanged(env, [teamMember.userId]);
-          },
-          afterRemoveTeamMember: async ({ teamMember }) => {
-            identityChanged(env, [teamMember.userId]);
-            await teamAccessMayHaveDropped(env, teamMember.teamId, [
-              teamMember.userId,
-            ]);
-          },
-          afterDeleteTeam: async ({ team }) => {
-            identityChanged(env, leavingTeam.get(team.id) ?? []);
-            leavingTeam.delete(team.id);
-            await teamGone(env, team.id);
-          },
-          // The onboarding's staff list names these same teams (GRA-2055,
-          // staff-list-teams.ts), whose names change here alone: a rename
-          // shows on the list at once. The rename is kept whatever comes of
-          // that, so a failure is logged, not answered: the list's next
-          // save takes the name from here again (`intoMembersTeams`). A
-          // team on the list, saved or confirmed, is taken off there
-          // first, so it never names one gone.
-          afterUpdateTeam: async ({ team }) => {
-            if (team === null) {
-              return;
-            }
-            try {
-              await onboardingStore(env).renameTeam(team.id, team.name);
-            } catch (error) {
-              log.error("onboarding.team_rename_unfollowed", {
-                teamId: team.id,
-                error: error instanceof Error ? error.name : "unknown",
-              });
-            }
-          },
-          beforeDeleteTeam: async ({ team }) => {
-            if (await onboardingStore(env).listsTeam(team.id)) {
-              throw new APIError("CONFLICT", {
-                code: staffListTeamRefusals.onList,
-                message: "The team is on the staff list.",
-              });
-            }
-            // Its members' teams change with it: read before it goes,
-            // told once it went (`afterDeleteTeam`, identity-changes.ts).
-            leavingTeam.set(team.id, await teamMemberIds(env, team.id));
-          },
-          // A name the staff list gives a team it hasn't made yet stays its
-          // own (GRA-2055, `refuseNameOnListUnmade`).
-          beforeCreateTeam: async ({ team }) => {
-            await refuseNameOnListUnmade(env, team.name);
-          },
-          // Renamed to it too: the same second team at the confirm.
-          beforeUpdateTeam: async ({ team, updates }) => {
-            if (
-              updates.name !== undefined &&
-              teamNameKey(updates.name) !== teamNameKey(team.name)
-            ) {
-              await refuseNameOnListUnmade(env, updates.name);
-            }
-          },
-        },
+        // Its teams' tables stay its own (`teams`, `team_members`), and so
+        // do its routes that list them (routes.ts), but core alone writes
+        // them (organization-teams.ts): none of its team changes is on.
+        teams: { enabled: true },
       }),
       ssoOf({
         // Providers come only from deployment config, never from the

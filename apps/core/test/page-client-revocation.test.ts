@@ -33,7 +33,7 @@ import {
   whenLetGo,
   whenSignedOut,
 } from "./page-revocation.ts";
-import { callAuth, openRpc, outcome, unique } from "./sign-in.ts";
+import { openRpc, outcome, unique } from "./sign-in.ts";
 
 // Revocation (spec 11.4): when a write takes a person's role in an App
 // away, their open pages are cleared without waiting for anything to
@@ -71,10 +71,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const { lease } = await member.api.pages.open(opened.app);
     const follower = await followedList(opened, member.api.pages, lease);
 
-    await callAuth("/organization/remove-team-member", admin.session, {
-      teamId: team,
-      userId: member.userId,
-    });
+    await admin.api.members.removeTeamMember(team, member.userId);
 
     await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
   });
@@ -139,10 +136,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       id: opened.app,
     });
     await opened.builder.api.projects.remove(deleted);
-    await callAuth("/organization/remove-team-member", admin.session, {
-      teamId: team,
-      userId: dee.userId,
-    });
+    await admin.api.members.removeTeamMember(team, dee.userId);
 
     await expect(
       Promise.all([adaSees, benSees, cySees, deeSees].map(whenLetGo))
@@ -169,10 +163,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     // The organization keeps a team: this one is never its last.
     await newTeam(admin, []);
 
-    const removed = await callAuth("/organization/remove-team", admin.session, {
-      teamId: team,
-    });
-    expect(removed.status).toBe(200);
+    await admin.api.members.deleteTeam(team);
 
     await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
   });
@@ -204,10 +195,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const { lease } = await pages.open(opened.app);
     const follower = await followedList(opened, pages, lease);
 
-    await callAuth("/organization/remove-team-member", admin.session, {
-      teamId: team,
-      userId: member.userId,
-    });
+    await admin.api.members.removeTeamMember(team, member.userId);
 
     await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
   });

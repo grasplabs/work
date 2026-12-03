@@ -17,11 +17,11 @@ import {
  * The Better Auth routes core serves; everything else under `/api/auth` is
  * not found. Better Auth and its plugins bring many more (password sign-up,
  * registering SSO providers, creating organizations, invitations), and an
- * allowlist keeps each one off until we choose it. Team changes go through
- * the organization plugin's own permission checks (`auth.ts`). Removing
- * members and changing roles go only through core's own API
- * (`members.ts`), which keeps the organization an admin: no route here
- * may change a membership or a role. Nor are Better Auth's own session
+ * allowlist keeps each one off until we choose it. Removing members,
+ * changing roles and changing teams go only through core's own API
+ * (`members.ts`, organization-teams.ts), which checks the admin making
+ * each change still is one in the change itself: no route here may
+ * change a membership, a role or a team. Nor are Better Auth's own session
  * routes (`/list-sessions`,
  * `/revoke-session(s)`, `/revoke-other-sessions`): they name sessions by
  * their tokens, which are what the cookie holds. A person lists and ends
@@ -42,12 +42,7 @@ const allowedRoutes = new Set([
   "GET /get-session",
   "POST /sign-out",
   "GET /organization/list-teams",
-  "POST /organization/create-team",
-  "POST /organization/update-team",
-  "POST /organization/remove-team",
   "GET /organization/list-team-members",
-  "POST /organization/add-team-member",
-  "POST /organization/remove-team-member",
 ]);
 
 /**

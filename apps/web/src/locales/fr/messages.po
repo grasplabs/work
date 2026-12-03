@@ -2168,7 +2168,7 @@ msgstr "Une équipe peut lire ce fichier importé."
 msgid "A team it is no longer shared with"
 msgstr "Une équipe avec qui elle n’est plus partagée"
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "A team on the staff list has this name. It appears here once the staff list is confirmed."
 msgstr "Une équipe de la liste du personnel porte ce nom. Elle apparaît ici dès que la liste du personnel est confirmée."
 
@@ -8372,6 +8372,10 @@ msgstr "Donne vite une réponse juste, pour que personne n’ait à chercher ou 
 #: src/error-words.ts
 msgid "Give the chat a name of 1 to 200 characters."
 msgstr "Donnez au chat un nom de 1 à 200 caractères."
+
+#: src/error-words.ts
+msgid "Give the team a name of up to 80 characters."
+msgstr "Donnez à l’équipe un nom de 80 caractères au plus."
 
 #: src/settings/team-members-dialog.tsx
 msgid "Give the team a name."
@@ -17262,11 +17266,11 @@ msgstr "Quelqu’un d’autre s’est connecté sur ce navigateur, cette page a 
 msgid "Someone else signed in on this browser. Reload the page to continue as them."
 msgstr "Quelqu’un d’autre s’est connecté dans ce navigateur. Rechargez la page pour continuer en tant que cette personne."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "Someone here is no longer a member of your company. Reload the page."
 msgstr "Quelqu’un ici n’est plus membre de votre entreprise. Rechargez la page."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "Someone here is no longer in this team. Reload the page."
 msgstr "Quelqu’un ici ne fait plus partie de cette équipe. Rechargez la page."
 
@@ -20372,11 +20376,11 @@ msgstr "Cette équipe a reçu votre rappel aujourd’hui. Le prochain pourra par
 msgid "This team is no longer on the list."
 msgstr "Cette équipe n’est plus sur la liste."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "This team is on the staff list. Take it off there and confirm the list first."
 msgstr "Cette équipe figure sur la liste du personnel. Retirez-la de là et confirmez d’abord la liste."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "This team no longer exists. Reload the page."
 msgstr "Cette équipe n’existe plus. Rechargez la page."
 

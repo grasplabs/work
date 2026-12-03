@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
+import { teamErrors } from "@grasp-os/shared/members";
 import type { DirectoryPlacement, Member } from "@grasp-os/shared/members";
-import { staffListTeamRefusals } from "@grasp-os/shared/onboarding";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -12,15 +12,14 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { TeamsPanel } from "./teams.tsx";
 
 // Settings › Members › Teams: creating a team and renaming one in its
-// dialog, and deleting one, as the admin hears why Better Auth refused it
-// (core's auth.ts, GRA-2055): in the dialog they are in, while it stays
-// open. Core answers the reads; Better Auth's routes answer every change as
-// `refusing` says.
+// dialog, and deleting one, as the admin hears why core refused it (core's
+// organization-teams.ts, GRA-2055): in the dialog they are in, while it
+// stays open. Core answers the reads, and every change as `refused` says.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -52,17 +51,26 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** Better Auth refusing every change with `code`, and what it was asked. */
-const refusing = (code: string): string[] => {
-  const asked: string[] = [];
-  vi.stubGlobal("fetch", async (url: string) => {
-    asked.push(url);
-    return await Promise.resolve(
-      Response.json({ code, message: "Refused." }, { status: 409 })
-    );
-  });
-  return asked;
+/** What core refuses every change with, and the changes it was asked for. */
+const changes: { refused: Error; asked: string[] } = {
+  refused: new Error("Not refused yet."),
+  asked: [],
 };
+
+/** Core refusing every change with `error`; answers what it is asked. */
+const refusing = (error: Error): string[] => {
+  changes.refused = error;
+  changes.asked = [];
+  return changes.asked;
+};
+
+/** A change core is asked for, refused as `refusing` says. */
+const change =
+  (name: string) =>
+  async (..._args: unknown[]): Promise<never> => {
+    changes.asked.push(name);
+    return await Promise.reject(changes.refused);
+  };
 
 /** The Teams tab, with one team, Sales, that Ada is in. */
 const shown = async (): Promise<void> => {
@@ -74,6 +82,11 @@ const shown = async (): Promise<void> => {
         ]),
       list: async () => await Promise.resolve([ada]),
       directoryPlacement: async () => await Promise.resolve(nobodyToPlace),
+      createTeam: change("createTeam"),
+      renameTeam: change("renameTeam"),
+      deleteTeam: change("deleteTeam"),
+      addTeamMember: change("addTeamMember"),
+      removeTeamMember: change("removeTeamMember"),
     },
   };
   const core = {
@@ -162,12 +175,11 @@ describe("Settings › Members › Teams", () => {
     });
     root = undefined;
     document.body.innerHTML = "";
-    vi.unstubAllGlobals();
   });
 
   it("says in the open dialog why a rename was refused: a name the staff list gives a team not made yet", async () => {
     await shown();
-    const asked = refusing(staffListTeamRefusals.notMadeYet);
+    const asked = refusing(teamErrors.create("team.name_on_staff_list"));
 
     await click(found("button", "Sales"));
     await typedName("Support");
@@ -179,14 +191,14 @@ describe("Settings › Members › Teams", () => {
         "A team on the staff list has this name. It appears here once the staff list is confirmed."
       ),
     }).toStrictEqual({
-      asked: ["/api/auth/organization/update-team"],
+      asked: ["renameTeam"],
       said: true,
     });
   });
 
   it("says in the open dialog why a new team was refused: a name the staff list gives a team not made yet", async () => {
     await shown();
-    const asked = refusing(staffListTeamRefusals.notMadeYet);
+    const asked = refusing(teamErrors.create("team.name_on_staff_list"));
 
     await click(found("button", "New team"));
     await typedName("Support");
@@ -198,14 +210,14 @@ describe("Settings › Members › Teams", () => {
         "A team on the staff list has this name. It appears here once the staff list is confirmed."
       ),
     }).toStrictEqual({
-      asked: ["/api/auth/organization/create-team"],
+      asked: ["createTeam"],
       said: true,
     });
   });
 
-  it("says a new team couldn't be created, for any other conflict", async () => {
+  it("says a new team couldn't be created, for a failure core doesn't explain", async () => {
     await shown();
-    refusing("SOMETHING_ELSE");
+    refusing(new Error("Something else."));
 
     await click(found("button", "New team"));
     await typedName("Support");
@@ -220,11 +232,11 @@ describe("Settings › Members › Teams", () => {
     await shown();
     const said: string[] = [];
     for (const code of [
-      "TEAM_NOT_FOUND",
-      "USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION",
-      "USER_IS_NOT_A_MEMBER_OF_THE_TEAM",
-    ]) {
-      refusing(code);
+      "team.not_found",
+      "team.person_gone",
+      "team.not_in_team",
+    ] as const) {
+      refusing(teamErrors.create(code));
       // oxlint-disable-next-line no-await-in-loop -- one dialog at a time
       await click(found("button", "Sales"));
       // oxlint-disable-next-line no-await-in-loop -- one dialog at a time
@@ -251,7 +263,7 @@ describe("Settings › Members › Teams", () => {
 
   it("says in the open delete dialog why core kept the team: it is on the staff list", async () => {
     await shown();
-    const asked = refusing(staffListTeamRefusals.onList);
+    const asked = refusing(teamErrors.create("team.on_staff_list"));
 
     await click(found("button", "Actions for Sales"));
     await click(found('[role="menuitem"]', "Delete"));
@@ -263,7 +275,7 @@ describe("Settings › Members › Teams", () => {
         "This team is on the staff list. Take it off there and confirm the list first."
       ),
     }).toStrictEqual({
-      asked: ["/api/auth/organization/remove-team"],
+      asked: ["deleteTeam"],
       said: true,
     });
   });

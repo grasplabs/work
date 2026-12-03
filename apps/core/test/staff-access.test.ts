@@ -228,6 +228,48 @@ describe("Grasp's staff as admins", () => {
     });
   });
 
+  it("change the company's teams as an admin does, each change on record as staff's: make, rename and delete one, and add and remove its members", async () => {
+    const { session, api: staff } = await staffOn();
+    const { userId: staffId } = await whoami(session);
+    const member = await signedInApi(idp, "user");
+    let made = "";
+    const inTeam: string[][] = [];
+    const membersOfMade = async (): Promise<string[]> => {
+      const teams = await staff.members.teams();
+      return teams.find(({ id }) => id === made)?.memberIds ?? [];
+    };
+    const events = await auditedDuring(async () => {
+      ({ id: made } = await staff.members.createTeam(`Team ${unique()}`));
+      await staff.members.renameTeam(made, `Renamed ${unique()}`);
+      await staff.members.addTeamMember(made, member.userId);
+      inTeam.push(await membersOfMade());
+      await staff.members.removeTeamMember(made, member.userId);
+      inTeam.push(await membersOfMade());
+      await staff.members.deleteTeam(made);
+    });
+    const left = await staff.members.teams();
+
+    expect({
+      inTeam,
+      deleted: left.every(({ id }) => id !== made),
+      events: events.map(({ action, actor, target }) => [
+        action,
+        actor,
+        target?.id,
+      ]),
+    }).toStrictEqual({
+      inTeam: [[member.userId], []],
+      deleted: true,
+      events: [
+        "team.created",
+        "team.updated",
+        "team.member.added",
+        "team.member.removed",
+        "team.deleted",
+      ].map((action) => [action, { type: "staff", userId: staffId }, made]),
+    });
+  });
+
   it("are out at their next request once the deployment names another staff Workspace, or none", async () => {
     const session = await signedIn(idp, "grasp-staff", staffPerson());
     // The deployment's sign-in as the request finds it: no global changed.

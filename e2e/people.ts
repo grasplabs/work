@@ -12,7 +12,6 @@ import { test } from "@playwright/test";
 import type { BrowserContext, Route } from "@playwright/test";
 import { RpcSession, WebSocketTransport } from "capnweb";
 import type { RpcTransport } from "capnweb";
-import { z } from "zod";
 
 import {
   appOf,
@@ -287,60 +286,6 @@ const rpcSocket = (person: Pick<Person, "cookie">): WebSocket => {
   // argument, which the DOM's types, loaded for page code, don't know.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   return new WebSocket(url, { headers } as never);
-};
-
-/**
- * A team of the organization, named `name`, made by `admin` as Better
- * Auth's organization plugin makes one; its ID.
- */
-export const teamMadeBy = async (
-  admin: Pick<Person, "cookie">,
-  name: string
-): Promise<string> => {
-  const response = await fetch(
-    new URL("/api/auth/organization/create-team", origin),
-    {
-      method: "POST",
-      headers: {
-        origin,
-        cookie: `${sessionCookie}=${encodeURIComponent(admin.cookie)}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ name }),
-    }
-  );
-  if (!response.ok) {
-    throw new Error(
-      `Making team ${name} failed (${response.status}): ${await response.text()}`
-    );
-  }
-  const { id } = z.object({ id: z.string() }).parse(await response.json());
-  return id;
-};
-
-/** Puts `userId` in the team `teamId`, as an admin does through Better Auth. */
-export const teamMemberAddedBy = async (
-  admin: Pick<Person, "cookie">,
-  teamId: string,
-  userId: string
-): Promise<void> => {
-  const response = await fetch(
-    new URL("/api/auth/organization/add-team-member", origin),
-    {
-      method: "POST",
-      headers: {
-        origin,
-        cookie: `${sessionCookie}=${encodeURIComponent(admin.cookie)}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ teamId, userId }),
-    }
-  );
-  if (!response.ok) {
-    throw new Error(
-      `Adding ${userId} to team ${teamId} failed (${response.status}): ${await response.text()}`
-    );
-  }
 };
 
 /**

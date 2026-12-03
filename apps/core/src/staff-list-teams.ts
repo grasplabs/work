@@ -160,7 +160,7 @@ export const intoMembersTeams = async (
  * Makes the members' teams the list the admin last confirmed names and
  * Settings › Members doesn't have yet (GRA-2055), from the onboarding
  * store's confirmed teams, never from a request: each under its id, as
- * Better Auth's own create-team makes a team, with the list's name, and
+ * Settings makes a team (organization-teams.ts), with the list's name, and
  * only under an id never retired, checked in the statement itself. It
  * renames none: a members' team's name changes in Settings alone. None is
  * ever deleted here, as one may hold what was shared with it. One batch,

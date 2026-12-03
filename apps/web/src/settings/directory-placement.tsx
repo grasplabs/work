@@ -141,7 +141,7 @@ const PersonRow = ({
 /**
  * Adding `person` to a team they aren't in, chosen from `teams`. A team
  * they are in already isn't offered: adding them again would only pin
- * that membership (auth.ts's before hook), not move them.
+ * that membership (core's organization-teams.ts), not move them.
  */
 const AddToTeam = ({
   person,
@@ -154,6 +154,7 @@ const AddToTeam = ({
 }) => {
   const { t } = useLingui();
   const [chosen, setChosen] = useState<string | null>(null);
+  const core = useCore();
   const { busy, failure, run } = useTeamChange(onChanged);
   const items = teams
     .filter((team) => !team.memberIds.includes(person.userId))
@@ -171,7 +172,7 @@ const AddToTeam = ({
         if (picked !== null) {
           void run(
             async () => {
-              await addTeamMember(picked, person.userId);
+              await addTeamMember(core, picked, person.userId);
             },
             t`${who} couldn't be added to the team. Try again.`
           );
@@ -258,6 +259,7 @@ const TakeOff = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
+  const core = useCore();
   const { busy, failure, run } = useTeamChange(onChanged);
   const who = person.name;
   const { name } = team;
@@ -268,7 +270,7 @@ const TakeOff = ({
         onClick={() => {
           void run(
             async () => {
-              await removeTeamMember(team.id, person.userId);
+              await removeTeamMember(core, team.id, person.userId);
             },
             t`${who} couldn't be taken off ${name}. Try again.`
           );

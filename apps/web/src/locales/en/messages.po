@@ -2168,7 +2168,7 @@ msgstr "A team can read this upload."
 msgid "A team it is no longer shared with"
 msgstr "A team it is no longer shared with"
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "A team on the staff list has this name. It appears here once the staff list is confirmed."
 msgstr "A team on the staff list has this name. It appears here once the staff list is confirmed."
 
@@ -8372,6 +8372,10 @@ msgstr "Give people a correct answer quickly, so they don't have to search or as
 #: src/error-words.ts
 msgid "Give the chat a name of 1 to 200 characters."
 msgstr "Give the chat a name of 1 to 200 characters."
+
+#: src/error-words.ts
+msgid "Give the team a name of up to 80 characters."
+msgstr "Give the team a name of up to 80 characters."
 
 #: src/settings/team-members-dialog.tsx
 msgid "Give the team a name."
@@ -17262,11 +17266,11 @@ msgstr "Someone else signed in on this browser, so this page was stopped. Try ag
 msgid "Someone else signed in on this browser. Reload the page to continue as them."
 msgstr "Someone else signed in on this browser. Reload the page to continue as them."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "Someone here is no longer a member of your company. Reload the page."
 msgstr "Someone here is no longer a member of your company. Reload the page."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "Someone here is no longer in this team. Reload the page."
 msgstr "Someone here is no longer in this team. Reload the page."
 
@@ -20372,11 +20376,11 @@ msgstr "This team got your reminder today. The next one can go tomorrow."
 msgid "This team is no longer on the list."
 msgstr "This team is no longer on the list."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "This team is on the staff list. Take it off there and confirm the list first."
 msgstr "This team is on the staff list. Take it off there and confirm the list first."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "This team no longer exists. Reload the page."
 msgstr "This team no longer exists. Reload the page."
 

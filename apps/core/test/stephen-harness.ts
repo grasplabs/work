@@ -40,7 +40,7 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { newTeam } from "./admin-teams.ts";
+import { newTeam, teamsAs } from "./admin-teams.ts";
 import {
   askIn,
   chatObjectOf,
@@ -109,7 +109,7 @@ import { saveInstructions } from "./instruction-saves.ts";
 import { mailControlUrl, mailServerUrl } from "./mail-server.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
-import { callAuth, routed, signedInApi } from "./sign-in.ts";
+import { routed, signedInApi } from "./sign-in.ts";
 import { brokenRules, stephenRuleNames } from "./stephen-rules.ts";
 import type { StephenRuleName } from "./stephen-rules.ts";
 import { stephenStub, stephenStubModel, verdictLine } from "./stephen-stub.ts";
@@ -688,17 +688,11 @@ const makeMistake = async (
 ): Promise<void> => {
   const { agentId } = company.places[persona];
   if ("team" in mistake) {
-    const added = await callAuth(
-      "/organization/add-team-member",
-      company.admin.session,
-      {
-        teamId: held(company.teams, mistake.team),
-        userId: company.people[persona].userId,
-      }
+    const teams = await teamsAs(company.admin.session);
+    await teams.addTeamMember(
+      held(company.teams, mistake.team),
+      company.people[persona].userId
     );
-    if (!added.ok) {
-      throw new Error(`Adding ${persona} to ${mistake.team} failed`);
-    }
     return;
   }
   if ("financeOpenTo" in mistake) {

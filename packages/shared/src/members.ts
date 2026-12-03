@@ -341,6 +341,25 @@ export interface MembersApi {
    * and every hand pin on a member tied to the directory.
    */
   directoryPlacement: () => Promise<DirectoryPlacement>;
+  /**
+   * Makes a team named `name`, with nobody in it yet. Refused for a name
+   * the staff list gives a team it hasn't made yet. Answers its ID.
+   */
+  createTeam: (name: string) => Promise<{ id: string }>;
+  /** Renames team `teamId` to `name`, refused as `createTeam` is. */
+  renameTeam: (teamId: string, name: string) => Promise<void>;
+  /** Deletes team `teamId`. Refused while the staff list names it. */
+  deleteTeam: (teamId: string) => Promise<void>;
+  /**
+   * Puts the member with `userId` in team `teamId`, pinned there: the
+   * directory's read never takes them out (`releaseTeamPin` lets it).
+   */
+  addTeamMember: (teamId: string, userId: string) => Promise<void>;
+  /**
+   * Takes the member with `userId` out of team `teamId`, pinned out: the
+   * directory's read never puts them back (`releaseTeamPin` lets it).
+   */
+  removeTeamMember: (teamId: string, userId: string) => Promise<void>;
 }
 
 /**
@@ -405,4 +424,18 @@ export const memberErrors = defineErrorFamily({
     "That isn't their name as it stands now. Check who you're erasing, and type their name exactly.",
   "member.release_erasing":
     "Their data is still being erased. Try again in a minute.",
+});
+
+/** Why an admin's change to a team was refused (`MembersApi.createTeam` and the rest). */
+export const teamErrors = defineErrorFamily({
+  "team.not_found": "This team no longer exists. Reload the page.",
+  "team.name_invalid": "Give the team a name of up to 80 characters.",
+  "team.person_gone":
+    "Someone here is no longer a member of your company. Reload the page.",
+  "team.not_in_team":
+    "Someone here is no longer in this team. Reload the page.",
+  "team.on_staff_list":
+    "This team is on the staff list. Take it off there and confirm the list first.",
+  "team.name_on_staff_list":
+    "A team on the staff list has this name. It appears here once the staff list is confirmed.",
 });

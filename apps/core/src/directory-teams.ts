@@ -37,7 +37,7 @@ import type { DirectoryKind } from "./directory-ties.ts";
 //
 // - Someone put where an admin said not to, or taken from where an admin
 //   put them: an admin's hand add or removal pins the pair (`team_pins`,
-//   written in Better Auth's before hooks, auth.ts), and every statement
+//   in the change's own batch, organization-teams.ts), and every statement
 //   here leaves a pinned pair as it is, checked in the statement itself.
 // - A membership made by hand taken away: the read takes away only the
 //   memberships it made, marked as it makes them (`directory_memberships`,
@@ -370,9 +370,6 @@ export const directoryWants = (
  * That an admin kept `user` in `team` by hand (`kept`), or out of it, as
  * SQL. Each pin stops only the step that would undo the admin's change:
  * kept out, the read never adds them; kept in, it never takes them out.
- * So a pin whose hand change didn't happen after all (Better Auth's write
- * failed after its before hook, which runs no after hook on an unexpected
- * error) never stops the read doing what the admin asked for.
  */
 const pinned = (user: SQL, team: SQL, kept: boolean): SQL => sql`EXISTS (
   SELECT 1 FROM ${teamPins}
@@ -605,25 +602,26 @@ export const placeMember = async (
 };
 
 /**
- * Pins `userId` in `teamId` (`kept`) or out of it, as an admin's hand add
- * or removal does, in Better Auth's before hook of that route (auth.ts),
- * ahead of its own change: whichever lands first, the read's statements
- * see the pin and leave the pair as the admin set it.
+ * The statement that pins `userId` in `teamId` (`kept`) or out of it, as
+ * an admin's hand add or removal does (organization-teams.ts), in the
+ * batch of the change itself and while `holds` holds: whichever of it and
+ * a read lands first, the read's statements see the pin and leave the pair
+ * as the admin set it.
  */
-export const pinTeamMember = async (
-  env: Env,
-  teamId: string,
-  userId: string,
-  kept: boolean
-): Promise<void> => {
+export const pinStatement = (
+  env: Pick<Env, "SIGN_IN">,
+  db: DrizzleD1Database,
+  { teamId, userId, kept }: { teamId: string; userId: string; kept: boolean },
+  holds: SQL
+) => {
   const pinnedAt = new Date();
   // Only while they are a member, in the statement: a removal landing
-  // after Better Auth checked it leaves nothing of them here.
-  await drizzle(env.DB)
+  // first leaves nothing of them here.
+  return db
     .insert(teamPins)
     .select(
       sql`SELECT ${teamId}, ${userId}, ${kept ? 1 : 0}, ${pinnedAt.getTime()}
-        WHERE ${activeMember(env, userId)}`
+        WHERE ${activeMember(env, userId)} AND ${holds}`
     )
     .onConflictDoUpdate({
       target: [teamPins.userId, teamPins.teamId],

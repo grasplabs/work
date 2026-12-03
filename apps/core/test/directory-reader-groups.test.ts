@@ -2,11 +2,11 @@ import { recallBudgetMax } from "@grasp-os/brain-next/contract";
 import type { SourceReader } from "@grasp-os/shared/source-readers";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { z } from "zod";
 
 import { addSource, recallAs } from "../src/brain-next.ts";
 import type { SourceRef } from "../src/brain-next.ts";
 import { readerGroupRequestsPerTick } from "../src/source-readers.ts";
+import { newTeam } from "./admin-teams.ts";
 import { landingAt } from "./d1-landing.ts";
 import {
   connectedDirectory,
@@ -20,7 +20,6 @@ import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
 import { acmeTenant, entraClient, otherTenant } from "./sign-in-config.ts";
 import {
-  callAuth,
   entraPerson,
   onlyAdmins,
   signedIn,
@@ -157,13 +156,9 @@ const rowsOf = async (oid: string): Promise<number> => {
   return row?.n ?? 0;
 };
 
-const idSchema = z.object({ id: z.string() });
-
 /** A members' team an admin made in Settings › Members. */
-const teamNamed = async (session: string, name: string): Promise<string> => {
-  const made = await callAuth("/organization/create-team", session, { name });
-  return idSchema.parse(await made.json()).id;
-};
+const teamNamed = async (session: string, name: string): Promise<string> =>
+  await newTeam({ session }, [], name);
 
 /** The teams `userId` is in. */
 const teamsOf = async (userId: string): Promise<string[]> => {

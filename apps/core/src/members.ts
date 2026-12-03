@@ -78,7 +78,14 @@ import { directoryKinds } from "./directory-ties.ts";
 import { emailHashOf, erasedAddress } from "./erased-people.ts";
 import { guestsOf, inviteGuest } from "./guest-members.ts";
 import { identityChanged } from "./identity-changes.ts";
-import { teamsWithMembers } from "./organization-teams.ts";
+import {
+  addTeamMember,
+  createTeam,
+  deleteTeam,
+  removeTeamMember,
+  renameTeam,
+  teamsWithMembers,
+} from "./organization-teams.ts";
 import {
   erasePerson,
   erasurePreview,
@@ -1155,6 +1162,37 @@ export class MembersRpc extends CoreRpcTarget implements MembersApi {
       this.#check,
       async (person) => await directoryPlacement(this.#env, person)
     );
+  }
+
+  async createTeam(name: string): Promise<{ id: string }> {
+    return await withPerson(
+      this.#check,
+      async (person) => await createTeam(this.#env, person, name)
+    );
+  }
+
+  async renameTeam(teamId: string, name: string): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await renameTeam(this.#env, person, teamId, name);
+    });
+  }
+
+  async deleteTeam(teamId: string): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await deleteTeam(this.#env, person, teamId);
+    });
+  }
+
+  async addTeamMember(teamId: string, userId: string): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await addTeamMember(this.#env, person, teamId, userId);
+    });
+  }
+
+  async removeTeamMember(teamId: string, userId: string): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await removeTeamMember(this.#env, person, teamId, userId);
+    });
   }
 
   async removed(before?: unknown): Promise<RemovedPeoplePage> {

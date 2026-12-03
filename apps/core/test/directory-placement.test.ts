@@ -1,8 +1,8 @@
 import type { DirectoryMover, UnplacedMember } from "@grasp-os/shared/members";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
+import { newTeam, teamsAs } from "./admin-teams.ts";
 import {
   connectedDirectory,
   directoryGroup,
@@ -14,7 +14,6 @@ import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
 import { acmeTenant, entraClient } from "./sign-in-config.ts";
 import {
-  callAuth,
   entraPerson,
   openRpc,
   outcome,
@@ -63,31 +62,28 @@ const someone = async () => {
   return { oid, userId };
 };
 
-const idSchema = z.object({ id: z.string() });
-
 /** A team an admin made, by a name of its own: its ID and that name. */
 const team = async (session: string, name: string) => {
   const unique = `${name} ${crypto.randomUUID()}`;
-  const made = await callAuth("/organization/create-team", session, {
-    name: unique,
-  });
-  return { id: idSchema.parse(await made.json()).id, name: unique };
+  return { id: await newTeam({ session }, [], unique), name: unique };
 };
 
-/** An admin's hand change of `userId` in `teamId`, in Settings › Members. */
+/**
+ * An admin's hand change of `userId` in `teamId`, in Settings › Members:
+ * "ok", or the code it was refused with.
+ */
 const byHand = async (
   session: string,
   change: "add" | "remove",
   teamId: string,
   userId: string
-): Promise<number> => {
-  const response = await callAuth(
-    `/organization/${change}-team-member`,
-    session,
-    { teamId, userId }
+): Promise<string> => {
+  const teams = await teamsAs(session);
+  return await outcome(
+    change === "add"
+      ? teams.addTeamMember(teamId, userId)
+      : teams.removeTeamMember(teamId, userId)
   );
-  await response.body?.cancel();
-  return response.status;
 };
 
 /** The teams `userId` is in. */
@@ -176,7 +172,7 @@ describe("whom the directory leaves for an admin to place", () => {
         kept,
       })),
     }).toStrictEqual({
-      placed: 200,
+      placed: "ok",
       unplaced: [ben.userId, cas.userId].toSorted(),
       teams: [finance.id],
       pins: { [ann.userId]: [{ id: finance.id, kept: true }] },

@@ -3,11 +3,11 @@ import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
 import { signedInSession } from "../src/auth/identity.ts";
 import { shareAudiencesAs } from "../src/brain-next.ts";
 import { sessionEndedCloseCode } from "../src/rpc.ts";
+import { newTeam, teamsAs } from "./admin-teams.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
 import { grantReviewed } from "./apps.ts";
 import { consentCode } from "./connect-providers.ts";
@@ -174,13 +174,9 @@ const teamsOf = async (personId: string): Promise<string[]> => {
   return audiences.teams.map(({ id }) => id);
 };
 
-const idSchema = z.object({ id: z.string() });
-
 /** A members' team an admin made, by name. */
-const teamNamed = async (session: string, name: string): Promise<string> => {
-  const made = await callAuth("/organization/create-team", session, { name });
-  return idSchema.parse(await made.json()).id;
-};
+const teamNamed = async (session: string, name: string): Promise<string> =>
+  await newTeam({ session }, [], name);
 
 /** An admin's hand add of `userId` to `teamId`. */
 const addByHand = async (
@@ -188,11 +184,8 @@ const addByHand = async (
   teamId: string,
   userId: string
 ): Promise<void> => {
-  const added = await callAuth("/organization/add-team-member", session, {
-    teamId,
-    userId,
-  });
-  await added.body?.cancel();
+  const teams = await teamsAs(session);
+  await teams.addTeamMember(teamId, userId);
 };
 
 describe(

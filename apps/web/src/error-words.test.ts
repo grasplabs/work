@@ -21,7 +21,7 @@ import { eventSourceErrors } from "@grasp-os/shared/event-sources";
 import { hrErrors } from "@grasp-os/shared/hr";
 import { hearErrors } from "@grasp-os/shared/interview-hear";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
-import { memberErrors } from "@grasp-os/shared/members";
+import { memberErrors, teamErrors } from "@grasp-os/shared/members";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { ModelErrorCode } from "@grasp-os/shared/models";
 import { onboardingErrors } from "@grasp-os/shared/onboarding";
@@ -320,6 +320,14 @@ const settingsCodes: [string, string][] = [
     "member.invalid": false,
     "member.erase_name_mismatch": true,
     "member.release_erasing": true,
+  }),
+  ...personCodes(teamErrors, {
+    "team.not_found": true,
+    "team.name_invalid": true,
+    "team.person_gone": true,
+    "team.not_in_team": true,
+    "team.on_staff_list": true,
+    "team.name_on_staff_list": true,
   }),
   ...personCodes(directoryErrors, {
     "directory.not_found": true,

@@ -21,7 +21,6 @@ import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import {
   auditedDuring,
-  callAuth,
   letSessionRecheckPass,
   outcome,
   signedInApi,
@@ -657,10 +656,7 @@ describe("projects", { timeout: 120_000 }, () => {
     });
     const before = await seesWorkflow(teammate, workflow);
 
-    await callAuth("/organization/remove-team-member", admin.session, {
-      teamId: team,
-      userId: teammate.userId,
-    });
+    await admin.api.members.removeTeamMember(team, teammate.userId);
     using _recheck = letSessionRecheckPass();
 
     expect({

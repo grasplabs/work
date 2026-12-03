@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
+import { newTeam } from "./admin-teams.ts";
 import { landingAt } from "./d1-landing.ts";
 import {
   connectedDirectory,
@@ -15,7 +15,6 @@ import { runClockTask } from "./maintenance.ts";
 import { acmeTenant, entraClient } from "./sign-in-config.ts";
 import {
   auditedDuring,
-  callAuth,
   entraPerson,
   openRpc,
   outcome,
@@ -35,15 +34,9 @@ import {
 
 const idp = mockIdp();
 
-const idSchema = z.object({ id: z.string() });
-
 /** A members' team an admin made in Settings › Members. */
-const teamNamed = async (session: string, name: string): Promise<string> => {
-  const made = await callAuth("/organization/create-team", session, {
-    name: `${name} ${crypto.randomUUID()}`,
-  });
-  return idSchema.parse(await made.json()).id;
-};
+const teamNamed = async (session: string, name: string): Promise<string> =>
+  await newTeam({ session }, [], `${name} ${crypto.randomUUID()}`);
 
 const user = (id: string = crypto.randomUUID()) => ({
   "@odata.type": "#microsoft.graph.user",
@@ -385,10 +378,7 @@ describe("the directory's groups as teams' source", () => {
     const mapped = group();
     await directoryGroupsHold([mapped]);
     await admin.api.directoryGroups.mapToTeam(String(mapped.id), team);
-    const removed = await callAuth("/organization/remove-team", admin.session, {
-      teamId: team,
-    });
-    await removed.body?.cancel();
+    await admin.api.members.deleteTeam(team);
     const listed = await admin.api.directoryGroups.list();
     expect(listed.filter(({ groupId }) => groupId === mapped.id)).toStrictEqual(
       []

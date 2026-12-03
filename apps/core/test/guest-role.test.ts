@@ -212,13 +212,8 @@ describe("a guest", { timeout: 60_000 }, () => {
 
     const offered = await owner.api.apps.members.candidates(app);
     const team = await newTeam(owner, [colleague]);
-    const added = await callAuth(
-      "/organization/add-team-member",
-      owner.session,
-      {
-        teamId: team,
-        userId: guest.userId,
-      }
+    const added = await outcome(
+      owner.api.members.addTeamMember(team, guest.userId)
     );
     const inTeams = await env.DB.prepare(
       "SELECT count(*) AS n FROM team_members WHERE user_id = ?"
@@ -229,12 +224,12 @@ describe("a guest", { timeout: 60_000 }, () => {
     expect({
       colleague: offered.people.find(({ id }) => id === colleague.userId),
       guest: offered.people.find(({ id }) => id === guest.userId),
-      added: added.status,
+      added,
       inTeams,
     }).toStrictEqual({
       colleague: { id: colleague.userId, name: colleague.person.name },
       guest: { id: guest.userId, name: guest.person.email, guest: true },
-      added: 403,
+      added: "team.person_gone",
       inTeams: 0,
     });
   });

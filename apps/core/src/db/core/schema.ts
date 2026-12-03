@@ -730,8 +730,8 @@ export const directoryMemberships = sqliteTable("directory_memberships", {
 /**
  * A member an admin put in a team, or took out of it, by hand (GRA-2056):
  * the directory's read never changes that pair until an admin lets it
- * (`releaseTeamPin`, members.ts). Written in Better Auth's before hooks
- * of the two routes that change a membership by hand (auth.ts).
+ * (`releaseTeamPin`, members.ts). Written in the batch of the hand change
+ * itself (organization-teams.ts).
  */
 export const teamPins = sqliteTable(
   "team_pins",

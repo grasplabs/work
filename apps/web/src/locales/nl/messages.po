@@ -2168,7 +2168,7 @@ msgstr "Een team kan deze upload lezen."
 msgid "A team it is no longer shared with"
 msgstr "Een team waarmee hij niet meer gedeeld is"
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "A team on the staff list has this name. It appears here once the staff list is confirmed."
 msgstr "Een team op de personeelslijst heeft deze naam. Het verschijnt hier zodra de personeelslijst is bevestigd."
 
@@ -8372,6 +8372,10 @@ msgstr "Geef mensen snel een juist antwoord, zodat ze niet hoeven te zoeken of r
 #: src/error-words.ts
 msgid "Give the chat a name of 1 to 200 characters."
 msgstr "Geef de chat een naam van 1 tot 200 tekens."
+
+#: src/error-words.ts
+msgid "Give the team a name of up to 80 characters."
+msgstr "Geef het team een naam van hooguit 80 tekens."
 
 #: src/settings/team-members-dialog.tsx
 msgid "Give the team a name."
@@ -17262,11 +17266,11 @@ msgstr "Iemand anders heeft zich in deze browser aangemeld, dus deze pagina is g
 msgid "Someone else signed in on this browser. Reload the page to continue as them."
 msgstr "Iemand anders is in deze browser ingelogd. Laad de pagina opnieuw om als die persoon verder te gaan."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "Someone here is no longer a member of your company. Reload the page."
 msgstr "Iemand hier is geen lid meer van je bedrijf. Laad de pagina opnieuw."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "Someone here is no longer in this team. Reload the page."
 msgstr "Iemand hier zit niet meer in dit team. Laad de pagina opnieuw."
 
@@ -20372,11 +20376,11 @@ msgstr "Dit team kreeg vandaag je herinnering. De volgende kan morgen uit."
 msgid "This team is no longer on the list."
 msgstr "Dit team staat niet meer op de lijst."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "This team is on the staff list. Take it off there and confirm the list first."
 msgstr "Dit team staat op de personeelslijst. Haal het daar af en bevestig eerst de lijst."
 
-#: src/settings/use-team-change.ts
+#: src/error-words.ts
 msgid "This team no longer exists. Reload the page."
 msgstr "Dit team bestaat niet meer. Laad de pagina opnieuw."
 

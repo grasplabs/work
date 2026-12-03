@@ -160,32 +160,6 @@ export const sessionOf = async (
   };
 };
 
-/**
- * Calls one of Better Auth's endpoints under `/api/auth` as the session's
- * person, as the frontend's auth client does: how admins manage teams.
- */
-export const authCall = async (
-  session: Pick<Session, "cookie">,
-  endpoint: string,
-  body?: unknown
-): Promise<unknown> => {
-  const response = await fetch(new URL(`/api/auth${endpoint}`, origin), {
-    method: body === undefined ? "GET" : "POST",
-    headers: {
-      origin,
-      cookie: cookieHeader(session.cookie),
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  if (!response.ok) {
-    throw new Error(
-      `${endpoint} failed (${response.status}): ${await response.text()}`
-    );
-  }
-  return await response.json();
-};
-
 /** How long a write waits for workerd to let go of a database. */
 const busyTimeoutMs = 10_000;
 
