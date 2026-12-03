@@ -59,6 +59,8 @@ export type ConnectorRow = typeof connectors.$inferSelect;
 export interface BuiltIn {
   name: string;
   title: string;
+  /** How the catalog shows it, as its manifest says. */
+  catalog: ConnectorManifest["catalog"];
   mcp: McpManifest;
 }
 
@@ -67,7 +69,12 @@ export const builtIn = (name: string): BuiltIn | undefined => {
   const manifest = nativeConnector(name)?.manifest;
   return manifest?.mcp === undefined
     ? undefined
-    : { name, title: manifest.title ?? name, mcp: manifest.mcp };
+    : {
+        name,
+        title: manifest.title ?? name,
+        catalog: manifest.catalog,
+        mcp: manifest.mcp,
+      };
 };
 
 /** Every built-in of this release that serves an MCP server. */
