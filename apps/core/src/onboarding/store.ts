@@ -7622,15 +7622,16 @@ export class Onboarding extends CoreObject {
    * (`#dropQueued`): none goes once a sender comes back, however late.
    */
   async deliverMail(now: number = Date.now()): Promise<number | null> {
-    if (!mailSends(this.env)) {
-      this.ctx.storage.transactionSync(() => {
-        this.#dropQueued();
-      });
-      return null;
-    }
     const before = this.#mailing;
     const run = (async () => {
+      // After any delivery already running, the drop too.
       await before;
+      if (!mailSends(this.env)) {
+        this.ctx.storage.transactionSync(() => {
+          this.#dropQueued();
+        });
+        return null;
+      }
       return await deliverMail(this.ctx.storage.sql, {
         send: async (mail) => await sendMail(this.env, mail),
         fill: async (person) => await this.#linkFill(person),
