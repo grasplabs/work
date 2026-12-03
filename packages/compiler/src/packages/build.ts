@@ -49,8 +49,8 @@ import {
   kitPeerPackages,
   kitPeers,
   megabytes,
-  packageChunkPrefix,
-  packageFileOf,
+  entryFileOf,
+  packageChunkNameOf,
   packageLimits,
   tooLargeSentence,
   wholeEntry,
@@ -581,6 +581,22 @@ const pastLimits = "The build loads more than a build holds.";
  */
 const pastFile = "The build loads a module larger than a build holds.";
 
+/**
+ * How a built file marks an import of another package that isn't a plain
+ * one: from a module Node runs as an ES module (`.mjs`, `.mts`), whose
+ * default import of a CommonJS module is its `module.exports` whatever it
+ * says of itself, as esbuild bundling it gives (`nodeMark`); or of a name
+ * one of the package's modules gives only through an `export *` of the
+ * other package, which may not have it (`starMark`). Neither can start a
+ * package's name.
+ */
+const nodeMark = "grasp-node:";
+const starMark = "grasp-star:";
+
+/** Whether esbuild reads file `file` as Node does an ES module: by its extension, as a plugin's module has no package.json for it. */
+const isNodeModule = (file: string): boolean =>
+  file.endsWith(".mjs") || file.endsWith(".mts");
+
 /** How the lock's plugin resolves an import of `path` from `from`. */
 type Resolve = (
   path: string,
@@ -610,9 +626,10 @@ const lockPlugin = (
   plugin: Plugin;
   resolve: Resolve;
   specifierOf: (at: Located) => string;
+  elsewhereOf: (found: Elsewhere) => string;
   facades: Map<string, string>;
-  packageModule: { text: string };
   required: ReadonlySet<string>;
+  reaching: (entry: string) => Set<string>;
   resolving: <Answer>(run: () => Answer) => Promise<Answer>;
 } => {
   const conditions = conditionsOf[target];
@@ -622,18 +639,39 @@ const lockPlugin = (
   // The other packages' specifiers its CommonJS requires (`require()`),
   // which esbuild leaves to a `require` of the module's own.
   const required = new Set<string>();
-  // The module a build starts from (`packageModuleOf`), set before each.
-  const packageModule = { text: "" };
   const locatedIn = (at: Located): OnResolveResult =>
     located(at, packages.get(at.key)?.sideEffectFree(at.file) === true);
   // What the module standing in for an entry imports by the module itself,
-  // past the entry's re-exports: a name no package's import can have.
+  // past the entry's re-exports, or another package by a name one of the
+  // package's modules re-exports from it (`export *`): names no package's
+  // import can have.
   const standIns = new Map<string, Located>();
+  const starredIns = new Map<string, Elsewhere>();
   const facades = new Map<string, string>();
   const specifierOf = (at: Located): string => {
     const specifier = `\0${at.key}/${at.file}`;
     standIns.set(specifier, at);
     return specifier;
+  };
+  const elsewhereOf = (found: Elsewhere): string => {
+    const specifier = `\0${found.at.key}/${found.at.file}\0${found.specifier}`;
+    starredIns.set(specifier, found);
+    return specifier;
+  };
+  // What each module of the last build imports, by esbuild's name for it
+  // (`namespace:path`, as its messages place them): which entries reach
+  // the module a message is about.
+  const imported = new Map<string, Set<string>>();
+  const reaching = (entry: string): Set<string> => {
+    const seen = new Set<string>();
+    const next = [`facade:${entry}`];
+    for (let id = next.pop(); id !== undefined; id = next.pop()) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        next.push(...(imported.get(id) ?? []));
+      }
+    }
+    return seen;
   };
   /** Package `name` as `from` depends on it, or as the package built. */
   const dependency = (name: string, from?: Located): string | undefined => {
@@ -768,11 +806,19 @@ const lockPlugin = (
    * never this one's: left as it is imported, pointed at that build's
    * module once this one is made.
    */
-  const elsewhere = (specifier: string, kind: ImportKind): OnResolveResult => {
+  const elsewhere = (
+    specifier: string,
+    kind: ImportKind,
+    from: Located
+  ): OnResolveResult => {
     if (kind === "require-call") {
       required.add(specifier);
+      return { path: specifier, external: true };
     }
-    return { path: specifier, external: true };
+    return {
+      path: isNodeModule(from.file) ? `${nodeMark}${specifier}` : specifier,
+      external: true,
+    };
   };
   const bare = (
     specifier: string,
@@ -805,7 +851,7 @@ const lockPlugin = (
     }
     const key = packageOf(name, from);
     if (from !== undefined && key !== undefined && key !== from.key) {
-      return elsewhere(specifier, kind);
+      return elsewhere(specifier, kind, from);
     }
     const pkg = key === undefined ? undefined : packages.get(key);
     if (key === undefined || pkg === undefined) {
@@ -921,39 +967,54 @@ const lockPlugin = (
         path,
         external: true,
       }));
+      imported.clear();
+      /** What `importer` imports, `result`: kept for `reaching`. */
+      const edge = (
+        importer: string,
+        result: OnResolveResult
+      ): OnResolveResult => {
+        if (result.external !== true && result.path !== undefined) {
+          const has = imported.get(importer) ?? new Set<string>();
+          has.add(`${result.namespace ?? "file"}:${result.path}`);
+          imported.set(importer, has);
+        }
+        return result;
+      };
       on.onResolve(
         { filter: anything },
-        async ({ path, pluginData, kind, namespace }) =>
-          await resolving(() => {
-            // The module the build starts from (`packageModule`), which
-            // imports each entry built.
-            if (kind === "entry-point") {
-              return { path, namespace: "package" };
-            }
-            // An entry: the module standing in for it, if one does.
-            if (namespace === "package" && facades.has(path)) {
-              return { path, namespace: "facade" };
-            }
-            const standIn =
-              namespace === "facade" ? standIns.get(path) : undefined;
-            if (standIn !== undefined) {
-              return count(locatedIn(standIn));
-            }
-            // The entry itself, or what the module standing in for it
-            // imports: the package built.
-            if (namespace === "package" || namespace === "facade") {
-              return count(resolve(path, undefined, kind));
-            }
-            const from = isLocated(pluginData) ? pluginData : undefined;
-            return from === undefined
-              ? refused(`Nothing imports ${path}.`)
-              : count(resolve(path, from, kind));
-          })
+        async ({ path, importer, pluginData, kind, namespace }) =>
+          edge(
+            `${namespace}:${importer}`,
+            await resolving(() => {
+              // An entry: the module standing in for it.
+              if (kind === "entry-point") {
+                return { path, namespace: "facade" };
+              }
+              const standIn =
+                namespace === "facade" ? standIns.get(path) : undefined;
+              if (standIn !== undefined) {
+                return count(locatedIn(standIn));
+              }
+              const starredIn =
+                namespace === "facade" ? starredIns.get(path) : undefined;
+              if (starredIn !== undefined) {
+                const result = resolve(starredIn.specifier, starredIn.at, kind);
+                return result.external === true
+                  ? { ...result, path: `${starMark}${starredIn.specifier}` }
+                  : result;
+              }
+              // The entry itself, as the module standing in for it imports
+              // it: the package built.
+              if (namespace === "facade") {
+                return count(resolve(path, undefined, kind));
+              }
+              const from = isLocated(pluginData) ? pluginData : undefined;
+              return from === undefined
+                ? refused(`Nothing imports ${path}.`)
+                : count(resolve(path, from, kind));
+            })
+          )
       );
-      on.onLoad({ filter: anything, namespace: "package" }, () => ({
-        contents: packageModule.text,
-        loader: "js",
-      }));
       on.onLoad({ filter: anything, namespace: "facade" }, ({ path }) => ({
         contents: facades.get(path) ?? "",
         loader: "js",
@@ -1009,9 +1070,10 @@ const lockPlugin = (
     plugin,
     resolve,
     specifierOf,
+    elsewhereOf,
     facades,
-    packageModule,
     required,
+    reaching,
     resolving,
   };
 };
@@ -1063,13 +1125,23 @@ interface Origin {
 }
 
 /**
+ * A name an ES module gives only through an `export *` of another
+ * package (`specifier`, as module `at` imports it): that package's own
+ * build gives it, the import pointed there by name.
+ */
+interface Elsewhere {
+  at: Located;
+  specifier: string;
+}
+
+/**
  * What resolving a name an ES module exports comes to (`resolveExport`):
  * where it is defined; `null`, no export of that name; `ambiguous`, two
  * `export *` giving it from different modules, which the module system
  * makes no export, and an import of it an error; or `unknown`, where a
  * module on the way can't be read (CommonJS, JSON, outside the build).
  */
-type Resolution = Origin | null | "ambiguous" | "unknown";
+type Resolution = Origin | Elsewhere | null | "ambiguous" | "unknown";
 
 /** A module's export statements, as es-module-lexer reads them, types left out. */
 type Statements = ReturnType<typeof parseModule>[1];
@@ -1081,10 +1153,27 @@ type Statements = ReturnType<typeof parseModule>[1];
  */
 const maxReexportDepth = 64;
 
-const sameOrigin = (one: Origin, other: Origin): boolean =>
-  one.name === other.name &&
-  one.at.key === other.at.key &&
-  one.at.file === other.at.file;
+const isElsewhere = (found: Origin | Elsewhere): found is Elsewhere =>
+  "specifier" in found;
+
+/** Whether two resolutions of a name are the same binding: one module's name, or one package's star. */
+const sameOrigin = (
+  one: Origin | Elsewhere,
+  other: Origin | Elsewhere
+): boolean => {
+  if (isElsewhere(one) || isElsewhere(other)) {
+    return (
+      isElsewhere(one) &&
+      isElsewhere(other) &&
+      one.specifier === other.specifier
+    );
+  }
+  return (
+    one.name === other.name &&
+    one.at.key === other.at.key &&
+    one.at.file === other.at.file
+  );
+};
 
 /**
  * A resolver of the names ES module `start` (the entry `entry`) exports,
@@ -1134,15 +1223,28 @@ const exportResolver = (
       // The walk reaching it hears of it.
     }
   };
-  /** The module `from` names in `at`, if it is one of the build's. */
+  /**
+   * The module `from` names in `at`, if it is one of the build's; the
+   * package it names, if it is another package's (`external`).
+   */
+  const targetOf = async (
+    from: string,
+    at: Located
+  ): Promise<Located | { external: string } | undefined> => {
+    const resolved = await resolve(from, at, "import-statement");
+    if (resolved.external === true && resolved.path !== undefined) {
+      return { external: from };
+    }
+    return resolved.namespace === "pkg" && isLocated(resolved.pluginData)
+      ? resolved.pluginData
+      : undefined;
+  };
   const moduleOf = async (
     from: string,
     at: Located
   ): Promise<Located | undefined> => {
-    const resolved = await resolve(from, at, "import-statement");
-    return resolved.namespace === "pkg" && isLocated(resolved.pluginData)
-      ? resolved.pluginData
-      : undefined;
+    const target = await targetOf(from, at);
+    return target === undefined || "external" in target ? undefined : target;
   };
   const resolveIn = async (
     at: Located,
@@ -1175,7 +1277,10 @@ const exportResolver = (
         : // oxlint-disable-next-line no-use-before-define -- as above
           await starred(at, name, statements, seen, depth));
     // Found past `at`: re-exported through it on the way.
-    return found === here || typeof found !== "object" || found === null
+    return found === here ||
+      typeof found !== "object" ||
+      found === null ||
+      isElsewhere(found)
       ? found
       : { ...found, passes: true, passedFree: found.passedFree && free };
   };
@@ -1213,7 +1318,12 @@ const exportResolver = (
     );
     return found === "unknown" ? here : found;
   };
-  /** What the `export *` of `at` give as `name`: one module's, or none. */
+  /**
+   * What the `export *` of `at` give as `name`: one module's, or none. A
+   * name none of the package's own gives, where one star is of another
+   * package, is that package's (`Elsewhere`); where two are, it is
+   * `unknown`, as only their builds know what they export.
+   */
   const starred = async (
     at: Located,
     name: string,
@@ -1221,13 +1331,20 @@ const exportResolver = (
     seen: Set<string>,
     depth: number
   ): Promise<Resolution> => {
-    let given: Origin | null = null;
+    let given: Origin | Elsewhere | null = null;
     let unknown = false;
     // Every star is followed, each in turn: their modules read at once.
-    const stars = await Promise.all(
+    const targets = await Promise.all(
       statements.flatMap((each) =>
-        each.type === "reexport-all" ? [moduleOf(each.from, at)] : []
+        each.type === "reexport-all" ? [targetOf(each.from, at)] : []
       )
+    );
+    const elsewhere = targets.flatMap((target) =>
+      target !== undefined && "external" in target ? [target.external] : []
+    );
+    const stars = targets.filter(
+      (target): target is Located | undefined =>
+        target === undefined || !("external" in target)
     );
     for (const inner of stars) {
       if (inner !== undefined) {
@@ -1254,7 +1371,13 @@ const exportResolver = (
       }
     }
     // A star this can't read may give the name too, from elsewhere.
-    return unknown ? "unknown" : given;
+    if (unknown || (given === null && elsewhere.length > 1)) {
+      return "unknown";
+    }
+    const [specifier] = elsewhere;
+    return given === null && specifier !== undefined
+      ? { at, specifier }
+      : given;
   };
   return async (name) => await resolveIn(start, name, new Set(), 0);
 };
@@ -1262,186 +1385,299 @@ const exportResolver = (
 const quoted = (text: string): string => JSON.stringify(text);
 
 /**
- * What another package's `require()` takes of an entry, by name in its
- * package's module (`packageExportName`): a CommonJS entry's
- * `module.exports`, or an ES module entry's namespace as CommonJS reads
- * one (`__esModule`). An identifier, as esbuild re-exports names through
- * modules as identifiers, that no package is known to export.
+ * What another package's `require()` of an entry takes: a function
+ * giving what CommonJS reads of it (a CommonJS entry's `module.exports`,
+ * an ES module's namespace with `__esModule`, as esbuild's interop gives)
+ * that runs the entry only when called, as a bundle runs a module it
+ * requires only once `require()` is called: a require inside a `try` or a
+ * function stays lazy, and two packages that require each other as they
+ * load each get the other's exports so far, as in Node. A declared
+ * function, so a package's module that imports it can call it before its
+ * own module has run, round a cycle. An identifier no package is known to
+ * export.
  */
 const requireName = "$require$";
 
 /**
- * What stands in for the CommonJS entry `entry`, exporting what the App
- * takes of it (`names`), each read off its `module.exports` as the App's
- * module runs, which is how Vite's dev server gives an ES module that
- * imports a CommonJS one its names (`interopNamedImports`): a name exists
- * once the code runs, whether or not a lexer finds it there. A name it
- * doesn't have is `undefined`, as in Vite: nothing refuses it before it
- * runs. Its default is the default a module compiled from an ES module
- * (`__esModule`) has, whatever its value, `null` included, else
- * `module.exports`, a compiled module without one included, as Node
- * gives it (Vite gives that one `undefined`). Its whole
- * (`*`) is the namespace Vite's interop helper makes: `module.exports`
- * for a compiled module, else its own properties and itself as
- * `default`; the compiler points an `import * as` and an `import()` of
- * the entry at it.
+ * What a module Node runs as an ES module (`.mjs`) takes of an entry as
+ * its default, and as its namespace, where the plain import reads the
+ * default a module compiled from an ES module says it has (`__esModule`):
+ * a CommonJS entry's `module.exports` as it is, as esbuild gives such a
+ * module in a bundle (`__toESM(…, 1)`). Identifiers no package is known
+ * to export.
  */
-const commonJsFacade = (entry: string, names: readonly string[]): string => {
-  const named = names.filter(
-    (name) =>
-      name !== "default" &&
-      name !== wholeEntry &&
-      name !== entryLoads &&
-      name !== requireName
-  );
-  return [
-    `const entry = require(${quoted(entry)});`,
-    ...(names.includes(requireName)
-      ? [`export { entry as ${quoted(requireName)} };`]
-      : []),
-    ...(names.includes("default")
-      ? [
-          'export default entry?.__esModule && "default" in Object(entry) ? entry.default : entry;',
-        ]
-      : []),
-    ...named.map(
-      (name, at) =>
-        `const e${at} = entry?.[${quoted(name)}];\nexport { e${at} as ${quoted(name)} };`
-    ),
-    ...(names.includes(wholeEntry)
-      ? [
-          `const whole = entry?.__esModule ? entry : { ...(typeof entry === "function" || (typeof entry === "object" && entry !== null && !Array.isArray(entry)) ? entry : {}), default: entry };\nexport { whole as ${quoted(wholeEntry)} };`,
-        ]
-      : []),
-  ].join("\n");
-};
+const nodeDefault = "$nodeDefault$";
+const nodeWhole = "$nodeWhole$";
 
 /**
- * What stands in for the ES module entry `entry`, re-exporting what the
- * App takes of it by name (`names`), so the bundler's tree shaking leaves
- * out the rest. Each name is re-exported from the module that defines it
+ * How a name is taken that a package re-exports through an `export *` of
+ * the entry (`starMark`): it may not be there, as the star gives what
+ * there is. Such a name the entry lacks is `undefined`, as reading it off
+ * the star's namespace would be, never an error. A lone surrogate first,
+ * so it can never be a name a module exports (`entryLoads`).
+ */
+const maybe = "\uDC00";
+const maybeName = (name: string): string => `${maybe}${name}`;
+const isMaybe = (name: string): boolean => name.startsWith(maybe);
+
+/** The name a module exports that `name`, as taken, stands for. */
+const exportedAs = (name: string): string =>
+  isMaybe(name) ? name.slice(maybe.length) : name;
+
+/** Names taken that say how, not what: what loads, what requires. */
+const isHow = (name: string): boolean =>
+  name === entryLoads || name === requireName;
+
+/** A CommonJS module's namespace as Node gives an ES module that imports it: its own properties, and itself as `default`. */
+const nodeWholeSource =
+  'const nodeWholeOf = (entry) => ({ ...(typeof entry === "function" || (typeof entry === "object" && entry !== null && !Array.isArray(entry)) ? entry : {}), default: entry });';
+
+/**
+ * What stands in for the CommonJS entry `entry`, exporting what is taken
+ * of it (`names`), each read off its `module.exports` as the module runs,
+ * which is how Vite's dev server gives an ES module that imports a
+ * CommonJS one its names (`interopNamedImports`): a name exists once the
+ * code runs, whether or not a lexer finds it there. A name it doesn't
+ * have is `undefined`, as in Vite: nothing refuses it before it runs. Its
+ * default is the default a module compiled from an ES module
+ * (`__esModule`) has, whatever its value, `null` included, else
+ * `module.exports`, a compiled module without one included, as Node
+ * gives it (Vite gives that one `undefined`); a module Node runs as an ES
+ * module takes `module.exports` (`nodeDefault`). Its whole (`*`) is the
+ * namespace Vite's interop helper makes: `module.exports` for a compiled
+ * module, else its own properties and itself as `default`. Where only a
+ * `require()` takes it, it runs only when that is called (`requireName`).
+ */
+const commonJsFacade = (entry: string, names: readonly string[]): string => {
+  const from = quoted(entry);
+  const lines = names.some((name) => name !== requireName)
+    ? [`const entry = require(${from});`]
+    : [];
+  if (names.includes(wholeEntry) || names.includes(nodeWhole)) {
+    lines.push(nodeWholeSource);
+  }
+  let at = 0;
+  for (const name of names) {
+    if (name === requireName) {
+      lines.push(
+        `export function ${requireName}() { return require(${from}); }`
+      );
+    } else if (name === "default") {
+      lines.push(
+        'export default entry?.__esModule && "default" in Object(entry) ? entry.default : entry;'
+      );
+    } else if (name === nodeDefault) {
+      lines.push(`export { entry as ${nodeDefault} };`);
+    } else if (name === wholeEntry) {
+      lines.push(
+        `const whole = entry?.__esModule ? entry : nodeWholeOf(entry);\nexport { whole as ${quoted(wholeEntry)} };`
+      );
+    } else if (name === nodeWhole) {
+      lines.push(
+        `const asNode = nodeWholeOf(entry);\nexport { asNode as ${nodeWhole} };`
+      );
+    } else if (name !== entryLoads) {
+      at += 1;
+      lines.push(
+        `const e${at} = entry?.[${quoted(exportedAs(name))}];\nexport { e${at} as ${quoted(exportedAs(name))} };`
+      );
+    }
+  }
+  return lines.join("\n");
+};
+
+/** What a module standing in for an ES module entry says of itself. */
+interface Facade {
+  text: string;
+  /** The names taken it gives. */
+  gives: string[];
+  /** Whether it re-exports each name from the module that defines it. */
+  traced: boolean;
+}
+
+/**
+ * What stands in for the ES module entry `entry`, re-exporting what is
+ * taken of it by name (`names`), so the bundler's tree shaking leaves out
+ * the rest. Each name is re-exported from the module that defines it
  * where every module it passes through on the way is free of side effects
  * by its package (`sideEffects`): those the bundler would leave out of the
  * build anyway, so it never reads the others they name (the barrel files
- * of icon sets name thousands). A name the entry surely doesn't export is
- * left out: the compiler refuses an import of it, where the App's code
- * imports it. One that is ambiguous, or that this can't follow for sure,
- * is re-exported from the entry, for the bundler to resolve. Where the
- * App imports the entry for what it does as it loads (`entryLoads`), it
- * imports it so, whatever else it takes; else, taking only names it
- * surely lacks, it is empty, so a misspelt name is refused as one rather
- * than read with the whole entry.
+ * of icon sets name thousands). A name only another package's `export *`
+ * gives is re-exported from that package by name, for its build to give
+ * (`Elsewhere`). A name the entry surely doesn't export is left out: the
+ * compiler refuses an import of it, where the App's code imports it; one
+ * a package takes through an `export *` (`maybe`), or that a build found
+ * it lacks (`absent`), is `undefined`. One that is ambiguous, or that
+ * this can't follow for sure, is re-exported from the entry, for the
+ * bundler to resolve; every name is, from a facade built `whole`. Where
+ * the entry is imported for what it does as it loads (`entryLoads`), it
+ * imports it so; a `require()` of it runs it only when called
+ * (`requireName`); its whole (`*`) is its namespace.
  */
 const moduleFacade = async (
   entry: string,
   names: readonly string[],
-  start: Located,
+  absent: ReadonlySet<string>,
+  whole: boolean,
+  start: Located | undefined,
   resolve: ResolveReading,
-  specifierOf: (at: Located) => string,
+  places: {
+    specifierOf: (at: Located) => string;
+    elsewhereOf: (found: Elsewhere) => string;
+  },
   packages: Packages,
   readFile: (at: Located) => Promise<Uint8Array | undefined>
-): Promise<{ text: string; gives: string[] }> => {
-  const resolveExport = exportResolver(
-    entry,
-    start,
-    resolve,
-    packages,
-    readFile
-  );
+): Promise<Facade> => {
+  const from = quoted(entry);
+  const resolveExport =
+    whole || start === undefined
+      ? undefined
+      : exportResolver(entry, start, resolve, packages, readFile);
+  const named = (name: string): boolean =>
+    !isHow(name) && name !== wholeEntry && name !== nodeWhole;
   // Each name resolved on its own, all at once, the lines in their order.
   const origins = await Promise.all(
-    names.map(async (name) =>
-      name === entryLoads ? undefined : await resolveExport(name)
+    names.map(async (name): Promise<Resolution | undefined> =>
+      !named(name) ||
+      resolveExport === undefined ||
+      absent.has(exportedAs(name))
+        ? undefined
+        : await resolveExport(
+            name === nodeDefault ? "default" : exportedAs(name)
+          )
     )
   );
   const gives: string[] = [];
+  let traced = true;
+  let blanks = 0;
   const lines = names.flatMap((name, at) => {
     if (name === entryLoads) {
-      return [`import ${quoted(entry)};`];
+      return [`import ${from};`];
     }
+    if (name === requireName) {
+      gives.push(name);
+      return [`export function ${requireName}() { return require(${from}); }`];
+    }
+    if (name === wholeEntry || name === nodeWhole) {
+      gives.push(name);
+      traced = false;
+      return [
+        `import * as whole${at} from ${from};\nexport { whole${at} as ${quoted(name)} };`,
+      ];
+    }
+    const as = quoted(name === nodeDefault ? nodeDefault : exportedAs(name));
+    const local = quoted(name === nodeDefault ? "default" : exportedAs(name));
     const origin = origins[at];
-    if (origin === null || origin === undefined) {
+    if (absent.has(exportedAs(name)) || (origin === null && isMaybe(name))) {
+      gives.push(name);
+      blanks += 1;
+      return [`let absent${blanks};\nexport { absent${blanks} as ${as} };`];
+    }
+    if (origin === null) {
       return [];
     }
     gives.push(name);
+    if (typeof origin === "object" && isElsewhere(origin)) {
+      return [
+        `export { ${local} as ${as} } from ${quoted(places.elsewhereOf(origin))};`,
+      ];
+    }
     // Ambiguous, or not known for sure: never guessed, but left to the
     // bundler, from the entry itself, whose answer stands.
-    return [
-      typeof origin === "object" && origin.passes && origin.passedFree
-        ? `export { ${quoted(origin.name)} as ${quoted(name)} } from ${quoted(specifierOf(origin.at))};`
-        : `export { ${quoted(name)} } from ${quoted(entry)};`,
-    ];
+    if (typeof origin === "object" && origin.passes && origin.passedFree) {
+      return [
+        `export { ${quoted(origin.name)} as ${as} } from ${quoted(places.specifierOf(origin.at))};`,
+      ];
+    }
+    // Defined in the entry itself, it is traced; passed through modules
+    // with side effects, or unknown, the build reads the whole entry.
+    traced &&= typeof origin === "object" && !origin.passes;
+    return [`export { ${local} as ${as} } from ${from};`];
   });
-  return { text: lines.join("\n"), gives };
+  return {
+    text: lines.join("\n"),
+    gives,
+    traced: traced && resolveExport !== undefined,
+  };
 };
 
-/**
- * What a build of an entry starts from: the module standing in for it
- * (`facade`), if one does, by name for an ES module entry (`narrowed`,
- * the names it exports in `gives`), or for a CommonJS one
- * (`commonJs`); else the entry itself.
- */
-interface Start {
-  facade?: string;
-  narrowed: boolean;
+/** What a build of an entry starts from: the module standing in for it, and what it says of itself. */
+interface Start extends Facade {
   commonJs: boolean;
-  gives?: readonly string[];
+  /** Whether its names are re-exported from the entry itself (`moduleFacade`'s `whole`). */
+  whole: boolean;
 }
 
 /**
- * What a build of `entry` starts from, given what the App takes of it
- * (`names`): the entry itself when it takes it whole and it is an ES
- * module; otherwise a module standing in for it, exporting just that.
+ * What a build of `entry` starts from, given what is taken of it
+ * (`names`; `absent`, the names a build found it lacks): the module
+ * standing in for it, exporting just that.
  */
 const startOf = async (
   entry: string,
   names: readonly string[],
+  absent: ReadonlySet<string>,
+  whole: boolean,
   resolve: ResolveReading,
-  specifierOf: (at: Located) => string,
+  places: {
+    specifierOf: (at: Located) => string;
+    elsewhereOf: (found: Elsewhere) => string;
+  },
   packages: Packages,
   readFile: (at: Located) => Promise<Uint8Array | undefined>
 ): Promise<Start> => {
-  const read = await sourceOf(
-    await resolve(entry, undefined, "entry-point"),
-    readFile
-  );
+  const resolved = await resolve(entry, undefined, "entry-point");
+  if (resolved.errors !== undefined && resolved.errors.length > 0) {
+    throw new RefusedError(resolved.errors.map(({ text }) => text).join(" "));
+  }
+  const read = await sourceOf(resolved, readFile);
   if (read !== undefined && !isModule(read.source)) {
     return {
-      facade: commonJsFacade(entry, names),
-      narrowed: false,
+      text: commonJsFacade(entry, names),
+      gives: [...names],
+      traced: false,
       commonJs: true,
+      whole: true,
     };
   }
-  return names.includes(wholeEntry) || read === undefined
-    ? { narrowed: false, commonJs: false }
-    : {
-        ...(await moduleFacade(
-          entry,
-          names,
-          read.located,
-          resolve,
-          specifierOf,
-          packages,
-          readFile
-        ).then(({ text, gives }) => ({ facade: text, gives }))),
-        narrowed: true,
-        commonJs: false,
-      };
+  // JSON, or a module this can't read: its names from the entry itself.
+  const facade = await moduleFacade(
+    entry,
+    names,
+    absent,
+    whole || read === undefined,
+    read?.located,
+    resolve,
+    places,
+    packages,
+    readFile
+  );
+  return { ...facade, commonJs: false, whole: whole || read === undefined };
 };
 
 /**
  * Why `entry`, of package `name`, isn't built past `packageLimits`, by
- * what is taken of it (`names`): taken whole, it is to take names
- * instead; else the package is too large to use (`tooLargeSentence`).
+ * what is taken of it (`names`) and how its build started (`start`):
+ * taken whole, it is to take names instead; taken by names its build
+ * couldn't trace to modules of their own (one it lacks, a barrel with side
+ * effects, CommonJS on the way), it read the whole entry, so the names
+ * are to be checked or taken from a subpath; else the package is too
+ * large to use (`tooLargeSentence`).
  */
 const tooLarge = (
   name: string,
   entry: string,
-  names: readonly string[]
-): string =>
-  names.includes(wholeEntry)
-    ? `${entry}, taken whole, reaches more than ${packageLimits.buildModules} modules or ${megabytes(packageLimits.buildBytes)} of code, more than a build holds: import the names you use from it rather than the whole package (import { a, b } from, never import * as, export * or import()).`
-    : tooLargeSentence(name);
+  names: readonly string[],
+  start: Start | undefined
+): string => {
+  const limits = `more than ${packageLimits.buildModules} modules or ${megabytes(packageLimits.buildBytes)} of code, more than a build holds`;
+  if (names.includes(wholeEntry) || names.includes(nodeWhole)) {
+    return `${entry}, taken whole, reaches ${limits}: import the names you use from it rather than the whole package (import { a, b } from, never import * as, export * or import()).`;
+  }
+  return start?.traced === true
+    ? tooLargeSentence(name)
+    : `The names taken from ${entry} can't all be traced to modules of their own, so the build reads the whole entry: ${limits}. Check that each name exists in it, or import from a subpath of the package.`;
+};
 
 /** Most refusals one answer carries, each cut to what core takes. */
 const maxRefusals = 50;
@@ -1525,95 +1761,17 @@ const readPlaces = (
   };
 };
 
-/** A short tag of `text`, the same every time: its djb2 hash, in base 36. */
-const tagOf = (text: string): string => {
-  let hash = 5381;
-  for (const unit of text) {
-    hash = (hash * 33 + (unit.codePointAt(0) ?? 0)) % 2 ** 32;
-  }
-  return hash.toString(36);
-};
-
-/**
- * The name `name` of entry `entry` has in its package's one module: a
- * name of the root entry as it is, one of a subpath (`date-fns/format`)
- * behind a tag of the subpath, so no two entries' names meet. A tag and
- * `$` keep it a name esbuild can take through any module, as an
- * identifier.
- */
-export const packageExportName = (entry: string, name: string): string => {
-  const subpath = entry.slice(entryPackage(entry).length + 1);
-  return subpath === "" ? name : `$${tagOf(subpath)}$${name}`;
-};
-
-/** What a CommonJS `require()` of an ES module reads: its names, live, and `__esModule`, as esbuild's interop gives. */
-const commonJsOfSource =
-  'const commonJsOf = (namespace) => { const exports = Object.defineProperty({}, "__esModule", { value: true }); for (const name of Object.keys(namespace)) Object.defineProperty(exports, name, { enumerable: true, get: () => namespace[name] }); return exports; };';
-
-/** What the module a package build starts from is loaded as. */
-const packageStart = "package";
-
-/**
- * The module a package build starts from (`packageStart`): each entry
- * taken (`taken`, the names of each) from the module standing in for it
- * (`starts`), each name under its name in the package's module
- * (`packageExportName`): each name by name; the whole (`*`) as the
- * namespace, or a CommonJS entry's stand-in for one; what a `require()`
- * takes (`requireName`); and the entry run where it is taken for what it
- * does as it loads (`entryLoads`).
- */
-const packageModuleOf = (
-  taken: ReadonlyMap<string, ReadonlySet<string>>,
-  starts: ReadonlyMap<string, Start>
-): string => {
-  const lines: string[] = [];
-  let interop = false;
-  let at = 0;
-  for (const [entry, names] of taken) {
-    const start = starts.get(entry);
-    if (start !== undefined) {
-      const from = quoted(entry);
-      const as = (name: string): string =>
-        quoted(packageExportName(entry, name));
-      for (const name of [...names].toSorted()) {
-        if (name === entryLoads) {
-          lines.push(`import ${from};`);
-        } else if (name === wholeEntry) {
-          lines.push(
-            start.commonJs
-              ? `export { ${quoted(wholeEntry)} as ${as(wholeEntry)} } from ${from};`
-              : `export * as ${as(wholeEntry)} from ${from};`
-          );
-        } else if (name === requireName && start.commonJs) {
-          lines.push(
-            `export { ${quoted(requireName)} as ${as(requireName)} } from ${from};`
-          );
-        } else if (name === requireName) {
-          at += 1;
-          interop = true;
-          lines.push(
-            `import * as required${at} from ${from};`,
-            `const commonJs${at} = commonJsOf(required${at});`,
-            `export { commonJs${at} as ${as(requireName)} };`
-          );
-        } else {
-          lines.push(`export { ${quoted(name)} as ${as(name)} } from ${from};`);
-        }
-      }
-    }
-  }
-  return [...(interop ? [commonJsOfSource] : []), ...lines].join("\n");
-};
-
 /**
  * What one import statement of another package in a built file takes
  * (`text`, as esbuild prints it): nothing but what it does as it loads,
- * everything (`export *`), its namespace, or names, each as
- * `[name taken, name here]`, the default as `default`.
+ * its namespace, or names, each as `[name taken, name here]`, the default
+ * as `default`. esbuild never prints an `export *` of another package: a
+ * build starts from modules standing in for its entries, which re-export
+ * by name, and it reads a star of another package past them off its
+ * namespace.
  */
 type Clause =
   | { kind: "loads" }
-  | { kind: "all" }
   | { kind: "names"; export: boolean; names: [string, string][] };
 
 /** A name in an import clause, then what it is called here: an identifier, or a string. */
@@ -1635,9 +1793,6 @@ const tokenText = (token: string): string =>
 const clauseOf = (text: string): Clause | undefined => {
   if (/^import\s*["']/u.test(text)) {
     return { kind: "loads" };
-  }
-  if (/^export\s*\*\s*from/u.test(text)) {
-    return { kind: "all" };
   }
   const starAs = namespaceClause.exec(text);
   if (starAs !== null) {
@@ -1675,18 +1830,95 @@ const clauseOf = (text: string): Clause | undefined => {
   };
 };
 
-/** Why package `name` can't be built: its code re-exports all of `specifier`, whose names a build can't follow. */
-const reexportsAll = (name: string, specifier: string): string =>
-  `${name} re-exports everything of ${specifier}, which a package's build can't follow.`;
+/** Why package `name`'s build can't be used: one of its files imports `specifier` in a way that can't be pointed at that package's build. */
+const unpointable = (name: string, specifier: string): string =>
+  `${name} imports ${specifier} in a way a package's build can't follow.`;
+
+/** Another package's specifier as a built file imports it (`nodeMark`, `starMark`), and how. */
+const unmarked = (
+  marked: string
+): { specifier: string; how: "plain" | "node" | "star" } => {
+  if (marked.startsWith(nodeMark)) {
+    return { specifier: marked.slice(nodeMark.length), how: "node" };
+  }
+  return marked.startsWith(starMark)
+    ? { specifier: marked.slice(starMark.length), how: "star" }
+    : { specifier: marked, how: "plain" };
+};
+
+/** What a module Node runs as an ES module takes as name `name`. */
+const asNode = (name: string): string => {
+  if (name === "default") {
+    return nodeDefault;
+  }
+  return name === wholeEntry ? nodeWhole : name;
+};
+
+/**
+ * What built file `code` reads off the namespace its import statement
+ * (`clause`, from `start` to `end`) takes of another package, where it
+ * only ever reads names off it (`ns.Color`, as esbuild prints a package's
+ * `import * as THREE from "three"`): those names, each as one that may
+ * not be there, as a namespace has what there is. A bundle of both
+ * packages would leave the rest out the same way. Undefined where any use
+ * of it does more (passes it on, spreads it, indexes it, or, in a module
+ * Node runs as an ES module, reads its `default`): the whole namespace is
+ * taken then. A name read off another binding of the same name only adds
+ * a name that may not be there.
+ */
+const namespaceRead = (
+  code: string,
+  start: number,
+  end: number,
+  clause: { names: [string, string][] },
+  how: "plain" | "node" | "star"
+): { local: string; names: string[]; defaulted?: string } | undefined => {
+  const local = clause.names.find(([name]) => name === wholeEntry)?.[1];
+  const others = clause.names.filter(
+    ([name]) => name !== wholeEntry && name !== "default"
+  );
+  if (local === undefined || others.length > 0 || how === "star") {
+    return undefined;
+  }
+  const rest = `${code.slice(0, start)};${code.slice(end)}`;
+  const names = new Set<string>();
+  const uses = new RegExp(
+    `(?<![\\w$.\\u0080-\\uffff])${local.replaceAll("$", "\\$")}(?![\\w$\\u0080-\\uffff])`,
+    "gu"
+  );
+  for (const use of rest.matchAll(uses)) {
+    const name = /^\??\.(?<name>[A-Za-z_$][\w$]*)/u.exec(
+      rest.slice(use.index + local.length)
+    )?.groups?.name;
+    if (name === undefined || (how === "node" && name === "default")) {
+      return undefined;
+    }
+    names.add(name);
+  }
+  const defaulted = clause.names.find(([name]) => name === "default")?.[1];
+  return {
+    local,
+    names: [...names].toSorted(),
+    ...(defaulted === undefined ? {} : { defaulted }),
+  };
+};
+
+/** Whether a built file's import of `specifier` stays as it is: its own files', or, in a page, the kit's React. */
+const isKept = (specifier: string, target: PackageTarget): boolean =>
+  specifier.startsWith(".") ||
+  (target === "browser" && kitPeers.includes(specifier));
 
 /**
  * Built file `code` of package `own`, its imports of other packages
- * pointed at their builds' modules (`files`, by package key), each name
- * as that module exports it (`packageExportName`), its CommonJS
+ * pointed at their entries' files (`files`, by specifier), each by name,
+ * a default or namespace a module Node runs as an ES module takes as
+ * such (`nodeDefault`, `nodeWhole`), a name re-exported through an
+ * `export *` as one that may not be there (`maybe`); its CommonJS
  * `require()`s of them (`required`, by specifier) given a `require` of
- * its own that reads `requireName`; and what it takes of each, added to
- * `taken` (by package key, then entry). React's own modules in a page
- * stay as they are, for the page build to point at the kit's.
+ * its own that calls each entry's `requireName` as it is called; and
+ * what it takes of each, added to `taken` (by package key, then entry).
+ * React's own modules in a page stay as they are, for the page build to
+ * point at the kit's.
  */
 const pointedAtPackages = (
   code: string,
@@ -1698,12 +1930,9 @@ const pointedAtPackages = (
 ): string => {
   const take = (specifier: string, names: readonly string[]): string => {
     const name = entryPackage(specifier);
-    const version = Object.hasOwn(own.dependencies, name)
-      ? own.dependencies[name]
-      : undefined;
-    const key = `${name}@${version}`;
-    const file = files.get(key);
-    if (version === undefined || file === undefined) {
+    const key = `${name}@${own.dependencies[name]}`;
+    const file = files.get(specifier);
+    if (file === undefined) {
       throw new RefusedError(
         `${own.name} imports ${specifier}, which it doesn't depend on in the lock.`
       );
@@ -1717,35 +1946,55 @@ const pointedAtPackages = (
     }
     return `./${file}`;
   };
-  const kept = (specifier: string): boolean =>
-    specifier.startsWith(".") ||
-    (target === "browser" && kitPeers.includes(specifier));
   let out = "";
   let at = 0;
   for (const site of parseModule(code)[0]) {
-    const { specifier } = site;
-    if (typeof specifier === "string" && !kept(specifier)) {
+    const marked = site.specifier;
+    if (typeof marked === "string" && !isKept(marked, target)) {
+      const { specifier, how } = unmarked(marked);
       let replaced: string;
       if (site.type === "dynamic") {
-        replaced = `import(${quoted(take(specifier, [wholeEntry]))}).then((m)=>m[${quoted(packageExportName(specifier, wholeEntry))}])`;
+        const whole = how === "node" ? nodeWhole : wholeEntry;
+        replaced = `import(${quoted(take(specifier, [whole]))}).then((m)=>m[${quoted(whole)}])`;
       } else {
         const clause = clauseOf(code.slice(site.importStart, site.importEnd));
-        if (clause === undefined || clause.kind === "all") {
-          throw new RefusedError(reexportsAll(own.name, specifier));
+        if (clause === undefined) {
+          throw new RefusedError(unpointable(own.name, specifier));
         }
+        const read =
+          clause.kind === "names" && !clause.export
+            ? namespaceRead(code, site.importStart, site.importEnd, clause, how)
+            : undefined;
         if (clause.kind === "loads") {
           replaced = `import${quoted(take(specifier, [entryLoads]))}`;
-        } else {
+        } else if (read === undefined) {
+          const names = clause.names.map(([name, local]): [string, string] => [
+            how === "node" ? asNode(name) : name,
+            local,
+          ]);
           const file = take(
             specifier,
-            clause.names.map(([name]) => name)
+            names.map(([name]) => (how === "star" ? maybeName(name) : name))
           );
-          replaced = `${clause.export ? "export" : "import"}{${clause.names
+          replaced = `${clause.export ? "export" : "import"}{${names
             .map(
               ([name, local]) =>
-                `${quoted(packageExportName(specifier, name))} as ${clause.export ? quoted(local) : local}`
+                `${quoted(name)} as ${clause.export ? quoted(local) : local}`
             )
             .join(",")}}from${quoted(file)}`;
+        } else {
+          const file = quoted(
+            take(specifier, [
+              entryLoads,
+              ...read.names.map((name) => maybeName(name)),
+              ...(read.defaulted === undefined ? [] : ["default"]),
+            ])
+          );
+          replaced = `import*as ${read.local} from${file}${
+            read.defaulted === undefined
+              ? ""
+              : `;import{"default" as ${read.defaulted}}from${file}`
+          }`;
         }
       }
       out += code.slice(at, site.importStart) + replaced;
@@ -1755,43 +2004,42 @@ const pointedAtPackages = (
   out += code.slice(at);
   // esbuild's helper for a `require()` it can't bundle reads a `require`
   // in scope, which this module gives (as esm.sh does): each package it
-  // requires as that package's module says CommonJS sees it.
+  // requires as that package's entry says CommonJS sees it, run as it is
+  // called.
   if (required.length === 0 || !out.includes("Dynamic require of")) {
     return out;
   }
   const imports = required.map(
     (specifier, index) =>
-      `import{${quoted(packageExportName(specifier, requireName))} as __required${index}}from${quoted(take(specifier, [requireName]))};`
+      `import{${requireName} as __required${index}}from${quoted(take(specifier, [requireName]))};`
   );
   const cases = required.map(
-    (specifier, index) => `case ${quoted(specifier)}:return __required${index};`
+    (specifier, index) =>
+      `case ${quoted(specifier)}:return __required${index}();`
   );
   return `${imports.join("")}var require=(name)=>{switch(name){${cases.join("")}}throw new Error("Cannot find module "+name)};${out}`;
 };
 
 /**
- * The module of entry `entry` the App's code imports (`names`, what it
- * takes of it), pointing at the names its package's module (`file`)
- * exports of it (`given`): each by the name the App takes it by, and
- * the module run where the App takes it for what it does as it loads. A
- * name the package's module doesn't export is left out: the compiler
- * refuses the App's import of it.
+ * The module of an entry the App's code imports (`names`, what it takes
+ * of it), re-exporting those names from the entry's file (`file`) that
+ * it exports (`given`), and running it where the App imports it for what
+ * it does as it loads. A name the file doesn't export is left out: the
+ * compiler refuses the App's import of it.
  */
 const appModuleOf = (
-  entry: string,
   names: readonly string[],
   file: string,
   given: ReadonlySet<string>
 ): string => {
+  const from = quoted(`./${file}`);
   const pairs = names
-    .filter((name) => given.has(packageExportName(entry, name)))
+    .filter((name) => given.has(name))
     .toSorted()
-    .map(
-      (name) => `${quoted(packageExportName(entry, name))} as ${quoted(name)}`
-    );
+    .map((name) => `${quoted(name)} as ${quoted(name)}`);
   return [
-    ...(names.includes(entryLoads) ? [`import ${quoted(`./${file}`)};`] : []),
-    `export { ${pairs.join(", ")} } from ${quoted(`./${file}`)};`,
+    ...(names.includes(entryLoads) ? [`import ${from};`] : []),
+    `export { ${pairs.join(", ")} } from ${from};`,
   ].join("\n");
 };
 
@@ -1936,178 +2184,182 @@ const byKey = <Value>(
     .map(([at, value]): [string, Value] => [at, value])
     .toSorted(([a], [b]) => (a < b ? -1 : 1));
 
+/** The name an import of `name`, as taken, reads in the entry itself. */
+const readAs = (name: string): string =>
+  name === nodeDefault ? "default" : exportedAs(name);
+
+/** `name`, as taken, as a person reads it in a refusal. */
+const shownAs = (name: string): string =>
+  name === nodeWhole ? wholeEntry : readAs(name);
+
 /**
- * What each entry wanted (`wanted`, the names taken of it) starts from
- * (`start`), or, in `refusals`, why it can't be built: a name a package
- * takes that it surely doesn't export, or what `start` stopped on. A
- * `require()` of an ES module takes its whole namespace. A name only the
- * App takes that it doesn't export is left out (`byApp`).
+ * The names taken of an entry, once each: a name taken through an
+ * `export *` (`maybe`) is left out where it is also taken by name, which
+ * holds it to being there.
  */
-const startsOf = async (
-  wanted: ReadonlyMap<string, Set<string>>,
-  byApp: (entry: string, name: string) => boolean,
-  refusals: Record<string, string[]>,
-  refusalOf: (
-    entry: string,
-    messages: readonly Pick<Message, "text">[]
-  ) => string[],
-  start: (entry: string, names: readonly string[]) => Promise<Start>
-): Promise<Map<string, Start>> => {
-  const starts = new Map<string, Start>();
-  const started = async (
-    entry: string,
-    names: readonly string[]
-  ): Promise<Start | undefined> => {
-    try {
-      return await start(entry, names);
-    } catch (error) {
-      refusals[entry] = refusalOf(entry, failedWith(error));
-      return undefined;
-    }
-  };
-  for (const [entry, names] of wanted) {
-    // oxlint-disable-next-line no-await-in-loop -- one entry after another, each reading its own modules
-    let found = await started(entry, [...names]);
-    if (found !== undefined && !found.commonJs && names.has(requireName)) {
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      found = await started(entry, [
-        ...[...names].filter((name) => name !== requireName),
-        wholeEntry,
-      ]);
-    }
-    const gives = found?.gives;
-    const missing =
-      gives === undefined
-        ? []
-        : [...names].filter(
-            (name) =>
-              name !== entryLoads &&
-              name !== wholeEntry &&
-              name !== requireName &&
-              !gives.includes(name)
-          );
-    const needed = missing.filter((name) => !byApp(entry, name));
-    if (needed.length > 0) {
-      refusals[entry] = lacksFor(entry, needed);
-    } else if (found !== undefined) {
-      for (const name of missing) {
-        names.delete(name);
-      }
-      starts.set(entry, found);
-    }
-  }
-  return starts;
-};
+const takenOnce = (names: readonly string[]): Set<string> =>
+  new Set(
+    names.filter((name) => !isMaybe(name) || !names.includes(exportedAs(name)))
+  );
 
 /**
  * What a failed build of the package says to change, by its `messages`,
- * and whether they say so: an entry whose stand-in names what it lacks is
- * built whole, its names then read off the entry itself; a name the
- * package's module re-exports that an entry taken whole doesn't export
- * is left out where only the App takes it (`byApp`), its entry refused
- * (`refusals`) where a package does.
+ * if they are all about the modules standing in for its entries
+ * (`starts`), and the entries to start again: one that traced its names
+ * is built `whole`, its names read off the entry itself; one built whole
+ * that lacks a name has it left out where only the App takes it
+ * (`byApp`), `absent` where a package takes it through an `export *`,
+ * and is refused (`refusals`) where a package takes it by name.
  */
 const afterFailure = (
   messages: readonly Pick<Message, "text" | "location">[],
   starts: Map<string, Start>,
   wanted: ReadonlyMap<string, Set<string>>,
   byApp: (entry: string, name: string) => boolean,
-  refusals: Record<string, string[]>
-): boolean => {
-  const lacking = [...starts].filter(
-    ([entry, { narrowed }]) =>
-      narrowed &&
-      messages.some(({ location }) => location?.file === `facade:${entry}`)
-  );
-  const inFacades = messages.filter(({ location }) =>
-    lacking.some(([entry]) => location?.file === `facade:${entry}`)
-  );
-  const names = messages.flatMap(({ text, location }) => {
-    const name =
-      location?.file === `${packageStart}:${packageStart}`
-        ? unexported(text)
-        : undefined;
-    return name === undefined ? [] : [name];
-  });
-  if (
-    lacking.length > 0 &&
-    inFacades.length + names.length === messages.length
-  ) {
-    for (const [entry] of lacking) {
-      starts.set(entry, { narrowed: false, commonJs: false });
+  refusals: Record<string, string[]>,
+  absent: Map<string, Set<string>>,
+  wholes: Set<string>
+): string[] | undefined => {
+  const again: string[] = [];
+  let placed = 0;
+  for (const [entry, start] of starts) {
+    const said = messages.filter(
+      ({ location }) => location?.file === `facade:${entry}`
+    );
+    const lacking = said.flatMap(({ text }) => {
+      const name = unexported(text);
+      return name === undefined ? [] : [name];
+    });
+    placed += said.length;
+    if (said.length === 0) {
+      continue;
     }
-    return true;
-  }
-  if (names.length > 0 && names.length === messages.length) {
-    for (const [entry, given] of wanted) {
-      const needed = names.filter(
-        (name) => given.has(name) && !byApp(entry, name)
-      );
-      if (needed.length > 0) {
-        refusals[entry] = lacksFor(entry, needed);
-        starts.delete(entry);
+    if (!start.whole) {
+      wholes.add(entry);
+      again.push(entry);
+      continue;
+    }
+    const given = wanted.get(entry) ?? new Set<string>();
+    const lacks = [...given].filter(
+      (name) => !isHow(name) && lacking.includes(readAs(name))
+    );
+    const needed = lacks.filter(
+      (name) => !isMaybe(name) && !byApp(entry, name)
+    );
+    if (lacking.length < said.length) {
+      return undefined;
+    }
+    if (needed.length > 0) {
+      refusals[entry] = lacksFor(entry, needed.map(shownAs));
+      starts.delete(entry);
+      continue;
+    }
+    const blanks = absent.get(entry) ?? new Set<string>();
+    absent.set(entry, blanks);
+    for (const name of lacks) {
+      if (isMaybe(name)) {
+        blanks.add(exportedAs(name));
       } else {
-        for (const name of names) {
-          given.delete(name);
-        }
+        given.delete(name);
       }
     }
-    return true;
+    again.push(entry);
   }
-  return false;
+  return placed === messages.length && placed > 0 ? again : undefined;
 };
 
-/** The entries of `starts` whose build alone (`attempt`) fails, each with what it threw. */
-const failingAlone = async (
-  starts: ReadonlyMap<string, Start>,
-  attempt: (only: ReadonlyMap<string, Start>) => Promise<unknown>
-): Promise<Map<string, unknown>> => {
-  const failing = new Map<string, unknown>();
-  for (const [entry, start] of starts) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- one entry after another, each its own build
-      await attempt(new Map([[entry, start]]));
-    } catch (error) {
-      failing.set(entry, error);
-    }
+/**
+ * The most esbuild builds one package's build runs: its first; again with
+ * the modules standing in for its entries rebuilt whole, then with the
+ * names those lack dealt with (`afterFailure`); and once more without the
+ * entries a failure is traced to. Every one within the one call.
+ */
+const maxAttempts = 4;
+
+/**
+ * Refuses the entries of `starts` a failure (`messages`) is about
+ * (`failing`, each with what was said of it), or all of them where it
+ * names none or every one: each by `refusalOf`, given what was said of
+ * it, or nothing where the package is past the limits only with all its
+ * entries together, as it is then too large to use whatever is taken of
+ * each.
+ */
+const refuseAfter = (
+  failing: ReadonlyMap<string, Pick<Message, "text" | "location">[]>,
+  messages: readonly Pick<Message, "text" | "location">[],
+  starts: Map<string, Start>,
+  refusals: Record<string, string[]>,
+  refusalOf: (
+    entry: string,
+    said: readonly Pick<Message, "text">[] | undefined
+  ) => string[]
+): void => {
+  const all = failing.size === 0 || failing.size === starts.size;
+  const jointly =
+    failing.size === 0 &&
+    starts.size > 1 &&
+    messages.some(({ text }) => text === pastLimits);
+  for (const entry of all ? [...starts.keys()] : failing.keys()) {
+    refusals[entry] = refusalOf(
+      entry,
+      jointly ? undefined : (failing.get(entry) ?? messages)
+    );
+    starts.delete(entry);
   }
-  return failing;
 };
 
-/** The entries refused after a failure: those that fail alone (`failing`), or, where none does, every entry of `starts`. */
-const refusalsFor = (
-  failing: ReadonlyMap<string, unknown>,
-  starts: ReadonlyMap<string, Start>
-): string[] => [...(failing.size > 0 ? failing.keys() : starts.keys())];
+/**
+ * The most entries a package's build past the limits builds each alone,
+ * once, to tell which are past them on their own: more are refused
+ * together, as one build past them. Each such build is no larger than
+ * the one that failed, all within the one call.
+ */
+const maxAlone = 3;
 
 /**
  * The answer of package `own`'s build that made `output`: its files, each
- * import of another package pointed at that package's module
+ * import of another package pointed at that package's entry's file
  * (`pointedAtPackages`), and what it takes of each; the module of each
- * entry the App imports (`appModuleOf`); and why each entry that isn't
- * built isn't (`refusals`). A file that imports what a build can't point
- * refuses every entry built.
+ * entry the App imports (`appModuleOf`, on its file, `files`); and why
+ * each entry that isn't built isn't (`refusals`). A file that imports
+ * what a build can't point refuses every entry built.
  */
 const answerOf = async (
   own: LockedPackage,
   target: PackageTarget,
-  main: string,
   output: readonly { path: string; text: string }[],
   required: readonly string[],
   starts: ReadonlyMap<string, Start>,
+  files: ReadonlyMap<string, string>,
   wanted: ReadonlyMap<string, ReadonlySet<string>>,
   app: PackageImports,
   byApp: (entry: string, name: string) => boolean,
   refusals: Record<string, string[]>
 ): Promise<PackageBuildAnswer> => {
-  const files = new Map(
+  const specifiers = new Set(required);
+  for (const { text } of output) {
+    for (const { specifier } of parseModule(text)[0]) {
+      if (typeof specifier === "string" && !isKept(specifier, target)) {
+        specifiers.add(unmarked(specifier).specifier);
+      }
+    }
+  }
+  const theirs = new Map(
     await Promise.all(
-      Object.entries(own.dependencies).map(
-        async ([name, version]): Promise<[string, string]> => [
-          `${name}@${version}`,
-          await packageFileOf(`${name}@${version}`),
-        ]
-      )
+      [...specifiers].flatMap((specifier) => {
+        const name = entryPackage(specifier);
+        const version = Object.hasOwn(own.dependencies, name)
+          ? own.dependencies[name]
+          : undefined;
+        return version === undefined
+          ? []
+          : [
+              (async (): Promise<[string, string]> => [
+                specifier,
+                await entryFileOf(`${name}@${version}`, specifier),
+              ])(),
+            ];
+      })
     )
   );
   const imports = new Map<string, Map<string, Set<string>>>();
@@ -2117,7 +2369,7 @@ const answerOf = async (
       chunks[path] = pointedAtPackages(
         text,
         own,
-        files,
+        theirs,
         required,
         target,
         imports
@@ -2138,26 +2390,34 @@ const answerOf = async (
       imports: {},
     };
   }
-  const given = new Set(
-    parseModule(chunks[main] ?? "")[1].flatMap((each) =>
-      each.type === "reexport-all" ? [] : [each.name]
-    )
-  );
-  return {
-    ok: true,
-    modules: Object.fromEntries(
-      byKey(Object.keys(app).map((entry) => [entry, entry] as const))
-        .filter(([entry]) => starts.has(entry))
-        .map(([entry]) => [
+  const modules = byKey(
+    Object.keys(app).map((entry) => [entry, entry] as const)
+  )
+    .filter(([entry]) => starts.has(entry))
+    .flatMap(([entry]): [string, string][] => {
+      const file = files.get(entry);
+      if (file === undefined) {
+        return [];
+      }
+      const given = new Set(
+        parseModule(chunks[file] ?? "")[1].flatMap((each) =>
+          each.type === "reexport-all" ? [] : [each.name]
+        )
+      );
+      return [
+        [
           entry,
           appModuleOf(
-            entry,
             [...(wanted.get(entry) ?? [])].filter((name) => byApp(entry, name)),
-            main,
+            file,
             given
           ),
-        ])
-    ),
+        ],
+      ];
+    });
+  return {
+    ok: true,
+    modules: Object.fromEntries(modules),
     chunks,
     refused: Object.fromEntries(byKey(Object.entries(refusals))),
     imports: Object.fromEntries(
@@ -2176,26 +2436,29 @@ const answerOf = async (
  * its entries the App or another package imports down to what they take
  * of it (`taken`; `app`, what the App's own code takes), from the
  * package as stored, reading only the files it loads, into one ES module
- * (`packageFileOf`, the same file in every build of it) and the chunks it
- * loads as it runs (`import()`), as esm.sh builds each package with
- * `?exports=`: the code its entries share is in it once, so a package's
- * state (a React context, a registry) is the same whichever entry
- * reaches it.
+ * per entry (`entryFileOf`, the same file in every build of it) and the
+ * chunks they share or load as they run, as esm.sh builds each package
+ * with `?exports=`: the code its entries share is in a chunk once, so a
+ * package's state (a React context, a registry) is the same whichever
+ * entry reaches it, and an entry runs only where something imports it,
+ * in the order the imports say.
  *
  * Every other package it imports is left to that package's own build,
- * the import pointed at its module (`pointedAtPackages`), so a build
- * loads one package and the memory it takes is that package's, never the
- * set the App uses. What it takes of each is answered (`imports`), for
- * the caller to build that package down to it. In a page, React and
- * React DOM are the kit's, never built.
+ * the import pointed at its entry's file (`pointedAtPackages`), so a
+ * build loads one package and the memory it takes is that package's,
+ * never the set the App uses. What it takes of each is answered
+ * (`imports`), for the caller to build that package down to it. In a
+ * page, React and React DOM are the kit's, never built.
  *
  * Answered too: each entry the App imports as a module of its own
- * (`modules`), re-exporting what the App takes from the package's module;
+ * (`modules`), re-exporting what the App takes from the entry's file;
  * and why each entry that can't be built isn't (`refused`): one that
  * can't run here (a page's chart in an isolate), takes a name a package
  * needs that it doesn't export, or a package past what a build loads
- * (`packageLimits`). A failure no entry alone causes refuses the rest of
- * the package with it: its build is one.
+ * (`packageLimits`). A failure is traced to the entries whose modules it
+ * is about, which are refused, and the rest built again, once; one that
+ * can't be traced, and the package past what a build loads, refuse every
+ * entry: its build is one.
  */
 export const buildPackage = async (
   lock: GraspLock,
@@ -2223,9 +2486,10 @@ export const buildPackage = async (
     plugin,
     resolve,
     specifierOf,
+    elsewhereOf,
     facades,
-    packageModule,
     required,
+    reaching,
     resolving,
   } = lockPlugin(lock, own, packages, readFile, target);
   const resolveReading: ResolveReading = async (...args) =>
@@ -2237,11 +2501,14 @@ export const buildPackage = async (
   const wanted = new Map(
     byKey(Object.entries(taken)).map(([entry, names]) => [
       entry,
-      new Set(names),
+      takenOnce(names),
     ])
   );
   const byApp = (entry: string, name: string): boolean =>
     Object.hasOwn(app, entry) && (app[entry]?.includes(name) ?? false);
+  const absent = new Map<string, Set<string>>();
+  const wholes = new Set<string>();
+  const starts = new Map<string, Start>();
   const refusalOf = (
     entry: string,
     messages: readonly Pick<Message, "text">[]
@@ -2250,42 +2517,80 @@ export const buildPackage = async (
       return [tooLargeSentence(own.name)];
     }
     return messages.some(({ text }) => text === pastLimits)
-      ? [tooLarge(own.name, entry, [...(wanted.get(entry) ?? [])])]
+      ? [
+          tooLarge(
+            own.name,
+            entry,
+            [...(wanted.get(entry) ?? [])],
+            starts.get(entry)
+          ),
+        ]
       : refusalsOf(messages);
   };
-  const starts = await startsOf(
-    wanted,
-    byApp,
-    refusals,
-    refusalOf,
-    async (entry, names) =>
-      await startOf(
+  /** Starts `entry`'s build, or refuses it: what it can't start from, or a name a package takes that it surely lacks. */
+  const begin = async (entry: string): Promise<void> => {
+    const names = wanted.get(entry) ?? new Set<string>();
+    let found: Start;
+    try {
+      found = await startOf(
         entry,
-        names,
+        [...names],
+        absent.get(entry) ?? new Set(),
+        wholes.has(entry),
         resolveReading,
-        specifierOf,
+        { specifierOf, elsewhereOf },
         packages,
         readFile
-      )
+      );
+    } catch (error) {
+      refusals[entry] = refusalOf(entry, failedWith(error));
+      starts.delete(entry);
+      return;
+    }
+    const missing = [...names].filter(
+      (name) => !isHow(name) && !found.gives.includes(name)
+    );
+    const needed = missing.filter((name) => !byApp(entry, name));
+    if (needed.length > 0) {
+      refusals[entry] = lacksFor(entry, needed.map(shownAs));
+      starts.delete(entry);
+      return;
+    }
+    for (const name of missing) {
+      names.delete(name);
+    }
+    starts.set(entry, found);
+  };
+  for (const entry of wanted.keys()) {
+    // oxlint-disable-next-line no-await-in-loop -- one entry after another, each reading its own modules
+    await begin(entry);
+  }
+  const files = new Map(
+    await Promise.all(
+      [...wanted.keys()].map(async (entry): Promise<[string, string]> => [
+        entry,
+        await entryFileOf(key, entry),
+      ])
+    )
   );
-  const main = await packageFileOf(key);
+  const chunkNames = `${await packageChunkNameOf(key)}[hash]`;
   /** The package built from `only` of its entries, or what esbuild threw. */
   const attempt = async (
     only: ReadonlyMap<string, Start>
   ): Promise<{ path: string; text: string }[]> => {
     facades.clear();
-    for (const [entry, { facade }] of only) {
-      if (facade !== undefined) {
-        facades.set(entry, facade);
-      }
+    for (const [entry, { text }] of only) {
+      facades.set(entry, text);
     }
-    packageModule.text = packageModuleOf(wanted, only);
     const { outputFiles } = await build({
-      entryPoints: [{ in: packageStart, out: main.slice(0, -".js".length) }],
+      entryPoints: [...only.keys()].map((entry) => ({
+        in: entry,
+        out: (files.get(entry) ?? "").slice(0, -".js".length),
+      })),
       bundle: true,
       splitting: true,
       outdir: "/",
-      chunkNames: `${packageChunkPrefix}[hash]`,
+      chunkNames,
       format: "esm",
       platform: "neutral",
       minify: true,
@@ -2299,38 +2604,84 @@ export const buildPackage = async (
       text,
     }));
   };
+  /**
+   * The entries a failure (`messages`) is about, each with what it said
+   * of them: those whose modules it is about (`reaching`); or, past the
+   * limits, which no module is about, those that fail built alone, where
+   * there are few enough to build each (`maxAlone`). None where it can't
+   * tell.
+   */
+  const failingFor = async (
+    messages: readonly Pick<Message, "text" | "location">[]
+  ): Promise<Map<string, Pick<Message, "text" | "location">[]>> => {
+    const failing = new Map<string, Pick<Message, "text" | "location">[]>();
+    if (!messages.some(({ text }) => text === pastLimits)) {
+      for (const entry of starts.keys()) {
+        const reached = reaching(entry);
+        const said = messages.filter(
+          ({ location }) => location !== null && reached.has(location.file)
+        );
+        if (said.length > 0) {
+          failing.set(entry, said);
+        }
+      }
+      return failing;
+    }
+    if (starts.size > maxAlone) {
+      return failing;
+    }
+    for (const [entry, start] of starts) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one entry after another, each its own build
+        await attempt(new Map([[entry, start]]));
+      } catch (error) {
+        failing.set(entry, failedWith(error));
+      }
+    }
+    return failing;
+  };
   let output: { path: string; text: string }[] | undefined;
   let split = false;
-  while (output === undefined && starts.size > 0 && !broken()) {
+  for (
+    let attempts = 1;
+    output === undefined && starts.size > 0 && !broken();
+    attempts += 1
+  ) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- built again only for what the last build said
       output = await attempt(starts);
     } catch (error) {
       const messages = failedWith(error);
-      if (!afterFailure(messages, starts, wanted, byApp, refusals)) {
-        // What fails no entry alone causes is the package's: every entry
-        // is refused. Else each entry that fails alone is refused, and the
-        // rest built again, once.
+      const again =
+        attempts < maxAttempts
+          ? afterFailure(
+              messages,
+              starts,
+              wanted,
+              byApp,
+              refusals,
+              absent,
+              wholes
+            )
+          : undefined;
+      if (again === undefined) {
+        // The entries it is about are refused, the rest built again,
+        // once; where it can't tell, or the rest fail again, all are.
         const failing =
-          split || starts.size === 1
-            ? new Map<string, unknown>()
-            : // oxlint-disable-next-line no-await-in-loop -- once, each entry alone
-              await failingAlone(starts, attempt);
+          split || attempts >= maxAttempts
+            ? new Map<string, Pick<Message, "text" | "location">[]>()
+            : // oxlint-disable-next-line no-await-in-loop -- once
+              await failingFor(messages);
         split = true;
-        // Past the limits only beside the package's other entries: the
-        // package is too large to use, whatever is taken of each.
-        const jointly =
-          failing.size === 0 &&
-          starts.size > 1 &&
-          messages.some(({ text }) => text === pastLimits);
-        for (const entry of refusalsFor(failing, starts)) {
-          refusals[entry] = jointly
+        refuseAfter(failing, messages, starts, refusals, (entry, said) =>
+          said === undefined
             ? [tooLargeSentence(own.name)]
-            : refusalOf(
-                entry,
-                failing.has(entry) ? failedWith(failing.get(entry)) : messages
-              );
-          starts.delete(entry);
+            : refusalOf(entry, said)
+        );
+      } else {
+        for (const entry of again) {
+          // oxlint-disable-next-line no-await-in-loop -- one entry after another, as above
+          await begin(entry);
         }
       }
     }
@@ -2342,10 +2693,10 @@ export const buildPackage = async (
   return await answerOf(
     own,
     target,
-    main,
     output ?? [],
     [...required].toSorted(),
     starts,
+    files,
     wanted,
     app,
     byApp,

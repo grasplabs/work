@@ -377,9 +377,12 @@ const smallerPackage = "Choose a smaller package, or one that does less.";
 export const tooLargeSentence = (name: string): string =>
   `${name} is too large to use in an App. ${smallerPackage}`;
 
-/** Whether `text` is a `tooLargeSentence`, of any package. */
+/** Whether `text` is a `tooLargeSentence` or a `tooLargeThroughSentence`, of any package. */
 export const isTooLargeSentence = (text: string): boolean =>
   /^\S+ is too large to use in an App\. Choose a smaller package, or one that does less\.$/u.test(
+    text
+  ) ||
+  /^\S+ needs \S+, which is too large to use in an App\. Import fewer names from \S+, or choose a lighter package than \S+\.$/u.test(
     text
   );
 
@@ -405,6 +408,17 @@ export const entryPackage = (entry: string): string => {
     ? segments.slice(0, 2).join("/")
     : (segments[0] ?? entry);
 };
+
+/**
+ * Why the App's import of `entry` can't be built where it needs package
+ * `dependency`, which is too large to use: what the agent can do about
+ * the import it wrote.
+ */
+export const tooLargeThroughSentence = (
+  dependency: string,
+  entry: string
+): string =>
+  `${entry} needs ${dependency}, which is too large to use in an App. Import fewer names from ${entry}, or choose a lighter package than ${entryPackage(entry)}.`;
 
 /**
  * The modules of React and React DOM the kit provides, by specifier: a
@@ -613,10 +627,10 @@ export const moduleExportNameOf = (node: unknown): string | undefined => {
 };
 
 /**
- * What a package build's files start with: its one module
- * (`packageFileOf`), and the chunks it loads only as it runs
- * (`import()`), named for a hash of their content. No entry's file can
- * start with it, as no entry does.
+ * What a package build's files start with: each entry's module
+ * (`entryFileOf`), and the chunks its entries share or load only as they
+ * run (`import()`, `packageChunkNameOf`). No App entry's file can start
+ * with it, as no entry does.
  */
 export const packageChunkPrefix = "~";
 
@@ -624,13 +638,28 @@ export const packageChunkPrefix = "~";
 const packageChunkSchema = z.string().regex(/^~[A-Z0-9]{1,32}\.js$/u);
 
 /**
- * The file of package version `key`'s one module (`name@version`), the
- * same in every build of it: `~P` and the first 16 hex digits, upper
- * case, of the key's SHA-256. Other packages' modules import it by it.
+ * The file of entry `entry` of package version `key` (`name@version`),
+ * the same in every build of it: `~E` and the first 16 hex digits, upper
+ * case, of the SHA-256 of both. Other packages' files import it by it.
  */
-export const packageFileOf = async (key: string): Promise<string> => {
+export const entryFileOf = async (
+  key: string,
+  entry: string
+): Promise<string> => {
+  const hash = await sha256Hex(`${key}\0${entry}`);
+  return `${packageChunkPrefix}E${hash.slice(0, 16).toUpperCase()}.js`;
+};
+
+/**
+ * What the chunks of package version `key`'s builds are named with, before
+ * the hash of their content: `~C` and the first 8 hex digits, upper case,
+ * of the key's SHA-256, so two packages' chunks are never one file, even
+ * where their code is the same (two versions of one package, each its
+ * own state).
+ */
+export const packageChunkNameOf = async (key: string): Promise<string> => {
   const hash = await sha256Hex(key);
-  return `${packageChunkPrefix}P${hash.slice(0, 16).toUpperCase()}.js`;
+  return `${packageChunkPrefix}C${hash.slice(0, 8).toUpperCase()}`;
 };
 
 /**
@@ -699,26 +728,45 @@ export type PackageStoreAnswer = z.infer<typeof packageStoreAnswerSchema>;
 
 /**
  * What the builder answers a build of one package version with: its
- * files (`chunks`: its one module, `packageFileOf` its key, and the
- * chunks it loads as it runs), which import each other and the other
- * packages' modules by file (`./<file>`); the module of each of its
+ * files (`chunks`: each entry's module, `entryFileOf`, and the chunks they
+ * share or load as they run), which import each other and the other
+ * packages' entries by file (`./<file>`); the module of each of its
  * entries the App imports (`modules`), which re-exports what the App
- * takes of it from that one module; why each entry that doesn't build
+ * takes of it from that entry's file; why each entry that doesn't build
  * for its target doesn't; and what it takes of each package it imports
- * (`imports`, by package key), which that package's build is to give.
- * Or the stored packages it read back other than they were stored
- * (`corrupt`), of which it used nothing.
+ * (`imports`, by package key, then entry), which that package's build is
+ * to give. Or the stored packages it read back other than they were
+ * stored (`corrupt`), of which it used nothing.
  */
+/**
+ * The most names a package's build says it takes of one entry of
+ * another, and entries of one package (`imports`): far past any
+ * package's imports, so what core holds of an answer is bounded.
+ */
+const packageImportNames = 10_000;
+const packageImportEntries = 1000;
+
 export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
   z.strictObject({
     ok: z.literal(true),
     modules: z.record(packageEntrySchema, z.string()),
     chunks: z.record(packageChunkSchema, z.string()),
     refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
-    imports: z.record(
-      z.string().max(512),
-      z.record(packageEntrySchema, z.array(z.string()))
-    ),
+    imports: z
+      .record(
+        z.string().max(512),
+        z.record(
+          packageEntrySchema,
+          z.array(z.string().max(1024)).max(packageImportNames)
+        )
+      )
+      .refine(
+        (imports) =>
+          Object.keys(imports).length <= dependencyMaxPackages &&
+          Object.values(imports).every(
+            (entries) => Object.keys(entries).length <= packageImportEntries
+          )
+      ),
   }),
   z.strictObject({
     ok: z.literal(false),
