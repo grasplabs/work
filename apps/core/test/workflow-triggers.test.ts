@@ -152,6 +152,7 @@ describe("an independent workflow's triggers over /rpc", () => {
         events: null,
         eventAction: null,
         eventDescription: null,
+        eventChanged: false,
       },
       nextAtIsAhead: true,
       listed: [trigger],
