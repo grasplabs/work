@@ -170,6 +170,7 @@ describe("a page's imports", () => {
         plain: 'export{"format" as "format"}from"./~PPLAIN.js";',
       },
       chunks: {},
+      aliases: {},
       refused: {},
     };
     const imported = {
@@ -234,6 +235,7 @@ describe("why an approved package's entry can't build", () => {
       graphHash: "c".repeat(64),
       modules: {},
       chunks: {},
+      aliases: {},
       refused: {
         grid: [tooLargeSentence("grid")],
         chart: ["chart imports fs, which a page doesn't have."],

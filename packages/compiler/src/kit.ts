@@ -331,9 +331,10 @@ export const graphsOfModules = (names: Iterable<string>): string[] => [
  * Where core hands an App's page or server build its approved packages,
  * each built for where it runs (packages/build.ts in core), as JSON `{
  * graphHash, modules: { [entry]: code }, chunks: { [file]: code },
- * refused: { [entry]: reasons } }`: the module of each entry the App
- * imports, which re-exports what the App takes of it from its package's
- * module, and every package's files; never an App file, and part of
+ * aliases: { [file]: file }, refused: { [entry]: reasons } }`: the module
+ * of each entry the App imports, which re-exports what the App takes of
+ * it from the file that holds it, every package's files, and the entry
+ * files a package's one module holds; never an App file, and part of
  * what the build is cached by, as every file is.
  */
 export const packageModulesFile = ".grasp/package-modules.json";
@@ -351,6 +352,8 @@ export interface BundledPackages {
   modules: Record<string, string>;
   /** Each package's files, by file (`./<file>`, as they import each other). */
   chunks: Record<string, string>;
+  /** Each entry file a package's one module holds, by the file other files import it by. */
+  aliases: Record<string, string>;
   /** Why each entry that can't run where the build is for doesn't, as the package builder said. */
   refused: Record<string, string[]>;
 }
@@ -436,6 +439,7 @@ export const bundledPackagesOf = (
     graphHash,
     modules: textsOf(modules),
     chunks: textsOf(Reflect.get(value, "chunks")),
+    aliases: textsOf(Reflect.get(value, "aliases")),
     refused: refusedOf(Reflect.get(value, "refused")),
   };
 };
@@ -468,7 +472,14 @@ export const packageFilesOf = (
   const flat = (file: string) => packageFileModule(file, bundled.graphHash);
   return {
     files: new Map(built.map(([file, code]) => [flat(file), code])),
-    siblings: new Map(built.map(([file]) => [`./${file}`, flat(file)])),
+    // An entry file its package's one module holds is that module, loaded
+    // once whichever entry file another imports it by.
+    siblings: new Map([
+      ...built.map(([file]): [string, string] => [`./${file}`, flat(file)]),
+      ...Object.entries(bundled.aliases)
+        .filter(([, holder]) => Object.hasOwn(bundled.chunks, holder))
+        .map(([file, holder]): [string, string] => [`./${file}`, flat(holder)]),
+    ]),
   };
 };
 

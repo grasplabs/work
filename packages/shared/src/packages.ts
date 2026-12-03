@@ -651,6 +651,19 @@ export const entryFileOf = async (
 };
 
 /**
+ * The file of package version `key`'s one module, the same in every
+ * build of it: `~P` and the first 16 hex digits, upper case, of the
+ * key's SHA-256. It holds each entry its package says has no side effects
+ * (the others have files of their own, `entryFileOf`); other packages'
+ * files import such an entry by its entry's file all the same, which a
+ * build's `aliases` say it holds.
+ */
+export const packageFileOf = async (key: string): Promise<string> => {
+  const hash = await sha256Hex(key);
+  return `${packageChunkPrefix}P${hash.slice(0, 16).toUpperCase()}.js`;
+};
+
+/**
  * What the chunks of package version `key`'s builds are named with, before
  * the hash of their content: `~C` and the first 8 hex digits, upper case,
  * of the key's SHA-256, so two packages' chunks are never one file, even
@@ -728,9 +741,11 @@ export type PackageStoreAnswer = z.infer<typeof packageStoreAnswerSchema>;
 
 /**
  * What the builder answers a build of one package version with: its
- * files (`chunks`: each entry's module, `entryFileOf`, and the chunks they
- * share or load as they run), which import each other and the other
- * packages' entries by file (`./<file>`); the module of each of its
+ * files (`chunks`: its one module, `packageFileOf`, holding its entries
+ * free of side effects, each other entry's own, `entryFileOf`, and the
+ * chunks they share or load as they run), which import each other and
+ * the other packages' entries by file (`./<file>`); the entry files its
+ * one module holds (`aliases`, entry file to that module); the module of each of its
  * entries the App imports (`modules`), which re-exports what the App
  * takes of it from that entry's file; why each entry that doesn't build
  * for its target doesn't; and what it takes of each package it imports
@@ -751,6 +766,7 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
     ok: z.literal(true),
     modules: z.record(packageEntrySchema, z.string()),
     chunks: z.record(packageChunkSchema, z.string()),
+    aliases: z.record(packageChunkSchema, packageChunkSchema),
     refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
     imports: z
       .record(

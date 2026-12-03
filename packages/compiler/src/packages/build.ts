@@ -51,6 +51,7 @@ import {
   megabytes,
   entryFileOf,
   packageChunkNameOf,
+  packageFileOf,
   packageLimits,
   tooLargeSentence,
   wholeEntry,
@@ -628,6 +629,7 @@ const lockPlugin = (
   specifierOf: (at: Located) => string;
   elsewhereOf: (found: Elsewhere) => string;
   facades: Map<string, string>;
+  startModules: Map<string, string>;
   required: ReadonlySet<string>;
   reaching: (entry: string) => Set<string>;
   resolving: <Answer>(run: () => Answer) => Promise<Answer>;
@@ -648,6 +650,7 @@ const lockPlugin = (
   const standIns = new Map<string, Located>();
   const starredIns = new Map<string, Elsewhere>();
   const facades = new Map<string, string>();
+  const startModules = new Map<string, string>();
   const specifierOf = (at: Located): string => {
     const specifier = `\0${at.key}/${at.file}`;
     standIns.set(specifier, at);
@@ -986,9 +989,15 @@ const lockPlugin = (
           edge(
             `${namespace}:${importer}`,
             await resolving(() => {
-              // An entry: the module standing in for it.
+              // A module a build starts from (`startModules`), and the
+              // entries it re-exports: the modules standing in for them.
               if (kind === "entry-point") {
-                return { path, namespace: "facade" };
+                return { path, namespace: "start" };
+              }
+              if (namespace === "start") {
+                return facades.has(path)
+                  ? { path, namespace: "facade" }
+                  : refused(`Nothing stands in for ${path}.`);
               }
               const standIn =
                 namespace === "facade" ? standIns.get(path) : undefined;
@@ -1015,6 +1024,10 @@ const lockPlugin = (
             })
           )
       );
+      on.onLoad({ filter: anything, namespace: "start" }, ({ path }) => ({
+        contents: startModules.get(path) ?? "",
+        loader: "js",
+      }));
       on.onLoad({ filter: anything, namespace: "facade" }, ({ path }) => ({
         contents: facades.get(path) ?? "",
         loader: "js",
@@ -1072,6 +1085,7 @@ const lockPlugin = (
     specifierOf,
     elsewhereOf,
     facades,
+    startModules,
     required,
     reaching,
     resolving,
@@ -1604,6 +1618,13 @@ const moduleFacade = async (
 /** What a build of an entry starts from: the module standing in for it, and what it says of itself. */
 interface Start extends Facade {
   commonJs: boolean;
+  /**
+   * Whether its package says the entry's module has no side effects and
+   * nothing takes it for what it does as it loads: where it runs, and
+   * when, is then nothing anyone can tell, so it shares its package's one
+   * module with the others like it (`packageFileOf`).
+   */
+  free: boolean;
   /** Whether its names are re-exported from the entry itself (`moduleFacade`'s `whole`). */
   whole: boolean;
 }
@@ -1630,6 +1651,7 @@ const startOf = async (
   if (resolved.errors !== undefined && resolved.errors.length > 0) {
     throw new RefusedError(resolved.errors.map(({ text }) => text).join(" "));
   }
+  const free = resolved.sideEffects === false && !names.includes(entryLoads);
   const read = await sourceOf(resolved, readFile);
   if (read !== undefined && !isModule(read.source)) {
     return {
@@ -1638,6 +1660,7 @@ const startOf = async (
       traced: false,
       commonJs: true,
       whole: true,
+      free,
     };
   }
   // JSON, or a module this can't read: its names from the entry itself.
@@ -1652,7 +1675,12 @@ const startOf = async (
     packages,
     readFile
   );
-  return { ...facade, commonJs: false, whole: whole || read === undefined };
+  return {
+    ...facade,
+    commonJs: false,
+    whole: whole || read === undefined,
+    free,
+  };
 };
 
 /**
@@ -1846,6 +1874,61 @@ const unmarked = (
     : { specifier: marked, how: "plain" };
 };
 
+const utf8Bytes = new TextEncoder();
+
+/**
+ * What names of a package's build start with that stand for an entry's
+ * name other than the name itself (`packageExportName`).
+ */
+const qualifiedMark = "$$";
+
+/**
+ * The name `name` of entry `entry` has in its package's build: a name of
+ * the root entry as it is, unless it starts with `qualifiedMark`; any
+ * other as the mark, the entry's subpath in hex (none for the root), `$`
+ * and the name. No two entries' names meet where they share a module
+ * (`packageFileOf`), whatever names they export: a qualified name's
+ * third character is a hex digit for a subpath, `$` for the root, and a
+ * root name as it is never starts with the mark. An identifier's
+ * characters, as esbuild takes a name through any module as one.
+ */
+export const packageExportName = (entry: string, name: string): string => {
+  const subpath = entry.slice(entryPackage(entry).length + 1);
+  if (subpath === "" && !name.startsWith(qualifiedMark)) {
+    return name;
+  }
+  const hex = [...utf8Bytes.encode(subpath)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return `${qualifiedMark}${hex}$${name}`;
+};
+
+/** The name a module standing in for an entry exports name `name`, as taken, by. */
+const givenAs = (name: string): string =>
+  isMaybe(name) ? exportedAs(name) : name;
+
+/**
+ * The module a build starts from for `entries` (each with what it gives
+ * of what is taken, `Start.gives`, and whether it is taken for what it
+ * does as it loads): each name re-exported from the module standing in
+ * for its entry under its name in the package's build
+ * (`packageExportName`), each entry run in its order.
+ */
+const startModuleOf = (
+  entries: readonly (readonly [string, readonly string[], boolean])[]
+): string =>
+  entries
+    .flatMap(([entry, gives, loads]) => [
+      ...(loads ? [`import ${quoted(entry)};`] : []),
+      ...[
+        ...new Set(gives.filter((name) => name !== entryLoads).map(givenAs)),
+      ].map(
+        (name) =>
+          `export { ${quoted(name)} as ${quoted(packageExportName(entry, name))} } from ${quoted(entry)};`
+      ),
+    ])
+    .join("\n");
+
 /** What a module Node runs as an ES module takes as name `name`. */
 const asNode = (name: string): string => {
   if (name === "default") {
@@ -1890,7 +1973,11 @@ const namespaceRead = (
     const name = /^\??\.(?<name>[A-Za-z_$][\w$]*)/u.exec(
       rest.slice(use.index + local.length)
     )?.groups?.name;
-    if (name === undefined || (how === "node" && name === "default")) {
+    if (
+      name === undefined ||
+      name.startsWith(qualifiedMark) ||
+      (how === "node" && name === "default")
+    ) {
       return undefined;
     }
     names.add(name);
@@ -1955,14 +2042,18 @@ const pointedAtPackages = (
       let replaced: string;
       if (site.type === "dynamic") {
         const whole = how === "node" ? nodeWhole : wholeEntry;
-        replaced = `import(${quoted(take(specifier, [whole]))}).then((m)=>m[${quoted(whole)}])`;
+        replaced = `import(${quoted(take(specifier, [whole]))}).then((m)=>m[${quoted(packageExportName(specifier, whole))}])`;
       } else {
         const clause = clauseOf(code.slice(site.importStart, site.importEnd));
         if (clause === undefined) {
           throw new RefusedError(unpointable(own.name, specifier));
         }
+        // Names read off a namespace are its root entry's own, as only
+        // they are named as they are in the package's build.
         const read =
-          clause.kind === "names" && !clause.export
+          clause.kind === "names" &&
+          !clause.export &&
+          entryPackage(specifier) === specifier
             ? namespaceRead(code, site.importStart, site.importEnd, clause, how)
             : undefined;
         if (clause.kind === "loads") {
@@ -1979,7 +2070,7 @@ const pointedAtPackages = (
           replaced = `${clause.export ? "export" : "import"}{${names
             .map(
               ([name, local]) =>
-                `${quoted(name)} as ${clause.export ? quoted(local) : local}`
+                `${quoted(packageExportName(specifier, name))} as ${clause.export ? quoted(local) : local}`
             )
             .join(",")}}from${quoted(file)}`;
         } else {
@@ -2011,7 +2102,7 @@ const pointedAtPackages = (
   }
   const imports = required.map(
     (specifier, index) =>
-      `import{${requireName} as __required${index}}from${quoted(take(specifier, [requireName]))};`
+      `import{${quoted(packageExportName(specifier, requireName))} as __required${index}}from${quoted(take(specifier, [requireName]))};`
   );
   const cases = required.map(
     (specifier, index) =>
@@ -2021,22 +2112,25 @@ const pointedAtPackages = (
 };
 
 /**
- * The module of an entry the App's code imports (`names`, what it takes
- * of it), re-exporting those names from the entry's file (`file`) that
- * it exports (`given`), and running it where the App imports it for what
- * it does as it loads. A name the file doesn't export is left out: the
+ * The module of entry `entry` the App's code imports (`names`, what it
+ * takes of it), re-exporting those names from the file that holds it
+ * (`file`) that it exports (`given`, by `packageExportName`), and running
+ * it where the App imports it for what it does as it loads. A name the file doesn't export is left out: the
  * compiler refuses the App's import of it.
  */
 const appModuleOf = (
+  entry: string,
   names: readonly string[],
   file: string,
   given: ReadonlySet<string>
 ): string => {
   const from = quoted(`./${file}`);
   const pairs = names
-    .filter((name) => given.has(name))
+    .filter((name) => given.has(packageExportName(entry, name)))
     .toSorted()
-    .map((name) => `${quoted(name)} as ${quoted(name)}`);
+    .map(
+      (name) => `${quoted(packageExportName(entry, name))} as ${quoted(name)}`
+    );
   return [
     ...(names.includes(entryLoads) ? [`import ${from};`] : []),
     `export { ${pairs.join(", ")} } from ${from};`,
@@ -2221,16 +2315,27 @@ const afterFailure = (
   wholes: Set<string>
 ): string[] | undefined => {
   const again: string[] = [];
-  let placed = 0;
+  const placed = new Set<Pick<Message, "text" | "location">>();
   for (const [entry, start] of starts) {
+    // About the module standing in for it, or about a name it gives in
+    // the module a build starts from, which esbuild says where that
+    // module re-exports it.
+    const startsFrom = start.free
+      ? "start:\0package"
+      : `start:\0entry\0${entry}`;
     const said = messages.filter(
-      ({ location }) => location?.file === `facade:${entry}`
+      ({ text, location }) =>
+        location?.file === `facade:${entry}` ||
+        (location?.file === startsFrom &&
+          start.gives.map(givenAs).includes(unexported(text) ?? "\0"))
     );
     const lacking = said.flatMap(({ text }) => {
       const name = unexported(text);
       return name === undefined ? [] : [name];
     });
-    placed += said.length;
+    for (const one of said) {
+      placed.add(one);
+    }
     if (said.length === 0) {
       continue;
     }
@@ -2265,7 +2370,7 @@ const afterFailure = (
     }
     again.push(entry);
   }
-  return placed === messages.length && placed > 0 ? again : undefined;
+  return placed.size === messages.length && placed.size > 0 ? again : undefined;
 };
 
 /**
@@ -2330,6 +2435,7 @@ const answerOf = async (
   output: readonly { path: string; text: string }[],
   required: readonly string[],
   starts: ReadonlyMap<string, Start>,
+  holders: ReadonlyMap<string, string>,
   files: ReadonlyMap<string, string>,
   wanted: ReadonlyMap<string, ReadonlySet<string>>,
   app: PackageImports,
@@ -2386,6 +2492,7 @@ const answerOf = async (
       ok: true,
       modules: {},
       chunks: {},
+      aliases: {},
       refused: Object.fromEntries(byKey(Object.entries(refusals))),
       imports: {},
     };
@@ -2395,7 +2502,7 @@ const answerOf = async (
   )
     .filter(([entry]) => starts.has(entry))
     .flatMap(([entry]): [string, string][] => {
-      const file = files.get(entry);
+      const file = holders.get(entry);
       if (file === undefined) {
         return [];
       }
@@ -2408,6 +2515,7 @@ const answerOf = async (
         [
           entry,
           appModuleOf(
+            entry,
             [...(wanted.get(entry) ?? [])].filter((name) => byApp(entry, name)),
             file,
             given
@@ -2419,6 +2527,16 @@ const answerOf = async (
     ok: true,
     modules: Object.fromEntries(modules),
     chunks,
+    // Each entry file another package's files import that its package's
+    // one module holds.
+    aliases: Object.fromEntries(
+      byKey(
+        [...holders].flatMap(([entry, holder]): [string, string][] => {
+          const file = files.get(entry);
+          return file === undefined || file === holder ? [] : [[file, holder]];
+        })
+      )
+    ),
     refused: Object.fromEntries(byKey(Object.entries(refusals))),
     imports: Object.fromEntries(
       byKey(imports).map(([at, entries]) => [
@@ -2488,6 +2606,7 @@ export const buildPackage = async (
     specifierOf,
     elsewhereOf,
     facades,
+    startModules,
     required,
     reaching,
     resolving,
@@ -2573,19 +2692,46 @@ export const buildPackage = async (
       ])
     )
   );
+  const shared = await packageFileOf(key);
   const chunkNames = `${await packageChunkNameOf(key)}[hash]`;
+  /** The file that holds `entry`'s names: its package's one module where it is free of side effects, else its own. */
+  const holderOf = (entry: string): string =>
+    starts.get(entry)?.free === true ? shared : (files.get(entry) ?? "");
   /** The package built from `only` of its entries, or what esbuild threw. */
   const attempt = async (
     only: ReadonlyMap<string, Start>
   ): Promise<{ path: string; text: string }[]> => {
     facades.clear();
-    for (const [entry, { text }] of only) {
-      facades.set(entry, text);
+    startModules.clear();
+    const startsFrom = new Map<string, string>();
+    const lines = (entry: string, { gives }: Start) =>
+      [
+        entry,
+        gives,
+        wanted.get(entry)?.has(entryLoads) === true || gives.length === 0,
+      ] as const;
+    const free = [...only].filter(([, start]) => start.free);
+    if (free.length > 0) {
+      startModules.set(
+        "\0package",
+        startModuleOf(free.map(([entry, start]) => lines(entry, start)))
+      );
+      startsFrom.set("\0package", shared);
+    }
+    for (const [entry, start] of only) {
+      facades.set(entry, start.text);
+      if (!start.free) {
+        startModules.set(
+          `\0entry\0${entry}`,
+          startModuleOf([lines(entry, start)])
+        );
+        startsFrom.set(`\0entry\0${entry}`, files.get(entry) ?? "");
+      }
     }
     const { outputFiles } = await build({
-      entryPoints: [...only.keys()].map((entry) => ({
-        in: entry,
-        out: (files.get(entry) ?? "").slice(0, -".js".length),
+      entryPoints: [...startsFrom].map(([from, file]) => ({
+        in: from,
+        out: file.slice(0, -".js".length),
       })),
       bundle: true,
       splitting: true,
@@ -2696,6 +2842,7 @@ export const buildPackage = async (
     output ?? [],
     [...required].toSorted(),
     starts,
+    new Map([...starts.keys()].map((entry) => [entry, holderOf(entry)])),
     files,
     wanted,
     app,

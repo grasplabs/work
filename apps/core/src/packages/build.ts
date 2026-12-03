@@ -193,6 +193,8 @@ export const runBuilder = async (
 interface Bundled {
   modules: Record<string, string>;
   chunks: Record<string, string>;
+  /** Each entry file a package's one module holds, by the file other files import (`packageFileOf`). */
+  aliases: Record<string, string>;
   refused: Record<string, string[]>;
 }
 
@@ -200,6 +202,7 @@ interface Bundled {
 const bundledSchema = z.object({
   modules: z.record(z.string(), z.string()),
   chunks: z.record(z.string(), z.string()),
+  aliases: z.record(z.string(), z.string()),
   refused: z.record(z.string(), z.array(z.string())),
 });
 
@@ -207,6 +210,7 @@ const bundledSchema = z.object({
 const builtSchema = z.object({
   modules: z.record(z.string(), z.string()),
   chunks: z.record(z.string(), z.string()),
+  aliases: z.record(z.string(), z.string()),
   refused: z.record(z.string(), z.array(z.string())),
   imports: z.record(z.string(), z.record(z.string(), z.array(z.string()))),
 });
@@ -397,6 +401,7 @@ const buildOne = async (
       built: {
         modules: {},
         chunks: {},
+        aliases: {},
         refused: Object.fromEntries(
           Object.keys(taken).map((entry) => [entry, [tooLargeSentence(name)]])
         ),
@@ -684,6 +689,7 @@ const builtPackages = async (
       answer = {
         modules: {},
         chunks: {},
+        aliases: {},
         refused: Object.fromEntries(
           Object.keys(wanted).map((entry) => [entry, [unsettled(key)]])
         ),
@@ -701,9 +707,15 @@ const builtPackages = async (
     }
   }
   const failing = failingOf(answers);
-  const bundled: Bundled = { modules: {}, chunks: {}, refused: {} };
+  const bundled: Bundled = {
+    modules: {},
+    chunks: {},
+    aliases: {},
+    refused: {},
+  };
   for (const [key, answer] of answers) {
     Object.assign(bundled.chunks, answer.chunks);
+    Object.assign(bundled.aliases, answer.aliases);
     for (const [entry, why] of Object.entries(answer.refused)) {
       if (app.get(key)?.has(entry) === true) {
         bundled.refused[entry] = why;
@@ -722,6 +734,7 @@ const builtPackages = async (
     bundled: {
       modules: sortedRecord(bundled.modules),
       chunks: sortedRecord(bundled.chunks),
+      aliases: sortedRecord(bundled.aliases),
       refused: sortedRecord(bundled.refused),
     },
     cache,
@@ -846,7 +859,7 @@ export const buildPackages = async (
         return { text: JSON.stringify(fresh.bundled), cache: fresh.cache };
       })
     : undefined;
-  const { modules, chunks, refused } =
+  const { modules, chunks, aliases, refused } =
     made === undefined
       ? await built().then(({ bundled }) => bundled)
       : bundledSchema.parse(JSON.parse(made.text));
@@ -865,7 +878,7 @@ export const buildPackages = async (
       },
     }),
   ]);
-  return { approval, modules, chunks, refused };
+  return { approval, modules, chunks, aliases, refused };
 };
 
 /**
@@ -900,7 +913,7 @@ export const appPackageModules = async (
   if (graphHash === undefined) {
     return undefined;
   }
-  const { modules, chunks, refused } = await buildPackages(
+  const { modules, chunks, aliases, refused } = await buildPackages(
     env,
     { type: "system" },
     subject,
@@ -916,7 +929,7 @@ export const appPackageModules = async (
   // Why an entry didn't build for `target` too: the compiler says so
   // where the App imports it.
   return {
-    text: JSON.stringify({ graphHash, modules, chunks, refused }),
+    text: JSON.stringify({ graphHash, modules, chunks, aliases, refused }),
     graphHash,
   };
 };

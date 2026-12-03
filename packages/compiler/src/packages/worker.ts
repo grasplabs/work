@@ -143,6 +143,7 @@ export default class PackageBuilder extends WorkerEntrypoint {
       ok: true,
       modules: await written(answer.modules),
       chunks: await written(answer.chunks),
+      aliases: answer.aliases,
       refused: answer.refused,
       imports: answer.imports,
     };
