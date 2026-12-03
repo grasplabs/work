@@ -1329,11 +1329,15 @@ export const BuildCanvas = () => {
 
   /** The view zoomed out so a board whose foot is at `foot` stands above the island. */
   const fitTo = (foot: number) => {
-    const box = world.current?.parentElement?.getBoundingClientRect();
-    const fit =
-      box === undefined
-        ? 1
-        : Math.min(1, (box.height - ISLAND_ROOM) / Math.max(1, foot));
+    const stage = world.current?.parentElement?.getBoundingClientRect();
+    const placed = world.current?.getBoundingClientRect();
+    // The board starts below the stage's top by the world's own offset,
+    // which the pan does not include.
+    const room =
+      stage === undefined || placed === undefined
+        ? undefined
+        : stage.bottom - ISLAND_ROOM - (placed.top - pan[1]);
+    const fit = room === undefined ? 1 : Math.min(1, room / Math.max(1, foot));
     setZoom(Math.max(0.4, Math.floor(fit * 10) / 10));
     setPan([0, 0]);
   };
