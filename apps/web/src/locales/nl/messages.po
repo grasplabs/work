@@ -5375,7 +5375,7 @@ msgstr "Verbindingsverzoeken"
 
 #: src/workflows/trigger-description.ts
 msgid "Connection trigger"
-msgstr "Koppelingstrigger"
+msgstr "Verbindingstrigger"
 
 #: src/activity/pending.tsx
 msgid "Connection trigger for {workflow} ({event})"
@@ -10509,7 +10509,7 @@ msgstr "Volledig scherm verlaten"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Leave it empty for the account's own. Otherwise enter the ID of the mailbox or drive."
-msgstr "Laat het leeg voor dat van het account zelf. Vul anders de ID van het postvak of de schijf in."
+msgstr "Laat het leeg voor dat van het account zelf. Vul anders het ID van het postvak of de schijf in."
 
 #: src/agents/agent-templates.ts
 msgid "Leave newsletters and automatic mail out of the list."
@@ -19880,7 +19880,7 @@ msgstr "Dit e-mailadres hoort al bij een account dat op een andere manier inlogt
 
 #: src/workflows/workflow-triggers.tsx
 msgid "This event happens in one place, such as a shared drive or a pipeline. Enter its ID."
-msgstr "Deze gebeurtenis vindt op één plek plaats, zoals een gedeelde schijf of een pipeline. Vul de ID daarvan in."
+msgstr "Deze gebeurtenis vindt op één plek plaats, zoals een gedeelde schijf of een pipeline. Vul het ID ervan in."
 
 #: src/error-words.ts
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
