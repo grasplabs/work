@@ -232,7 +232,7 @@ const outlineOf = (schema: unknown, levels: number): unknown => {
  * A connection's tools with their descriptions and schemas: a native
  * connection's from its connector's manifest, a connector's from its
  * server's list, a Composio one's from its session's list
- * (`composioDescribedTools`); none of any other.
+ * (`composioDescribedTools`).
  */
 const describedTools = async (
   env: Env,

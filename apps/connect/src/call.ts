@@ -396,9 +396,9 @@ const actionFor = async (
  * the agent wrote may carry anything the chat read, and the person
  * decides on the address itself. Only a read of a remote server visits: a
  * native connector's reads reach its own vendor's hosts, and a change
- * waits for its person anyway (R7). An App's or a workflow run's own calls aren't held for it: their
- * code is their builders', reviewed as such (an App's call made with a
- * chat's arguments is GRA-2220).
+ * waits for its person anyway (R7). An App's or a workflow run's own
+ * calls aren't held for it: their code is their builders', reviewed as
+ * such (an App's call made with a chat's arguments is GRA-2220).
  */
 const visitsOf = (
   claims: CapabilityClaims,
@@ -651,9 +651,10 @@ const requireAllowedEffect = (
 
 /**
  * Whether core may keep what a read answered as sources in the Brain
- * (`ConnectResult.keep`). A native connector's only when its server named the items it read (a name `withProvenance`
- * makes up from the tool is no item); a toolkit's whatever it named, as
- * core keeps its whole answer as one source, keyed by the call (GRA-1845).
+ * (`ConnectResult.keep`). A native connector's only when its server named
+ * the items it read (a name `withProvenance` makes up from the tool is no
+ * item); a toolkit's whatever it named, as core keeps its whole answer as
+ * one source, keyed by the call (GRA-1845).
  * An error answer goes back as `connect.action_failed`, never as a result.
  */
 const keepOf = (

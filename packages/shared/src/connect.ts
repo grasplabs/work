@@ -816,7 +816,7 @@ export interface ConnectionSummary {
    * Who holds its tokens and carries out its actions: connect (a native
    * connector, or a connector made from a URL), or Composio.
    */
-  source: ConnectionSource;
+  source: CatalogSource;
   /** A native provider (`microsoft`), a Composio toolkit's slug, or a connector's ID. */
   provider: string;
   /**
@@ -896,7 +896,7 @@ export type ComposioAccountState = "active" | "stopped" | "unread";
  */
 export interface OrganizationConnection {
   id: string;
-  source: ConnectionSource;
+  source: CatalogSource;
   provider: string;
   scope: ConnectionScope;
   status: "active" | "needs_reauth";
@@ -993,7 +993,7 @@ export interface ConnectionOwner {
    * Who carries out its actions: a native connector, a connector made from
    * a URL, or Composio.
    */
-  source: ConnectionSource;
+  source: CatalogSource;
   /** A native provider (`microsoft`), or a Composio toolkit's slug. */
   provider: string;
   /** The account's ID at the provider (Microsoft: its Entra object ID). */
@@ -1386,9 +1386,6 @@ export interface SharedSyncPlaces {
  */
 export const catalogSourceSchema = z.enum(["native", "composio", "connector"]);
 export type CatalogSource = z.infer<typeof catalogSourceSchema>;
-
-/** Who carries out a connection's actions: its catalog entry's source. */
-export type ConnectionSource = CatalogSource;
 
 /** A Composio toolkit's slug, such as `hubspot`. */
 export const composioToolkitSchema = z
@@ -3060,8 +3057,9 @@ export interface ConnectApi
    * The IDs of the generated contracts connection `connectionId` could
    * serve, by its kind alone: a native connection its connector's
    * families, a Composio connection its toolkit's, a connection to a
-   * connector made from a URL its connector's; none for one that is gone. Nothing is loaded and no
-   * server is asked: `connectorContract` reads each as it is served now.
+   * connector made from a URL its connector's; none for one that is gone.
+   * Nothing is loaded and no server is asked: `connectorContract` reads
+   * each as it is served now.
    */
   connectorContracts: (request: ConnectorContractsRequest) => Promise<string[]>;
   /**

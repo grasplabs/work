@@ -92,8 +92,8 @@ const httpRemoval = (): string[] => {
 /**
  * Connect's registry as a release before HTTP connections were removed
  * left it: their table, as migration 0028 made it, holding `http` (each
- * an HTTP connection with its sealed credential), and a call held on the
- * first.
+ * an HTTP connection with its sealed credential), and on the first a
+ * call held for its person, one of unknown outcome and one that ended.
  */
 const withHttpConnections = async (http: readonly string[]) => {
   const now = Date.now();
@@ -112,6 +112,11 @@ const withHttpConnections = async (http: readonly string[]) => {
     env.DB.prepare(
       "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, context, created_at) VALUES (?, 'app', 'app-billing', 'user-anna', 'interactive', ?, 'send', 'held-1', '{}', ?, '{}', ?)"
     ).bind(crypto.randomUUID(), http[0], "0".repeat(64), now),
+    ...["unknown", "done"].map((state) =>
+      env.DB.prepare(
+        "INSERT INTO idempotent_calls (subject_type, subject_id, on_behalf_of, connection_id, action, idempotency_key, input_hash, state, created_at) VALUES ('app', 'app-billing', 'user-anna', ?, 'send', ?, ?, ?, ?)"
+      ).bind(http[0], `call-${state}`, "0".repeat(64), state, now)
+    ),
   ]);
 };
 
@@ -590,7 +595,7 @@ describe("the audit log", () => {
     expect(server.ran).toHaveLength(2);
   });
 
-  it("records the release that removed HTTP connections once, with how many went and the calls held on them, as core drains it", async () => {
+  it("records the release that removed HTTP connections once, with how many went and the calls held or of unknown outcome on them, as core drains it", async () => {
     const kept = await addConnection();
     const http = [
       `connection-${crypto.randomUUID()}`,
@@ -627,7 +632,7 @@ describe("the audit log", () => {
           actor: { type: "system" },
           action: "connection.http_removed",
           provenance: [],
-          detail: { connections: 2, heldActions: 1 },
+          detail: { connections: 2, heldActions: 1, unknownCalls: 1 },
         },
       ],
       same: 1,

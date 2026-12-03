@@ -44,7 +44,6 @@ import type {
   AppRequestInput,
   CatalogEntry,
   CatalogSource,
-  ConnectionSource,
   ConnectionScope,
   CatalogTool,
   ComposioToolRule,
@@ -475,7 +474,7 @@ const offerSchema = z.discriminatedUnion("source", [
 ]);
 
 /** A catalog entry's key, as the audit log names it. */
-export const entryKey = (source: ConnectionSource, id: string): string =>
+export const entryKey = (source: CatalogSource, id: string): string =>
   `${source}:${id}`;
 
 /** The keys of the entries an admin hid. */

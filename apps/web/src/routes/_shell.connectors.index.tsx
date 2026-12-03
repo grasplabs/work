@@ -87,9 +87,9 @@ import { loadFromCore } from "../load-from-core.tsx";
 // tiles, and its own page holds everything rarely changed. Tiles, panel
 // and page are the app parts (connections/app/, #2503's library block),
 // drawn from one App each (connections/app-of.tsx). The apps people
-// asked for and what an admin still has to revoke by hand follow. Core's callback sends a flow that failed
-// back here with `connectionError=<code>`, and one that worked with
-// `connection=<id>`.
+// asked for and what an admin still has to revoke by hand follow. Core's
+// callback sends a flow that failed back here with
+// `connectionError=<code>`, and one that worked with `connection=<id>`.
 
 /** What the address holds. */
 interface IntegrationsSearch {
@@ -713,7 +713,7 @@ const Integrations = () => {
             />
           ) : null}
           {group === undefined && q === undefined ? (
-            <RequestedApps requests={requests} search={undefined} />
+            <RequestedApps requests={requests} />
           ) : null}
         </div>
       </AppShellPage>

@@ -1,7 +1,4 @@
-import type {
-  ConnectionOwner,
-  ConnectionSource,
-} from "@grasp-os/shared/connect";
+import type { ConnectionOwner, CatalogSource } from "@grasp-os/shared/connect";
 import { canonicalText } from "@grasp-os/shared/json";
 
 import { captureGroupOf } from "./brain-next-origins.ts";
@@ -22,7 +19,7 @@ type Owned = Pick<ConnectionOwner, "source" | "ownerUserId">;
  * server's but a native connector's, whose reads are kept item by item,
  * so today a toolkit's.
  */
-export const keepsWholeAnswers = (source: ConnectionSource): boolean =>
+export const keepsWholeAnswers = (source: CatalogSource): boolean =>
   source !== "native";
 
 /**

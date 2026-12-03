@@ -57,7 +57,7 @@ export interface Integration {
   /** Whether the catalog lists it to this person. */
   listed: boolean;
   /** Its connections this person can see, newest first. */
-  connections: CatalogConnection[];
+  connections: ListedConnection[];
 }
 
 /** Where an integration stands, for the person looking at it. */
@@ -66,9 +66,6 @@ type IntegrationState =
   | "shared"
   | "personal"
   | "not_connected";
-
-/** A connection of a catalog entry, as every connection is. */
-export type CatalogConnection = ListedConnection & { source: CatalogSource };
 
 /** An integration's key in the address: `native:microsoft`. */
 export const integrationKey = (source: CatalogSource, id: string): string =>
@@ -112,10 +109,9 @@ export const integrationsOf = (
   connections: readonly ListedConnection[]
 ): Integration[] => {
   const live = connections.filter(
-    (connection): connection is CatalogConnection =>
-      connection.status !== "disconnected"
+    (connection) => connection.status !== "disconnected"
   );
-  const of = (source: CatalogSource, id: string): CatalogConnection[] =>
+  const of = (source: CatalogSource, id: string): ListedConnection[] =>
     live
       .filter(
         (connection) =>

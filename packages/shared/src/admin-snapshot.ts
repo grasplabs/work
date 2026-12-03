@@ -188,9 +188,11 @@ const setupReadSchema = z.object({
 /**
  * Who carries out a connection's actions: a native connector, Composio, or
  * a connector made from a URL. `http` is what a core of a release before
- * HTTP connections were removed still reports for one, until it is
- * updated: it goes in the release after every client's core runs a
- * release without them.
+ * HTTP connections were removed (#3182) still reports for one, until it is
+ * updated. It goes, with the admin's `http: "HTTP"` label
+ * (apps/admin/src/admin/connectors.tsx `throughWords`), in the pull
+ * request that follows the first release every client's core runs
+ * without HTTP connections.
  */
 const sourceSchema = z.enum(["native", "composio", "http", "connector"]);
 

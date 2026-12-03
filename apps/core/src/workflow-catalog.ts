@@ -163,6 +163,9 @@ const requireDeclared = (
  * its `readOnly`, whether it answers a file and whether it attaches files,
  * as the connector declares them.
  * Nothing else may put a pattern where core runs it (GRA-982).
+ * No release contract or built-in blueprint has such an operation, so the
+ * install at boot never asks connect: shipping one would make it, where
+ * connect may not be up yet (and isn't there in the on-prem smoke run).
  */
 const requireNativeOperations = async (
   env: Env,
