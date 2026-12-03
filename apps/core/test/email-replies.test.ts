@@ -466,7 +466,16 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       twoBare: { from: "ben@acme.test boss@bank.test" },
       twoAngles: { from: "<ben@acme.test> <boss@bank.test>" },
       unclosedAngle: { from: "Ben <ben@acme.test" },
+      // Among them some an honest sender's software may write: specials
+      // unquoted in the name, and the obsolete dotted local parts some
+      // old mobile carriers gave out.
       unquotedComma: { from: "Doe, Ben <ben@acme.test>" },
+      unquotedBrackets: { from: "Acme [Support] <ben@acme.test>" },
+      unquotedAt: { from: "Ben @ Acme <ben@acme.test>" },
+      unquotedSemicolon: { from: "Ben; Acme <ben@acme.test>" },
+      unquotedBackslash: { from: String.raw`Ben \ Acme <ben@acme.test>` },
+      dotEndingLocalPart: { from: "ben.@acme.test" },
+      doubleDotLocalPart: { from: "ben..x@acme.test" },
       // Read as written: what looks like an address in a name or comment
       // never is the address.
       quotedNameLikeAddress: { from: '"boss@bank.test" <ben@acme.test>' },
@@ -540,6 +549,12 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       twoAngles: ["ben@acme.test", null],
       unclosedAngle: ["ben@acme.test", null],
       unquotedComma: ["ben@acme.test", null],
+      unquotedBrackets: ["ben@acme.test", null],
+      unquotedAt: ["ben@acme.test", null],
+      unquotedSemicolon: ["ben@acme.test", null],
+      unquotedBackslash: ["ben@acme.test", null],
+      dotEndingLocalPart: ["ben.@acme.test", null],
+      doubleDotLocalPart: ["ben..x@acme.test", null],
       quotedNameLikeAddress: ["ben@acme.test", pass],
       encodedNameLikeAddress: ["ben@acme.test", pass],
       encodedNameWithComma: ["ben@acme.test", pass],
