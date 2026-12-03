@@ -3348,6 +3348,7 @@ msgid "Anything it should always know?"
 msgstr "¿Hay algo que deba saber siempre?"
 
 #: src/activity/audit-event.tsx
+#: src/apps/app-page.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/inbox/items.ts
 #: src/pages/page-frame.tsx
@@ -6327,7 +6328,7 @@ msgctxt "workflow status"
 msgid "Designed"
 msgstr "Diseñado"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Desktop"
 msgstr "Escritorio"
 
@@ -7940,6 +7941,10 @@ msgstr "Finanzas y contabilidad"
 msgid "Find a chat"
 msgstr "Buscar un chat"
 
+#: src/apps/preview-controls.tsx
+msgid "Find a page or type its address"
+msgstr "Busca una página o escribe su dirección"
+
 #: src/apps/app-data.tsx
 msgid "Find a record by its ID"
 msgstr "Buscar un registro por su ID"
@@ -8420,6 +8425,10 @@ msgstr "Abandonado el {date}"
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar y archivos en Google Drive."
+
+#: src/apps/preview-controls.tsx
+msgid "Go to {target}"
+msgstr "Ir a {target}"
 
 #: src/chat/composer.tsx
 #: src/chat/connect-ai-provider.tsx
@@ -9194,6 +9203,11 @@ msgid "Hold to delete the key"
 msgstr "Mantén pulsado para eliminar la clave"
 
 #: src/frame/app-sidebar.tsx
+msgid "Home"
+msgstr "Inicio"
+
+#: src/apps/preview-controls.tsx
+msgctxt "an App's first page"
 msgid "Home"
 msgstr "Inicio"
 
@@ -10714,7 +10728,6 @@ msgstr "enlace"
 
 #: src/apps/app-own-link.tsx
 #: src/apps/app-settings.tsx
-#: src/apps/app-workspace.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/interview-links.tsx
 msgid "Link"
@@ -11404,7 +11417,6 @@ msgstr "Presupuesto mensual para IA"
 msgid "Moon"
 msgstr "Luna"
 
-#: src/apps/app-workspace.tsx
 #: src/inbox/report-viewer.tsx
 msgid "More"
 msgstr "Más"
@@ -11476,7 +11488,6 @@ msgstr "Más para {label}"
 
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
-#: src/apps/app-page.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/event-sources.tsx
 msgid "More for {name}"
@@ -12181,6 +12192,10 @@ msgstr "Todavía no participa nadie"
 #: src/settings/teams.tsx
 msgid "No one yet: open it to add people"
 msgstr "Nadie aún: ábrelo para añadir personas"
+
+#: src/apps/preview-controls.tsx
+msgid "No page has that name or address"
+msgstr "Ninguna página tiene ese nombre o esa dirección"
 
 #: src/apps/app-page.tsx
 msgid "No page yet"
@@ -13604,7 +13619,6 @@ msgid "Open Files and apps"
 msgstr "Abrir Archivos y apps"
 
 #: src/apps/app-page.tsx
-#: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
 msgid "Open full page"
 msgstr "Abrir a página completa"
@@ -13658,10 +13672,6 @@ msgstr "Abrir la página de la campaña"
 msgid "Open the chat"
 msgstr "Abrir el chat"
 
-#: src/apps/app-workspace.tsx
-msgid "Open the chat in Chat"
-msgstr "Abrir el chat en Chat"
-
 #: src/inbox/item-detail.tsx
 msgid "Open the connection"
 msgstr "Abrir la conexión"
@@ -13691,6 +13701,7 @@ msgstr "Abrir la versión {version}"
 msgid "OpenAI-compatible endpoint"
 msgstr "Endpoint compatible con OpenAI"
 
+#: src/apps/preview-controls.tsx
 #: src/frame/sign-in/sign-in.tsx
 msgid "Opened"
 msgstr "Abierto"
@@ -13950,10 +13961,6 @@ msgstr "Paquetes"
 msgid "Packages of {name} were revoked as malware"
 msgstr "Se han revocado paquetes de {name} por malware"
 
-#: src/apps/preview-controls.tsx
-msgid "Page"
-msgstr "Página"
-
 #: src/frame/ui-words.tsx
 msgid "Page {current} of {count}"
 msgstr "Página {current} de {count}"
@@ -13961,6 +13968,10 @@ msgstr "Página {current} de {count}"
 #: src/frame/ui-words.tsx
 msgid "Page {page}"
 msgstr "Página {page}"
+
+#: src/apps/preview-controls.tsx
+msgid "Page: {name}"
+msgstr "Página: {name}"
 
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
@@ -14260,7 +14271,7 @@ msgstr "Conexiones personales"
 msgid "Personal Knowledge and memories"
 msgstr "Conocimiento personal y recuerdos"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Phone"
 msgstr "Teléfono"
 
@@ -14439,6 +14450,7 @@ msgstr "Pulse Espacio o Intro para levantarlo, las flechas para moverlo, Espacio
 msgid "Presses \"{words}\""
 msgstr "Pulsa «{words}»"
 
+#: src/apps/preview-controls.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Preview"
 msgstr "Vista previa"
@@ -14455,9 +14467,9 @@ msgstr "Vista previa del fondo de tu chat"
 msgid "Preview or code"
 msgstr "Vista previa o código"
 
-#: src/apps/app-section.tsx
-msgid "Preview width"
-msgstr "Ancho de la vista previa"
+#: src/apps/preview-controls.tsx
+msgid "Preview width: {name}"
+msgstr "Ancho de la vista previa: {name}"
 
 #: src/pages/page-frame.tsx
 msgid "Preview: changes nothing, reads no real data"
@@ -15075,6 +15087,7 @@ msgid "Release address…"
 msgstr "Liberar dirección…"
 
 #: src/apps/app-data.tsx
+#: src/apps/app-page.tsx
 #: src/apps/preview-controls.tsx
 msgid "Reload"
 msgstr "Recargar"
@@ -17961,7 +17974,7 @@ msgstr "Tabla"
 msgid "Tables"
 msgstr "Tablas"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Tablet"
 msgstr "Tableta"
 

@@ -1,35 +1,68 @@
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
-import { ArrowUpRightIcon, Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
+  ButtonGroup,
+  ButtonGroupSeparator,
+} from "@grasp-os/ui/components/button-group";
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandList,
+} from "@grasp-os/ui/components/command";
+import type { CommandItems } from "@grasp-os/ui/components/command";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@grasp-os/ui/components/popover";
+import { Text } from "@grasp-os/ui/components/text";
+import {
+  ArrowUpRightIcon,
+  ChevronDownIcon,
+  Icon,
+  LaptopIcon,
+  RefreshCwIcon,
+  SmartphoneIcon,
+  TabletIcon,
+} from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { pageHref } from "../pages/app-address.ts";
 import { useCoreRead } from "./use-core-read.ts";
 
-// The preview's own controls while the App's preview shows: how wide it
-// is drawn (preview-canvas.tsx), at the top of the sidebar's section
-// (app-section.tsx), kept in the address (`?width=`); and in the bar's
-// middle (app-workspace.tsx) a
-// Reload, which of the App's pages it shows, and Open in a new tab. A
-// phone has none of them: its bar has no room, and its preview is as wide
-// as the phone; the bar's "…" opens the App full page.
+// The preview's own controls while the App's preview shows, as one group
+// in the middle of the App's bar (app-workspace.tsx): how wide the App is
+// drawn (preview-canvas.tsx), kept in the address (`?width=`); which page
+// of the App the preview shows, which follows the App's own router, with
+// the App's pages to go to; Reload; and Open in a new tab, at the route
+// open now. A phone has none of them: its bar has no room, and its
+// preview is as wide as the phone.
 //
-// Core names no pages of an App (its contents say only whether it has
-// any), so the pages are read from its route files, as TanStack Router's
-// file routes name them: `src/routes/index.tsx` is "/", `orders.tsx` and
-// `orders/index.tsx` are "/orders". A route with a parameter (`$id`)
-// can't be offered without a value, a layout (`_layout`, `__root`) is no
-// page of its own, and an excluded file (`-parts.tsx`) is no route: none
-// of them is listed. A pathless segment (`_layout/`) and a group
-// (`(admin)/`) add nothing to the path.
+// Who builds an App needn't know what a route is, so a page is named in
+// words first, its path quiet under the name. Core names no pages of an
+// App (its contents say only whether it has any), so the pages are read
+// from its route files, as TanStack Router's file routes name them, and
+// named from their paths: `src/routes/index.tsx` is "/", Home;
+// `orders.tsx` and `orders/index.tsx` are "/orders", Orders. A layout
+// (`_layout`, `__root`) is no page of its own, and an excluded file
+// (`-parts.tsx`) is no route: neither is listed. A pathless segment
+// (`_layout/`) and a group (`(admin)/`) add nothing to the path. A page
+// with a parameter (`orders/$orderId.tsx`, one order) is listed by its
+// path with the value left out (`/orders/…`): picked, the person types
+// which order. Any address of the App typed is offered by its page's
+// name, and the orders the preview went to are listed to go back to.
 
 /** How wide the preview is drawn. */
 export type PreviewWidth = "desktop" | "tablet" | "phone";
@@ -51,12 +84,7 @@ export const pathOfRoute = (file: string): string | undefined => {
   }
   const segments = route.split(/[/.]/u);
   const last = segments.at(-1) ?? "";
-  if (
-    last.startsWith("_") ||
-    segments.some(
-      (segment) => segment.startsWith("$") || segment.startsWith("-")
-    )
-  ) {
+  if (last.startsWith("_") || segments.some((each) => each.startsWith("-"))) {
     return undefined;
   }
   const kept = segments
@@ -68,6 +96,69 @@ export const pathOfRoute = (file: string): string | undefined => {
     )
     .map((segment) => (segment.endsWith("_") ? segment.slice(0, -1) : segment));
   return `/${kept.join("/")}`;
+};
+
+/** Whether `segment` of a page's path is a parameter (`$id`, `{-$lang}`, the splat `$`). */
+const isParameter = (segment: string): boolean =>
+  segment.startsWith("$") || segment.startsWith("{");
+
+/** Whether page `page` opens only on a value of its own (`/orders/$orderId`). */
+export const takesValue = (page: string): boolean =>
+  page.split("/").some(isParameter);
+
+/** A segment of an address as it reads: `caf%C3%A9` as `café`. */
+const decoded = (segment: string): string => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+};
+
+/** Whether page `page` serves the path `path` (without search or hash). */
+const serves = (page: string, path: string): boolean => {
+  const want = page.split("/");
+  const have = path.split("/");
+  for (const [at, segment] of want.entries()) {
+    // The splat takes the rest, at least one segment of it.
+    if (segment === "$") {
+      return have.length > at && (have[at] ?? "") !== "";
+    }
+    const part = have[at];
+    if (part === undefined) {
+      return false;
+    }
+    if (!(isParameter(segment) ? part !== "" : segment === decoded(part))) {
+      return false;
+    }
+  }
+  return want.length === have.length;
+};
+
+/** Of `pages`, the one that serves `path`: itself before one with a parameter. */
+export const pageAt = (
+  pages: readonly string[],
+  path: string
+): string | undefined =>
+  pages.find((page) => page === path) ??
+  pages.find((page) => takesValue(page) && serves(page, path));
+
+/**
+ * Page `page` named in words, from its last segment that is no parameter
+ * (`/settings/billing-history`: "Billing history"); undefined for the
+ * App's first page, and for one with no such segment, which are Home.
+ */
+export const pageName = (page: string): string | undefined => {
+  const named = page
+    .split("/")
+    .findLast((segment) => segment !== "" && !isParameter(segment));
+  if (named === undefined) {
+    return undefined;
+  }
+  const words = decoded(named).replaceAll(/[-_]+/gu, " ").trim();
+  return words === ""
+    ? undefined
+    : `${words[0]?.toUpperCase() ?? ""}${words.slice(1)}`;
 };
 
 /** The first route first, then the rest by path. */
@@ -117,15 +208,37 @@ const useAppPages = (
   return read?.state === "ready" ? pagesOf(read.data) : [];
 };
 
+// The App's bar (item-shell.tsx), as wide as the shell.
+const BAR = "@container bar";
+
 const styles = stylex.create({
-  // Drawn inline from a phone's width on; one menu below it.
-  inline: {
-    // Beside Share and Publish they give way first, where the bar (item-shell.tsx) narrows.
-    display: { default: "flex", "@container bar (width < 42rem)": "none" },
-    alignItems: "center",
-    gap: space[1],
+  // The preview is what the workspace is for, so its controls stay beside
+  // Share and Publish (icons where it is this narrow,
+  // drafts/share-with-team.tsx) until the bar is a phone's.
+  group: {
+    display: { default: "inline-flex", [`${BAR} (width < 30rem)`]: "none" },
+    // As wide as its controls: the name before it is cut instead.
+    maxWidth: "none",
+    flexShrink: 0,
   },
-  page: { minWidth: space[24] },
+  // A width in its menu: its device's icon before its name.
+  width: { display: "inline-flex", alignItems: "center", gap: space[2] },
+  // The page shown, by name, a long one cut at its end: one width whatever
+  // the page is called, so the group holds still as the preview moves
+  // between pages; narrower where the bar is.
+  name: {
+    display: "block",
+    width: {
+      default: `calc(2 * ${space[20]})`,
+      [`${BAR} (width < 42rem)`]: space[24],
+    },
+    overflow: "hidden",
+    textAlign: "start",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  // The panel of pages: room for a name and its path.
+  pages: { width: `calc(3 * ${space[24]})`, maxWidth: "100%" },
 });
 
 /** How wide the App's preview is drawn, as its address says. */
@@ -136,11 +249,18 @@ export const usePreviewWidth = (): PreviewWidth =>
     select: (search) => search.width,
   }) ?? "desktop";
 
+/** The App's route `href` without its search and hash: what a page is listed by. */
+const pathOf = (href: string): string => {
+  const end = href.search(/[?#]/u);
+  return end === -1 ? href : href.slice(0, end);
+};
+
 /**
  * The preview's controls as the workspace holds them: how wide it is
- * drawn, which page it shows, and each Reload, which starts it afresh
- * (`reloads`, a key). `theirs` when it shows what the team sees, else the
- * builders' draft.
+ * drawn, where in the App it is (`at`, which the frame follows and tells
+ * of its own moves through `onMoved`), and each Reload, which starts it
+ * afresh where it was (`reloads`, a key). `theirs` when it shows what the
+ * team sees, else the builders' draft.
  */
 export const usePreviewControls = (
   app: { id: string; currentVersion: number | null },
@@ -148,7 +268,7 @@ export const usePreviewControls = (
   draft: { revision: number } | undefined
 ) => {
   const width = usePreviewWidth();
-  const [page, setPage] = useState<string>();
+  const [at, setAt] = useState<string>();
   const [reloads, setReloads] = useState(0);
   const pages = useAppPages(
     app.id,
@@ -158,39 +278,271 @@ export const usePreviewControls = (
   const controls: PreviewControlsProps = {
     opens: theirs ? `/apps/${app.id}/full` : `/apps/${app.id}/draft`,
     pages,
-    page,
-    onPage: setPage,
+    at,
+    width,
+    onPage: setAt,
     onReload: () => {
       setReloads((before) => before + 1);
     },
   };
-  return { controls, width, page, reloads };
+  return { controls, width, at, onMoved: setAt, reloads };
 };
 
 /** The preview's controls, as the workspace holds them. */
 export interface PreviewControlsProps {
-  /** Where Open in a new tab goes, before the page's path. */
+  /** Where Open in a new tab goes: the App's `/`, its other routes under it. */
   opens: string;
   pages: readonly string[];
-  /** The page shown; the first while none was picked. */
-  page: string | undefined;
+  /** Where in the App the preview is; its `/` until it went anywhere. */
+  at: string | undefined;
+  width: PreviewWidth;
   onPage: (page: string) => void;
   onReload: () => void;
 }
 
-/** The preview's width, Reload, page and Open in a new tab. */
+/** Each width's icon, as its choice and the group's button show it. */
+const widthIcons: Readonly<Record<PreviewWidth, IconData>> = {
+  desktop: LaptopIcon,
+  tablet: TabletIcon,
+  phone: SmartphoneIcon,
+};
+
+/** How wide the preview is drawn: the width now as the button, the three to choose from. */
+const WidthChoice = ({ width }: { width: PreviewWidth }) => {
+  const { t } = useLingui();
+  const navigate = useNavigate({ from: "/apps/$app" });
+  const names: Readonly<Record<PreviewWidth, string>> = {
+    desktop: t`Desktop`,
+    tablet: t`Tablet`,
+    phone: t`Phone`,
+  };
+  const name = names[width];
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          aria-label={t`Preview width: ${name}`}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <Icon icon={widthIcons[width]} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuRadioGroup
+          onValueChange={(value: unknown) => {
+            const picked = previewWidthOrder.find((each) => each === value);
+            if (picked !== undefined) {
+              void navigate({
+                replace: true,
+                search: (before) => ({
+                  ...before,
+                  width: picked === "desktop" ? undefined : picked,
+                }),
+              });
+            }
+          }}
+          value={width}
+        >
+          {previewWidthOrder.map((each) => (
+            <DropdownMenuRadioItem
+              closeOnSelect
+              key={each}
+              label={names[each]}
+              value={each}
+            >
+              <span {...stylex.props(styles.width)}>
+                <Icon icon={widthIcons[each]} />
+                {names[each]}
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+/** A page's path, quiet at the end of its row. */
+const PathText = ({ path }: { path: string }) => (
+  <Text as="span" color="muted" size="xs">
+    {path}
+  </Text>
+);
+
+/** A page with a value of its own, its value left out (`/cards/…`), as a person reads it. */
+const readablePattern = (page: string): string =>
+  page
+    .split("/")
+    .map((segment) => (isParameter(segment) ? "…" : segment))
+    .join("/");
+
+/** The path before the first value of page `page`, with its slash (`/cards/`). */
+const pathBefore = (page: string): string => {
+  const segments = page.split("/");
+  return `${segments.slice(0, segments.findIndex(isParameter)).join("/")}/`;
+};
+
+/** The address typed, as the App's route: from its `/`, without spaces round it. */
+const typedPath = (typed: string): string => {
+  const trimmed = typed.trim();
+  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+};
+
+/** A command's value: going to an address, or picking a page that takes a value. */
+const GO = "go:";
+const PICK = "pick:";
+
+/**
+ * The places of the App the preview went to that take a value
+ * (`/cards/7`), newest first, while the workspace is open: each, after it
+ * went there, a row of its own to go back to.
+ */
+const useOpened = (pages: readonly string[], path: string): string[] => {
+  const [opened, setOpened] = useState<string[]>([]);
+  const page = pageAt(pages, path);
+  if (page !== undefined && takesValue(page) && opened[0] !== path) {
+    setOpened([path, ...opened.filter((each) => each !== path)]);
+  }
+  return opened;
+};
+
+/**
+ * Which page of the App the preview shows (`at`), by name; pressed, a
+ * panel to find one by its name or its path, or to type an address of
+ * the App, over the App's pages, each named with its path quiet under
+ * it. A page that takes a value (one card) is listed by its path with the
+ * value left out: picked, the field takes the path before the value, for
+ * the person to type which. The ones the preview went to are listed too.
+ */
+const PageChoice = ({
+  pages,
+  at,
+  onPage,
+}: Pick<PreviewControlsProps, "pages" | "onPage"> & { at: string }) => {
+  const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const path = pathOf(at);
+  const opened = useOpened(pages, path);
+  const nameOf = (page: string): string =>
+    pageName(page) ?? t({ message: "Home", context: "an App's first page" });
+  const name = nameOf(pageAt(pages, path) ?? path);
+  const search = typed.trim().toLowerCase();
+  const shows = (label: string, where: string): boolean =>
+    search === "" ||
+    label.toLowerCase().includes(search) ||
+    where.toLowerCase().includes(search);
+  const address = typedPath(typed);
+  const reached = search === "" ? undefined : pageAt(pages, address);
+  const target = reached === undefined ? "" : nameOf(reached);
+  const plain = pages.filter((page) => !takesValue(page));
+  const valued = pages.filter(takesValue);
+  const go =
+    reached === undefined || plain.includes(address) || opened.includes(address)
+      ? []
+      : [
+          {
+            value: `${GO}${address}`,
+            label: t`Go to ${target}`,
+            end: <PathText path={address} />,
+          },
+        ];
+  const listed = [
+    ...plain
+      .filter((page) => shows(nameOf(page), page))
+      .map((page) => ({
+        value: `${GO}${page}`,
+        label: nameOf(page),
+        end: <PathText path={page} />,
+        current: page === path,
+      })),
+    ...valued
+      .filter(
+        (page) =>
+          shows(nameOf(page), readablePattern(page)) ||
+          address.startsWith(pathBefore(page))
+      )
+      .map((page) => ({
+        value: `${PICK}${page}`,
+        label: nameOf(page),
+        keywords: [readablePattern(page)],
+        end: <PathText path={readablePattern(page)} />,
+      })),
+  ];
+  const went = opened
+    .filter((each) => shows(nameOf(pageAt(pages, each) ?? each), each))
+    .map((each) => ({
+      value: `${GO}${each}`,
+      label: nameOf(pageAt(pages, each) ?? each),
+      end: <PathText path={each} />,
+      current: each === path,
+    }));
+  const items: CommandItems = [
+    ...go,
+    ...listed,
+    ...(went.length === 0
+      ? []
+      : [{ type: "group" as const, label: t`Opened`, items: went }]),
+  ];
+  const field = t`Find a page or type its address`;
+  return (
+    <Popover
+      onOpenChange={(next: boolean) => {
+        setOpen(next);
+        setTyped("");
+      }}
+      open={open}
+    >
+      <PopoverTrigger asChild>
+        <Button aria-label={t`Page: ${name}`} size="sm" variant="ghost">
+          <span {...stylex.props(styles.name)}>{name}</span>
+          <Icon icon={ChevronDownIcon} />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="center" style={styles.pages}>
+        <Command
+          filter={false}
+          inputValue={typed}
+          items={items}
+          onAction={(value) => {
+            if (value.startsWith(PICK)) {
+              // It takes a value: the field takes the path before it, for
+              // the person to type which.
+              setTyped(pathBefore(value.slice(PICK.length)));
+              return;
+            }
+            setOpen(false);
+            setTyped("");
+            onPage(value.slice(GO.length));
+          }}
+          onInputValueChange={setTyped}
+        >
+          <CommandInput aria-label={field} placeholder={field} />
+          <CommandEmpty>{t`No page has that name or address`}</CommandEmpty>
+          <CommandList />
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+};
+
+/** The preview's width, where it is, Reload and Open in a new tab, as one group. */
 export const PreviewControls = ({
   opens,
   pages,
-  page,
+  at = "/",
+  width,
   onPage,
   onReload,
 }: PreviewControlsProps) => {
   const { t } = useLingui();
-  const shown = page ?? pages[0] ?? "/";
-  const href = `${opens}${shown === "/" ? "" : shown}`;
   return (
-    <div {...stylex.props(styles.inline)}>
+    <ButtonGroup aria-label={t`Preview`} style={styles.group}>
+      <WidthChoice width={width} />
+      <ButtonGroupSeparator />
+      <PageChoice at={at} onPage={onPage} pages={pages} />
+      <ButtonGroupSeparator />
       <Button
         aria-label={t`Reload`}
         onClick={onReload}
@@ -199,22 +551,6 @@ export const PreviewControls = ({
       >
         <Icon icon={RefreshCwIcon} />
       </Button>
-      {pages.length > 1 ? (
-        <Select
-          items={pages.map((each) => ({ value: each, label: each }))}
-          onValueChange={(value) => {
-            if (typeof value === "string") {
-              onPage(value);
-            }
-          }}
-          value={shown}
-        >
-          <SelectTrigger aria-label={t`Page`} size="sm" style={styles.page}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent />
-        </Select>
-      ) : null}
       <Button
         aria-label={t`Open in a new tab`}
         size="icon-sm"
@@ -223,13 +559,13 @@ export const PreviewControls = ({
       >
         <a
           aria-label={t`Open in a new tab`}
-          href={href}
+          href={pageHref({ root: opens, sub: opens }, at)}
           rel="noreferrer"
           target="_blank"
         >
           <Icon icon={ArrowUpRightIcon} />
         </a>
       </Button>
-    </div>
+    </ButtonGroup>
   );
 };

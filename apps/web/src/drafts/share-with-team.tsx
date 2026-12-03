@@ -50,6 +50,7 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { AppLinkDialog, linkAddress } from "../apps/app-own-link.tsx";
 import { planLines } from "../apps/data-model-changes.tsx";
@@ -1010,18 +1011,22 @@ export const showsUnpublishedChanges = (
 /**
  * Under the bar, once it is shared and has changes only its builders
  * see: how many and of what (of a workflow's, one file, that it has
- * some), that the page shows them, and Undo, which discards them once the
+ * some), that the page shows them, the way to what the team sees where
+ * the page gives one (`teamView`), and Undo, which discards them once the
  * person confirms. Publishing them is the bar's (`ShareWithTeam`).
  */
 export const UnpublishedChanges = ({
   draft,
   running,
   onChanged,
+  teamView,
 }: {
   draft: Draft;
   running: boolean;
   /** Told once the changes were shared or undone. */
   onChanged: () => void;
+  /** The way to what the team sees instead, first of the line's actions. */
+  teamView?: ReactNode;
 }) => {
   const { t } = useLingui();
   const { subject } = draft;
@@ -1064,6 +1069,7 @@ export const UnpublishedChanges = ({
           )}
         </AlertDescription>
         <AlertAction>
+          {teamView}
           {problems.length > 0 ? (
             <Button
               onClick={() => {

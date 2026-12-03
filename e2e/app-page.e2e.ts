@@ -33,15 +33,32 @@ const Page = () => {
 export const Route = createFileRoute("${path}")({ component: Page });
 `;
 
-/** Two pages, the board at `/` and the list at `/list`, and nothing else. */
-const twoPages = testApp(
+/** A card's page, at `/cards/$cardId`, saying which card it is. */
+const cardPage = `import { createFileRoute } from "@tanstack/react-router";
+
+const Card = () => {
+  const { cardId } = Route.useParams();
+  return <h2 className="text-lg font-medium">Card {cardId}</h2>;
+};
+export const Route = createFileRoute("/cards/$cardId")({ component: Card });
+`;
+
+/**
+ * The board at `/`, the list at `/list`, and a card at `/cards/$cardId`,
+ * and nothing else.
+ */
+const boardPages = testApp(
   {
     name: "Boards",
     tables: { marks: { fields: { at: "v.number()" } } },
   },
   {
-    "src/routes/index.tsx": pageSaying("/", "The board", "/list"),
+    "src/routes/index.tsx": pageSaying("/", "The board", "/list").replace(
+      `</main>`,
+      `<Link to="/cards/$cardId" params={{ cardId: "7" }}>Open card 7</Link>\n    </main>`
+    ),
     "src/routes/list.tsx": pageSaying("/list", "The list", "/"),
+    "src/routes/cards/$cardId.tsx": cardPage,
   }
 );
 
@@ -79,7 +96,7 @@ test("someone it is shared with uses the live App and moves between its pages; i
 }) => {
   const { builder, colleague } = peopleIn("appPage");
   const name = `Boards ${crypto.randomUUID()}`;
-  const app = await newApp(builder, name, twoPages);
+  const app = await newApp(builder, name, boardPages);
   const { core, api } = apiOf(builder);
   try {
     await api.apps.members.add(app, {
@@ -111,6 +128,7 @@ test("someone it is shared with uses the live App and moves between its pages; i
   // The live App is its people's: nothing to share here, no workspace
   // in the sidebar, and no chat about the App.
   await expect(page.getByRole("button", { name: /^Share/u })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Preview" })).toHaveCount(0);
   await expect(
     page.getByRole("navigation", { name: /s workspace$/u })
   ).toHaveCount(0);
@@ -135,6 +153,43 @@ test("someone it is shared with uses the live App and moves between its pages; i
   await expect(
     workspace.getByRole("region", { name: "Changes only you see" })
   ).toHaveCount(0);
+  // The bar names the page the preview shows: a link in the App moves it
+  // there, and Open in a new tab opens that route.
+  const controls = workspace.getByRole("group", { name: "Preview" });
+  const inApp = preview.frameLocator("iframe");
+  const pages = async (shown: string) => {
+    await controls.getByRole("button", { name: `Page: ${shown}` }).click();
+    return workspace.getByRole("combobox", {
+      name: "Find a page or type its address",
+    });
+  };
+  await inApp.getByRole("link", { name: "Go to /list" }).click();
+  await expect(
+    controls.getByRole("link", { name: "Open in a new tab" })
+  ).toHaveAttribute("href", `/apps/${app}/full/list`);
+  // A page picked in the bar moves the App.
+  let field = await pages("List");
+  await workspace.getByRole("option", { name: /^Home/u }).click();
+  await expect(inApp.getByRole("heading", { name: "The board" })).toBeVisible();
+  // One that takes a value (a card) is listed too: picked, the field takes
+  // the path before the value, and which card is typed.
+  field = await pages("Home");
+  await workspace.getByRole("option", { name: /^Cards/u }).click();
+  await expect(field).toHaveValue("/cards/");
+  await field.pressSequentially("7");
+  await workspace.getByRole("option", { name: /^Go to Cards/u }).click();
+  await expect(inApp.getByRole("heading", { name: "Card 7" })).toBeVisible();
+  // An address typed goes there by its page's name; the card the preview
+  // went to is listed to go back to.
+  field = await pages("Cards");
+  await field.fill("/list");
+  await workspace.getByRole("option", { name: /^List/u }).click();
+  await expect(inApp.getByRole("heading", { name: "The list" })).toBeVisible();
+  await pages("List");
+  await expect(
+    workspace.getByRole("option", { name: /^Cards.*\/cards\/7/u })
+  ).toBeVisible();
+  await workspace.keyboard.press("Escape");
   const chat = workspace.getByRole("region", { name: "Chat" });
   await expect(
     chat.getByRole("textbox", { name: "Ask for a change" })
@@ -157,7 +212,7 @@ test("a builder renames an App and says what it is for in its settings, archives
   const { builder, user } = peopleIn("appPage");
   const name = `Settings ${crypto.randomUUID()}`;
   const renamed = `Renamed ${crypto.randomUUID()}`;
-  const app = await newApp(builder, name, twoPages);
+  const app = await newApp(builder, name, boardPages);
   const page = await pageOf(builder);
   await page.goto(`/apps/${app}/settings`);
 
@@ -223,7 +278,11 @@ test("an App's page stops once the App is no longer shared with the person", asy
   pageOf,
 }) => {
   const { builder, user } = peopleIn("appUnshared");
-  const app = await newApp(builder, `Boards ${crypto.randomUUID()}`, twoPages);
+  const app = await newApp(
+    builder,
+    `Boards ${crypto.randomUUID()}`,
+    boardPages
+  );
   const owner = apiOf(builder);
   try {
     await owner.api.apps.members.add(app, {

@@ -49,13 +49,14 @@ export const DraftPreview = ({
   name,
   shown,
   onEnded,
+  onMoved,
   onRunning,
   onReload,
   onFix,
   onStatus,
 }: {
   app: string;
-  /** The page it shows; its first while none was picked. */
+  /** Where in the App it is; its first page until it went anywhere. */
   at?: string | undefined;
   /** How wide it is drawn. */
   width?: PreviewWidth;
@@ -65,6 +66,8 @@ export const DraftPreview = ({
   shown: ReadOnlyShown | undefined;
   /** Told once the frame failed (`PreviewFrame`). */
   onEnded?: PageEnded;
+  /** Told where the App's router went (`PreviewFrame`). */
+  onMoved?: (href: string) => void;
   /** Told each time its pages started and run (`PreviewFrame`). */
   onRunning?: () => void;
   /** Told each time its frame starts again (`PreviewFrame`). */
@@ -89,6 +92,7 @@ export const DraftPreview = ({
         version={version}
         told={told}
         {...(onEnded === undefined ? {} : { onEnded })}
+        {...(onMoved === undefined ? {} : { onMoved })}
         {...(onRunning === undefined ? {} : { onRunning })}
         {...(onReload === undefined ? {} : { onReload })}
         {...(onFix === undefined ? {} : { onFix })}

@@ -5,6 +5,16 @@
     "since": "2026-11-26"
   },
   {
+    "path": "src/components/button-group.tsx",
+    "reason": "The line beside a button goes while its menu is open (data-open) too, as it does while it is pressed or held on, now that a ghost Button shows its fill then. And the group's edge is the outline Button's own (bevel-muted-border), not the fainter border-strong, so a group beside a Button (an App preview's controls beside Share) reads as one of a kind.",
+    "since": "2026-12-01"
+  },
+  {
+    "path": "src/components/button.tsx",
+    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open.",
+    "since": "2026-12-01"
+  },
+  {
     "path": "src/components/collapsible.tsx",
     "reason": "A plain variant with no fill, and a trigger that takes Text's size and weight, so a page keeps one body style; with fitContent it no longer wraps in a box that shrinks to fit.",
     "since": "2026-11-24",
@@ -12,7 +22,7 @@
   },
   {
     "path": "src/components/command.tsx",
-    "reason": "CommandDialog takes size=\"large\": wider, on the window's middle, its list one height whatever it shows, so the panel holds still while someone types. The onboarding's app search is the step's one question, not a quick jump.",
+    "reason": "CommandDialog takes size=\"large\": wider, on the window's middle, its list one height whatever it shows, so the panel holds still while someone types. The onboarding's app search is the step's one question, not a quick jump. And in a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box.",
     "since": "2026-11-26"
   },
   {
@@ -35,6 +45,11 @@
     "reason": "MessageScrollerItem takes aside, for a row that stands beside what is read (a day line, a way to earlier messages): the follower never holds it while reading back, so an earlier page that comes in under a day line it keeps leaves the message being read where it was. The row keeps its own box, look and arrival, and is laid out always at its own size: drawn at its size only once in view, instead of a row's estimate, it moved what is read at the very top, where nothing can hold it.",
     "since": "2026-12-03",
     "pullRequest": "https://github.com/grasplabs/damsko/pull/111"
+  },
+  {
+    "path": "src/components/popover.tsx",
+    "reason": "A panel that holds a Command has no padding round it, so the Command runs edge to edge, its search row's line across the panel, as shadcn's combobox (a Popover with p-0 round a Command); InPopoverContext tells the Command it stands in one.",
+    "since": "2026-12-01"
   },
   {
     "path": "src/components/prompt-input-voice-field.ts",

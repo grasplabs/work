@@ -25,6 +25,7 @@ import {
   SparklesIcon,
   UploadIcon,
 } from "@grasp-os/ui/lib/icons";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -47,8 +48,18 @@ import type { FailureReason, PageState } from "./page-host.ts";
 // connection of its own, which the tab's does not speak for.
 
 const styles = stylex.create({
-  // The fold runs the width of the words above it.
+  // The fold runs the width of the words above it, its trigger in their
+  // middle, as they are.
   fold: { width: "100%" },
+  foldTrigger: { justifySelf: "center" },
+  // Signed out: the message in the canvas's middle.
+  place: {
+    display: "flex",
+    flexGrow: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: space[6],
+  },
 });
 
 const titles: Readonly<Record<FailureReason, MessageDescriptor>> = {
@@ -157,17 +168,19 @@ export const FrameFailure = ({
   };
   if (state.status === "signed-out") {
     return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia icon={LogOutIcon} />
-          <EmptyTitle level={2}>
-            <Trans>Your session has ended</Trans>
-          </EmptyTitle>
-          <EmptyDescription>
-            <Trans>Sign in again to go on.</Trans>
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <div {...stylex.props(styles.place)}>
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia icon={LogOutIcon} />
+            <EmptyTitle level={2}>
+              <Trans>Your session has ended</Trans>
+            </EmptyTitle>
+            <EmptyDescription>
+              <Trans>Sign in again to go on.</Trans>
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </div>
     );
   }
   const { reason, detail } = state;
@@ -213,7 +226,9 @@ export const FrameFailure = ({
     >
       <div {...stylex.props(styles.fold)}>
         <Collapsible fitContent>
-          <CollapsibleTrigger>{t`Technical details`}</CollapsibleTrigger>
+          <CollapsibleTrigger style={styles.foldTrigger}>
+            {t`Technical details`}
+          </CollapsibleTrigger>
           <CollapsibleContent>
             <CodeBlock>
               <CodeBlockHeader>
