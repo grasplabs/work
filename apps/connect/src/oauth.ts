@@ -22,6 +22,7 @@ import type {
   ConnectionPerson,
   ConnectionScope,
   ConnectionSummary,
+  ConsentAsked,
   FinishConnection,
   OrganizationConnection,
 } from "@grasp-os/shared/connect";
@@ -888,7 +889,9 @@ const heldRefusal = async (
     provider.kind === "oauth" &&
     "accessToken" in kept &&
     renewedAsGranted(provider, kept, await grantedScopesOf(env, held.id));
-  return asHeld ? undefined : "connection.consent_partial";
+  // Only the directory's connection renews in place: its grant must be
+  // what it asks for, which an admin consenting for the company gives.
+  return asHeld ? undefined : "connection.scopes_refused";
 };
 
 /**
@@ -989,9 +992,6 @@ const keepAccount = async (
     throw storeError;
   }
 };
-
-/** What a consent's grant must hold: the classes on as it comes back. */
-type ConsentAsked = Pick<FinishConnection, "classes" | "sharedMailbox">;
 
 /**
  * Keeps the tokens a flow came back with, once they are known to be for an

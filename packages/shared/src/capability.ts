@@ -1,7 +1,11 @@
 import { z } from "zod";
 
-import { toolClasses } from "./connect.ts";
-import type { ToolClass } from "./connect.ts";
+import {
+  companyToolClassSchema,
+  companyToolClasses,
+  toolClasses,
+} from "./connect.ts";
+import type { CompanyToolClass, ToolClass } from "./connect.ts";
 import { fromBase64Url, toBase64Url } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
@@ -182,6 +186,19 @@ export const capabilityClaimsSchema = z.strictObject({
    * tool's class is the one core read.
    */
   toolClass: z.enum(toolClasses).optional(),
+  /**
+   * The classes on for anyone in the company (core's tool-classes.ts),
+   * whose rights a suite's consent asks for now, for every caller: connect
+   * marks a connection for reconnecting at a refusal only when its grant
+   * lacks a right of the call's class among these, which connecting again
+   * gives (tokens.ts `markIfGrantLacks`). Only core says it, so no caller
+   * can make a refusal disconnect someone. Absent, no connection asked by
+   * class is marked.
+   */
+  classesOn: z
+    .array(companyToolClassSchema)
+    .max(companyToolClasses.length)
+    .optional(),
 });
 export type CapabilityClaims = z.infer<typeof capabilityClaimsSchema>;
 
@@ -221,6 +238,8 @@ export interface CapabilityScope extends CapabilityCall {
   resources?: readonly string[] | undefined;
   /** Only for a chat's agent: `CapabilityClaims.toolClass`. */
   toolClass?: ToolClass | undefined;
+  /** The classes on for anyone: `CapabilityClaims.classesOn`. */
+  classesOn?: readonly CompanyToolClass[] | undefined;
 }
 
 /** Why connect refuses a call before looking at it any further. */
@@ -291,6 +310,9 @@ export const signCapability = async (
       ? {}
       : { resources: [...scope.resources] }),
     ...(scope.toolClass === undefined ? {} : { toolClass: scope.toolClass }),
+    ...(scope.classesOn === undefined
+      ? {}
+      : { classesOn: [...scope.classesOn] }),
   };
   capabilityClaimsSchema.parse(claims);
   const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));

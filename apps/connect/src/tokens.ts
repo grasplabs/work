@@ -383,33 +383,46 @@ export interface RefusedCall {
   toolClass: CompanyToolClass;
   /** Whether the tool only reads. */
   readOnly: boolean;
-  /** Whether it was on a mailbox other than the account's own. */
-  sharedMailbox: boolean;
+  /**
+   * The classes on for anyone, as core signed them into the call
+   * (`CapabilityClaims.classesOn`).
+   */
+  classesOn: readonly CompanyToolClass[] | undefined;
 }
 
 /**
- * Marks the connection for reconnecting when its provider refused `call`
- * and its tokens weren't granted the rights the call needs: a connection
- * whose grant lacks them (one made before its connector asked for a
- * right, or renewed with less) can't get them without the person
+ * Marks the connection for reconnecting when its provider refused a call
+ * and its tokens lack a right the call needs that connecting again would
+ * give: a connection whose grant lacks it (one made before its connector
+ * asked for it, or renewed with less) can't get it without the person
  * consenting again, and reconnecting keeps its ID and its permissions
- * (oauth.ts `reconnect`). Where its provider asks by class, the rights of
- * the call's own class only, and a shared mailbox's for a call on one
- * (`holdsClassRights`), not those of classes the company may have off: a
- * grant holding them was refused for another reason (an item the person
- * may not open, a service switched off), which is the provider's answer
- * to give, and the connection stays as it is. A provider not asked by
- * class is held to every scope it asks for (`scopesLacking`), on a write
- * only: what a read is refused says nothing of its grant there. One whose
- * grant connect doesn't know (tokens stored before it kept them) stays
- * too, until a refresh tells it. Whether it is marked now: by this call,
- * or by another refused while this one was on its way, which took its
- * tokens with it.
+ * (oauth.ts `reconnect`).
+ *
+ * Where its provider asks by class, only the rights of the call's own
+ * class count (`holdsClassRights`), and only while that class is on
+ * (`classesOn`), as a consent then asks for them. A class the company has
+ * off is one connecting again doesn't give: marking for it would ask the
+ * person to reconnect again and again, for an App or workflow, which no
+ * class holds back, each time it is refused. Nor do a shared mailbox's
+ * rights count: pointing at one asks for them (class-rights.ts), and a
+ * call on a mailbox nobody pointed at would otherwise ask for rights no
+ * consent gives. Those refusals, and one a grant holding the rights got
+ * (an item the person may not open, a service switched off), are the
+ * provider's answer to give, and the connection stays as it is. Without
+ * `classesOn` nothing asked by class is marked.
+ *
+ * A provider not asked by class, whose consent asks for every scope it
+ * declares, is held to them all (`scopesLacking`), on a write only: what
+ * a read is refused says nothing of its grant there. One whose grant
+ * connect doesn't know (tokens stored before it kept them) stays too,
+ * until a refresh tells it. Whether it is marked now: by this call, or by
+ * another refused while this one was on its way, which took its tokens
+ * with it.
  */
 export const markIfGrantLacks = async (
   env: Env,
   connectionId: string,
-  { toolClass, readOnly, sharedMailbox }: RefusedCall
+  { toolClass, readOnly, classesOn }: RefusedCall
 ): Promise<boolean> => {
   const connection = await drizzle(env.DB)
     .select({ provider: connections.provider, status: connections.status })
@@ -425,18 +438,11 @@ export const markIfGrantLacks = async (
   if (provider?.kind !== "oauth" || row.grantedScopes === null) {
     return false;
   }
-  const byClass = rightsFor(provider.id, [toolClass]) !== undefined;
-  if (!byClass && readOnly) {
-    return false;
-  }
-  const lacks = byClass
-    ? !holdsClassRights(
-        provider.id,
-        row.grantedScopes,
-        [toolClass],
-        sharedMailbox
-      )
-    : scopesLacking(provider, row.grantedScopes).length > 0;
+  const lacks =
+    rightsFor(provider.id, [toolClass]) === undefined
+      ? !readOnly && scopesLacking(provider, row.grantedScopes).length > 0
+      : classesOn?.includes(toolClass) === true &&
+        !holdsClassRights(provider.id, row.grantedScopes, [toolClass]);
   return lacks && (await markDead(env, provider.id, row, "scopes_missing"));
 };
 

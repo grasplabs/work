@@ -38,32 +38,6 @@ const ownAddresses = (
   );
 
 /**
- * Whether a native mail tool's call is on a mailbox other than the
- * connection's own account's: a shared mailbox, which a suite reaches
- * with rights of its own (Microsoft's `Mail.ReadWrite.Shared`).
- */
-export const onOtherMailbox = (
-  connection: Pick<
-    Connection,
-    "accountEmail" | "accountName" | "accountAddresses"
-  >,
-  tool: Pick<McpTool, "resourceField" | "mail">,
-  input: Readonly<Record<string, Json>>
-): boolean => {
-  const { mail, resourceField } = tool;
-  if (mail !== true || resourceField === undefined) {
-    return false;
-  }
-  const mailbox = Object.hasOwn(input, resourceField)
-    ? input[resourceField]
-    : undefined;
-  return (
-    typeof mailbox === "string" &&
-    !ownAddresses(connection).has(mailbox.toLowerCase())
-  );
-};
-
-/**
  * Refuses a chat agent's call of a native mail tool on a mailbox that is
  * neither its person's own, through their own personal connection, nor
  * one its company pointed it at for them (`connect.mailbox_not_pointed`).

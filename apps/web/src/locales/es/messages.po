@@ -17182,10 +17182,6 @@ msgid "Some connectors can't be loaded right now. Try again in a few minutes."
 msgstr "Ahora mismo no se pueden cargar algunos conectores. Vuelve a intentarlo dentro de unos minutos."
 
 #: src/error-words.ts
-msgid "Some of the access Grasp asked for wasn't allowed, so nothing was connected. Connect again and allow all of it."
-msgstr "No se permitió parte del acceso que pidió Grasp, así que no se ha conectado nada. Vuelve a conectar y permítelo todo."
-
-#: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Algunas de sus conexiones todavía se están desconectando. Grasp termina de borrar sus datos por sí solo cuando eso acabe."
 
@@ -18332,6 +18328,10 @@ msgstr "{role}"
 #: src/error-words.ts
 msgid "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again."
 msgstr "El acceso concedido no coincide con lo que Grasp pidió, así que no se ha conectado nada. Pide al administrador de este servicio en tu empresa que lo apruebe y vuelve a conectar."
+
+#: src/error-words.ts
+msgid "The access given was less than Grasp needs, so nothing was connected. Connect again and allow all of it."
+msgstr "Se concedió menos acceso del que Grasp necesita, así que no se ha conectado nada. Vuelve a conectar y permítelo todo."
 
 #: src/connections/sync-places.tsx
 msgid "The account connected as {label} can't open any shared drives."

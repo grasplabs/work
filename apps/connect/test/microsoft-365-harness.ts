@@ -11,7 +11,6 @@ import {
   agentFor,
   auditEvents,
   callAs,
-  classesNow,
   connectAccount,
   outcome,
   ownAccount,
@@ -57,19 +56,6 @@ export const connected = async (
     ownAccount(person),
     classes === undefined ? {} : { classes }
   );
-  return { id, person };
-};
-
-/**
- * Someone's Microsoft 365 connection, consented with a shared mailbox's
- * rights as well, as with one pointed at.
- */
-export const connectedForSharedMailboxes = async (): Promise<Connection> => {
-  const person = someone();
-  const id = await connectAccount(providers, person, ownAccount(person), {
-    ...classesNow,
-    sharedMailbox: true,
-  });
   return { id, person };
 };
 
@@ -349,6 +335,16 @@ export const statusOf = async (connection: Connection) => {
     .where(eq(connections.id, connection.id))
     .get();
   return row?.status;
+};
+
+/** The connection's status, and whether it still holds its tokens. */
+export const standingOf = async (connection: Connection) => {
+  const tokens = await drizzle(env.DB)
+    .select({ connectionId: connectionTokens.connectionId })
+    .from(connectionTokens)
+    .where(eq(connectionTokens.connectionId, connection.id))
+    .get();
+  return { status: await statusOf(connection), tokens: tokens !== undefined };
 };
 
 /** The id of the task a To Do tool answered with. */

@@ -140,6 +140,15 @@ export const originOf = (authority: Authority): CapabilityScope["origin"] =>
       }
     : chatOrigin;
 
+/**
+ * What core sends with a consent that comes back: the classes on now, as
+ * a company has them until an admin changes them, and no shared mailbox.
+ */
+export const classesNow = {
+  classes: [...classesOnByDefault],
+  sharedMailbox: false,
+};
+
 /** The capability core would sign for `call` by `authority`. */
 export const capabilityFor = async (
   authority: Authority,
@@ -150,7 +159,7 @@ export const capabilityFor = async (
   await signCapability(
     key,
     authority,
-    { origin: originOf(authority), ...call },
+    { origin: originOf(authority), classesOn: classesNow.classes, ...call },
     now
   );
 
@@ -177,6 +186,7 @@ export type Signed = Partial<
     | "chatApp"
     | "mailboxes"
     | "resources"
+    | "classesOn"
   >
 >;
 
@@ -195,6 +205,7 @@ export const callAs = async (
     ...call,
     capability: await signedAs(authority, {
       origin: originOf(authority),
+      classesOn: classesNow.classes,
       ...call,
       ...signed,
     }),
@@ -338,15 +349,6 @@ export const startAs = async (
     ...options,
   });
   return new URL(url);
-};
-
-/**
- * What core sends with a consent that comes back: the classes on now, as
- * a company has them until an admin changes them, and no shared mailbox.
- */
-export const classesNow = {
-  classes: [...classesOnByDefault],
-  sharedMailbox: false,
 };
 
 /** The state a started flow carries through the browser. */

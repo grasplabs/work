@@ -338,7 +338,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.already_connected": msg`That account is already connected here. Disconnect it first to connect it again.`,
   "connection.not_own_account": msg`This isn't the account you sign in to Grasp with. Connect that one.`,
   "connection.not_offered": msg`Your company doesn't offer this connection. An admin can offer it.`,
-  "connection.consent_partial": msg`Some of the access Grasp asked for wasn't allowed, so nothing was connected. Connect again and allow all of it.`,
+  "connection.consent_partial": msg`The access given was less than Grasp needs, so nothing was connected. Connect again and allow all of it.`,
   "connection.scopes_refused": msg`The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again.`,
   "connection.own_auth_required": msg`This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.`,
   "connection.key_rejected": msg`The service didn't accept these details. Check them and try again.`,

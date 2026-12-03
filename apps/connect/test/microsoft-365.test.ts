@@ -1,9 +1,10 @@
+import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { accessTokenFor } from "../src/tokens.ts";
-import { outcome } from "./connect.ts";
+import { appFor, callAs, classesNow, outcome } from "./connect.ts";
 import { planIds } from "./fixtures/graph-apps.ts";
 import {
   archiveFolderId,
@@ -35,7 +36,6 @@ import {
 } from "./fixtures/graph.ts";
 import {
   connected,
-  connectedForSharedMailboxes,
   connectedOwn,
   draftReply,
   driveInputs,
@@ -51,7 +51,7 @@ import {
   requests,
   shownEmail,
   siteInputs,
-  statusOf,
+  standingOf,
   workbookInputs,
   writes,
   writesOf,
@@ -272,6 +272,29 @@ const sharedMove = async (connection: Connection) =>
       { resource: invoices, idempotencyKey: crypto.randomUUID() }
     )
   );
+
+/**
+ * How an App's read of the invoices mailbox ends when Graph refuses it,
+ * the company having `classesOn` on.
+ */
+const refusedRead = async (
+  connection: Connection,
+  classesOn: readonly CompanyToolClass[]
+) => {
+  graph.failNext(403);
+  return await outcome(
+    callAs(
+      appFor(connection.person.userId),
+      {
+        connectionId: connection.id,
+        action: "users.messages.list",
+        input: { mailbox: invoices },
+        resource: invoices,
+      },
+      { classesOn }
+    )
+  );
+};
 
 describe("the Microsoft 365 connector's mail tools", () => {
   it("list a mailbox's messages, newest first, with the IDs they came from", async () => {
@@ -781,27 +804,49 @@ describe("the Microsoft 365 connector's mail tools", () => {
     expect(writesOf("POST")).toStrictEqual([]);
   });
 
-  it("asks for reconnecting at a refusal on a shared mailbox only when its grant lacks a shared mailbox's rights", async () => {
-    graph.refuseFolder("msgfolderroot");
-    // Its grant holds the rights of a move's class, Change own, but not
-    // Mail.ReadWrite.Shared: it can't reach the shared mailbox.
-    const ownRightsOnly = await connected();
-    const sharedToo = await connectedForSharedMailboxes();
-    const refused = {
-      ownRightsOnly: await sharedMove(ownRightsOnly),
-      sharedToo: await sharedMove(sharedToo),
-    };
+  it("keeps a connection whose App's mail read was refused, unless its grant lacks a right of a class on", async () => {
+    // A mail read is of Read company, off by default: connecting again
+    // would give the same grant, so a 403 there is Graph's answer. Apps
+    // and workflows aren't held to the classes, so they reach it.
+    const byDefault = await connected();
+    const readCompanyOn = await connected();
     expect({
-      refused,
-      ownRightsOnly: await statusOf(ownRightsOnly),
-      sharedToo: await statusOf(sharedToo),
-    }).toStrictEqual({
-      refused: {
-        ownRightsOnly: "connect.connection_inactive",
-        sharedToo: "connect.action_failed",
+      byDefault: await refusedRead(byDefault, classesNow.classes),
+      againByDefault: await refusedRead(byDefault, classesNow.classes),
+      readCompanyOn: await refusedRead(readCompanyOn, [
+        ...classesNow.classes,
+        "read-company",
+      ]),
+      standing: {
+        byDefault: await standingOf(byDefault),
+        readCompanyOn: await standingOf(readCompanyOn),
       },
-      ownRightsOnly: "needs_reauth",
-      sharedToo: "active",
+    }).toStrictEqual({
+      byDefault: "connect.action_failed",
+      againByDefault: "connect.action_failed",
+      readCompanyOn: "connect.connection_inactive",
+      standing: {
+        byDefault: { status: "active", tokens: true },
+        readCompanyOn: { status: "needs_reauth", tokens: false },
+      },
+    });
+  });
+
+  it("answers a refusal on a shared mailbox as Graph's, keeping a connection whose grant lacks a shared mailbox's rights", async () => {
+    // Consented while no mailbox was pointed at: its grant holds a move's
+    // class, Change own, but not Mail.ReadWrite.Shared, and connecting
+    // again would give the same grant. Pointing at a mailbox is what asks
+    // for those rights (class-rights.test.ts).
+    graph.refuseFolder("msgfolderroot");
+    const connection = await connected();
+    expect({
+      refused: await sharedMove(connection),
+      again: await sharedMove(connection),
+      standing: await standingOf(connection),
+    }).toStrictEqual({
+      refused: "connect.action_failed",
+      again: "connect.action_failed",
+      standing: { status: "active", tokens: true },
     });
   });
 

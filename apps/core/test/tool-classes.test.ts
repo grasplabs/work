@@ -753,6 +753,9 @@ describe("the classes a company turned on", setUpTime, () => {
     expect({
       ended: await finishing,
       connections: await google.connected(),
-    }).toStrictEqual({ ended: null, connections: ["needs_reauth"] });
+    }).toStrictEqual({
+      ended: "connection.consent_partial",
+      connections: ["needs_reauth"],
+    });
   });
 });
