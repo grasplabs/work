@@ -173,6 +173,28 @@ export const mcpProtocolVersion = "2025-06-18";
 export const maxRetryAfterSeconds = 3600;
 
 /**
+ * Providers' error codes and reasons are identifiers, such as `notFound`
+ * or `accessNotConfigured`: never their words, which can repeat what was
+ * sent.
+ */
+export const providerReason = /^[A-Za-z][\w.]{0,63}$/u;
+
+/**
+ * The provider's reason `holder` carries as its `reason` (a ToolError, an
+ * error's details, a refusal's data), if it is one: what may leave a
+ * connector's isolate of it, for connect's and core's logs.
+ */
+export const providerReasonIn = (holder: unknown): string | undefined => {
+  const reason: unknown =
+    typeof holder === "object" && holder !== null
+      ? Reflect.get(holder, "reason")
+      : undefined;
+  return typeof reason === "string" && providerReason.test(reason)
+    ? reason
+    : undefined;
+};
+
+/**
  * How a caller wants a file's content, in a tool that answers a file
  * (`answersFile`): as text, or base64 for extraction.
  */

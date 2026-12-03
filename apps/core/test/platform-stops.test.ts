@@ -190,7 +190,10 @@ describe("a page the sandbox stops the compiler on", () => {
       }).toStrictEqual({
         verdict,
         ended: [stoppedOnce, stoppedOnce],
-        sessions: 2,
+        // Each build's stop on the process kept for the compiler tried
+        // once more on a fresh one (platform-sandbox.ts `onHost`), as on
+        // Cloudflare in a fresh isolate: two sessions a build.
+        sessions: 4,
         kept: 0,
       });
     }
@@ -216,7 +219,10 @@ describe("a page the sandbox stops the compiler on", () => {
       }).toStrictEqual({
         verdict,
         ended: [stoppedOnce, stoppedOnce],
-        sessions: 2,
+        // Each build's stop on the process kept for the compiler tried
+        // once more on a fresh one (platform-sandbox.ts `onHost`), as on
+        // Cloudflare in a fresh isolate: two sessions a build.
+        sessions: 4,
         kept: 0,
       });
     }

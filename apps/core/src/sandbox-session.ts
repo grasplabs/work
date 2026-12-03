@@ -29,6 +29,7 @@ import {
   sandboxMemoryHeader,
   sandboxOwnerHeader,
   sandboxParentHeader,
+  sandboxProgramHeader,
   sandboxSubOwnerHeader,
   sandboxWaitHeader,
 } from "./sandbox-headers.ts";
@@ -136,6 +137,14 @@ export interface SessionCall {
    * code's word.
    */
   readonly subOwner?: string;
+  /**
+   * The platform program the call runs, by its key (`programKey`,
+   * platform-sandbox.ts): the supervisor runs it on a process that keeps
+   * it loaded between calls, never on one that ran anything else, and the
+   * sandbox host reads its modules only the first time. Core's own
+   * programs only, never App code.
+   */
+  readonly program?: string;
   /**
    * The session (its call ID) this one is the child of: a call the parent
    * made and waits for (an App function a Code Mode run calls). The
@@ -541,6 +550,14 @@ const endSession = async (
   }
 };
 /**
+ * How core tells the supervisor a call it didn't give up on is over: as
+ * ended, but a program's call that didn't answer as given up on, so the
+ * process the supervisor would keep for the program goes instead.
+ */
+const endingOf = (call: SessionCall, answered: boolean): "end" | "cancel" =>
+  call.program !== undefined && !answered ? "cancel" : "end";
+
+/**
  * Rejects with `error` after `ms`, unless `signal` aborts first: then it
  * resolves, with no rejection left for anyone to handle.
  */
@@ -600,6 +617,9 @@ const openSession = async (
         ...(call.subOwner === undefined
           ? {}
           : { [sandboxSubOwnerHeader]: asOwner(call.subOwner) }),
+        ...(call.program === undefined
+          ? {}
+          : { [sandboxProgramHeader]: call.program }),
       },
       signal:
         signal === undefined
@@ -879,7 +899,10 @@ export const runInSession = async (
   // only what the sandbox host makes of them.
   const callIn = (
     given: NestedCall &
-      Pick<SessionCall, "platformModules" | "nodejsCompat" | "asyncContext">,
+      Pick<
+        SessionCall,
+        "platformModules" | "nodejsCompat" | "asyncContext" | "program"
+      >,
     isCallLive: () => boolean
   ): unknown => {
     const specs: Record<string, { methods: string[] } | { function: true }> =
@@ -943,6 +966,7 @@ export const runInSession = async (
         capabilities: specs,
         nodejsCompat: given.nodejsCompat === true,
         ...(given.asyncContext === true ? { asyncContext: true } : {}),
+        ...(given.program === undefined ? {} : { program: given.program }),
         ...chunked,
         ...sink,
       },
@@ -1040,15 +1064,21 @@ export const runInSession = async (
     if (call.lingerMs !== undefined && !closed) {
       await scheduler.wait(call.lingerMs);
     }
+    // Told the call is over before the socket closes, as only core knows
+    // it has the answer: the supervisor keeps a program's process only on
+    // that word, never on a close it can't tell from core going away
+    // mid-call. A program's call that didn't answer (its program failed to
+    // load, or threw) is ended as given up on, so its process goes rather
+    // than serve the program's next call. Its close alone may never reach
+    // the supervisor either (the handshake waits on the sandbox host): it
+    // frees the process when told.
+    if (!told && !closed) {
+      await endSession(host, id, endingOf(call, answered !== undefined));
+    }
     try {
       socket.close(1000, "The call is over.");
     } catch {
       // Closed already.
-    }
-    // Its close alone may never reach the supervisor (the handshake waits
-    // on the sandbox host): it frees the process when told.
-    if (!told && !closed) {
-      await endSession(host, id, "end");
     }
   }
 };

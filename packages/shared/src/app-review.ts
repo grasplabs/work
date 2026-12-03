@@ -1,11 +1,6 @@
 import type { AppDataPage, AppDataTable } from "./app-data.ts";
 import type { FileDiff, ReviewChange, TableRowRules } from "./apps.ts";
-import type {
-  PreviewAt,
-  PreviewBundle,
-  PreviewShown,
-  PreviewUpdate,
-} from "./chat.ts";
+import type { PreviewAt, PreviewBundle } from "./chat.ts";
 import type { DefinitionPlan } from "./data-model.ts";
 import type { AppId } from "./ids.ts";
 import type { PageProblem, PreviewStart } from "./pages.ts";
@@ -140,17 +135,6 @@ export interface AppPreviewApi {
     checkpoint?: number,
     version?: number
   ) => Promise<PreviewBundle>;
-  /**
-   * What an open frame of the draft's preview, showing `shown`, takes at
-   * `revision`, the newest the preview knows of (`PreviewUpdate`): one
-   * build per revision, `app.preview_outdated` once the draft moved past
-   * `revision`.
-   */
-  update: (
-    app: string,
-    revision: number,
-    shown: PreviewShown
-  ) => Promise<PreviewUpdate>;
   /**
    * Keeps `problem`, one the preview of the draft at `at` ran into at the
    * route `path`, for the next check of the draft by any builder's

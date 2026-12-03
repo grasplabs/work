@@ -9,7 +9,6 @@ import type {
   ToolClassSetting,
 } from "@grasp-os/shared/connect";
 import type {
-  AppClassAudience,
   PlaceAudience,
   StephenReach,
 } from "@grasp-os/shared/stephen-reach";
@@ -55,17 +54,7 @@ const fakeConnections = () => {
         changedAt: null,
       },
     ],
-    apps: [
-      {
-        app: "microsoft",
-        classes: (["read-company", "change-own"] as const).map((toolClass) => ({
-          toolClass,
-          audience: { who: "asClass" },
-          changedBy: null,
-          changedAt: null,
-        })),
-      },
-    ],
+    apps: [{ app: "microsoft" }],
     teams: [sales, support],
   };
   const classes = new Map<CompanyToolClass, ToolClassAudience>(
@@ -114,27 +103,6 @@ const fakeConnections = () => {
       await Promise.resolve();
       asked.push(["class", toolClass, audience]);
       classes.set(toolClass, audience);
-    },
-    setAppToolClass: async (
-      app: string,
-      toolClass: CompanyToolClass,
-      audience: AppClassAudience
-    ) => {
-      await Promise.resolve();
-      asked.push(["app", app, toolClass, audience]);
-      reach = {
-        ...reach,
-        apps: reach.apps.map((one) =>
-          one.app === app
-            ? {
-                ...one,
-                classes: one.classes.map((each) =>
-                  each.toolClass === toolClass ? { ...each, audience } : each
-                ),
-              }
-            : one
-        ),
-      };
     },
   };
   return { connections, asked };
@@ -357,36 +325,33 @@ describe("Settings › Stephen", () => {
     }).toStrictEqual({ who: "Chosen teams", teams: "Nobody yet", on: "false" });
   });
 
-  it("lets an admin turn a class on for a team, and narrow it for one app, leaving nobody when the last team goes", async () => {
+  it("lets an admin turn a kind of action on or off for the whole company, never for some teams, and narrows nothing per app", async () => {
     const { connections, asked } = fakeConnections();
     await shown(connections);
-
-    await choose(choice("Reach others"), "Chosen teams");
-    await tick("Reach others", "Support");
-    await press(button("Microsoft 365"));
-    await choose(choice("Read the company's in Microsoft 365"), "Chosen teams");
-    await tick("Read the company's in Microsoft 365", "Sales");
-    await tick("Read the company's in Microsoft 365", "Sales");
-    // Narrowed, then as for the whole company again: a list never chooses
-    // the value it already holds.
-    await choose(choice("Change their own in Microsoft 365"), "Nobody yet");
-    await choose(
-      choice("Change their own in Microsoft 365"),
-      "As for the whole company"
+    await press(choice("Reach others"));
+    const offered = [...document.querySelectorAll('[role="option"]')].map(
+      (each) => wordsOf(each)
     );
+    await press(choice("Reach others"));
 
-    expect(asked).toStrictEqual([
-      ["class", "reach-others", { who: "teams", teams: [support.teamId] }],
-      [
-        "app",
-        "microsoft",
-        "read-company",
-        { who: "teams", teams: [sales.teamId] },
+    await choose(choice("Reach others"), "Everyone");
+    await choose(choice("Change their own"), "Nobody yet");
+
+    expect({
+      offered,
+      asked,
+      // Its row says how it went; nothing opens to narrow it.
+      appOpens: document.querySelector(
+        '[aria-label="Apps"] [data-slot="item"][role="button"], [aria-label="Apps"] button'
+      ),
+    }).toStrictEqual({
+      offered: ["Everyone", "Nobody yet"],
+      asked: [
+        ["class", "reach-others", { who: "everyone" }],
+        ["class", "change-own", { who: "nobody" }],
       ],
-      ["app", "microsoft", "read-company", { who: "nobody" }],
-      ["app", "microsoft", "change-own", { who: "nobody" }],
-      ["app", "microsoft", "change-own", { who: "asClass" }],
-    ]);
+      appOpens: null,
+    });
   });
 
   it("shows someone who may not change them every setting, with nothing they can change", async () => {
@@ -408,8 +373,8 @@ describe("Settings › Stephen", () => {
           )
       ).length,
     }).toStrictEqual({
-      // Stephen's on and who, and six classes; a place's and an app's
-      // panels open from their rows.
+      // Stephen's on and who, and six classes; a place's panel opens from
+      // its row.
       shown: 8,
       enabled: 0,
     });

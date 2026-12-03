@@ -54,6 +54,7 @@ import { frameBytes, shownBytes, turnToldSchema } from "./chat-transcript.ts";
 import type {
   ChatListed,
   ChatTranscript,
+  SaidPage,
   Shown,
   TurnTold,
 } from "./chat-transcript.ts";
@@ -520,6 +521,22 @@ export class ChatSession extends ConversationObject {
     }
     await deleteChatFile(this.ownEnv, this.conversation.ref(), fileId);
     this.#files.drop([fileId]);
+  }
+
+  /**
+   * What the chat's messages after message `after` said, a page of them
+   * (chat-transcript.ts `saidAfter`), up to its last message, told to its
+   * list or not yet, and the last message the page went through: its
+   * person's object reads it to index what it couldn't as it was said
+   * (workspace.ts `#catchUpSearch`). Reading past what the list was told
+   * is harmless, as each message is indexed once.
+   */
+  async saidAfter(after: number): Promise<SaidPage> {
+    if ((await this.conversation.factsOrNone()) === undefined) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    const { transcript } = this.conversation;
+    return await transcript.saidAfter(after, await transcript.lastId());
   }
 
   /**

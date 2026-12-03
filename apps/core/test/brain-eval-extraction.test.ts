@@ -8,7 +8,6 @@ import {
 } from "../../../packages/brain-next/src/extraction.ts";
 // oxlint-disable-next-line no-restricted-imports -- the version of extraction's own prompts, as its memories record them
 import { promptVersionOf } from "../../../packages/brain-next/src/extractors.ts";
-import { usageRecorded } from "../src/model-usage.ts";
 import { runExtractionEval } from "./brain-extraction-eval.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import { extractionMarkers } from "./fixtures/brain-extraction-eval/scoring.ts";
@@ -16,7 +15,8 @@ import {
   extractionEvalSet,
   setProblems,
 } from "./fixtures/brain-extraction-eval/set.ts";
-import { spentMicros } from "./model-usage.ts";
+import { latestProvider } from "./model-provider.ts";
+import { answersRecorded, spentMicros } from "./model-usage.ts";
 import { realProviderTakes, unreachableModel } from "./real-providers.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -46,9 +46,15 @@ const micros = 1_000_000;
 /** The months a run's spend is in. */
 const monthOf = (at: Date): string => at.toISOString().slice(0, 7);
 
-/** What core recorded as spent in `months`, in micros, once its records are written. */
+/**
+ * What core recorded as spent in `months`, in micros, once the gateway
+ * recorded every answer of the provider answering now.
+ */
 const spentIn = async (months: ReadonlySet<string>): Promise<number> => {
-  await usageRecorded();
+  const provider = latestProvider();
+  if (provider !== undefined) {
+    await answersRecorded(provider);
+  }
   let total = 0;
   for (const month of months) {
     // oxlint-disable-next-line no-await-in-loop -- a month or two

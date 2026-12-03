@@ -12,6 +12,7 @@ import { buildingApisIn, chatOf, says, setObjectEnv } from "./agent-chat.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
 import { notesApp, notesFiles } from "./preview-drafts.ts";
+import { failedWith, pushedBuild } from "./previews.ts";
 import { withSandbox } from "./sandbox-holds.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
@@ -288,9 +289,7 @@ describe("an App's gate", { timeout: 180_000 }, () => {
       // The frame stays on the build that passed, said to be fixed.
       opened: opened.revision,
       reopened: [reopened.revision, reopened.fallback],
-      update: await outcome(
-        builder.api.apps.preview.update(app, refused.revision, {})
-      ),
+      update: failedWith(await pushedBuild(builder, app, refused.revision)),
       publish: await outcome(
         builder.api.drafts.publish({ kind: "app", id: app }, refused.revision)
       ),

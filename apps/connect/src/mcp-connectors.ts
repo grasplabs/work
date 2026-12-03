@@ -10,7 +10,6 @@ import {
 import type { ConnectorManifest, ToolHints } from "@grasp-os/runtime/connector";
 import {
   addBuiltConnectorSchema,
-  blockConnectorToolSchema,
   connectErrors,
   connectionErrors,
   connectionOwnersSchema,
@@ -32,7 +31,7 @@ import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { recordEventIf, recordEvents, recordEventsIf } from "./audit.ts";
+import { recordEvents, recordEventsIf } from "./audit.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
@@ -505,7 +504,7 @@ const keptTool = (row: typeof connectionTools.$inferSelect): ConnectorTool => ({
 });
 
 /** The tools kept for `connectionId` at its last read. */
-const keptTools = async (
+export const keptTools = async (
   db: D1Database,
   connectionId: string
 ): Promise<ConnectorTool[]> => {
@@ -669,7 +668,7 @@ export const currentTools = async (
 };
 
 /** The names of the tools an admin blocked on connector `connectorId`. */
-const blockedToolsOf = async (
+export const blockedToolsOf = async (
   db: D1Database,
   connectorId: string
 ): Promise<Set<string>> => {
@@ -922,19 +921,30 @@ const named = (
  * `connect.action_not_found` for one the server doesn't list now,
  * `connect.class_changed` when core let the call through as `checked`
  * (`CapabilityClaims.toolClass`) and the rules class it otherwise now, and
- * `connect.server_unavailable` when its list can't be read.
+ * `connect.server_unavailable` when its list can't be read. `chosen`, the
+ * call's choice for the tool (tool-choices.ts `requireChosen`), is asked
+ * right after the admin's block, the last word, and before the list is
+ * read, so a tool nobody chose sends nothing either; asked again last, a
+ * choice that changed since (Read set to Write, which its person confirms)
+ * is `connect.class_changed`: the call was prepared under the first.
  */
-export const connectorAction = async (
+export const connectorAction = async <Choice>(
   env: Env,
   connection: Connection,
   action: string,
-  checked: ToolClass | undefined
-): Promise<{ tool: McpTool; open: () => Promise<Pick<McpServer, "call">> }> => {
+  checked: ToolClass | undefined,
+  chosen: () => Promise<Choice>
+): Promise<{
+  tool: McpTool;
+  choice: Choice;
+  open: () => Promise<Pick<McpServer, "call">>;
+}> => {
   // Refused before its list is read: nothing goes out for it.
   const blocked = await blockedToolsOf(env.DB, connection.server);
   if (blocked.has(action)) {
     throw connectErrors.create("connect.tool_blocked");
   }
+  const choice = await chosen();
   // The server its tool is read from, before it is: the call goes to that
   // server or nowhere, should a release move its connector meanwhile.
   const admitted = await connectorRow(env.DB, connection.server);
@@ -962,6 +972,7 @@ export const connectorAction = async (
       resourceField: undefined,
       inputProperties: topProperties(listed.inputSchema),
     },
+    choice,
     open: async () => {
       const server = await serverFor(
         env,
@@ -972,11 +983,15 @@ export const connectorAction = async (
       return {
         call: async (name, input) => {
           // Checked again last, after its list and credential were read
-          // and a write's key claimed: a tool blocked by then gets nothing
-          // (call.ts frees the key).
+          // and a write's key claimed: a tool blocked by then, set to
+          // Never, or chosen otherwise than the call was prepared under
+          // (held or not), gets nothing (call.ts frees the key).
           const blockedSince = await blockedToolsOf(env.DB, connection.server);
           if (blockedSince.has(action)) {
             throw connectErrors.create("connect.tool_blocked");
+          }
+          if ((await chosen()) !== choice) {
+            throw connectErrors.create("connect.class_changed");
           }
           const sent: Record<string, string> = {};
           for (const [property, header] of headers) {
@@ -1085,7 +1100,7 @@ export const connectorActionShape = async (
 };
 
 /** Connector `id`, or `connect.catalog_entry_not_found` when there's none. */
-const requireConnector = async (env: Env, id: string): Promise<void> => {
+export const requireConnector = async (env: Env, id: string): Promise<void> => {
   if ((await connectorRow(env.DB, id)) === undefined) {
     throw connectErrors.create("connect.catalog_entry_not_found");
   }
@@ -1161,64 +1176,4 @@ export const connectorTools = async (
       blocked: blocked.has(name),
     };
   });
-};
-
-/**
- * Blocks one of a connector's tools by name, or lets it through again
- * (`ConnectApi.blockConnectorTool`), for an admin. Its
- * event is recorded exactly when it changes something: blocking a tool
- * already blocked records nothing.
- */
-export const blockConnectorTool = async (
-  env: Env,
-  request: unknown
-): Promise<void> => {
-  const { person, connector, tool, blocked } = connectionErrors.parse(
-    "connection.invalid",
-    blockConnectorToolSchema,
-    request
-  );
-  const action = blocked
-    ? "connector.tool.blocked"
-    : "connector.tool.unblocked";
-  const detail = { connector, tool };
-  if (!isAdmin(person.role)) {
-    await auditRefusal(env, person, action, {
-      ...detail,
-      outcome: "refused",
-      reason: "role.forbidden",
-    });
-    throw roleErrors.create("role.forbidden");
-  }
-  await requireConnector(env, connector);
-  const db = drizzle(env.DB);
-  const isBlocked = sql`EXISTS (SELECT 1 FROM ${connectorBlockedTools} WHERE ${connectorBlockedTools.connectorId} = ${connector} AND ${connectorBlockedTools.name} = ${tool})`;
-  await recordEventIf(
-    env,
-    connectionEvent(person, action, undefined, { ...detail, outcome: "ok" }),
-    {
-      from: connectors,
-      where: sql`${connectors.id} = ${connector} AND ${blocked ? sql`NOT ${isBlocked}` : isBlocked}`,
-    },
-    [
-      blocked
-        ? db
-            .insert(connectorBlockedTools)
-            .values({
-              connectorId: connector,
-              name: tool,
-              blockedBy: person.userId,
-              blockedAt: new Date(),
-            })
-            .onConflictDoNothing()
-        : db
-            .delete(connectorBlockedTools)
-            .where(
-              and(
-                eq(connectorBlockedTools.connectorId, connector),
-                eq(connectorBlockedTools.name, tool)
-              )
-            ),
-    ]
-  );
 };

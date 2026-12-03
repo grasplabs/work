@@ -20,6 +20,7 @@ import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { Outbound } from "./company-network.ts";
 import {
   connectionTokens,
+  connectionToolChoices,
   connectionTools,
   connections,
   connectors,
@@ -357,6 +358,10 @@ export const prepareBuiltIn = async (
     const tokensOfIt = inArray(connectionTokens.connectionId, itsConnections);
     const owedOfIt = inArray(tokenRevocations.connectionId, itsConnections);
     const heldOfIt = inArray(pendingActions.connectionId, itsConnections);
+    const choicesOfIt = inArray(
+      connectionToolChoices.connectionId,
+      itsConnections
+    );
     // Its tokens and owed revokes were the old server's: none goes to the
     // new one. Nor does its connections' kept tool list, read there, nor
     // any action held on its connections, whose saved
@@ -383,6 +388,7 @@ export const prepareBuiltIn = async (
           tokensDropped: sql`SELECT count(*) FROM ${connectionTokens} WHERE ${tokensOfIt}`,
           revokesGivenUp: sql`SELECT count(*) FROM ${tokenRevocations} WHERE ${owedOfIt}`,
           heldDropped: sql`SELECT count(*) FROM ${pendingActions} WHERE ${heldOfIt}`,
+          choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesOfIt}`,
         },
       },
       [
@@ -400,6 +406,9 @@ export const prepareBuiltIn = async (
           .where(
             and(inArray(connectionTools.connectionId, itsConnections), unmoved)
           ),
+        // What each tool may do was chosen for the tools of the server it
+        // moved from: chosen again for those of the server it moves to.
+        db.delete(connectionToolChoices).where(and(choicesOfIt, unmoved)),
         db
           .update(connections)
           .set({

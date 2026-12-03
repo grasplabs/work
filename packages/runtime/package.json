@@ -33,7 +33,8 @@
     "./forms": "./src/app/forms.ts",
     "./vitest": "./src/app/vitest.ts",
     "./connector": "./src/connector/connector.ts",
-    "./connector/formats": "./src/connector/formats.ts"
+    "./connector/formats": "./src/connector/formats.ts",
+    "./connector/mail-addresses": "./src/connector/mail-addresses.ts"
   },
   "dependencies": {
     "@grasp-os/shared": "workspace:*",

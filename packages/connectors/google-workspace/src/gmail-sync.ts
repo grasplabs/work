@@ -1,5 +1,4 @@
 import {
-  addressesOf,
   cursorPart,
   defineSync,
   fetchInRoom,
@@ -19,6 +18,7 @@ import {
   ToolError,
 } from "@grasp-os/runtime/connector";
 import type { EntryItems, InPage, SyncRoom } from "@grasp-os/runtime/connector";
+import { addressesOf } from "@grasp-os/runtime/connector/mail-addresses";
 import type {
   SyncContent,
   SyncItem,

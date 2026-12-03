@@ -18,7 +18,8 @@ import { watchEnds } from "./socket-watchers.ts";
 //   Each pause has full jitter, so the watches a deploy closed together
 //   don't all open again in the same instant.
 //   An answer that isn't a socket counts the same, but a 400 or 404,
-//   which says the object has no such watch (`watchEnds.gone`). An
+//   which says the object has no such watch (`watchEnds.gone`), and a 429,
+//   which says it takes no more now (`watchEnds.refused`). An
 //   object that can't be reached (anything opening throws but core's own
 //   refusals), even on the first open: the watch is made, and opened once
 //   the object can, after the same growing pauses.
@@ -75,11 +76,13 @@ export interface UpstreamWatch<T> {
    * again, unless the owner disposed of the watch meanwhile (its page
    * gone or refused).
    */
-  deliver: (value: T) => Promise<void>;
+  deliver: (value: T) => Promise<void> | void;
   /** The most frames may hold, waiting for the page, in UTF-16 code units. */
   maxQueued: number;
   /** The socket opened: the first time, or again after it closed. */
   opened?: () => void;
+  /** The socket closed, and is to be opened again (`opened` says when). */
+  closed?: () => void;
   /** The watch ended for good, with this code (`watchEnds`). */
   ended: (code: number) => void;
   /** Named in the log lines of the watch. */
@@ -237,6 +240,7 @@ export const followObject = async <T>(
       return;
     }
     closeOpen(1000, "Catching up");
+    watch.closed?.();
     // oxlint-disable-next-line no-use-before-define -- each starts the other
     void reopen();
   };
@@ -292,6 +296,7 @@ export const followObject = async <T>(
         end(code);
         return;
       }
+      watch.closed?.();
       // oxlint-disable-next-line no-use-before-define -- each starts the other
       void reopen();
     };
@@ -329,6 +334,12 @@ export const followObject = async <T>(
         if (refused.status === 400 || refused.status === 404) {
           // The object has no such watch any more.
           end(watchEnds.gone);
+          return;
+        }
+        if (refused.status === 429) {
+          // The object takes no more watches now: the owner lets go, and
+          // follows again later.
+          end(watchEnds.refused);
           return;
         }
         throw new NoSocketError(refused.status);

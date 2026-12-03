@@ -56,6 +56,21 @@ describe(runtimeBoundaryViolations, () => {
     });
   });
 
+  it("refuses App code the reader of mail addresses reaches", () => {
+    expect(
+      violationsWith({
+        "packages/runtime/src/connector/mail-addresses.js":
+          'import { defineTable } from "../app/define-table.js";\nexport const addressesOf = () => defineTable;\n',
+      })
+    ).toContainEqual({
+      rule: "connector-entry",
+      chain: [
+        "packages/runtime/src/connector/mail-addresses.js",
+        "packages/runtime/src/app/define-table.js",
+      ],
+    });
+  });
+
   it("refuses workflow code the connector entry reaches", () => {
     expect(
       violationsWith({

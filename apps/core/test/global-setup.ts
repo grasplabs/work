@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
+import type { TestProject } from "vite-plus/test/node";
 
 import { writeAgentDocs } from "../build-agent-docs.ts";
 import {
@@ -19,6 +20,7 @@ import {
   testConnectorEntries,
 } from "./build-connect.ts";
 import { testVersionModule } from "./compiler-version.ts";
+import { lazyImports } from "./lazy-imports.ts";
 import { prebuiltKey, restorePrebuilt, savePrebuilt } from "./prebuilt.ts";
 import { runNode } from "./run-node.ts";
 import {
@@ -102,6 +104,13 @@ const prepare = async (): Promise<void> => {
   }
 };
 
+declare module "vite-plus/test" {
+  interface ProvidedContext {
+    /** What core imports lazily, which each file's setup loads first (lazy-imports.ts). */
+    lazyImports: string[];
+  }
+}
+
 declare global {
   // Both of core's projects run this setup, in one process: the work is
   // done once per run, by whichever comes first.
@@ -109,21 +118,30 @@ declare global {
 }
 
 /**
- * Before any test of a project: embeds the built-in blueprints and the
- * docs' guides the agent reads (build-agent-docs.ts), writes
- * the test assets and bundles the connect Worker, which the project's config reads when its pool starts.
- * After the run, removes what it wrote for itself; Vitest tears down only
- * once every project's tests are done. A watch run whose config changed
- * tears down and sets up again in this process: forgetting the setup then
- * makes it build again, rather than find its directory gone.
+ * Embeds the built-in blueprints and the docs' guides the agent reads
+ * (build-agent-docs.ts), writes the test assets and bundles the connect
+ * Worker, which the project's config reads when its pool starts. Returns
+ * what removes what it wrote for itself; Vitest tears down only once
+ * every project's tests are done. A watch run whose config changed tears
+ * down and sets up again in this process: forgetting the setup then makes
+ * it build again, rather than find its directory gone.
  */
-const setup = async (): Promise<() => void> => {
+export const buildForTests = async (): Promise<() => void> => {
   globalThis.coreTestSetup ??= prepare();
   await globalThis.coreTestSetup;
   return () => {
     globalThis.coreTestSetup = undefined;
     removeTestRun();
   };
+};
+
+/**
+ * Before any test of a project: hands its files what core imports lazily
+ * (lazy-imports.ts), and builds what they run (`buildForTests`).
+ */
+const setup = async (project: TestProject): Promise<() => void> => {
+  project.provide("lazyImports", lazyImports());
+  return await buildForTests();
 };
 
 export default setup;

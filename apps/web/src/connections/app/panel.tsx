@@ -208,11 +208,12 @@ const MayDoSection = ({
           rows={groups.map((group) => ({
             id: group.name ?? words.other,
             name: group.name ?? words.other,
+            // Its choice where it is known (`App.chosen`), else its counts.
             detail:
-              app.connection === undefined ? (
-                words.counts(group.reads, group.writes)
-              ) : (
+              (app.chosen ?? app.connection !== undefined) ? (
                 <ChoiceWord choice={groupChoice(group)} words={words} />
+              ) : (
+                words.counts(group.reads, group.writes)
               ),
           }))}
         />

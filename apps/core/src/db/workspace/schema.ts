@@ -83,6 +83,14 @@ export const chats = sqliteTable(
      */
     lastMessageId: integer("last_message_id"),
     lastAnswerId: integer("last_answer_id"),
+    /**
+     * Where what the chat's messages said stops being in its person's
+     * search index, by message ID in the chat's own object: what came
+     * after it isn't, as it came while their storage held its most
+     * (`Workspace.chatChanged`), and is read from the chat again once
+     * there is room (`#catchUpSearch`). Null while all of it is.
+     */
+    unindexedAfter: integer("unindexed_after"),
   },
   // A person's list in its order, most recently active first, then by ID
   // (`listOrder`): a page of it reads its own rows alone.
@@ -92,6 +100,11 @@ export const chats = sqliteTable(
     // archived rows alone.
     index("chats_archived").on(table.personId, table.archivedAt),
     index("chats_project").on(table.personId, table.projectId),
+    // Whether search covers all they said, read with every change to
+    // their list, and what waits to be indexed: those chats alone.
+    index("chats_unindexed")
+      .on(table.personId, table.unindexedAfter)
+      .where(sql`${table.unindexedAfter} IS NOT NULL`),
   ]
 );
 

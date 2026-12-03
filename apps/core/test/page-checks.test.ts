@@ -604,6 +604,35 @@ export const Tone = ({ on }: { on: boolean }) => (
     });
   });
 
+  it("suggests for the same unknown classes whatever an earlier build in the compiler's isolate looked for", async () => {
+    // Twenty unknown classes first: a build looks for the nearest of those
+    // twenty only, so the misspelt one after them gets no suggestion.
+    const crowd = Array.from(
+      { length: 20 },
+      (_, index) => `zz-crowd-${crypto.randomUUID().slice(0, 8)}-${index}`
+    );
+    const page = (classes: readonly string[]) =>
+      app({
+        "src/components/crowd.tsx": `export const Crowd = () => <p className="${classes.join(" ")}">Crowd</p>;\n`,
+      });
+    const messageOf = async (classes: readonly string[]) => {
+      const { diagnostics } = await classChecks(page(classes));
+      return diagnostics.at(-1)?.message;
+    };
+    // Another App's build, in the same isolate, looked for it first.
+    const earlier = await messageOf([
+      `zz-alone-${crypto.randomUUID().slice(0, 8)}`,
+      "itmes-start",
+    ]);
+
+    const after = await messageOf([...crowd, "itmes-start"]);
+
+    expect({
+      earlier: earlier?.includes('Did you mean "items-start"?'),
+      after: after?.includes("Fix the spelling"),
+    }).toStrictEqual({ earlier: true, after: true });
+  });
+
   it("builds a page whose file is as long as one may be, every word of it a class candidate", async () => {
     // 99,000 words in a file of under 200,000 characters, the App's limit
     // for one: about 300,000 candidates, more than one call takes as

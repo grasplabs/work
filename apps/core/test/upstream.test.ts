@@ -384,6 +384,45 @@ describe("a page's watch of an object", () => {
     }, carried);
   });
 
+  it("ends a watch whose object refuses it as it opens it again (429, past a bound), and opens it again after a 503", async () => {
+    const subject = newSubject();
+    const endings: number[] = [];
+    const answers: number[] = [503, 429];
+    let opens = 0;
+    using watch = await followObject({
+      open: async () => {
+        opens += 1;
+        const answer = opens === 1 ? undefined : answers.shift();
+        return answer === undefined
+          ? await draftWatch(env, subject).fetch(
+              `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
+              { headers: { Upgrade: "websocket" } }
+            )
+          : new Response(null, { status: answer });
+      },
+      parse: (frame) => draftToldSchema.parse(frame),
+      deliver: quiet,
+      maxQueued: 16 * 1024,
+      ended: (code) => {
+        endings.push(code);
+      },
+      logged: {},
+    });
+    void watch;
+
+    await closeAll(subject, 1011);
+
+    // Opened, then refused once for a moment (503, tried again), then
+    // refused past a bound (429): ended there, and opened no more.
+    await vi.waitFor(() => {
+      expect(endings).toStrictEqual([watchEnds.refused]);
+    }, carried);
+    expect({ opens, answersLeft: answers.length }).toStrictEqual({
+      opens: 3,
+      answersLeft: 0,
+    });
+  });
+
   it("makes a watch whose object can't be reached as it first opens, and opens it once the object can", async () => {
     const subject = newSubject();
     const taken: number[] = [];

@@ -569,6 +569,7 @@ const beta: ChannelProgress = {
   upToDate: 1,
   following: 3,
   halted: true,
+  waitsForAdmin: false,
   clients: [
     {
       id: "a",
@@ -675,6 +676,56 @@ const escape = async () => {
   await settle();
 };
 
+describe("a channel whose release needs a newer admin", () => {
+  it("says so in its badge and on each organization it holds, and says nothing of it once it doesn't", async () => {
+    const [first] = beta.clients;
+    if (first === undefined) {
+      throw new Error("Beta has no organization");
+    }
+    const held = {
+      ...first,
+      state: "waiting" as const,
+      error: null,
+      retrying: "waits_for_admin" as const,
+    };
+    const shown = async (waitsForAdmin: boolean) => {
+      const channel = {
+        ...beta,
+        halted: false,
+        waitsForAdmin,
+        clients: waitsForAdmin ? [held] : beta.clients,
+      };
+      const page = await openAdmin("/platform", {
+        ...platformAnswers(ready),
+        fetchPlatform: {
+          channels: [channel],
+          history: [],
+          events: [],
+          importFailures: [],
+        },
+        fetchChannels: [channel],
+      });
+      await until(() =>
+        (betaPanel(page.container).textContent ?? "").includes("Beta")
+      );
+      const text = betaPanel(page.container).textContent ?? "";
+      return {
+        badge: text.includes("Waits for admin update"),
+        row: text.includes("Waits for the admin to be updated."),
+        platformFault: text.includes("trying again after a platform fault"),
+      };
+    };
+
+    expect({
+      waiting: await shown(true),
+      notWaiting: await shown(false),
+    }).toStrictEqual({
+      waiting: { badge: true, row: true, platformFault: false },
+      notWaiting: { badge: false, row: false, platformFault: false },
+    });
+  });
+});
+
 describe("moving a channel's organizations", () => {
   it("promotes a release only once staff confirm, naming the channel, the release and how many organizations move", async () => {
     const page = await openPlatform();
@@ -757,6 +808,7 @@ describe("a company waiting for its maintenance window", () => {
       ...beta,
       channel: "stable",
       halted: false,
+      waitsForAdmin: false,
       total: 2,
       upToDate: 1,
       following: 2,
@@ -826,6 +878,7 @@ describe("Platform's figure of who is up to date", () => {
       ...beta,
       channel: "stable",
       halted: false,
+      waitsForAdmin: false,
       total: 2,
       upToDate: 1,
       following: 1,
@@ -888,6 +941,7 @@ const stableOn: ChannelProgress = {
   ...beta,
   channel: "stable",
   halted: false,
+  waitsForAdmin: false,
   promotable: [{ releaseId: "39.01.10", back: false }],
 };
 
@@ -1070,6 +1124,7 @@ const rollingOut = (
   ...beta,
   channel: "stable",
   halted: false,
+  waitsForAdmin: false,
   total: clients.length,
   upToDate: 0,
   following: clients.length,

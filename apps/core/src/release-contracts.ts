@@ -125,9 +125,10 @@ const methodResult = v
  * A reply as a run's inbox takes it: the message as an email trigger's run
  * gets it (`InboundEmail` in @grasp-os/shared/workflows, fitted to an
  * event's data), and what SPF, DKIM and DMARC said of it, each of which
- * domain. `from` is what its header says, its domain verified only by
- * DMARC's `pass`: the workflow checks who replied, never core, which takes
- * every reply. An
+ * domain. `from` is its one From mailbox, its domain verified only by
+ * DMARC's `pass`; without one, the envelope sender SPF passed, or an
+ * empty address (`messageOf` in inbound-email.ts). The workflow checks
+ * who replied, never core, which takes every reply. An
  * event contract's `email` type takes exactly this
  * (workflow-catalog.ts), so every reply fits whichever contract a binding
  * pins.

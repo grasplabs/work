@@ -1,3 +1,5 @@
+import { unseenShown } from "@grasp-os/shared/unseen-shown";
+
 import { isWholeKey } from "./contract.ts";
 import { isThread } from "./erasure.ts";
 import { sequenceOf } from "./words.ts";
@@ -7,7 +9,14 @@ import { sequenceOf } from "./words.ts";
 // its source's current one is out when the current version's text holds
 // no run of words equal to its quote, as search folds words
 // (`sequenceOf`); a quote of no words is held by no text, as extraction
-// reads it. Whether a memory is out depends on two things alone, its
+// reads it. The text is read as extraction reads it, each character
+// nobody sees shown as an escape (`unseenShown`, extraction.ts `textOf`):
+// a quote copies an escape as the model read it, and is held while the
+// text still says it. A direction mark is no word, raw or shown, in the
+// text or the quote (`quoteWordsOf`): `unseenShown` keeps or shows one by
+// whether the rest of the text holds right-to-left letters, so the same
+// sentence would read otherwise once such text comes or goes elsewhere
+// in the source. Whether a memory is out depends on two things alone, its
 // quote and its source's current version, and is kept true in the
 // transaction that changes either: a version's add (`judgeVersion`, from
 // sources.ts `record`, against the text in hand) and a late add, a memory
@@ -53,6 +62,19 @@ import { sequenceOf } from "./words.ts";
 // is that text indexed and one row at a time. No count of rows decides
 // whether a source is judged. Counted in quotes-cost.test.ts; measured in
 // workerd at `judgeVersion`.
+
+/**
+ * A direction mark, as written or as `unseenShown` shows it: left to
+ * right, right to left, Arabic letter (see above).
+ */
+const directionMark = /[\u{200E}\u{200F}\u{61C}]|\\u\{(?:200E|200F|61C)\}/giu;
+
+/**
+ * `text`'s words as a quote is matched by them: folded (`sequenceOf`),
+ * each direction mark a space between words.
+ */
+const quoteWordsOf = (text: string): string[] =>
+  sequenceOf(text.replaceAll(directionMark, " "));
 
 /** A text's words, as quotes are checked against them. */
 export interface QuoteIndex {
@@ -122,8 +144,8 @@ const holdsBetween = (
 };
 
 /**
- * `text`, its folded words indexed once: each word as a number, and where
- * each is written. A quote is looked for only in the stretches of the text
+ * `text`, shown as extraction reads it (above), its folded words indexed
+ * once: each word as a number, and where each is written. A quote is looked for only in the stretches of the text
  * its rarest word can start a match in (each place of that word, less its
  * place in the quote), joined where they overlap, and each stretch scanned
  * by Knuth–Morris–Pratt: so a quote costs at most a pass over the text
@@ -132,7 +154,7 @@ const holdsBetween = (
 export const quoteIndexOf = (text: string): QuoteIndex => {
   const ids = new Map<string, number>();
   const vocabulary: string[] = [];
-  const folded = sequenceOf(text);
+  const folded = quoteWordsOf(unseenShown(text));
   const words = new Int32Array(folded.length);
   const places: number[][] = [];
   for (const [at, word] of folded.entries()) {
@@ -183,7 +205,7 @@ export const quoteIndexOf = (text: string): QuoteIndex => {
   };
   return {
     holds: (quote) => {
-      const run = sequenceOf(quote);
+      const run = quoteWordsOf(quote);
       const key = run.join(" ");
       const known = verdicts.get(key);
       if (known !== undefined) {
@@ -216,7 +238,7 @@ export const quoteIndexOf = (text: string): QuoteIndex => {
  * of none, which no text holds.
  */
 export const pairOf = (quote: string): string | null => {
-  const [first, second] = sequenceOf(quote);
+  const [first, second] = quoteWordsOf(quote);
   if (first === undefined) {
     return null;
   }

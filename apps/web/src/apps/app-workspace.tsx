@@ -1,6 +1,6 @@
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type { ChatWork } from "@grasp-os/shared/chat";
-import type { Draft } from "@grasp-os/shared/drafts";
+import type { Draft, DraftTold } from "@grasp-os/shared/drafts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import {
@@ -687,6 +687,7 @@ const PreviewArea = ({
   width,
   draft,
   revision,
+  built,
   shown,
   running,
   setUp,
@@ -702,6 +703,8 @@ const PreviewArea = ({
   draft: Draft | undefined;
   /** The draft's newest revision, as its watch told it ahead of a read (`useDraft`). */
   revision: number;
+  /** The newest build of its preview core pushed (`useDraft`). */
+  built: Required<DraftTold> | undefined;
   shown: ReadOnlyShown | undefined;
   running: boolean;
   /** Where a new App's first version stands: the preview shows once ready. */
@@ -771,6 +774,7 @@ const PreviewArea = ({
           app={app.id}
           at={at}
           revision={revision}
+          built={built}
           width={width}
           name={name}
           onEnded={(end) => {
@@ -1180,10 +1184,14 @@ const Building = ({
     app.name,
     app.currentVersion === null
   );
-  const { draft, revision, reread } = useDraft(
-    { kind: "app", id: app.id },
-    worked
-  );
+  // Its preview's frame stays in the page whatever view shows: it takes
+  // each build.
+  const {
+    draft,
+    revision,
+    built: previewBuilt,
+    reread,
+  } = useDraft({ kind: "app", id: app.id }, worked, { builds: true });
   const changing = hasChanges(draft);
   // Each reset of the test data in Data starts the preview afresh on it,
   // without the alert that it didn't fit.
@@ -1280,6 +1288,7 @@ const Building = ({
               at={page}
               draft={previewed}
               revision={revision ?? 0}
+              built={previewBuilt}
               key={`${shownKey(shown)}/${resets}/${reloads}`}
               width={width}
               onChanged={reread}
