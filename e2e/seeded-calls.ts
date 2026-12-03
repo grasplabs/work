@@ -71,3 +71,46 @@ export const seededCalls = async (
     });
   });
 };
+
+/**
+ * Holds core's answers to the page's calls that name `method` (as Cap'n
+ * Web writes its path, such as `"history"`) until the test lets them in
+ * with `release`; every other message passes as it comes. `held` says how
+ * many have come from core and wait.
+ */
+export const heldCalls = async (page: Page, method: string) => {
+  const waiting: (() => void)[] = [];
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    const holding = new Set<number>();
+    let calls = 0;
+    socket.onMessage((message) => {
+      const text = String(message);
+      if (makesCall.test(text)) {
+        calls += 1;
+        if (text.includes(method)) {
+          holding.add(calls);
+        }
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const id = resolved(message);
+      if (id !== undefined && holding.delete(id)) {
+        waiting.push(() => {
+          socket.send(message);
+        });
+        return;
+      }
+      socket.send(message);
+    });
+  });
+  return {
+    held: (): number => waiting.length,
+    release: (): void => {
+      for (const send of waiting.splice(0)) {
+        send();
+      }
+    },
+  };
+};

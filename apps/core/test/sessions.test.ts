@@ -35,6 +35,44 @@ const hour = 60 * 60 * 1000;
 const callsPerBurst = 20;
 const clientHost = new URL(clientOrigin).host;
 
+/**
+ * Holds `userId`'s own object busy (`blockConcurrencyWhile`), so nothing
+ * reaches it until `release`: no connection's socket to it opens, and it
+ * tells no connection anything. Let go of by the test through memory they
+ * share (one isolate): the object waits on its own clock, as a promise of
+ * the test's wouldn't wake it.
+ */
+const holdingObject = async (
+  userId: string
+): Promise<{ release: () => Promise<void> }> => {
+  const held = { now: true, started: false };
+  const holding = runInDurableObject(
+    workspace(env, personalWorkspaceId(userId)),
+    async (_instance, state) => {
+      await state.blockConcurrencyWhile(async () => {
+        held.started = true;
+        while (held.now) {
+          // oxlint-disable-next-line no-await-in-loop -- until let go of
+          await scheduler.wait(10);
+        }
+      });
+    }
+  );
+  onTestFinished(async () => {
+    held.now = false;
+    await holding;
+  });
+  await vi.waitFor(() => {
+    expect(held.started).toBeTruthy();
+  });
+  return {
+    release: async () => {
+      held.now = false;
+      await holding;
+    },
+  };
+};
+
 describe("sessions end", () => {
   it("after twelve hours, and aren't extended by use", async () => {
     const person = entraPerson(acmeTenant);
@@ -162,33 +200,40 @@ describe("sessions end", () => {
     const person = entraPerson(acmeTenant);
     const phone = await signedIn(idp, "microsoft", person);
     const { userId } = await whoami(phone);
-    const connection = await openRpc(phone);
-    await untilConnected(userId, 1);
-    using session = connection.core.authenticate();
-    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
-    try {
-      await session.whoami();
-      // Ended with nothing told, as a telling lost on its way.
-      await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
-        .bind(userId)
-        .run();
-      // Within its reading's window it still answers from that reading.
-      const within = await session.whoami();
-
-      vi.setSystemTime(Date.now() + sessionRecheckMs);
-
-      expect({
-        within,
-        after: await outcome(session.whoami()),
-        closed: await connection.closed,
-      }).toMatchObject({
-        within: { userId },
-        after: "auth.unauthenticated",
-        closed: sessionEndedCloseCode,
-      });
-    } finally {
+    await untilConnected(userId, 0);
+    // Their object out of reach for the whole test, so nothing it would
+    // tell reaches the connection. Its socket to the object can't open
+    // meanwhile either: opening drops every reading taken before
+    // (rpc.ts), and the test saw the object hold the socket before core's
+    // side had opened it, so its reading went and the call within the
+    // window read again.
+    await holdingObject(userId);
+    // The date held: the window runs out only when the test moves it.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
       vi.useRealTimers();
-    }
+    });
+    const connection = await openRpc(phone);
+    using session = connection.core.authenticate();
+    await session.whoami();
+    // Ended with nothing told, as a telling lost on its way.
+    await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
+      .bind(userId)
+      .run();
+    // Within its reading's window it still answers from that reading.
+    const within = await session.whoami();
+
+    vi.setSystemTime(Date.now() + sessionRecheckMs);
+
+    expect({
+      within,
+      after: await outcome(session.whoami()),
+      closed: await connection.closed,
+    }).toMatchObject({
+      within: { userId },
+      after: "auth.unauthenticated",
+      closed: sessionEndedCloseCode,
+    });
   });
 
   it("reach nothing more on a connection whose session ended before its socket to the person's object opened: what it read before is read again", async () => {
@@ -198,25 +243,7 @@ describe("sessions end", () => {
     await untilConnected(userId, 0);
     // The person's object holds off the connection's socket while the
     // connection reads, its session ends, and the telling finds no socket.
-    // Let go of by the test through memory they share (one isolate): the
-    // object waits on its own clock, as a promise of the test's wouldn't
-    // wake it.
-    const held = { now: true, started: false };
-    const holding = runInDurableObject(
-      workspace(env, personalWorkspaceId(userId)),
-      async (_instance, state) => {
-        await state.blockConcurrencyWhile(async () => {
-          held.started = true;
-          while (held.now) {
-            // oxlint-disable-next-line no-await-in-loop -- until let go of
-            await scheduler.wait(10);
-          }
-        });
-      }
-    );
-    await vi.waitFor(() => {
-      expect(held.started).toBeTruthy();
-    });
+    const holding = await holdingObject(userId);
     // The date held: no reading runs out, whatever the machine's speed.
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     onTestFinished(() => {
@@ -228,8 +255,7 @@ describe("sessions end", () => {
     await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
       .bind(userId)
       .run();
-    held.now = false;
-    await holding;
+    await holding.release();
     await untilConnected(userId, 1);
 
     // Its reading came before the socket: read again, though it is young.
