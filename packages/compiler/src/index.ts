@@ -459,6 +459,12 @@ export const loadAppCompiler = async (
  * and `packageBuilderSettings` give them a Loader isolate.
  */
 export interface PlatformCode {
+  /**
+   * The program and its release (`compiler:<version>`): the name its warm
+   * isolate has in a Loader, and the key a sandbox host keeps it loaded
+   * under between calls.
+   */
+  name: string;
   mainModule: string;
   modules: Record<
     string,
@@ -470,15 +476,56 @@ export interface PlatformCode {
 
 /**
  * The sandbox host's platform code, read once per isolate (`reader`):
- * on-prem, where core runs on plain workerd with no Loader to keep the
- * compiler warm, so every build hands it over.
+ * on-prem, where core hands a program to each sandbox process that keeps
+ * it loaded, on that process's first call of it.
  */
-const platformCodeRead = reader<PlatformCode>(true, platformCodeTurns);
+const platformCodeReader = reader<PlatformCode>(true, platformCodeTurns);
+
+/**
+ * `code` named for the bytes it is: its name and release, and the start of
+ * a SHA-256 over each module's name, type and the SHA-256 of its bytes, in
+ * order (each module hashed where it lies: no copy of 30 MB of code in
+ * core's isolate). A sandbox host keeps a program loaded under that name,
+ * so two codes never share one, whatever their release says (a test's
+ * stand-in in a program's place).
+ */
+const namedForItsBytes = async (code: PlatformCode): Promise<PlatformCode> => {
+  const encoder = new TextEncoder();
+  const parts = await Promise.all(
+    Object.entries(code.modules).map(async ([name, { type, bytes }]) => {
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const hex = [...new Uint8Array(digest)]
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+      return `${JSON.stringify(name)} ${type} ${hex}`;
+    })
+  );
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    encoder.encode(parts.join("\n"))
+  );
+  const hex = [...new Uint8Array(digest).subarray(0, 12)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return { ...code, name: `${code.name}:${hex}` };
+};
+
+/** The platform code read under `key` (`platformCodeReader`), named for its bytes. */
+const platformCodeRead = async (
+  assets: Fetcher,
+  key: string,
+  read: () => Promise<PlatformCode>
+): Promise<PlatformCode> =>
+  await platformCodeReader(
+    assets,
+    key,
+    async () => await namedForItsBytes(await read())
+  );
 
 /**
  * The App compiler's code, read from core's static assets once per
- * isolate (`platformCodeRead`): the sandbox host runs one call per process,
- * so nothing there stays warm. The kit goes as its JSON text, which core
+ * isolate (`platformCodeRead`): a sandbox host loads it once per process
+ * it keeps for the compiler. The kit goes as its JSON text, which core
  * never parses.
  */
 export const appCompilerCode = async (assets: Fetcher): Promise<PlatformCode> =>
@@ -489,6 +536,7 @@ export const appCompilerCode = async (assets: Fetcher): Promise<PlatformCode> =>
       readCompilerBytes(assets, compilerAssets.oxcWasm, "wasm"),
     ]);
     return {
+      name: `compiler:${version}`,
       mainModule: "compiler.js",
       modules: {
         "compiler.js": { type: "js", bytes: new Uint8Array(source) },
@@ -586,6 +634,7 @@ export const typeCheckerCode = async (assets: Fetcher): Promise<PlatformCode> =>
       readCompilerBytes(assets, compilerAssets.tsrsWasm, "wasm"),
     ]);
     return {
+      name: typeCheckerName,
       mainModule: compilerAssets.checker,
       modules: {
         [compilerAssets.checker]: { type: "js", bytes: new Uint8Array(source) },
@@ -661,6 +710,7 @@ export const packageBuilderCode = async (
       esbuildWasmOf(assets),
     ]);
     return {
+      name: `package-builder:${version}`,
       mainModule: "package-builder.js",
       modules: {
         "package-builder.js": { type: "js", bytes: new Uint8Array(source) },
@@ -725,6 +775,7 @@ export const ultraciteCode = async (assets: Fetcher): Promise<PlatformCode> =>
       readCompilerBytes(assets, compilerAssets.oxcWasm, "wasm"),
     ]);
     return {
+      name: `ultracite:${version}`,
       mainModule: compilerAssets.ultracite,
       modules: {
         [compilerAssets.ultracite]: {

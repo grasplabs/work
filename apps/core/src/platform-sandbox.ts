@@ -94,10 +94,16 @@ import {
 //   App names another's sub-owner. Enforced there rather than in core,
 //   where builds run in many isolates and objects, and with no queue of
 //   its own: the supervisor holds the places already.
-// - One owner's build reaches another's, or an App's code. One call per
-//   process, killed once the session ends: nothing a build leaves in
-//   memory is there for the next call, whoever's it is. The isolate gets
-//   no env and no network, as App code doesn't.
+// - One owner's build reaches another's, or an App's code. A program is
+//   kept loaded between calls only as hosted keeps it warm (`programKey`):
+//   the compiler, the type checker and Ultracite once per release, the
+//   builder never. Its process serves its program's
+//   calls alone, one at a time, never another program's or App code, and
+//   goes after a stop, after its most calls, past its memory once a call
+//   ended, or when idle (scripts/workerd-sandbox.ts). What it keeps
+//   between calls is the program's own module state, which keeps nothing
+//   of an App's input (`programKey`). The isolate gets no env and no
+//   network, as App code doesn't.
 // - The platform code is far larger than a session's message (the compiler
 //   and what it knows of the kit, about 15 MB; esbuild's WebAssembly, about
 //   12 MB), and not all JavaScript. Core hands it over as its sizes and the
@@ -105,13 +111,13 @@ import {
 //   (`inOrderReader`); it takes only so many modules, and only so much
 //   (on-prem/sandbox-session.ts). The one flag a call may add is
 //   `nodejs_compat`, which the compiler needs.
-// Chosen over keeping the platform modules on the sandbox host itself, to
-// stay warm: with one call per process nothing stays warm across builds,
-// and holding them there would put the compiler in every process of the
-// pool (App code's too), and tie the supervisor to the release's build
-// output. Handing them over on a local socket costs milliseconds; loading
-// the compiler, about a second per build that isn't cached. Cloudflare
-// keeps each App's compiler warm in its Loader (`startAppCompiler`).
+// Chosen over keeping the platform modules on the sandbox host itself:
+// holding them there would put the compiler in every process of the pool
+// (App code's too), and tie the supervisor to the release's build output.
+// Core hands a program over on the first call of each process that keeps
+// it (its key names its bytes: @grasp-os/compiler `PlatformCode.name`),
+// and none of it on the calls after, as Cloudflare's Loader asks for a
+// warm isolate's code only to start it (`startAppCompiler`).
 
 /** What builds run as on the sandbox host: one owner of their own. */
 export const builderOwner = "platform:builder";
@@ -232,6 +238,11 @@ export interface PlatformCall {
   readonly subOwner?: string;
   /** Its process's memory, where it needs more than App code gets. */
   readonly memoryMib?: number;
+  /**
+   * The key its program is kept loaded under between calls
+   * (`programKey`), for a program kept so; none for one loaded fresh.
+   */
+  readonly program?: string;
 }
 
 /**
@@ -245,10 +256,11 @@ export interface PlatformCall {
 export const runPlatformCode = async (
   host: Fetcher,
   code: PlatformCode,
-  { method, args, wallMs, owner, subOwner, memoryMib }: PlatformCall
+  { method, args, wallMs, owner, subOwner, memoryMib, program }: PlatformCall
 ): Promise<unknown> => {
   try {
     return await runInSession(host, {
+      ...(program === undefined ? {} : { program }),
       mainModule: code.mainModule,
       modules: {},
       platformModules: code.modules,
@@ -517,6 +529,42 @@ const askingForPlace = async <T>(build: () => Promise<T>): Promise<T> => {
 };
 
 /**
+ * The key `program`'s code (`code`, its name, release and bytes) is kept
+ * loaded under on the sandbox host between calls: one process per program
+ * and release, every App's calls in turn, one at a time. Side by side
+ * with what hosted keeps warm in core's Loader (`inCore`):
+ *
+ * | Program | Hosted (Cloudflare Loader) | On-prem (sandbox host) |
+ * | --- | --- | --- |
+ * | Compiler | warm, one isolate per App and release (`startAppCompiler`), several calls at once | one process per release, one call at a time |
+ * | Type checker | warm, one isolate per release, every App's checks, several at once (`startTypeChecker`) | one process per release, one call at a time |
+ * | Ultracite | warm, one isolate per release, several at once (`startUltracite`) | one process per release, one call at a time |
+ * | Package builder | fresh per runner (`startPackageBuilder`) | fresh per call: none kept |
+ *
+ * Hosted keeps a compiler per App so that one App's builds never share
+ * another's CPU and memory limits; on-prem a process serves one call at a
+ * time, so each call's limits are its own already, and the compiler is
+ * shared as the type checker and Ultracite are on both (and as the
+ * compiler is in core off Cloudflare). Stricter than hosted: no two calls
+ * ever share a process at once; a call stopped at a bound, or that ended
+ * any way but answered, takes its process with it, where hosted retries in
+ * a fresh isolate and keeps the warm one; and the supervisor replaces a
+ * process after a number of calls, past a memory bound once a call ended,
+ * or when idle (scripts/workerd-sandbox.ts). What survives between two
+ * calls of one key is what survives in a warm isolate: the program's own
+ * module state, which keeps nothing of an App's input, only what the kit
+ * and the release decide or what is keyed by content alone (the type
+ * checker's kit index, checker.ts; Ultracite's oxc instance,
+ * ultracite-worker.ts; the compiler's Tailwind readings and suggestions,
+ * keyed by class name, classes.ts).
+ */
+const programKey = (
+  program: PlatformProgram,
+  code: PlatformCode
+): string | undefined =>
+  program === "package-builder" ? undefined : code.name;
+
+/**
  * The runner on the sandbox host: a session for each call, as
  * `platform:builder`, each of `whose` builds within its share, asking
  * again for a place while it has none. Nothing is queued in core: work
@@ -535,6 +583,7 @@ const onHost = (
     run: async (program, method, args) => {
       const code = await programCode[program](env.ASSETS);
       const passed = sessionArgs(args);
+      const key = programKey(program, code);
       return await askingForPlace(
         async () =>
           await runPlatformCode(host, code, {
@@ -544,6 +593,7 @@ const onHost = (
             owner: builderOwner,
             subOwner: whose,
             memoryMib: builderMemoryMib,
+            ...(key === undefined ? {} : { program: key }),
           })
       );
     },

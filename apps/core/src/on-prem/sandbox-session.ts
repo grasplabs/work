@@ -11,7 +11,8 @@
  * methods core named for it, every one forwarding to its stub. The isolate
  * never sees capnweb or the session: it can reach exactly what core passed
  * for this call, nothing named by an ID it could guess, and nothing once
- * the session ends (with it, the process: one call per process).
+ * the session ends (with it, the process: one call per process, but for
+ * a process the supervisor keeps for one of core's own programs).
  *
  * Whatever the call says, the isolate gets no network and an empty env:
  * this module sets both, and the sandbox host's settings, with one flag a
@@ -20,7 +21,11 @@
  * and WebAssembly, far larger than a message) come as their sizes, and
  * this module reads each through a reader core passed with the call, a
  * chunk at a time and in order, before the isolate loads; a call may
- * hand over only so many, and only so much. Capabilities arrive as the
+ * hand over only so many, and only so much. A call of a platform
+ * program names it (`program`, its name and release): the process keeps
+ * that program loaded, under that name, for the program's next call,
+ * which the supervisor sends only here (scripts/workerd-sandbox.ts), and
+ * which then reads none of its modules again. Capabilities arrive as the
  * call's arguments only;
  * workerd refuses an RpcTarget in a loaded Worker's env ("Remote RPC
  * references can only be serialized for RPC").
@@ -98,6 +103,11 @@ interface SessionCall {
   chunkedModules: Record<string, ChunkedModule>;
   moduleReader: string | undefined;
   /**
+   * The platform program the call runs, by its key: kept loaded under it
+   * for its next call. Only with chunked modules: platform code alone.
+   */
+  program: string | undefined;
+  /**
    * The function capability that takes what the call writes with
    * `console`, bounded, once it settled: a draft's sealed preview's, for
    * the agent's check of it (@grasp-os/shared/quiet-isolate, `capturedModules`). None
@@ -120,6 +130,15 @@ const maxChunkedModules = 8;
 const maxChunkedBytes = 64 * 1024 * 1024;
 
 const moduleTypes = new Set(["js", "json", "wasm", "data"]);
+
+/** A platform program's key, as core names one. */
+const programPattern = /^[A-Za-z0-9:_.-]{1,200}$/u;
+
+/**
+ * The platform programs this process holds loaded, by key: from the first
+ * call of each, for the process's life, which the supervisor bounds.
+ */
+const loadedPrograms = new Set<string>();
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -234,12 +253,52 @@ const consoleSinkOf = (
     : false;
 };
 
+/**
+ * A call's program key (`SessionCall.program`): none, or false when it
+ * isn't a key or the call hands over no platform code to keep under it.
+ */
+const programOf = (
+  given: unknown,
+  chunked: Readonly<Record<string, ChunkedModule>>
+): string | undefined | false => {
+  if (given === undefined) {
+    return undefined;
+  }
+  return typeof given === "string" &&
+    programPattern.test(given) &&
+    Object.keys(chunked).length > 0
+    ? given
+    : false;
+};
+
 /** A call's `asyncContext`: absent is false; anything but a boolean, undefined. */
 const asyncContextOf = (given: unknown): boolean | undefined => {
   if (given === undefined) {
     return false;
   }
   return typeof given === "boolean" ? given : undefined;
+};
+
+/**
+ * What `body` says of its call beyond its code and arguments: the program
+ * it runs, its console sink, and whether it gets `AsyncLocalStorage`;
+ * undefined when any is other than a call may name.
+ */
+const extrasOf = (
+  body: Record<string, unknown>,
+  specs: Readonly<Record<string, CapabilitySpec>>,
+  chunked: Readonly<Record<string, ChunkedModule>>
+):
+  | Pick<SessionCall, "program" | "consoleSink" | "asyncContext">
+  | undefined => {
+  const program = programOf(body.program, chunked);
+  const consoleSink = consoleSinkOf(body.consoleSink, specs);
+  const asyncContext = asyncContextOf(body.asyncContext);
+  return program === false ||
+    consoleSink === false ||
+    asyncContext === undefined
+    ? undefined
+    : { program, consoleSink, asyncContext };
 };
 
 /** `body` as a call, or undefined for anything else. */
@@ -284,12 +343,8 @@ export const sessionCallOf = (body: unknown): SessionCall | undefined => {
   if (platform === undefined) {
     return undefined;
   }
-  const consoleSink = consoleSinkOf(body.consoleSink, specs);
-  if (consoleSink === false) {
-    return undefined;
-  }
-  const asyncContext = asyncContextOf(body.asyncContext);
-  if (asyncContext === undefined) {
+  const extras = extrasOf(body, specs, platform.chunkedModules);
+  if (extras === undefined) {
     return undefined;
   }
   return {
@@ -300,8 +355,7 @@ export const sessionCallOf = (body: unknown): SessionCall | undefined => {
     args: argSpecs,
     capabilities: specs,
     ...platform,
-    asyncContext,
-    consoleSink,
+    ...extras,
   };
 };
 
@@ -409,8 +463,12 @@ class Session extends CapnwebTarget {
       parsed.moduleReader === undefined
         ? undefined
         : given(parsed.moduleReader);
+    // A program loaded already is called as it is: its modules aren't
+    // read again.
+    const loadedAlready =
+      parsed.program !== undefined && loadedPrograms.has(parsed.program);
     const chunked =
-      typeof reader === "function"
+      typeof reader === "function" && !loadedAlready
         ? await readChunkedModules(parsed.chunkedModules, reader)
         : {};
     const { compatibilityFlags } = this.#settings;
@@ -437,7 +495,7 @@ class Session extends CapnwebTarget {
     // recording what it writes instead for the sink core passed, if any.
     const sink =
       parsed.consoleSink === undefined ? undefined : given(parsed.consoleSink);
-    const loaded =
+    const loaded = () =>
       sink === undefined
         ? {
             mainModule: parsed.mainModule,
@@ -448,10 +506,13 @@ class Session extends CapnwebTarget {
         : capturedModules(parsed.mainModule, modules, {
             nodejsCompat,
           });
-    const isolate = this.#env.LOADER.get(null, () => ({
+    // A platform program under its key, kept for its next call (its code
+    // made only the first time); anything else in an isolate of its own,
+    // never kept.
+    const isolate = this.#env.LOADER.get(parsed.program ?? null, () => ({
       ...this.#settings,
       compatibilityFlags: flags,
-      ...loaded,
+      ...loaded(),
       env: {},
       globalOutbound: null,
     }));
@@ -471,7 +532,12 @@ class Session extends CapnwebTarget {
       parsed.entrypoint === "default" ? undefined : parsed.entrypoint
     );
     // Never undefined, which capnweb would send as such: always a value.
-    return (await invoke(entrypoint, parsed.method, args)) ?? null;
+    const answer = (await invoke(entrypoint, parsed.method, args)) ?? null;
+    // Loaded, as its call answered: its next call reads none of its code.
+    if (parsed.program !== undefined) {
+      loadedPrograms.add(parsed.program);
+    }
+    return answer;
   }
 }
 

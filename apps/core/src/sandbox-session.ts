@@ -29,6 +29,7 @@ import {
   sandboxMemoryHeader,
   sandboxOwnerHeader,
   sandboxParentHeader,
+  sandboxProgramHeader,
   sandboxSubOwnerHeader,
   sandboxWaitHeader,
 } from "./sandbox-headers.ts";
@@ -136,6 +137,14 @@ export interface SessionCall {
    * code's word.
    */
   readonly subOwner?: string;
+  /**
+   * The platform program the call runs, by its key (`programKey`,
+   * platform-sandbox.ts): the supervisor runs it on a process that keeps
+   * it loaded between calls, never on one that ran anything else, and the
+   * sandbox host reads its modules only the first time. Core's own
+   * programs only, never App code.
+   */
+  readonly program?: string;
   /**
    * The session (its call ID) this one is the child of: a call the parent
    * made and waits for (an App function a Code Mode run calls). The
@@ -600,6 +609,9 @@ const openSession = async (
         ...(call.subOwner === undefined
           ? {}
           : { [sandboxSubOwnerHeader]: asOwner(call.subOwner) }),
+        ...(call.program === undefined
+          ? {}
+          : { [sandboxProgramHeader]: call.program }),
       },
       signal:
         signal === undefined
@@ -879,7 +891,10 @@ export const runInSession = async (
   // only what the sandbox host makes of them.
   const callIn = (
     given: NestedCall &
-      Pick<SessionCall, "platformModules" | "nodejsCompat" | "asyncContext">,
+      Pick<
+        SessionCall,
+        "platformModules" | "nodejsCompat" | "asyncContext" | "program"
+      >,
     isCallLive: () => boolean
   ): unknown => {
     const specs: Record<string, { methods: string[] } | { function: true }> =
@@ -943,6 +958,7 @@ export const runInSession = async (
         capabilities: specs,
         nodejsCompat: given.nodejsCompat === true,
         ...(given.asyncContext === true ? { asyncContext: true } : {}),
+        ...(given.program === undefined ? {} : { program: given.program }),
         ...chunked,
         ...sink,
       },
