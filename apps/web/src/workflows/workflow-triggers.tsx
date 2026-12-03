@@ -116,7 +116,8 @@ import { summaryOf, triggerDescription } from "./trigger-description.ts";
 // says while it waits for either, and once refused offers to ask again
 // for whatever was refused. A connection's trigger whose connection now
 // reports its event otherwise (a release of its connector changed how)
-// says it no longer listens, and to add it again. One compact card, a row per trigger with its
+// says it no longer listens, and to add it again. One compact card, a
+// row per trigger with its
 // kind's mark (a provider's mark waits for the product's brand logos,
 // which Damsko draws none of); a new trigger is added in a dialog.
 //

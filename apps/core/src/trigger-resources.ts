@@ -115,7 +115,15 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   triggers.ts says.
 // - A connector trigger hearing a connection its creator may not use: the
 //   connection must exist and not be disconnected as it is created, and a
-//   personal one must be its creator's own, whom its runs act for.
+//   personal one must be its creator's own, whom its runs act for. Listing
+//   a connection's events for a new trigger checks the same, in the same
+//   order (`listConnectionEvents`), and refuses a connection one may not
+//   use as one that doesn't exist, so it reveals none.
+// - A trigger that no longer hears its event, still shown as granted: a
+//   release of its connector changed the event's read action, or dropped
+//   the event. Listing triggers compares what each keeps with what its
+//   connection reports now (`eventChanged`), never stored; a connection
+//   connect didn't answer for is never said to have changed.
 // - A connector trigger hearing more than its event, or an event its
 //   connection doesn't report. Its event must be one the connection
 //   reports as connect says (`ConnectApi.connectionEvents`), naming a
