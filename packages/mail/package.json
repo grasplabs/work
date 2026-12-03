@@ -1,13 +1,15 @@
 {
   "name": "@grasp-os/mail",
   "private": true,
-  "description": "Grasp's one mail sender: what an organization's mail may be, sent through a transport (Cloudflare's Email Sending)",
+  "description": "Grasp's one mail sender: what an organization's mail may be, sent through a transport (Cloudflare's Email Sending, or SMTP submission)",
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
   "exports": {
     "./cloudflare": "./src/cloudflare.ts",
-    "./sender": "./src/sender.ts"
+    "./mime": "./src/mime.ts",
+    "./sender": "./src/sender.ts",
+    "./smtp": "./src/smtp.ts"
   },
   "dependencies": {
     "zod": "catalog:"

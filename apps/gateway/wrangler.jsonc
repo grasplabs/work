@@ -14,7 +14,11 @@
   "preview_urls": false,
   // Which stage this Worker serves (@grasp-os/shared/names): production
   // here, staging in `env.staging`.
-  "vars": { "STAGE": "production" },
+  // And which transport sends its mail (src/mail.ts): `cloudflare`, the
+  // `MAIL` binding below, or `smtp`, a provider's submission server, given
+  // as `SMTP` ({ host, port: 465 | 587, username }) with its password as a
+  // Secrets Store secret bound as `SMTP_PASSWORD`.
+  "vars": { "STAGE": "production", "MAIL_TRANSPORT": "cloudflare" },
   // No platform line per invocation: the gateway logs nothing of what it
   // forwards (threat model, GRA-1217); of a mail, only whose it was and
   // what became of it (src/mail.ts).
@@ -43,7 +47,7 @@
   "env": {
     "staging": {
       "name": "grasp-connect-gateway-staging",
-      "vars": { "STAGE": "staging" },
+      "vars": { "STAGE": "staging", "MAIL_TRANSPORT": "cloudflare" },
       "dispatch_namespaces": [
         { "binding": "CLIENTS", "namespace": "grasp-clients-staging" },
       ],

@@ -60,7 +60,7 @@ const mailFor = (props: unknown, binding: object) => {
   };
   const made: unknown = Reflect.construct(Mail, [
     context,
-    { STAGE: "staging", MAIL: binding },
+    { STAGE: "staging", MAIL_TRANSPORT: "cloudflare", MAIL: binding },
   ]);
   if (!(made instanceof Mail)) {
     throw new TypeError("expected the mail entrypoint");
@@ -188,6 +188,46 @@ describe("the gateway's mail", () => {
           )
       )
     ).resolves.toBe("E_DAILY_LIMIT_EXCEEDED");
+  });
+
+  it("sends nothing through a transport set up only in part, and says so", async () => {
+    const sending = emailSending();
+    const send = async (env: Record<string, unknown>) => {
+      const context = {
+        props: { organization: "acme" },
+        waitUntil: () => {},
+        passThroughOnException: () => {},
+      };
+      const made: unknown = Reflect.construct(Mail, [
+        context,
+        { STAGE: "staging", MAIL: sending.binding, ...env },
+      ]);
+      if (!(made instanceof Mail)) {
+        throw new TypeError("expected the mail entrypoint");
+      }
+      return await outcome(async () => await made.send(handed()));
+    };
+
+    expect({
+      smtpWithout: await send({ MAIL_TRANSPORT: "smtp" }),
+      noPassword: await send({
+        MAIL_TRANSPORT: "smtp",
+        SMTP: { host: "smtp.fake.test", port: 465, username: "grasp" },
+      }),
+      plainPort: await send({
+        MAIL_TRANSPORT: "smtp",
+        SMTP: { host: "smtp.fake.test", port: 25, username: "grasp" },
+        SMTP_PASSWORD: { get: async () => await Promise.resolve("secret") },
+      }),
+      unknown: await send({ MAIL_TRANSPORT: "carrier-pigeon" }),
+      given: sending.given.length,
+    }).toStrictEqual({
+      smtpWithout: "E_SENDER_DOMAIN_NOT_CONFIGURED",
+      noPassword: "E_SENDER_DOMAIN_NOT_CONFIGURED",
+      plainPort: "E_SENDER_DOMAIN_NOT_CONFIGURED",
+      unknown: "E_SENDER_DOMAIN_NOT_CONFIGURED",
+      given: 0,
+    });
   });
 
   it("logs whose mail it was and what became of it, never an address, a subject or a word of it", async () => {

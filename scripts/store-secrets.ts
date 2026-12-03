@@ -7,7 +7,7 @@
  *   node scripts/store-secrets.ts names <staging|production>
  *   node scripts/store-secrets.ts copy <staging|production>
  *
- * `names` prints every secret the stage's admin and router bind
+ * `names` prints every secret the stage's admin, router and gateway bind
  * (store-secrets-lib.ts), by binding name, space-separated: the names the
  * workflow loads from 1Password, which always keeps the plain name. `copy`
  * writes each from the env under its stage's store name
@@ -46,7 +46,11 @@ import type { StoreWrite, StoredSecret } from "./store-secrets-lib.ts";
 
 const root = path.join(import.meta.dirname, "..");
 /** The platform Workers whose Secrets Store bindings the copy fills. */
-const configs = ["apps/admin/wrangler.jsonc", "apps/router/wrangler.jsonc"];
+const configs = [
+  "apps/admin/wrangler.jsonc",
+  "apps/router/wrangler.jsonc",
+  "apps/gateway/wrangler.jsonc",
+];
 
 const [command, stageArg] = process.argv.slice(2);
 const stage = stageNamed(stageArg);
