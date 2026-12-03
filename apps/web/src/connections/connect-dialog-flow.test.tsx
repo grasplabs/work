@@ -105,7 +105,8 @@ const settled = async (): Promise<void> => {
  */
 const opened = async (
   integration: Integration | undefined,
-  more: Record<string, unknown> = {}
+  more: Record<string, unknown> = {},
+  who: Identity = admin
 ): Promise<(string | ComposioToolRule)[][]> => {
   if (integration === undefined) {
     throw new Error("No integration");
@@ -131,7 +132,7 @@ const opened = async (
   const rootRoute = createRootRoute({
     component: () => (
       <ConnectDialog
-        identity={admin}
+        identity={who}
         integration={integration}
         onOpenChange={() => {
           // The test reads what was sent, not the dialog closing.
@@ -254,6 +255,52 @@ describe("connecting a connector whose server takes a key", () => {
         returnTo: `/connectors/connector:${id}`,
       },
     ]);
+  });
+});
+
+describe("connecting as one of Grasp's staff", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.innerHTML = "";
+  });
+
+  it("connects for the company alone, never just for them, with no choice offered", async () => {
+    const id = `mcp_${"2".repeat(32)}`;
+    const [keyed] = integrationsOf(
+      [{ ...entry("connector", id, "Keyed"), auth: "key" }],
+      []
+    );
+    const asked: unknown[] = [];
+    await opened(
+      keyed,
+      {
+        connectWithKey: async (request: unknown): Promise<{ url: string }> => {
+          asked.push(request);
+          return await Promise.reject(new Error("Not now"));
+        },
+      },
+      { ...admin, staff: true }
+    );
+    const offered = {
+      personal: document.body.textContent.includes("Just for you"),
+    };
+
+    await type(document.querySelector('input[type="password"]'), "key-0001");
+    await press(button("Connect Keyed"));
+    expect({ offered, asked }).toStrictEqual({
+      offered: { personal: false },
+      asked: [
+        {
+          provider: id,
+          scope: "shared",
+          key: "key-0001",
+          returnTo: `/connectors/connector:${id}`,
+        },
+      ],
+    });
   });
 });
 

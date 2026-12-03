@@ -29,7 +29,10 @@ import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
-import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
+import {
+  olderStaffOutCode,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
@@ -53,6 +56,8 @@ export const kickoffInputSchema = z.object({
  * - `not_deployed`: the company has no core to ask yet;
  * - `shut_out`: the company keeps Grasp's staff out now (its Grasp staff
  *   access is off);
+ * - `older_release`: its core, of a release before the switch, keeps
+ *   Grasp's staff out while no staff window is open;
  * - `refused`: its core turned the request away;
  * - one of core's own kickoff codes, for a transcript it can't take;
  * - `not_answered`: the request failed or took too long.
@@ -60,6 +65,7 @@ export const kickoffInputSchema = z.object({
 export type KickoffRefusal =
   | "not_deployed"
   | "shut_out"
+  | "older_release"
   | "refused"
   | "kickoff.too_short"
   | "kickoff.too_long"
@@ -109,6 +115,9 @@ const codeOf = async (response: Response): Promise<string | null> => {
 const refusalOf = (status: number, code: string | null): KickoffRefusal => {
   if (code === staffAccessOffCode) {
     return "shut_out";
+  }
+  if (code === olderStaffOutCode) {
+    return "older_release";
   }
   if (code !== null && isKickoffCode(code)) {
     return code;

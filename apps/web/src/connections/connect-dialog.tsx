@@ -449,7 +449,8 @@ const KeyEntry = ({
  * Signing in to a native provider or a connector made from a URL: who uses
  * it (an admin chooses), then signing in, or typing the key a connector's
  * server takes. A connector reached through the company network is shared
- * only, so there is nothing to choose.
+ * only, and so is whatever Grasp's staff connect, so there is nothing to
+ * choose.
  */
 const NativeConnect = ({
   integration,
@@ -466,8 +467,11 @@ const NativeConnect = ({
   const { attempt, begin, busy, failure, support } = useSignInStart();
   const { t } = useLingui();
   const address = integration.companyNetwork;
+  // Grasp's staff make no connection of their own (connect refuses it):
+  // only one for the company, with nothing to choose.
+  const mayOwn = address === undefined && !identity.staff;
   const [scope, setScope] = useState<ConnectionScope>(
-    again?.scope ?? (address === undefined ? "personal" : "shared")
+    again?.scope ?? (mayOwn ? "personal" : "shared")
   );
   const [key, setKey] = useState("");
   const withKey = integration.auth === "key";
@@ -545,9 +549,7 @@ const NativeConnect = ({
       }
       trust={<TrustLine words={trust()} />}
     >
-      {again === undefined &&
-      address === undefined &&
-      isAdmin(identity.role) ? (
+      {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeChoice onScope={setScope} scope={scope} />
       ) : null}
       {withKey ? (

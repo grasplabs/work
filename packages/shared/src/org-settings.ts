@@ -139,6 +139,15 @@ export interface StaffAccessView extends StaffAccessSettings {
  */
 export const staffAccessOffCode = "org_settings.staff_access_off";
 
+/**
+ * What a core of a release before the switch answers Grasp's admin while
+ * its staff window is closed, where a current one answers
+ * {@link staffAccessOffCode}: the admin and each core are a release apart
+ * during every rollout and for a pinned organization, so the admin tells
+ * it apart from a refusal and says to deploy a current release.
+ */
+export const olderStaffOutCode = "onboarding.staff_only";
+
 /** Why a change to the organization's settings was refused. */
 export const orgSettingsErrors = defineErrorFamily({
   "org_settings.own_agents_invalid": "That isn't a yes or no.",

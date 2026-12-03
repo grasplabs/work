@@ -17,7 +17,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import { organizationId } from "../auth/auth.ts";
-import { memberRole } from "../auth/identity.ts";
+import { nameableRole } from "../auth/identity.ts";
 import { teamMembers, teams } from "../db/core/schema.ts";
 import {
   askDecision,
@@ -202,7 +202,7 @@ const inTeam = async (
 /**
  * Whether the binding's `deciders` cover `recipient` now: a team or role
  * they name exactly; a person who is an active member they name, or whose
- * role or one of whose teams they name.
+ * role or one of whose teams they name; never one of Grasp's staff.
  */
 const covers = async (
   env: Env,
@@ -213,8 +213,10 @@ const covers = async (
   if (kind !== "person") {
     return deciders.includes(recipient);
   }
-  const role = await memberRole(env, id);
-  if (role === undefined) {
+  // Never one of Grasp's staff: a decision is answered by the company's
+  // own people (`nameableRole`).
+  const role = await nameableRole(env, id);
+  if (role === undefined || role === "staff") {
     return false;
   }
   for (const decider of deciders) {

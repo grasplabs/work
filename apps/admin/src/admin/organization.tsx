@@ -294,6 +294,9 @@ const titleOf = (
   if (error === "not_deployed") {
     return `${name} isn’t set up yet`;
   }
+  if (error === "older_release") {
+    return `${name} runs an older release`;
+  }
   return error === "staff_access_off"
     ? `${name} has turned Grasp staff access off`
     : `${name}’s Grasp didn’t answer`;

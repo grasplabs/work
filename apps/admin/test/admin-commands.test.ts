@@ -175,6 +175,8 @@ describe("commands from an organization's pages", () => {
     };
     const answers = [
       await toldFor({ status: 403, code: "org_settings.staff_access_off" }),
+      // A core of a release before the switch, its staff window closed.
+      await toldFor({ status: 403, code: "onboarding.staff_only" }),
       await toldFor({ status: 409, code: "admin.command_pending" }),
       await toldFor({ status: 409, code: "onboarding.no_team" }),
       await toldFor({ status: 409, code: "onboarding.no_address" }),
@@ -183,6 +185,7 @@ describe("commands from an organization's pages", () => {
     ];
     expect(answers).toStrictEqual([
       { refused: "shut_out" },
+      { refused: "older_release" },
       { refused: "pending" },
       { refused: "onboarding.no_team" },
       { refused: "onboarding.no_address" },

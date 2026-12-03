@@ -13,7 +13,7 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { activeMember, guestNow, mayAct, organizationId } from "./auth/auth.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
-import { memberRole } from "./auth/identity.ts";
+import { nameableRole } from "./auth/identity.ts";
 import { members, projects, teams, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { buildsProjectsOf, requireProjectRole } from "./project-access.ts";
@@ -182,7 +182,13 @@ export const requireSharable = async (
   if (member.id === rules.owner) {
     throw rules.invalid(rules.ownerIssue);
   }
-  const role = await memberRole(env, member.id);
+  const named = await nameableRole(env, member.id);
+  if (named === "staff") {
+    throw rules.invalid(
+      "id: Grasp's staff aren't shared with: they reach it as an admin."
+    );
+  }
+  const role = named;
   if (
     role === undefined &&
     rules.guestIssue !== undefined &&

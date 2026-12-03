@@ -45,7 +45,10 @@ import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
-import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
+import {
+  olderStaffOutCode,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
@@ -82,6 +85,8 @@ export type AdminReadError =
   | "not_deployed"
   /** The company turned Grasp staff access off: core keeps its snapshot from staff. */
   | "staff_access_off"
+  /** A core of a release before the switch keeps staff out: its staff window is closed. */
+  | "older_release"
   | "no_route"
   | "unconfigured"
   | "not_served"
@@ -131,7 +136,10 @@ const statusError = async (response: Response): Promise<AdminReadError> => {
     // Its company keeps Grasp's staff out (core's staff-access.ts).
     const body: unknown = await response.json().catch(() => null);
     const code = z.object({ code: z.string() }).safeParse(body).data?.code;
-    return code === staffAccessOffCode ? "staff_access_off" : "refused";
+    if (code === staffAccessOffCode) {
+      return "staff_access_off";
+    }
+    return code === olderStaffOutCode ? "older_release" : "refused";
   }
   if (status === 401 || status === 403) {
     return "refused";

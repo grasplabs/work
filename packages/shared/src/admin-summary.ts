@@ -138,9 +138,12 @@ export const adminSummarySchema = z.object({
    * Whether the company lets Grasp's staff in (core's staff-access.ts).
    * Off, its admins turned Grasp staff access off: Grasp's admin then gets
    * only what running the service needs (onboarding, needs, connectors),
-   * and its snapshot, kickoff, commands and deck are refused.
+   * and its snapshot, kickoff, commands and deck are refused. A core of a
+   * release before the switch sends none: not reported, as the admin and
+   * each core are a release apart during every rollout, and for a pinned
+   * organization for as long as it stays pinned.
    */
-  staffAccess: z.enum(["on", "off"]),
+  staffAccess: z.enum(["on", "off"]).optional(),
   /** How many apps the company asked Grasp to add; null while `staffAccess` is off. */
   asked: count.nullable(),
   /** How the company uses Grasp; null while `staffAccess` is off, as `asked`. */

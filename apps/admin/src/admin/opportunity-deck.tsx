@@ -43,6 +43,8 @@ const refusals: Readonly<Record<DeckRefusal | "no_deck", string>> = {
     "This organization has no Grasp to ask yet: it isn’t deployed, or the admin can’t reach it.",
   shut_out:
     "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
+  older_release:
+    "This organization runs an older release, which lets Grasp’s staff in only while a staff window is open. Deploy a current release to it first.",
   refused: "This organization’s Grasp turned the request away.",
   not_answered:
     "This organization’s Grasp didn’t answer. Try again in a moment.",

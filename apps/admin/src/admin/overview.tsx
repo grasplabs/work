@@ -122,10 +122,17 @@ const useOf = (entry: ClientSummary | undefined): Use => {
   }
   switch (entry.state) {
     case "answered": {
-      // Without it, the company turned Grasp staff access off.
-      return entry.summary.activity === null
-        ? { missing: "Staff access off" }
-        : { activity: entry.summary.activity };
+      // Without it, the company turned Grasp staff access off, or, a core
+      // of a release before the switch, says nothing of it.
+      if (entry.summary.activity !== null) {
+        return { activity: entry.summary.activity };
+      }
+      return {
+        missing:
+          entry.summary.staffAccess === "off"
+            ? "Staff access off"
+            : "Not reported",
+      };
     }
     case "older": {
       return { missing: "Update to see" };

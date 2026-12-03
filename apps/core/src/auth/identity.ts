@@ -161,6 +161,25 @@ export const memberOf = async (
 };
 
 /**
+ * `userId` as someone a thing may name to do or own something later (a
+ * decision's decider, whom a workflow, App or project is shared with, whom
+ * a wake-up works for): an active member's role; `"staff"` for one of
+ * Grasp's staff, who have no presence of their own in the company and so
+ * may be named for nothing, however they act now; `undefined` for anyone
+ * else. The one rule for every such naming.
+ */
+export const nameableRole = async (
+  env: Pick<Env, "DB" | "SIGN_IN">,
+  userId: string
+): Promise<Role | "staff" | undefined> => {
+  const member = await memberOf(env, userId);
+  if (member === undefined) {
+    return undefined;
+  }
+  return member.staff ? "staff" : member.role;
+};
+
+/**
  * Who `userId` is now as someone an App may act for after their call
  * (a committed mutation's notification, app-notifications.ts): a member
  * (`memberOf`), or a guest (guest-access.ts), an App's user in no team.

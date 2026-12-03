@@ -5,9 +5,12 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { appendAuditEvent } from "../src/audit-outbox.ts";
+import { builtins, fingerprintOf, thisRelease } from "../src/builtins.ts";
 import endedStaysOff from "../src/db/core/migrations/0316_staff_access_ended_off.sql";
+import { approvalContract } from "../src/release-contracts.ts";
 import { mockIdp } from "./idp.ts";
 import {
+  definitionOf,
   endedRun,
   greetingTasks,
   jsonWorkflowAppsOf,
@@ -88,7 +91,10 @@ describe("a Grasp staff session", () => {
   it("is an admin's, over /rpc, core's routes and the writes that check who acts, each on record as staff", async () => {
     const { session, api } = await staffOn();
     const who = await api.whoami();
-    const { builder, workflow } = await sharedWorkflow(who.userId);
+    // Never shared with them: they reach it as an admin.
+    const builder = await signedInPerson("builder");
+    await builder.api.apps.create({ name: "Reports" });
+    const { id: workflow } = await publishedWorkflow(builder, greetingTasks());
     const audit = await routed(`${auditExportPath}?format=csv`, {
       headers: { cookie: session },
     });
@@ -234,6 +240,63 @@ describe("Grasp's staff as admins", () => {
     }).toStrictEqual({
       another: "auth.unauthenticated",
       none: "auth.unauthenticated",
+    });
+  });
+
+  it("are named to answer no decision, nor shared with, since they answer and own nothing of the company's: someone of its own is", async () => {
+    const admin = await signedInPerson("admin");
+    const builder = await signedInPerson("builder");
+    const { userId: staff } = await staffOn().then(
+      async ({ api }) => await api.whoami()
+    );
+    await builtins(env).ensureInstalled(await fingerprintOf(thisRelease));
+    const workflow = await publishedWorkflow(builder, () =>
+      definitionOf(
+        [
+          {
+            id: "check",
+            type: "decide",
+            decision: "check",
+            recipients: ["role:admin"],
+            prompt: "Go on?",
+            input: {},
+          },
+        ],
+        {
+          status: { $expr: '"done"' },
+          permissions: { decisions: { check: { contract: approvalContract } } },
+        }
+      )
+    );
+    const deciding = async (person: string) =>
+      await outcome(
+        admin.api.workflowResources.approveBinding(workflow.id, {
+          alias: "check",
+          target: { kind: "decision", deciders: [`person:${person}`] },
+          reviewed: { version: 1 },
+        })
+      );
+    const sharing = async (person: string) =>
+      await outcome(
+        builder.api.workflowResources.members.add(workflow.id, {
+          type: "person",
+          id: person,
+          role: "user",
+        })
+      );
+
+    expect({
+      decider: {
+        staff: await deciding(staff),
+        member: await deciding(admin.userId),
+      },
+      shared: {
+        staff: await sharing(staff),
+        member: await sharing(admin.userId),
+      },
+    }).toStrictEqual({
+      decider: { staff: "workflow.binding_invalid", member: "ok" },
+      shared: { staff: "workflow.resource_invalid", member: "ok" },
     });
   });
 

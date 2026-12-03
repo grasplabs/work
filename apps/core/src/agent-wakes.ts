@@ -10,7 +10,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { companyAgent } from "./agents.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { memberOf } from "./auth/identity.ts";
+import { nameableRole } from "./auth/identity.ts";
 import { agentWakes } from "./db/core/schema.ts";
 import { readOrganization } from "./organization.ts";
 
@@ -161,14 +161,14 @@ export const makeAgentWake = async (
   const db = drizzle(env.DB);
   const [{ schedule, nextAt }, person] = await Promise.all([
     wakeScheduleOf(env, parsed.data, now),
-    memberOf(env, parsed.data.personId),
+    nameableRole(env, parsed.data.personId),
   ]);
   if (person === undefined) {
     throw agentErrors.create("agent.wake_invalid");
   }
   // It works for that person for as long as they are here: never one of
   // Grasp's staff, who have no presence of their own in the company.
-  if (person.staff) {
+  if (person === "staff") {
     throw agentErrors.create("agent.wake_staff");
   }
   const row: WakeRow = {

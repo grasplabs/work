@@ -660,6 +660,33 @@ describe("Home", () => {
     });
   });
 
+  it("shows an organization whose core is a release behind as it answers, its use not reported rather than staff access off", async () => {
+    const behind = row("behind", { name: "Behind Co" });
+    const { staffAccess: _notSent, ...before } = (() => {
+      const answered = summaryWith(
+        behind,
+        { stage: "open", open: true, openedAt: daysAgo(3) },
+        { activity: null, asked: null }
+      );
+      if (answered.state !== "answered") {
+        throw new Error("Expected an answered summary");
+      }
+      return answered.summary;
+    })();
+    const base = answeredSummary({ client: behind });
+    const { container } = await openAdmin("/", {
+      fetchClientGrid: [behind],
+      fetchClientSummaries: [{ ...base, summary: before }],
+      fetchPlatformSpend: null,
+    });
+    const text = rowText(container, "behind");
+
+    expect({
+      notReported: text.includes("Not reported"),
+      off: text.includes("Staff access off"),
+    }).toStrictEqual({ notReported: true, off: false });
+  });
+
   it("says how each organization's platform runs, and when core hasn't counted last week's people yet", async () => {
     const open = { stage: "open", open: true, openedAt: daysAgo(5) } as const;
     const failed = row("failed", {

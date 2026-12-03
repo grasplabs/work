@@ -218,8 +218,11 @@ const missingWords = (row: Row): string => {
     }
     case "answered": {
       // Its summary is in, without how it uses Grasp: it turned Grasp
-      // staff access off.
-      return "Staff access off";
+      // staff access off, or, a core of a release before the switch, says
+      // nothing of it.
+      return row.summary?.staffAccess === "off"
+        ? "Staff access off"
+        : "Not reported";
     }
     default: {
       return row.entry satisfies never;

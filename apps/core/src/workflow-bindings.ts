@@ -21,7 +21,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
-import { memberRole } from "./auth/identity.ts";
+import { nameableRole } from "./auth/identity.ts";
 import {
   eventSources,
   permissions,
@@ -151,7 +151,8 @@ const requireBrainServes = async (
 
 /**
  * That a decision's deciders name people, teams and roles that exist: the
- * organization's members, its teams, and roles.
+ * organization's members (never Grasp's staff, `nameableRole`), its
+ * teams, and roles.
  */
 const requireDeciders = async (
   env: Env,
@@ -178,7 +179,13 @@ const requireDeciders = async (
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- as above
-    if ((await memberRole(env, id)) === undefined) {
+    const role = await nameableRole(env, id);
+    if (role === "staff") {
+      throw invalid(
+        "deciders: Grasp's staff answer no decisions: name someone of this organization."
+      );
+    }
+    if (role === undefined) {
       throw invalid("deciders: There's no such member of the organization.");
     }
   }
