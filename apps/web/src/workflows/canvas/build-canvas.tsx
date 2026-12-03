@@ -92,17 +92,16 @@ import type { End, Side } from "./connectors.tsx";
 import { NodesPanel, useStepGroups } from "./nodes-panel.tsx";
 import {
   RunLayer,
-  RunPorts,
   RunPill,
   RunSummary,
   fadedOf,
   lineOf,
-  tubeLines,
   runStyleOf,
   useRunClock,
 } from "./run-motion.tsx";
-import { cardAt, focusAt, lineAt, scriptOf } from "./run-script.ts";
-import type { CardState, RunScript } from "./run-script.ts";
+import type { RunLine } from "./run-motion.tsx";
+import { cardAt, focusAt, scriptOf } from "./run-script.ts";
+import type { CardState } from "./run-script.ts";
 
 // The build canvas (concept/workflow-canvas only): one free canvas a person
 // builds a workflow on. It starts from a trigger. Steps come from the steps
@@ -184,7 +183,8 @@ const styles = stylex.create({
   line: {
     fill: "none",
     stroke: flowVars.flow,
-    strokeWidth: size.lineStrong,
+    // A hairline: a run's light, not the line's weight, says where it went.
+    strokeWidth: size.hairline,
     strokeLinecap: "round",
     transitionProperty: "opacity",
     transitionDuration: { default: "400ms", [media.reducedMotion]: "0s" },
@@ -604,48 +604,6 @@ const startsOf = (board: Board): Map<string, number> => {
   return starts;
 };
 
-// The round of a tube's turns, where it leaves one column for another.
-const FILLET = 20;
-
-/**
- * From a card's foot down into another's top as one tube: down, across with
- * rounded turns, and down again, so lanes leaving one card or meeting at one
- * share their run like a T. Any other sides keep the curve. Returns its path
- * and where its name sits, or null for the curve.
- */
-const tubeOf = (
-  a: Point,
-  from: Side,
-  b: Point,
-  to: Side | null
-): { d: string; name: Point } | null => {
-  if (from !== "bottom" || to !== "top" || b[1] <= a[1]) {
-    return null;
-  }
-  const [x1, y1] = a;
-  const [x2, y2] = b;
-  if (x1 === x2) {
-    return {
-      d: `M ${String(x1)} ${String(y1)} V ${String(y2)}`,
-      name: [x1, y1 + NAME_AT],
-    };
-  }
-  const mid = (y1 + y2) / 2;
-  const r = Math.min(FILLET, Math.abs(x2 - x1) / 2, (y2 - y1) / 2);
-  const way = Math.sign(x2 - x1);
-  return {
-    d: [
-      `M ${String(x1)} ${String(y1)}`,
-      `V ${String(mid - r)}`,
-      `Q ${String(x1)} ${String(mid)} ${String(x1 + way * r)} ${String(mid)}`,
-      `H ${String(x2 - way * r)}`,
-      `Q ${String(x2)} ${String(mid)} ${String(x2)} ${String(mid + r)}`,
-      `V ${String(y2)}`,
-    ].join(" "),
-    name: [(x1 + x2) / 2, mid],
-  };
-};
-
 /** A line drawn on the board: its path and where it begins, for its name. */
 interface Drawn {
   link: Link;
@@ -654,8 +612,8 @@ interface Drawn {
   name: Point;
 }
 
-/** Every line's path on `board`, as tubes where `tubes` asks and the sides allow. */
-const drawnOf = (board: Board, tubes: boolean): Drawn[] => {
+/** Every line's path on `board`. */
+const drawnOf = (board: Board): Drawn[] => {
   const starts = startsOf(board);
   return board.links.flatMap((link) => {
     const from = cardOf(board, link.from);
@@ -666,10 +624,6 @@ const drawnOf = (board: Board, tubes: boolean): Drawn[] => {
     const along = starts.get(link.id) ?? 0;
     const start = sidePoint(from, link.fromSide, along);
     const end = sidePoint(to, link.toSide);
-    const tube = tubes ? tubeOf(start, link.fromSide, end, link.toSide) : null;
-    if (tube !== null) {
-      return [{ link, ...tube }];
-    }
     return [
       {
         link,
@@ -892,6 +846,7 @@ const Card = ({
   chosen,
   carried,
   runState,
+  line,
   flaw,
   note,
   room,
@@ -901,8 +856,9 @@ const Card = ({
   step: StageStep;
   chosen: boolean;
   carried: boolean;
-  /** How it stands in a run, while one shows. */
+  /** How it stands in a run, while one shows, and how the run's light travels. */
   runState: CardState | null;
+  line: RunLine;
   flaw: Flaw | undefined;
   /** What it does when it fails, when that isn't a line of its own. */
   note: string | undefined;
@@ -956,7 +912,7 @@ const Card = ({
         styles.card,
         place.box(CARD_W, CARD_H),
         flaw === "loose" && styles.cardLoose,
-        runState !== null && runStyleOf(runState),
+        runState !== null && runStyleOf(runState, line),
         chosen && styles.cardChosen,
         carried && styles.cardCarried,
         place.at(card.x, card.y)
@@ -1173,35 +1129,6 @@ const endsOf = (board: Board, near: string | null): End[] => {
   return [...ends.values()];
 };
 
-/**
- * The ports a run's tube draws its own ends over: where each line it has
- * reached leaves its card, and where it meets the next once it arrived.
- */
-const litEnds = (
-  board: Board,
-  script: RunScript,
-  time: number | null,
-  tubes: boolean
-): Set<string> => {
-  const lit = new Set<string>();
-  if (!tubes || time === null) {
-    return lit;
-  }
-  const starts = startsOf(board);
-  for (const link of board.links) {
-    const at = lineAt(script, link.id, time);
-    if (at !== null && !at.skipped) {
-      lit.add(
-        `${link.from}:${link.fromSide}:${String(starts.get(link.id) ?? 0)}`
-      );
-      if (at.share >= 1) {
-        lit.add(`${link.to}:${link.toSide}:0`);
-      }
-    }
-  }
-  return lit;
-};
-
 /** A line drawn from the grip `grip` names ("card:side"), by the card's first free way, or null. */
 const draftFrom = (board: Board, grip: string): Draft | null => {
   const [id = "", side = ""] = grip.split(":");
@@ -1375,8 +1302,7 @@ export const BuildCanvas = () => {
   const { viewOf, noteOf } = useCardWords(drawing, board, view);
   // What is drawn: the board with a carried card where the pointer holds it.
   const shown = shownOf(board, hold);
-  const drawn = drawnOf(shown, tubeLines.has(treatment));
-  const lit = litEnds(shown, script, clock.time, tubeLines.has(treatment));
+  const drawn = drawnOf(shown);
   const rooms = roomsOf(shown);
   const bottom = Math.max(...shown.cards.map((card) => card.y + CARD_H));
   const tail = tailOf(board);
@@ -1754,6 +1680,7 @@ export const BuildCanvas = () => {
           />
           {clock.time === null ? null : (
             <RunLayer
+              cards={shown.cards}
               drawn={drawn}
               line={treatment}
               script={script}
@@ -1790,6 +1717,7 @@ export const BuildCanvas = () => {
               chosen={chosenCard === card.id}
               flaw={flaws.get(card.id)}
               key={card.id}
+              line={treatment}
               runState={
                 clock.time === null ? null : cardAt(script, card.id, clock.time)
               }
@@ -1817,21 +1745,11 @@ export const BuildCanvas = () => {
             />
           )}
           <Ends
-            ends={endsOf(shown, draft === null ? hovered : "*").filter(
-              (end) => !lit.has(end.id)
-            )}
+            ends={endsOf(shown, draft === null ? hovered : "*")}
             hovered={draft === null ? hovered : null}
             kind="port"
             snapping={snapping === null ? null : `${snapping}:0`}
           />
-          {clock.time === null ? null : (
-            <RunPorts
-              drawn={drawn}
-              line={treatment}
-              script={script}
-              time={clock.time}
-            />
-          )}
           {hold === null && draft === null ? (
             <Grips board={shown} onHover={setHovered} />
           ) : null}

@@ -11,11 +11,12 @@ import {
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { motion } from "../../frame/motion.stylex.ts";
 import { TRIGGER } from "./build-graph.ts";
-import type { Link } from "./build-graph.ts";
+import type { BoardCard, Link } from "./build-graph.ts";
+import { CARD_H, CARD_W } from "./build-layout.ts";
 import { easeOut, lineAt } from "./run-script.ts";
 import type { CardState, RunScript } from "./run-script.ts";
 
@@ -23,48 +24,46 @@ import type { CardState, RunScript } from "./run-script.ts";
 // follows the step that runs, what the run has not reached waits dimmed,
 // the lane an If did not take fades back, each card's pill says how it
 // stands (Running, the time it took, Skipped, Failed, Retries), and a
-// summary closes the run. How a line shows the run is still to choose, in
-// five treatments with ?line=1..5:
-// 1, tint: the path turns a calm green, lighter than the cards, drawn in
-//    behind a brighter head;
-// 2, glass: a beam of light runs along the line once, which then settles
-//    to a soft lit glass;
-// 3, dots: a few small dots ride the line once, like data on its way, and
-//    the path they took stays only a little stronger;
-// 4, rail: the line becomes a pale rail that a thin green core fills,
-//    like progress;
-// 5, ports: the line keeps its tone; only the ports at both its ends light
-//    up, and the cards do the talking;
-// 6 and 7, tube: every line is drawn as a tube with rounded turns, lanes
-//    sharing their run like a T; the path that has run turns a solid bright
-//    tone (6 blue, 7 mint) behind an open ring where it leaves its card,
-//    and a near-white light passes through it once as it runs.
-// Nothing loops. Under reduced motion nothing travels: states change in place.
+// summary closes the run. Lines rest as hairlines; how the run travels
+// along them is still to choose, with ?line=a..f, each one idea of light:
+// a, comet: a white-hot point with a long fading tail runs through the
+//    fibre, which keeps an inner glow that cools over a second and a half;
+// b, stardust: a fine stream of motes flows along the line and is taken
+//    up by the next card, whose edge breathes light once;
+// c, ignite: a small light runs the hairline and, at the next card, splits
+//    round its border, meeting at its foot, so the card itself lights up;
+// d, aurora: a wide, blurred ribbon of mint, cyan and lavender drifts
+//    behind the hairline while it runs, then dissolves;
+// e, filament: the running segment shimmers like a glowing thread, noise
+//    moving along it, and fades to a faint trace once done;
+// f, ripple: as a card finishes, two rings spread from its foot like
+//    rings on water, and the light writes the line on to the next.
+// Everything is drawn from the run's clock: nothing loops, and under
+// reduced motion only the settled state shows.
 
-export type RunLine = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type RunLine = "a" | "b" | "c" | "d" | "e" | "f";
 
-const LINES: RunLine[] = [1, 2, 3, 4, 5, 6, 7];
+const LINES: RunLine[] = ["a", "b", "c", "d", "e", "f"];
 
-/** The treatments that draw every line as a tube with rounded turns. */
-export const tubeLines = new Set<RunLine>([6, 7]);
-
-/** The line treatment a run takes, from the page's address (?line=1..5), the tint unless asked. */
+/** The line treatment a run takes, from the page's address (?line=a..f), the comet unless asked. */
 export const lineOf = (search: string): RunLine =>
-  LINES.find(
-    (line) => String(line) === new URLSearchParams(search).get("line")
-  ) ?? 1;
+  LINES.find((line) => line === new URLSearchParams(search).get("line")) ?? "a";
 
-// How long a moving head or beam is, as a share of its line.
-const HEAD = 0.08;
-const BEAM = 0.18;
-// The dots that ride a line, and the share of the line between them.
-const DOTS = 3;
-const DOT_GAP = 0.06;
-// The light that passes through a tube, as a share of its line.
-const LIGHT = 0.14;
-// An open ring's radius, where a tube leaves its card, and a cap's, where it arrives.
-const RING = 9;
-const CAP = 4.5;
+// A card's corners, as drawn, for light that runs round its edge.
+const CARD_RADIUS = 24;
+// The comet's tail: how many steps, each a share of the line.
+const TAIL = 14;
+const TAIL_STEP = 0.016;
+// How long a passed fibre takes to cool, and a lit trace to fade.
+const COOL = 1500;
+const FADE = 900;
+// The light round a card's edge: how long, and how long each arm is.
+const SWEEP = 950;
+const ARM = 0.16;
+// The rings on water: how far, how long, the second's delay.
+const RIPPLE = 64;
+const RIPPLE_TIME = 1100;
+const RIPPLE_DELAY = 180;
 // How long a run's last state stays before the summary.
 const SETTLE = 400;
 
@@ -108,9 +107,14 @@ export const useRunClock = (end: number) => {
   };
 };
 
-const portOn = stylex.keyframes({
-  from: { opacity: 0, transform: "scale(0.4)" },
-  to: { opacity: 1, transform: "none" },
+const breathe = stylex.keyframes({
+  "0%": { boxShadow: `${shadow.lg}, 0 0 0 0 transparent, 0 0 0 0 transparent` },
+  "30%": {
+    boxShadow: `${shadow.lg}, 0 0 0 1px color-mix(in oklab, ${colors.mint} 70%, transparent), 0 0 22px 2px color-mix(in oklab, ${colors.mint} 35%, transparent)`,
+  },
+  "100%": {
+    boxShadow: `${shadow.lg}, 0 0 0 1px color-mix(in oklab, ${colors.mint} 30%, transparent), 0 0 0 0 transparent`,
+  },
 });
 
 const pop = stylex.keyframes({
@@ -133,7 +137,14 @@ const styles = stylex.create({
   waitingDim: { opacity: 0.38 },
   skipped: { opacity: 0.32, filter: "saturate(0)" },
   running: {
-    boxShadow: `${shadow.lg}, 0 0 0 1.5px color-mix(in oklab, ${colors.mintDeep} 55%, transparent)`,
+    boxShadow: `${shadow.lg}, 0 0 0 1px color-mix(in oklab, ${colors.mint} 45%, transparent)`,
+  },
+  // b: the card takes up the motes and breathes light once.
+  breathe: {
+    animationName: { default: breathe, [media.reducedMotion]: "none" },
+    animationDuration: "1100ms",
+    animationTimingFunction: motion.easeOut,
+    animationFillMode: "both",
   },
   failed: {
     boxShadow: `${shadow.md}, 0 0 0 1.5px color-mix(in oklab, ${colors.destructive} 60%, transparent)`,
@@ -147,112 +158,63 @@ const styles = stylex.create({
   },
   svg: {
     position: "absolute",
+    // Over the cards, so light can run round their edges.
+    zIndex: 3,
     inset: 0,
     width: "100%",
     height: "100%",
     overflow: "visible",
     pointerEvents: "none",
   },
-  // Over the cards, as the cards' own ports are.
-  over: { zIndex: 3 },
   path: {
     fill: "none",
     strokeLinecap: "round",
   },
-  // 1: a calm green, a little lighter than the line it covers.
-  tint: {
-    stroke: `color-mix(in oklab, ${colors.mintDeep} 55%, ${colors.mint})`,
+  // The light's two parts: a white-hot core, and the mint it glows in.
+  hot: {
+    stroke: colors.card,
+    strokeWidth: 2.25,
+    filter: `drop-shadow(0 0 2px ${colors.mint}) drop-shadow(0 0 6px color-mix(in oklab, ${colors.mint} 80%, transparent))`,
+  },
+  glow: {
+    stroke: colors.mint,
     strokeWidth: 1.5,
   },
-  tintHead: {
+  fibre: {
     stroke: colors.mint,
-    strokeWidth: 2.5,
-    filter: `drop-shadow(0 0 3px color-mix(in oklab, ${colors.mint} 70%, transparent))`,
-  },
-  // 2: glass, a wide faint glow round a fine bright core, and its beam.
-  glassGlow: {
-    stroke: `color-mix(in oklab, ${colors.mint} 20%, transparent)`,
-    strokeWidth: 6,
-  },
-  glassCore: {
-    stroke: `color-mix(in oklab, ${colors.mint} 75%, ${colors.card})`,
     strokeWidth: 1.25,
+    filter: `drop-shadow(0 0 2px color-mix(in oklab, ${colors.mint} 70%, transparent))`,
   },
-  beam: {
-    stroke: colors.mint,
-    strokeWidth: 2.5,
-    filter: `drop-shadow(0 0 4px ${colors.mint})`,
+  mote: { stroke: colors.mint },
+  // The stream's window, read by its shape alone.
+  mask: { maskType: "alpha" },
+  window: { stroke: colors.foreground, strokeWidth: 6 },
+  moteCool: {
+    stroke: `color-mix(in oklab, ${colors.info} 55%, ${colors.mint})`,
   },
-  // 3: the dots, and the path they leave a little stronger.
-  dots: {
+  ribbon: {
+    strokeWidth: 24,
+    filter: "blur(9px)",
+  },
+  thread: {
     stroke: colors.mint,
+    strokeWidth: 1.5,
+  },
+  threadHalo: {
+    stroke: `color-mix(in oklab, ${colors.mint} 45%, transparent)`,
     strokeWidth: 5,
-    filter: `drop-shadow(0 0 3px color-mix(in oklab, ${colors.mint} 70%, transparent))`,
-  },
-  dotsPath: {
-    stroke: `color-mix(in oklab, ${colors.mintDeep} 30%, transparent)`,
-    strokeWidth: 1.5,
-  },
-  // 4: a pale rail and the thin core that fills it.
-  rail: {
-    stroke: `color-mix(in oklab, ${colors.mint} 24%, transparent)`,
-    strokeWidth: 6,
-    transitionProperty: "opacity",
-    transitionDuration: { default: "250ms", [media.reducedMotion]: "0s" },
-    transitionTimingFunction: motion.easeOut,
-  },
-  railCore: {
-    stroke: `color-mix(in oklab, ${colors.mintDeep} 45%, ${colors.mint})`,
-    strokeWidth: 1.5,
-  },
-  // 5: a port lit at a line's end.
-  // 6 and 7: the solid tube, its open ring, and the light through it.
-  tubeBlue: {
-    stroke: `oklch(from ${colors.info} 0.66 0.17 h)`,
-    strokeWidth: 3.5,
-  },
-  tubeMint: {
-    stroke: colors.mint,
-    strokeWidth: 3.5,
-  },
-  ringBlue: {
-    fill: colors.card,
-    stroke: `oklch(from ${colors.info} 0.66 0.17 h)`,
-    strokeWidth: 3.5,
-  },
-  ringMint: {
-    fill: colors.card,
-    stroke: colors.mint,
-    strokeWidth: 3.5,
-  },
-  capBlue: { fill: `oklch(from ${colors.info} 0.66 0.17 h)` },
-  capMint: { fill: colors.mint },
-  light: {
-    stroke: `color-mix(in oklab, ${colors.card} 85%, transparent)`,
-    strokeWidth: 1.75,
-    filter: `drop-shadow(0 0 2px ${colors.card})`,
+    filter: "blur(2px)",
   },
   ring: {
-    transformBox: "fill-box",
-    transformOrigin: "center",
-    animationName: { default: portOn, [media.reducedMotion]: "none" },
-    animationDuration: "300ms",
-    animationTimingFunction: motion.easeOut,
-    animationFillMode: "both",
-  },
-  // A halo round the card's own port, which sits over it.
-  port: {
-    fill: `color-mix(in oklab, ${colors.mint} 45%, transparent)`,
+    fill: "none",
     stroke: colors.mint,
     strokeWidth: 1,
-    transformBox: "fill-box",
-    transformOrigin: "center",
-    animationName: { default: portOn, [media.reducedMotion]: "none" },
-    animationDuration: "300ms",
-    animationTimingFunction: motion.easeOut,
-    animationFillMode: "both",
-    filter: `drop-shadow(0 0 4px color-mix(in oklab, ${colors.mint} 60%, transparent))`,
   },
+  stopMint: { stopColor: colors.mint },
+  stopCyan: {
+    stopColor: `color-mix(in oklab, ${colors.info} 55%, ${colors.mint})`,
+  },
+  stopLavender: { stopColor: colors.lavender },
   summary: {
     position: "absolute",
     zIndex: 8,
@@ -280,16 +242,16 @@ const styles = stylex.create({
   check: { color: colors.success, display: "inline-flex" },
 });
 
-/** A card's styles for how it stands in the run. */
-export const runStyleOf = (state: CardState) => {
+/** A card's styles for how it stands in the run, in treatment `line`. */
+export const runStyleOf = (state: CardState, line: RunLine) => {
   const by = {
-    waiting: styles.waitingDim,
-    skipped: styles.skipped,
-    failed: styles.failed,
-    running: styles.running,
-    done: null,
+    waiting: [styles.waitingDim],
+    skipped: [styles.skipped],
+    failed: [styles.failed],
+    running: [styles.running, line === "b" && styles.breathe],
+    done: [],
   };
-  return [styles.card, by[state.kind]];
+  return [styles.card, ...by[state.kind]];
 };
 
 /** How long a step took, as a person reads it: milliseconds under a second, seconds from there. */
@@ -338,116 +300,6 @@ export const RunPill = ({ state }: { state: CardState }) => {
   );
 };
 
-/** The share of a line that `share` of its time has drawn, eased out. */
-const drawnTo = (share: number) => easeOut(share);
-
-/** A path drawn from its start as far as `to` of its length. */
-const Reveal = ({
-  d,
-  to,
-  style,
-}: {
-  d: string;
-  to: number;
-  style: stylex.StyleXStyles;
-}) => (
-  <path
-    d={d}
-    pathLength={1}
-    strokeDasharray="1 1"
-    strokeDashoffset={1 - to}
-    {...stylex.props(styles.path, style)}
-  />
-);
-
-/** A short stretch of a path, ending at `at` of its length: a head or a beam. */
-const Stretch = ({
-  d,
-  at,
-  long,
-  style,
-}: {
-  d: string;
-  at: number;
-  long: number;
-  style: stylex.StyleXStyles;
-}) => (
-  <path
-    d={d}
-    pathLength={1}
-    strokeDasharray={`${String(long)} 3`}
-    strokeDashoffset={long - at}
-    {...stylex.props(styles.path, style)}
-  />
-);
-
-/** 1: the path tints in behind a brighter head. */
-const TintLine = ({ d, share }: { d: string; share: number }) => {
-  const to = drawnTo(share);
-  return (
-    <>
-      <Reveal d={d} style={styles.tint} to={to} />
-      {share < 1 ? (
-        <Stretch
-          at={to}
-          d={d}
-          long={Math.min(HEAD, to)}
-          style={styles.tintHead}
-        />
-      ) : null}
-    </>
-  );
-};
-
-/** 2: a beam runs the line once and leaves it lit, as glass. */
-const GlassLine = ({ d, share }: { d: string; share: number }) => {
-  // The beam runs from just before the line's start to just past its end.
-  const at = drawnTo(share) * (1 + BEAM);
-  const lit = Math.min(1, at);
-  return (
-    <>
-      <Reveal d={d} style={styles.glassGlow} to={lit} />
-      <Reveal d={d} style={styles.glassCore} to={lit} />
-      {share < 1 ? (
-        <Stretch at={at} d={d} long={BEAM} style={styles.beam} />
-      ) : null}
-    </>
-  );
-};
-
-/** 3: a few dots ride the line once and fade as they arrive. */
-const DotsLine = ({ d, share }: { d: string; share: number }) => {
-  const to = drawnTo(share);
-  const pattern = [
-    ...Array.from({ length: DOTS - 1 }, () => `0 ${String(DOT_GAP)}`),
-    "0 3",
-  ].join(" ");
-  const lead = (DOTS - 1) * DOT_GAP;
-  return (
-    <>
-      <Reveal d={d} style={styles.dotsPath} to={to} />
-      {share < 1 ? (
-        <path
-          d={d}
-          opacity={Math.min(1, (1 - share) * 4)}
-          pathLength={1}
-          strokeDasharray={pattern}
-          strokeDashoffset={lead - to}
-          {...stylex.props(styles.path, styles.dots)}
-        />
-      ) : null}
-    </>
-  );
-};
-
-/** 4: a pale rail the line's length, filled by a thin core. */
-const RailLine = ({ d, share }: { d: string; share: number }) => (
-  <>
-    <path d={d} {...stylex.props(styles.path, styles.rail)} />
-    <Reveal d={d} style={styles.railCore} to={drawnTo(share)} />
-  </>
-);
-
 /** A path's two ends, from its first and last points. */
 const endsOf = (d: string): [[number, number], [number, number]] => {
   const figures = (d.match(/-?\d+(?:\.\d+)?/gu) ?? []).map(Number);
@@ -458,148 +310,372 @@ const endsOf = (d: string): [[number, number], [number, number]] => {
   ];
 };
 
-/** 5: the line keeps its tone; the ports at its ends light, the start as the run leaves, the end as it arrives. */
-const PortsLine = ({ d, share }: { d: string; share: number }) => {
-  const [start, end] = endsOf(d);
-  return (
-    <>
-      <circle
-        cx={start[0]}
-        cy={start[1]}
-        r={7}
-        {...stylex.props(styles.port)}
-      />
-      {share >= 1 ? (
-        <circle cx={end[0]} cy={end[1]} r={7} {...stylex.props(styles.port)} />
-      ) : null}
-    </>
-  );
-};
+/** Where a line's run stands: how far it has drawn, and how long since it began and since it ended. */
+interface Along {
+  d: string;
+  /** The share of the line drawn, eased out. */
+  to: number;
+  share: number;
+  since: number;
+  after: number;
+}
 
-/** 6 and 7: the tube fills solid as a near-white light passes through it, from an open ring at its start. */
-const TubeLine = ({
+/** A path drawn from its start as far as `to` of its length. */
+const Reveal = ({
   d,
-  share,
-  mint,
+  to,
+  style,
+  opacity,
+  stroke,
 }: {
   d: string;
-  share: number;
-  mint: boolean;
-}) => {
-  const to = drawnTo(share);
+  to: number;
+  style: stylex.StyleXStyles;
+  opacity?: number;
+  stroke?: string;
+}) => (
+  <path
+    d={d}
+    opacity={opacity}
+    pathLength={1}
+    stroke={stroke}
+    strokeDasharray="1 1"
+    strokeDashoffset={1 - to}
+    {...stylex.props(styles.path, style)}
+  />
+);
+
+/** A short stretch of a path, ending at `at` of its length. */
+const Stretch = ({
+  d,
+  at,
+  long,
+  style,
+  opacity,
+}: {
+  d: string;
+  at: number;
+  long: number;
+  style: stylex.StyleXStyles;
+  opacity?: number;
+}) => (
+  <path
+    d={d}
+    opacity={opacity}
+    pathLength={1}
+    strokeDasharray={`${String(long)} 3`}
+    strokeDashoffset={long - at}
+    {...stylex.props(styles.path, style)}
+  />
+);
+
+/** How far `ms` is into `span`, eased out, from 0 to 1. */
+const into = (ms: number, span: number) => easeOut(ms / span);
+
+/** A head of light at `to`, trailed by `steps` fading steps of `step` each. */
+const Comet = ({
+  d,
+  to,
+  steps,
+  step,
+}: {
+  d: string;
+  to: number;
+  steps: number;
+  step: number;
+}) => (
+  <>
+    {Array.from({ length: steps }, (_, index) => {
+      const at = to - index * step;
+      return at <= 0 ? null : (
+        <Stretch
+          at={at}
+          d={d}
+          key={index}
+          long={Math.min(step, at)}
+          opacity={0.85 * (1 - index / steps) ** 2}
+          style={styles.glow}
+        />
+      );
+    })}
+    <Stretch at={to} d={d} long={Math.min(0.006, to)} style={styles.hot} />
+  </>
+);
+
+/** a: the comet runs the fibre, which keeps a glow that cools. */
+const CometLine = ({ d, to, share, after }: Along) => {
+  const cooled = after < 0 ? 0 : into(after, COOL);
   return (
     <>
-      <Reveal d={d} style={mint ? styles.tubeMint : styles.tubeBlue} to={to} />
-      {share < 1 ? (
-        <Stretch
-          at={to}
+      <Reveal
+        d={d}
+        opacity={0.6 - 0.46 * cooled}
+        style={styles.fibre}
+        to={to}
+      />
+      {share < 1 ? <Comet d={d} step={TAIL_STEP} steps={TAIL} to={to} /> : null}
+    </>
+  );
+};
+
+// b: the stream, as patterns of motes moving along the line at their own pace.
+const STREAM = [
+  { gap: 0.013, width: 1, opacity: 0.9, pace: 0.34, cool: false },
+  { gap: 0.021, width: 1.4, opacity: 0.55, pace: 0.48, cool: true },
+  { gap: 0.017, width: 0.8, opacity: 0.75, pace: 0.41, cool: false },
+  { gap: 0.029, width: 1.2, opacity: 0.45, pace: 0.58, cool: true },
+];
+// How much of the line behind the stream's front it fills.
+const STREAM_LONG = 0.42;
+
+/** b: a stream of motes flows along the line, ahead of it nothing, and is taken up at the next card. */
+const StardustLine = ({ d, to, share, since, id }: Along & { id: string }) => {
+  if (share >= 1) {
+    return <Reveal d={d} opacity={0.22} style={styles.fibre} to={1} />;
+  }
+  return (
+    <>
+      <mask id={id} maskUnits="userSpaceOnUse" {...stylex.props(styles.mask)}>
+        <path
           d={d}
-          long={Math.min(LIGHT, to)}
-          style={styles.light}
+          pathLength={1}
+          strokeDasharray={`${String(STREAM_LONG)} 3`}
+          strokeDashoffset={STREAM_LONG - to}
+          {...stylex.props(styles.path, styles.window)}
         />
+      </mask>
+      <g mask={`url(#${id})`}>
+        {STREAM.map((mote) => (
+          <path
+            d={d}
+            key={mote.gap}
+            opacity={mote.opacity}
+            pathLength={1}
+            strokeDasharray={`0 ${String(mote.gap)}`}
+            strokeDashoffset={-(since / 1000) * mote.pace}
+            strokeWidth={mote.width}
+            {...stylex.props(
+              styles.path,
+              mote.cool ? styles.moteCool : styles.mote
+            )}
+          />
+        ))}
+      </g>
+    </>
+  );
+};
+
+/** c: a small light runs the hairline into the next card. */
+const IgniteLine = ({ d, to, share }: Along) =>
+  share < 1 ? <Comet d={d} step={0.012} steps={6} to={to} /> : null;
+
+/** d: a blurred ribbon of colour drifts behind the line while it runs, then dissolves. */
+const AuroraLine = ({ d, to, since, after, id }: Along & { id: string }) => {
+  const [[x1, y1], [x2, y2]] = endsOf(d);
+  const grown = into(since, 500);
+  const dissolve = after < 0 ? 0 : into(after, FADE);
+  // The colours drift along the line as it runs.
+  const drift = (since / 2400) * Math.hypot(x2 - x1, y2 - y1);
+  const unit = Math.hypot(x2 - x1, y2 - y1) || 1;
+  const [dx, dy] = [((x2 - x1) / unit) * drift, ((y2 - y1) / unit) * drift];
+  return (
+    <>
+      <defs>
+        <linearGradient
+          gradientUnits="userSpaceOnUse"
+          id={id}
+          spreadMethod="reflect"
+          x1={x1 - dx}
+          x2={x2 - dx}
+          y1={y1 - dy}
+          y2={y2 - dy}
+        >
+          <stop offset="0" {...stylex.props(styles.stopMint)} />
+          <stop offset="0.5" {...stylex.props(styles.stopCyan)} />
+          <stop offset="1" {...stylex.props(styles.stopLavender)} />
+        </linearGradient>
+      </defs>
+      <Reveal
+        d={d}
+        opacity={0.34 * grown * (1 - dissolve)}
+        stroke={`url(#${id})`}
+        style={styles.ribbon}
+        to={to}
+      />
+    </>
+  );
+};
+
+/** e: the running segment shimmers like a glowing thread, then fades to a trace. */
+const FilamentLine = ({ d, to, since, after, id }: Along & { id: string }) => {
+  const fade = after < 0 ? 0 : into(after, FADE);
+  return (
+    <>
+      <defs>
+        <filter height="200%" id={id} width="200%" x="-50%" y="-50%">
+          <feTurbulence
+            baseFrequency="0.06 0.9"
+            numOctaves={2}
+            result="noise"
+            seed={7}
+            type="fractalNoise"
+          />
+          <feOffset
+            dx={since * 0.05}
+            dy={since * 0.03}
+            in="noise"
+            result="moving"
+          />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="moving"
+            scale={3}
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
+      </defs>
+      <g
+        filter={after < 0 ? `url(#${id})` : undefined}
+        opacity={1 - 0.78 * fade}
+      >
+        <Reveal d={d} style={styles.threadHalo} to={to} />
+        <Reveal d={d} style={styles.thread} to={to} />
+      </g>
+    </>
+  );
+};
+
+/** f: rings spread from where the line leaves, and the light writes it on. */
+const RippleLine = ({ d, to, share, since, after }: Along) => {
+  const [[x, y]] = endsOf(d);
+  const fade = after < 0 ? 0 : into(after, FADE);
+  return (
+    <>
+      {[0, RIPPLE_DELAY].map((delay) => {
+        const spread = (since - delay) / RIPPLE_TIME;
+        if (spread <= 0 || spread >= 1) {
+          return null;
+        }
+        return (
+          <circle
+            cx={x}
+            cy={y}
+            key={delay}
+            opacity={0.55 * (1 - spread)}
+            r={2 + RIPPLE * easeOut(spread)}
+            {...stylex.props(styles.ring)}
+          />
+        );
+      })}
+      <Reveal d={d} opacity={0.7 - 0.45 * fade} style={styles.fibre} to={to} />
+      {share < 1 ? (
+        <Stretch at={to} d={d} long={Math.min(0.006, to)} style={styles.hot} />
       ) : null}
     </>
   );
 };
 
-const TubeBlue = ({ d, share }: { d: string; share: number }) => (
-  <TubeLine d={d} mint={false} share={share} />
-);
-
-const TubeMint = ({ d, share }: { d: string; share: number }) => (
-  <TubeLine d={d} mint share={share} />
-);
-
-const LINE_PARTS = {
-  1: TintLine,
-  2: GlassLine,
-  3: DotsLine,
-  4: RailLine,
-  5: PortsLine,
-  6: TubeBlue,
-  7: TubeMint,
+/** A rounded rectangle round a card, from its top's middle, clockwise or not. */
+const edgeOf = (card: BoardCard, clockwise: boolean) => {
+  const left = card.x - CARD_W / 2;
+  const right = card.x + CARD_W / 2;
+  const top = card.y;
+  const bottom = card.y + CARD_H;
+  const r = CARD_RADIUS;
+  // Half the edge: the other arm runs the other way round, to meet at the foot.
+  const near = clockwise ? right : left;
+  const turn = clockwise ? 1 : 0;
+  const n = String;
+  return [
+    `M ${n(card.x)} ${n(top)}`,
+    `H ${n(near + (clockwise ? -r : r))}`,
+    `A ${n(r)} ${n(r)} 0 0 ${n(turn)} ${n(near)} ${n(top + r)}`,
+    `V ${n(bottom - r)}`,
+    `A ${n(r)} ${n(r)} 0 0 ${n(turn)} ${n(near + (clockwise ? -r : r))} ${n(bottom)}`,
+    `H ${n(card.x)}`,
+  ].join(" ");
 };
 
-/** The run drawn over the lines it has reached, in treatment `line`. */
+/** c: light that arrives at a card splits round its edge, both arms meeting at its foot. */
+const Ignite = ({ card, since }: { card: BoardCard; since: number }) => {
+  if (since < 0 || since > SWEEP) {
+    return null;
+  }
+  const at = into(since, SWEEP) * (1 + ARM);
+  const fade = since / SWEEP > 0.75 ? 1 - (since / SWEEP - 0.75) / 0.25 : 1;
+  return (
+    <>
+      {[true, false].map((clockwise) => (
+        <Stretch
+          at={Math.min(at, 1 + ARM)}
+          d={edgeOf(card, clockwise)}
+          key={String(clockwise)}
+          long={ARM}
+          opacity={fade}
+          style={styles.hot}
+        />
+      ))}
+    </>
+  );
+};
+
+const LINE_PARTS = {
+  a: CometLine,
+  b: StardustLine,
+  c: IgniteLine,
+  d: AuroraLine,
+  e: FilamentLine,
+  f: RippleLine,
+};
+
+/** The run drawn over the lines it has reached, and in c round the cards it reaches, in treatment `line`. */
 export const RunLayer = ({
   drawn,
+  cards,
   script,
   time,
   line,
 }: {
   drawn: { link: Link; d: string }[];
+  cards: BoardCard[];
   script: RunScript;
   time: number;
   line: RunLine;
 }) => {
   const reduced = still();
+  const prefix = useId();
   const Part = LINE_PARTS[line];
   return (
     <svg aria-hidden="true" {...stylex.props(styles.svg)}>
       {drawn.map(({ link, d }) => {
+        const run = script.lines.get(link.id);
         const at = lineAt(script, link.id, time);
-        if (at === null || at.skipped) {
+        if (run === undefined || at === null || at.skipped) {
           return null;
         }
-        return <Part d={d} key={link.id} share={reduced ? 1 : at.share} />;
-      })}
-    </svg>
-  );
-};
-
-/**
- * The tube's ends, over the cards, in place of the cards' own ports (which
- * `litEnds` hides): an open ring on the card's edge where it leaves, a
- * filled cap where it has arrived.
- */
-export const RunPorts = ({
-  drawn,
-  script,
-  time,
-  line,
-}: {
-  drawn: { link: Link; d: string }[];
-  script: RunScript;
-  time: number;
-  line: RunLine;
-}) => {
-  if (!tubeLines.has(line)) {
-    return null;
-  }
-  const mint = line === 7;
-  return (
-    <svg aria-hidden="true" {...stylex.props(styles.svg, styles.over)}>
-      {drawn.map(({ link, d }) => {
-        const at = lineAt(script, link.id, time);
-        if (at === null || at.skipped) {
-          return null;
-        }
-        const [start, end] = endsOf(d);
+        // Reduced motion: the line as it stands once settled.
+        const share = reduced ? 1 : at.share;
         return (
-          <g key={link.id}>
-            <circle
-              cx={start[0]}
-              cy={start[1]}
-              r={RING}
-              {...stylex.props(
-                mint ? styles.ringMint : styles.ringBlue,
-                styles.ring
-              )}
-            />
-            {at.share >= 1 || still() ? (
-              <circle
-                cx={end[0]}
-                cy={end[1]}
-                r={CAP}
-                {...stylex.props(
-                  mint ? styles.capMint : styles.capBlue,
-                  styles.ring
-                )}
-              />
-            ) : null}
-          </g>
+          <Part
+            after={reduced ? COOL + FADE : time - run.end}
+            d={d}
+            id={`${prefix}${link.id}`}
+            key={link.id}
+            share={share}
+            since={time - run.start}
+            to={easeOut(share)}
+          />
         );
       })}
+      {line === "c" && !reduced
+        ? cards.map((card) => {
+            const run = script.cards.get(card.id);
+            return run === undefined || run.skipped ? null : (
+              <Ignite card={card} key={card.id} since={time - run.start} />
+            );
+          })
+        : null}
     </svg>
   );
 };
