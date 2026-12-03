@@ -4,6 +4,7 @@ import type {
   ListedConnection,
 } from "@grasp-os/shared/connect";
 import type { EventSource } from "@grasp-os/shared/event-sources";
+import { roleErrors } from "@grasp-os/shared/roles";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
 import { i18n } from "@lingui/core";
@@ -668,7 +669,7 @@ describe("a workflow's Triggers", () => {
     });
   });
 
-  it("says why core won't list a connection's events in the page's words, offering nothing to try again", async () => {
+  it("says why core won't list a connection's events and what to do instead, offering nothing to try again", async () => {
     // Disconnected since the connections were read.
     refusedFor["connection-ms"] = workflowResourceErrors.create(
       "workflow.resource_invalid",
@@ -678,20 +679,32 @@ describe("a workflow's Triggers", () => {
         ],
       }
     );
+    // The reader stopped building the workflow meanwhile.
+    refusedFor["connection-crm"] = roleErrors.create("role.forbidden");
     await shown(true);
     await openAdd();
     await choose("What starts it", "An event at a connection");
     await choose("Connection", "microsoft");
-    const text = document.body.textContent;
-
-    expect({
-      says: text.includes(
-        "Grasp can't accept this as it is. Check what you chose or entered."
+    const disconnected = {
+      says: document.body.textContent.includes(
+        "You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection."
       ),
-      why: text.includes("config.connection: Not a connection you may use"),
+      issue: document.body.textContent.includes("config.connection"),
       tryAgain: buttons("Try again").length,
       events: choice("Event"),
-    }).toStrictEqual({ says: true, why: true, tryAgain: 0, events: null });
+    };
+    await choose("Connection", "Acme CRM");
+    const demoted = {
+      says: document.body.textContent.includes(
+        "You no longer build this workflow, so you can't add a trigger to it. Ask its owner to make you a builder again."
+      ),
+      tryAgain: buttons("Try again").length,
+    };
+
+    expect({ disconnected, demoted }).toStrictEqual({
+      disconnected: { says: true, issue: false, tryAgain: 0, events: null },
+      demoted: { says: true, tryAgain: 0 },
+    });
   });
 
   it("keeps the event chosen on a connection when the answer for one chosen before it comes in late", async () => {

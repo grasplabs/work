@@ -627,22 +627,28 @@ interface Offered {
   connection: string;
   events?: ConnectionEvent[];
   failed?: true;
-  /** Why, in the page's words for its code, and what core said of each field. */
-  refused?: { text: string; issues: string[] };
+  /** Why, and what to do instead, in the picker's words for its code. */
+  refused?: MessageDescriptor;
 }
 
 /**
- * The codes core lists a connection's events with no more for a while
- * yet: the connection was disconnected or isn't one the reader may use
- * (`workflow.resource_invalid`), the workflow was deleted, unshared or
- * never published, or the reader no longer builds it.
+ * What the picker says for each code core refuses to list a connection's
+ * events with, for a reason reading again doesn't change. Here, where
+ * all that is sent is the workflow and a connection, each code has one
+ * cause, so the picker says it plainly instead of the page's words for
+ * the code, or core's issue line, which name no connection: the
+ * connection was disconnected or isn't the reader's
+ * (`workflow.resource_invalid`), the workflow was deleted or is no longer
+ * shared with them (`workflow.resource_unavailable`), it was never
+ * published (`workflow.version_not_found`), or they no longer build it
+ * (`role.forbidden`).
  */
-const lastingRefusals: ReadonlySet<string> = new Set([
-  "workflow.resource_invalid",
-  "workflow.resource_unavailable",
-  "workflow.version_not_found",
-  "role.forbidden",
-]);
+const refusalWords: Readonly<Partial<Record<string, MessageDescriptor>>> = {
+  "workflow.resource_invalid": msg`You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection.`,
+  "workflow.resource_unavailable": msg`This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows.`,
+  "workflow.version_not_found": msg`This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger.`,
+  "role.forbidden": msg`You no longer build this workflow, so you can't add a trigger to it. Ask its owner to make you a builder again.`,
+};
 
 /**
  * The event a connection's trigger starts on, from what its connection
@@ -665,19 +671,7 @@ const EventField = ({
 }) => {
   const { t } = useLingui();
   if (offered?.refused !== undefined) {
-    const { text, issues } = offered.refused;
-    return (
-      <>
-        <ErrorText>{text}</ErrorText>
-        {issues.length === 0 ? null : (
-          <ul {...stylex.props(styles.issues)}>
-            {issues.map((issue) => (
-              <li key={issue}>{issue}</li>
-            ))}
-          </ul>
-        )}
-      </>
-    );
+    return <ErrorText>{t(offered.refused)}</ErrorText>;
   }
   if (offered?.failed === true) {
     return (
@@ -783,13 +777,11 @@ const useEventPick = (workflow: string): EventPick => {
       );
     } catch (error) {
       const code = codeOf(error);
+      const refused = code === undefined ? undefined : refusalWords[code];
       const failed: Offered =
-        code !== undefined && lastingRefusals.has(code)
-          ? {
-              connection: id,
-              refused: { text: failureText(error), issues: issuesIn(error) },
-            }
-          : { connection: id, failed: true };
+        refused === undefined
+          ? { connection: id, failed: true }
+          : { connection: id, refused };
       setOffered((now) => (now?.connection === id ? failed : now));
     }
   };

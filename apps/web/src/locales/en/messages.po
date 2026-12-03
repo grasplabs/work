@@ -8519,10 +8519,6 @@ msgstr "Grasp can no longer read your company directory. An admin needs to conne
 msgid "Grasp can no longer use {name}"
 msgstr "Grasp can no longer use {name}"
 
-#: src/error-words.ts
-msgid "Grasp can't accept this as it is. Check what you chose or entered."
-msgstr "Grasp can't accept this as it is. Check what you chose or entered."
-
 #: src/core-dropped-error.ts
 #: src/core.ts
 #: src/load-from-core.tsx
@@ -20559,13 +20555,17 @@ msgstr "This workflow has errors. Ask Grasp in the chat to fix them, then publis
 msgid "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger."
+msgstr "This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger."
+
 #: src/error-words.ts
 msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
 msgstr "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
 
-#: src/error-words.ts
-msgid "This workflow no longer exists, or you can't see it."
-msgstr "This workflow no longer exists, or you can't see it."
+#: src/workflows/workflow-triggers.tsx
+msgid "This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows."
+msgstr "This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows."
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's thinking, over"
@@ -23193,6 +23193,10 @@ msgstr "You can't read this version."
 msgid "You can't remove yourself or end your own sessions here. Ask another admin, or sign out."
 msgstr "You can't remove yourself or end your own sessions here. Ask another admin, or sign out."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection."
+msgstr "You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection."
+
 #: src/frame/ui-words.tsx
 msgid "You cannot open this"
 msgstr "You cannot open this"
@@ -23277,6 +23281,10 @@ msgstr "You haven't run it yet. Only your own runs show here."
 #: src/brain/memories-page.tsx
 msgid "You haven't shared any of your memories."
 msgstr "You haven't shared any of your memories."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "You no longer build this workflow, so you can't add a trigger to it. Ask its owner to make you a builder again."
+msgstr "You no longer build this workflow, so you can't add a trigger to it. Ask its owner to make you a builder again."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."
