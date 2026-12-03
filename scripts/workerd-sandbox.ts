@@ -48,18 +48,17 @@
  *   nothing is killed without the process's own positive ID.
  * - A program's process carries something of one call into the next, or
  *   into untrusted code. Only a top-level session of a platform owner may
- *   name a program (`programHeader`), whose key names its release and its
- *   bytes; its process serves that key's calls alone, never App code and
- *   never another program, which always get a fresh process. A call that
- *   core didn't say was over (`POST /end/<id>`, sent once it has the
+ *   name a program (`programHeader`), whose key names the program and its
+ *   code's hash; its process serves that key's calls alone, never App code
+ *   and never another program, which always get a fresh process. A call
+ *   that core didn't say was over (`POST /end/<id>`, sent once it has the
  *   answer: a stop, a crash, core gone or giving up) takes the process
  *   with it. It is replaced after `programMaxCalls`, once a call
  *   left it past `programMaxRssBytes`, or after `programIdleMs` idle; one
- *   process per program, the one of a release before going as the next
- *   release's is kept. A kept process holds one of the pool's places, and
- *   an idle one gives it up, oldest first, the moment a call needs a place
- *   and none is free: calls running and processes kept together never
- *   pass the pool's places. Between two calls of one key it
+ *   process per key. A kept process holds one of the pool's places until
+ *   it is gone, and an idle one gives it up, oldest first, the moment a
+ *   call needs a place and none is free: calls running and processes kept
+ *   together never pass the pool's places. Between two calls of one key it
  *   keeps the program's own module state, as a warm isolate on Cloudflare
  *   does, which keeps nothing of an App's input (apps/core/src/
  *   platform-sandbox.ts, `programKey`).
@@ -319,11 +318,14 @@ const defaults = {
    * The builder's owner holds half the pool by default, so with four
    * processes, builds may hold up to 2 GiB together, beside App code's
    * 256 MiB each: 2.5 GiB. A process kept loaded for a platform program
-   * between its calls holds one of the pool's places, at most
-   * `programMaxRssBytes`, and gives it up when a call needs a place and
-   * none is free: kept in the two places App code would use, two of them
-   * hold up to 1 GiB where App code holds 512 MiB, so at most 3 GiB with
-   * four processes: what GRA-367's cgroup must leave room for.
+   * between its calls, of any release, holds one of the pool's places, at
+   * most `programMaxRssBytes`, until it is gone, and gives it up when a
+   * call needs a place and none is free: running calls and kept processes
+   * together never pass the pool's size, four at most. Kept in the two
+   * places App code would use, two of them hold up to 1 GiB where App code
+   * holds 512 MiB, so at most 3 GiB with four processes (two builds and
+   * two kept; four kept with nothing running hold 2 GiB): what GRA-367's
+   * cgroup must leave room for.
    */
   maxMemoryLimitBytes: 1024 * MIB,
   platformOwners: defaultPlatformOwners,
@@ -851,9 +853,6 @@ const placeOf = (owner: string, subOwner: string): string =>
 /** A platform program's key as core names one (`programHeader`). */
 const programPattern = /^[A-Za-z0-9:_.-]{1,200}$/u;
 
-/** A program key's program, whatever its release: its name before the first `:`. */
-const programNameOf = (key: string): string => key.split(":", 1)[0] ?? key;
-
 /**
  * The program a session names (`programHeader`): undefined for none, null
  * for one it may not name, as it is no key, or the session is a child or
@@ -952,6 +951,8 @@ class SandboxPool {
    * the pool never holds more than twice `processes` workerd at once.
    */
   #busy = 0;
+  /** Kept processes let go whose places come free once they are gone (`#letGo`). */
+  #dying = 0;
   /** Replacements being started, toward `processes` idle at all times. */
   #pending = 0;
   #inFlight = 0;
@@ -1894,12 +1895,7 @@ class SandboxPool {
       upstream.destroy();
       client.destroy();
       ended();
-      try {
-        await this.#afterCall(host, program, endedWell);
-      } finally {
-        this.#busy -= 1;
-        this.#released.dispatchEvent(new Event("released"));
-      }
+      await this.#afterCall(host, program, endedWell);
     }
   }
 
@@ -2354,6 +2350,7 @@ class SandboxPool {
         pid: host.pid,
         code: host.child.exitCode,
       });
+      this.#released.dispatchEvent(new Event("released"));
       return;
     }
     const at = this.#idle.indexOf(host);
@@ -2418,15 +2415,13 @@ class SandboxPool {
       if (reserved?.() === true) {
         return this.#idle.shift();
       }
-      while (
-        this.#busy + this.#programs.size >= processes &&
-        this.#giveUpKept(program)
-      ) {
-        // One idle kept process at a time, oldest first.
+      // A place given up comes free once its process is gone (`#letGo`):
+      // one at a time, the oldest kept first, and none while one goes.
+      const used = (): number => this.#busy + this.#programs.size + this.#dying;
+      if (used() >= processes && this.#dying === 0) {
+        this.#giveUpKept(program);
       }
-      return this.#busy + this.#programs.size < processes
-        ? this.#idle.shift()
-        : undefined;
+      return used() < processes ? this.#idle.shift() : undefined;
     };
     this.#waiting += 1;
     try {
@@ -2459,16 +2454,30 @@ class SandboxPool {
 
   /**
    * After a call on `host`: kept for its program's next call, if it ran
-   * one and ended as asked (`#afterProgramCall`); otherwise killed.
+   * one and ended as asked (`#afterProgramCall`), otherwise killed; then
+   * its place is given back.
    */
   async #afterCall(
     host: HostProcess,
     program: string | undefined,
     endedWell: boolean
   ): Promise<void> {
-    await (program !== undefined && endedWell
-      ? this.#afterProgramCall(host, program)
-      : this.#retire(host));
+    let kept = false;
+    try {
+      if (program !== undefined && endedWell) {
+        kept = await this.#afterProgramCall(host, program);
+      } else {
+        await this.#retire(host);
+      }
+    } finally {
+      // No longer a running call's place before it is a kept one's, and
+      // only then is anyone waiting woken: none sees it counted twice.
+      this.#busy -= 1;
+      if (kept && program !== undefined) {
+        this.#keepProgram(host, program);
+      }
+      this.#released.dispatchEvent(new Event("released"));
+    }
   }
 
   /** Gives back `host`, taken for a call that never ran on it. */
@@ -2477,27 +2486,45 @@ class SandboxPool {
       this.#release(host);
     } else {
       this.#keepProgram(host, host.program);
+      this.#released.dispatchEvent(new Event("released"));
     }
   }
 
   /**
-   * Retires the idle process kept longest for a program other than
-   * `except`, giving its place up: whether there was one.
+   * Lets the idle process kept longest for a program other than `except`
+   * go, giving its place up once it is gone: whether there was one.
    */
   #giveUpKept(except: string | undefined): boolean {
     for (const [kept, host] of this.#programs) {
       if (kept !== except && this.#dropProgram(host)) {
-        this.#settings.log({
-          event: "sandbox.program_replaced",
-          pid: host.pid,
-          program: kept,
-          why: "place",
-        });
-        void this.#retire(host);
+        this.#letGo(host, kept, "place");
         return true;
       }
     }
     return false;
+  }
+
+  /**
+   * Kills `host`, an idle process kept for `program` and taken out of the
+   * kept ones already, for `why`: its place counts as used (`#dying`) until
+   * it is gone, so no call starts beside the memory it still holds.
+   */
+  #letGo(host: HostProcess, program: string, why: string): void {
+    this.#settings.log({
+      event: "sandbox.program_replaced",
+      pid: host.pid,
+      program,
+      why,
+    });
+    this.#dying += 1;
+    void (async () => {
+      try {
+        await this.#retire(host);
+      } finally {
+        this.#dying -= 1;
+        this.#released.dispatchEvent(new Event("released"));
+      }
+    })();
   }
 
   /** Takes `host` out of the programs' idle processes: whether it was one. */
@@ -2516,10 +2543,14 @@ class SandboxPool {
    * holding `program` loaded, for that program's next call alone, unless
    * it served as many calls as one may, kept more memory than one may,
    * another process holds the program already (one each), or the
-   * supervisor is stopping. A call that ended any other way (a stop, a
+   * supervisor is stopping: whether it is, as its caller keeps it once its
+   * call's place is given back. A call that ended any other way (a stop, a
    * crash, its caller gone) never comes here: its process goes.
    */
-  async #afterProgramCall(host: HostProcess, program: string): Promise<void> {
+  async #afterProgramCall(
+    host: HostProcess,
+    program: string
+  ): Promise<boolean> {
     host.calls += 1;
     const { programMaxCalls, programMaxRssBytes, usageProbe, log } =
       this.#settings;
@@ -2544,51 +2575,32 @@ class SandboxPool {
     if (why !== undefined) {
       log({ event: "sandbox.program_replaced", pid: host.pid, program, why });
       await this.#retire(host);
-      return;
+      return false;
     }
     host.program = program;
-    this.#keepProgram(host, program);
+    return true;
   }
 
   /**
-   * Keeps `host` idle with `program` loaded, until its next call or its
-   * idle time is up. The same program of another release (its key's name
-   * before the first `:`, the release after it) goes as this one is kept:
-   * across a release, one process per program, not two.
+   * Keeps `host` idle with `program` loaded, until its next call, its idle
+   * time is up, or a call needs its place (`#giveUpKept`). Its caller wakes
+   * those waiting for a place. A program's process of an earlier release
+   * is let go the same way, holding a place as any kept process does.
    */
   #keepProgram(host: HostProcess, program: string): void {
     if (!this.#live.has(host) || this.#programs.has(program)) {
       void this.#retire(host);
       return;
     }
-    const name = programNameOf(program);
-    for (const [kept, other] of this.#programs) {
-      if (programNameOf(kept) === name && this.#dropProgram(other)) {
-        this.#settings.log({
-          event: "sandbox.program_replaced",
-          pid: other.pid,
-          program: kept,
-          why: "release",
-        });
-        void this.#retire(other);
-      }
-    }
     this.#programs.set(program, host);
     const { programIdleMs, log } = this.#settings;
     log({ event: "sandbox.program_kept", pid: host.pid, program });
     host.idleTimer = setTimeout(() => {
       if (this.#dropProgram(host)) {
-        log({
-          event: "sandbox.program_replaced",
-          pid: host.pid,
-          program,
-          why: "idle",
-        });
-        void this.#retire(host);
+        this.#letGo(host, program, "idle");
       }
     }, programIdleMs);
     host.idleTimer.unref();
-    this.#released.dispatchEvent(new Event("released"));
   }
 
   /** Starts replacements until idle and starting processes fill the pool. */

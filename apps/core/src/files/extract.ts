@@ -233,7 +233,6 @@ const extractedOnHost = async (
     return await runPlatformCode(
       host,
       {
-        name: "extractor",
         mainModule: "extractor.js",
         modules: {
           "extractor.js": {

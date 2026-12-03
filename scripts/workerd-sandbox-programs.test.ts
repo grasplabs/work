@@ -222,7 +222,11 @@ describe("Grasp's own programs on the on-prem sandbox", () => {
     expect({
       served: next.served,
       kept: on.supervisor.stats().programProcesses >= 1,
-    }).toStrictEqual({ served: 2, kept: true });
+      otherWent: saw(on.logged, "sandbox.program_replaced", {
+        program: key,
+        why: "held",
+      }),
+    }).toStrictEqual({ served: 2, kept: true, otherWent: true });
   }, 60_000);
 
   it("loads a program afresh once its kept process died while idle", async () => {

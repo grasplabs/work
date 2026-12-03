@@ -459,8 +459,6 @@ export const loadAppCompiler = async (
  * and `packageBuilderSettings` give them a Loader isolate.
  */
 export interface PlatformCode {
-  /** The program and its release (`compiler:<version>`), as its warm isolate is named in a Loader. */
-  name: string;
   mainModule: string;
   modules: Record<
     string,
@@ -491,7 +489,6 @@ export const appCompilerCode = async (assets: Fetcher): Promise<PlatformCode> =>
       readCompilerBytes(assets, compilerAssets.oxcWasm, "wasm"),
     ]);
     return {
-      name: `compiler:${version}`,
       mainModule: "compiler.js",
       modules: {
         "compiler.js": { type: "js", bytes: new Uint8Array(source) },
@@ -589,7 +586,6 @@ export const typeCheckerCode = async (assets: Fetcher): Promise<PlatformCode> =>
       readCompilerBytes(assets, compilerAssets.tsrsWasm, "wasm"),
     ]);
     return {
-      name: typeCheckerName,
       mainModule: compilerAssets.checker,
       modules: {
         [compilerAssets.checker]: { type: "js", bytes: new Uint8Array(source) },
@@ -665,7 +661,6 @@ export const packageBuilderCode = async (
       esbuildWasmOf(assets),
     ]);
     return {
-      name: `package-builder:${version}`,
       mainModule: "package-builder.js",
       modules: {
         "package-builder.js": { type: "js", bytes: new Uint8Array(source) },
@@ -730,7 +725,6 @@ export const ultraciteCode = async (assets: Fetcher): Promise<PlatformCode> =>
       readCompilerBytes(assets, compilerAssets.oxcWasm, "wasm"),
     ]);
     return {
-      name: `ultracite:${version}`,
       mainModule: compilerAssets.ultracite,
       modules: {
         [compilerAssets.ultracite]: {

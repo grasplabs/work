@@ -47,7 +47,6 @@ export default class Program extends WorkerEntrypoint {
 
 /** Program `name`'s code, as core hands a platform program over. */
 const codeOf = (name: string): PlatformCode => ({
-  name: `test-program:${name}`,
   mainModule: "program.js",
   modules: {
     "program.js": { type: "js", bytes: encoder.encode(programSource(name)) },

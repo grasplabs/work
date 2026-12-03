@@ -373,6 +373,37 @@ const warmPrograms: Record<
 };
 
 /**
+ * What a program kept warm answers (`warm`: a warm isolate in core's
+ * Loader, or a process kept for it on the sandbox host), or, once that was
+ * stopped at a bound, what a fresh one answers (`fresh`): a stop there may
+ * be another call's doing (the memory it left, or shares), and only a
+ * fresh one's is the call's alone. With `once`, a stop at the call's own
+ * CPU time is thrown as it is: the runtime and the supervisor count each
+ * call's CPU on its own, so that stop is the call's wherever it ran.
+ */
+const warmThenFresh = async (
+  warm: () => Promise<unknown>,
+  fresh: () => Promise<unknown>,
+  once: boolean
+): Promise<unknown> => {
+  try {
+    return await warm();
+  } catch (error) {
+    if (
+      !(error instanceof PlatformBoundError) ||
+      (once && error.verdict === "cpu")
+    ) {
+      throw error;
+    }
+    return await fresh();
+  }
+};
+
+/** How many calls one of `program`'s may make: two for a program kept warm (`warmThenFresh`). */
+const callsOf = (program: PlatformProgram): number =>
+  program === "package-builder" ? 1 : 2;
+
+/**
  * The runner in core's own Loader. On Cloudflare the compiler runs warm in
  * an isolate named for `whose` builds (`startAppCompiler`), so no other
  * App's builds share its limits; the App's own builds do, and one heavy
@@ -399,35 +430,26 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
     method: string,
     args: readonly unknown[],
     once: boolean
-  ): Promise<unknown> => {
-    try {
-      return await loaderCall(
-        start(
-          quietLoader(env.LOADER),
-          env.ASSETS,
-          env.RUNTIME_PROFILE === "cloudflare" ? whose : undefined
+  ): Promise<unknown> =>
+    await warmThenFresh(
+      async () =>
+        await loaderCall(
+          start(
+            quietLoader(env.LOADER),
+            env.ASSETS,
+            env.RUNTIME_PROFILE === "cloudflare" ? whose : undefined
+          ),
+          method,
+          args
         ),
-        method,
-        args
-      );
-    } catch (error) {
-      // With `once`, only a CPU stop is the call's own in a warm isolate:
-      // the runtime counts each request's CPU time, but the isolate's
-      // memory is every call's that shares it, so a memory stop there is
-      // tried in a fresh isolate too before its caller splits on it.
-      if (
-        !(error instanceof PlatformBoundError) ||
-        (once && error.verdict === "cpu")
-      ) {
-        throw error;
-      }
-      return await loaderCall(
-        await load(quietLoader(env.LOADER), env.ASSETS),
-        method,
-        args
-      );
-    }
-  };
+      async () =>
+        await loaderCall(
+          await load(quietLoader(env.LOADER), env.ASSETS),
+          method,
+          args
+        ),
+      once
+    );
   return {
     run: async (program, method, args, options) => {
       if (program !== "package-builder") {
@@ -442,12 +464,13 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
       return await loaderCall(await builder, method, args);
     },
     // No wall-clock bound in core: the runtime bounds each call's CPU.
-    // Two calls at most (a call tried again). The compiler's, the type
-    // checker's and Ultracite's are bound by their CPU time alone, as they
-    // compute and wait on nothing; the builder's as long as one may take
-    // on the sandbox host, as it waits on reads of its tarballs.
+    // A warm program's call is tried again at most once (`callsOf`). The
+    // compiler's, the type checker's and Ultracite's are bound by their CPU
+    // time alone, as they compute and wait on nothing; the builder's as
+    // long as one may take on the sandbox host, as it waits on reads of
+    // its tarballs.
     callMs: (program) =>
-      2 *
+      callsOf(program) *
       (platformCodeReadMs +
         (program === "package-builder"
           ? sessionCallMs(programWallMs[program])
@@ -534,20 +557,19 @@ const hexOf = (bytes: ArrayBuffer): string =>
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 
-/** Each program's key, by the code core read for it (kept for the isolate's life). */
-const codeKeys = new WeakMap<PlatformCode, Promise<string>>();
+/** Each program's code hash, by the code core read for it (kept for the isolate's life). */
+const codeHashes = new WeakMap<PlatformCode, Promise<string>>();
 
 /**
- * `code`'s key: its name and release, and the start of a SHA-256 over each
- * module's name, type and the SHA-256 of its bytes, in order (each module
- * hashed where it lies: no copy of 30 MB of code in core's isolate), so a
- * sandbox host keeps a program loaded under a name that says what loads,
- * whatever its release says (a test's stand-in in a program's place).
- * Made on its program's first call in this isolate, then kept with its
- * code.
+ * The start of a SHA-256 over each of `code`'s modules' name, type and the
+ * SHA-256 of its bytes, in order (each module hashed where it lies: no
+ * copy of 30 MB of code in core's isolate), so a sandbox host keeps a
+ * program loaded under a name that says what loads (a test's stand-in in
+ * a program's place, a release's code). Made on its program's first call
+ * in this isolate, then kept with its code.
  */
-const keyOfCode = async (code: PlatformCode): Promise<string> => {
-  const known = codeKeys.get(code);
+const hashOfCode = async (code: PlatformCode): Promise<string> => {
+  const known = codeHashes.get(code);
   if (known !== undefined) {
     return await known;
   }
@@ -562,16 +584,17 @@ const keyOfCode = async (code: PlatformCode): Promise<string> => {
       "SHA-256",
       new TextEncoder().encode(parts.join("\n"))
     );
-    return `${code.name}:${hexOf(digest).slice(0, 24)}`;
+    return hexOf(digest).slice(0, 24);
   })();
-  codeKeys.set(code, made);
+  codeHashes.set(code, made);
   return await made;
 };
 
 /**
- * The key `program`'s code (`code`, its name, release and bytes) is kept
- * loaded under on the sandbox host between calls (`keyOfCode`): one process per program
- * and release, every App's calls in turn, one at a time. Side by side
+ * The key `program`'s code is kept loaded under on the sandbox host
+ * between calls: the program and its code's hash (`hashOfCode`), one
+ * process per program and release, every App's calls in turn, one at a
+ * time. Side by side
  * with what hosted keeps warm in core's Loader (`inCore`):
  *
  * | Program | Hosted (Cloudflare Loader) | On-prem (sandbox host) |
@@ -605,7 +628,9 @@ const programKey = async (
   program: PlatformProgram,
   code: PlatformCode
 ): Promise<string | undefined> =>
-  program === "package-builder" ? undefined : await keyOfCode(code);
+  program === "package-builder"
+    ? undefined
+    : `${program}:${await hashOfCode(code)}`;
 
 /**
  * The runner on the sandbox host: a session for each call, as
@@ -640,30 +665,17 @@ const onHost = (
               ...(kept === undefined ? {} : { program: kept }),
             })
         );
-      if (key === undefined) {
-        return await call();
-      }
-      try {
-        return await call(key);
-      } catch (error) {
-        // A stop on a process kept for the program may be an earlier
-        // call's doing (the memory it left): tried once more on a fresh
-        // process, whose stop is the call's alone, as hosted tries a stop
-        // in its warm isolate again in a fresh one (`inCore`). With
-        // `once`, a stop at the call's own CPU time is thrown as it is.
-        if (
-          !(error instanceof PlatformBoundError) ||
-          (options?.once === true && error.verdict === "cpu")
-        ) {
-          throw error;
-        }
-        return await call();
-      }
+      return key === undefined
+        ? await call()
+        : await warmThenFresh(
+            async () => await call(key),
+            async () => await call(),
+            options?.once === true
+          );
     },
-    // Its place waited for too, beyond one call's own bounds; two calls at
-    // most for a program kept loaded (a stop tried again on a fresh one).
+    // Its place waited for too, beyond one call's own bounds (`callsOf`).
     callMs: (program) =>
-      (program === "package-builder" ? 1 : 2) *
+      callsOf(program) *
       (platformCodeReadMs + placeWaitMs + sessionCallMs(wallMs(program))),
   };
 };
