@@ -1,4 +1,4 @@
-import { matchedDescriptionOf } from "../../connections/native-descriptions.ts";
+import { matchedDescriptionOf } from "../../connections/descriptions.ts";
 import type { CatalogApp, Setup } from "./model.ts";
 
 // Which of the company's apps suit a new agent (apps-step.tsx): the words

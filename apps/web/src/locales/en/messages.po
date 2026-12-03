@@ -7964,6 +7964,10 @@ msgstr "Find what is new or changed since the last time."
 msgid "Find what was last agreed with them, and what is still open."
 msgstr "Find what was last agreed with them, and what is still open."
 
+#: src/connections/descriptions.ts
+msgid "Find, create and update issues and projects in Linear."
+msgstr "Find, create and update issues and projects in Linear."
+
 #: src/agents/agent-templates.ts
 msgid "Finds overdue invoices and drafts friendly reminders."
 msgstr "Finds overdue invoices and drafts friendly reminders."
@@ -8389,7 +8393,7 @@ msgstr "Give this to the sender"
 msgid "Given up {date}"
 msgstr "Given up {date}"
 
-#: src/connections/native-descriptions.ts
+#: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar, and files in Google Drive."
 
@@ -10932,6 +10936,10 @@ msgstr "Look"
 #: src/agents/agent-wakes.tsx
 msgid "Look for overdue invoices and say which."
 msgstr "Look for overdue invoices and say which."
+
+#: src/connections/descriptions.ts
+msgid "Look into the errors your apps report to Sentry."
+msgstr "Look into the errors your apps report to Sentry."
 
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
@@ -13808,7 +13816,7 @@ msgstr "Otherwise"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 
-#: src/connections/native-descriptions.ts
+#: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "Outlook mail and calendars, and files in OneDrive and SharePoint."
 
@@ -16270,6 +16278,10 @@ msgstr "Search time zones"
 #: src/connections/app/words.ts
 msgid "Search tools"
 msgstr "Search tools"
+
+#: src/connections/descriptions.ts
+msgid "Search, read and write pages and databases in Notion."
+msgstr "Search, read and write pages and databases in Notion."
 
 #: src/apps/indexes-view.tsx
 msgid "Search, to find records by the words in them"

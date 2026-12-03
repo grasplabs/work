@@ -7964,6 +7964,10 @@ msgstr "Trouve ce qui est nouveau ou a changé depuis la dernière fois."
 msgid "Find what was last agreed with them, and what is still open."
 msgstr "Trouve ce qui a été convenu en dernier avec eux, et ce qui reste ouvert."
 
+#: src/connections/descriptions.ts
+msgid "Find, create and update issues and projects in Linear."
+msgstr "Recherchez, créez et mettez à jour des tickets et des projets dans Linear."
+
 #: src/agents/agent-templates.ts
 msgid "Finds overdue invoices and drafts friendly reminders."
 msgstr "Trouve les factures en retard et rédige des rappels aimables."
@@ -8389,7 +8393,7 @@ msgstr "Donnez ceci à l’expéditeur"
 msgid "Given up {date}"
 msgstr "Abandonné le {date}"
 
-#: src/connections/native-descriptions.ts
+#: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar et fichiers dans Google Drive."
 
@@ -10932,6 +10936,10 @@ msgstr "Apparence"
 #: src/agents/agent-wakes.tsx
 msgid "Look for overdue invoices and say which."
 msgstr "Cherche les factures en retard et dis lesquelles."
+
+#: src/connections/descriptions.ts
+msgid "Look into the errors your apps report to Sentry."
+msgstr "Examinez les erreurs que vos applications signalent à Sentry."
 
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
@@ -13808,7 +13816,7 @@ msgstr "Sinon"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Notre premier échange est supprimé. Je termine d’effacer les données associées automatiquement."
 
-#: src/connections/native-descriptions.ts
+#: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "E-mails et agendas Outlook, et fichiers dans OneDrive et SharePoint."
 
@@ -16270,6 +16278,10 @@ msgstr "Rechercher un fuseau horaire"
 #: src/connections/app/words.ts
 msgid "Search tools"
 msgstr "Rechercher des outils"
+
+#: src/connections/descriptions.ts
+msgid "Search, read and write pages and databases in Notion."
+msgstr "Recherchez, lisez et rédigez des pages et des bases de données dans Notion."
 
 #: src/apps/indexes-view.tsx
 msgid "Search, to find records by the words in them"

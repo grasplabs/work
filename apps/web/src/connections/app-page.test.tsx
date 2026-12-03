@@ -21,6 +21,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { Loaded } from "../load-from-core.tsx";
+import { messages as dutch } from "../locales/nl/messages.po";
 import { IntegrationAppPage } from "./app-page.tsx";
 import { integrationsOf } from "./integrations.ts";
 
@@ -274,6 +275,7 @@ describe("changing what Grasp may do in a connected app", () => {
     root = undefined;
     history = undefined;
     document.body.innerHTML = "";
+    i18n.loadAndActivate({ locale: "en", messages: {} });
   });
 
   it("sends the whole new choice for a group, with what the page showed", async () => {
@@ -613,6 +615,44 @@ describe("changing what Grasp may do in a connected app", () => {
       document.querySelector('[data-slot="app-account"]')?.textContent
     ).toContain(
       "Reached through your company network at http://10.0.0.8:8080."
+    );
+  });
+
+  it("heads a built-in serving its vendor's MCP server with its own mark and what it is for, in the page's language", async () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    await shown(
+      {
+        ...connection,
+        source: "connector",
+        provider: "notion",
+        name: "Notion",
+        tools: [],
+        offeredTools: [],
+        readTools: [],
+      },
+      {
+        app: {
+          ...entry,
+          source: "connector",
+          id: "notion",
+          name: "Notion",
+          categories: ["Documents", "Wiki"],
+          toolCount: null,
+          description: null,
+          group: "Files and documents",
+        },
+      }
+    );
+    const page = document.querySelector('[data-slot="app-page"]');
+    const marks = [
+      ...(page?.querySelectorAll<HTMLElement>('[data-slot="brand-icon"]') ??
+        []),
+    ].map((mark) =>
+      Object.hasOwn(mark.dataset, "fallback") ? "first letter" : "drawn"
+    );
+    expect(marks).toStrictEqual(["drawn"]);
+    expect(page === null ? "" : wordsOf(page)).toContain(
+      "Doorzoek, lees en schrijf pagina's en databases in Notion."
     );
   });
 

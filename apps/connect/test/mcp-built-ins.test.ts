@@ -139,7 +139,7 @@ const rowsOf = async (id: string) => {
 };
 
 describe("a built-in connector serving its vendor's MCP server", () => {
-  it("is in the catalog by its name, offered to connect with a sign-in at its server", async () => {
+  it("is in the catalog by its name, in the group its manifest says, offered to connect with a sign-in at its server", async () => {
     const { entries } = await exports.default.catalog();
     expect(
       entries.filter(
@@ -147,18 +147,31 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       )
     ).toStrictEqual(
       [
-        ["linear", "Linear"],
-        ["notion", "Notion"],
-        ["sentry", "Sentry"],
-      ].map(([id, name]) => ({
+        {
+          id: "linear",
+          name: "Linear",
+          group: "Projects and tasks",
+          categories: ["Issue tracking"],
+        },
+        {
+          id: "notion",
+          name: "Notion",
+          group: "Files and documents",
+          categories: ["Documents", "Wiki"],
+        },
+        {
+          id: "sentry",
+          name: "Sentry",
+          group: "Developer tools",
+          categories: ["Error monitoring"],
+        },
+      ].map((shown) => ({
         source: "connector",
-        id,
-        name,
-        categories: [],
+        ...shown,
+        products: [],
         toolCount: null,
         logo: null,
         description: null,
-        group: "Other",
         auth: "managed",
       }))
     );

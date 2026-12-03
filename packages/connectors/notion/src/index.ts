@@ -6,5 +6,6 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export default defineConnector({
   name: "notion",
   title: "Notion",
+  catalog: { group: "Files and documents", categories: ["Documents", "Wiki"] },
   mcp: { url: "https://mcp.notion.com/mcp", registration: "dcr" },
 });
