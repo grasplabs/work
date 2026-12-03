@@ -115,12 +115,19 @@ const registration = async (
 };
 
 /**
- * The sandbox's no-op: a fresh isolate of a module that answers one
- * constant, on whichever sandbox this deployment runs App code in (the
- * Loader on Cloudflare, the sandbox host elsewhere: sandboxed.ts). It
- * reaches nothing: no env, no network.
+ * The sandbox's no-op: an isolate of a module that answers one constant,
+ * on whichever sandbox this deployment runs App code in (the Loader on
+ * Cloudflare, the sandbox host elsewhere: sandboxed.ts). It reaches
+ * nothing: no env, no network. Only a call proves the sandbox runs code:
+ * a bound `LOADER` can still refuse to (Dynamic Workers off for the
+ * account, the sandbox's limits refused), and on-prem the host is a
+ * process of its own that may be down. The code never changes within a
+ * release and keeps nothing, so the Loader keeps it (`kept`): the admin's
+ * probes, a few for every deploy, reach one isolate, billed once a day,
+ * not one each.
  */
 const sandboxProbe = {
+  kept: "probe",
   mainModule: "probe.js",
   modules: {
     "probe.js": `import { WorkerEntrypoint } from "cloudflare:workers";

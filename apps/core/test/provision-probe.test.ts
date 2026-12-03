@@ -149,6 +149,30 @@ const down = <T extends object>(binding: T, reason: string): T =>
     },
   });
 
+/**
+ * `loader`, counting the isolates it starts: the Loader asks for an
+ * isolate's code only when it starts one, and `load` always does.
+ */
+const countingStarts = (
+  loader: WorkerLoader
+): { loader: WorkerLoader; started: () => number } => {
+  let starts = 0;
+  return {
+    loader: {
+      get: (name, getCode) =>
+        loader.get(name, async () => {
+          starts += 1;
+          return await getCode();
+        }),
+      load: (code) => {
+        starts += 1;
+        return loader.load(code);
+      },
+    },
+    started: () => starts,
+  };
+};
+
 /** Clears core's clock's alarm, as anything that lost it would. */
 const disarm = async (): Promise<void> => {
   await runInDurableObject(clock(env), async (_, state) => {
@@ -203,7 +227,7 @@ describe("the console's provisioning probe", () => {
           BRAIN_OBJECTS: true,
           // It answers and holds every file of the model core runs.
           MODEL_FILES: true,
-          // The sandbox App code runs in, with a fresh isolate's answer.
+          // The sandbox App code runs in, with an isolate's answer.
           LOADER: true,
           CONNECT: true,
           // Every Durable Object namespace, in core's jurisdiction.
@@ -350,6 +374,27 @@ describe("the console's provisioning probe", () => {
         (word) => text.includes(word)
       )
     ).toStrictEqual([]);
+  });
+
+  it("starts the sandbox's isolate at most once, however often it is probed", async () => {
+    const { loader, started } = countingStarts(env.LOADER);
+    const coreEnv: Env = { ...deployed, LOADER: loader };
+
+    const first = await probe(coreEnv);
+    const startedFirst = started();
+    const second = await probe(coreEnv);
+
+    const answers = await Promise.all(
+      [first, second].map(
+        async (response) =>
+          provisionProbeSchema.parse(await response.json()).bindings.LOADER
+      )
+    );
+    expect(answers).toStrictEqual([true, true]);
+    // One isolate the Loader keeps, warm already where another test
+    // probed first: the second probe reaches it and starts none.
+    expect(startedFirst).toBeLessThanOrEqual(1);
+    expect(started()).toBe(startedFirst);
   });
 
   it("says the model files bucket failed while it lacks a file of the model core runs", async () => {
