@@ -209,17 +209,17 @@ interface KitSource {
 // that scope and to modules (no other token of core's passes for it).
 // The page gets the frame's token with the build
 // (`PageBundle.frameToken`), the frame's document the modules'. A
-// preview's page also gets its modules' token with each update of the
-// draft it asks for (`previewModuleToken`), the same token made for the
-// same scope, through the same checks as its open (app-preview-rpc.ts,
-// a builder of the App), and hands it to its frame over the frame's
-// bridge, never in a path, to import that update under: a frame open past
-// one token's life takes the update in place. A frame no update reaches
+// preview's page also gets its modules' token with each build of the
+// draft pushed to it (`previewModuleToken`), the same token made for the
+// same scope, through the same checks as its open (drafts-rpc.ts, one
+// who may edit the App), and hands it to its frame over the frame's
+// bridge, never in a path, to import that build under: a frame open past
+// one token's life takes the build in place. A frame no build reaches
 // keeps the token it opened with, and once that expires its modules are
 // refused, as before. A hash
 // alone, from an audit entry say, reads nothing. Only a person's call
-// mints one, and Grasp staff's calls are refused and audited
-// (staff-audit.ts). Every answer on these paths sends no referrer, so no
+// mints one, and Grasp staff's calls are audited (staff-audit.ts).
+// Every answer on these paths sends no referrer, so no
 // token leaves as a Referer; the content hash stays in the path, an
 // immutable cache key and no secret.
 //
@@ -272,7 +272,7 @@ const frameAccessMs = 10 * minute;
  * which the browser caches, and one open for a while can still load one
  * late: between one window and two. A preview's module tokens hold
  * at most an hour, and its page hands the frame a fresh one with each
- * update (`previewModuleToken`); a published
+ * build pushed to it (`previewModuleToken`); a published
  * build's at most six, which a person keeps
  * open through a stretch of a working day.
  */
@@ -409,7 +409,7 @@ export const accessQuery = (token: string): string =>
 /**
  * A token for the modules of App `app`'s preview that takes its draft's
  * updates (`previewFrame`), as its frame's document names them with:
- * handed with each update its page is entitled to (app-preview-rpc.ts),
+ * handed with each build its page is entitled to (drafts-rpc.ts),
  * so a frame open past one token's life imports the next update under a
  * fresh one, in place, rather than start afresh. The same for every ask
  * in one window (`windowedAccess`), so the frame's module addresses

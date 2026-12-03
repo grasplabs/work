@@ -27,7 +27,6 @@ import {
   provisionInputSchema,
   sealedSecretInputSchema,
   signInInputSchema,
-  staffWindowInputSchema,
   teamsBotInputSchema,
 } from "./organizations.ts";
 import type {
@@ -198,10 +197,6 @@ export const actCommandSchemas = {
   /** Applies its settings now: a deploy of the release it runs, live at once. */
   applySettings: organizationSchema,
   setSignIn: signInInputSchema,
-  /** Opens Grasp's staff window on it for 1 to 7 days, once applied. */
-  openStaffWindow: staffWindowInputSchema,
-  /** Closes Grasp's staff window on it, once applied. */
-  closeStaffWindow: organizationSchema,
   /** Seals a secret of its own, replacing the one it had; nothing reads one back. */
   setSealedSecret: sealedSecretInputSchema,
   /** Sets its Teams bot, or takes it away with null, from its next deploy. */
@@ -237,8 +232,6 @@ export interface ActAnswers {
   discard: DiscardResult;
   applySettings: SettingsChange;
   setSignIn: SettingsChange;
-  openStaffWindow: SettingsChange;
-  closeStaffWindow: SettingsChange;
   setSealedSecret: SettingsChange;
   setTeamsBot: SettingsChange;
   rotateSecrets: SettingsChange;

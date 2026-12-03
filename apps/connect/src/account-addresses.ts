@@ -1,9 +1,13 @@
-import { accountAddressesMethod } from "@grasp-os/runtime/connector";
+import {
+  accountAddressesMethod,
+  providerReasonIn,
+} from "@grasp-os/runtime/connector";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
 import { nativeConnector } from "./bundled-connectors.ts";
 import { addressesServer } from "./connectors.ts";
+import { McpError } from "./mcp.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { bearer } from "./providers.ts";
 import type { OAuthProviderConfig } from "./providers.ts";
@@ -106,6 +110,10 @@ export const accountAddressesOf = async (
   } catch (error) {
     log.warn("connection.addresses_unread", {
       provider: provider.id,
+      // Why the provider refused, as the reader's refusal names it.
+      reason: providerReasonIn(
+        error instanceof McpError ? error.refusal?.data : undefined
+      ),
       ...errorFields(error),
     });
     return undefined;

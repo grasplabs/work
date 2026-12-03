@@ -35,11 +35,7 @@ import { and, eq, isNotNull, like, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { recordEvents } from "./audit.ts";
-import {
-  auditRefusal,
-  connectionEvent,
-  refuseStaff,
-} from "./connection-audit.ts";
+import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
 import { credentialForms, withoutCredential } from "./credential-copies.ts";
 import { connections, httpConnections } from "./db/schema.ts";
@@ -229,7 +225,7 @@ const auditList = (values: readonly string[]): string =>
   values.join(" ").slice(0, 256);
 
 /**
- * Approves an HTTP connection, for an admin who isn't staff: its origin
+ * Approves an HTTP connection, for an admin: its origin
  * checked (the schema) and its host resolved to public addresses only,
  * its credential sealed, the connection and its rules written in one
  * batch with `connection.connect`. Refusals are audited too.
@@ -244,7 +240,6 @@ export const createHttpConnection = async (
     request
   );
   const base = { provider: httpProvider, scope: "shared" };
-  await refuseStaff(env, person, base);
   if (!isAdmin(person.role)) {
     await auditRefusal(env, person, "connection.connect", {
       ...base,

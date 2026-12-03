@@ -60,8 +60,11 @@ const keyMaterial = (secret: string): Uint8Array<ArrayBuffer> | undefined => {
   }
 };
 
-// Keys by secret, imported once per isolate.
-const imported = new Map<string, Promise<VaultKey | undefined>>();
+// Keys by secret, once imported in this isolate (`undefined` for a secret
+// that is no key): the keys themselves, never a promise of one, which
+// would be the request's that made it (no-shared-io). Two requests that
+// meet a secret at once each import it.
+const imported = new Map<string, VaultKey | undefined>();
 
 const importKey = async (secret: string): Promise<VaultKey | undefined> => {
   const bytes = keyMaterial(secret);
@@ -83,13 +86,12 @@ const importKey = async (secret: string): Promise<VaultKey | undefined> => {
 };
 
 const keyFor = async (secret: string): Promise<VaultKey | undefined> => {
-  const cached = imported.get(secret);
-  if (cached !== undefined) {
-    return await cached;
+  if (imported.has(secret)) {
+    return imported.get(secret);
   }
-  const loading = importKey(secret);
-  imported.set(secret, loading);
-  return await loading;
+  const key = await importKey(secret);
+  imported.set(secret, key);
+  return key;
 };
 
 const additionalData = (context: string): Uint8Array<ArrayBuffer> =>

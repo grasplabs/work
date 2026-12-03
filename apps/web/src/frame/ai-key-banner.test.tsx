@@ -20,9 +20,8 @@ import type { FailingProvider } from "./ai-key-banner.tsx";
 
 // The banner over every page while one of the organization's AI provider
 // providers fails its calls, from what core's listing says of each one:
-// the organization's own admins see it, with the way to replace the key;
-// members and Grasp staff never do, and nobody does once the key works or
-// was replaced.
+// the organization's admins see it, with the way to replace the key;
+// members never do, and nobody does once the key works or was replaced.
 
 const minute = 60_000;
 
@@ -128,7 +127,7 @@ const unreachable = async (): Promise<AiProvidersListing> =>
 /** What the banner says for `identity`, core listing `listing`. */
 const bannerFor = async (
   listing: AiProvidersListing,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): Promise<{ said: string; links: string[] }> => {
   const host = document.createElement("div");
   document.body.append(host);
@@ -142,6 +141,7 @@ const bannerFor = async (
           email: "admin@example.com",
           name: "Admin",
           teams: [],
+          staff: false,
           expiresAt: new Date(Date.now() + minute).toISOString(),
           ...identity,
         }}
@@ -189,32 +189,21 @@ describe("the AI key banner", () => {
     document.body.replaceChildren();
   });
 
-  it("tells the organization's own admins that a provider refuses the key since when, with the way to check or replace it, and nobody else", async () => {
-    const admin = await bannerFor(listingWith(refused), {
-      role: "admin",
-      staff: false,
-    });
-    const member = await bannerFor(listingWith(refused), {
-      role: "user",
-      staff: false,
-    });
-    const staff = await bannerFor(listingWith(refused), {
-      role: "admin",
-      staff: true,
-    });
+  it("tells the organization's admins that a provider refuses the key since when, with the way to check or replace it, and nobody else", async () => {
+    const admin = await bannerFor(listingWith(refused), { role: "admin" });
+    const member = await bannerFor(listingWith(refused), { role: "user" });
 
-    expect({ admin, member, staff }).toStrictEqual({
+    expect({ admin, member }).toStrictEqual({
       admin: {
         said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
         links: ["/settings/ai-providers"],
       },
       member: { said: "", links: [] },
-      staff: { said: "", links: [] },
     });
   });
 
   it("says a provider isn't answering, with its own status page where it has one, and one that limits requests, by what was seen", async () => {
-    const asAdmin = { role: "admin", staff: false } as const;
+    const asAdmin = { role: "admin" } as const;
     const down = await bannerFor(listingWith(notAnswering), asAdmin);
     const ownEndpoint = await bannerFor(
       listingWith(notAnswering, "openai-compatible"),
@@ -241,7 +230,7 @@ describe("the AI key banner", () => {
   it("says nothing once a call works again or the key was replaced", async () => {
     const replaced = await bannerFor(
       listingWith({ ...refused, failingClass: null, failingSince: null }),
-      { role: "admin", staff: false }
+      { role: "admin" }
     );
 
     expect(replaced).toStrictEqual({ said: "", links: [] });
@@ -299,7 +288,7 @@ describe("the AI key banner", () => {
     });
   });
 
-  it("is read before the page only for the organization's own admins, and otherwise left to the banner, as when core doesn't answer", async () => {
+  it("is read before the page only for the organization's admins, and otherwise left to the banner, as when core doesn't answer", async () => {
     const listing = async () => await Promise.resolve(listingWith(refused));
 
     expect({
@@ -311,7 +300,7 @@ describe("the AI key banner", () => {
   it("says nothing of the organization's own key while its AI runs on Grasp's AI", async () => {
     const onGrasp = await bannerFor(
       { ...listingWith(refused), source: "grasp" },
-      { role: "admin", staff: false }
+      { role: "admin" }
     );
 
     expect(onGrasp).toStrictEqual({ said: "", links: [] });

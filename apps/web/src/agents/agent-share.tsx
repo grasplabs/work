@@ -102,13 +102,10 @@ export const ShareAgent = ({
 export const OfferedAgents = ({
   offered,
   people,
-  editable,
 }: {
   offered: readonly Agent[];
   /** The company's people, by whom each offer is named. */
   people: readonly Member[];
-  /** Whether the person may take one on: the company's own admins. */
-  editable: boolean;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
@@ -156,31 +153,29 @@ export const OfferedAgents = ({
                   {job === "" ? t`From ${from}` : t`From ${from} · ${job}`}
                 </ItemDescription>
               </ItemContent>
-              {editable ? (
-                <ItemActions>
-                  <Button
-                    disabled={busy}
-                    onClick={() => {
-                      decide(agent.id, false);
-                    }}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    {t`Decline`}
-                  </Button>
-                  <Button
-                    aria-label={t`Take ${name} on for the company`}
-                    disabled={busy}
-                    onClick={() => {
-                      decide(agent.id, true);
-                    }}
-                    size="sm"
-                    variant="default"
-                  >
-                    {t`Take on`}
-                  </Button>
-                </ItemActions>
-              ) : null}
+              <ItemActions>
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    decide(agent.id, false);
+                  }}
+                  size="sm"
+                  variant="ghost"
+                >
+                  {t`Decline`}
+                </Button>
+                <Button
+                  aria-label={t`Take ${name} on for the company`}
+                  disabled={busy}
+                  onClick={() => {
+                    decide(agent.id, true);
+                  }}
+                  size="sm"
+                  variant="default"
+                >
+                  {t`Take on`}
+                </Button>
+              </ItemActions>
             </Item>
           );
         })}

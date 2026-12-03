@@ -9,6 +9,7 @@ import {
 } from "@grasp-os/compiler/connector-source";
 import {
   connectorManifestSchema,
+  droppedEventsMetaKey,
   fixturesSchema,
   mcpProtocolVersion,
 } from "@grasp-os/runtime/connector";
@@ -144,6 +145,7 @@ export default {
           cursor: "status:" + probed.status,
           hasMore: false,
           truncated: false,
+          _meta: { ${JSON.stringify(droppedEventsMetaKey)}: 0 },
         },
       });
     }

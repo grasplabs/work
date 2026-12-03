@@ -65,14 +65,14 @@ import type {
   SetupPlace,
   SetupStepId,
 } from "@grasp-os/shared/onboarding-flow";
-import { isMemberAdmin, requireAdmin } from "@grasp-os/shared/roles";
+import { isAdmin, requireAdmin } from "@grasp-os/shared/roles";
 import { uploadMaxBytes } from "@grasp-os/shared/uploads";
 import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 
 import { readDirectoriesNow } from "../directory-people.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
-import { reachesWorkspace, withPerson } from "../session-check.ts";
+import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
 import { intoMembersTeams, syncTeams } from "../staff-list-teams.ts";
 import {
@@ -167,7 +167,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
         gateOpen(this.#env),
       ]);
       // An admin who finished the screens goes on into the platform; everyone else waits for the go.
-      const admin = isMemberAdmin(person) && reachesWorkspace(person);
+      const admin = isAdmin(person.role);
       return onboardingBehind({ flow, done: place.done, open, admin });
     });
   }

@@ -7,7 +7,7 @@ import { isRecord } from "@grasp-os/shared/json";
 import { z } from "zod";
 
 import { resolvedPublic } from "./http-connections.ts";
-import { modernProtocolVersion } from "./mcp.ts";
+import { modernRequest } from "./mcp.ts";
 import { readCapped } from "./oauth-client.ts";
 
 // How connect learns to sign in to an MCP server an admin adds by its URL
@@ -163,34 +163,23 @@ export const bearerChallenge = (
 
 /**
  * Asks the server for its tools without a token, as MCP's discovery
- * starts: a server that signs in answers 401 with its challenge.
+ * starts: a server that signs in answers 401 with its challenge. The
+ * request is the one connect sends a server it is signed in to, but for
+ * the token: a strict server refuses one that lacks what the
+ * specification requires, before it says how to sign in.
  */
 const challengeOf = async (
   server: URL
 ): Promise<Record<string, string> | undefined> => {
   let response: Response;
   try {
-    response = await fetch(server, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-        "mcp-protocol-version": modernProtocolVersion,
-        "mcp-method": "tools/list",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/list",
-        params: {
-          _meta: {
-            "io.modelcontextprotocol/protocolVersion": modernProtocolVersion,
-          },
-        },
-      }),
-      redirect: "manual",
-      signal: AbortSignal.timeout(discoveryTimeoutMs),
-    });
+    response = await fetch(
+      modernRequest(
+        server.href,
+        { id: 1, method: "tools/list", params: {} },
+        AbortSignal.timeout(discoveryTimeoutMs)
+      )
+    );
   } catch {
     throw unsupported();
   }

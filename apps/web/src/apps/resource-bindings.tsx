@@ -66,9 +66,9 @@ import { firstChoice, formKey, noChoice, targetOf } from "./binding-form.ts";
 // resource-bindings.ts): the models, integrations and the Brain
 // its current version declares, whether a binding serves each now and,
 // when it doesn't, why. An admin binds each one to something that may
-// serve it, and replaces or revokes a binding. Core decides who may (the organization's own admins, never
-// Grasp staff or builders) and checks every choice again; the page only
-// offers the controls to those core gives choices to.
+// serve it, and replaces or revokes a binding. Core decides who may (the
+// organization's admins, never builders) and checks every choice again;
+// the page only offers the controls to those core gives choices to.
 
 /** An App's resources, with the connections an admin may name. */
 export interface ResourcesPage {

@@ -1,4 +1,5 @@
 import { stampHeader, stampPattern } from "@grasp-os/runtime/connector";
+import type { Address } from "@grasp-os/runtime/connector/mail-addresses";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
@@ -24,7 +25,7 @@ import {
 import type { InboundEmail } from "@grasp-os/shared/workflows";
 import { and, eq, isNull, not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import type { Address, Attachment, Email } from "postal-mime";
+import type { Attachment, Email } from "postal-mime";
 import { z } from "zod";
 
 import {
@@ -38,11 +39,13 @@ import { triggerResources } from "../db/core/schema.ts";
 import {
   authenticationOf,
   domainOf as domainNameOf,
+  envelopeVouched,
 } from "./authentication-results.ts";
 import type { Authentication } from "./authentication-results.ts";
 import { inputOf as mappedInput, startOnce } from "./connector-triggers.ts";
 import type { Outcome, Taker } from "./connector-triggers.ts";
-import { parsedOf, postalMime, stagedAttachmentKey } from "./kept-email.ts";
+import { stagedAttachmentKey } from "./kept-email.ts";
+import type { ReadMail } from "./mail-reading.ts";
 import { stampedMessageRun } from "./mail-stamps.ts";
 import type { StampedRun } from "./mail-stamps.ts";
 import { runFileTypeShown } from "./office-files.ts";
@@ -74,7 +77,15 @@ import type { StartFiles } from "./start-files.ts";
 // a connector trigger maps its event), bounded to fit a run's input: at
 // most 100 each of To and Cc, names, subject and file names cut,
 // attachments listed, and as much plain text as fits (a message with
-// only HTML, its text). Its `id` is the SHA-256 of its bytes.
+// only HTML, its text). Its `id` is the SHA-256 of its bytes. Who it is
+// from and to is read by RFC 5322's grammar alone (mail-reading.ts), and
+// a To or Cc header the grammar doesn't read names nobody. Its `from` is
+// the message's one From mailbox; for a message without one (no From,
+// several, a group, one the grammar doesn't read), the envelope sender
+// when Email Routing's SPF check passed it (`envelopeVouched`), else no
+// one: an empty name and address. Never a sender nothing vouches for in
+// place of the From, as Email Routing takes mail on DKIM alone, whatever
+// envelope sender it names.
 //
 // Anyone can send mail, and its headers say what its sender wrote: the
 // message is untrusted data for the run, its From address included.
@@ -136,8 +147,18 @@ import type { StartFiles } from "./start-files.ts";
 //   copied it waits in R2 (`stagedAttachmentKey`), deleted once the
 //   start is decided, else with its day's kept mail.
 // - A sender writing an internal address: From is untrusted data for the
-//   run, as above; only the envelope sender, which SPF vouches for, makes
-//   mail a run's own, with a stamp core recorded.
+//   run, as above; only the envelope sender makes mail a run's own, with
+//   a stamp core recorded (mail-stamps.ts).
+// - A forged envelope sender standing in for the From: a message whose
+//   From the grammar refuses, signed by its sender's own domain (which
+//   Email Routing takes on DKIM alone), naming another's address as its
+//   envelope sender (`MAIL FROM:<ceo@bank.test>`), gives its run no
+//   sender at all: the envelope sender stands in only when the SPF result
+//   Email Routing's own ARC set reports is a pass of exactly that address
+//   (`envelopeVouched`), never its HELO's, another address's or domain's,
+//   a pass after the one it reports, or a results header the message
+//   carries itself. A run with no sender whose workflow takes its sender
+//   as an email address refuses to start, audited.
 // - A trigger acting on authority it lost: each message is a start as any
 //   trigger's (workflow-starts.ts), acting for its creator, read again as
 //   it is admitted: the trigger live and enabled, its creator still with
@@ -170,8 +191,8 @@ import type { StartFiles } from "./start-files.ts";
 //   its own ARC set, on top, is read), for the workflow to check; core
 //   refuses no reply on it. Its DMARC verdict only when `from`, as the
 //   run gets it, is the message's one From mailbox at the domain DMARC
-//   judged (`dmarcOfFrom`), so a pass always means `from`'s domain is
-//   verified.
+//   judged (`dmarcOfFrom`, by RFC 5322's grammar, never a mended
+//   reading), so a pass always means `from`'s domain is verified.
 // - A reply the run can't take: one to a run that ended, through a
 //   binding whose approval went, one its contract refuses, past its
 //   inbox's limits, or one that may loop (`loopOf`) is accepted and
@@ -198,16 +219,15 @@ const maxFieldLength = 256;
 
 const cut = (text: string, max = maxFieldLength): string => text.slice(0, max);
 
-/** At most `maxListed` mailboxes of `addresses`, a group's members included. */
-const mailboxes = (addresses: readonly Address[] | undefined) =>
-  (addresses ?? [])
-    .flatMap((address) =>
-      address.address === undefined
-        ? address.group.map(({ name, address: of }) => ({ name, address: of }))
-        : [{ name: address.name, address: address.address }]
-    )
-    .slice(0, maxListed)
-    .map(({ name, address }) => ({ name: cut(name), address: cut(address) }));
+/** `address` as a run's input lists it: a name it has none of is empty. */
+const mailboxIn = ({ name, address }: Address) => ({
+  name: cut(name ?? ""),
+  address: cut(address),
+});
+
+/** At most `maxListed` of `addresses`, as a run's input lists them. */
+const mailboxes = (addresses: readonly Address[]) =>
+  addresses.slice(0, maxListed).map(mailboxIn);
 
 /** An attachment's content, as bytes. */
 const bytesOf = (content: ArrayBuffer | Uint8Array | string): Uint8Array =>
@@ -442,58 +462,62 @@ const textOfHtml = (full: string): string => {
 };
 
 /**
- * `authentication`, its DMARC verdict kept only when `from`, the address
- * the run gets (`messageOf`, cut to fit), is the message's one From
- * mailbox, at the domain DMARC judged: one From header (counting every
- * spelling of its name; RFC 5322 3.6 allows only one), the one postal-mime
- * reads (`From:`, not `From :`), holding one mailbox, exactly `from`, with
- * one `@` (`boss@bank.test@evil.test` names no one domain). Otherwise
- * which From Email Routing judged, or which domain `from` names, the run
- * can't tell: several From headers or mailboxes, none postal-mime reads
- * (the run then gets the envelope sender), a cut address, another domain.
+ * `authentication`, its DMARC verdict kept only when the run's `from` is
+ * the message's one From mailbox (`ReadMail`'s `from`, by RFC 5322's
+ * grammar, never a mended reading), whole, with one `@`, at the domain
+ * DMARC judged. Otherwise which From Email Routing judged, or which domain
+ * `from` names, the run can't tell, and DMARC itself names no one domain
+ * for it (RFC 7489 6.6.1): several From headers or mailboxes, a group,
+ * none the grammar reads (the run then gets the envelope sender, or no
+ * one), an
+ * address cut to fit, another domain. One `@`, though a quoted local part
+ * may hold one (`"boss@bank.test"@evil.test`): a run reading `from` up to
+ * its first `@` would take the wrong domain.
  */
-const dmarcOfFrom = async (
-  parsed: Email,
-  from: string,
+const dmarcOfFrom = (
+  from: Address | null,
   authentication: Authentication
-): Promise<Authentication> => {
-  const { addressParser } = await postalMime();
-  const fromHeaders = parsed.headers.filter(({ key }) => key.trim() === "from");
-  const fromMailboxes =
-    fromHeaders.length === 1 ? addressParser(fromHeaders[0]?.value ?? "") : [];
-  const address = fromMailboxes[0]?.address;
+): Authentication => {
+  const address = from?.address ?? "";
   const domain = domainNameOf(address);
   const ofFrom =
-    fromHeaders[0]?.key === "from" &&
-    fromMailboxes.length === 1 &&
-    address === from &&
-    from.indexOf("@") === from.lastIndexOf("@") &&
+    address.length <= maxFieldLength &&
+    address.indexOf("@") === address.lastIndexOf("@") &&
     domain !== null &&
     domain === authentication.dmarc?.domain;
   return ofFrom ? authentication : { ...authentication, dmarc: null };
 };
 
+/** The sender of a message with no From mailbox and no envelope sender vouched for. */
+const noSender: Address = { name: null, address: "" };
+
 /**
- * A parsed message as its run's input, before it is made to fit
- * (`fitted`): each attachment of `files` with its reference
+ * A message read as its run's input, before it is made to fit
+ * (`fitted`): from its one From mailbox, else from its envelope sender
+ * `envelopeFrom` when Email Routing's SPF check passed it, else from no
+ * one (see above); each attachment of `files` with its reference
  * (`attachmentRef`).
  */
 const messageOf = (
   id: string,
   stored: string | null,
   envelopeFrom: string,
-  parsed: Email,
+  { parsed, from, to, cc }: ReadMail,
   files: readonly AttachedFile[] = []
 ): InboundEmail => {
   const referenced = new Set(files.map(({ index }) => index));
-  const [from] = mailboxes(parsed.from === undefined ? [] : [parsed.from]);
   const date = parsed.date === undefined ? null : new Date(parsed.date);
   return {
     id,
     stored,
-    from: from ?? { name: "", address: cut(envelopeFrom) },
-    to: mailboxes(parsed.to),
-    cc: mailboxes(parsed.cc),
+    from: mailboxIn(
+      from ??
+        (envelopeVouched(parsed.headers, envelopeFrom)
+          ? { name: null, address: envelopeFrom }
+          : noSender)
+    ),
+    to: mailboxes(to),
+    cc: mailboxes(cc),
     subject: cut(parsed.subject ?? "", maxSubjectLength),
     date:
       date === null || Number.isNaN(date.getTime()) ? null : date.toISOString(),
@@ -528,15 +552,16 @@ const domainOf = (address: string | undefined): string | undefined => {
 };
 
 /**
- * Why `parsed`, sent to `to` by the envelope sender `from`, may be part of
+ * Why `read`, sent to `to` by the envelope sender `from`, may be part of
  * a mail loop: it says it was sent automatically (an `Auto-Submitted`
  * header whose value isn't `no`), or it comes from the recipient's own
- * domain, the deployment's. None for mail a person sent from elsewhere.
+ * domain, the deployment's (its envelope sender or its one From
+ * mailbox). None for mail a person sent from elsewhere.
  */
 const loopOf = (
   to: string,
   from: string,
-  parsed: Email
+  { parsed, from: fromHeader }: ReadMail
 ): LoopReason | undefined => {
   const submitted = parsed.headers.find(
     ({ key }) => key.toLowerCase() === "auto-submitted"
@@ -546,7 +571,7 @@ const loopOf = (
     return "auto_submitted";
   }
   const own = domainOf(to);
-  const senders = [from, parsed.from?.address];
+  const senders = [from, fromHeader?.address];
   return own !== undefined && senders.some((sender) => domainOf(sender) === own)
     ? "own_domain"
     : undefined;
@@ -565,7 +590,7 @@ export type InboundMessage = Pick<
 /** A message read and parsed, once someone receives it. */
 interface ReadMessage {
   raw: Uint8Array;
-  parsed: Email;
+  read: ReadMail;
   /** The SHA-256 of its bytes. */
   id: string;
   domain: string | undefined;
@@ -583,13 +608,15 @@ const readMessage = async (
     message.setReject("The message is too large.");
     return undefined;
   }
-  const parsed = await parsedOf(raw);
-  if (parsed === undefined) {
+  // Loaded at the first message, not as core starts (GRA-1349).
+  const { readMail } = await import("./mail-reading.ts");
+  const read = await readMail(raw);
+  if (read === undefined) {
     message.setReject("The message can't be read.");
     return undefined;
   }
   const id = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", raw)));
-  return { raw, parsed, id, domain };
+  return { raw, read, id, domain };
 };
 
 /**
@@ -722,14 +749,15 @@ const receiveForTrigger = async (
   address: string,
   taker: Taker
 ): Promise<void> => {
-  const read = await readMessage(message);
-  if (read === undefined) {
+  const received = await readMessage(message);
+  if (received === undefined) {
     return;
   }
-  const { parsed, id, domain } = read;
+  const { read, id, domain } = received;
+  const { parsed } = read;
   const messageKey = await messageKeyOf(parsed, id);
   // Mail that may loop is refused for good, as a start refused is.
-  const loop = loopOf(message.to, message.from, parsed);
+  const loop = loopOf(message.to, message.from, read);
   // A run's own mail: a run's stamp, only to this address from one of the
   // run's senders. Mail refused as a loop claims no place of a stamp.
   const to = `${address}@${domain ?? ""}`;
@@ -760,7 +788,7 @@ const receiveForTrigger = async (
       admission: `email:${same}:${taker.id}`,
       input: mappedInput(
         mapping,
-        inputOf(id, null, message.from, parsed, attached)
+        inputOf(id, null, message.from, read, attached)
       ),
       files: handed.files,
       stamped,
@@ -911,12 +939,13 @@ const receiveReply = async (
     message.setReject("No such address.");
     return;
   }
-  const read = await readMessage(message);
-  if (read === undefined) {
+  const received = await readMessage(message);
+  if (received === undefined) {
     return;
   }
-  const { parsed, id } = read;
-  const loop = loopOf(message.to, message.from, parsed);
+  const { read, id } = received;
+  const { parsed } = read;
+  const loop = loopOf(message.to, message.from, read);
   if (loop !== undefined) {
     await replyDropped(env, inbox, loop, id);
     return;
@@ -947,7 +976,7 @@ const receiveReply = async (
     await replyDropped(env, inbox, "event_invalid", id);
     return;
   }
-  const input = messageOf(id, null, message.from, parsed);
+  const input = messageOf(id, null, message.from, read);
   const delivery = {
     workflowId: inbox.workflowId,
     runId: inbox.runId,
@@ -955,10 +984,9 @@ const receiveReply = async (
     type: ingress.type,
     data: fitted({
       ...input,
-      authentication: await dmarcOfFrom(
-        parsed,
-        input.from.address,
-        authenticationOf(parsed.headers, parsed.from?.address)
+      authentication: dmarcOfFrom(
+        read.from,
+        authenticationOf(parsed.headers, read.from?.address)
       ),
     }),
     key: await messageKeyOf(parsed, id),

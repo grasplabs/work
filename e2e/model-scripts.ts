@@ -131,6 +131,19 @@ export const appReady = "Your contact list is ready to try in the preview.";
 export const approvalDrawn =
   "Drew it: the approver you name decides on each invoice.";
 
+/** `answersAcrossDays`'s first answer: a paragraph a budget line. */
+const budgetLines = [
+  "Rent stays at 4,200 a month.",
+  "Salaries rise by 3 percent from April.",
+  "Software goes up by 600, for the new accounting tool.",
+  "Travel drops by a third.",
+  "Marketing keeps its 2,500.",
+  "The buffer stays at 5 percent.",
+].join("\n\n");
+
+/** The question `answersAcrossDays` answers with the month-end close. */
+export const closeAsked = "Now the month-end close, step by step.";
+
 /** The long answer of `answersAtLength`: a step a paragraph, its last one apart. */
 export const monthEndCloseLast =
   "Last, lock the period, so nothing posts into a month you closed.";
@@ -255,6 +268,22 @@ export const modelScripts = {
   answersEveryQuestion: {
     opener: "Let's go through the backlog, one item at a time.",
     replies: Array.from({ length: 400 }, () => says("Noted, next one.")),
+  },
+  /**
+   * A chat begun on an earlier day, asked on now: the turns stored before
+   * (e2e/seeded-chats.ts) never reach the model, so the first question
+   * asked since opens the script. Its answer a few paragraphs long, taller
+   * than a row the browser hasn't drawn yet but well inside the window;
+   * the month-end close at length, taller than the window (`closeAsked`).
+   */
+  answersAcrossDays: {
+    opener: "Let's go over the budget again, one line at a time.",
+    replies: Array.from(
+      { length: 40 },
+      () =>
+        (said: string): Answer =>
+          said.includes(closeAsked) ? says(monthEndClose) : says(budgetLines)
+    ),
   },
   /** An answer in blocks: a table, a formula, code and a diagram. */
   answersInBlocks: {

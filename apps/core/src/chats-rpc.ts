@@ -67,7 +67,6 @@ import { objectDrafted } from "./publish.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { requireNotStaff } from "./sharing.ts";
 import { watchEnds } from "./socket-watchers.ts";
 import { Subscription } from "./subscription.ts";
 import { followObject } from "./upstream.ts";
@@ -200,12 +199,14 @@ const listUpdateSchema = z.discriminatedUnion("kind", [
     kind: z.literal("first"),
     chats: z.array(listedChatSchema),
     archived: z.number(),
+    searchComplete: z.boolean(),
   }),
   z.object({
     kind: z.literal("changed"),
     chats: z.array(listedChatSchema),
     removed: z.array(z.string()),
     archived: z.number(),
+    searchComplete: z.boolean(),
   }),
 ]);
 
@@ -377,7 +378,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     if (make !== undefined) {
       requireBuilder(person);
       if (make.project !== undefined) {
-        requireNotStaff(person);
         await requireProjectRole(this.#env, person, make.project, "builder");
       }
     }

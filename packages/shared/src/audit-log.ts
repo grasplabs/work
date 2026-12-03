@@ -65,6 +65,9 @@ const typeRules: readonly {
   { action: "connector.tools.changed", type: "config" },
   { action: "connector.tool.blocked", type: "config" },
   { action: "connector.tool.unblocked", type: "config" },
+  // An admin, or a personal connection's owner, choosing what one of its
+  // tools may do in chats: Never, Read or Write (GRA-2383).
+  { action: "connection.tool.chosen", type: "config" },
   { action: "connector.moved", type: "config" },
   // An admin changing which tools a connected app allows (GRA-993).
   { action: "connection.tools", type: "config" },
@@ -133,8 +136,11 @@ const typeRules: readonly {
   // triggers, dropping an event it couldn't deliver, and starting or
   // stopping listening there, being refused it, or failing to read it.
   { action: "connection.events.read", type: "read" },
-  // An event dropped after its last try: a workflow it would have started
-  // didn't start.
+  // Connect dropping events no workflow will start on: a poll's events its
+  // connector left out, each not what its event declares (`not_declared`,
+  // with their `count`); a connection's events not taken before it was
+  // disconnected (`disconnected`, with their `count`); and one event core
+  // refused (`invalid`) or that ran out of deliveries (`attempts`).
   { action: "connection.events.dropped", type: "action" },
   { action: "connection.events", type: "config" },
   // Event sources (core's src/event-sources.ts): an admin reading the

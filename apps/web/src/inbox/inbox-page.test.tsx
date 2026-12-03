@@ -272,7 +272,7 @@ const shown = async ({
         chosen={item}
         items={inboxItems(
           waiting,
-          { role: "admin", staff: false, name: "Ada" },
+          { role: "admin", name: "Ada" },
           "2026-11-17T12:00:00.000Z"
         )}
         notLoaded={notLoaded}

@@ -53,7 +53,7 @@ describe(
               user.userId,
               removed.userId,
             ]),
-            activeMember(members.userId, ["admin"])
+            activeMember(env, members.userId, ["admin"])
           )
         );
 
@@ -72,7 +72,7 @@ describe(
         .select({ id: apps.id })
         .from(apps)
         .where(
-          and(inArray(apps.id, [mine, theirs]), openTo(apps.ownerId, mine))
+          and(inArray(apps.id, [mine, theirs]), openTo(env, apps.ownerId, mine))
         );
 
       expect(rows.map(({ id }) => id)).toStrictEqual([mine]);
@@ -104,7 +104,7 @@ describe(
         .where(
           and(
             inArray(appMembers.memberId, [shared.userId, unrelated.userId]),
-            openTo(appMembers.memberId, mine)
+            openTo(env, appMembers.memberId, mine)
           )
         );
 
@@ -146,7 +146,7 @@ describe(
         .where(
           and(
             inArray(teamMembers.userId, [inTeam.userId, unrelated.userId]),
-            openTo(teamMembers.userId, mine)
+            openTo(env, teamMembers.userId, mine)
           )
         );
 

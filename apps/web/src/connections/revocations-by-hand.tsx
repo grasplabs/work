@@ -25,8 +25,8 @@ import { SectionCard } from "./section-card.tsx";
 // connection was disconnected, or asked to connect again, connect revokes
 // its grant at the provider, trying again until the provider takes it
 // (connect's src/revocations.ts). One still refused after about a day, or
-// given up, is shown here to the company's admins (and Grasp's staff,
-// read-only), with what to do: remove Grasp's access at the app by hand.
+// given up, is shown here to the company's admins, with what to do:
+// remove Grasp's access at the app by hand.
 // A personal connection is named by its owner, never its account.
 
 /** The place to remove Grasp's access, as words with a link where one exists. */
@@ -176,9 +176,8 @@ const ToDoList = ({
 };
 
 /**
- * The revokes to make by hand, for admins and Grasp's staff: nothing at
- * all while there are none, or while they load; why, if they couldn't be
- * read.
+ * The revokes to make by hand, for admins: nothing at all while there are
+ * none, or while they load; why, if they couldn't be read.
  */
 export const RevocationsByHand = ({
   toDos,

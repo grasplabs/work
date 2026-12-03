@@ -84,13 +84,13 @@ const failedWith = (failures: readonly unknown[]): ChatMessage[] =>
 let root: Root | undefined;
 
 /** Someone signed in, as the app's frame knows them. */
-const signedIn = (role: Identity["role"], staff = false): Identity => ({
+const signedIn = (role: Identity["role"]): Identity => ({
   userId: "ada",
   email: "ada@acme.test",
   name: "Ada",
   role,
   teams: [],
-  staff,
+  staff: false,
   expiresAt: "2026-10-23T00:00:00.000Z",
 });
 
@@ -232,10 +232,9 @@ describe("a failed answer", () => {
     ).toStrictEqual([]);
   });
 
-  it("shows the way to connect an AI provider while none is, never an error: to Settings for the organization's own admin, who to ask for anyone else", async () => {
+  it("shows the way to connect an AI provider while none is, never an error: to Settings for the organization's admin, who to ask for anyone else", async () => {
     const admin = await noProviderFor(signedIn("admin"));
     const member = await noProviderFor(signedIn("user"));
-    const staff = await noProviderFor(signedIn("admin", true));
     // Models not set up at all: the same way out, never "have Grasp set them up".
     const unset = await noProviderFor(signedIn("admin"), unconfigured);
 
@@ -243,10 +242,11 @@ describe("a failed answer", () => {
     expect(admin.text).toContain("Connect an AI provider");
     expect(unset).toMatchObject({ alerts: 0, link: "Go to AI providers" });
     expect(unset.text).not.toContain("have Grasp");
-    for (const other of [member, staff]) {
-      expect(other).toMatchObject({ alerts: 0, link: null });
-      expect(other.text).toContain("Ask your admin to connect an AI provider.");
-    }
+    expect({
+      alerts: member.alerts,
+      link: member.link,
+      asks: member.text.includes("Ask your admin to connect an AI provider."),
+    }).toStrictEqual({ alerts: 0, link: null, asks: true });
   });
 
   it("still asks the question again once a provider is connected, without typing it again", async () => {
@@ -267,21 +267,14 @@ describe("a failed answer", () => {
     });
   });
 
-  it("says the AI provider is refusing the key, with the way to check or replace it for the organization's own admins and who to ask for anyone else", async () => {
+  it("says the AI provider is refusing the key, with the way to check or replace it for the organization's admins and who to ask for anyone else", async () => {
     const failed = failedWith(["model.provider_key_failed"]);
 
     const shown = {
       admin: await shownFor(failed, signedIn("admin")),
       member: await shownFor(failed, signedIn("user")),
-      staff: await shownFor(failed, signedIn("admin", true)),
     };
 
-    const askAdmin = {
-      said: [
-        "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.",
-      ],
-      links: [],
-    };
     expect(shown).toStrictEqual({
       admin: {
         said: [
@@ -289,8 +282,12 @@ describe("a failed answer", () => {
         ],
         links: ["/settings/ai-providers"],
       },
-      member: askAdmin,
-      staff: askAdmin,
+      member: {
+        said: [
+          "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.",
+        ],
+        links: [],
+      },
     });
   });
 

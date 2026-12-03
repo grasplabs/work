@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import Gateway from "../src/index.ts";
+import Gateway from "../src/connect.ts";
 
 // The connect gateway's threat model (GRA-1217), tried here against a
 // stand-in for the clients' dispatch namespace: no dispatch namespace runs

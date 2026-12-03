@@ -1,10 +1,9 @@
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { staffWindowOpen } from "@grasp-os/shared/deployment-config";
 import { roleSchema } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
@@ -15,23 +14,30 @@ import {
   teams,
   users,
 } from "../db/core/schema.ts";
-import { staffMayStay } from "../onboarding/gate.ts";
-import { reachesWorkspace } from "../session-check.ts";
 import { authFor, currentMembership, organizationId } from "./auth.ts";
 import { providerIds, signInConfig } from "./config.ts";
 import { isGuestNow } from "./guest-codes.ts";
+import { staffNow } from "./membership-sql.ts";
 
 /**
  * A member's reads as `memberOf` makes them, for one batch with others,
  * so what else is read is of the same snapshot of the database (core's
  * Brain module reads the shared connections' audiences so).
  */
-export const memberReads = (db: DrizzleD1Database, userId: string) =>
+export const memberReads = (
+  env: Pick<Env, "SIGN_IN">,
+  db: DrizzleD1Database,
+  userId: string
+) =>
   [
-    db
-      .select({ role: members.role })
-      .from(members)
-      .where(currentMembership(userId)),
+    // Their membership's role, or an admin's for one of Grasp's staff
+    // while the organization lets them in (membership-sql.ts `staffNow`).
+    db.select({ role: sql<string>`role`, staff: sql<number>`staff` }).from(
+      sql`(SELECT ${members.role} AS role, 0 AS staff FROM ${members}
+          WHERE ${currentMembership(userId)}
+          UNION ALL SELECT 'admin', 1 WHERE ${staffNow(env, userId)}
+          ORDER BY staff LIMIT 1)`
+    ),
     db
       .select({ id: teams.id, name: teams.name })
       .from(teamMembers)
@@ -51,13 +57,36 @@ export const memberReads = (db: DrizzleD1Database, userId: string) =>
  * no access.
  */
 export const memberRole = async (
-  database: D1Database,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   userId: string
 ): Promise<Role | undefined> => {
-  const [read] = memberReads(drizzle(database), userId);
+  const [read] = memberReads(env, drizzle(env.DB), userId);
   const [membership] = await read;
   const role = roleSchema.safeParse(membership?.role);
   return role.success ? role.data : undefined;
+};
+
+/**
+ * Whether `userId` is one of Grasp's staff (an account through the staff
+ * provider), whether or not they may be here now: for an audit event of
+ * what they did that is recorded later, from a row naming only them
+ * (`actorOf`).
+ */
+export const isStaffUser = async (
+  database: D1Database,
+  userId: string
+): Promise<boolean> => {
+  const row = await drizzle(database)
+    .select({ one: sql`1` })
+    .from(accounts)
+    .where(
+      and(
+        eq(accounts.userId, userId),
+        eq(accounts.providerId, providerIds.staff)
+      )
+    )
+    .get();
+  return row !== undefined;
 };
 
 /** A person's name as their account holds it, read now; `undefined` for none. */
@@ -75,10 +104,10 @@ export const accountNameOf = async (
 
 /** The teams of the organization a person is in, read now, by name. */
 export const teamsOf = async (
-  database: D1Database,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   userId: string
 ): Promise<Identity["teams"]> => {
-  const [, read] = memberReads(drizzle(database), userId);
+  const [, read] = memberReads(env, drizzle(env.DB), userId);
   return await read;
 };
 
@@ -98,15 +127,19 @@ export type Acting = Member & {
   via?: AgentProposer;
 };
 
-/** The member `userId`, from what `memberReads` read; `undefined` with no current membership. */
+/**
+ * The member `userId`, from what `memberReads` read, or one of Grasp's
+ * staff as an admin in no team; `undefined` with neither.
+ */
 export const memberFrom = (
   userId: string,
-  membership: readonly { role: string }[],
+  membership: readonly { role: string; staff: number }[],
   memberTeams: Identity["teams"]
 ): Member | undefined => {
-  const role = roleSchema.safeParse(membership[0]?.role);
+  const [read] = membership;
+  const role = roleSchema.safeParse(read?.role);
   return role.success
-    ? { userId, role: role.data, teams: memberTeams, staff: false }
+    ? { userId, role: role.data, teams: memberTeams, staff: read?.staff === 1 }
     : undefined;
 };
 
@@ -116,13 +149,34 @@ export const memberFrom = (
  * whoever acts on a member's behalf without their session (an agent).
  */
 export const memberOf = async (
-  database: D1Database,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   userId: string
 ): Promise<Member | undefined> => {
   // In one round trip, of one snapshot.
-  const db = drizzle(database);
-  const [membership, memberTeams] = await db.batch(memberReads(db, userId));
+  const db = drizzle(env.DB);
+  const [membership, memberTeams] = await db.batch(
+    memberReads(env, db, userId)
+  );
   return memberFrom(userId, membership, memberTeams);
+};
+
+/**
+ * `userId` as someone a thing may name to do or own something later (a
+ * decision's decider, whom a workflow, App or project is shared with, whom
+ * a wake-up works for): an active member's role; `"staff"` for one of
+ * Grasp's staff, who have no presence of their own in the company and so
+ * may be named for nothing, however they act now; `undefined` for anyone
+ * else. The one rule for every such naming.
+ */
+export const nameableRole = async (
+  env: Pick<Env, "DB" | "SIGN_IN">,
+  userId: string
+): Promise<Role | "staff" | undefined> => {
+  const member = await memberOf(env, userId);
+  if (member === undefined) {
+    return undefined;
+  }
+  return member.staff ? "staff" : member.role;
 };
 
 /**
@@ -133,57 +187,24 @@ export const memberOf = async (
  * `functionRoles`' to decide, as for their call itself.
  */
 export const appUserOf = async (
-  database: D1Database,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   userId: string
 ): Promise<(Member & Pick<Identity, "guest">) | undefined> => {
-  const member = await memberOf(database, userId);
+  const member = await memberOf(env, userId);
   if (member !== undefined) {
     return member;
   }
-  return (await isGuestNow({ DB: database }, userId))
+  return (await isGuestNow(env, userId))
     ? { userId, role: "user", teams: [], staff: false, guest: true }
     : undefined;
 };
 
 /**
- * A Grasp staff member's role now, from the sign-in config:
- * `undefined` once the staff window has closed, it no longer names the
- * Google Workspace they signed in through, the company's admin ended
- * staff access, or, with the onboarding scope, 7 days after Grasp's go
- * (all checked now, not only when they signed in).
- */
-export const staffRole = async (
-  env: Env,
-  userId: string
-): Promise<Role | undefined> => {
-  const config = signInConfig(env);
-  if (!(config?.staff?.google && staffWindowOpen(config, Date.now()))) {
-    return undefined;
-  }
-  const { scope, opened, google } = config.staff;
-  if (!(await staffMayStay(env, opened, scope))) {
-    return undefined;
-  }
-  const [account] = await drizzle(env.DB)
-    .select({ verifiedTenant: accounts.verifiedTenant })
-    .from(accounts)
-    .where(
-      and(
-        eq(accounts.userId, userId),
-        eq(accounts.providerId, providerIds.staff)
-      )
-    );
-  // Signed in through the Workspace the config names now (`hd`, kept at
-  // every sign-in): one that names another stops counting at once.
-  return account?.verifiedTenant === google.hostedDomain
-    ? config.staff.role
-    : undefined;
-};
-
-/**
- * Who a current session's person is, read now: a staff session's role
- * from the sign-in config, anyone else's from their membership.
- * `undefined` once they have neither.
+ * Who a current session's person is, read now (`memberOf`): a member, or
+ * one of Grasp's staff, an admin while the organization lets them in.
+ * `undefined` once they are neither, and for a session that isn't what it
+ * was signed in as: a staff session is a staff member's alone, and a
+ * member's session never stands for staff.
  *
  * A session for someone's interview alone is nobody's here (GRA-1790).
  *
@@ -192,11 +213,6 @@ export const staffRole = async (
  * added later included, answers a guest as nobody signed in. What is
  * open to guests is named in one place (guest-access.ts), which alone
  * reads their identity (`guestIdentity`).
- *
- * A staff session reaches the onboarding alone, whatever the config's
- * staff scope: Grasp's staff identity is for managing a deployment, never
- * for acting inside the client's workspace. A staff member who needs to
- * act there is added as a member and signs in as one, as anyone does.
  */
 export const sessionIdentity = async (
   env: Env,
@@ -215,31 +231,16 @@ export const sessionIdentity = async (
   if (session.interview) {
     return undefined;
   }
-  const person = {
-    userId: session.userId,
+  const member = await memberOf(env, session.userId);
+  if (member === undefined || member.staff !== session.staff) {
+    return undefined;
+  }
+  return {
+    ...member,
     email: session.email,
     name: session.name,
     expiresAt: session.expiresAt.toISOString(),
   };
-  if (session.staff) {
-    const role = await staffRole(env, session.userId);
-    if (role === undefined) {
-      return undefined;
-    }
-    return {
-      ...person,
-      role,
-      teams: [],
-      staff: true,
-      onboardingOnly: true,
-    };
-  }
-
-  const member = await memberOf(env.DB, session.userId);
-  if (member === undefined) {
-    return undefined;
-  }
-  return { ...person, ...member, staff: false };
 };
 
 /** A session, as `sessionIdentity` and `guestIdentity` read it. */
@@ -325,7 +326,7 @@ export const signedInSession = async (
  * Who a request comes from: the person behind its session cookie, with their
  * role and teams read now, from the database. Called on every request that
  * needs a person, so a revoked or expired session, a changed role, a
- * removal or a closed staff window takes effect on the next one; an open
+ * removal or staff access turned off takes effect on the next one; an open
  * RPC connection reads it again every few seconds (rpc.ts).
  * `undefined` means nobody is signed in.
  */
@@ -335,17 +336,4 @@ export const identify = async (
 ): Promise<Identity | undefined> => {
   const signedIn = await signedInSession(env, headers);
   return signedIn?.person;
-};
-
-/**
- * Who a request comes from, as `identify` says, for a route outside the
- * onboarding: `undefined` for Grasp staff, who reach the onboarding alone,
- * as for nobody signed in.
- */
-export const identifyFull = async (
-  env: Env,
-  headers: Headers
-): Promise<Identity | undefined> => {
-  const person = await identify(env, headers);
-  return person !== undefined && reachesWorkspace(person) ? person : undefined;
 };

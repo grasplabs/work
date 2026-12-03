@@ -140,6 +140,7 @@ export {
   attachmentsMetaKey,
   changeMetaKey,
   confirmedMetaKey,
+  droppedEventsMetaKey,
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,
@@ -167,6 +168,7 @@ export {
   outcomeUnknownMetaKey,
   pathMatches,
   provenanceMetaKey,
+  providerReasonIn,
   resourceMetaKey,
   stampHeader,
   stampMetaKey,
@@ -200,8 +202,6 @@ export {
   hostTemplateOf,
   requestHost,
 } from "./hosts.ts";
-export { addressesOf } from "./mail-addresses.ts";
-export type { Address } from "./mail-addresses.ts";
 export type {
   AccountLookup,
   DeclaredRights,

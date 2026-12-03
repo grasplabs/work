@@ -286,6 +286,19 @@ const useReadAgain = (): { busy: boolean; readAgain: () => void } => {
   };
 };
 
+/** What an unread section is titled: not set up, kept out, or not answering. */
+const titleOf = (
+  error: Extract<ClientAdmin, { state: "unreachable" }>["error"],
+  name: string
+): string => {
+  if (error === "not_deployed") {
+    return `${name} isn’t set up yet`;
+  }
+  return error === "staff_access_off"
+    ? `${name} has turned Grasp staff access off`
+    : `${name}’s Grasp didn’t answer`;
+};
+
 /**
  * Where a section would be, for an organization whose core didn't
  * answer: why, and what to do. Not set up yet, its Setup shows how far
@@ -305,9 +318,7 @@ const UnreadSection = ({
     <Empty>
       <EmptyHeader>
         <EmptyMedia icon={unset ? ClockIcon : CircleAlertIcon} variant="icon" />
-        <EmptyTitle level={2}>
-          {unset ? `${name} isn’t set up yet` : `${name}’s Grasp didn’t answer`}
-        </EmptyTitle>
+        <EmptyTitle level={2}>{titleOf(admin.error, name)}</EmptyTitle>
         <EmptyDescription>
           {section === "overview"
             ? `${unreadWhy(admin)} Its Setup shows what the admin itself knows, and what to do.`

@@ -164,6 +164,15 @@ export interface MessageScrollerItemProps {
    * @default false
    */
   scrollAnchor?: boolean;
+  /**
+   * The row stands beside what is read, never the row read itself: a day line, a way to earlier
+   * messages. Away from the end, the log holds the first row in view in place as rows above it
+   * change size, and steps over this one: rows drawn in under it (an earlier page that comes in
+   * after a day line it keeps) leave it where it was, so held, it held the log there while the
+   * row being read moved. It is laid out always, at its own size, never skipped out of view.
+   * @default false
+   */
+  aside?: boolean;
   /** Where it sits. */
   style?: LayoutStyle;
 }
@@ -344,6 +353,10 @@ const styles = stylex.create({
     contentVisibility: "auto",
     containIntrinsicSize: "auto 96px",
   },
+  // A row beside what is read, laid out always at its own size: it is small, so skipping it saves
+  // nothing, and drawn at its own size only once in view, instead of a row's estimate, it moved what
+  // is read where nothing can hold it (at the very top).
+  aside: { contentVisibility: "visible" },
   arriving: {
     animationName: { default: arrive, [REDUCED]: "none" },
     animationDuration: duration.ui,
@@ -1016,6 +1029,7 @@ export const MessageScrollerItem = ({
   children,
   messageId,
   scrollAnchor = false,
+  aside = false,
   style,
 }: MessageScrollerItemProps) => {
   const { key, arriving, anchorRef, anchors } = use(RowContext);
@@ -1033,7 +1047,13 @@ export const MessageScrollerItem = ({
       data-slot="message-scroller-item"
       data-message-id={messageId}
       data-scroll-anchor={scrollAnchor}
-      {...stylex.props(styles.item, arriving && styles.arriving, style)}
+      data-aside={aside || undefined}
+      {...stylex.props(
+        styles.item,
+        aside && styles.aside,
+        arriving && styles.arriving,
+        style
+      )}
     >
       {children}
     </div>

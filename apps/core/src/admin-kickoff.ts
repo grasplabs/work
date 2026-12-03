@@ -7,7 +7,6 @@ import {
   bytesOfBase64,
 } from "@grasp-os/shared/admin-kickoff";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { staffWindowOpen } from "@grasp-os/shared/deployment-config";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import {
   kickoffErrors,
@@ -16,17 +15,19 @@ import {
 import type { KickoffInput, KickoffView } from "@grasp-os/shared/kickoff";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
-import { onboardingErrors } from "@grasp-os/shared/onboarding";
+import {
+  orgSettingsErrors,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 import type { z } from "zod";
 
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
-import { signInConfig } from "./auth/config.ts";
 import { adminSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
-import { staffMayStay } from "./onboarding/gate.ts";
 import { readKickoff, transcriptOf } from "./onboarding/kickoff.ts";
 import { onboardingStore } from "./onboarding/store.ts";
+import { staffAccessOn } from "./staff-access.ts";
 
 // The kickoff brought in from Grasp's admin (GRA-1099,
 // `@grasp-os/shared/admin-kickoff`, which lists what can go wrong): the
@@ -35,23 +36,13 @@ import { onboardingStore } from "./onboarding/store.ts";
 //
 // - Only the admin's request signed for this purpose with this company's
 //   key reaches it (console-signed.ts); anything else is 401 or 403.
-// - Grasp's staff act here only while the company lets them in: its staff
-//   window is open and its admin hasn't ended staff access (as a staff
-//   session is checked, auth/identity.ts), and once more after the
-//   reading, which takes a while, before anything is kept.
+// - Grasp's staff act here only while the company lets them in
+//   (staff-access.ts), and once more after the reading, which takes a
+//   while, before anything is kept.
 // - The admin gets what it brought and the questions it left, never the
 //   words it rests on (`adminKickoffViewOf`).
 
 type AdminAsk = z.output<typeof adminKickoffRequestSchema>["ask"];
-
-/** Whether Grasp's staff may act in this company now, by its own sign-in config. */
-export const staffLetIn = async (env: Env): Promise<boolean> => {
-  const config = signInConfig(env);
-  if (!(config?.staff && staffWindowOpen(config, Date.now()))) {
-    return false;
-  }
-  return await staffMayStay(env, config.staff.opened, config.staff.scope);
-};
 
 /** The status a refused kickoff answers with: 503 for a reading to try again. */
 const kickoffStatus = (code: string): number =>
@@ -87,7 +78,7 @@ const save = async (
   const reading = await readKickoff(env, text, ask.locale, by);
   // The reading takes a while: the company may have ended Grasp's
   // access meanwhile. Nothing is kept unless they are still in.
-  if (!(await staffLetIn(env))) {
+  if (!(await staffAccessOn(env))) {
     return "shut_out";
   }
   return await store.saveKickoff(
@@ -166,11 +157,11 @@ export const adminKickoffResponse = async (
     log.info("admin.kickoff.refused", { reason: "staff_not_let_in" });
     return errorResponse(
       403,
-      onboardingErrors.create("onboarding.staff_only"),
+      orgSettingsErrors.create(staffAccessOffCode),
       requestId
     );
   };
-  if (!(await staffLetIn(env))) {
+  if (!(await staffAccessOn(env))) {
     return shutOut();
   }
   const by: AuditActor = {

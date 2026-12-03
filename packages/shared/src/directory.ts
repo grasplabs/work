@@ -285,7 +285,7 @@ export interface DirectoryGroupMapping {
 
 /**
  * The directory's groups as teams' source, over `/rpc`, for the
- * organization's admins only (never Grasp staff): an admin maps a group
+ * organization's admins only: an admin maps a group
  * of the Entra directory to a members' team, and the daily read places the
  * group's members in it.
  */

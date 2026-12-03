@@ -221,7 +221,7 @@ export interface ResourceBindingsReview {
 
 /**
  * An App's resource bindings, over `/rpc`. Approving and revoking are for
- * admins of the organization only, never Grasp staff or builders, and
+ * admins of the organization only, never builders, and
  * audited; listing is for admins and the App's builders.
  */
 export interface ResourceBindingsApi {

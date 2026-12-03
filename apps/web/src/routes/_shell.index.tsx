@@ -1,6 +1,6 @@
 import { chatPlanKinds } from "@grasp-os/shared/chat";
 import type { ChatPlanKind } from "@grasp-os/shared/chat";
-import { canBuild, isMemberAdmin } from "@grasp-os/shared/roles";
+import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { opportunityOf } from "../brain/opportunity-drafts.ts";
@@ -76,7 +76,7 @@ export const Route = createFileRoute("/_shell/")({
         ? undefined
         : loadFromCore(core, async (session) => await ideasOf(session, make)),
     opportunity:
-      opportunity === undefined || !isMemberAdmin(identity)
+      opportunity === undefined || !isAdmin(identity.role)
         ? undefined
         : loadFromCore(
             core,

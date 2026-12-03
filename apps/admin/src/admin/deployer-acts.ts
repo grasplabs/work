@@ -167,26 +167,6 @@ export const setSignInFn = createServerFn({ method: "POST" })
       await pipelineAct(context.accessToken, { kind: "setSignIn", ...data })
   );
 
-export const openStaffWindowFn = createServerFn({ method: "POST" })
-  .validator(actCommandSchemas.openStaffWindow)
-  .handler(
-    async ({ data, context }) =>
-      await pipelineAct(context.accessToken, {
-        kind: "openStaffWindow",
-        ...data,
-      })
-  );
-
-export const closeStaffWindowFn = createServerFn({ method: "POST" })
-  .validator(actCommandSchemas.closeStaffWindow)
-  .handler(
-    async ({ data, context }) =>
-      await pipelineAct(context.accessToken, {
-        kind: "closeStaffWindow",
-        ...data,
-      })
-  );
-
 export const setSealedSecretFn = createServerFn({ method: "POST" })
   .validator(actCommandSchemas.setSealedSecret)
   .handler(

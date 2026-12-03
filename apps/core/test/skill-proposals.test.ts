@@ -76,7 +76,7 @@ const pickyDefinition = (tail = "") =>
 /** Someone signed in with `role`, their API and who they act as. */
 const person = async (role: "admin" | "builder" | "user") => {
   const signed = await signedInApi(idp, role);
-  const by = await memberOf(env.DB, signed.userId);
+  const by = await memberOf(env, signed.userId);
   if (by === undefined) {
     throw new Error("Expected a member");
   }

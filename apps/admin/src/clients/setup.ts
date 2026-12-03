@@ -13,7 +13,6 @@ import type {
   ClientSetup,
   SetupSealedSecret,
   SetupWorker,
-  StaffWindowSetup,
 } from "@grasp-os/shared/deployer/organizations";
 import { eq } from "drizzle-orm";
 
@@ -26,15 +25,14 @@ import {
   clientSealedSecrets,
   clientWorkers,
 } from "../db/schema.ts";
-import { staffWindowOf } from "../deploy/core-config.ts";
-import { importedManifest } from "../deploy/release.ts";
+import { importedManifest, needsNewerAdmin } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import { bucketNames, databaseNames } from "../deploy/resources.ts";
 import { getProvisioning } from "../provision/queries.ts";
 import { listReleases } from "../releases/queries.ts";
 import { clientProgressOf } from "../rollout/progress.ts";
 import { secretsBehindOf } from "../rollout/shared-secrets.ts";
-import { isConfigPending, targetReleaseOf } from "../rollout/targets.ts";
+import { targetReleaseOf } from "../rollout/targets.ts";
 import {
   isWindowOpen,
   nextWindowOpening,
@@ -66,18 +64,26 @@ const movingFromOf = async (
   return row?.what === "release" ? (row.previous ?? null) : null;
 };
 
-/** Where client `provisioning` stands in its rollout, and what it ran before a deploy under way. */
+/**
+ * Where client `provisioning` stands in its rollout, and what it ran
+ * before a deploy under way. `waits` is whether the release it should run
+ * waits for the admin, as Setup read it (`targetOf`): read once, so
+ * "Should run" and "Where it is" agree.
+ */
 const standingOf = async (
   env: Env,
   provisioning: ProvisioningView,
-  deploy: ClientSetup["deploy"],
+  {
+    deploy,
+    waits,
+  }: { deploy: ClientSetup["deploy"]; waits: ReadonlyMap<string, boolean> },
   now: Date
 ): Promise<Pick<ClientSetup, "standing" | "movingFrom">> => {
   const { clientId, client } = provisioning;
   return {
     standing:
       client.status === "active"
-        ? await clientProgressOf(env, clientId, now)
+        ? await clientProgressOf(env, clientId, now, waits)
         : null,
     movingFrom:
       deploy?.status === "deploying"
@@ -157,23 +163,15 @@ const resourcesOf = async (
   };
 };
 
-/** Client `clientId`'s staff window, read now. */
-const staffWindowSetupOf = async (
+/** The release client `clientId` should run, and whether it waits for the admin to be updated. */
+const targetOf = async (
   db: AdminDatabase,
+  store: ManifestStore,
   clientId: string
-): Promise<StaffWindowSetup> => {
-  const [row] = await db
-    .select({ staffWindow: clients.staffWindow })
-    .from(clients)
-    .where(eq(clients.id, clientId));
-  const window = staffWindowOf(row?.staffWindow ?? null);
-  const open = window !== null && Date.parse(window.until) > Date.now();
-  return {
-    window,
-    open,
-    live:
-      open && !(await isConfigPending(db, clientId, new Date(window.opened))),
-  };
+): Promise<{ target: string | null; waits: boolean }> => {
+  const targeted = await targetReleaseOf(db, clientId);
+  const target = targeted?.releaseId ?? null;
+  return { target, waits: await needsNewerAdmin(db, store, target) };
 };
 
 /** Client `clientId`'s last deploy by the rollout pass. */
@@ -221,7 +219,7 @@ export const getClientSetup = async (
     listed,
     deploy,
     history,
-    staffWindow,
+    { target, waits },
   ] = await Promise.all([
     clientSettings(db, clientId),
     sealedSecretsOf(db, clientId),
@@ -229,9 +227,8 @@ export const getClientSetup = async (
     listReleases(db),
     deployOf(db, clientId),
     clientHistory(db, clientId),
-    staffWindowSetupOf(db, clientId),
+    targetOf(db, env.RELEASES, clientId),
   ]);
-  const target = await targetReleaseOf(db, clientId);
   // Core's release is the one its people meet.
   const runs =
     workers.find(({ worker }) => worker === "core")?.releaseId ?? null;
@@ -253,7 +250,6 @@ export const getClientSetup = async (
         ? null
         : daysUntil(settings.teamsBot.secretExpiresOn, new Date()),
     configPending: settings?.configPending ?? false,
-    staffWindow,
     sealedSecrets,
     workers,
     resources: await resourcesOf(db, env.RELEASES, runs),
@@ -264,8 +260,14 @@ export const getClientSetup = async (
     newestReleaseId: listed.releases[0]?.id ?? null,
     moreReleases:
       listed.releases.length > setupReleaseLimit || listed.older !== null,
-    target: target?.releaseId ?? null,
-    ...(await standingOf(env, provisioning, deploy, now)),
+    target,
+    targetWaitsForAdmin: waits,
+    ...(await standingOf(
+      env,
+      provisioning,
+      { deploy, waits: new Map(target === null ? [] : [[target, waits]]) },
+      now
+    )),
     readAt: now,
     maintenance: maintenanceOf(
       account,

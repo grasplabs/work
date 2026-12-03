@@ -3,7 +3,7 @@ import type {
   AiProvidersListing,
   ProviderTrouble,
 } from "@grasp-os/shared/ai-providers";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   Alert,
@@ -22,15 +22,15 @@ import { readWithin } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { formatSince } from "../format.ts";
 
-// What the organization's own admins see over every page while one of its
+// What the organization's admins see over every page while one of its
 // AI providers fails its calls, worded by what was seen, by HTTP class
 // only, never a guess at why (`ProviderTrouble`, from the gateway's
 // provider health through `aiProviders.list`): it refuses the key, it
 // isn't answering (an outage, most often), or it is limiting requests. No
 // call has worked since. Chats fall back to the organization's backup
 // model where it has one; workflow runs wait. The banner goes once a call
-// works again, or the key is replaced. Members and Grasp staff never see
-// it: only the organization's admins can change a key or a provider.
+// works again, or the key is replaced. Members never see it: only the
+// organization's admins can change a key or a provider.
 
 /** How often the banner asks again how the providers fare, in ms. */
 const refreshMs = 60_000;
@@ -145,14 +145,14 @@ export const providersOf =
 /**
  * The failing providers `identity` is shown, read before the page shows.
  * Unread (undefined), which leaves it to the banner, for anyone but the
- * organization's own admins (the banner reads at once should they become
+ * organization's admins (the banner reads at once should they become
  * one while on the page) and when core doesn't answer in time.
  */
 export const failingUpFront = async (
   identity: Identity,
   providers: () => Promise<AiProvidersListing>
 ): Promise<FailingProvider[] | undefined> => {
-  if (!isMemberAdmin(identity)) {
+  if (!isAdmin(identity.role)) {
     return undefined;
   }
   try {
@@ -165,7 +165,7 @@ export const failingUpFront = async (
 /**
  * A banner across the top of the page's card (Damsko's Alert, as a
  * banner), for each AI provider whose calls fail,
- * for the organization's own admins; nothing for anyone else, or while
+ * for the organization's admins; nothing for anyone else, or while
  * every key works.
  */
 export const AiKeyBanner = ({
@@ -186,7 +186,7 @@ export const AiKeyBanner = ({
   failing?: FailingProvider[];
 }) => {
   const [failing, setFailing] = useState<FailingProvider[]>(readBefore ?? []);
-  const shown = isMemberAdmin(identity);
+  const shown = isAdmin(identity.role);
   // As it was mounted: the shell hands it over once, as it is entered.
   const readAtMount = useRef(readBefore !== undefined);
   useEffect(() => {

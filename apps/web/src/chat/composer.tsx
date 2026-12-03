@@ -49,7 +49,7 @@ import type { ReactNode } from "react";
 
 import { makerMark } from "../frame/brands.ts";
 import { useNarrow } from "../onboarding/use-narrow.ts";
-import { useMemberAdmin } from "../use-member-admin.ts";
+import { useAdmin } from "../use-admin.ts";
 import { DictationHeard } from "../voice/dictation-heard.tsx";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { FileCards } from "./chat-files.tsx";
@@ -778,7 +778,7 @@ export const Composer = ({
   const failed = heldFailure ?? failure;
   const note = noteOf(dictation.problem ?? failed, reconnecting);
   const typed = text.trim() !== "";
-  const canConnect = useMemberAdmin();
+  const canConnect = useAdmin();
   const answerer = (
     <Answerer
       effort={effort}

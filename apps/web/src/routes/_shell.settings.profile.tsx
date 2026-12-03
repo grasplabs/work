@@ -1,4 +1,4 @@
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { FieldGroup } from "@grasp-os/ui/components/field";
 import {
@@ -126,7 +126,7 @@ const Profile = () => {
         )}
         <EmailRow email={identity.email} role={roleLabel(identity.role)} />
         <LanguageRow />
-        {isMemberAdmin(identity) ? null : (
+        {isAdmin(identity.role) ? null : (
           <FactRow label={t`Teams`}>
             {identity.teams.length === 0 ? (
               <Trans>No teams</Trans>

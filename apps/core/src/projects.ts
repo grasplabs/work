@@ -85,7 +85,7 @@ import { projectBuiltBySql, projectStillBuiltSql } from "./project-sql.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { memberEntry, requireNotStaff, requireSharable } from "./sharing.ts";
+import { memberEntry, requireSharable } from "./sharing.ts";
 import { shareWorkflowResource } from "./workflow-members.ts";
 import {
   listWorkflowResources,
@@ -124,8 +124,6 @@ import {
 // - A project's name leaking: a project isn't there for anyone not in it
 //   (`project.not_found`), and an item's sharing list names its project row
 //   only to people in the project.
-// - Grasp staff deciding whom a client's data reaches: they change no
-//   project, as they share nothing.
 //
 // Every change is audited in the batch that makes it, naming the project
 // by ID, never its name or description: the log holds no content.
@@ -449,7 +447,7 @@ const membersPage = async (
         or(
           and(
             eq(projectMembers.memberType, "person"),
-            activeMember(projectMembers.memberId)
+            activeMember(env, projectMembers.memberId)
           ),
           and(eq(projectMembers.memberType, "team"), isNotNull(teams.id))
         ),
@@ -610,7 +608,6 @@ export const createProject = async (
   by: Identity,
   input: unknown
 ): Promise<ProjectSummary> => {
-  requireNotStaff(by);
   // Only someone whose role builds makes a project, as an App: its builders
   // decide whom what is shared with it reaches (project-access.ts).
   requireBuilder(by);
@@ -670,6 +667,7 @@ const guarded = async <T>(
  * their call was under way changes nothing. It changes no row's data.
  */
 const stillBuilds = (
+  env: Pick<Env, "SIGN_IN">,
   db: ReturnType<typeof drizzle>,
   id: string,
   by: Identity
@@ -677,7 +675,7 @@ const stillBuilds = (
   db
     .update(projects)
     .set({
-      name: sql`CASE WHEN ${projectBuiltBySql(id, by.userId)} THEN ${projects.name} ELSE NULL END`,
+      name: sql`CASE WHEN ${projectBuiltBySql(env, id, by.userId)} THEN ${projects.name} ELSE NULL END`,
     })
     .where(eq(projects.id, id));
 
@@ -688,7 +686,6 @@ export const updateProject = async (
   id: unknown,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const changes = projectErrors.parse(
     "project.invalid",
@@ -701,7 +698,7 @@ export const updateProject = async (
   const db = drizzle(env.DB);
   await guarded(env, project.id, by, async () => {
     await auditedBatch(env, db, [
-      stillBuilds(db, project.id, by),
+      stillBuilds(env, db, project.id, by),
       db.update(projects).set(set).where(eq(projects.id, project.id)),
       outboxedIfChanged(
         db,
@@ -736,7 +733,6 @@ export const removeProject = async (
   by: Identity,
   id: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const db = drizzle(env.DB);
   // Counted just before the deletion: an item or member added in between
@@ -759,7 +755,7 @@ export const removeProject = async (
     by,
     async () =>
       await auditedBatch(env, db, [
-        stillBuilds(db, project.id, by),
+        stillBuilds(env, db, project.id, by),
         // Read before the shares go: the Apps whose pages look again.
         revocationsOf(db, appsSharedWithProject(project.id), null, sql`1 = 1`),
         nextGenerationWhere(db, workflowsSharedWithProject(project.id)),
@@ -810,7 +806,6 @@ export const addProjectMember = async (
   id: unknown,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const member = projectErrors.parse(
     "project.invalid",
@@ -834,7 +829,7 @@ export const addProjectMember = async (
         // Only while the project is there and still theirs to build:
         // otherwise NULL, which fails the batch, so an add racing a
         // deletion or a demotion writes nothing.
-        projectId: projectStillBuiltSql(project.id, by.userId),
+        projectId: projectStillBuiltSql(env, project.id, by.userId),
         memberType: member.type,
         memberId: member.id,
         role: member.role,
@@ -875,7 +870,6 @@ export const removeProjectMember = async (
   id: unknown,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const member = projectErrors.parse(
     "project.invalid",
@@ -906,7 +900,7 @@ export const removeProjectMember = async (
     by,
     async () =>
       await auditedBatch(env, db, [
-        stillBuilds(db, project.id, by),
+        stillBuilds(env, db, project.id, by),
         db.delete(projectMembers).where(memberRowOf(project.id, member)),
         outboxedEventWhere(db, event, sql`changes() > 0`),
         revocationsOf(
@@ -930,7 +924,6 @@ export const projectShareCandidates = async (
   by: Identity,
   id: unknown
 ): Promise<ProjectShareCandidates> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const db = drizzle(env.DB);
   // Who is in it already, its owner included, isn't offered: adding them
@@ -1060,7 +1053,6 @@ export const fileItem = async (
   id: unknown,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const { item, share } = projectErrors.parse(
     "project.invalid",
@@ -1088,7 +1080,7 @@ export const fileItem = async (
       .values({
         // Only while the project is there and still theirs to build:
         // otherwise NULL, which fails the batch.
-        projectId: projectStillBuiltSql(project.id, by.userId),
+        projectId: projectStillBuiltSql(env, project.id, by.userId),
         itemType: ref.type,
         // Only while the item is still there: one removed or deleted
         // since it was opened, after its cleanup ran, would otherwise
@@ -1143,7 +1135,6 @@ export const makeInProject = async <Made>(
   if (project === undefined) {
     return await make();
   }
-  requireNotStaff(by);
   await requireProjectRole(env, by, project, "builder");
   const made = await make();
   await fileItem(env, by, project, {
@@ -1165,7 +1156,6 @@ export const unfileItem = async (
   id: unknown,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const { project } = await requireProjectRole(env, by, id, "builder");
   const item = projectErrors.parse(
     "project.invalid",
@@ -1203,7 +1193,7 @@ export const unfileItem = async (
     if (before === undefined) {
       await guarded(env, project.id, by, async () => {
         await auditedBatch(env, db, [
-          stillBuilds(db, project.id, by),
+          stillBuilds(env, db, project.id, by),
           unfiled,
           unfiledEntry,
         ]);
@@ -1221,7 +1211,7 @@ export const unfileItem = async (
     );
     await guarded(env, project.id, by, async () => {
       await auditedBatch(env, db, [
-        stillBuilds(db, project.id, by),
+        stillBuilds(env, db, project.id, by),
         unfiled,
         unfiledEntry,
         db.delete(workflowResourceMembers).where(ofProject),
@@ -1244,7 +1234,7 @@ export const unfileItem = async (
   if (before === undefined) {
     await guarded(env, project.id, by, async () => {
       await auditedBatch(env, db, [
-        stillBuilds(db, project.id, by),
+        stillBuilds(env, db, project.id, by),
         unfiled,
         unfiledEntry,
       ]);
@@ -1266,7 +1256,7 @@ export const unfileItem = async (
     by,
     async () =>
       await auditedBatch(env, db, [
-        stillBuilds(db, project.id, by),
+        stillBuilds(env, db, project.id, by),
         unfiled,
         unfiledEntry,
         db.delete(appMembers).where(ofProject),

@@ -1,4 +1,4 @@
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { AppShellNavRow } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
 import { Badge } from "@grasp-os/ui/components/badge";
@@ -190,7 +190,7 @@ export const useBrainSection = (
             ZapIcon,
             "/brain/skills"
           ),
-          ...(isMemberAdmin(identity)
+          ...(isAdmin(identity.role)
             ? [
                 page(
                   t({

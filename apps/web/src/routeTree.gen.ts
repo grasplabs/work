@@ -15,7 +15,6 @@ import { Route as GuestRouteImport } from './routes/guest'
 import { Route as InterviewRouteImport } from './routes/interview'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
-import { Route as StaffRouteImport } from './routes/staff'
 import { Route as WaitingRouteImport } from './routes/waiting'
 import { Route as ShellIndexRouteImport } from './routes/_shell.index'
 import { Route as ShellSplatRouteImport } from './routes/_shell.$'
@@ -94,11 +93,6 @@ const SetupRoute = SetupRouteImport.update({
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const StaffRoute = StaffRouteImport.update({
-  id: '/staff',
-  path: '/staff',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WaitingRoute = WaitingRouteImport.update({
@@ -364,7 +358,6 @@ export interface FileRoutesByFullPath {
   '/interview': typeof InterviewRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
-  '/staff': typeof StaffRoute
   '/waiting': typeof WaitingRoute
   '/$': typeof ShellSplatRoute
   '/brain': typeof ShellBrainRouteWithChildren
@@ -421,7 +414,6 @@ export interface FileRoutesByTo {
   '/interview': typeof InterviewRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
-  '/staff': typeof StaffRoute
   '/waiting': typeof WaitingRoute
   '/$': typeof ShellSplatRoute
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
@@ -479,7 +471,6 @@ export interface FileRoutesById {
   '/interview': typeof InterviewRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
-  '/staff': typeof StaffRoute
   '/waiting': typeof WaitingRoute
   '/_shell/$': typeof ShellSplatRoute
   '/_shell/brain': typeof ShellBrainRouteWithChildren
@@ -540,7 +531,6 @@ export interface FileRouteTypes {
     | '/interview'
     | '/setup'
     | '/sign-in'
-    | '/staff'
     | '/waiting'
     | '/$'
     | '/brain'
@@ -597,7 +587,6 @@ export interface FileRouteTypes {
     | '/interview'
     | '/setup'
     | '/sign-in'
-    | '/staff'
     | '/waiting'
     | '/$'
     | '/connect-microsoft'
@@ -654,7 +643,6 @@ export interface FileRouteTypes {
     | '/interview'
     | '/setup'
     | '/sign-in'
-    | '/staff'
     | '/waiting'
     | '/_shell/$'
     | '/_shell/brain'
@@ -714,7 +702,6 @@ export interface RootRouteChildren {
   InterviewRoute: typeof InterviewRoute
   SetupRoute: typeof SetupRoute
   SignInRoute: typeof SignInRoute
-  StaffRoute: typeof StaffRoute
   WaitingRoute: typeof WaitingRoute
   DecisionsDecisionRoute: typeof DecisionsDecisionRoute
   AppsAppDraftRoute: typeof AppsAppDraftRouteWithChildren
@@ -763,13 +750,6 @@ declare module '@tanstack/react-router' {
       path: '/sign-in'
       fullPath: '/sign-in'
       preLoaderRoute: typeof SignInRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/staff': {
-      id: '/staff'
-      path: '/staff'
-      fullPath: '/staff'
-      preLoaderRoute: typeof StaffRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/waiting': {
@@ -1282,7 +1262,6 @@ const rootRouteChildren: RootRouteChildren = {
   InterviewRoute: InterviewRoute,
   SetupRoute: SetupRoute,
   SignInRoute: SignInRoute,
-  StaffRoute: StaffRoute,
   WaitingRoute: WaitingRoute,
   DecisionsDecisionRoute: DecisionsDecisionRoute,
   AppsAppDraftRoute: AppsAppDraftRouteWithChildren,

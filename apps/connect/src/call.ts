@@ -10,7 +10,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import { connectErrors } from "@grasp-os/shared/connect";
+import { connectErrors, toolClassOf } from "@grasp-os/shared/connect";
 import type {
   ConnectCall,
   ConnectResult,
@@ -78,6 +78,12 @@ import {
   withProvenance,
 } from "./policy.ts";
 import { markIfGrantLacks, pauseFor } from "./tokens.ts";
+import {
+  asChosen,
+  onlyReads,
+  requireChosen,
+  requireSuiteUnblocked,
+} from "./tool-choices.ts";
 
 /** What a call's server is used for: calling its tool. */
 type CallServer = Pick<McpServer, "call">;
@@ -331,10 +337,23 @@ const actionFor = async (
   if (isNeverTool(action)) {
     throw connectErrors.create("connect.never");
   }
+  // The chat's agent's call of a connector's or a suite's tool goes by the
+  // choice stored for it now (tool-choices.ts): refused before anything
+  // is sent when nobody chose one, or it is Never; a suite's once its
+  // release is found to declare it, a connector's after its admin's block.
+  const chosenNow = async () =>
+    await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
     const native = nativeAction(connection, action);
+    // An admin's block on the suite is the last word, whoever calls.
+    await requireSuiteUnblocked(env.DB, connection, action);
+    const chosen = await chosenNow();
     return {
-      tool: native.tool,
+      tool: asChosen(
+        native.tool,
+        chosen,
+        onlyReads(toolClassOf(native.declared))
+      ),
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
       release: await nativeRelease(native.connector),
@@ -370,15 +389,16 @@ const actionFor = async (
   }
   if (connection.serverKind === "connector") {
     // A tool its server lists now, taken to be what the rules make of it.
-    const { tool, open } = await connectorAction(
+    const { tool, choice, open } = await connectorAction(
       env,
       connection,
       action,
-      claims.toolClass
+      claims.toolClass,
+      chosenNow
     );
     // A remote server's call of unknown outcome is never recovered.
     return {
-      tool,
+      tool: asChosen(tool, choice),
       recovery: "none",
       release: null,
       takesFiles: false,
@@ -806,9 +826,15 @@ const sendClaimed = async (
     );
   } catch (error) {
     // Refused by connect itself before anything went out (a tool an admin
-    // blocked meanwhile, mcp-connectors.ts): nothing was sent, so the key
+    // blocked meanwhile, set to Never, or chosen otherwise than the call
+    // was prepared under: mcp-connectors.ts): nothing was sent, so the key
     // is free, as for a call that did nothing (below).
-    if (connectErrors.codeOf(error) === "connect.tool_blocked") {
+    const refusal = connectErrors.codeOf(error);
+    if (
+      refusal === "connect.tool_blocked" ||
+      refusal === "connect.tool_off" ||
+      refusal === "connect.class_changed"
+    ) {
       await (recovering ? store.spend() : store.release());
       throw error;
     }

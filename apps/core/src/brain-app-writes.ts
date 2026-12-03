@@ -100,7 +100,7 @@ const appRoleNow = async (
   app: AppId,
   sources?: AppSources
 ): Promise<MemberRole | undefined> => {
-  const member = await memberOf(env.DB, personId);
+  const member = await memberOf(env, personId);
   if (member === undefined) {
     return undefined;
   }

@@ -7,10 +7,26 @@ export default defineProject({
   plugins: [
     cloudflareTest({
       // No dispatch namespace runs locally: the tests give the gateway a
-      // stand-in for it (test/gateway.test.ts).
+      // stand-in for it (test/gateway.test.ts). The mail's bindings are
+      // local ones (test/mail.test.ts): Email Sending keeps what it
+      // is given, and the rate limit lets one mail a minute through.
       miniflare: {
         compatibilityDate: "2026-09-15",
         compatibilityFlags: [],
+        bindings: { STAGE: "staging" },
+        ratelimits: {
+          MAIL_LIMIT: { namespace_id: "1", simple: { limit: 1, period: 60 } },
+        },
+        email: {
+          send_email: [
+            {
+              name: "MAIL",
+              allowed_sender_addresses: [
+                "onboarding@mail.staging.joingrasp.app",
+              ],
+            },
+          ],
+        },
       },
       main: "./src/index.ts",
     }),

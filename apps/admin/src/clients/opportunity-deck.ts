@@ -28,6 +28,10 @@ import type {
   AdminDeckRequest,
   AdminDeckView,
 } from "@grasp-os/shared/opportunity-deck";
+import {
+  olderStaffOutCode,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
@@ -47,12 +51,15 @@ export const deckInputSchema = z.object({
  * Why the deck couldn't be asked for or read, as the page words it:
  * - `not_deployed`: the company has no core to ask yet;
  * - `shut_out`: the company keeps Grasp's staff out now;
+ * - `older_release`: its core, of a release before the switch, keeps
+ *   Grasp's staff out while no staff window is open;
  * - `refused`: its core turned the request away;
  * - `not_answered`: the request failed or took too long.
  */
 export type DeckRefusal =
   | "not_deployed"
   | "shut_out"
+  | "older_release"
   | "refused"
   | "not_answered";
 
@@ -122,8 +129,11 @@ export const askDeck = async (
         );
         if (!response.ok) {
           const code = await codeOf(response);
-          if (code === "onboarding.staff_only") {
+          if (code === staffAccessOffCode) {
             return refusal("shut_out");
+          }
+          if (code === olderStaffOutCode) {
+            return refusal("older_release");
           }
           return refusal(
             response.status === 401 || response.status === 403

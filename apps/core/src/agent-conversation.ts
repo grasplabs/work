@@ -463,6 +463,13 @@ export class AgentConversation {
   /** Settles once the last Harness dropped has closed: none opens over it. */
   #lastClosed: Promise<unknown> = Promise.resolve();
 
+  /**
+   * Settles once pi's open in its block (`#open`) ends: no viewer opens
+   * beside it (`#viewer`), as the two wait on each other until the block
+   * resets the object.
+   */
+  #inBlock: Promise<unknown> = Promise.resolve();
+
   /** Set as `erase` begins: the object takes nothing from then on. */
   erasing = false;
 
@@ -771,16 +778,16 @@ export class AgentConversation {
 
   /**
    * Decides held App call `id` once (`ChatHeldCalls.decide`), recorded as
-   * `personId`'s: anything else answers `agent.held_call_not_found`.
+   * `person`'s: anything else answers `agent.held_call_not_found`.
    */
   async decideHeldAppCall(
-    personId: string,
+    person: { userId: string; staff: boolean },
     via: ChatChannel,
     id: string,
     decision: { confirm: true; requestHash: string } | { confirm: false },
     now: number
   ): Promise<HeldAppCallRow> {
-    await this.ownedBy(personId, via);
+    await this.ownedBy(person.userId, via);
     await this.#lapseHeld(now);
     // Never carried out with what an erasure took (`#dropErasedCopies`),
     // nor once its person's object no longer holds the chat.
@@ -790,7 +797,7 @@ export class AgentConversation {
     }
     this.stillHere();
     const decided = this.#ctx.storage.transactionSync(() =>
-      this.#held.decide(personId, id, decision, (entry) => {
+      this.#held.decide(person, id, decision, (entry) => {
         this.#outboxEntry(entry);
       })
     );
@@ -1453,7 +1460,7 @@ export class AgentConversation {
     const readable = this.#readableOf(rows);
     const active = await this.#checked(
       "chat.person_unchecked",
-      async () => await memberRole(this.#env.DB, personId)
+      async () => await memberRole(this.#env, personId)
     );
     // A person no longer a member reads nothing: every run that read
     // anything goes unsent, unchecked, and the turn stops for them
@@ -2195,6 +2202,18 @@ export class AgentConversation {
       if (this.erasing || (await this.factsOrNone()) === undefined) {
         throw agentErrors.create("agent.chat_not_found");
       }
+      // Never opened beside pi's own open in its block, which takes no
+      // read: after it, pi may be open. Another block can begin while this
+      // waits for one, so it waits again until none began meanwhile, and
+      // then takes the viewer with nothing awaited in between.
+      while (this.#current === undefined && this.#viewer === undefined) {
+        const block = this.#inBlock;
+        // oxlint-disable-next-line no-await-in-loop -- one block after another
+        await block;
+        if (this.#inBlock === block) {
+          break;
+        }
+      }
       if (this.#current !== undefined) {
         return await this.#current.shown(range, limit);
       }
@@ -2335,7 +2354,27 @@ export class AgentConversation {
     if (this.erased()) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    const opened = await this.#ctx.blockConcurrencyWhile(
+    // A viewer a page began opening before (`#viewer`) opens first,
+    // outside the block: one beside the open in the block waited with it
+    // until the block reset the object. None begins while the block runs
+    // (`#inBlock`).
+    // Each viewer that began while this waited for the one before, until
+    // none began meanwhile; the block then starts with nothing awaited in
+    // between.
+    for (
+      let viewer = this.#viewer, waited: Viewer | undefined;
+      viewer !== undefined && viewer !== waited;
+      viewer = this.#viewer
+    ) {
+      waited = viewer;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one viewer after another
+        await viewer.opened;
+      } catch {
+        // A viewer that failed to open holds nothing.
+      }
+    }
+    const block = this.#ctx.blockConcurrencyWhile(
       async (): Promise<{ harness: ChatHarness } | { error: unknown }> => {
         // Counted before it can fail, by a throw or by a reset; and a
         // fallback set first, at the backoff should this open fail too: an
@@ -2375,6 +2414,14 @@ export class AgentConversation {
         return { harness };
       }
     );
+    this.#inBlock = (async () => {
+      try {
+        await block;
+      } catch {
+        // The open's own to answer, below.
+      }
+    })();
+    const opened = await block;
     try {
       if ("error" in opened) {
         throw opened.error;

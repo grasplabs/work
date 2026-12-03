@@ -118,6 +118,9 @@ const companySystem = (): void => {
         "DELETE FROM connection_tokens WHERE connection_id IN (SELECT id FROM connections WHERE provider IN ('sample-erp', 'sample-cookie'))"
       ),
       env.DB.prepare(
+        "DELETE FROM connection_tool_choices WHERE connection_id IN (SELECT id FROM connections WHERE provider IN ('sample-erp', 'sample-cookie'))"
+      ),
+      env.DB.prepare(
         "DELETE FROM connections WHERE provider IN ('sample-erp', 'sample-cookie')"
       ),
     ]);
@@ -209,15 +212,12 @@ describe("a shared connection reached through the company network", () => {
     });
   });
 
-  it("CN-A: is refused to a member, to a person's own connection, and to staff, and nothing is sent", async () => {
+  it("CN-A: is refused to a member and to a person's own connection, and nothing is sent", async () => {
     const member = someone("user");
     const results = {
       member: await outcome(connectErp(member, { companyNetwork: address })),
       personal: await outcome(
         connectErp(admin(), { scope: "personal", companyNetwork: address })
-      ),
-      staff: await outcome(
-        connectErp({ ...admin(), staff: true }, { companyNetwork: address })
       ),
       notAnAddress: await outcome(
         connectErp(admin(), { companyNetwork: `${address}/api` })
@@ -236,7 +236,6 @@ describe("a shared connection reached through the company network", () => {
     }).toStrictEqual({
       member: "role.forbidden",
       personal: "connection.invalid",
-      staff: "connection.staff_not_allowed",
       notAnAddress: "connection.invalid",
       company: [],
       internet: [],

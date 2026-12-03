@@ -1,4 +1,4 @@
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { readWithin } from "./core-connection.ts";
@@ -54,14 +54,14 @@ export const heldWhileOnboarding = ({
   behind,
 }: {
   path: string;
-  identity: Pick<Identity, "role" | "staff" | "onboardingOnly">;
+  identity: Pick<Identity, "role">;
   /** Whether the onboarding is behind the company, as core says. */
   behind: boolean;
 }): "/setup" | "/waiting" | null => {
   if (behind) {
     return null;
   }
-  if (!isMemberAdmin(identity) || identity.onboardingOnly === true) {
+  if (!isAdmin(identity.role)) {
     return "/waiting";
   }
   return path === interviewsSettings ? null : "/setup";

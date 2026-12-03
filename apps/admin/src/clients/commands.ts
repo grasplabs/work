@@ -27,6 +27,10 @@ import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
+import {
+  olderStaffOutCode,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
@@ -60,6 +64,8 @@ export const commandInputSchema = z.object({
  * Why a command wasn't applied, as the page words it:
  * - `not_deployed`: the company has no core to deliver it to yet;
  * - `shut_out`: the company keeps Grasp's staff out now;
+ * - `older_release`: its core, of a release before the switch, keeps
+ *   Grasp's staff out while no staff window is open;
  * - `refused`: its core turned the delivery away;
  * - `pending`: the same command is being applied right now;
  * - one of the onboarding's own codes, for a change it refused as it stands;
@@ -68,6 +74,7 @@ export const commandInputSchema = z.object({
 export type CommandRefusal =
   | "not_deployed"
   | "shut_out"
+  | "older_release"
   | "refused"
   | "pending"
   | "onboarding.no_link"
@@ -105,8 +112,11 @@ const isOnboardingCode = (code: string): code is CommandRefusal =>
 
 /** Why core refused, in the page's terms, from its status and code. */
 const refusalOf = (status: number, code: string | null): CommandRefusal => {
-  if (code === "onboarding.staff_only") {
+  if (code === staffAccessOffCode) {
     return "shut_out";
+  }
+  if (code === olderStaffOutCode) {
+    return "older_release";
   }
   if (code === "admin.command_pending") {
     return "pending";

@@ -201,11 +201,12 @@ export interface ClientProgress {
   /** Why its last deploy failed, as a code; null unless it did. */
   error: string | null;
   /**
-   * Why the pass tries it again by itself though its last deploy of its
-   * release failed: a platform fault (a 429), or that deploy wasn't this
-   * rollout's. It waits, not failed. Null otherwise.
+   * Why it waits though the pass would deploy it: its release needs a newer
+   * admin (`waits_for_admin`), or the pass tries it again by itself though
+   * its last deploy of its release failed: a platform fault (a 429), or
+   * that deploy wasn't this rollout's. It waits, not failed. Null otherwise.
    */
-  retrying: "platform_fault" | "outside_rollout" | null;
+  retrying: "waits_for_admin" | "platform_fault" | "outside_rollout" | null;
 }
 
 /** A channel's current rollout, as the status screens show it. */
@@ -248,6 +249,12 @@ export interface ChannelProgress {
   following: number;
   /** Whether its rollout halted: nothing new starts until staff resume it. */
   halted: boolean;
+  /**
+   * Whether its release needs a newer admin (its core reads a newer shape
+   * of the config than the admin writes): its rollout waits, starting
+   * nothing, until the admin is updated.
+   */
+  waitsForAdmin: boolean;
   clients: ClientProgress[];
   /** The releases it may be set to, newest first; `back` for one it had before. */
   promotable: { releaseId: string; back: boolean }[];

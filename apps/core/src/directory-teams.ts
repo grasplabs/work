@@ -412,6 +412,7 @@ const replacement = alias(teamMembers, "replacement");
  * (`keptIn`).
  */
 export const placementStatements = (
+  env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   kind: DirectoryKind,
   placement: Placement,
@@ -439,7 +440,7 @@ export const placementStatements = (
   // A tie names an active member, but at sign-in the tie is a batch of its
   // own: whether they still are one is asked again here.
   const joinable = sql`${directoryWants(kind, user, team)}
-    AND ${activeMember(user)}
+    AND ${activeMember(env, user)}
     AND NOT ${pinned(user, team, false)}
     AND NOT EXISTS (
       SELECT 1 FROM ${teamMembers}
@@ -588,6 +589,7 @@ export const placeMember = async (
   const placement = await memberPlacementOf(env, kind, userId);
   const db = drizzle(env.DB);
   const { statements, revocation } = placementStatements(
+    env,
     db,
     kind,
     placement,
@@ -621,7 +623,7 @@ export const pinTeamMember = async (
     .insert(teamPins)
     .select(
       sql`SELECT ${teamId}, ${userId}, ${kept ? 1 : 0}, ${pinnedAt.getTime()}
-        WHERE ${activeMember(userId)}`
+        WHERE ${activeMember(env, userId)}`
     )
     .onConflictDoUpdate({
       target: [teamPins.userId, teamPins.teamId],

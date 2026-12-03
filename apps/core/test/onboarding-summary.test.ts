@@ -159,7 +159,6 @@ const closed = (known: number, ready = false): GateView => ({
   ready,
   over: false,
   openedAt: null,
-  staff: null,
 });
 
 describe("where the summary says an onboarding stands", () => {

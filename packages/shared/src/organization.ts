@@ -128,7 +128,7 @@ export interface OrganizationChanges {
 
 /**
  * The organization's own settings, over `/rpc`. Everyone reads them;
- * only the organization's own admins (never Grasp staff) change them.
+ * only its admins change them, Grasp staff among them.
  */
 export interface OrganizationApi {
   get: () => Promise<Organization>;
@@ -138,14 +138,14 @@ export interface OrganizationApi {
    * Sets the organization's logo from an image's bytes: a PNG, JPEG or
    * WebP of at most {@link organizationLogoMaxBytes} and
    * {@link organizationLogoMaxPixels} pixels a side, and returns the
-   * result. Its own admins only.
+   * result. Its admins only.
    */
   setLogo: (image: Uint8Array) => Promise<Organization>;
-  /** Takes the logo away, so the initials stand in again. Its own admins only. */
+  /** Takes the logo away, so the initials stand in again. Its admins only. */
   removeLogo: () => Promise<Organization>;
   /**
    * The organization's teams, by name, for choosing one (a collection's,
-   * a person's); for admins and builders, never Grasp staff.
+   * a person's); for admins and builders.
    */
   teams: () => Promise<{ id: string; name: string }[]>;
 }

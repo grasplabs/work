@@ -1,8 +1,5 @@
 import { deploymentConfig } from "@grasp-os/shared/config";
-import {
-  signInConfigSchema,
-  staffWindowOpen,
-} from "@grasp-os/shared/deployment-config";
+import { signInConfigSchema } from "@grasp-os/shared/deployment-config";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { loopbackHosts } from "@grasp-os/shared/router";
 
@@ -132,13 +129,13 @@ const googleProvider = (
 };
 
 /**
- * The providers this deployment offers at `now`: configured, with their
- * secret set, and staff sign-in only while its window is open.
+ * The providers this deployment offers: configured, with their secret
+ * set. Staff sign-in is offered whenever it is configured; whether the
+ * organization lets staff in is checked as they sign in (auth.ts).
  */
 export const oidcProviders = (
   env: Env,
-  config: SignInConfig,
-  now: number
+  config: SignInConfig
 ): OidcProvider[] => {
   const providers: OidcProvider[] = [];
   const entraSecret = env.ENTRA_CLIENT_SECRET;
@@ -168,20 +165,14 @@ export const oidcProviders = (
     );
   }
   // Staff sign in with Google, through Grasp's own Workspace, on the same
-  // app. Only for a window that names it: one without lets Grasp's admin
-  // act, and nobody sign in as staff.
-  const staffGoogle = config.staff?.google;
-  if (
-    staffGoogle !== undefined &&
-    isSet(googleSecret) &&
-    staffWindowOpen(config, now)
-  ) {
+  // app.
+  if (config.staff && isSet(googleSecret)) {
     providers.push(
       googleProvider(
         devIdp,
         providerIds.staff,
         "Grasp staff",
-        staffGoogle.clientId,
+        config.staff.clientId,
         googleSecret
       )
     );

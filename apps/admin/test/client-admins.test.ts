@@ -234,10 +234,10 @@ describe("every client's admin snapshot", () => {
     });
   });
 
-  it("tells a core that refuses the read, as one does once its company ended Grasp's staff access, from one whose answer isn't a snapshot, and never follows one that redirects", async () => {
+  it("tells a core whose company turned Grasp staff access off from one whose answer isn't a snapshot, and never follows one that redirects", async () => {
     const release = await importedRelease("feat(core): refusing cores");
     const ended = await liveClient(release);
-    ended.core.admin = "ended";
+    ended.core.admin = "staff_off";
     const garbled = await liveClient(release);
     garbled.core.admin = "garbled";
     const moved = await liveClient(release);
@@ -258,7 +258,7 @@ describe("every client's admin snapshot", () => {
       // The signed request and its router secret went nowhere else.
       redirected: cloudflare.redirected(),
     }).toMatchObject({
-      ended: { state: "unreachable", error: "refused" },
+      ended: { state: "unreachable", error: "staff_access_off" },
       garbled: { state: "unreachable", error: "invalid_answer" },
       moved: { state: "unreachable", error: "core_error" },
       redirected: [],
@@ -432,6 +432,35 @@ describe("every client's summary", () => {
       down: "unreachable",
       waiting: "not_deployed",
       readers: [],
+    });
+  });
+
+  it("reads the summary of a core a release behind, which says nothing of staff access, as it answers", async () => {
+    const release = await importedRelease(
+      "feat(core): a summary before staff access"
+    );
+    const behind = await liveClient(release);
+    // As a core of the release before answers: no `staffAccess` at all.
+    const { staffAccess: _notSent, ...before } = emptyAdminSummary([
+      { kind: "lead", count: 1 },
+    ]);
+    behind.core.summary = before;
+
+    const read = await callServerFn(fetchClientSummaries, undefined, {
+      email: "ada@grasp.test",
+    });
+    const entry = read.find(({ client }) => client.id === behind.clientId);
+
+    expect({
+      entry,
+      staffAccess:
+        entry?.state === "answered" ? entry.summary.staffAccess : "unread",
+    }).toMatchObject({
+      entry: {
+        state: "answered",
+        summary: { needs: [{ kind: "lead", count: 1 }] },
+      },
+      staffAccess: undefined,
     });
   });
 

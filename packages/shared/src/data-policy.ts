@@ -35,8 +35,8 @@ export interface DataPolicy {
 
 /**
  * A signed-in person's way to what an App's data is to code Grasp didn't
- * serve. Only the organization's own admins classify, from their own
- * session: never Grasp staff, an agent, a workflow or an App.
+ * serve. Only the organization's admins classify, from their own
+ * session: never an agent, a workflow or an App.
  */
 export interface DataPolicyApi {
   /** What the App's data is now, for its builders, which every admin is. */

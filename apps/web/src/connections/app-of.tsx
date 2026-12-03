@@ -52,7 +52,7 @@ const primaryOf = (
 const appStateOf = (
   connection: ListedConnection,
   integration: Integration,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): AppConnection["state"] => {
   if (connection.status === "active") {
     return "works";
@@ -67,7 +67,7 @@ const appStateOf = (
 const rowStateOf = (
   connection: ListedConnection,
   integration: Integration,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): AppConnection["state"] => {
   if (connection.status === "active") {
     return "works";
@@ -116,9 +116,7 @@ interface AppOptions {
 }
 
 /** The parts' App for an integration, in this person's words. */
-export const useAppOf = (
-  identity: Pick<Identity, "role" | "staff" | "userId">
-) => {
+export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
   const { t } = useLingui();
   return (
     integration: Integration,
@@ -183,6 +181,9 @@ export const useAppOf = (
               toolsOf ?? primary,
               t`No longer offered`
             ),
+            // A connector's or a suite's choices are each connection's,
+            // read on its page (app-page.tsx): counts alone here.
+            ...(integration.source === "composio" ? {} : { chosen: false }),
           }),
       ...(integration.toolCount === undefined
         ? {}
@@ -201,7 +202,7 @@ export const useAppOf = (
  * that stopped working which this person can't connect again waits for an
  * admin.
  */
-export const useTileWords = (identity: Pick<Identity, "role" | "staff">) => {
+export const useTileWords = (identity: Pick<Identity, "role">) => {
   const { t, i18n } = useLingui();
   const words = useAppIntegrationWords();
   return (

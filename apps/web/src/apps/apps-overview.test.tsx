@@ -74,9 +74,8 @@ const overview = (
 
 const viewerOf = (
   role: Identity["role"]
-): Pick<Identity, "role" | "staff" | "userId"> => ({
+): Pick<Identity, "role" | "userId"> => ({
   role,
-  staff: false,
   userId: "user-1",
 });
 

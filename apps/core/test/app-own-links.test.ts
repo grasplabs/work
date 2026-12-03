@@ -2,21 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { published } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // An App's own link (app-own-links.ts). These tests start from its threat
 // model: someone opening through a link an App they may not use, or one
 // that isn't live; a link standing for one of the workspace's pages;
 // two Apps with one link; a link changed by someone who doesn't build the
-// App, or by Grasp staff; and a change nobody audited.
+// App; and a change nobody audited.
 
 const idp = mockIdp();
 
@@ -103,15 +95,11 @@ describe("an App's link", () => {
     });
   });
 
-  it("is set only by the App's builders, never staff, once per link, in the form a link takes, audited with the change", async () => {
+  it("is set only by the App's builders, once per link, in the form a link takes, audited with the change", async () => {
     const [builder, user] = await Promise.all([
       signedInApi(idp, "builder"),
       signedInApi(idp, "user"),
     ]);
-    const { core } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = core.authenticate();
     const [app, other] = await Promise.all([
       appOf(builder, user),
       appOf(builder),
@@ -122,7 +110,6 @@ describe("an App's link", () => {
 
     const refused = await Promise.all([
       outcome(user.api.apps.setLink(app, link)),
-      outcome(staff.apps.setLink(app, link)),
       outcome(builder.api.apps.setLink(app, "settings")),
       outcome(builder.api.apps.setLink(app, "Two--Dashes")),
       outcome(builder.api.apps.setLink(app, "x".repeat(49))),
@@ -155,7 +142,6 @@ describe("an App's link", () => {
       freed,
     }).toStrictEqual({
       refused: [
-        "role.forbidden",
         "role.forbidden",
         "app.invalid_link",
         "app.invalid_link",

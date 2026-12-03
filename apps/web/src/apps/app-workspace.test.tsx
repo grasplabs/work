@@ -277,15 +277,15 @@ const fakeApps = ({
   };
 };
 
-const identityOf = (staff: boolean): Identity => ({
+const builder: Identity = {
   userId: "user-1",
   email: "user-1@acme.test",
   name: "user-1",
   role: "builder",
   teams: [],
-  staff,
+  staff: false,
   expiresAt: "2026-11-01T09:00:00.000Z",
-});
+};
 
 let root: Root | undefined;
 
@@ -394,7 +394,7 @@ const watching = () => ({
 
 const opened = async (
   apps: ReturnType<typeof fakeApps>["apps"],
-  identity: Identity = identityOf(false),
+  identity: Identity = builder,
   handedOver?: string,
   /** How core answers watching a chat; by default it sends nothing yet. */
   watch: Watch = async () => await Promise.withResolvers<never>().promise,
@@ -1019,19 +1019,14 @@ describe(AppWorkspace, () => {
     setActiveChat(undefined, deskSlot);
   });
 
-  it("is for the App's builders alone: a user of it, or Grasp staff, gets the App itself, with nothing that builds it", async () => {
+  it("is for the App's builders alone: a user of it gets the App itself, with nothing that builds it", async () => {
     const seen: Record<string, unknown> = {};
-    const viewers = {
-      builder: { role: "builder", staff: false },
-      user: { role: "user", staff: false },
-      staff: { role: "builder", staff: true },
-    } as const;
-    for (const [who, { role, staff }] of Object.entries(viewers)) {
+    for (const role of ["builder", "user"] as const) {
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      await opened(fakeApps({ role }).apps, identityOf(staff));
+      await opened(fakeApps({ role }).apps, builder);
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
-      seen[who] = {
+      seen[role] = {
         name: document.querySelector("h1")?.textContent,
         controls: document.querySelector('[aria-label="Reload"]') !== null,
         share: [...document.querySelectorAll("button")].some(
@@ -1058,13 +1053,6 @@ describe(AppWorkspace, () => {
         chat: false,
         app: true,
       },
-      staff: {
-        name: "Invoices",
-        controls: false,
-        share: false,
-        chat: false,
-        app: true,
-      },
     });
   });
 
@@ -1076,7 +1064,7 @@ describe(AppWorkspace, () => {
     socketsTo(untouched);
     await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       "chat-empty",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -1091,7 +1079,7 @@ describe(AppWorkspace, () => {
     // While core reads the App's draft, the preview is on its way.
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       undefined,
       undefined,
       undefined,
@@ -1113,7 +1101,7 @@ describe(AppWorkspace, () => {
   it("asks what an App with no page yet should do in the App's own chat, beside it", async () => {
     const { sent } = await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       "chat-first",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -1155,7 +1143,7 @@ describe(AppWorkspace, () => {
     // Set up, as its draft passes its check: nothing shared yet.
     await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       undefined,
       undefined,
       undefined,
@@ -1174,7 +1162,7 @@ describe(AppWorkspace, () => {
     takenDown();
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       undefined,
       undefined,
       undefined,
@@ -1215,7 +1203,7 @@ describe(AppWorkspace, () => {
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await opened(
         fakeApps().apps,
-        identityOf(false),
+        builder,
         undefined,
         undefined,
         undefined,
@@ -1276,7 +1264,7 @@ describe(AppWorkspace, () => {
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await opened(
         apps,
-        identityOf(false),
+        builder,
         undefined,
         undefined,
         undefined,
@@ -1312,7 +1300,7 @@ describe(AppWorkspace, () => {
     socketsTo(core);
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-live",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -1338,7 +1326,7 @@ describe(AppWorkspace, () => {
     const read = Promise.withResolvers<Draft>();
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-previewing",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -1375,7 +1363,7 @@ describe(AppWorkspace, () => {
     let reads = 0;
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       // A chat of its own: the tab keeps the last view of each it showed.
       "chat-idle",
       async (_chat, _after, received) => {
@@ -1428,7 +1416,7 @@ describe(AppWorkspace, () => {
     let draft = draftOf("invoice-desk");
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-writing",
       async (_chat, _after, received) => {
         send = received;
@@ -1480,7 +1468,7 @@ describe(AppWorkspace, () => {
     socketsTo(core);
     const { sent } = await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-broken",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -1542,7 +1530,7 @@ describe(AppWorkspace, () => {
   });
 
   it("keeps Grasp's chat open beside it, about the App, with no way to close it", async () => {
-    await opened(fakeApps().apps, identityOf(false), "chat-kept-open");
+    await opened(fakeApps().apps, builder, "chat-kept-open");
     await settled();
     const shown = askable();
     // Its shortcut, which closes it elsewhere.
@@ -1564,11 +1552,7 @@ describe(AppWorkspace, () => {
   });
 
   it("asks about the App: each question carries it, named on the band above the box", async () => {
-    const { sent } = await opened(
-      fakeApps().apps,
-      identityOf(false),
-      "chat-about-app"
-    );
+    const { sent } = await opened(fakeApps().apps, builder, "chat-about-app");
     await settled();
     const bar = document.querySelector(
       '[data-slot="prompt-input-banner"]'
@@ -1598,7 +1582,7 @@ describe(AppWorkspace, () => {
   it("makes the chat the person came from, building the App, the App's chat, rather than asking core for one", async () => {
     const { askedForApp } = await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-built-in"
     );
     await settled();
@@ -1623,7 +1607,7 @@ describe(AppWorkspace, () => {
     const fake = fakeApps({ currentVersion: null });
     await opened(
       fake.apps,
-      identityOf(false),
+      builder,
       "chat-reading",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -1652,7 +1636,7 @@ describe(AppWorkspace, () => {
     socketsTo(core);
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-previewing",
       async () => await Promise.resolve(watching())
     );
@@ -1693,7 +1677,7 @@ describe(AppWorkspace, () => {
       // oxlint-disable-next-line no-await-in-loop -- one workspace after the other
       await opened(
         fakeApps().apps,
-        identityOf(false),
+        builder,
         "chat-working",
         async () => await Promise.resolve(watching())
       );
@@ -1740,7 +1724,7 @@ describe(AppWorkspace, () => {
     socketsTo(core);
     await opened(
       fakeApps({ emptied: { id: "emptied-1", tables: ["invoices"] } }).apps,
-      identityOf(false),
+      builder,
       "chat-emptied-data",
       async () => await Promise.resolve(watching())
     );
@@ -1798,7 +1782,7 @@ describe(AppWorkspace, () => {
     };
     await opened(
       fake.apps,
-      identityOf(false),
+      builder,
       "chat-refilling",
       async (_chat, _after, received) => {
         send = received;
@@ -1835,7 +1819,7 @@ describe(AppWorkspace, () => {
       // oxlint-disable-next-line no-await-in-loop -- one width after the other
       await opened(
         fakeApps().apps,
-        identityOf(false),
+        builder,
         "chat-widths",
         async () => await Promise.resolve(watching()),
         undefined,
@@ -1870,7 +1854,7 @@ describe(AppWorkspace, () => {
     socketsTo(core);
     const { router } = await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-resized",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -1925,7 +1909,7 @@ describe(AppWorkspace, () => {
     let draft = draftOf("invoice-desk", ["src/routes/index.tsx"]);
     await opened(
       fake.apps,
-      identityOf(false),
+      builder,
       "chat-drafting",
       async (_chat, _after, received) => {
         send = received;
@@ -1970,7 +1954,7 @@ describe(AppWorkspace, () => {
     let send: ((update: ChatUpdate) => void) | undefined;
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-plan",
       async (_chat, _after, received) => {
         send = received;
@@ -2032,7 +2016,7 @@ describe(AppWorkspace, () => {
   it("opens the App's own chat when the chat handed over can't be followed", async () => {
     const { askedForApp } = await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-deleted",
       async () => {
         await Promise.resolve();
@@ -2050,7 +2034,7 @@ describe(AppWorkspace, () => {
   it("keeps the chat handed over when core won't follow it for now, saying why, rather than opening another", async () => {
     const { askedForApp } = await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-handed-over",
       async () => {
         await Promise.resolve();
@@ -2095,7 +2079,7 @@ describe(AppWorkspace, () => {
     setActiveChat("chat-kept-gone", deskSlot);
     const { askedForApp } = await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       undefined,
       async () => {
         await Promise.resolve();
@@ -2113,7 +2097,7 @@ describe(AppWorkspace, () => {
     let refusals = 1;
     const { askedForApp } = await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       undefined,
       undefined,
       async () => {
@@ -2147,7 +2131,7 @@ describe(AppWorkspace, () => {
     const checked = Promise.withResolvers<Reviewed>();
     await opened(
       fake.apps,
-      identityOf(false),
+      builder,
       "chat-publishing",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2223,7 +2207,7 @@ describe(AppWorkspace, () => {
     const asked: string[] = [];
     await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       "chat-pointing",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2268,7 +2252,7 @@ describe(AppWorkspace, () => {
     const answers = [older, older, newer, newer];
     await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       "chat-checking",
       async (_chat, _after, received) => {
         send = received;
@@ -2330,7 +2314,7 @@ describe(AppWorkspace, () => {
     const answers = [before, before, last, last];
     await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       "chat-reopening",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2378,7 +2362,7 @@ describe(AppWorkspace, () => {
     const answers = [before, before, building, building, retry, retry];
     await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       "chat-retrying",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2442,7 +2426,7 @@ describe(AppWorkspace, () => {
     const published: unknown[][] = [];
     await opened(
       fake.apps,
-      identityOf(false),
+      builder,
       "chat-sharing",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2485,7 +2469,7 @@ describe(AppWorkspace, () => {
   it("says in Share that an App not live yet is found once it is published", async () => {
     await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       "chat-sharing-early",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2506,7 +2490,7 @@ describe(AppWorkspace, () => {
     const fake = fakeApps({ currentVersion: null });
     await opened(
       fake.apps,
-      identityOf(false),
+      builder,
       "chat-first-version",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2530,7 +2514,7 @@ describe(AppWorkspace, () => {
     let building = true;
     await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       "chat-building",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2575,7 +2559,7 @@ describe(AppWorkspace, () => {
     const published: string[] = [];
     const { sent } = await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-fixing",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2635,7 +2619,7 @@ describe(AppWorkspace, () => {
   const accessShown = async (changes: Partial<Reviewed>): Promise<string> => {
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-access",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2728,7 +2712,7 @@ describe(AppWorkspace, () => {
   it("keeps Publish off while the App's changes are read", async () => {
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-reading-draft",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2745,7 +2729,7 @@ describe(AppWorkspace, () => {
     let send: ((update: ChatUpdate) => void) | undefined;
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-writing",
       async (_chat, _after, received) => {
         send = received;
@@ -2789,7 +2773,7 @@ describe(AppWorkspace, () => {
     const fake = fakeApps({ currentVersion: null });
     await opened(
       fake.apps,
-      identityOf(false),
+      builder,
       "chat-moved",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2844,7 +2828,7 @@ describe(AppWorkspace, () => {
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await opened(
         fake.apps,
-        identityOf(false),
+        builder,
         `chat-${name}`,
         async () => await Promise.resolve(watching()),
         undefined,
@@ -2879,7 +2863,7 @@ describe(AppWorkspace, () => {
     const published: unknown[][] = [];
     await opened(
       fake.apps,
-      identityOf(false),
+      builder,
       "chat-changes-line",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2954,7 +2938,7 @@ describe(AppWorkspace, () => {
   it("says under the bar there is a change only you see when only the App's data model changed", async () => {
     await opened(
       fakeApps({ sharedWith: [memberOf("team", "t-fin")] }).apps,
-      identityOf(false),
+      builder,
       "chat-definition-only",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -2976,7 +2960,7 @@ describe(AppWorkspace, () => {
     const fake = fakeApps({ sharedWith: [memberOf("team", "t-fin")] });
     await opened(
       fake.apps,
-      identityOf(false),
+      builder,
       "chat-undo-changes",
       async () => await Promise.resolve(watching()),
       undefined,
@@ -3007,7 +2991,7 @@ describe(AppWorkspace, () => {
     socketsTo(core);
     await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       "chat-setting-up",
       async (_chat, _after, received) => {
         received({
@@ -3098,7 +3082,7 @@ describe(AppWorkspace, () => {
       socketsTo(core);
       const { sent } = await opened(
         fakeApps({ currentVersion: null }).apps,
-        identityOf(false),
+        builder,
         `chat-${state}`,
         // Grasp's turn after the Build it that made the App, over.
         async (_chat, _after, received) => {
@@ -3229,7 +3213,7 @@ describe(AppWorkspace, () => {
     socketsTo(new PreviewingCore("page.build_failed"));
     await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       chatId,
       watchSending({
         ...chatUpdate,
@@ -3255,7 +3239,7 @@ describe(AppWorkspace, () => {
     socketsTo(core);
     await opened(
       fakeApps({ currentVersion: null }).apps,
-      identityOf(false),
+      builder,
       chatId,
       watchSending(
         {
@@ -3342,7 +3326,7 @@ describe(AppWorkspace, () => {
     };
     await opened(
       fakeApps().apps,
-      identityOf(false),
+      builder,
       "chat-finishing",
       // The preview shows while Grasp's turn still runs: the person can
       // use it then.
@@ -3404,7 +3388,7 @@ describe(AppWorkspace, () => {
     };
     await opened(
       fake.apps,
-      identityOf(false),
+      builder,
       "chat-members-late",
       async () => await Promise.resolve(watching())
     );
@@ -3454,7 +3438,7 @@ describe(AppWorkspace, () => {
     };
     await opened(
       fake.apps,
-      identityOf(false),
+      builder,
       "chat-members-lost",
       async () => await Promise.resolve(watching())
     );

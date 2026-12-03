@@ -70,7 +70,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import type { ThinkingOf } from "../brain/thinking/play.ts";
 import { formatList, formatTime } from "../format.ts";
-import { useMemberAdmin } from "../use-member-admin.ts";
+import { useAdmin } from "../use-admin.ts";
 import { AnswerSteps } from "./answer-steps.tsx";
 import type { AnswerStep } from "./answer-steps.tsx";
 import {
@@ -165,13 +165,14 @@ const styles = stylex.create({
   dayRule: { flexGrow: 1, flexBasis: 0, alignSelf: "center" },
   // A loading pair: the person's question over Grasp's answer.
   pair: { display: "grid", gap: space["6"] },
-  // The earlier messages' row is no row of its own to the log, which keeps
-  // the first row in view in place as a page comes in over it
-  // (MessageScroller): at the very top that is the first message, never
-  // this row, which stays put.
-  olderRow: { display: "contents" },
-  // Its press, over the first message, in the middle.
-  older: { display: "flex", justifyContent: "center" },
+  // Its press, over the first message, in the middle. Over its row's room
+  // (MessageScrollerItem's padding), not in it: the press stands where it
+  // did when the row had no box of its own.
+  older: {
+    display: "flex",
+    justifyContent: "center",
+    marginBlock: `calc(-1 * ${space["2"]})`,
+  },
   // An answer's foot, as #2503's: its actions, then when it was given, on one line.
   foot: {
     display: "flex",
@@ -1521,7 +1522,7 @@ const AnswerRow = ({
   turn: AnswerTurn;
   context: AnswerContext;
 }) => {
-  const admin = useMemberAdmin();
+  const admin = useAdmin();
   const answerSteps = useAnswerSteps();
   const { replies, partial } = turn;
   const stepped: Stepped[] = partial === null ? replies : [...replies, partial];
@@ -1766,7 +1767,11 @@ const OlderRow = ({
   style?: LayoutStyle | undefined;
 }) =>
   older === undefined ? null : (
-    <MessageScrollerItem style={[styles.olderRow, style]}>
+    // Beside what is read (`aside`): an earlier page comes in under it, and
+    // the log holds the first message in place, never this row, which stays
+    // put. Laid out always, so its page is read as it comes within a screen
+    // of the view (`olderAhead`).
+    <MessageScrollerItem aside style={style}>
       <EarlierMessages first={rows[0]?.id} older={older} />
     </MessageScrollerItem>
   );
@@ -2020,6 +2025,12 @@ export const ChatThread = ({
                       <MessageScrollerItem
                         key={row.id}
                         messageId={row.id}
+                        // A day line stands beside what is read: an earlier
+                        // page of its day comes in under it (its key stays,
+                        // so React keeps it first and draws the new rows
+                        // after it), and held, it held the log where it was
+                        // while the message being read dropped by the page.
+                        aside={row.kind === "day"}
                         scrollAnchor={
                           row.kind === "question" ||
                           row.kind === "pending" ||

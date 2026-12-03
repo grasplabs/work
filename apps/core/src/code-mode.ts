@@ -9,13 +9,14 @@ import { redact } from "@grasp-os/shared/redact";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { isolateArgumentDepth } from "@grasp-os/shared/stores";
+import { unseenShown, unseenShownIn } from "@grasp-os/shared/unseen-shown";
 import { RpcPromise, RpcStub } from "capnweb";
 import type { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 
 import { requestReadMs } from "./app-requests.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
-import type { OutsideText, OutsideTextNote } from "./outside-text.ts";
+import type { OutsideTextNote } from "./outside-text.ts";
 import { browserMessageSize } from "./rpc-target.ts";
 import { holdRunSession } from "./run-sessions.ts";
 import {
@@ -1184,42 +1185,100 @@ export const cutToBytes = (text: string, bytes: number): string => {
 /** The marker where output was cut, saying where. */
 export const cutMarker = `\n… (cut: over ${codeLimits.outputBytes} bytes of output)`;
 
-/** How {@link OutsideText} reads to the model. */
-const outsideTextNames: Record<OutsideText, string> = {
+/** How a connection's own words a run handed over read to the model, beside what it read of it. */
+const outsideTextNames: Record<"tools" | "account", string> = {
   tools: "its tools' names, descriptions and schemas",
   account: "its account's name",
 };
 
 /**
+ * How what reached a run from a connection through something else it
+ * read (an App's answer, the Brain's copy) reads to the model: named by
+ * what carried it, never `connection <id>` first, which names a
+ * connection the run read itself, as the person's "Read from" lists them
+ * (apps/web's step-result.ts). Where the platform can't name the
+ * connection, it still says it came from outside.
+ */
+const carriedNames: Record<"app" | "brain", (from: string) => string> = {
+  app: (from) => `what an App returned, which may hold data from ${from}`,
+  brain: (from) => `what the Brain kept from ${from}`,
+};
+
+/** Where carried data came from, when the platform can't name it. */
+const unplaced = "a source Grasp can't place";
+
+/**
+ * The most connections named for each way data reached a run through
+ * something else (an App granted many people's mailboxes): the rest are
+ * counted, so other people's connections never crowd out what it returned.
+ */
+const carriedNamedMax = 5;
+
+/**
  * An outside system a run read from: a connection, and the action of the
- * grant it read under (`null` for a read with no grant), or what the
- * connection itself says that the run handed over (`told`).
+ * grant it read under (`null` for a read with no grant); or what a
+ * connection gave that the run handed over without calling it, as an API
+ * call noted it (`OutsideTextNote`), or what the Brain kept of it
+ * (`brain`, from the run's pins: history-access.ts `outsideReadOf`), each
+ * with no connection where the platform can't name one.
  */
 export type OutsideRead =
   | { connectionId: string; action: string | null }
-  | OutsideTextNote;
+  | OutsideTextNote
+  | { connectionId: string | null; told: "brain" };
 
 /**
  * The outside systems a run read from, as the model reads them: each
- * connection once, with the actions it was read by and what of its own
- * words the run handed over.
+ * connection it read once, with the actions it was read by and what of
+ * its own words the run handed over; then those that reached it through
+ * something else it read (`carriedNames`): up to `carriedNamedMax` named
+ * for each way, the rest counted, and what the platform can't place.
  */
 const outsideNames = (readFrom: readonly OutsideRead[]): string[] => {
   const actions = new Map<string, Set<string>>();
+  const carried = {
+    app: new Set<string | null>(),
+    brain: new Set<string | null>(),
+  };
   for (const read of readFrom) {
-    const of = actions.get(read.connectionId) ?? new Set();
+    if ("told" in read && (read.told === "app" || read.told === "brain")) {
+      carried[read.told].add(read.connectionId);
+      continue;
+    }
+    const connection = `connection ${read.connectionId}`;
+    const of = actions.get(connection) ?? new Set();
     if ("told" in read) {
       of.add(outsideTextNames[read.told]);
     } else if (read.action !== null) {
       of.add(read.action);
     }
-    actions.set(read.connectionId, of);
+    actions.set(connection, of);
   }
-  return [...actions].map(([connectionId, of]) =>
-    of.size === 0
-      ? `connection ${connectionId}`
-      : `connection ${connectionId} (${[...of].join(", ")})`
-  );
+  const carriedFrom = (["app", "brain"] as const).flatMap((way) => {
+    const connections = [...carried[way]].filter(
+      (id): id is string => id !== null
+    );
+    const more = connections.length - carriedNamedMax;
+    return [
+      ...connections
+        .slice(0, carriedNamedMax)
+        .map((id) => carriedNames[way](`connection ${id}`)),
+      ...(more > 0
+        ? [
+            carriedNames[way](
+              `${more} more ${more === 1 ? "connection" : "connections"}`
+            ),
+          ]
+        : []),
+      ...(carried[way].has(null) ? [carriedNames[way](unplaced)] : []),
+    ];
+  });
+  return [
+    ...[...actions].map(([connection, of]) =>
+      of.size === 0 ? connection : `${connection} (${[...of].join(", ")})`
+    ),
+    ...carriedFrom,
+  ];
 };
 
 /**
@@ -1253,8 +1312,9 @@ const jsonBytes = (value: unknown): number => utf8Bytes(JSON.stringify(value));
 
 /**
  * The longest start of `text` that takes at most `bytes` UTF-8 bytes
- * written as a JSON string, never half a character: escapes counted, so
- * the cut is the value's, never the JSON's.
+ * written as a JSON string, never half a character nor half the escape
+ * of one nobody sees (unseen-shown.ts): JSON's escapes counted, so the
+ * cut is the value's, never the JSON's.
  */
 const cutForJson = (text: string, bytes: number): string => {
   let low = 0;
@@ -1269,22 +1329,28 @@ const cutForJson = (text: string, bytes: number): string => {
   }
   // A character past U+FFFF starting at the last unit kept is cut in two.
   const split = (text.codePointAt(low - 1) ?? 0) > 0xff_ff;
-  return text.slice(0, split ? low - 1 : low);
+  const kept = text.slice(0, split ? low - 1 : low);
+  // An escape cut short, `\u{E00`, would read as another character: its
+  // one backslash goes, and what of `u{` and its digits follows, never
+  // the written backslashes before it.
+  return kept.length === text.length
+    ? kept
+    : kept.replace(/\\(?:u(?:\{[0-9A-F]*)?)?$/u, "");
 };
 
 /**
- * What a run returned, as a JSON value: the value its JSON text is, or
+ * What a run returned, as a JSON value with every text in it shown as
+ * the model reads it (unseen-shown.ts): the value its JSON text is, or
  * the text itself when it is none (a value the isolate could only
- * describe, such as a function).
+ * describe, such as a function) or one too deep to walk or write back.
  */
 const returnedValue = (text: string): unknown => {
   try {
-    const value: unknown = JSON.parse(text);
-    // A value too deep to write back stays text.
+    const value = unseenShownIn(JSON.parse(text));
     JSON.stringify(value);
     return value;
   } catch {
-    return text;
+    return unseenShown(text);
   }
 };
 
@@ -1317,16 +1383,29 @@ const heldWithin = (held: readonly object[]): object[] => {
     codeLimits.outputBytes / 2 / Math.max(held.length, 1)
   );
   return held.map((answer) => {
+    // Its action's name and what it said are an outside system's words.
+    const told = Object.fromEntries(
+      Object.entries(answer).map(([key, value]: [string, unknown]) => [
+        key,
+        typeof value === "string" ? unseenShown(value) : value,
+      ])
+    );
     const said: unknown = Reflect.get(answer, "output");
     if (said === undefined) {
-      return answer;
+      return told;
     }
     // Redacted as what the run returned is: an outside system's answer.
-    const text = redact(JSON.stringify(said));
-    const output = returnedValue(text);
+    const output = returnedValue(redact(JSON.stringify(said)));
     return jsonBytes(output) <= share
-      ? { ...answer, output }
-      : { ...answer, output: cutForJson(text, share), cut: true };
+      ? { ...told, output }
+      : {
+          ...told,
+          output: cutForJson(
+            typeof output === "string" ? output : JSON.stringify(output),
+            share
+          ),
+          cut: true,
+        };
   });
 };
 
@@ -1424,10 +1503,13 @@ export const describeText = (text: string): string => {
  * names them, from what the run's calls recorded, never from anything
  * it read; then what it logged (`logs`), and what it returned
  * (`returned`) or, for a run that didn't complete, how it ended and why
- * (`status`, `error`), redacted. At most {@link codeLimits}'
- * `outputBytes` UTF-8 bytes, cut by `cutResult` past them. A run a
- * revocation closed hands on nothing of what it did: not what it
- * returned, nor what it logged, which could carry what return can't.
+ * (`status`, `error`), redacted. Every character in it nobody sees as
+ * text shows as an escape, but what text people read needs
+ * (unseen-shown.ts): the person sees the step as the model reads it.
+ * At most {@link codeLimits}' `outputBytes` UTF-8 bytes, cut by
+ * `cutResult` past them. A run a revocation closed hands on nothing of
+ * what it did: not what it returned, nor what it logged, which could
+ * carry what return can't.
  */
 export const describeRun = (
   run: RunEnd,
@@ -1447,13 +1529,16 @@ export const describeRun = (
     logs:
       run.logs === undefined || run.logs.length === 0
         ? []
-        : redact(run.logs.join("\n")).split("\n"),
+        : unseenShown(redact(run.logs.join("\n"))).split("\n"),
     ...(completed && run.result !== undefined
       ? { returned: returnedValue(redact(run.result)) }
       : {}),
     ...(completed
       ? {}
-      : { status, error: redact(run.error ?? "The run failed.") }),
+      : {
+          status,
+          error: unseenShown(redact(run.error ?? "The run failed.")),
+        }),
     held: heldWithin(held),
     ...(run.cut === true ? { cut: true as const } : {}),
   });

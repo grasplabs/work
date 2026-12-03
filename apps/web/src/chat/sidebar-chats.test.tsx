@@ -54,7 +54,7 @@ const chat: ChatSummary = {
 /** The sidebar with the recent chats, and the phone's sheet: whether it is open, and a way to open it. */
 const Frame = () => {
   const { openMobile, setOpenMobile } = useSidebar();
-  const chats = useRecentChats({ enabled: true });
+  const chats = useRecentChats();
   return (
     <>
       <output>{openMobile ? "sheet open" : "sheet closed"}</output>
@@ -86,7 +86,7 @@ const listOf = (chats: ChatSummary[]) => {
   return {
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       page = onUpdate;
-      onUpdate({ kind: "first", chats, archived: 0 });
+      onUpdate({ kind: "first", chats, archived: 0, searchComplete: true });
       return await Promise.resolve({
         release: async () => {
           await Promise.resolve();
@@ -98,19 +98,37 @@ const listOf = (chats: ChatSummary[]) => {
     },
     /** Core pushes that these chats changed, as core answers a call. */
     pushNow: (...changed: ChatSummary[]) => {
-      page?.({ kind: "changed", chats: changed, removed: [], archived: 0 });
+      page?.({
+        kind: "changed",
+        chats: changed,
+        removed: [],
+        archived: 0,
+        searchComplete: true,
+      });
     },
     /** Core pushes that these chats changed. */
     push: async (...changed: ChatSummary[]) => {
       await act(async () => {
-        page?.({ kind: "changed", chats: changed, removed: [], archived: 0 });
+        page?.({
+          kind: "changed",
+          chats: changed,
+          removed: [],
+          archived: 0,
+          searchComplete: true,
+        });
         await Promise.resolve();
       });
     },
     /** Core pushes that these chats left the list. */
     drop: async (...removed: string[]) => {
       await act(async () => {
-        page?.({ kind: "changed", chats: [], removed, archived: 1 });
+        page?.({
+          kind: "changed",
+          chats: [],
+          removed,
+          archived: 1,
+          searchComplete: true,
+        });
         await Promise.resolve();
       });
     },
@@ -263,7 +281,7 @@ const dots = () =>
 
 /** The sidebar with the recent chats alone, and the toasts. */
 const RenameFrame = () => {
-  const chats = useRecentChats({ enabled: true });
+  const chats = useRecentChats();
   return (
     <>
       <AppShellSidebar>

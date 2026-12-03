@@ -1,7 +1,7 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { connectionErrors, pointAppSchema } from "@grasp-os/shared/connect";
 import type { AppPointerSetting } from "@grasp-os/shared/connect";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -15,15 +15,17 @@ import { audienceOf, storedOf, storedTeamsSchema } from "./tool-classes.ts";
 // reading in a company app (a Composio toolkit's connection) is Read
 // company, which an admin turns on app by app, for everyone or some teams,
 // and within some of its resources (a pipeline, a ticket queue, a
-// register) or the whole app. Core refuses the chat's agent's reads in an
-// app nobody pointed it at for its person (tool-classes.ts), and signs the
-// resources into the capability of those it lets through, which connect
-// holds them to (connect's app-pointers.ts). Changes there follow the
-// company's classes and wait for their person's press. The ways it can
+// register) or the whole app. A pointer set narrows the chat's agent's
+// reads there to whom it takes in (tool-classes.ts
+// `requireComposioToolOn`, until GRA-2329), and core signs the resources
+// into the capability of those it lets through, which connect holds them
+// to (connect's app-pointers.ts). Changes there wait for their person's
+// press. A connection to a connector or a suite is never pointed at: each
+// tool's choice is its gate (GRA-2383). The ways it can
 // fail, which the tests start from: a read in an app not pointed at, or by
 // someone the pointer doesn't take in; a read of another resource; a
 // pointer at a native or unknown connection; a change made by someone who
-// isn't the company's own admin (Grasp staff included), or without a trace.
+// isn't the company's own admin, or without a trace.
 
 /** Off, for a row that can't be read: never more than the admin chose. */
 const nobody = { who: "nobody" } as const;
@@ -60,9 +62,8 @@ export const readAppPointers = async (
 };
 
 /**
- * Points Stephen at a company app (`PointApp`). Admins only, never Grasp
- * staff; each change audited, and one that changes nothing records
- * nothing. Throws `connection.invalid` for a request that isn't one, a
+ * Points Stephen at a company app (`PointApp`). Admins only; each change
+ * audited, and one that changes nothing records nothing. Throws `connection.invalid` for a request that isn't one, a
  * connection that isn't a company app's, or a team the company doesn't
  * have.
  */
@@ -72,23 +73,16 @@ export const pointApp = async (
   request: unknown
 ): Promise<void> => {
   requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const parsed = pointAppSchema.safeParse(request);
   if (!parsed.success) {
     throw connectionErrors.create("connection.invalid");
   }
   const { connectionId, audience } = parsed.data;
   const [owner] = await env.CONNECT.connectionOwners([connectionId]);
-  // A connector's server names no resource of a tool, so a pointer at a
-  // connection to one covers the whole app.
-  const pointable =
-    owner?.source === "composio" ||
-    (owner?.source === "connector" &&
-      owner.ownerUserId === null &&
-      parsed.data.resources.length === 0);
-  if (!pointable) {
+  // Only a Composio app's: a connection to a connector or a native suite
+  // goes by its audience and each tool's choice (tool-classes.ts
+  // `toolChoiceGate`, GRA-2383), which no pointer narrows.
+  if (owner?.source !== "composio") {
     throw connectionErrors.create("connection.invalid");
   }
   const stored = storedOf(audience);

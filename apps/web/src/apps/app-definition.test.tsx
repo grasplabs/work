@@ -78,8 +78,7 @@ const settled = async (): Promise<void> => {
 
 const shown = async (
   session: ReturnType<typeof fakeApps>["session"],
-  app: ViewedApp,
-  staff = false
+  app: ViewedApp
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -87,7 +86,7 @@ const shown = async (
     ): Promise<T> => await run(session),
   };
   const rootRoute = createRootRoute({
-    component: () => <ExportDefinition app={app} identity={{ staff }} />,
+    component: () => <ExportDefinition app={app} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -184,18 +183,17 @@ describe("Exporting an App's definition", () => {
     });
   });
 
-  it("is offered only to its builders, never Grasp staff, once a version is current", async () => {
+  it("is offered only to its builders, once a version is current", async () => {
     const { session } = fakeApps();
     const seen: Record<string, boolean> = {};
     const cases = {
-      builder: { app: invoices, staff: false },
-      user: { app: { ...invoices, role: "user" as const }, staff: false },
-      staff: { app: invoices, staff: true },
-      unreleased: { app: { ...invoices, currentVersion: null }, staff: false },
+      builder: invoices,
+      user: { ...invoices, role: "user" as const },
+      unreleased: { ...invoices, currentVersion: null },
     };
-    for (const [name, { app, staff }] of Object.entries(cases)) {
+    for (const [name, app] of Object.entries(cases)) {
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      await shown(session, app, staff);
+      await shown(session, app);
       seen[name] = offered();
       unmount();
     }
@@ -203,7 +201,6 @@ describe("Exporting an App's definition", () => {
     expect(seen).toStrictEqual({
       builder: true,
       user: false,
-      staff: false,
       unreleased: false,
     });
   });

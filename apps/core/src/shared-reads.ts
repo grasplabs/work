@@ -10,7 +10,7 @@ import {
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorName, log } from "@grasp-os/shared/log";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -113,7 +113,9 @@ const erasedPerPage = 100;
  * refuses it. The same record again is the same source, named once,
  * its read time the latest of its reads (the Sources page's last read),
  * moved on by the same statement, so only while the connection has an
- * audience and isn't being erased or closed.
+ * audience and isn't being erased or closed. Keyed `<connection>/…`,
+ * read back as the connection's by brain-next-origins.ts
+ * `connectionOfSource`.
  */
 export const claimSharedRead = async (
   env: Pick<Env, "DB">,
@@ -557,7 +559,7 @@ export const closeOnDisconnect = async (
  * agents read through it, and what native sync copied from its picked
  * places. What agents read through it afterwards, and its picked places,
  * read again from nothing, are kept only once an admin chooses an
- * audience again. Admins only, never Grasp staff. Its request is audited
+ * audience again. Admins only. Its request is audited
  * in the batch that starts it (`brain.shared_reads.erase_requested`), and
  * its end once every record is erased (`brain.shared_reads.erased`, with
  * how many). Asking again while one is under way starts and records
@@ -570,9 +572,6 @@ export const eraseBrainReads = async (
   connectionId: unknown
 ): Promise<void> => {
   requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const id = brainConnectionIdSchema.safeParse(connectionId);
   if (!id.success) {
     throw connectionErrors.create("connection.invalid");

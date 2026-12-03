@@ -1,4 +1,5 @@
 import {
+  droppedEventsMetaKey,
   eventErrorCodes,
   eventPollResultSchema,
   eventsPollMethod,
@@ -61,6 +62,15 @@ import { McpError } from "./mcp.ts";
 //   ID answered twice in one page is passed on once; one longer than an
 //   event is delivered under is hashed, as connect's own types' are
 //   (events.ts `eventIdOf`).
+// - One record that doesn't fit stopping its source for good: a refused
+//   answer keeps its cursor, so the next poll would answer the same
+//   record again. The connector's server leaves out an occurrence that
+//   isn't what its event declares, alone, and counts it in the answer
+//   (`droppedEventsMetaKey`, at most what the poll could answer); the
+//   rest is kept, its cursor too, and the count goes into the poll's
+//   audit event (events.ts `keepRead`). The count is the server's, which
+//   builds the answer itself, so neither the vendor nor the poll's own
+//   code sets it.
 // - A poll that never ends, or a connector that takes the sync: a poll has
 //   `pollTimeoutMs`, its isolate's egress closing with it; a connector's
 //   polls together take at most about that much of a sync before its
@@ -225,10 +235,11 @@ const checkedAnswer = (
   if (result === undefined) {
     throw notDeclared("isn't one connect reads");
   }
-  const { events: answered, cursor, hasMore, truncated } = result;
+  const { events: answered, cursor, hasMore, truncated, _meta: meta } = result;
+  const dropped = meta[droppedEventsMetaKey];
   if (
     request.cursor === null &&
-    (answered.length > 0 || hasMore || truncated)
+    (answered.length > 0 || dropped > 0 || hasMore || truncated)
   ) {
     throw notDeclared("from now says more than where now is");
   }
@@ -242,8 +253,8 @@ const checkedAnswer = (
     }
   }
   return truncated
-    ? { events: [...events.values()], cursor, hasMore, truncated }
-    : { events: [...events.values()], cursor, hasMore };
+    ? { events: [...events.values()], cursor, hasMore, truncated, dropped }
+    : { events: [...events.values()], cursor, hasMore, dropped };
 };
 
 /**

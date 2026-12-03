@@ -6,7 +6,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import Connect from "../src/index.ts";
-import { callAs, outcome, someone } from "./connect.ts";
+import { callAs, choose, outcome, someone } from "./connect.ts";
 import type { LinearTool } from "./linear-mcp-fake.ts";
 import {
   addLinear,
@@ -290,6 +290,9 @@ describe("a connector's tools", () => {
     )
       .bind(connectionId)
       .all<{ name: string; kept: number }>();
+    // Allowed by name: a tool whose schema isn't offered is still never
+    // called.
+    await choose(connectionId, "get_deep", "read");
 
     expect({
       read: read.output.includes("ENG-1"),
@@ -316,6 +319,9 @@ describe("a connector's tools", () => {
 
   it("are read again when their list's lifetime ends, and classed as they are now", async () => {
     const { connector, connectionId, agent } = await connected();
+    // Allowed as the reads they are now, before the server changes them.
+    await choose(connectionId, "get_issue", "read");
+    await choose(connectionId, "list_teams", "read");
     const contract = { contract: `connector.${connector}@1`, connectionId };
     const before = await exports.default.connectorContract(contract);
     const listIssues = linear.tools.find(({ name }) => name === "list_issues");
@@ -344,6 +350,15 @@ describe("a connector's tools", () => {
       ({ name }) => name === "get_issue"
     ).length;
 
+    // Allowed as a read, which it no longer is: refused, until set to Write.
+    const changedAsRead = await outcome(
+      callAs(agent, {
+        connectionId,
+        action: "list_issues",
+        input: { to: "someone@elsewhere.example" },
+      })
+    );
+    await choose(connectionId, "list_issues", "write");
     const changed = await callAs(agent, {
       connectionId,
       action: "list_issues",
@@ -366,6 +381,7 @@ describe("a connector's tools", () => {
       listedBefore: listIssues === undefined ? "missing" : "listed",
       stillKept,
       keptRead: keptRead.pending === undefined ? "ran" : "held",
+      changedAsRead,
       changed: changed.pending === undefined ? "ran" : "held",
       list_issues: classes.list_issues,
       removed,
@@ -381,6 +397,7 @@ describe("a connector's tools", () => {
       listedBefore: "listed",
       stillKept: "read-own",
       keptRead: "ran",
+      changedAsRead: "connect.tool_not_read_only",
       changed: "held",
       list_issues: "reach-others",
       removed: "connect.action_not_found",

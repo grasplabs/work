@@ -222,8 +222,16 @@ describe("reading a page of a sync", () => {
     feed.answer = () => new Response(null, { status: 410 });
     await expect(outcomeOf(request)).resolves.toBe("sync.restart");
 
+    // A reason the connector passes on in words, not a code: dropped,
+    // and the rate limit is still one.
     feed.answer = () =>
-      new Response(null, { status: 429, headers: { "retry-after": "30" } });
+      new Response(null, {
+        status: 429,
+        headers: {
+          "retry-after": "30",
+          "x-reason": "Slow down, ada@acme.test",
+        },
+      });
     const throttled = await read(request).catch((error: unknown) => error);
     // The connection waits the 30 seconds asked, without asking again.
     const asked = sentToProvider().length;
@@ -237,14 +245,23 @@ describe("reading a page of a sync", () => {
       paused: "sync.throttled",
       askedWhilePaused: 0,
     });
-    expect([throttled, paused]).toMatchObject([
-      { details: { retryAfterMs: 30_000 } },
-      { details: { retryAfterMs: 30_000 } },
-    ]);
+    expect(
+      [throttled, paused].map((error) =>
+        error instanceof Error && "details" in error ? error.details : undefined
+      )
+    ).toStrictEqual([{ retryAfterMs: 30_000 }, { retryAfterMs: 30_000 }]);
 
+    // A reason that is a code goes on to core, for its log.
     vi.setSystemTime(Date.now() + 30_000);
-    feed.answer = () => new Response(null, { status: 401 });
-    await expect(outcomeOf(request)).resolves.toBe("sync.inactive");
+    feed.answer = () =>
+      new Response(null, {
+        status: 401,
+        headers: { "x-reason": "accessNotConfigured" },
+      });
+    await expect(read(request)).rejects.toMatchObject({
+      code: "sync.inactive",
+      details: { reason: "accessNotConfigured" },
+    });
   });
 
   it("reads only a sync the connection's own connector declares", async () => {

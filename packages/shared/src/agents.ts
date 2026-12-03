@@ -239,8 +239,8 @@ export interface OwnAgentsUsage {
 }
 
 /**
- * The agents over `/rpc`, on `connections`: the company's own admins
- * only, never Grasp staff; every change audited.
+ * The agents over `/rpc`, on `connections`: the company's admins
+ * only; every change audited.
  */
 export interface AgentsApi {
   /** Every agent of the company, the first one first, then by name. */
@@ -273,7 +273,7 @@ export interface AgentsApi {
    * Takes on an agent offered to the company: it becomes one of the
    * company's, on, reaching nobody and with every class for nobody until
    * an admin says otherwise, as one an admin makes. Its owner no longer
-   * changes it. The company's own admins only.
+   * changes it. The company's admins only.
    */
   adoptAgent: (agentId: string) => Promise<void>;
   /** Declines an agent offered to the company: it stays its owner's. */

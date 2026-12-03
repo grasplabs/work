@@ -43,9 +43,13 @@ export const viaProjectSql = (
  * write to a project checks it again in its own statement, so a builder
  * removed or demoted while a call was under way changes nothing.
  */
-export const projectBuiltBySql = (id: string, person: string): SQL => sql`(
-  ${activeMember(person, ["admin"])}
-  OR (${activeMember(person, ["admin", "builder"])} AND (
+export const projectBuiltBySql = (
+  env: Pick<Env, "SIGN_IN">,
+  id: string,
+  person: string
+): SQL => sql`(
+  ${activeMember(env, person, ["admin"])}
+  OR (${activeMember(env, person, ["admin", "builder"])} AND (
     EXISTS (SELECT 1 FROM ${projects} WHERE ${projects.id} = ${id} AND ${projects.ownerId} = ${person})
     OR EXISTS (SELECT 1 FROM ${projectMembers}
       WHERE ${projectMembers.projectId} = ${id} AND ${projectMembers.role} = 'builder'
@@ -60,6 +64,10 @@ export const projectBuiltBySql = (id: string, person: string): SQL => sql`(
  * deleted or no longer `by`'s to build meanwhile fails the write rather
  * than let a former builder in.
  */
-export const projectStillBuiltSql = (id: string, by: string): SQL =>
+export const projectStillBuiltSql = (
+  env: Pick<Env, "SIGN_IN">,
+  id: string,
+  by: string
+): SQL =>
   sql`(SELECT ${projects.id} FROM ${projects} WHERE ${projects.id} = ${id}
-    AND ${projectBuiltBySql(id, by)})`;
+    AND ${projectBuiltBySql(env, id, by)})`;

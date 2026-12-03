@@ -138,7 +138,7 @@ describe("connecting the directory again from Settings", () => {
     await expect(read()).resolves.toBeNull();
   });
 
-  it("refuses a member, Grasp's staff, a suspended admin and another tenant's account, and leaves the connection as it was", async () => {
+  it("refuses a member, a suspended admin and another tenant's account, and leaves the connection as it was; Grasp's staff start it as an admin does", async () => {
     const admin = await signedInApi(idp, "admin");
     const held = account();
     await consentDirectory(admin, { returnTo: settings, subject: held });
@@ -174,7 +174,7 @@ describe("connecting the directory again from Settings", () => {
       held: heldStatus,
     }).toStrictEqual({
       member: "role.forbidden",
-      staff: "role.forbidden",
+      staff: "ok",
       suspended: "auth.unauthenticated",
       elsewhere: {
         page: "/connectors",

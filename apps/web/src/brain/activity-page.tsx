@@ -1,5 +1,5 @@
 import type { Gap, Source } from "@grasp-os/shared/brain";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   AudioWaveformIcon,
@@ -360,7 +360,7 @@ export const ActivityPage = () => {
             <BrainActivityInspector
               actions={
                 <>
-                  {inHand.ask !== undefined && isMemberAdmin(identity) ? (
+                  {inHand.ask !== undefined && isAdmin(identity.role) ? (
                     <Button
                       disabled={busy}
                       onClick={() => {

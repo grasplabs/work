@@ -26,15 +26,22 @@ const refusingWatches = (refusals: number): Env => {
       return (name: string) =>
         new Proxy(namespace.getByName(name), {
           get: (stub, method): unknown => {
-            if (method === "watch" && refused < refusals) {
+            // A live query's watch opens a socket to the store
+            // (store-watches.ts): refused as at the store's bound.
+            if (method === "fetch" && refused < refusals) {
               return async () => {
                 refused += 1;
                 await Promise.resolve();
-                throw new Error("The store holds no more watches now.");
+                return new Response(null, { status: 429 });
               };
             }
-            // An RPC stub's methods call through it whatever `this` is.
-            return Reflect.get(stub, method);
+            // An RPC stub's methods call through it whatever `this` is;
+            // its `fetch` (a live query's socket, store-watches.ts) only
+            // on the stub itself.
+            const found: unknown = Reflect.get(stub, method);
+            return method === "fetch" && typeof found === "function"
+              ? found.bind(stub)
+              : found;
           },
         });
     },

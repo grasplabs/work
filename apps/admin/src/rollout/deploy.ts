@@ -14,6 +14,7 @@ import { actIfChanged } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clientDeploys, clientProvisions, clients } from "../db/schema.ts";
 import { ranNothing } from "../deploy/errors.ts";
+import { waitsForAdmin } from "../failure-kind.ts";
 import {
   hasGoneLive,
   lostAttemptOf,
@@ -143,7 +144,8 @@ const stillRunning = async (
 /**
  * Alerts staff that run `runId`'s deploy of client `clientId` ended, as
  * `recordEnd` recorded it: a failure, and how its restore went, or the
- * deploy that worked.
+ * deploy that worked. Never a deploy that only waits for the admin
+ * (`waitsForAdmin`).
  */
 const alertEnd = async (
   db: AdminDatabase,
@@ -152,6 +154,11 @@ const alertEnd = async (
   cause: string | undefined
 ): Promise<void> => {
   const { clientId, releaseId } = ending;
+  // Only waiting for the admin to be updated: nobody's to act on, so
+  // nobody is told (the rollout goes on by itself once it is).
+  if (error !== null && waitsForAdmin(codeOf(error))) {
+    return;
+  }
   if (error === null) {
     await alert(db, { kind: "deployed", clientId, releaseId });
   } else if (isUnrestored(error)) {

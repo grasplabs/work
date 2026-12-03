@@ -15,7 +15,7 @@ type Fix = "sign-in" | "reconnect" | "none";
 
 export const fixOf = (
   integration: Integration,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): Fix => {
   const lapsed = integration.connections.find(
     ({ status }) => status === "needs_reauth"
@@ -26,5 +26,5 @@ export const fixOf = (
   if (canReconnect(lapsed, integration.offered, identity)) {
     return "sign-in";
   }
-  return isAdmin(identity.role) && !identity.staff ? "reconnect" : "none";
+  return isAdmin(identity.role) ? "reconnect" : "none";
 };

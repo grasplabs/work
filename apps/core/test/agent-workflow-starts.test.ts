@@ -48,7 +48,7 @@ type Session = Awaited<ReturnType<typeof signedInApi>>;
  */
 const workflowFor = async (userId: string, shared = true) => {
   const builder = await signedInApi(idp, "builder");
-  const by = await memberOf(env.DB, builder.userId);
+  const by = await memberOf(env, builder.userId);
   if (by === undefined) {
     throw new Error("Expected the builder to be a member");
   }
@@ -376,7 +376,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     await grantStart(builder, chats.agent.agentId, workflow.id);
     const { workflows } = await chatOf(chats, person);
     const held = await workflows.start(workflow.id, { who: "Ada" }, "greet");
-    const by = await memberOf(env.DB, builder.userId);
+    const by = await memberOf(env, builder.userId);
     if (by === undefined) {
       throw new Error("Expected the builder to be a member");
     }
@@ -780,7 +780,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     );
     const runId = confirmed.run ?? confirmed.start;
     const ending = await endOf(runId);
-    const by = await memberOf(env.DB, person.userId);
+    const by = await memberOf(env, person.userId);
     if (by === undefined) {
       throw new Error("Expected the person to be a member");
     }

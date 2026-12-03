@@ -157,7 +157,7 @@ const runOfId = async (env: Env, id: string): Promise<Handed> => {
   // they hold the workflow.
   if (!(await appStarted(env, row.id))) {
     const [held] = await drizzle(env.DB).all<{ held: number }>(
-      sql`SELECT ${holdsWorkflowSql(row.principalId, row.workflowResourceId)} AS held`
+      sql`SELECT ${holdsWorkflowSql(env, row.principalId, row.workflowResourceId)} AS held`
     );
     if (held?.held !== 1) {
       return { kind: "gone", skipped: "no_role" };
@@ -240,7 +240,7 @@ const ownTurnOfId = async (
   if (await erasureBegun(env, personId)) {
     return { kind: "erased", readers };
   }
-  if ((await memberRole(env.DB, personId)) === undefined) {
+  if ((await memberRole(env, personId)) === undefined) {
     return { kind: "gone", skipped: "not_a_member" };
   }
   const read = await said(env, turn);

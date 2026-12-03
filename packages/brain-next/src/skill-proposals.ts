@@ -1,4 +1,5 @@
 import { log } from "@grasp-os/shared/log";
+import { unseenShown, unseenShownNote } from "@grasp-os/shared/unseen-shown";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
@@ -39,8 +40,10 @@ import type { WorkContext } from "./work.ts";
 // - Drawn only from what the person may read: the current versions of
 //   those sources, as their own reader reads them, at the moment of the
 //   call; none missing (a source gone, out of use or never handed over
-//   drafts nothing). What the model writes is kept here alone, readable
-//   by them, saved only while every version it rests on still is.
+//   drafts nothing), each character nobody sees in them shown as an
+//   escape (`unseenShown`), as extraction reads a source. What the model
+//   writes is kept here alone, readable by them, saved only while every
+//   version it rests on still is.
 // - Listed only while every version it rests on is still current and
 //   theirs to read, in the statement that lists it (`listProposals`); an
 //   erasure of one of its sources deletes it, found by index
@@ -61,7 +64,7 @@ const windowShareOfRuns = 2;
 
 /** What the model is asked: generic, naming no product. */
 const instructions = `You draft a skill for one person: a SKILL.md document in the Agent Skills format that tells their assistant how this routine of theirs is done, so it can help them do it the same way next time.
-You are given what the routine is, and the results of the person's latest runs of it, which all succeeded.
+You are given what the routine is, and the results of the person's latest runs of it, which all succeeded. ${unseenShownNote}
 Answer with the SKILL.md alone, nothing before or after it:
 - First a YAML frontmatter block between two lines of three dashes, holding "name" (lowercase letters, digits and single hyphens, at most 64 characters) and "description" (one line: when to use the skill).
 - Then the instructions, in Markdown: when to use it, what to ask for or check first, and what a good result looks like, as the runs show it.
@@ -220,7 +223,7 @@ const draftOf = async (
     system: instructions,
     input: inputOf(
       payload.about,
-      read.map((version) => version.text),
+      read.map((version) => unseenShown(version.text)),
       context.contextTokens
     ),
   });

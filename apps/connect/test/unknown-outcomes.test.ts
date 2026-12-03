@@ -30,7 +30,7 @@ import type { Connection, Input } from "./tool-calls.ts";
 // Calls of unknown outcome resolved by the person they acted for (spec
 // 14.3), through connect's real call path against Graph's recorded
 // answers. What can go wrong, first: someone else resolves it (another
-// person, staff, an ordinary call's capability, one for the other choice);
+// person, an ordinary call's capability, one for the other choice);
 // a resolution capability used to make a call; "it didn't happen" letting
 // the call go twice, or with other input; "it happened" letting it go
 // again; a resolution racing a recovery, either way round; and anything
@@ -202,10 +202,6 @@ describe("a call of unknown outcome", () => {
       listed,
       same: one,
       others: await exports.default.listUnknownOutcomes(someone()),
-      staff: await exports.default.listUnknownOutcomes({
-        ...connection.person,
-        staff: true,
-      }),
     }).toMatchObject({
       lost: "connect.outcome_unknown",
       listed: [
@@ -223,11 +219,10 @@ describe("a call of unknown outcome", () => {
       ],
       same: listed[0],
       others: [],
-      staff: [],
     });
   });
 
-  it("is listed for the organization's own admins without what was sent, its key or its origin, and refused to anyone else, staff included", async () => {
+  it("is listed for the organization's own admins without what was sent, its key or its origin, and refused to anyone else", async () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-admins:send"));
@@ -257,9 +252,6 @@ describe("a call of unknown outcome", () => {
       builder: await outcome(
         exports.default.listAllUnknownOutcomes(someone("builder"))
       ),
-      staff: await outcome(
-        exports.default.listAllUnknownOutcomes({ ...admin, staff: true })
-      ),
     }).toMatchObject({
       theirs: [
         {
@@ -274,7 +266,6 @@ describe("a call of unknown outcome", () => {
       leaked: false,
       user: "role.forbidden",
       builder: "role.forbidden",
-      staff: "role.forbidden",
     });
   });
 
@@ -395,10 +386,6 @@ describe("a call of unknown outcome", () => {
     const refused = {
       // Another person, with a capability signed for them.
       stranger: await outcome(resolve(stranger, key, "not_happened")),
-      // Grasp staff, as the person.
-      staff: await outcome(
-        resolve({ ...connection.person, staff: true }, key, "not_happened")
-      ),
       // A capability for an ordinary call, not a resolution.
       ordinary: await outcome(
         resolve(
@@ -468,7 +455,6 @@ describe("a call of unknown outcome", () => {
     }).toStrictEqual({
       refused: {
         stranger: "connect.outcome_not_found",
-        staff: "connect.outcome_not_found",
         ordinary: "capability.invalid",
         otherChoice: "capability.invalid",
         otherSubject: "capability.invalid",
@@ -478,7 +464,6 @@ describe("a call of unknown outcome", () => {
       writes: 1,
       stillListed: 1,
       recorded: [
-        ["connection.call.resolve_refused", "connect.outcome_not_found"],
         ["connection.call.resolve_refused", "connect.outcome_not_found"],
         ["connection.call.resolve_refused", "capability.invalid"],
         ["connection.call.resolve_refused", "capability.invalid"],

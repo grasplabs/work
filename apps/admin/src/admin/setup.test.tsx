@@ -54,11 +54,6 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
   teamsBot: null,
   teamsBotSecretDays: null,
   configPending: false,
-  staffWindow: {
-    window: null,
-    open: false,
-    live: false,
-  },
   sealedSecrets: [],
   workers: [],
   resources: null,
@@ -67,6 +62,7 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
   newestReleaseId: null,
   moreReleases: false,
   target: null,
+  targetWaitsForAdmin: false,
   standing: null,
   movingFrom: null,
   readAt: new Date(Date.UTC(2026, 10, 30, 12, 0)),
@@ -1107,6 +1103,60 @@ describe("where an organization's release stands", () => {
         "Where it isDeploying: checking it works, since 10:31 UTC"
       ),
     }).toStrictEqual({ runs: true, should: true, where: true });
+  });
+
+  it("says once, under where it is, that it waits for the admin to be updated, marking the release it should run, and nothing of it once it doesn't", async () => {
+    const sentence = "Waits for the admin to be updated.";
+    const shown = async (targetWaitsForAdmin: boolean) => {
+      const page = await openReleases(
+        {
+          window: null,
+          open: true,
+          opensAt: null,
+          closesAt: null,
+          outsideWindowReleaseId: null,
+          secretsBehind: false,
+        },
+        {
+          target: "26.11.40",
+          targetWaitsForAdmin,
+          standing: {
+            id: "acme",
+            name: "Acme",
+            state: "waiting",
+            windowOpensAt: null,
+            place: null,
+            late: null,
+            held: false,
+            step: null,
+            since: null,
+            reason: null,
+            running: "26.11.39",
+            pinnedReleaseId: null,
+            error: null,
+            retrying: targetWaitsForAdmin ? "waits_for_admin" : null,
+          },
+        }
+      );
+      const words = page.main();
+      const marked = [
+        ...document.querySelectorAll("main [data-slot=badge]"),
+      ].map((badge) => badge.textContent?.trim());
+      return {
+        times: words.split(sentence).length - 1,
+        where: words.includes(`Where it is${sentence}`),
+        release: words.includes("Should run26.11.40Where it is"),
+        marked: marked.includes("26.11.40"),
+      };
+    };
+
+    expect({
+      waiting: await shown(true),
+      notWaiting: await shown(false),
+    }).toStrictEqual({
+      waiting: { times: 1, where: true, release: true, marked: true },
+      notWaiting: { times: 0, where: false, release: true, marked: false },
+    });
   });
 
   it("says why its deploy was set aside, as needing a look, and adds nothing to a failure the last deploy already names", async () => {

@@ -26,12 +26,10 @@ import type {
   UnknownOutcomeListing,
 } from "@grasp-os/shared/connect";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
-import {
-  isMemberAdmin,
-  requireAdmin,
-  roleErrors,
-} from "@grasp-os/shared/roles";
+import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 
 import {
   actorIdsOf,
@@ -39,10 +37,12 @@ import {
   auditLog,
   auditRetentionDays,
 } from "./audit-log.ts";
-import type { SearchRange } from "./audit-log.ts";
+import type { AuditSearchFilter, SearchRange } from "./audit-log.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
+import { providerIds } from "./auth/config.ts";
 import { identify } from "./auth/identity.ts";
 import { personOf } from "./connections.ts";
+import { accounts } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -59,7 +59,7 @@ import { runRetentionDays } from "./workflows/engine.ts";
 // or archive anything (that's deployment config and the log's own alarm).
 // A JSON export ends with every person's calls of unknown outcome as it
 // ends (`openObligations`), as the admin listing shows them and recorded
-// as that read is; staff, whom connect refuses them, get none.
+// as that read is.
 
 /** Most records one page of a search holds. */
 const searchPageSize = 100;
@@ -93,15 +93,14 @@ interface OpenObligations {
  * `complete` true, which speaks of the calls there were when it began; one
  * resolved meanwhile may still be listed. The audit log's own events of
  * each call are exact, and the next export lists what this one missed.
- * `null` for Grasp staff, whom connect refuses them, as the admin listing
- * does. The read is recorded, as the listing's is, before the
- * export holds it.
+ * `null` for anyone but an admin, as the admin listing does. The read is
+ * recorded, as the listing's is, before the export holds it.
  */
 const openObligations = async (
   env: Env,
   person: Identity
 ): Promise<OpenObligations | null> => {
-  if (!isMemberAdmin(person)) {
+  if (!isAdmin(person.role)) {
     return null;
   }
   const listedAt = new Date().toISOString();
@@ -142,6 +141,25 @@ const openObligations = async (
 
 const parseFilter = (filter: unknown): ParsedAuditFilter =>
   auditErrors.parse("audit.invalid", auditFilterSchema, filter);
+
+/**
+ * `filter` as the log runs it: for Grasp's staff, with who of the users
+ * here are staff (an account through the staff provider), so it finds
+ * what was done for them too (audit-log.ts `AuditSearchFilter`).
+ */
+const searchFilterOf = async (
+  env: Env,
+  filter: ParsedAuditFilter
+): Promise<AuditSearchFilter> => {
+  if (filter.actorType !== "staff") {
+    return filter;
+  }
+  const rows = await drizzle(env.DB)
+    .selectDistinct({ userId: accounts.userId })
+    .from(accounts)
+    .where(eq(accounts.providerId, providerIds.staff));
+  return { ...filter, staffUserIds: rows.map(({ userId }) => userId) };
+};
 
 const parsePosition = (position: unknown): number | undefined =>
   position === undefined
@@ -248,7 +266,7 @@ const jsonRecord = ({ event: _parsed, ...record }: AuditRecord): string =>
  */
 const exportStream = (
   env: Env,
-  filter: ParsedAuditFilter,
+  filter: AuditSearchFilter,
   format: AuditExportFormat,
   recheck: () => Promise<void>,
   obligations: () => Promise<OpenObligations | null>,
@@ -423,7 +441,7 @@ const startExport = async (
   return {
     stream: exportStream(
       env,
-      parsed,
+      await searchFilterOf(env, parsed),
       parsedFormat,
       recheck,
       async () => {
@@ -559,7 +577,7 @@ export class AuditRpc extends CoreRpcTarget implements AuditApi {
       const parsed = parseFilter(filter);
       const cursor = parsePosition(before);
       const page = (await auditLog(this.#env).search({
-        filter: parsed,
+        filter: await searchFilterOf(this.#env, parsed),
         order: "newest",
         cursor,
         limit: searchPageSize,
@@ -635,7 +653,7 @@ export class AuditRpc extends CoreRpcTarget implements AuditApi {
       const parsed = parseFilter(filter);
       const cursor = parsePosition(before);
       const page = await auditLog(this.#env).searchArchive({
-        filter: parsed,
+        filter: await searchFilterOf(this.#env, parsed),
         ...(cursor === undefined ? {} : { before: cursor }),
         limit: searchPageSize,
       });
