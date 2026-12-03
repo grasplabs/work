@@ -253,7 +253,7 @@ export const byAgent = async (
     by,
     app.app,
     requestOf(operation, input),
-    "agent",
+    codeMode ? "code_mode" : "agent",
     Date.now() + 60_000,
     undefined,
     codeMode ? `session-${unique()}` : undefined,
