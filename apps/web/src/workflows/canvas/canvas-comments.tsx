@@ -358,6 +358,38 @@ const styles = stylex.create({
     "--damsko-ease": motion.easeOut,
   },
   spotOpen: { zIndex: 2 },
+  // A thread held open for a picture (the playground) is drawn in place beside its pin, as the
+  // popover places it, rather than in the top layer: there it would float over the page as the
+  // page scrolls. Its look is the popover's own.
+  pictureRow: {
+    position: "absolute",
+    top: `calc(-1 * (${size.avatarXs} + 2 * ${space[1]}))`,
+    left: 0,
+    display: "flex",
+    alignItems: "flex-start",
+    gap: space.popoverGap,
+  },
+  pinInRow: { position: "relative", flexShrink: 0 },
+  // Within the picture's ground (36rem), below where the pin stands.
+  pictureHeight: { maxHeight: "31rem" },
+  picture: {
+    boxSizing: "border-box",
+    display: "grid",
+    alignContent: "start",
+    rowGap: space[4],
+    padding: space.popoverPadding,
+    overflowX: "hidden",
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+    color: colors.bodyForeground,
+    backgroundColor: colors.popover,
+    boxShadow: shadow.popupShadow,
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    overflowWrap: "anywhere",
+  },
   // The pin: a round bubble of faces, its bottom-start corner pointed on the spot.
   pin: {
     position: "absolute",
@@ -682,8 +714,13 @@ const styles = stylex.create({
     gap: space[6],
   },
   state: { display: "grid", rowGap: space[2], minWidth: 0 },
+  // A held-open thread is placed and clipped within its ground: paint containment makes the
+  // ground the box its panel is placed in, so a long thread scrolls inside rather than floating
+  // over the page as the page scrolls.
   ground: {
     position: "relative",
+    overflow: "hidden",
+    contain: "paint",
     height: "36rem",
     borderRadius: radius.xl,
     cornerShape: radius.shape,
@@ -1267,6 +1304,53 @@ const Pin = ({
         })}`;
   }
 
+  const button = (
+    <button
+      aria-label={label}
+      data-comment-pin={thread.id}
+      type="button"
+      {...stylex.props(
+        styles.pin,
+        open && styles.pinOpen,
+        thread.resolved && styles.pinResolved,
+        thread.resolved && open && styles.pinResolvedOpen,
+        still && styles.pinInRow
+      )}
+    >
+      <PinMark me={me} thread={thread} />
+    </button>
+  );
+  const inside = (
+    <>
+      {fresh ? null : (
+        <Posted onChange={onChange} onRemove={onRemove} thread={thread} />
+      )}
+      {thread.resolved ? null : (
+        <Composer
+          field={(element) => {
+            field.current = element;
+          }}
+          fresh={fresh}
+          me={me}
+          onSend={(words) => {
+            onChange({
+              ...thread,
+              messages: [
+                ...thread.messages,
+                {
+                  id: crypto.randomUUID(),
+                  author: me,
+                  time: new Date().toISOString(),
+                  text: words,
+                },
+              ],
+            });
+          }}
+        />
+      )}
+    </>
+  );
+
   return (
     <div
       {...stylex.props(
@@ -1275,67 +1359,40 @@ const Pin = ({
         at.place(thread.x, thread.y)
       )}
     >
-      <Popover
-        onOpenChange={(next) => {
-          onOpen(next);
-          // A new thread closed with nothing written leaves nothing behind.
-          if (!next && fresh) {
-            onRemove();
-          }
-        }}
-        open={open}
-      >
-        <PopoverTrigger asChild>
-          <button
-            aria-label={label}
-            data-comment-pin={thread.id}
-            type="button"
-            {...stylex.props(
-              styles.pin,
-              open && styles.pinOpen,
-              thread.resolved && styles.pinResolved,
-              thread.resolved && open && styles.pinResolvedOpen
-            )}
+      {still ? (
+        <div {...stylex.props(styles.pictureRow)}>
+          {button}
+          <div
+            data-comment-thread={thread.id}
+            {...stylex.props(styles.picture, room.thread, styles.pictureHeight)}
           >
-            <PinMark me={me} thread={thread} />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          aria-label={fresh ? t`New comment` : undefined}
-          data-comment-thread={thread.id}
-          initialFocus={still ? "none" : () => field.current}
-          side="right"
-          style={room.thread}
+            {inside}
+          </div>
+        </div>
+      ) : (
+        <Popover
+          onOpenChange={(next) => {
+            onOpen(next);
+            // A new thread closed with nothing written leaves nothing behind.
+            if (!next && fresh) {
+              onRemove();
+            }
+          }}
+          open={open}
         >
-          {fresh ? null : (
-            <Posted onChange={onChange} onRemove={onRemove} thread={thread} />
-          )}
-          {thread.resolved ? null : (
-            <Composer
-              field={(element) => {
-                field.current = element;
-              }}
-              fresh={fresh}
-              me={me}
-              onSend={(words) => {
-                onChange({
-                  ...thread,
-                  messages: [
-                    ...thread.messages,
-                    {
-                      id: crypto.randomUUID(),
-                      author: me,
-                      time: new Date().toISOString(),
-                      text: words,
-                    },
-                  ],
-                });
-              }}
-            />
-          )}
-        </PopoverContent>
-      </Popover>
+          <PopoverTrigger asChild>{button}</PopoverTrigger>
+          <PopoverContent
+            align="start"
+            aria-label={fresh ? t`New comment` : undefined}
+            data-comment-thread={thread.id}
+            initialFocus={still ? "none" : () => field.current}
+            side="right"
+            style={room.thread}
+          >
+            {inside}
+          </PopoverContent>
+        </Popover>
+      )}
     </div>
   );
 };
@@ -1507,12 +1564,29 @@ const list = stylex.create({
     paddingInline: 0,
     listStyle: "none",
   },
-  // A group of rows under the step they are on (variant c).
+  // Variant b: each thread a card of its own, the cards apart.
+  cards: { rowGap: space[2] },
+  card: {
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    backgroundColor: {
+      default: colors.card,
+      ":hover": { default: null, [HOVER]: colors.accent },
+      ":active": colors.accentActive,
+    },
+  },
+  // Variant c: a timeline per step, the step's name over a rail its threads hang on.
   group: {
     display: "grid",
     rowGap: "2px",
     margin: 0,
-    padding: 0,
+    marginInlineStart: `calc(${space[3]} + ${size.iconSm} / 2)`,
+    paddingBlock: space[1],
+    paddingInlineStart: space[2],
+    borderInlineStartWidth: "2px",
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: colors.border,
     listStyle: "none",
   },
   groupName: {
@@ -1523,11 +1597,15 @@ const list = stylex.create({
     paddingInline: space[3],
     paddingBlockStart: space[3],
     paddingBlockEnd: space[1],
-    color: colors.mutedForeground,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
+    color: colors.foreground,
+    fontSize: font.textSm,
+    lineHeight: LINE,
+    fontWeight: font.weightMedium,
     [iconVars.size]: size.iconSm,
   },
+  // In the timeline a row has no face: who, when and the words, one line of them.
+  rowBare: { gridTemplateColumns: "minmax(0, 1fr)" },
+  wordsOne: { WebkitLineClamp: 1, lineClamp: 1 },
   row: {
     boxSizing: "border-box",
     display: "grid",
@@ -1584,8 +1662,6 @@ const list = stylex.create({
     textOverflow: "ellipsis",
     color: colors.foreground,
   },
-  // In the one-line footer (variant b) the name stays whole and the step gives way.
-  nameWhole: { flexShrink: 0, maxWidth: "45%" },
   time: {
     flexShrink: 0,
     color: colors.mutedForeground,
@@ -1612,7 +1688,6 @@ const list = stylex.create({
     color: colors.bodyForeground,
     overflowWrap: "anywhere",
   },
-  wordsFirst: { color: colors.foreground },
   wordsDone: { color: colors.mutedForeground },
   // A person named: a quiet token, the words' own ink on the faintest fill.
   token: {
@@ -1637,7 +1712,6 @@ const list = stylex.create({
   },
   placeName: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
   placeMark: { display: "inline-flex", flexShrink: 0 },
-  dot: { color: colors.subtleForeground },
   // The canvas stage's list panel, drawn on the board for the picture.
   sheet: {
     boxSizing: "border-box",
@@ -1687,20 +1761,21 @@ const useShortAgo = () => {
 /** A message's words in a row: two lines at most, the people named in it as quiet tokens. */
 const RowWords = ({
   text,
-  first,
   done,
+  one = false,
 }: {
   text: string;
-  first: boolean;
   done: boolean;
+  /** One line only (the timeline). */
+  one?: boolean;
 }) => {
   const pattern = new RegExp(`(@(?:${PEOPLE.join("|")}))`, "u");
   return (
     <span
       {...stylex.props(
         list.words,
-        first && list.wordsFirst,
-        done && list.wordsDone
+        done && list.wordsDone,
+        one && list.wordsOne
       )}
     >
       {text.split(pattern).map((part, index) =>
@@ -1810,8 +1885,38 @@ const Row = ({
     </span>
   );
   const words = (
-    <RowWords done={thread.resolved} first={look === "b"} text={first.text} />
+    <RowWords done={thread.resolved} one={look === "c"} text={first.text} />
   );
+  const place = (
+    <span {...stylex.props(list.place)}>
+      <Place step={thread.step} />
+    </span>
+  );
+  // a: face, who and when, the words, then the step. b: a card, the step on top.
+  // c: in its step's timeline, no face and one line of words.
+  let body = (
+    <>
+      {meta}
+      {words}
+      {place}
+    </>
+  );
+  if (look === "b") {
+    body = (
+      <>
+        {place}
+        {meta}
+        {words}
+      </>
+    );
+  } else if (look === "c") {
+    body = (
+      <>
+        {meta}
+        {words}
+      </>
+    );
+  }
   return (
     <li>
       <button
@@ -1821,40 +1926,19 @@ const Row = ({
           onOpen(thread.id);
         }}
         type="button"
-        {...stylex.props(list.row, open && list.rowOpen)}
+        {...stylex.props(
+          list.row,
+          look === "b" && list.card,
+          look === "c" && list.rowBare,
+          open && list.rowOpen
+        )}
       >
-        <span {...stylex.props(list.face)}>
-          <Face name={author} square />
-        </span>
-        <span {...stylex.props(list.body)}>
-          {look === "b" ? (
-            <>
-              {words}
-              <span {...stylex.props(list.meta, list.place)}>
-                <span {...stylex.props(list.name, list.nameWhole)}>
-                  {author}
-                </span>
-                <span {...stylex.props(list.dot)}>·</span>
-                <span {...stylex.props(list.time)}>
-                  <time dateTime={last.time}>{ago(last.time)}</time>
-                </span>
-                <span {...stylex.props(list.dot)}>·</span>
-                <Place step={thread.step} />
-                <Replies thread={thread} />
-              </span>
-            </>
-          ) : (
-            <>
-              {meta}
-              {words}
-              {look === "a" ? (
-                <span {...stylex.props(list.place)}>
-                  <Place step={thread.step} />
-                </span>
-              ) : null}
-            </>
-          )}
-        </span>
+        {look === "c" ? null : (
+          <span {...stylex.props(list.face)}>
+            <Face name={author} square />
+          </span>
+        )}
+        <span {...stylex.props(list.body)}>{body}</span>
       </button>
     </li>
   );
@@ -1906,7 +1990,11 @@ export const CommentsList = ({
     />
   );
 
-  let rows = <ol {...stylex.props(list.rows)}>{shown.map(row)}</ol>;
+  let rows = (
+    <ol {...stylex.props(list.rows, look === "b" && list.cards)}>
+      {shown.map(row)}
+    </ol>
+  );
   if (look === "c") {
     rows = (
       <ol {...stylex.props(list.rows)}>
