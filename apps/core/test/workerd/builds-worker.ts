@@ -574,6 +574,24 @@ export default {
       // Stored, then cut short in storage, and built.
       return Response.json(await outcomeOf(async () => await built(true)));
     }
+    if (pathname === "/many") {
+      // A graph's first build, one package after another: each stored,
+      // then built, a call each.
+      return Response.json(
+        await outcomeOf(async () => {
+          let done = 0;
+          for (const _ of Array.from({
+            length: Number(searchParams.get("count") ?? "1"),
+          })) {
+            // oxlint-disable-next-line no-await-in-loop -- one package after another, as a graph's build
+            if (packageBuildAnswerSchema.safeParse(await built()).success) {
+              done += 1;
+            }
+          }
+          return done;
+        })
+      );
+    }
     if (pathname === "/build-twice") {
       // Two builds, each starting the builder afresh.
       return Response.json(

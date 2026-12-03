@@ -113,6 +113,15 @@ describe("the package builder on the on-prem sandbox", () => {
     });
   }, 60_000);
 
+  it("stores and builds each of a graph's 32 packages on the sandbox host, one after another, a call for each", async () => {
+    const outcome = await call("package=plain&count=32", "/many");
+
+    expect({ status: outcome.status, built: outcome.value }).toStrictEqual({
+      status: "ok",
+      built: 32,
+    });
+  }, 300_000);
+
   it("reads the builder's code from core's assets once, however many calls it makes", async () => {
     const outcome = await call("package=plain", "/build-twice");
 
@@ -155,24 +164,29 @@ describe("the package builder on the on-prem sandbox", () => {
     ]);
   }, 60_000);
 
-  it("puts back the chunks a build's entries share, each file whole and in order, each entry importing the chunk by its file", async () => {
+  it("puts back the chunk a build's entries share, each file whole and in order, each entry's file importing the chunk by its file", async () => {
     const outcome = await call("package=chunked");
 
     expect(outcome).toMatchObject({ status: "ok" });
 
-    const files = builtModulesSchema.parse(outcome.value);
-
-    expect(
-      files.map(({ entry, holdsExport, imports }) => ({
+    const rows = builtModulesSchema
+      .parse(outcome.value)
+      .map(({ entry, holdsExport, imports }) => ({
         chunk: entry.startsWith("chunk:"),
         holdsExport,
         imports,
       }))
-    ).toStrictEqual([
-      { chunk: false, holdsExport: false, imports: 1 },
-      { chunk: false, holdsExport: false, imports: 1 },
+      .toSorted((a, b) => a.imports - b.imports);
+
+    expect(rows).toStrictEqual([
       // The shared module once, past one chunk of writing back.
       { chunk: true, holdsExport: true, imports: 0 },
+      // The App's module of each entry, on its entry's file; each entry's
+      // file, on the chunk.
+      { chunk: false, holdsExport: false, imports: 1 },
+      { chunk: false, holdsExport: false, imports: 1 },
+      { chunk: true, holdsExport: false, imports: 1 },
+      { chunk: true, holdsExport: false, imports: 1 },
     ]);
   }, 60_000);
 

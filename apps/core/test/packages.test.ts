@@ -61,6 +61,10 @@ import { auditedDuring, outcome, unique } from "./sign-in.ts";
 // malware and tells builders of new advisories. Each test is an attack
 // or a failure, and each fails when its check is taken away.
 
+/** The first file of a package's build `code` imports (`./~….js`). */
+const fileIn = (code: string): string =>
+  /"\.\/(?<file>~[A-Z0-9]+\.js)"/u.exec(code)?.groups?.file ?? "";
+
 /** An App of a new builder's: whose packages these tests ask for. */
 const appOfBuilder = async () => {
   const builder = await person("builder");
@@ -1094,7 +1098,7 @@ describe("building approved packages", () => {
     });
   });
 
-  it("builds the entries an App imports together, the code they share once in a chunk each imports by its file, the same files every time for the same graph", async () => {
+  it("builds the entries an App imports together, each its own file on the App's module, the code they share once in a chunk each imports by its file, the same files every time for the same graph", async () => {
     const name = named("parts");
     await publish({
       name,
@@ -1130,19 +1134,26 @@ describe("building approved packages", () => {
       ...Object.values(first.modules),
       ...Object.values(first.chunks),
     ];
-    const [chunk = ""] = Object.keys(first.chunks);
+    const chunk =
+      Object.keys(first.chunks).find(
+        (file) => first.chunks[file]?.includes('"shared "') === true
+      ) ?? "";
 
     expect({
       entries: Object.keys(first.modules),
+      // Each entry's file, and the chunk they share.
       chunks: Object.keys(first.chunks).length,
       copies: files.join("\n").split('"shared "').length - 1,
       imported: entries.every(
-        (entry) => first.modules[entry]?.includes(`./${chunk}`) === true
+        (entry) =>
+          first.chunks[fileIn(first.modules[entry] ?? "")]?.includes(
+            `./${chunk}`
+          ) === true
       ),
       again: { modules: second.modules, chunks: second.chunks },
     }).toStrictEqual({
       entries,
-      chunks: 1,
+      chunks: 3,
       copies: 1,
       imported: true,
       again: { modules: first.modules, chunks: first.chunks },
@@ -1179,7 +1190,10 @@ describe("building approved packages", () => {
         const value: unknown = Reflect.get(target, property, receiver);
         if (property === "put" && typeof value === "function") {
           return async (key: string, ...rest: unknown[]): Promise<unknown> => {
-            if (key.startsWith(buildCachePrefix)) {
+            if (
+              key.startsWith(buildCachePrefix) &&
+              key.includes("/package-build/")
+            ) {
               kept.push(key);
             }
             const put: unknown = await Reflect.apply(value, target, [

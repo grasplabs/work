@@ -112,6 +112,14 @@ const cachedBuilds = async (): Promise<number> => {
   return page.objects.filter(({ key }) => isPageBuild(key)).length;
 };
 
+/** The approved packages' builds kept in the build cache, by key. */
+const packageBuilds = async (): Promise<string[]> => {
+  const page = await env.FILES.list({ prefix: "build-cache/" });
+  return page.objects
+    .map(({ key }) => key)
+    .filter((key) => key.includes("/package-"));
+};
+
 /** Whether `key` is a page's or the server code's cached build. */
 const isCachedBuild = (key: string): boolean =>
   key.startsWith("build-cache/") && /\/[a-z-]+-build\//u.test(key);
@@ -472,6 +480,68 @@ export const Route = createFileRoute("/")({ component: Desk });
         ([name, code]) => name !== chunk && code.includes("import(")
       ),
     }).toStrictEqual({ loaded: 200, listed: 3, served: true, imported: true });
+  });
+
+  it("serves a version sealed with approved packages the same bytes once their stored copies are of an older format and no build of them is kept, building and storing nothing", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Sealed pages" });
+    const kept = packageNamed("kept");
+    await publish({
+      name: kept,
+      version: "1.0.0",
+      manifest: { type: "module", license: "MIT", main: "index.js" },
+      files: { "index.js": 'export const kept = () => "sealed with it";' },
+    });
+    const by = await memberOf(env.DB, builder.userId);
+    if (by === undefined) {
+      throw new Error("No such member.");
+    }
+    const request = await resolveDependencies(env, by, {
+      app,
+      purpose: "Show what was sealed.",
+      dependencies: [{ name: kept, range: "^1.0.0" }],
+    });
+    await decideDependency(env, by, request.id, {
+      approved: true,
+      graphHash: request.graphHash,
+    });
+    await release(
+      builder,
+      app,
+      withFiles(files, {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { kept } from ${JSON.stringify(kept)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{kept()}</p> });
+`,
+      })
+    );
+    const first = await builder.api.pages.open(app);
+    const before = await loadFrame(first);
+    const builtBefore = await packageBuilds();
+    // A release of core that stores packages in another format, and keeps
+    // no build of them: the version's frame staged again from its pages.
+    await env.DB.prepare("UPDATE stored_packages SET format = ?")
+      .bind("2:older")
+      .run();
+    await clearBuildCache();
+    await env.FILES.delete(frameKey(first.artifact));
+    const after = await loadFrame(await builder.api.pages.open(app));
+    const { results } = await env.DB.prepare(
+      "SELECT DISTINCT format FROM stored_packages"
+    ).all<{ format: string }>();
+
+    expect({
+      same: after?.modules,
+      built: await cachedBuilds(),
+      packagesBuilt: await packageBuilds(),
+      formats: results.map(({ format }) => format),
+    }).toStrictEqual({
+      same: before?.modules,
+      built: 0,
+      packagesBuilt: builtBefore,
+      formats: ["2:older"],
+    });
   });
 
   it("refuses to open a page whose sealed bytes are gone, and builds nothing", async () => {

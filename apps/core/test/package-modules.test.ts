@@ -1,0 +1,594 @@
+import type { PackageTarget } from "@grasp-os/compiler";
+import { actorOf } from "@grasp-os/shared/audit";
+import { entryLoads, tooLargeSentence } from "@grasp-os/shared/packages";
+import type { PackageImports } from "@grasp-os/shared/packages";
+import { compatibilityDate } from "@grasp-os/shared/runtime";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import { createApp } from "../src/apps.ts";
+import { buildCachePrefix } from "../src/build-cache.ts";
+import { buildPackages } from "../src/packages/build.ts";
+import { decideDependency } from "../src/packages/requests.ts";
+import { resolveDependencies } from "../src/packages/resolve.ts";
+import { codeOf } from "./built-packages.ts";
+import { named, publish } from "./npm.ts";
+import type { Published } from "./npm.ts";
+import { sandboxStopping } from "./sandbox-stopping.ts";
+import { person } from "./sealed-apps.ts";
+import { unique } from "./sign-in.ts";
+
+// Each package an App uses is built on its own (packages/build.ts), its
+// imports of the others pointed at their builds' files. These run what
+// the builds make, as a page or an App's server loads it, and check it
+// does what one bundle of all of them would: names re-exported through
+// an `export *` of another package, live; a `require()` of another
+// package run only when called, round a cycle too; an entry run only
+// where it is imported, in the order it is; a module Node runs as an ES
+// module reading a CommonJS default as Node does; two versions of a
+// package two instances.
+
+/** An ES module package `name` of `files` (`index.js` its main), depending on `dependencies`. */
+const esm = (
+  name: string,
+  files: Record<string, string>,
+  manifest: Record<string, unknown> = {}
+): Published => ({
+  name,
+  version: "1.0.0",
+  manifest: { type: "module", main: "index.js", license: "MIT", ...manifest },
+  files,
+});
+
+/** A CommonJS package `name` whose `index.js` is `code`. */
+const commonJs = (
+  name: string,
+  code: string,
+  manifest: Record<string, unknown> = {}
+): Published => ({
+  name,
+  version: "1.0.0",
+  manifest: { main: "index.js", license: "MIT", ...manifest },
+  files: { "index.js": code },
+});
+
+/** `names` at `^1.0.0`, as a package.json depends on them. */
+const onThe = (...names: string[]): Record<string, string> =>
+  Object.fromEntries(names.map((name) => [name, "^1.0.0"]));
+
+/**
+ * The App's packages `asking` (each at `^1.0.0`, or at its range), asked
+ * for and approved in a new App, its `entries` among them, built for
+ * `target`, the App's code taking `imports` of them.
+ */
+const builtFor = async (
+  asking: Record<string, string>,
+  imports: PackageImports,
+  target: PackageTarget = "worker",
+  buildEnv: typeof env = env
+) => {
+  const builder = await person("builder");
+  const { id: app } = await createApp(env, builder, { name: `m-${unique()}` });
+  const request = await resolveDependencies(env, builder, {
+    app,
+    purpose: "Show the quarter's totals.",
+    dependencies: Object.entries(asking).map(([name, range]) => ({
+      name,
+      range,
+    })),
+    entries: Object.keys(imports),
+  });
+  await decideDependency(env, builder, request.id, {
+    approved: true,
+    graphHash: request.graphHash,
+  });
+  const build = async (on: typeof env = buildEnv, cached = false) =>
+    await buildPackages(
+      on,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      target,
+      () => imports,
+      cached
+    );
+  return { built: await build(), build };
+};
+
+/**
+ * What `expression` evaluates to in a fresh isolate where the App's
+ * modules of `built` load as a page or an App's server loads them: each
+ * of `entries` imported in that order, as `m0`, `m1`…, and every file of
+ * the packages built beside them.
+ */
+const ran = async (
+  built: { modules: Record<string, string>; chunks: Record<string, string> },
+  entries: readonly string[],
+  expression: string
+): Promise<unknown> => {
+  const modules: Record<string, { js: string }> = Object.fromEntries(
+    Object.entries(built.chunks).map(([file, js]) => [file, { js }])
+  );
+  for (const [at, entry] of entries.entries()) {
+    modules[`entry${at}.js`] = { js: built.modules[entry] ?? "" };
+  }
+  const probe = `${entries.map((_, at) => `import * as m${at} from "./entry${at}.js";`).join("\n")}
+export default {
+  fetch: async () => {
+    try {
+      return Response.json({ value: await (async () => ${expression})() });
+    } catch (error) {
+      return Response.json({ threw: String(error) });
+    }
+  },
+};`;
+  const worker = env.LOADER.load({
+    compatibilityDate,
+    mainModule: "probe.js",
+    modules: { ...modules, "probe.js": { js: probe } },
+    globalOutbound: null,
+  });
+  const response = await worker.getEntrypoint().fetch("https://probe/");
+  return await response.json();
+};
+
+/**
+ * Modules `prefix1.js`… `prefix5.js`, each exporting `prefix<n>`, which
+ * takes `next<n>` of package `other`: one link of a chain of names two
+ * packages take of each other.
+ */
+const chain = (
+  other: string,
+  prefix: string,
+  next: string
+): Record<string, string> =>
+  Object.fromEntries(
+    [1, 2, 3, 4, 5].map((at) => [
+      `${prefix}${at}.js`,
+      `import { ${next}${at} } from ${JSON.stringify(other)};\nexport const ${prefix}${at} = () => ${next}${at};`,
+    ])
+  );
+
+describe("an App's packages, each built on its own", () => {
+  it("take a name another package re-exports through its export * from that package by name: its build cut to the names taken, the name live as it changes", async () => {
+    const [own, star] = [named("starred"), named("star")];
+    await publish(
+      esm(
+        star,
+        {
+          "index.js":
+            'export let count = 0;\nexport function inc() { count += 1; }\nexport const unused = () => "never taken";',
+        },
+        { sideEffects: false }
+      )
+    );
+    await publish(
+      esm(
+        own,
+        {
+          // A barrel: its own names from modules of their own, the rest
+          // from the other package.
+          "index.js": `export * from ${JSON.stringify(star)};\nexport { mine } from "./mine.js";`,
+          "mine.js": 'export const mine = "mine";',
+        },
+        { sideEffects: false, dependencies: onThe(star) }
+      )
+    );
+
+    const { built } = await builtFor(onThe(own), {
+      [own]: ["count", "inc", "mine"],
+    });
+
+    expect({
+      ran: await ran(built, [own], "(m0.inc(), [m0.count, m0.mine])"),
+      cut: Object.values(built.chunks).some((code) =>
+        code.includes("never taken")
+      ),
+    }).toStrictEqual({ ran: { value: [1, "mine"] }, cut: false });
+  });
+
+  it("take of another package only the names a package reads off its namespace (import * as), as one bundle would", async () => {
+    const [shapes, area] = [named("shapes"), named("area")];
+    await publish(
+      esm(
+        shapes,
+        {
+          "index.js":
+            'export const square = (n) => n * n;\nexport const cube = () => "a cube never read";',
+        },
+        { sideEffects: false }
+      )
+    );
+    await publish(
+      esm(
+        area,
+        {
+          "index.js": `import * as shapes from ${JSON.stringify(shapes)};\nexport const area = (n) => shapes.square(n);`,
+        },
+        { dependencies: onThe(shapes) }
+      )
+    );
+
+    const { built } = await builtFor(onThe(area), { [area]: ["area"] });
+
+    expect({
+      ran: await ran(built, [area], "m0.area(3)"),
+      cube: Object.values(built.chunks).some((code) =>
+        code.includes("a cube never read")
+      ),
+    }).toStrictEqual({ ran: { value: 9 }, cube: false });
+  });
+
+  it("run a package another requires only when require() is called: one that throws as it loads, required inside a try, leaves the App working", async () => {
+    const [failing, guarded] = [named("failing"), named("guarded")];
+    await publish(commonJs(failing, 'throw new Error("fails as it loads");'));
+    await publish(
+      commonJs(
+        guarded,
+        `let found;\ntry { require(${JSON.stringify(failing)}); found = "loaded"; } catch (error) { found = "caught: " + error.message; }\nexports.found = found;`,
+        { dependencies: onThe(failing) }
+      )
+    );
+
+    const { built } = await builtFor(onThe(guarded), { [guarded]: ["found"] });
+
+    await expect(ran(built, [guarded], "m0.found")).resolves.toStrictEqual({
+      value: "caught: fails as it loads",
+    });
+  });
+
+  it("run two CommonJS packages that require each other as they load: each gets the other's exports so far, as in Node", async () => {
+    const [first, second] = [named("first-cjs"), named("second-cjs")];
+    await publish(
+      commonJs(
+        first,
+        `exports.one = 1;\nconst second = require(${JSON.stringify(second)});\nexports.sum = () => exports.one + second.two;\nexports.seen = second.seen;`,
+        { dependencies: onThe(second) }
+      )
+    );
+    await publish(
+      commonJs(
+        second,
+        `exports.two = 2;\nconst first = require(${JSON.stringify(first)});\nexports.seen = first.one;`,
+        { dependencies: onThe(first) }
+      )
+    );
+
+    const { built } = await builtFor(onThe(first), {
+      [first]: ["seen", "sum"],
+    });
+
+    await expect(
+      ran(built, [first], "[m0.sum(), m0.seen]")
+    ).resolves.toStrictEqual({
+      value: [3, 1],
+    });
+  });
+
+  it("run two ES module packages that import each other", async () => {
+    const [ping, pong] = [named("ping"), named("pong")];
+    await publish(
+      esm(
+        ping,
+        {
+          "index.js": `import { pong } from ${JSON.stringify(pong)};\nexport const ping = (n) => (n > 0 ? pong(n - 1) : "ping");`,
+        },
+        { dependencies: onThe(pong) }
+      )
+    );
+    await publish(
+      esm(
+        pong,
+        {
+          "index.js": `import { ping } from ${JSON.stringify(ping)};\nexport const pong = (n) => (n > 0 ? ping(n - 1) : "pong");`,
+        },
+        { dependencies: onThe(ping) }
+      )
+    );
+
+    const { built } = await builtFor(onThe(ping), { [ping]: ["ping"] });
+
+    await expect(
+      ran(built, [ping], "[m0.ping(3), m0.ping(4)]")
+    ).resolves.toStrictEqual({
+      value: ["pong", "ping"],
+    });
+  });
+
+  it("run a package's entries only where they are imported, in the order they are: one imported for what it does first, one another page takes never", async () => {
+    const name = named("polyfilled");
+    await publish(
+      esm(
+        name,
+        {
+          "index.js":
+            'globalThis.ran = [...(globalThis.ran ?? []), "main sees " + String(globalThis.filled)];\nexport const main = 1;',
+          "polyfill.js":
+            'globalThis.filled = "filled";\nglobalThis.ran = [...(globalThis.ran ?? []), "polyfill"];',
+          "other.js":
+            'globalThis.ran = [...(globalThis.ran ?? []), "other"];\nexport const other = 2;',
+        },
+        {
+          exports: {
+            ".": "./index.js",
+            "./polyfill": "./polyfill.js",
+            "./other": "./other.js",
+          },
+        }
+      )
+    );
+
+    const { built } = await builtFor(onThe(name), {
+      [`${name}/polyfill`]: [entryLoads],
+      [name]: ["main"],
+      // Taken by another page, which this one isn't.
+      [`${name}/other`]: ["other"],
+    });
+
+    await expect(
+      ran(built, [`${name}/polyfill`, name], "globalThis.ran")
+    ).resolves.toStrictEqual({ value: ["polyfill", "main sees filled"] });
+  });
+
+  it("give a module Node runs as an ES module (.mjs) a CommonJS package's module.exports as its default, and a plain ES module the default the package says it has", async () => {
+    const [compiled, node, plainEsm] = [
+      named("compiled"),
+      named("node-esm"),
+      named("plain-esm"),
+    ];
+    await publish(
+      commonJs(
+        compiled,
+        'Object.defineProperty(exports, "__esModule", { value: true });\nexports.default = "the compiled default";\nexports.other = 1;'
+      )
+    );
+    const reading = `import value from ${JSON.stringify(compiled)};\nexport const read = typeof value === "object" ? "module.exports" : value;`;
+    await publish({
+      name: node,
+      version: "1.0.0",
+      manifest: {
+        main: "index.mjs",
+        license: "MIT",
+        dependencies: onThe(compiled),
+      },
+      files: { "index.mjs": reading },
+    });
+    await publish(
+      esm(plainEsm, { "index.js": reading }, { dependencies: onThe(compiled) })
+    );
+
+    const { built } = await builtFor(onThe(node, plainEsm), {
+      [node]: ["read"],
+      [plainEsm]: ["read"],
+    });
+
+    await expect(
+      ran(built, [node, plainEsm], "[m0.read, m1.read]")
+    ).resolves.toStrictEqual({
+      value: ["module.exports", "the compiled default"],
+    });
+  });
+
+  it("give two packages that depend on two versions of one package two instances of it, whose code is the same", async () => {
+    const [shared, older, newer] = [
+      named("versioned"),
+      named("older"),
+      named("newer"),
+    ];
+    for (const version of ["1.0.0", "2.0.0"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one version after the other
+      await publish({
+        ...esm(shared, { "index.js": "export const state = {};" }),
+        version,
+      });
+    }
+    await publish(
+      esm(
+        older,
+        {
+          "index.js": `export { state as olderState } from ${JSON.stringify(shared)};`,
+        },
+        { dependencies: { [shared]: "^1.0.0" } }
+      )
+    );
+    await publish(
+      esm(
+        newer,
+        {
+          "index.js": `export { state as newerState } from ${JSON.stringify(shared)};`,
+        },
+        { dependencies: { [shared]: "^2.0.0" } }
+      )
+    );
+
+    const { built } = await builtFor(onThe(older, newer), {
+      [older]: ["olderState"],
+      [newer]: ["newerState"],
+    });
+
+    await expect(
+      ran(built, [older, newer], "m0.olderState === m1.newerState")
+    ).resolves.toStrictEqual({ value: false });
+  });
+
+  it("run an ES module package a CommonJS one requires in a page only when require() is called", async () => {
+    const [lazy, user] = [named("lazy-esm"), named("page-cjs")];
+    await publish(
+      esm(lazy, {
+        "index.js":
+          'globalThis.loaded = [...(globalThis.loaded ?? []), "esm"];\nexport const value = 5;',
+      })
+    );
+    await publish(
+      commonJs(
+        user,
+        `globalThis.loaded = [...(globalThis.loaded ?? []), "cjs"];\nexports.later = () => require(${JSON.stringify(lazy)}).value;`,
+        { dependencies: onThe(lazy) }
+      )
+    );
+
+    const { built } = await builtFor(
+      onThe(user),
+      { [user]: ["later"] },
+      "browser"
+    );
+
+    await expect(
+      ran(
+        built,
+        [user],
+        "[[...globalThis.loaded], m0.later(), [...globalThis.loaded]]"
+      )
+    ).resolves.toStrictEqual({ value: [["cjs"], 5, ["cjs", "esm"]] });
+  });
+
+  it("refuse an entry whose package takes more of another with each build than a build follows, saying so", async () => {
+    const [left, right] = [named("left-chain"), named("right-chain")];
+    await publish(
+      esm(
+        left,
+        {
+          ...chain(right, "a", "b"),
+          "index.js": [1, 2, 3, 4, 5]
+            .map((at) => `export { a${at} } from "./a${at}.js";`)
+            .join("\n"),
+        },
+        { sideEffects: false, dependencies: onThe(right) }
+      )
+    );
+    await publish(
+      esm(
+        right,
+        {
+          ...Object.fromEntries(
+            [1, 2, 3, 4, 5].map((at) => [
+              `b${at}.js`,
+              `import { a${at + 1} } from ${JSON.stringify(left)};\nexport const b${at} = () => a${at + 1};`,
+            ])
+          ),
+          "index.js": [1, 2, 3, 4, 5]
+            .map((at) => `export { b${at} } from "./b${at}.js";`)
+            .join("\n"),
+        },
+        { sideEffects: false, dependencies: onThe(left) }
+      )
+    );
+
+    const { built } = await builtFor(onThe(left), { [left]: ["a1"] });
+
+    expect(built.refused).toStrictEqual({
+      [left]: [
+        expect.stringContaining("take more of each other with every build"),
+      ],
+    });
+  });
+
+  it("say of an App's import whose package needs another package's entry that can't be built which import it is and what to do: a name that package lacks, or a package too large to use", async () => {
+    const [lacking, taker, large, user] = [
+      named("lacking"),
+      named("taker"),
+      named("large"),
+      named("large-user"),
+    ];
+    await publish(esm(lacking, { "index.js": "export const there = 1;" }));
+    await publish(
+      esm(
+        taker,
+        {
+          "index.js": `import { missing } from ${JSON.stringify(lacking)};\nexport const takes = () => missing;`,
+        },
+        { dependencies: onThe(lacking) }
+      )
+    );
+    await publish(
+      esm(large, {
+        "index.js": `export const big = ${JSON.stringify("x".repeat(3 * 1024 * 1024 + 1024))};`,
+      })
+    );
+    await publish(
+      esm(
+        user,
+        {
+          "index.js": `import { big } from ${JSON.stringify(large)};\nexport const uses = () => big.length;`,
+        },
+        { dependencies: onThe(large) }
+      )
+    );
+
+    const { built } = await builtFor(onThe(taker, user), {
+      [taker]: ["takes"],
+      [user]: ["uses"],
+    });
+
+    expect(built.refused).toStrictEqual({
+      [taker]: [
+        `${taker} needs ${lacking}, which can't be built: ${lacking} doesn't export "missing", which a package that uses it imports.`,
+      ],
+      [user]: [
+        `${user} needs ${large}, which is too large to use in an App. Import fewer names from ${user}, or choose a lighter package than ${user}.`,
+      ],
+    });
+  });
+
+  it("refuse a package that stopped the builder as too large to use, rather than fail the App's build", async () => {
+    const name = named("stopping");
+    await publish(esm(name, { "index.js": "export const value = 1;" }));
+    const { build } = await builtFor(onThe(name), { [name]: ["value"] });
+
+    // Stored by the first build; built again on a builder that stops.
+    const stopped = await build({
+      ...env,
+      SANDBOX_HOST: sandboxStopping({ verdict: "memory" }).host,
+    });
+
+    expect(stopped.refused).toStrictEqual({ [name]: [tooLargeSentence(name)] });
+  });
+
+  it("read a graph built before from the build cache in one read: no package of it built or read again", async () => {
+    const [base, top] = [named("cached-base"), named("cached-top")];
+    await publish(esm(base, { "index.js": "export const base = 1;" }));
+    await publish(
+      esm(
+        top,
+        {
+          "index.js": `import { base } from ${JSON.stringify(base)};\nexport const top = () => base;`,
+        },
+        { dependencies: onThe(base) }
+      )
+    );
+    const { build } = await builtFor(onThe(top), { [top]: ["top"] });
+    const first = await build(env, true);
+    const reads: string[] = [];
+    const counting = new Proxy(env.FILES, {
+      get: (target, property, receiver): unknown => {
+        const value: unknown = Reflect.get(target, property, receiver);
+        if (property === "get" && typeof value === "function") {
+          return async (key: string, ...rest: unknown[]): Promise<unknown> => {
+            if (key.startsWith(buildCachePrefix)) {
+              reads.push(key);
+            }
+            const got: unknown = await Reflect.apply(value, target, [
+              key,
+              ...rest,
+            ]);
+            return got;
+          };
+        }
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    await expect
+      .poll(async () => {
+        reads.length = 0;
+        const again = await build({ ...env, FILES: counting }, true);
+        return {
+          reads: reads.length,
+          same:
+            codeOf(again.modules, again.chunks, top) ===
+            codeOf(first.modules, first.chunks, top),
+        };
+      })
+      .toStrictEqual({ reads: 1, same: true });
+  });
+});
