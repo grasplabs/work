@@ -86,7 +86,7 @@ import {
 import { detailsRemoved, removedText } from "./retention.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
 import { outsideTakenSql } from "./run-evidence.ts";
-import { compensationFailedError } from "./runs.ts";
+import { compensationFailedError, unended } from "./runs.ts";
 import type { EngineStatus } from "./runs.ts";
 import {
   attemptHostMethods,
@@ -171,9 +171,6 @@ import { snapshotOf } from "./state-snapshots.ts";
 //   the model requests a lineage may make (the lower of each and the
 //   host's, `loadedRun`, one request per call). A `maxActiveMs` isn't
 //   lowered (generate.ts).
-
-/** The statuses of a run that hasn't ended. */
-export const unended: WorkflowRunStatus[] = ["starting", "running", "paused"];
 
 /** Where the engine says a run is, as its row has it. */
 const projected: Record<InstanceStatus["status"], WorkflowRunStatus> = {

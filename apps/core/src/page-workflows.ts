@@ -70,13 +70,13 @@ import {
   resultOf,
   runEntry,
   runOf,
-  unended,
 } from "./workflows/resource-runs.ts";
 import type { ResourceControlRow, RunRow } from "./workflows/resource-runs.ts";
 import { tellQueryFollowers } from "./workflows/run-changes.ts";
 import { admitRunEvent, unlessAccepted } from "./workflows/run-events.ts";
 import type { AdmittedEvent } from "./workflows/run-events.ts";
 import { runWaits, withRespond } from "./workflows/run-waits.ts";
+import { unended } from "./workflows/runs.ts";
 
 // What an App's page asks of the workflows its App binds, through each
 // generated workflow reference's ordinary functions (spec 10.4;

@@ -14,6 +14,7 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import { unended } from "./runs.ts";
 
 // What a workflow run recalled stays pinned to the run (GRA-299, kept on
 // the new Brain by GRA-1731): every version its recalls handed it, and
@@ -293,8 +294,10 @@ export const outsideMarked = async (
  * company (`readAnything`): before a read through a connection is made,
  * and before an App's answer or an event from outside reaches it, so
  * the mark is kept before anything it brought can be. Set once, by this
- * act alone. A run that ended is left as it is, in the same statement (an
- * ended run's row takes no change): it takes in nothing more either.
+ * act alone, on any run that hasn't ended (`unended`: a paused run too,
+ * which still takes events and is resumed). A run that ended is left as
+ * it is, in the same statement (an ended run's row takes no change): it
+ * takes in nothing more either.
  */
 export const markOutsideData = async (
   env: Env,
@@ -308,7 +311,7 @@ export const markOutsideData = async (
     .where(
       and(
         eq(workflowResourceRuns.id, runId),
-        inArray(workflowResourceRuns.status, ["starting", "running"])
+        inArray(workflowResourceRuns.status, unended)
       )
     );
 };
