@@ -210,6 +210,12 @@ export interface LinearMcpFake {
     | undefined;
   /** Every `/mcp` request hangs until its signal aborts. */
   down: boolean;
+  /**
+   * Checks that each `/mcp` request's `_meta` says who sends it and what
+   * it can do, before its token, as a strict server does: one that
+   * doesn't is refused with "invalid params", sign-in or not.
+   */
+  strict: boolean;
   calls: McpCall[];
   metadataRequests: MetadataRequest[];
   registrations: Registration[];
@@ -478,6 +484,32 @@ const rpcError = (
     },
     { status }
   );
+
+/** What the specification has each request's `_meta` say of its sender. */
+const senderMetaKeys = [
+  versionMetaKey,
+  "io.modelcontextprotocol/clientInfo",
+  "io.modelcontextprotocol/clientCapabilities",
+];
+
+/** A request whose `_meta` leaves out who sends it, refused (`strict`). */
+const withoutSender = (
+  message: unknown,
+  params: Args
+): Response | undefined => {
+  const meta = params._meta;
+  const missing = senderMetaKeys.filter(
+    (key) => !isRecord(meta) || !Object.hasOwn(meta, key)
+  );
+  return missing.length === 0
+    ? undefined
+    : rpcError(
+        isRecord(message) ? message.id : null,
+        -32_602,
+        `Invalid params: _meta lacks ${missing.join(", ")}`,
+        400
+      );
+};
 
 const headerMismatch = (id: unknown, message: string): Response =>
   rpcError(id, -32_020, `Header mismatch: ${message}`, 400);
@@ -2158,6 +2190,7 @@ const freshState = (): FakeState => ({
   accessTokenLifetimeSeconds: defaultAccessTokenLifetimeSeconds,
   next: undefined,
   down: false,
+  strict: false,
   calls: [],
   metadataRequests: [],
   registrations: [],
@@ -2694,6 +2727,18 @@ export const linearMcpFake = (origin: string = linearOrigin): LinearMcpFake => {
     }
   };
 
+  /** What the server refuses before it reads a request's token. */
+  const beforeToken = (
+    request: Request,
+    message: unknown,
+    params: Args
+  ): Response | undefined => {
+    if (request.method !== "POST") {
+      return methodNotAllowed("POST");
+    }
+    return fake.strict ? withoutSender(message, params) : undefined;
+  };
+
   const mcp = async (request: Request): Promise<Response> => {
     const body = await request.clone().text();
     const message = parseJson(body);
@@ -2723,8 +2768,9 @@ export const linearMcpFake = (origin: string = linearOrigin): LinearMcpFake => {
       await scheduler.wait(forever, { signal: request.signal });
       throw new Error("The server stayed down");
     }
-    if (request.method !== "POST") {
-      return methodNotAllowed("POST");
+    const early = beforeToken(request, message, params);
+    if (early !== undefined) {
+      return early;
     }
     const token = bearer(request);
     if (token instanceof Response) {
