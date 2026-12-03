@@ -17,6 +17,7 @@ import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { functionRuns } from "./function-runs.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive, restoredAndPublished } from "./live-version.ts";
 import {
@@ -325,11 +326,20 @@ describe("a workflow calling an App's functions", () => {
     await requestGranted(idp, builder, callRequest(workflow.id, app, create));
     const halfway = await ranWith(builder, workflow.id, "First");
     await requestGranted(idp, builder, callRequest(workflow.id, app, titles));
-    const granted = await ranWith(builder, workflow.id, "Second");
+    let granted: unknown;
+    const ran = await functionRuns(async () => {
+      granted = await ranWith(builder, workflow.id, "Second");
+    });
 
     expect({ halfway, granted }).toStrictEqual({
       halfway: { status: "failed", code: "workflow.call_denied" },
       granted: { status: "completed", titles: ["First", "Second"] },
+    });
+    // Each run of the App's functions a workflow's, as its line names it.
+    expect(ran).toContainEqual({
+      origin: "workflow",
+      kind: "mutation",
+      depth: 0,
     });
   });
 

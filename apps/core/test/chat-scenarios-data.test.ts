@@ -763,7 +763,8 @@ export const closed = query({
           env,
           asBuilder,
           app,
-          callOf(release, "mail.titles", {})
+          callOf(release, "mail.titles", {}),
+          "workflow"
         );
         return result.ok ? result.value : result.error.code;
       };
@@ -791,7 +792,8 @@ export const closed = query({
           env,
           asBuilder,
           app,
-          callOf(release, "mail.create", { title: "go" })
+          callOf(release, "mail.create", { title: "go" }),
+          "workflow"
         );
         await asked;
       }
@@ -905,7 +907,8 @@ export const closed = query({
         env,
         { userId: builder.userId, role: "builder" as const, teams: [] },
         notes.app,
-        callOf(notes.release, "notes.titles", {})
+        callOf(notes.release, "notes.titles", {}),
+        "workflow"
       );
       expect({
         step: readResult(step?.text),

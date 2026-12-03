@@ -260,7 +260,8 @@ const kickOff = async (by: Acting & Identity, app: string): Promise<string> => {
     JSON.stringify({
       reference: { name: "requests.kickOff", kind: "action" },
       args: { who: "Ada" },
-    })
+    }),
+    "workflow"
   );
   return started.result.ok
     ? z.object({ runId: z.string() }).parse(started.result.value).runId

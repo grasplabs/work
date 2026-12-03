@@ -110,6 +110,7 @@ class Caps {
       { manifest, run: releaseRunner(this.#env, release, "app-jobs") },
       {
         principal: "person-stand-in",
+        origin: "code_mode",
         actor: { type: "person", userId: "person-stand-in" },
         // A test of the host, on a store only it reaches.
         sensitiveReads: null,

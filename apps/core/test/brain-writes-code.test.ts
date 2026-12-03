@@ -875,6 +875,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
         by,
         app.app,
         requestOf("remember", fact(`Wfco ${unique()}`)),
+        "workflow",
         Date.now() + 60_000
       );
       return answerOf(result);
