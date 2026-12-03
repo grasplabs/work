@@ -454,8 +454,19 @@ export const serveRpc = (
   // A closed socket is how sessions normally end, so that isn't logged
   // there: here, once, with how it closed and how long it was open, which
   // say who closed it. Not its reason, which is the closer's own text.
+  // A socket that drops (the tab killed, its network gone) fires `error`
+  // before `close`: from then on the session is over too. Cap'n Web ends
+  // it with "WebSocket connection failed.", and a call that answers after
+  // that fails to go out with "owned payload shouldn't contain raw
+  // RpcTargets" once its answer holds a target or a function, as the
+  // session let go of it. Neither is a failure of the call, and nobody is
+  // left to answer: only its `close` is logged. Listened to before the
+  // transport is made, so this runs before Cap'n Web's own listener.
   let open = true;
   const openedAt = Date.now();
+  server.addEventListener("error", () => {
+    open = false;
+  });
   server.addEventListener("close", ({ code, wasClean }) => {
     open = false;
     log.info("rpc.closed", {

@@ -5,14 +5,21 @@ import {
   requestErrors,
 } from "@grasp-os/shared/errors";
 import { modelErrors } from "@grasp-os/shared/models";
+import { rpcArgumentDepth } from "@grasp-os/shared/pages";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import type { CoreApi } from "@grasp-os/shared/rpc";
+import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { newWebSocketRpcSession } from "capnweb";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { isolateRpcHeld, signedOutRpcAccounting } from "../src/rpc-target.ts";
-import { toClientError } from "../src/rpc.ts";
+import {
+  browserMessageSize,
+  coreRpcAccounting,
+  isolateRpcHeld,
+  signedOutRpcAccounting,
+} from "../src/rpc-target.ts";
+import { serveRpc, toClientError } from "../src/rpc.ts";
 import { mockIdp } from "./idp.ts";
 import { closeWhenTestEnds } from "./open-sockets.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -354,6 +361,22 @@ describe("the memory a session spends expanding references", () => {
   });
 });
 
+/** What `spy` logged as `event` for the connection `connectionRequestId`. */
+const linesOf = (
+  spy: { mock: { calls: unknown[][] } },
+  event: string,
+  connectionRequestId: string
+): Record<string, unknown>[] =>
+  spy.mock.calls
+    .map(([fields]) => fields)
+    .filter(
+      (fields): fields is Record<string, unknown> =>
+        typeof fields === "object" &&
+        fields !== null &&
+        Reflect.get(fields, "event") === event &&
+        Reflect.get(fields, "connectionRequestId") === connectionRequestId
+    );
+
 describe("Cap'n Web RPC", () => {
   it("answers ping over a WebSocket", async () => {
     const response = await openRpc({
@@ -411,6 +434,57 @@ describe("Cap'n Web RPC", () => {
       wasClean: "true",
       ageMs: anyNumber,
     });
+  });
+
+  it("logs a socket that drops while a call runs as closed, not as failed calls", async () => {
+    const failed = vi.spyOn(console, "error");
+    const closedLines = vi.spyOn(console, "info");
+    // A call whose answer holds a function, as a follow's way to stop
+    // does, still running when the socket drops. Bounded as core's
+    // targets are, without their generated parameter names.
+    const answer = Promise.withResolvers<{ stop: () => null }>();
+    class Api extends boundedRpcTarget({
+      depth: rpcArgumentDepth,
+      size: browserMessageSize,
+    }) {
+      // oxlint-disable-next-line class-methods-use-this -- Cap'n Web calls prototype methods only
+      async follow(): Promise<{ stop: () => null }> {
+        return await answer.promise;
+      }
+
+      // oxlint-disable-next-line class-methods-use-this -- Cap'n Web calls prototype methods only
+      ping(): string {
+        return "pong";
+      }
+    }
+    const { 0: client, 1: server } = new WebSocketPair();
+    server.accept();
+    client.accept();
+    closeWhenTestEnds(client);
+    serveRpc(server, new Api(), coreRpcAccounting, "dropped-socket");
+    const page = newWebSocketRpcSession<Api>(client);
+    const following = page.follow();
+    // Asked for, as a page awaits it; the session ends before it answers.
+    void following.catch(() => null);
+    // Answered after the page asked for the follow's answer: core is
+    // waiting on it.
+    await expect(page.ping()).resolves.toBe("pong");
+
+    // The tab is killed: the socket errors, then closes.
+    server.dispatchEvent(new Event("error"));
+    answer.resolve({ stop: () => null });
+    client.close(1001, "Going away");
+    await vi.waitFor(() => {
+      expect(linesOf(closedLines, "rpc.closed", "dropped-socket")).toHaveLength(
+        1
+      );
+    });
+    const logged = linesOf(failed, "rpc.failed", "dropped-socket");
+    failed.mockRestore();
+    closedLines.mockRestore();
+    page[Symbol.dispose]();
+
+    expect(logged).toStrictEqual([]);
   });
 
   it("asks for a WebSocket upgrade on a plain request", async () => {
