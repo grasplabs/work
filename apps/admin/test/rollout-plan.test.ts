@@ -525,6 +525,34 @@ describe("when a rollout halts", () => {
     });
   });
 
+  it("never sets aside an organization whose deploys only wait for the admin, however often, and tries it again each pass", () => {
+    // As the claim keeps it: a wait for the admin counts no fault.
+    const waiting = org("a-waits", {
+      platformFaults: 0,
+      deploy: {
+        releaseId: release,
+        status: "failed",
+        error: "admin_older_than_release",
+        rolloutId: "r-stable",
+      },
+    });
+    const passes = Array.from({ length: 5 }, () =>
+      planPass(factsOf([{ ...waiting, platformFaults: 7 }]))
+    );
+
+    expect({
+      setAside: passes.flatMap(({ setAside }) => setAside),
+      admitted: passes.map(({ admit }) =>
+        admit.map(({ clientId }) => clientId)
+      ),
+      halted: passes.some(({ halt }) => halt.length > 0),
+    }).toStrictEqual({
+      setAside: [],
+      admitted: Array.from({ length: 5 }, () => ["a-waits"]),
+      halted: false,
+    });
+  });
+
   it("halts as runs end, wherever the third failure falls in the order", () => {
     const organizations = fleet(100);
     const order = expectedOrder(organizations);
