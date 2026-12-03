@@ -156,7 +156,7 @@ describe("an organization's Setup", () => {
   it("says what needs a look, most pressing first, and what staff did by hand", async () => {
     const acme = await liveClient(emptyAdminSnapshot("Acme"));
     const beta = await publishRelease({ notes: "fix(core): on beta" });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, { listing: true });
     const rolloutId = await onChannel(beta.id, "beta");
     await rotateClientSecrets(db, staff, acme.clientId, new Date());
     await moveTo(env, staff, {
@@ -235,7 +235,7 @@ describe("an organization's Setup", () => {
 
     // A newer release reaches its channel, and the pass deploys it.
     const beta = await publishRelease({ notes: "fix(core): rolled out" });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, { listing: true });
     const rolloutId = await onChannel(beta.id, "beta");
     await moveTo(env, staff, {
       clientId: acme.clientId,

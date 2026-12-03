@@ -71,7 +71,7 @@ const consumer = (name: string) => [
     name,
     maxBatchTimeout: 0,
     maxConcurrency: 1,
-    maxRetries: 0,
+    maxRetries: 15,
   },
 ];
 

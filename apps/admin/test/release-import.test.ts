@@ -76,16 +76,23 @@ const MINUTE = 60 * 1000;
 const inMinutes = (minutes: number): Date =>
   new Date(Date.now() + minutes * MINUTE);
 
-/** Runs an import, with the failures it logs kept out of the test output. */
+/**
+ * Runs an import, listing the bucket unless `listing` is false (the
+ * cron's minutes between its hourly listing), with the failures it logs
+ * kept out of the test output.
+ */
 const runImport = async (
   store: ImportStore = env.RELEASES,
-  options: { now?: Date } = {}
+  { now, listing = true }: { now?: Date; listing?: boolean } = {}
 ) => {
   const errors = vi.spyOn(console, "error").mockImplementation(() => {
     // Failed imports are logged; the tests read the result instead.
   });
   try {
-    return await importReleases(store, db, options);
+    return await importReleases(store, db, {
+      ...(now === undefined ? {} : { now }),
+      listing,
+    });
   } finally {
     errors.mockRestore();
   }
@@ -96,14 +103,19 @@ const tally = (counts: Map<string, number>, key: string): void => {
 };
 
 /**
- * `env.RELEASES`, counting the reads and the heads of each key, R2 failing
- * a read of `failing` as long as `failing.times` lasts (Infinity: always).
+ * `env.RELEASES`, counting its listings and the reads and the heads of
+ * each key, R2 failing a read of `failing` as long as `failing.times`
+ * lasts (Infinity: always).
  */
 const countingStore = (failing?: { key: string; times: number }) => {
   const reads = new Map<string, number>();
   const heads = new Map<string, number>();
+  const listings = { count: 0 };
   const store: ImportStore = {
-    list: async (options) => await env.RELEASES.list(options),
+    list: async (options) => {
+      listings.count += 1;
+      return await env.RELEASES.list(options);
+    },
     head: async (key: string) => {
       tally(heads, key);
       return await env.RELEASES.head(key);
@@ -117,7 +129,7 @@ const countingStore = (failing?: { key: string; times: number }) => {
       return await env.RELEASES.get(key);
     },
   };
-  return { store, reads, heads };
+  return { store, reads, heads, listings };
 };
 
 /** Where a release's one static asset is stored. */
@@ -193,14 +205,29 @@ describe("importing releases", () => {
     });
   });
 
-  it("changes nothing when it runs again", async () => {
+  it("changes and reads nothing of an imported release when it runs again, and lists the bucket only when asked", async () => {
     const release = await publishRelease({ notes: "feat(core): again" });
     await runImport();
     const first = await releaseRow(release.id);
+    const { store, reads, heads, listings } = countingStore();
+    const requests = () => ({
+      listings: listings.count,
+      reads: allReads(reads),
+      heads: allReads(heads),
+    });
 
-    const again = await runImport();
+    const again = await runImport(store);
+    const listed = requests();
+    await runImport(store, { listing: false });
+    const between = requests();
 
     expect(again.imported).not.toContain(release.id);
+    expect({ listed, between }).toStrictEqual({
+      // One page of release ids, and not one of its objects.
+      listed: { listings: 1, reads: 0, heads: 0 },
+      // Nothing more at all.
+      between: { listings: 1, reads: 0, heads: 0 },
+    });
     await expect(releaseRow(release.id)).resolves.toStrictEqual(first);
     await expect(importEvents(release.id)).resolves.toHaveLength(1);
   });
@@ -405,8 +432,14 @@ CREATE TABLE t (id TEXT);`,
     await expect(releaseRow(release.id)).resolves.toBeUndefined();
 
     await env.RELEASES.put(key, bytes);
-    const retried = await runImport(env.RELEASES, { now: inMinutes(6) });
+    // A minute between the hourly listings: what failed is tried again.
+    const { store, listings } = countingStore();
+    const retried = await runImport(store, {
+      now: inMinutes(6),
+      listing: false,
+    });
     expect(retried.imported).toContain(release.id);
+    expect(listings.count).toBe(0);
     await expect(failureRow(release.id)).resolves.toBeUndefined();
   });
 
@@ -416,12 +449,16 @@ CREATE TABLE t (id TEXT);`,
     const { store, reads } = countingStore();
     const attempts = () => reads.get(manifestKey(broken)) ?? 0;
 
-    // Attempts at 0; the first wait is 50 seconds, up to the next run, so
-    // again at 1.5; the second is 100 seconds, so again at 4, not at 3.
+    // Attempts at 0, as a listing finds it; the first wait is 50 seconds,
+    // up to the next run, so again at 1.5; the second is 100 seconds, so
+    // again at 4, not at 3: on the minutes that list nothing alike.
     const seen: number[] = [];
     for (const minutes of [0, 0.5, 1.5, 3, 4]) {
       // oxlint-disable-next-line no-await-in-loop -- runs in order
-      await runImport(store, { now: inMinutes(minutes) });
+      await runImport(store, {
+        now: inMinutes(minutes),
+        listing: minutes === 0,
+      });
       seen.push(attempts());
     }
     expect(seen).toStrictEqual([1, 1, 2, 2, 3]);
@@ -625,7 +662,8 @@ CREATE TABLE t (id TEXT);`,
     const [oldest, middle, newest] = built.map((release) => release.id);
 
     const first = await runImport();
-    const second = await runImport();
+    // The next minute, which lists nothing.
+    const second = await runImport(env.RELEASES, { listing: false });
 
     expect(first.imported).toStrictEqual([newest, middle]);
     expect(second.imported).toContain(oldest);
@@ -1098,7 +1136,9 @@ CREATE TABLE t (id TEXT);`,
       },
     });
 
-    const died = await importReleases(store, adminDatabase(dying)).then(
+    const died = await importReleases(store, adminDatabase(dying), {
+      listing: true,
+    }).then(
       () => false,
       () => true
     );
@@ -1119,13 +1159,16 @@ CREATE TABLE t (id TEXT);`,
     });
   });
 
-  it("runs on the admin's cron, every minute and on its five-minute tick", async () => {
-    const minute = await publishRelease({ notes: "feat(core): minute" });
+  it("finds a release on the admin's cron at the hour, not on its other minutes", async () => {
+    const release = await publishRelease({ notes: "feat(core): hourly" });
     await worker.scheduled(cronAt(1), env);
-    const tick = await publishRelease({ notes: "feat(core): tick" });
     await worker.scheduled(cronAt(5), env);
+    const between = await releaseRow(release.id);
+    await worker.scheduled(cronAt(0), env);
 
-    await expect(releaseRow(minute.id)).resolves.toBeDefined();
-    await expect(releaseRow(tick.id)).resolves.toBeDefined();
+    expect({
+      between: between !== undefined,
+      atTheHour: (await releaseRow(release.id)) !== undefined,
+    }).toStrictEqual({ between: false, atTheHour: true });
   });
 });

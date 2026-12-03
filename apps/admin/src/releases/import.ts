@@ -2,10 +2,15 @@
  * Imports the releases CI publishes to R2 (scripts/release/upload-release.ts)
  * into the admin's database: as soon as R2 tells the admin a manifest was
  * written (its event notification, through the admin's queue), and on the
- * admin's cron every minute, which catches whatever the queue doesn't
- * bring (src/server.ts). Each run is the same import, and reads what the
- * bucket holds, never what told it to run. One runs at a time: the admin
- * holds the `releases` lease around it (src/db/lease.ts).
+ * admin's cron every hour, which catches whatever the queue doesn't bring
+ * (src/server.ts). Each of those lists the bucket and reads what it holds,
+ * never what told it to run. The cron's other minutes list nothing: they
+ * only go on with the releases already tried and not imported, whose
+ * next attempt is due. An imported release is never read again, nor is
+ * its listing: releases never change once published, and the admin keeps
+ * them all, so listing every minute would cost a page per 1,000 of them,
+ * every minute, for good. One run at a time: the admin holds the
+ * `releases` lease around it (src/db/lease.ts).
  *
  * CI writes a release's blobs first and its manifest,
  * `releases/<id>/manifest.json`, last, so a release is listed only once its
@@ -47,10 +52,12 @@
  * Each attempt at a release is counted as it starts, and the next waits
  * for a time that doubles with each one, so a release that doesn't verify,
  * or that a run dies in, costs a few reads a day and never holds up the
- * releases after or before it. One that doesn't verify is audited, and
- * staff are alerted once (src/alerts/alert.ts): with its refusal's code
- * where the import refused it (src/releases/import-refusals.ts), else with
- * the error's message, and when it's tried next.
+ * releases after or before it. A release a run's requests ran out in keeps
+ * its record, due at once, so the next minute goes on with it. One that
+ * doesn't verify is audited, and staff are alerted once
+ * (src/alerts/alert.ts): with its refusal's code where the import refused
+ * it (src/releases/import-refusals.ts), else with the error's message, and
+ * when it's tried next.
  *
  * Idempotent: an imported release is skipped, and one imported by a run
  * that overlapped this one is recorded, and audited, once, with nothing
@@ -83,7 +90,7 @@ import {
   compareReleaseIds,
   releaseIdSchema,
 } from "@grasp-os/shared/release-id";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, lte, sql } from "drizzle-orm";
 
 import { alert } from "../alerts/alert.ts";
 import { actIfChanged } from "../db/act.ts";
@@ -199,6 +206,44 @@ const publishedIds = async (store: ReleaseStore): Promise<string[]> => {
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor !== undefined);
   return ids;
+};
+
+/**
+ * The releases tried and not imported whose next attempt is due at `now`:
+ * what a run that doesn't list goes on with.
+ */
+const dueAttempts = async (db: AdminDatabase, now: Date): Promise<string[]> => {
+  const due = await db
+    .select({ id: releaseImportFailures.releaseId })
+    .from(releaseImportFailures)
+    .where(
+      and(
+        lte(releaseImportFailures.nextAttemptAt, now),
+        sql`NOT EXISTS (SELECT 1 FROM ${releases} WHERE ${releases.id} = ${releaseImportFailures.releaseId})`
+      )
+    );
+  return due.map((row) => row.id);
+};
+
+/**
+ * The releases published to `store` that `db` doesn't hold, due at `now`:
+ * never tried, or tried and due again.
+ */
+const listedDue = async (
+  store: ReleaseStore,
+  db: AdminDatabase,
+  now: Date
+): Promise<string[]> => {
+  const imported = await db.select({ id: releases.id }).from(releases);
+  const known = new Set(imported.map((row) => row.id));
+  const failed = await db.select().from(releaseImportFailures);
+  const due = new Map(
+    failed.map((row) => [row.releaseId, row.nextAttemptAt.getTime()])
+  );
+  const published = await publishedIds(store);
+  return published
+    .filter((id) => !known.has(id))
+    .filter((id) => (due.get(id) ?? 0) <= now.getTime());
 };
 
 /** Newest first, by id (`compareReleaseIds`): local builds last. */
@@ -719,7 +764,9 @@ const recordAttempt = async (
 
 /**
  * Takes back the attempt at release `id` a run's requests ran out in, as
- * it didn't fail: due again at once, and no wait added.
+ * it didn't fail: due again at once, and no wait added. Its record stays,
+ * at no attempts for a first one, so the next minute's run, which lists
+ * nothing, goes on with it.
  */
 const takeBackAttempt = async (
   db: AdminDatabase,
@@ -727,15 +774,10 @@ const takeBackAttempt = async (
   now: Date
 ): Promise<void> => {
   const { attempts, releaseId } = releaseImportFailures;
-  await db.batch([
-    db
-      .update(releaseImportFailures)
-      .set({ attempts: sql`${attempts} - 1`, nextAttemptAt: now })
-      .where(eq(releaseId, id)),
-    db
-      .delete(releaseImportFailures)
-      .where(and(eq(releaseId, id), eq(attempts, 0))),
-  ]);
+  await db
+    .update(releaseImportFailures)
+    .set({ attempts: sql`${attempts} - 1`, nextAttemptAt: now })
+    .where(eq(releaseId, id));
 };
 
 /** Audits attempt `attempt` at release `id` as failed, unless it's imported: whether it did. */
@@ -755,30 +797,22 @@ const recordFailure = async (
 };
 
 /**
- * Imports the releases published to `store` that `db` doesn't hold yet,
- * newest first: until {@link MAX_RELEASES_PER_RUN} are tried or
- * {@link MAX_REQUESTS_PER_RUN} are spent, a release the requests ran out in
- * going on from there next run. A release tried before is passed over
- * until its next attempt is due. One run at a time (src/server.ts holds
- * the `releases` lease), though overlapping runs still record and audit a
- * release once.
+ * Imports the releases `db` doesn't hold yet, newest first: with `listing`,
+ * every one published to `store`, else only those tried before. Until
+ * {@link MAX_RELEASES_PER_RUN} are tried or {@link MAX_REQUESTS_PER_RUN}
+ * are spent, a release the requests ran out in going on from there next
+ * run. A release tried before is passed over until its next attempt is
+ * due. One run at a time (src/server.ts holds the `releases` lease),
+ * though overlapping runs still record and audit a release once.
  */
 export const importReleases = async (
   store: ImportStore,
   db: AdminDatabase,
-  { now = new Date() }: { now?: Date } = {}
+  { now = new Date(), listing }: { now?: Date; listing: boolean }
 ): Promise<ImportResult> => {
-  const imported = await db.select({ id: releases.id }).from(releases);
-  const known = new Set(imported.map((row) => row.id));
-  const failed = await db.select().from(releaseImportFailures);
-  const due = new Map(
-    failed.map((row) => [row.releaseId, row.nextAttemptAt.getTime()])
-  );
-  const published = await publishedIds(store);
-  const pending = published
-    .filter((id) => !known.has(id))
-    .filter((id) => (due.get(id) ?? 0) <= now.getTime())
-    .toSorted(newestFirst);
+  const pending = (
+    listing ? await listedDue(store, db, now) : await dueAttempts(db, now)
+  ).toSorted(newestFirst);
 
   const reader = readerOf(store);
   const result: ImportResult = { imported: [], failed: [] };
