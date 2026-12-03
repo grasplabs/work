@@ -9,7 +9,7 @@
 import "@tanstack/react-start/server-only";
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { toHex } from "@grasp-os/shared/encoding";
-import { errorName, log } from "@grasp-os/shared/log";
+import { log } from "@grasp-os/shared/log";
 import {
   assetKey,
   encodeAsset,
@@ -25,7 +25,7 @@ import type { AdminDatabase } from "../db/act.ts";
 import { releases } from "../db/schema.ts";
 import { eachLimited } from "../live-reads.ts";
 import type { ReleaseStore } from "../releases/import.ts";
-import { DeployError } from "./errors.ts";
+import { DeployError, errorCode } from "./errors.ts";
 
 /** A blob the manifest names by its SHA-256: a module or a migration. */
 export interface BlobRef {
@@ -126,21 +126,24 @@ export const importedManifest = async (
  * Whether release `id`'s core reads a newer shape of the config than this
  * admin writes (deployment-config.ts `coreConfigShape`): it waits for the
  * admin to be updated (`admin_older_than_release`, src/hosting/operation.ts).
- * False for one not imported, or whose manifest can't be read: what waits
- * on it is told by the operation that meets it.
+ * False for none (`id` null), one not imported, or one whose manifest
+ * can't be read: what waits on it is told by the operation that meets it.
  */
 export const needsNewerAdmin = async (
   db: AdminDatabase,
   store: ManifestStore,
-  id: string
+  id: string | null
 ): Promise<boolean> => {
+  if (id === null) {
+    return false;
+  }
   try {
     const manifest = await importedManifest(db, store, id);
     return manifest !== null && manifest.coreConfigShape > coreConfigShape;
   } catch (error) {
     log.warn("release.manifest_unread", {
       releaseId: id,
-      error: errorName(error),
+      error: errorCode(error),
     });
     return false;
   }

@@ -33,6 +33,7 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clientDeploys, clientRuns, clients, rollouts } from "../db/schema.ts";
 import { needsNewerAdmin } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
 import { listEveryRelease } from "../releases/queries.ts";
 import { channelsOfReleases, promotionHistory } from "./channels.ts";
 import { deployLengthOf, measuredDeploys } from "./deploy-length.ts";
@@ -48,6 +49,8 @@ import { nextWindowOpening } from "./windows.ts";
 /** What the rows are classified against: the channels' releases and rollouts, the runs' steps, how long deploys take, and the time. */
 export interface StatusRead {
   releases: ChannelReleases;
+  /** Whether each release read waits for the admin to be updated (`needsNewerAdmin`). */
+  waits: ReadonlyMap<string, boolean>;
   current: ReadonlyMap<Channel, Rollout>;
   steps: ReadonlyMap<string, DeployStep>;
   length: DeployLength | null;
@@ -72,16 +75,24 @@ const shownOf = (
     : standing;
 };
 
-/** Why the pass tries `client` again by itself, its last deploy of its release failed; null when it doesn't. */
+/**
+ * Why `client` waits though the pass would deploy it: its release needs a
+ * newer admin, or its last deploy of its release failed and the pass tries
+ * it again by itself; null when neither.
+ */
 const retryOf = (
   client: StatusOrganization,
-  releases: ChannelReleases,
+  { releases, waits }: Pick<StatusRead, "releases" | "waits">,
   standing: Standing
 ): ClientProgress["retrying"] => {
-  if (
-    (standing !== "waiting" && standing !== "window" && standing !== "held") ||
-    stateOf(client, releases) !== "failed"
-  ) {
+  if (standing !== "waiting" && standing !== "window" && standing !== "held") {
+    return null;
+  }
+  const target = client.pinnedReleaseId ?? releases[client.channel];
+  if (target !== null && waits.get(target) === true) {
+    return "waits_for_admin";
+  }
+  if (stateOf(client, releases) !== "failed") {
     return null;
   }
   return isPlatformFault(client.deploy?.error ?? null)
@@ -233,7 +244,7 @@ const rowOf = (
     running: client.running,
     pinnedReleaseId: client.pinnedReleaseId,
     error: shown === "failed" ? error : null,
-    retrying: retryOf(client, releases, standing),
+    retrying: retryOf(client, read, standing),
   };
 };
 
@@ -396,6 +407,21 @@ const progressOf = (
   };
 };
 
+/** Whether each of `releaseIds` waits for the admin to be updated (`needsNewerAdmin`), each read once. */
+const waitsByRelease = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  releaseIds: readonly (string | null)[]
+): Promise<Map<string, boolean>> => {
+  const distinct = [
+    ...new Set(releaseIds.filter((id): id is string => id !== null)),
+  ];
+  const waits = await Promise.all(
+    distinct.map(async (id) => await needsNewerAdmin(db, store, id))
+  );
+  return new Map(distinct.map((id, at) => [id, waits[at] === true]));
+};
+
 /** Every channel's progress at `now`, Edge first, and the latest changes of a channel's release. */
 export const channelsProgress = async (
   env: Env,
@@ -403,6 +429,8 @@ export const channelsProgress = async (
 ): Promise<{ channels: ChannelProgress[]; history: PromotionEvent[] }> => {
   const db = adminDatabase(env.DB);
   const releases = await channelReleases(db);
+  // Each channel's release read once, beside the rest of the page's reads.
+  const waiting = waitsByRelease(db, env.RELEASES, Object.values(releases));
   const desired = await desiredShared(env);
   const byChannel = new Map<Channel, StatusOrganization[]>();
   for (const channel of channelIds) {
@@ -417,6 +445,7 @@ export const channelsProgress = async (
   const started = await currentRollouts(db, releases);
   const read: StatusRead = {
     releases,
+    waits: await waiting,
     current: started,
     steps: await stepsOf(
       db,
@@ -441,22 +470,13 @@ export const channelsProgress = async (
     imported,
     notes: new Map(every.map(({ id, notes }) => [id, notes])),
   };
-  const waiting = await Promise.all(
-    channelIds.map(async (channel) => {
-      const releaseId = releases[channel];
-      return (
-        releaseId !== null &&
-        (await needsNewerAdmin(db, env.RELEASES, releaseId))
-      );
-    })
-  );
   return {
-    channels: channelIds.map((channel, at) => ({
+    channels: channelIds.map((channel) => ({
       ...progressOf(read, channel, byChannel.get(channel) ?? [], {
         ...page,
         started: started.get(channel) ?? null,
       }),
-      waitsForAdmin: waiting[at] === true,
+      waitsForAdmin: read.waits.get(releases[channel] ?? "") === true,
     })),
     history: await promotionHistory(db, { limit: historyShown }),
   };
@@ -478,15 +498,17 @@ export const clientProgressOf = async (
     return null;
   }
   const releases = await channelReleases(db);
-  const rollout = await currentRollout(
-    db,
-    client.channel,
-    releases[client.channel]
-  );
+  const [rollout, waits] = await Promise.all([
+    currentRollout(db, client.channel, releases[client.channel]),
+    waitsByRelease(db, env.RELEASES, [
+      client.pinnedReleaseId ?? releases[client.channel],
+    ]),
+  ]);
   return rowOf(
     client,
     {
       releases,
+      waits,
       current: new Map(rollout === null ? [] : [[client.channel, rollout]]),
       steps: await stepsOf(
         db,

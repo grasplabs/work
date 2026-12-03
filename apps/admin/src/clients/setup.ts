@@ -155,13 +155,16 @@ const resourcesOf = async (
   };
 };
 
-/** Whether release `releaseId`, the one a client should run, waits for the admin to be updated. */
-const waitsOf = async (
+/** The release client `clientId` should run, and whether it waits for the admin to be updated. */
+const targetOf = async (
   db: AdminDatabase,
   store: ManifestStore,
-  releaseId: string | null
-): Promise<boolean> =>
-  releaseId !== null && (await needsNewerAdmin(db, store, releaseId));
+  clientId: string
+): Promise<{ target: string | null; waits: boolean }> => {
+  const targeted = await targetReleaseOf(db, clientId);
+  const target = targeted?.releaseId ?? null;
+  return { target, waits: await needsNewerAdmin(db, store, target) };
+};
 
 /** Client `clientId`'s last deploy by the rollout pass. */
 const deployOf = async (
@@ -201,17 +204,23 @@ export const getClientSetup = async (
     })
     .from(clients)
     .where(eq(clients.id, clientId));
-  const [settings, sealedSecrets, workers, listed, deploy, history] =
-    await Promise.all([
-      clientSettings(db, clientId),
-      sealedSecretsOf(db, clientId),
-      workersOf(db, clientId),
-      listReleases(db),
-      deployOf(db, clientId),
-      clientHistory(db, clientId),
-    ]);
-  const targeted = await targetReleaseOf(db, clientId);
-  const target = targeted?.releaseId ?? null;
+  const [
+    settings,
+    sealedSecrets,
+    workers,
+    listed,
+    deploy,
+    history,
+    { target, waits },
+  ] = await Promise.all([
+    clientSettings(db, clientId),
+    sealedSecretsOf(db, clientId),
+    workersOf(db, clientId),
+    listReleases(db),
+    deployOf(db, clientId),
+    clientHistory(db, clientId),
+    targetOf(db, env.RELEASES, clientId),
+  ]);
   // Core's release is the one its people meet.
   const runs =
     workers.find(({ worker }) => worker === "core")?.releaseId ?? null;
@@ -244,7 +253,7 @@ export const getClientSetup = async (
     moreReleases:
       listed.releases.length > setupReleaseLimit || listed.older !== null,
     target,
-    targetWaitsForAdmin: await waitsOf(db, env.RELEASES, target),
+    targetWaitsForAdmin: waits,
     ...(await standingOf(env, provisioning, deploy, now)),
     readAt: now,
     maintenance: maintenanceOf(
