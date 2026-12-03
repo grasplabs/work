@@ -168,6 +168,7 @@ export {
   outcomeUnknownMetaKey,
   pathMatches,
   provenanceMetaKey,
+  providerReasonIn,
   resourceMetaKey,
   stampHeader,
   stampMetaKey,
