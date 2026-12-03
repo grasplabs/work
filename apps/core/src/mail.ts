@@ -13,9 +13,12 @@ import type { MailFrom } from "@grasp-os/shared/deployment-config";
 //
 // What Email Sending answers, sorted here: its rate limit, or the
 // gateway's per organization, holds the mail back for a minute (`busy`);
-// a quota or a passing failure is tried again later (`retry`); anything
-// else ends the mail (`failed`), a suppressed recipient and an unverified
-// sender among them, with the code as the reason. Neither the mail's words nor its recipient are logged
+// a daily limit, its or the gateway's per organization, until it frees
+// up (`capped`, with the limit when the gateway says it; the outbox says
+// how long, mail-outbox.ts); a passing failure
+// is tried again later (`retry`); anything else ends the mail (`failed`),
+// a suppressed recipient, an unverified sender and mail staff stopped
+// (`E_ACCOUNT_SUSPENDED`) among them, with the code as the reason. Neither the mail's words nor its recipient are logged
 // here: a mail can carry someone's interview link.
 
 /** One email, as it goes out: its words are already filled in. */
@@ -41,6 +44,7 @@ export interface MailTransport {
 export type SendOutcome =
   | { outcome: "sent"; messageId: string }
   | { outcome: "busy"; reason: string }
+  | { outcome: "capped"; reason: string; limit: number | null }
   | { outcome: "retry"; reason: string }
   | { outcome: "failed"; reason: string };
 
@@ -52,13 +56,14 @@ export const noFrom = "mail.no_from";
 /** Email Sending's code for a send past its rate limit, or the gateway's. */
 const rateLimited = "E_RATE_LIMIT_EXCEEDED";
 
-/**
- * Email Sending's codes worth trying again: its daily quota, which frees
- * up within a day, as the outbox's backoff covers, and its own passing
- * failures.
- */
+/** Email Sending's code for a send past its daily quota, or the gateway's daily limit. */
+export const dailyLimited = "E_DAILY_LIMIT_EXCEEDED";
+
+/** Email Sending's code for an account it paused: the gateway's for mail staff stopped. */
+export const mailStopped = "E_ACCOUNT_SUSPENDED";
+
+/** Email Sending's codes worth trying again: its own passing failures. */
 const retryable: ReadonlySet<string> = new Set([
-  "E_DAILY_LIMIT_EXCEEDED",
   "E_INTERNAL_SERVER_ERROR",
   "E_DELIVERY_FAILED",
 ]);
@@ -138,6 +143,17 @@ export const sendMail = async (
     }
     if (code === rateLimited) {
       return { outcome: "busy", reason: code };
+    }
+    if (code === dailyLimited) {
+      const limit: unknown =
+        typeof error === "object" && error !== null
+          ? Reflect.get(error, "limit")
+          : undefined;
+      return {
+        outcome: "capped",
+        reason: code,
+        limit: Number.isSafeInteger(limit) ? Number(limit) : null,
+      };
     }
     return retryable.has(code)
       ? { outcome: "retry", reason: code }

@@ -73,6 +73,7 @@ import type {
   FailedMail,
   LinkToSend,
   OnboardingReview,
+  MailHeld,
   OnboardingView,
   Plan,
   Roster,
@@ -211,6 +212,7 @@ import {
   deliverMail,
   dropMailAbout,
   mailAbout,
+  mailHeld,
   mailState,
   queueAgain,
   queueMail,
@@ -369,6 +371,12 @@ const kickoffChangesKey = "kickoff_changes";
  * many were asked today. A purge, and any erasure it may rest on, drops
  * all but the count (`#forgetDeck`).
  */
+/**
+ * The day's mail limit the gateway last said it held the outbox's mail to
+ * (mail.ts, `capped`), for the admin's notice; absent while it said none.
+ */
+const mailLimitKey = "mail_limit";
+
 const deckKey = "opportunity_deck";
 const deckOwedKey = "opportunity_deck_owed";
 const deckHeldKey = "opportunity_deck_held";
@@ -1672,7 +1680,21 @@ export class Onboarding extends CoreObject {
       waiting: roster === null ? 0 : this.#waiting(roster),
       mailSends: mailSends(this.env),
       mailDomain: mailDomain(this.env),
+      mailHeld: this.#mailHeld(Date.parse(now)),
     };
+  }
+
+  /** What holds the outbox's mail back, with the day's limit when it is one. */
+  #mailHeld(now: number): MailHeld | null {
+    const held = mailHeld(this.ctx.storage.sql, now);
+    if (held === "limit") {
+      const limit: unknown = this.ctx.storage.kv.get(mailLimitKey);
+      return {
+        kind: "limit",
+        limit: typeof limit === "number" ? limit : null,
+      };
+    }
+    return held === null ? null : { kind: held };
   }
 
   /** How many who take part have no link out and wait for the admin to confirm the organization. */
@@ -7668,7 +7690,17 @@ export class Onboarding extends CoreObject {
         return null;
       }
       return await deliverMail(this.ctx.storage.sql, {
-        send: async (mail) => await sendMail(this.env, mail),
+        send: async (mail) => {
+          const sent = await sendMail(this.env, mail);
+          if (sent.outcome === "capped") {
+            if (sent.limit === null) {
+              this.ctx.storage.kv.delete(mailLimitKey);
+            } else {
+              this.ctx.storage.kv.put(mailLimitKey, sent.limit);
+            }
+          }
+          return sent;
+        },
         fill: async (person) => await this.#linkFill(person),
         wanted: (mail) => this.#mailWanted(mail),
         settled: (state) => {

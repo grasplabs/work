@@ -13,7 +13,11 @@ export default defineProject({
       miniflare: {
         compatibilityDate: "2026-09-15",
         compatibilityFlags: [],
-        bindings: { STAGE: "staging" },
+        // workerd has no jurisdictions (src/mail-quota.ts).
+        bindings: { STAGE: "staging", DURABLE_OBJECT_JURISDICTION: "none" },
+        durableObjects: {
+          MAIL_QUOTA: { className: "MailQuota", useSQLite: true },
+        },
         ratelimits: {
           MAIL_LIMIT: { namespace_id: "1", simple: { limit: 1, period: 60 } },
         },

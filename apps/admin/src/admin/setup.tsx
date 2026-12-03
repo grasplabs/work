@@ -24,6 +24,7 @@ import type {
   SealedSecretName,
 } from "@grasp-os/shared/deployer/organizations";
 import type { ClientProgress } from "@grasp-os/shared/deployer/rollout";
+import type { MailLimits } from "@grasp-os/shared/mail-limits";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -58,6 +59,7 @@ import type { Part } from "./settled.tsx";
 import {
   ApplySettings,
   ChannelChange,
+  MailChange,
   PinRelease,
   RotateSecrets,
   SealedSecretChange,
@@ -472,14 +474,57 @@ const HostingPart = ({
   ) : null;
 };
 
+const counted = new Intl.NumberFormat("en");
+
+/** Its mail, as the gateway keeps it: what it sent today against its limit, and whether it is stopped. */
+const MailPart = ({
+  clientId,
+  mail,
+  refresh,
+}: {
+  clientId: string;
+  mail: Part<MailLimits | null>;
+  refresh: Refresh;
+}) => {
+  if (mail.status === "rejected") {
+    return <UnreadSection id="mail" title="Its mail" />;
+  }
+  const limits = mail.value;
+  return limits === null ? null : (
+    <Group
+      description="Through Grasp's sender, counted per day (UTC). Changes reach it at once."
+      id="mail"
+      title="Its mail"
+    >
+      <Facts
+        rows={[
+          {
+            label: "Sent today",
+            value: `${counted.format(limits.sentToday)} of ${counted.format(limits.cap)}`,
+            attention: limits.sentToday >= limits.cap,
+          },
+          {
+            label: "Status",
+            value: limits.stopped ? "Stopped" : "Sending",
+            attention: limits.stopped,
+          },
+        ]}
+      />
+      <MailChange clientId={clientId} mail={limits} refresh={refresh} />
+    </Group>
+  );
+};
+
 const Settings = ({
   clientId,
   setup,
+  mail,
   hosting,
   refresh,
 }: {
   clientId: string;
   setup: ClientSetup;
+  mail: Part<MailLimits | null>;
   hosting: Part<ClientHostingView | null>;
   refresh: Refresh;
 }) => {
@@ -552,6 +597,9 @@ const Settings = ({
         )}
       </Group>
       {client === null ? null : (
+        <MailPart clientId={clientId} mail={mail} refresh={refresh} />
+      )}
+      {client === null ? null : (
         <>
           <TeamsBot clientId={clientId} refresh={refresh} setup={setup} />
           <SlackApp
@@ -610,11 +658,14 @@ export const OrgSetup = ({
   tab,
   aiStatus,
   progress,
+  mail,
   hosting,
 }: {
   clientId: string;
   setup: Part<ClientSetup>;
   tab: SetupTab;
+  /** Its mail as the gateway keeps it; null when there's no such client. */
+  mail: Part<MailLimits | null>;
   /** Its AI as its core reports it, read live and not awaited; null when unknown. */
   aiStatus: Promise<AiStatusReport | null>;
   hosting: Part<ClientHostingView | null>;
@@ -679,6 +730,7 @@ export const OrgSetup = ({
         <Settings
           clientId={clientId}
           hosting={hosting}
+          mail={mail}
           refresh={refresh}
           setup={setup}
         />

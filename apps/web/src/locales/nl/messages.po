@@ -7054,6 +7054,10 @@ msgstr "E-mail en agenda"
 msgid "Email and sign-ins"
 msgstr "E-mail en aanmeldingen"
 
+#: src/settings/interviews.tsx
+msgid "Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself. Contact Grasp if you didn’t expect this."
+msgstr "E-mail van Grasp is gepauzeerd. Er gaan voorlopig geen links of herinneringen per e-mail de deur uit. Je kunt elke link nog steeds kopiëren en zelf versturen. Neem contact op met Grasp als je dit niet verwachtte."
+
 #: src/routes/_shell.settings.billing.tsx
 msgid "Email invoices"
 msgstr "Facturen per e-mail"
@@ -20763,6 +20767,14 @@ msgstr "Vandaag {time}"
 #: src/agents/agent-templates.ts
 msgid "Today's calendar."
 msgstr "De agenda van vandaag."
+
+#: src/settings/interviews.tsx
+msgid "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your organization. The rest go out tomorrow."
+msgstr "De e-maillimiet van vandaag is bereikt. Grasp verstuurt tot {limit} e-mails per dag voor je organisatie. De rest gaat morgen de deur uit."
+
+#: src/settings/interviews.tsx
+msgid "Today’s email limit is reached. The rest go out tomorrow."
+msgstr "De e-maillimiet van vandaag is bereikt. De rest gaat morgen de deur uit."
 
 #: src/agents/agent-templates.ts
 msgid "Today's meetings in the calendar."

@@ -5,6 +5,9 @@ import { log } from "@grasp-os/shared/log";
 import { platformMailSender, stageNamed } from "@grasp-os/shared/names";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
+import { quotaOf } from "./mail-quota.ts";
+import type { QuotaEnv } from "./mail-quota.ts";
+
 // The gateway's mail (@grasp-os/mail): every hosted organization's core
 // sends its mail through its `EMAIL` binding, which the admin binds to
 // this entrypoint with props naming the organization. The mail goes out
@@ -19,14 +22,17 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 // is held to `MAIL_LIMIT` a minute (wrangler.jsonc says how many, and
 // why), counted by Cloudflare per organization: past it, the mail is
 // refused as Email Sending refuses a burst (`E_RATE_LIMIT_EXCEEDED`),
-// which core's outbox tries again a minute later. A mail the sender
-// refuses doesn't count; every one it hands Email Sending does, whatever
-// Email Sending answers. Logged: the organization, what became of the mail
+// which core's outbox tries again a minute later. Then its day: the
+// organization's own quota (mail-quota.ts) refuses a mail past its daily
+// limit (`E_DAILY_LIMIT_EXCEEDED`, saying the `limit`) and every mail while
+// staff stopped it (`E_ACCOUNT_SUSPENDED`). A mail the sender refuses
+// counts towards neither; every one it hands Email Sending counts towards
+// both, whatever Email Sending answers. Logged: the organization, what became of the mail
 // and Email Sending's message id for it, never an address, a subject or a
 // word of it.
 
 /** What the gateway's mail binds. */
-interface MailEnv {
+interface MailEnv extends QuotaEnv {
   STAGE: string;
   MAIL: SendEmail;
   MAIL_LIMIT: RateLimit;
@@ -83,6 +89,16 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
           "More mail than an organization sends a minute"
         );
       }
+      const admission = await quotaOf(this.env, organization).admit();
+      if (admission.outcome === "stopped") {
+        throw mailError("E_ACCOUNT_SUSPENDED", "Its mail is stopped");
+      }
+      if (admission.outcome === "capped") {
+        throw Object.assign(
+          mailError("E_DAILY_LIMIT_EXCEEDED", "Its mail for today is sent"),
+          { limit: admission.cap }
+        );
+      }
       const sent = await cloudflareTransport(this.env.MAIL).send(mail);
       log.info("gateway.mail_sent", {
         organization,
@@ -92,9 +108,17 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
     } catch (error) {
       // Answered in one shape whatever threw it: a fresh error with the
       // code as its own property, which crosses the binding back to core.
+      // A daily limit's refusal says the limit, for the company's admin.
       const code = codeOf(error);
+      const limit: unknown =
+        typeof error === "object" && error !== null
+          ? Reflect.get(error, "limit")
+          : undefined;
       log.warn("gateway.mail_not_sent", { organization, code });
-      throw mailError(code, "The mail wasn't sent");
+      throw Object.assign(
+        mailError(code, "The mail wasn't sent"),
+        typeof limit === "number" ? { limit } : {}
+      );
     }
   }
 }

@@ -126,6 +126,7 @@ const view: OnboardingView = {
   waiting: 0,
   mailSends: true,
   mailDomain: "mail.grasp.test",
+  mailHeld: null,
 };
 
 const link = (
@@ -940,6 +941,35 @@ describe("Settings › Interviews", () => {
         "Grasp is still putting the agreements in place."
       ),
     }).toStrictEqual({ paused: true, agreements: true });
+  });
+
+  it("says when Grasp's email is paused, or today's limit is reached and the rest go tomorrow, and nothing of either otherwise", async () => {
+    const said = async (mailHeld: OnboardingView["mailHeld"]) => {
+      await shown(fakeOf({ view: { ...view, mailHeld } }));
+      const text = pageText();
+      act(() => {
+        root?.unmount();
+      });
+      return {
+        paused: text.includes(
+          "Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself."
+        ),
+        limit: text.includes("Today’s email limit is reached."),
+        perDay: text.includes(
+          "Grasp sends up to 1,000 emails a day for your organization. The rest go out tomorrow."
+        ),
+      };
+    };
+
+    expect({
+      stopped: await said({ kind: "stopped" }),
+      limit: await said({ kind: "limit", limit: 1000 }),
+      neither: await said(null),
+    }).toStrictEqual({
+      stopped: { paused: true, limit: false, perDay: false },
+      limit: { paused: false, limit: true, perDay: true },
+      neither: { paused: false, limit: false, perDay: false },
+    });
   });
 
   it("says there are no interviews yet before the list and the plan are in, with the way to the onboarding", async () => {

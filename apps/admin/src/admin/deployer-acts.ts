@@ -194,6 +194,23 @@ export const rotateSecretsFn = createServerFn({ method: "POST" })
       })
   );
 
+export const setMailCapFn = createServerFn({ method: "POST" })
+  .validator(actCommandSchemas.setMailCap)
+  .handler(
+    async ({ data, context }) =>
+      await pipelineAct(context.accessToken, { kind: "setMailCap", ...data })
+  );
+
+export const setMailStoppedFn = createServerFn({ method: "POST" })
+  .validator(actCommandSchemas.setMailStopped)
+  .handler(
+    async ({ data, context }) =>
+      await pipelineAct(context.accessToken, {
+        kind: "setMailStopped",
+        ...data,
+      })
+  );
+
 export const promoteReleaseFn = createServerFn({ method: "POST" })
   .validator(actCommandSchemas.promoteRelease)
   .handler(

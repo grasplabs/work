@@ -1,5 +1,5 @@
 import { mailMaxBytes } from "@grasp-os/mail/sender";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Mail } from "../src/mail.ts";
@@ -24,6 +24,11 @@ import { Mail } from "../src/mail.ts";
 //    sorts what is tried again by it; or a failure of the gateway's own
 //    (no stage set, a transport error with no code) ends a mail for good.
 // 5. A log line names an address, a subject or a word of a mail.
+// 6. An organization sends past its day: from several locations at once,
+//    which a per-minute limit counts apart, or on after staff stopped it;
+//    or its day never ends, or another organization's count holds it back.
+//    The day is ended by moving the clock: its objects run in the tests'
+//    isolate.
 
 const staging = {
   name: "Grasp",
@@ -95,7 +100,13 @@ const mailFor = (
   };
   const made: unknown = Reflect.construct(Mail, [
     context,
-    { STAGE: stage, MAIL: binding, MAIL_LIMIT: limiter },
+    {
+      STAGE: stage,
+      MAIL: binding,
+      MAIL_LIMIT: limiter,
+      MAIL_QUOTA: env.MAIL_QUOTA,
+      DURABLE_OBJECT_JURISDICTION: "none",
+    },
   ]);
   if (!(made instanceof Mail)) {
     throw new TypeError("expected the mail entrypoint");
@@ -393,6 +404,101 @@ describe("the gateway's mail", () => {
       other: "sent",
       malformed: "E_VALIDATION_ERROR",
       noOrganization: "E_SENDER_NOT_VERIFIED",
+    });
+  });
+});
+
+/** What became of a send of `organization`'s, with its daily limit when one refused it. */
+const dayOutcome = async (organization: string) => {
+  try {
+    await mailFor({ organization }, emailSending().binding).send(handed());
+    return "sent";
+  } catch (error) {
+    const got = (name: string): unknown =>
+      typeof error === "object" && error !== null
+        ? Reflect.get(error, name)
+        : undefined;
+    const code = got("code");
+    const limit = got("limit");
+    return typeof limit === "number" ? `${String(code)} ${limit}` : code;
+  }
+};
+
+/** Whether the admin's call `work` was taken or refused. */
+const refused = async (work: () => Promise<unknown>) => {
+  try {
+    await work();
+    return "taken";
+  } catch {
+    return "refused";
+  }
+};
+
+describe("an organization's day of mail", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("holds an organization to its daily limit, saying the limit, until the next UTC day, and no other organization", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: Date.parse("2026-12-03T23:50:00.000Z"),
+    });
+    const acme = crypto.randomUUID();
+    const globex = crypto.randomUUID();
+    const set = await exports.MailControl.setCap(acme, 2);
+    const day = [
+      await dayOutcome(acme),
+      await dayOutcome(acme),
+      await dayOutcome(acme),
+    ];
+    const other = await dayOutcome(globex);
+    const counted = await exports.MailControl.limitsOf(acme);
+    vi.setSystemTime(Date.parse("2026-12-04T00:00:00.000Z"));
+    const nextDay = await dayOutcome(acme);
+
+    expect({ set, day, other, counted, nextDay }).toStrictEqual({
+      set: { cap: 2, stopped: false, sentToday: 0 },
+      day: ["sent", "sent", "E_DAILY_LIMIT_EXCEEDED 2"],
+      other: "sent",
+      counted: { cap: 2, stopped: false, sentToday: 2 },
+      nextDay: "sent",
+    });
+  });
+
+  it("refuses every mail of an organization staff stopped, for good, until they start it again", async () => {
+    const acme = crypto.randomUUID();
+    const before = await exports.MailControl.limitsOf(acme);
+    await exports.MailControl.setStopped(acme, true);
+    const stopped = [await dayOutcome(acme), await dayOutcome(acme)];
+    const other = await dayOutcome(crypto.randomUUID());
+    const after = await exports.MailControl.setStopped(acme, false);
+    const again = await dayOutcome(acme);
+
+    expect({ before, stopped, other, after, again }).toStrictEqual({
+      before: { cap: 1000, stopped: false, sentToday: 0 },
+      stopped: ["E_ACCOUNT_SUSPENDED", "E_ACCOUNT_SUSPENDED"],
+      other: "sent",
+      after: { cap: 1000, stopped: false, sentToday: 0 },
+      again: "sent",
+    });
+  });
+
+  it("takes from the admin only an organization's id and a limit it may have", async () => {
+    expect({
+      notAnId: await refused(
+        async () => await exports.MailControl.limitsOf("acme/../other")
+      ),
+      zero: await refused(
+        async () => await exports.MailControl.setCap(crypto.randomUUID(), 0)
+      ),
+      fraction: await refused(
+        async () => await exports.MailControl.setCap(crypto.randomUUID(), 1.5)
+      ),
+    }).toStrictEqual({
+      notAnId: "refused",
+      zero: "refused",
+      fraction: "refused",
     });
   });
 });

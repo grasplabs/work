@@ -48,18 +48,23 @@ export const setStoreEnv = async (
     return was;
   });
 
-/** Binds `EMAIL` to a stand-in answering each send as `answerOf` says. */
+/**
+ * Binds `EMAIL` to a stand-in answering each send as `answerOf` says:
+ * `sent`, or the code it refuses with, and what more the refusal says (the
+ * gateway's daily `limit`).
+ */
 const standIn = async (
   store: Store,
   captured: CapturedMail,
-  answerOf: () => string
+  answerOf: () => string,
+  more: Record<string, unknown> = {}
 ): Promise<CapturedMail> => {
   const binding = {
     send: async (message: EmailMessageBuilder): Promise<EmailSendResult> => {
       captured.tried.push(message);
       const answer = answerOf();
       if (answer !== "sent") {
-        throw sendingError(answer);
+        throw Object.assign(sendingError(answer), more);
       }
       captured.sent.push(message);
       return await Promise.resolve({
@@ -80,49 +85,79 @@ export const captureMail = async (
   return await standIn(store, captured, () => captured.plan.shift() ?? "sent");
 };
 
-/** What a stand-in behind the gateway's limit kept, and its window. */
+/** What a stand-in behind one of the gateway's limits kept, and its clock. */
 export interface LimitedMail extends CapturedMail {
-  /** Starts the limit's next window. */
-  nextWindow: () => void;
+  /** Moves its clock to `at`: in a window of its own, the count starts again. */
+  moveTo: (at: number) => void;
 }
 
 /**
  * Stands the gateway in for the `EMAIL` binding, from now on: it sends at
- * most `limit` mails a window, refusing the rest as it does
- * (`E_RATE_LIMIT_EXCEEDED`), until the test starts the next window.
+ * most `limit` mails a window of `windowMs` (from the epoch), refusing the
+ * rest with `code`, and what more the refusal says.
  */
-export const limitMail = async (
+const limited = async (
   store: Store,
-  limit: number
+  {
+    limit,
+    windowMs,
+    code,
+    more = {},
+  }: {
+    limit: number;
+    windowMs: number;
+    code: string;
+    more?: Record<string, unknown>;
+  }
 ): Promise<LimitedMail> => {
   let used = 0;
+  let window: number | null = null;
   const captured = await standIn(
     store,
     { tried: [], sent: [], plan: [] },
     () => {
       if (used >= limit) {
-        return "E_RATE_LIMIT_EXCEEDED";
+        return code;
       }
       used += 1;
       return "sent";
-    }
+    },
+    more
   );
   return {
     ...captured,
-    nextWindow: () => {
-      used = 0;
+    moveTo: (at) => {
+      const now = Math.floor(at / windowMs);
+      if (window !== null && now !== window) {
+        used = 0;
+      }
+      window = now;
     },
   };
 };
 
-/** The gateway limit's window. */
-const windowMs = 60 * 1000;
+/** The gateway's limit a minute: `limit` mails, then `E_RATE_LIMIT_EXCEEDED`. */
+export const limitMail = async (store: Store, limit: number) =>
+  await limited(store, {
+    limit,
+    windowMs: 60 * 1000,
+    code: "E_RATE_LIMIT_EXCEEDED",
+  });
+
+/** The gateway's day's limit: `limit` mails a UTC day, then `E_DAILY_LIMIT_EXCEEDED`, saying the limit. */
+export const dayLimitMail = async (store: Store, limit: number) =>
+  await limited(store, {
+    limit,
+    windowMs: 24 * 60 * 60 * 1000,
+    code: "E_DAILY_LIMIT_EXCEEDED",
+    more: { limit },
+  });
 
 /**
  * Delivers `store`'s mail as its alarm would, from `from` until `until`
  * (ms): each delivery at the time the last one answered, a limited
- * stand-in's window (`mail`) starting again each minute. Returns when the
- * next is due, or null once none is queued.
+ * stand-in (`mail`) on the same clock. Returns when the next is due, or
+ * null once none is queued.
  */
 export const deliverUntil = async (
   store: Store,
@@ -131,12 +166,8 @@ export const deliverUntil = async (
   mail?: LimitedMail
 ): Promise<number | null> => {
   let at = from;
-  let window = from;
   while (at < until) {
-    if (at - window >= windowMs) {
-      mail?.nextWindow();
-      window = at;
-    }
+    mail?.moveTo(at);
     // One delivery after another, as the alarm runs them.
     // oxlint-disable-next-line no-await-in-loop
     const next = await store.deliverMail(at);

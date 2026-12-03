@@ -1,0 +1,155 @@
+/**
+ * A client's mail, as staff set it from its Setup: the most it sends in a
+ * day and stopping it, kept by the gateway (a stand-in for it here,
+ * test/mail-control-stand-in.ts). Written from how it could go wrong:
+ * someone who isn't staff stopping or starting a company's mail, a limit
+ * it can't have, one client's change reaching another's, or a change the
+ * audit log doesn't record.
+ */
+import { env } from "cloudflare:workers";
+import { asc, eq } from "drizzle-orm";
+import { describe, expect, it } from "vite-plus/test";
+
+import { setMailCapFn, setMailStoppedFn } from "../src/admin/deployer-acts.ts";
+import { fetchClientMail } from "../src/admin/deployer-reads.ts";
+import { adminDatabase } from "../src/db/act.ts";
+import { auditEvents, clients } from "../src/db/schema.ts";
+import { mockAccess } from "./access.ts";
+import { callServerFn } from "./pages.ts";
+
+mockAccess();
+
+const db = adminDatabase(env.DB);
+const staff = { email: "ops@grasp.test" };
+
+/** A client of the admin's, with an id of its own. */
+const newClient = async (): Promise<string> => {
+  const id = `client-${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date();
+  await db
+    .insert(clients)
+    .values({ id, name: id, createdAt: now, updatedAt: now });
+  return id;
+};
+
+/** What the audit log says staff did to `clientId`, oldest first. */
+const auditedOf = async (clientId: string) =>
+  await db
+    .select({
+      actor: auditEvents.actor,
+      action: auditEvents.action,
+      detail: auditEvents.detail,
+    })
+    .from(auditEvents)
+    .where(eq(auditEvents.clientId, clientId))
+    .orderBy(asc(auditEvents.at));
+
+describe("a client's mail", () => {
+  it("is stopped, started again and given a daily limit by staff alone, at once, each change audited once", async () => {
+    const acme = await newClient();
+    const globex = await newClient();
+    const read = async (clientId: string) =>
+      await callServerFn(fetchClientMail, { clientId }, staff);
+
+    await expect(
+      callServerFn(
+        setMailStoppedFn,
+        { clientId: acme, stopped: true },
+        { email: null }
+      )
+    ).rejects.toThrow("The server function answered 403");
+    const before = await read(acme);
+    const stops = [
+      await callServerFn(
+        setMailStoppedFn,
+        { clientId: acme, stopped: true },
+        staff
+      ),
+      await callServerFn(
+        setMailStoppedFn,
+        { clientId: acme, stopped: true },
+        staff
+      ),
+    ];
+    const stopped = await read(acme);
+    const capped = await callServerFn(
+      setMailCapFn,
+      { clientId: acme, cap: 2500 },
+      staff
+    );
+    const started = await callServerFn(
+      setMailStoppedFn,
+      { clientId: acme, stopped: false },
+      staff
+    );
+
+    expect({
+      before,
+      stops,
+      stopped: stopped?.stopped,
+      capped,
+      started,
+      after: await read(acme),
+      other: await read(globex),
+      audited: await auditedOf(acme),
+    }).toStrictEqual({
+      before: { cap: 1000, stopped: false, sentToday: 0 },
+      stops: [
+        { changed: true, refused: null },
+        { changed: false, refused: null },
+      ],
+      stopped: true,
+      capped: { changed: true, refused: null },
+      started: { changed: true, refused: null },
+      after: { cap: 2500, stopped: false, sentToday: 0 },
+      other: { cap: 1000, stopped: false, sentToday: 0 },
+      audited: [
+        { actor: staff.email, action: "client.mail_stop", detail: null },
+        {
+          actor: staff.email,
+          action: "client.mail_cap",
+          detail: JSON.stringify({ cap: 2500 }),
+        },
+        { actor: staff.email, action: "client.mail_start", detail: null },
+      ],
+    });
+  });
+
+  it("takes no limit a client can't have, and nothing for a client the admin hasn't", async () => {
+    const acme = await newClient();
+    const refused = async (cap: number) => {
+      try {
+        await callServerFn(setMailCapFn, { clientId: acme, cap }, staff);
+        return "taken";
+      } catch {
+        return "refused";
+      }
+    };
+
+    expect({
+      zero: await refused(0),
+      fraction: await refused(1.5),
+      tooMany: await refused(100_001),
+      unknown: await callServerFn(
+        setMailStoppedFn,
+        { clientId: "client-unknown", stopped: true },
+        staff
+      ),
+      unknownRead: await callServerFn(
+        fetchClientMail,
+        { clientId: "client-unknown" },
+        staff
+      ),
+      limits: await callServerFn(fetchClientMail, { clientId: acme }, staff),
+      audited: await auditedOf(acme),
+    }).toStrictEqual({
+      zero: "refused",
+      fraction: "refused",
+      tooMany: "refused",
+      unknown: { changed: null, refused: "unknown_client" },
+      unknownRead: null,
+      limits: { cap: 1000, stopped: false, sentToday: 0 },
+      audited: [],
+    });
+  });
+});

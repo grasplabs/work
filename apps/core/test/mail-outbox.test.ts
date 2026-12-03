@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { MailToQueue } from "../src/mail-outbox.ts";
 import {
   captureMail,
+  dayLimitMail,
   deliverUntil,
   limitMail,
   releaseRoster,
@@ -21,6 +22,9 @@ import { auditedDuring } from "./sign-in.ts";
 // - A mail lost to a quota or a passing failure.
 // - A burst run into the gateway's limit, or a rate limit's refusals
 //   spending a mail's tries until it ends failed.
+// - What is over a day's limit lost, ended late, or sent before the next
+//   day; mail Grasp's staff stopped tried again; the company's admin not
+//   told of either.
 // - A mail that can never go retried for nothing, or failing unseen: a
 //   suppressed recipient, a sender not verified, no sender at all.
 // - Someone's link in a log or the audit log, rather than only in their
@@ -84,9 +88,9 @@ describe("the mail outbox", () => {
     });
   });
 
-  it("tries a mail again after a quota error, and sends it then", async () => {
+  it("tries a mail again after a passing failure, and sends it then", async () => {
     const store = newStore();
-    const mail = await captureMail(store, "E_DAILY_LIMIT_EXCEEDED");
+    const mail = await captureMail(store, "E_INTERNAL_SERVER_ERROR");
     await store.sendMail(note("note/quota"));
     await store.deliverMail();
     const waiting = await store.mailOf("note/quota");
@@ -102,7 +106,7 @@ describe("the mail outbox", () => {
       sent: mail.sent.length,
       state: sent?.state,
     }).toStrictEqual({
-      waiting: { state: "queued", reason: "E_DAILY_LIMIT_EXCEEDED" },
+      waiting: { state: "queued", reason: "E_INTERNAL_SERVER_ERROR" },
       early: 1,
       tried: 2,
       sent: 1,
@@ -181,6 +185,83 @@ describe("the mail outbox", () => {
       tried: 2,
       sent: 0,
       log: [{ what: "mail.note.failed.expired", person: "oli" }],
+    });
+  });
+
+  it("sends what is over a day's limit on the next days (UTC), the limit a day, none counted as a try or ended late, and tells the admin while it waits", async () => {
+    // The store's clock on a Tuesday morning (UTC): its objects run in the
+    // tests' isolate, and no alarm of its own comes due meanwhile.
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: Date.parse("2031-10-07T10:00:00.000Z"),
+      shouldAdvanceTime: true,
+    });
+    try {
+      const store = newStore();
+      const mail = await dayLimitMail(store, 100);
+      await releaseRoster(store, 250);
+      // Each day's deliveries, from its start (the first from now) to the
+      // next day's.
+      const days = [
+        [Date.now(), Date.parse("2031-10-08T00:00:00.000Z")],
+        [
+          Date.parse("2031-10-08T00:00:00.000Z"),
+          Date.parse("2031-10-09T00:00:00.000Z"),
+        ],
+        [
+          Date.parse("2031-10-09T00:00:00.000Z"),
+          Date.parse("2031-10-10T00:00:00.000Z"),
+        ],
+      ] as const;
+      const sentBy: number[] = [];
+      const held: unknown[] = [];
+      for (const [from, until] of days) {
+        // oxlint-disable-next-line no-await-in-loop -- one day after another
+        await deliverUntil(store, from, until, mail);
+        sentBy.push(mail.sent.length);
+        // oxlint-disable-next-line no-await-in-loop -- one day after another
+        const { mailHeld } = await store.view(
+          new Date(until - 1).toISOString()
+        );
+        held.push(mailHeld);
+      }
+      const to = new Set(
+        mail.sent.map((message) => JSON.stringify(message.to))
+      );
+      expect({ sentBy, held, people: to.size }).toStrictEqual({
+        sentBy: [100, 200, 250],
+        held: [
+          { kind: "limit", limit: 100 },
+          { kind: "limit", limit: 100 },
+          null,
+        ],
+        people: 250,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ends a mail failed at once while Grasp's staff stopped the company's mail, and tells its admin until mail goes again", async () => {
+    const store = newStore();
+    const mail = await captureMail(store, "E_ACCOUNT_SUSPENDED");
+    await store.sendMail(note("note/stopped"));
+    await store.deliverMail();
+    const stopped = await store.mailOf("note/stopped");
+    const { mailHeld: told } = await store.view();
+    await store.sendMail(note("note/again"));
+    await store.deliverMail();
+    const { mailHeld: after } = await store.view();
+    expect({
+      stopped: [stopped?.state, stopped?.reason, stopped?.attempts],
+      told,
+      tried: mail.tried.length,
+      after,
+    }).toStrictEqual({
+      stopped: ["failed", "E_ACCOUNT_SUSPENDED", 1],
+      told: { kind: "stopped" },
+      tried: 2,
+      after: null,
     });
   });
 
