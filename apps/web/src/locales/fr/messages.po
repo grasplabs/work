@@ -8374,8 +8374,8 @@ msgid "Give the chat a name of 1 to 200 characters."
 msgstr "Donnez au chat un nom de 1 à 200 caractères."
 
 #: src/error-words.ts
-msgid "Give the team a name of up to 80 characters, on one line, with no hidden characters."
-msgstr "Donnez à l’équipe un nom de 80 caractères au plus, sur une ligne, sans caractères cachés."
+msgid "Give the team a name of up to 80 characters, on one line."
+msgstr "Donnez à l’équipe un nom de 80 caractères au plus, sur une ligne."
 
 #: src/settings/team-members-dialog.tsx
 msgid "Give the team a name."

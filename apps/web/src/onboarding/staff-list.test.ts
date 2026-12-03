@@ -89,6 +89,13 @@ describe("a staff list as rows", () => {
   });
 });
 
+/** Whether a staff list takes a team named `name`. */
+const takesTeamName = (name: string): boolean =>
+  rosterSchema.safeParse({
+    teams: [{ id: "t", name, lead: null }],
+    people: [{ id: "p", name: "Ann", team: "t" }],
+  }).success;
+
 describe("the teams and people in a staff list", () => {
   it("finds its columns by their headings, in any language and order, under a title row", () => {
     const list = staffListOf(
@@ -262,6 +269,22 @@ describe("the teams and people in a staff list", () => {
       ["Anne Visser", ""],
     ]);
     expect(rosterSchema.safeParse(list.roster).success).toBeTruthy();
+  });
+
+  it("takes a team's name in any script and with emoji, on one line, never one a bidi control turns around", () => {
+    expect({
+      persian: takesTeamName(
+        "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"
+      ),
+      emoji: takesTeamName("Ops \u{1F469}\u200D\u{1F4BB}"),
+      twoLines: takesTeamName("Sales\nLegal"),
+      override: takesTeamName("Sales \u202Egel"),
+    }).toStrictEqual({
+      persian: true,
+      emoji: true,
+      twoLines: false,
+      override: false,
+    });
   });
 
   it("is refused with more people or teams than an onboarding takes", () => {

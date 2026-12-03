@@ -412,7 +412,7 @@ describe("team changes, as core checks each one", () => {
     });
   });
 
-  it("take a name of up to 80 characters on one line, with nothing hidden in it", async () => {
+  it("take a name of up to 80 characters on one line, in any script and with emoji, and never one a bidi control turns around", async () => {
     const admin = await signedInAs("admin");
     const teams = await teamsAs(admin.session);
     const tag = crypto.randomUUID().slice(0, 8);
@@ -422,14 +422,27 @@ describe("team changes, as core checks each one", () => {
       longest: await outcome(teams.createTeam(longest)),
       tooLong: await outcome(teams.createTeam(`${longest}x`)),
       blank: await outcome(teams.createTeam("   ")),
+      // Persian with a zero-width non-joiner, and an emoji of joined ones.
+      persian: await outcome(
+        teams.createTeam(
+          `\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 ${tag}`
+        )
+      ),
+      emoji: await outcome(
+        teams.createTeam(`Ops \u{1F469}\u200D\u{1F4BB} ${tag}`)
+      ),
       twoLines: await outcome(teams.createTeam(`Sales ${tag}\nLegal`)),
-      hidden: await outcome(teams.createTeam(`Sales\u200B ${tag}`)),
+      override: await outcome(teams.createTeam(`Sales \u202Egel ${tag}`)),
+      isolate: await outcome(teams.createTeam(`Sales \u2067x\u2069 ${tag}`)),
     }).toStrictEqual({
       longest: "ok",
       tooLong: "team.name_invalid",
       blank: "team.name_invalid",
+      persian: "ok",
+      emoji: "ok",
       twoLines: "team.name_invalid",
-      hidden: "team.name_invalid",
+      override: "team.name_invalid",
+      isolate: "team.name_invalid",
     });
   });
 
