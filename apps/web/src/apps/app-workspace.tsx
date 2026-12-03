@@ -1,6 +1,6 @@
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type { ChatWork } from "@grasp-os/shared/chat";
-import type { Draft, DraftTold } from "@grasp-os/shared/drafts";
+import type { Draft } from "@grasp-os/shared/drafts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import {
@@ -59,6 +59,7 @@ import {
 import { memberNames, useMembersRead } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
 import { hasChanges, useDraft } from "../drafts/use-draft.ts";
+import type { DraftHeard } from "../drafts/use-draft.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
@@ -686,8 +687,7 @@ const PreviewArea = ({
   at,
   width,
   draft,
-  revision,
-  built,
+  told,
   shown,
   running,
   setUp,
@@ -701,10 +701,11 @@ const PreviewArea = ({
   width: PreviewWidth;
   /** The App's draft; none until it is read. */
   draft: Draft | undefined;
-  /** The draft's newest revision, as its watch told it ahead of a read (`useDraft`). */
-  revision: number;
-  /** The newest build of its preview core pushed (`useDraft`). */
-  built: Required<DraftTold> | undefined;
+  /**
+   * The draft's newest revision, as its watch told it ahead of a read,
+   * and its preview's newest build pushed (`useDraft`).
+   */
+  told: DraftHeard | undefined;
   shown: ReadOnlyShown | undefined;
   running: boolean;
   /** Where a new App's first version stands: the preview shows once ready. */
@@ -716,6 +717,7 @@ const PreviewArea = ({
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
 }) => {
+  const revision = told?.revision ?? 0;
   const { t } = useLingui();
   const chat = useGlobalChat();
   // Each ended turn of the chat's agent may have refilled the test data.
@@ -773,8 +775,7 @@ const PreviewArea = ({
         <DraftPreview
           app={app.id}
           at={at}
-          revision={revision}
-          built={built}
+          told={told}
           width={width}
           name={name}
           onEnded={(end) => {
@@ -1186,12 +1187,11 @@ const Building = ({
   );
   // Its preview's frame stays in the page whatever view shows: it takes
   // each build.
-  const {
-    draft,
-    revision,
-    built: previewBuilt,
-    reread,
-  } = useDraft({ kind: "app", id: app.id }, worked, { builds: true });
+  const { draft, revision, told, reread } = useDraft(
+    { kind: "app", id: app.id },
+    worked,
+    { builds: true }
+  );
   const changing = hasChanges(draft);
   // Each reset of the test data in Data starts the preview afresh on it,
   // without the alert that it didn't fit.
@@ -1287,8 +1287,7 @@ const Building = ({
               app={app}
               at={page}
               draft={previewed}
-              revision={revision ?? 0}
-              built={previewBuilt}
+              told={told}
               key={`${shownKey(shown)}/${resets}/${reloads}`}
               width={width}
               onChanged={reread}

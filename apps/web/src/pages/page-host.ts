@@ -1499,13 +1499,9 @@ export const runPage = (
  */
 export interface DraftTellings {
   latest: number | undefined;
-  built: Required<DraftTold> | undefined;
-  listener:
-    | {
-        revised: (revision: number) => void;
-        built: (told: Required<DraftTold>) => void;
-      }
-    | undefined;
+  /** The newest telling that carried a build (`DraftTold.preview`). */
+  built: DraftTold | undefined;
+  listener: ((told: DraftTold) => void) | undefined;
 }
 
 /**
@@ -1588,17 +1584,17 @@ export const previewPage = (
         moves.to = target.moved;
         // What the draft's watch tells from now on, after what it told
         // while the frame opened: a build pushed then is taken now.
-        tellings.listener = {
-          revised: (next) => {
-            updates.revise(next);
-          },
-          built: ({ revision, preview }) => {
+        const take = ({ revision, preview }: DraftTold): void => {
+          if (preview === undefined) {
+            updates.revise(revision);
+          } else {
             updates.built(revision, preview);
-          },
+          }
         };
+        tellings.listener = take;
         updates.revise(tellings.latest ?? bundle.refresh.revision);
         if (tellings.built !== undefined) {
-          updates.built(tellings.built.revision, tellings.built.preview);
+          take(tellings.built);
         }
         cleanups.push(() => {
           tellings.listener = undefined;
