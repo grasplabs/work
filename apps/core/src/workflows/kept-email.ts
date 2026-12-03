@@ -43,7 +43,7 @@ export const stagedAttachmentKey = (
 const maxDeletedPerRun = 1000;
 
 /** postal-mime, loaded at the first message, not as core starts (GRA-1349). */
-export const postalMime = async () => await import("postal-mime");
+const postalMime = async () => await import("postal-mime");
 
 /** `raw` parsed, or undefined for a message that doesn't parse. */
 export const parsedOf = async (raw: Uint8Array): Promise<Email | undefined> => {

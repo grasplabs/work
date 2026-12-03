@@ -200,7 +200,7 @@ export {
   hostTemplateOf,
   requestHost,
 } from "./hosts.ts";
-export { addressesOf } from "./mail-addresses.ts";
+export { addressesOf, mailboxOf } from "./mail-addresses.ts";
 export type { Address } from "./mail-addresses.ts";
 export type {
   AccountLookup,
