@@ -1,17 +1,21 @@
-import { chatListPage } from "@grasp-os/shared/chat";
+import { chatListPage, listOrder } from "@grasp-os/shared/chat";
 import type { ChatListOptions, ChatSummary } from "@grasp-os/shared/chat";
 import { useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
+import type { MoreChatsState } from "./more-chats.tsx";
 
 // A list of the person's chats read from core a page at a time
 // (`chats.list`), not followed: the archived ones, those filed in a
 // project, the chats to add to one. Read again from the start each time
 // it is asked to (`reload`), as once something in it changed; the next
-// page as the person scrolls to its end (`more`). The latest read only:
-// one that comes late for an earlier read is dropped.
+// page as the person scrolls to its end (`readMore`). A first page the
+// page reads itself (a route's loader) takes the place of the list's
+// first, the pages read after it kept, so the person keeps their place.
+// The latest read only: one that comes late for an earlier read is
+// dropped.
 
 interface Read {
   /** The chats read, in the list's order; none before the first page. */
@@ -27,16 +31,35 @@ interface Read {
   first?: readonly ChatSummary[];
 }
 
-/** A list from its `first` page, past every read `asked` before it. */
-const fromFirst = (
-  first: readonly ChatSummary[] | undefined,
-  asked: number
-): Read => ({
+/** A list from its `first` page. */
+const fromFirst = (first: readonly ChatSummary[] | undefined): Read => ({
   ...(first === undefined ? {} : { chats: [...first], first }),
   more: first?.length === chatListPage,
   loading: false,
-  asked,
+  asked: 0,
 });
+
+/**
+ * `read` with a new `first` page in place of its first: the chats read
+ * after it that come after its last kept, past every read asked before.
+ */
+const withFirst = (read: Read, first: readonly ChatSummary[]): Read => {
+  const last = first.at(-1);
+  const ids = new Set(first.map(({ id }) => id));
+  const after =
+    first.length === chatListPage && last !== undefined
+      ? (read.chats ?? []).filter(
+          (chat) => listOrder(chat, last) > 0 && !ids.has(chat.id)
+        )
+      : [];
+  return {
+    first,
+    chats: [...first, ...after],
+    more: after.length > 0 ? read.more : first.length === chatListPage,
+    loading: false,
+    asked: read.asked + 1,
+  };
+};
 
 /** The page of the person's chats `options` names after `after`, or why it couldn't be read. */
 const pageOf = async (
@@ -71,8 +94,13 @@ export interface ChatPages {
   failure?: string;
   /** Reads the next page, once: none while one is read, or when there is no more. */
   readMore: () => void;
-  /** Reads the list again from the start, keeping what it shows until it comes. */
-  reload: () => void;
+  /**
+   * Reads the list again from the start, keeping what it shows until it
+   * comes; from nothing, `fresh`.
+   */
+  reload: (fresh?: boolean) => void;
+  /** Takes chat `id` out of what it shows, as one taken out of the list. */
+  drop: (id: string) => void;
 }
 
 /**
@@ -85,29 +113,37 @@ export const useChatPages = (
   first?: readonly ChatSummary[]
 ): ChatPages => {
   const core = useCore();
-  const [read, setRead] = useState<Read>(() => fromFirst(first, 0));
+  const [read, setRead] = useState<Read>(() => fromFirst(first));
   if (first !== undefined && first !== read.first) {
-    setRead(fromFirst(first, read.asked + 1));
+    setRead(withFirst(read, first));
   }
-  const readFrom = (after?: ChatSummary): void => {
+  const readFrom = (after?: ChatSummary, fresh = false): void => {
     const asked = read.asked + 1;
-    const kept = after === undefined ? [] : (read.chats ?? []);
-    setRead({ ...read, asked, loading: true });
+    const { chats: shown, ...rest } = read;
+    setRead({
+      ...rest,
+      ...(fresh || shown === undefined ? {} : { chats: shown }),
+      asked,
+      loading: true,
+    });
     void (async () => {
       const result = await pageOf(core, options, after);
       setRead((now) => {
         if (now.asked !== asked) {
           return now;
         }
-        return "failure" in result
-          ? { ...now, loading: false, failure: result.failure }
-          : {
-              ...(now.first === undefined ? {} : { first: now.first }),
-              asked,
-              chats: [...kept, ...result.page],
-              more: result.page.length === chatListPage,
-              loading: false,
-            };
+        if ("failure" in result) {
+          return { ...now, loading: false, failure: result.failure };
+        }
+        const kept = after === undefined ? [] : (now.chats ?? []);
+        const ids = new Set(kept.map(({ id }) => id));
+        return {
+          ...(now.first === undefined ? {} : { first: now.first }),
+          asked,
+          chats: [...kept, ...result.page.filter(({ id }) => !ids.has(id))],
+          more: result.page.length === chatListPage,
+          loading: false,
+        };
       });
     })();
   };
@@ -122,8 +158,23 @@ export const useChatPages = (
         readFrom(last);
       }
     },
-    reload: () => {
-      readFrom();
+    reload: (fresh = false) => {
+      readFrom(undefined, fresh);
+    },
+    drop: (id) => {
+      setRead((now) =>
+        now.chats === undefined
+          ? now
+          : { ...now, chats: now.chats.filter((chat) => chat.id !== id) }
+      );
     },
   };
 };
+
+/** How the last row of `pages` stands (more-chats.tsx). */
+export const moreOf = (pages: ChatPages): MoreChatsState => ({
+  more: pages.more && pages.chats !== undefined,
+  loading: pages.loading,
+  failed: pages.failure !== undefined,
+  readMore: pages.readMore,
+});

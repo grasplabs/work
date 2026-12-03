@@ -88,6 +88,9 @@ export const chats = sqliteTable(
   // (`listOrder`): a page of it reads its own rows alone.
   (table) => [
     index("chats_person").on(table.personId, table.lastAt, table.id),
+    // How many they archived, read with every change to their list: its
+    // archived rows alone.
+    index("chats_archived").on(table.personId, table.archivedAt),
     index("chats_project").on(table.personId, table.projectId),
   ]
 );

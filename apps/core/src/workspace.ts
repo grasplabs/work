@@ -42,7 +42,7 @@ import {
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { deleteOutside } from "./agent-conversation.ts";
+import { deleteOutside, storageFull } from "./agent-conversation.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
@@ -168,17 +168,6 @@ const deleteAttemptsBeforeError = 10;
 
 /** Deletions one alarm finishes at most: each takes a few subrequests. */
 const deletesPerAlarm = 10;
-
-/**
- * Most the person's storage holds (`databaseSize`: their chats' rows and
- * the search index of what was said in them) before it takes no new chat
- * and indexes nothing more: a tenth of the 10 GB at which an object's
- * writes fail, as a chat's own (agent-conversation.ts
- * `chatStoredBytesMax`), so their list and their chats go on working.
- * Deleting chats makes room again. How many chats they keep is no limit
- * of its own: the list comes a page at a time.
- */
-export const chatsStoredBytesMax = 1024 * 1024 * 1024;
 
 /** Most chats one search finds: the most recently active first. */
 export const searchHitsMax = 50;
@@ -400,16 +389,22 @@ export class Workspace extends CoreObject {
     });
   }
 
-  /** Whether the person's storage holds its most ({@link chatsStoredBytesMax}). */
+  /**
+   * Whether the person's storage holds its most (agent-conversation.ts
+   * `storageFull`, as a chat's does): then it takes no new chat and
+   * indexes nothing more that was said, so their list and their chats go
+   * on working. Deleting chats makes room again. How many chats they keep
+   * is no limit of its own: the list comes a page at a time.
+   */
   #full(): boolean {
-    return this.ctx.storage.sql.databaseSize >= chatsStoredBytesMax;
+    return storageFull(this.ctx.storage.sql);
   }
 
   /**
    * A new chat, which belongs to `personId`: the platform's assistant
    * (`chatAgentId`) answers in it, acting for them. Refused once their
-   * storage holds its most ({@link chatsStoredBytesMax}): their chats stay
-   * as they are, and deleting some makes room. Made `by`
+   * storage holds its most (`#full`): their chats stay as they are, and
+   * deleting some makes room. Made `by`
    * someone (the person, through the chat API), it is audited with it, in
    * the same transaction; core's own chats (tests) pass nobody.
    *
@@ -1136,7 +1131,9 @@ export class Workspace extends CoreObject {
    * `before`. Those they archived only with `archived`, and then only
    * those; with `project`, only those they filed in it. Read by the
    * index on the list's order, so a page costs its rows, however many
-   * chats there are.
+   * chats there are: SQLite plans the page after `before` as `SEARCH chats
+   * USING INDEX chats_person (person_id=? AND (last_at,id)<(?,?))`, in
+   * the index's order, with no sort.
    */
   chats(
     personId: string,
@@ -1900,7 +1897,11 @@ export class Workspace extends CoreObject {
     };
   }
 
-  /** How many chats `personId` archived. */
+  /**
+   * How many chats `personId` archived: read with every change to their
+   * list, by its archived rows alone (`SEARCH chats USING INDEX
+   * chats_archived (person_id=? AND archived_at>?)`).
+   */
   #archivedCount(personId: string): number {
     return (
       this.#db

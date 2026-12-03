@@ -101,7 +101,10 @@ const shown = async (
   archived: () => Promise<ChatSummary[]> = async () =>
     await Promise.resolve([]),
   archivedCount = 0,
-  older: (before: ChatListOptions["before"]) => ChatSummary[] = () => []
+  older: (before: ChatListOptions["before"]) => ChatSummary[] = () => [],
+  archive: (chatId: string) => void = () => {
+    // Nothing kept of it.
+  }
 ) => {
   const asked: string[] = [];
   const chats = {
@@ -119,6 +122,10 @@ const shown = async (
           // Nothing more is pushed.
         },
       });
+    },
+    archive: async (chatId: string) => {
+      archive(chatId);
+      await Promise.resolve();
     },
     list: async (options: ChatListOptions = {}) =>
       options.archived === true
@@ -175,6 +182,7 @@ const placeRows = new Set([
   "back",
   "retry-search",
   "more-chats",
+  "more-chats-retry",
 ]);
 
 const rows = (): string[] =>
@@ -366,6 +374,94 @@ describe("the chats window", () => {
       asked: [`chat-${chatListPage - 1}`],
       more: null,
     });
+  });
+
+  it("asks once for a page that couldn't be read, then again only as the person tries again, which lists it", async () => {
+    const all = Array.from({ length: chatListPage + 10 }, (_, at) =>
+      chat(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`, at)
+    );
+    const asked: string[] = [];
+    await shown(
+      async () => await Promise.resolve([]),
+      all.slice(0, chatListPage),
+      undefined,
+      0,
+      (before) => {
+        asked.push(before?.id ?? "start");
+        if (asked.length === 1) {
+          throw new Error("Network connection lost.");
+        }
+        return all.slice(chatListPage);
+      }
+    );
+    await openWindow({ key: "k", ctrlKey: true });
+    const retry = () =>
+      dialog()?.querySelector('[data-command-value="more-chats-retry"]');
+    await vi.waitFor(() => {
+      expect(retry()?.textContent).toContain("Couldn't load more. Try again");
+    });
+    // However long it stands there, drawn again or not.
+    for (let turn = 0; turn < 5; turn += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await settled();
+    }
+    const failed = [...asked];
+
+    await choose("more-chats-retry");
+    await vi.waitFor(() => {
+      expect(rows()).toHaveLength(all.length);
+    });
+    expect({ failed, asked, retry: retry() }).toStrictEqual({
+      failed: [`chat-${chatListPage - 1}`],
+      asked: [`chat-${chatListPage - 1}`, `chat-${chatListPage - 1}`],
+      retry: null,
+    });
+  });
+
+  it("takes a chat archived from a search's results out of them", async () => {
+    const archivedIds = new Set<string>();
+    await shown(
+      async () =>
+        await Promise.resolve([
+          {
+            chat: { ...lease, archived: archivedIds.has(lease.id) },
+            said: null,
+          },
+        ]),
+      [board],
+      undefined,
+      0,
+      undefined,
+      (chatId) => {
+        archivedIds.add(chatId);
+      }
+    );
+    await openWindow({ key: "k", ctrlKey: true });
+    await type("lease");
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual(["Lease of the office"]);
+    });
+
+    // Its actions, from the field, as the arrow toward the line's end opens them.
+    await press({ key: "ArrowRight" });
+    const archive = await vi.waitFor(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+        (each) => each.textContent?.trim() === "Archive"
+      );
+      if (!(item instanceof HTMLElement)) {
+        throw new Error("No Archive in the row's actions");
+      }
+      return item;
+    });
+    await act(async () => {
+      archive.click();
+      await Promise.resolve();
+    });
+
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual([]);
+    });
+    expect([...archivedIds]).toStrictEqual([lease.id]);
   });
 
   it("shows a chat core found further down than the pages read, and no archived one among the rest", async () => {

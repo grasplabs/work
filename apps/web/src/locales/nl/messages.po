@@ -5723,6 +5723,10 @@ msgstr "Wissen mislukt"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "Kon een upload niet uit het Brain wissen"
 
+#: src/chat/more-chats.tsx
+msgid "Couldn't load more. Try again"
+msgstr "Meer laden lukte niet. Probeer het opnieuw"
+
 #: src/agents/new-agent.tsx
 msgid "Couldn't make it"
 msgstr "Kon niet worden gemaakt"

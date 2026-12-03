@@ -42,8 +42,13 @@ export interface ChatList {
    * chat in the list down to it, and none after it.
    */
   edge?: ChatListPlace;
-  /** Why following, or reading the next page, stopped, if it did: the list stays as it was. */
+  /** Why following stopped, if it did: the list stays as it was. */
   failure?: string;
+  /**
+   * Why the next page couldn't be read, if it couldn't: never asked for
+   * again by itself, only when the person tries again (more-chats.tsx).
+   */
+  moreFailure?: string;
 }
 
 const notLoaded: ChatList = {
@@ -122,10 +127,14 @@ export const applyPage = (
   page: readonly ChatSummary[],
   since: readonly ChatListUpdate[]
 ): ChatList => {
+  // Its edge the page's, none once it is the last; no failure, as it came.
   const read: ChatList = {
-    ...list,
-    ...edgeAfter(page),
+    chats: list.chats,
+    archived: list.archived,
+    loaded: list.loaded,
     loadingMore: false,
+    ...(list.failure === undefined ? {} : { failure: list.failure }),
+    ...edgeAfter(page),
   };
   const paged = {
     ...read,
@@ -209,7 +218,8 @@ const readMore = (followed: Watch): void => {
   const asked = followed.started;
   const since: ChatListUpdate[] = [];
   followed.since = since;
-  changed(followed, { ...followed.list, loadingMore: true });
+  const { moreFailure: _tried, ...trying } = followed.list;
+  changed(followed, { ...trying, loadingMore: true });
   // Still this watch's, and no first page came since it was asked for.
   const current = () => watch === followed && followed.started === asked;
   void (async () => {
@@ -229,7 +239,7 @@ const readMore = (followed: Watch): void => {
         changed(followed, {
           ...followed.list,
           loadingMore: false,
-          failure: failureText(error),
+          moreFailure: failureText(error),
         });
       }
     }

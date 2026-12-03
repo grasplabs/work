@@ -5723,6 +5723,10 @@ msgstr "Couldn't erase"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "Couldn't erase an upload from the Brain"
 
+#: src/chat/more-chats.tsx
+msgid "Couldn't load more. Try again"
+msgstr "Couldn't load more. Try again"
+
 #: src/agents/new-agent.tsx
 msgid "Couldn't make it"
 msgstr "Couldn't make it"

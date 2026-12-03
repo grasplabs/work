@@ -140,7 +140,14 @@ describe("the person's list as the tab puts it together", () => {
       }),
       []
     );
-    const third = applyPage(second, all.slice(chatListPage * 2 + 1), []);
+    // The last page, once the one before it couldn't be read and was tried again.
+    const third = applyPage(
+      { ...second, moreFailure: "Grasp can't be reached right now." },
+      all.slice(chatListPage * 2 + 1),
+      []
+    );
+    // Every chat came: one back from the archive, older than all, shows.
+    const unarchived = applyListUpdate(third, changes([nth(500)]));
 
     expect({
       first: [first.chats.length, first.more],
@@ -153,7 +160,9 @@ describe("the person's list as the tab puts it together", () => {
         more: third.more,
         renamed: third.chats.find(({ id }) => id === "id-080")?.title,
         top: ids(third)[0],
+        failure: third.moreFailure,
       },
+      unarchived: ids(unarchived).at(-1),
     }).toStrictEqual({
       first: [chatListPage, true],
       renamed: false,
@@ -166,7 +175,9 @@ describe("the person's list as the tab puts it together", () => {
         more: false,
         renamed: "Renamed",
         top: "id-070",
+        failure: undefined,
       },
+      unarchived: "id-500",
     });
   });
 

@@ -52,7 +52,8 @@ import { useChatList, useMoreChats } from "./chat-list.ts";
 import { useChatPages } from "./chat-pages.ts";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import { FailureLine } from "./failure-line.tsx";
-import { useMoreChatsRow } from "./more-chats.tsx";
+import { moreChatsRetryValue, useMoreChatsRow } from "./more-chats.tsx";
+import type { MoreChatsState } from "./more-chats.tsx";
 import { useSaidSearch } from "./said-search.ts";
 import type { Found } from "./said-search.ts";
 
@@ -91,6 +92,25 @@ const useListed = () => {
   return { live, readMore, archived };
 };
 
+/** How the last row of the list asked for stands (more-chats.tsx). */
+const moreOf = (
+  listing: ReturnType<typeof useListed>,
+  archived: boolean
+): MoreChatsState =>
+  archived
+    ? {
+        more: listing.archived.more,
+        loading: listing.archived.loading,
+        failed: listing.archived.failure !== undefined,
+        readMore: listing.archived.readMore,
+      }
+    : {
+        more: listing.live.more,
+        loading: listing.live.loadingMore,
+        failed: listing.live.moreFailure !== undefined,
+        readMore: listing.readMore,
+      };
+
 /**
  * The last row of the list asked for while older chats come a page at a
  * time, as the person scrolls to its end: none before its first page
@@ -101,11 +121,8 @@ const useMoreRow = (
   archived: boolean,
   listed: readonly ChatSummary[] | undefined
 ): CommandItemData | null => {
-  const paged = archived
-    ? { more: listing.archived.more, readMore: listing.archived.readMore }
-    : { more: listing.live.more, readMore: listing.readMore };
-  const row = useMoreChatsRow(paged.readMore, listed?.length ?? 0);
-  return paged.more && listed !== undefined ? row : null;
+  const row = useMoreChatsRow(moreOf(listing, archived));
+  return listed === undefined ? null : row;
 };
 
 /** The chats of the list asked for, once there: the archived ones or the rest. */
@@ -467,6 +484,10 @@ const useChatItems = ({
       said.search(search);
       return false;
     }
+    if (value === moreChatsRetryValue) {
+      moreOf(listing, archived).readMore();
+      return false;
+    }
     if (value === "archived" || value === "back") {
       setArchived(value === "archived");
       setSearch("");
@@ -495,9 +516,13 @@ const useChatItems = ({
         return true;
       });
       if (done === true) {
-        // The rest are pushed as they change; the archived ones read again.
+        // The rest are pushed as they change; the archived ones read again,
+        // and a search asked again, which finds it archived or back.
         if (archived) {
           listing.archived.reload();
+        }
+        if (searching) {
+          said.search(search);
         }
         await router.invalidate();
       }

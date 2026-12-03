@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "42df48f7-9185-496d-a81b-b546914409e1",
+  "id": "682b6a2d-ff5e-4d4d-8e70-2913f646ea39",
   "prevId": "df248061-ec49-43a0-9058-ee54167e139c",
   "tables": {
     "audit_outbox": {
@@ -294,6 +294,14 @@
             "person_id",
             "last_at",
             "id"
+          ],
+          "isUnique": false
+        },
+        "chats_archived": {
+          "name": "chats_archived",
+          "columns": [
+            "person_id",
+            "archived_at"
           ],
           "isUnique": false
         },

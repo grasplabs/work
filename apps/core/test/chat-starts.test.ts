@@ -8,9 +8,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatStoredBytesMax } from "../src/agent-conversation.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { chatsStoredBytesMax } from "../src/workspace.ts";
 import { model, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -361,18 +361,36 @@ describe("a chat a page starts", () => {
     });
   });
 
-  it("is refused once the person's storage holds its most, making nothing, their chats going on as ever, and made once there is room again", async () => {
+  it("is refused once the person's storage holds its most, as a chat's is, making nothing, their chats going on as ever, and made once there is room again", async () => {
     const ann = await person();
-    await fakeProvider(says("Still answering."));
+    await fakeProvider(says("Noted."), says("Noted."), says("Noted."));
     const kept = await startedChat(ann, "Kept");
-    // Their object's storage grown past its most, as years of chats and
-    // the search index of what was said in them could grow it.
+    /** Asks `text` in the chat they keep, once it is answered and their list and search were told. */
+    const ask = async (text: string) => {
+      await ann.api.chats.send(kept.id, { text, model });
+      await until(async () => {
+        const listed = await ann.api.chats.list();
+        expect(listed.find(({ id }) => id === kept.id)).toMatchObject({
+          running: false,
+          unread: true,
+        });
+      });
+      await ann.api.chats.markRead(kept.id);
+    };
+    const found = async (word: string) => {
+      const hits = await ann.api.chats.search(word);
+      return hits.map(({ chat }) => chat.title);
+    };
+    await ask("What about apricots?");
+    // Their object's storage grown past its most, as a chat's is in its
+    // own test (chat-object-files.test.ts): as years of chats and the
+    // search index of what was said in them could grow it.
     await runInDurableObject(objectOf(ann), (_instance, state) => {
       state.storage.sql.exec("CREATE TABLE filler (bytes BLOB)");
       state.storage.sql.exec(
         `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-         INSERT INTO filler SELECT zeroblob(1048576) FROM n`,
-        Math.ceil(chatsStoredBytesMax / 1_048_576) + 5
+         INSERT INTO filler SELECT randomblob(1048576) FROM n`,
+        Math.ceil(chatStoredBytesMax / 1_048_576) + 5
       );
     });
     const oneMore = crypto.randomUUID();
@@ -388,29 +406,34 @@ describe("a chat a page starts", () => {
       );
     const refused = await attach();
     // A chat they have goes on: asked in, answered, and up their list,
-    // though what was said in it is no longer indexed for search.
-    await ann.api.chats.send(kept.id, { text: "Anything new?", model });
-    // Answered and listed so, which its list row and the search index are
-    // told in one call.
-    await until(async () => {
-      await expect(ann.api.chats.list()).resolves.toMatchObject([
-        { id: kept.id, running: false, unread: true },
-      ]);
-    });
-    const found = await ann.api.chats.search("answering");
-    // Room again, as deleting chats makes it: the same start makes it.
+    // though what is said in it now isn't indexed for search.
+    await ask("And bananas?");
+    const whileFull = {
+      before: await found("apricots"),
+      meanwhile: await found("bananas"),
+    };
+    // Room again, as deleting chats makes it: the same start makes it, and
+    // what is said from then on is found. What was said while it was full
+    // stays unindexed: the chat told it once, and it was let go of.
     await runInDurableObject(objectOf(ann), (_instance, state) => {
       state.storage.sql.exec("DROP TABLE filler");
     });
+    const again = await attach();
+    await ask("Then cherries.");
     expect({
       refused,
-      found,
-      again: await attach(),
+      whileFull,
+      again,
+      afterwards: {
+        meanwhile: await found("bananas"),
+        after: await found("cherries"),
+      },
       listed: await titlesOf(ann.api.chats),
     }).toStrictEqual({
       refused: "agent.chats_full",
-      found: [],
+      whileFull: { before: ["Kept"], meanwhile: [] },
       again: "ok",
+      afterwards: { meanwhile: [], after: ["Kept"] },
       listed: ["Kept", "One more"],
     });
   });

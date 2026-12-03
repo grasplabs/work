@@ -306,6 +306,14 @@ describe("a person's list of chats", () => {
       );
       paged.push(...page);
     }
+    // Its answer ends before the test does.
+    await until(() => {
+      expect(follower.rows()[0]).toStrictEqual({
+        title: "Old 50",
+        running: false,
+        unread: true,
+      });
+    });
     const ids = paged.map(({ id }) => id);
     expect({
       first: first?.chats.length,

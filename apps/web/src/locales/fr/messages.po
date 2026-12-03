@@ -5723,6 +5723,10 @@ msgstr "Effacement impossible"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "N'a pas pu effacer un fichier importé du Brain"
 
+#: src/chat/more-chats.tsx
+msgid "Couldn't load more. Try again"
+msgstr "Impossible d’en charger plus. Réessayer"
+
 #: src/agents/new-agent.tsx
 msgid "Couldn't make it"
 msgstr "Impossible de le créer"

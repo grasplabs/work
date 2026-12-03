@@ -43,7 +43,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { useChatPages } from "../chat/chat-pages.ts";
+import { moreOf, useChatPages } from "../chat/chat-pages.ts";
 import { MoreChats } from "../chat/more-chats.tsx";
 import { useSaidSearch } from "../chat/said-search.ts";
 import { ErrorText } from "../error-text.tsx";
@@ -154,7 +154,7 @@ export const AddChat = ({
           setQuery("");
           said.search("");
           setOpen(true);
-          mine.reload();
+          mine.reload(true);
         }}
         variant="outline"
       >
@@ -225,13 +225,8 @@ export const AddChat = ({
                           </ItemActions>
                         </Item>
                       ))}
-                      {mine.more && typed === "" ? (
-                        <MoreChats
-                          count={mine.chats?.length ?? 0}
-                          onReach={() => {
-                            mine.readMore();
-                          }}
-                        />
+                      {typed === "" && moreOf(mine).more ? (
+                        <MoreChats state={moreOf(mine)} />
                       ) : null}
                     </ItemGroup>
                   )}
@@ -269,9 +264,14 @@ export const ProjectChatList = ({
   const pages = useChatPages({ project: project.id }, first);
   const chats = pages.chats ?? first;
   const takeOut = async (chatId: string): Promise<void> => {
-    await run(async (session) => {
+    const taken = await run(async (session) => {
       await session.chats.setProject(chatId, null);
+      return true;
     });
+    // Out of the list where it stands, the person's place in it kept.
+    if (taken === true) {
+      pages.drop(chatId);
+    }
     await router.invalidate({ sync: true });
   };
   return (
@@ -287,14 +287,7 @@ export const ProjectChatList = ({
             }}
           />
         ))}
-        {pages.more ? (
-          <MoreChats
-            count={chats.length}
-            onReach={() => {
-              pages.readMore();
-            }}
-          />
-        ) : null}
+        {moreOf(pages).more ? <MoreChats state={moreOf(pages)} /> : null}
       </ItemGroup>
       <ErrorText>{failure ?? pages.failure}</ErrorText>
     </>

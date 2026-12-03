@@ -1,4 +1,9 @@
-import type { ChatListUpdate, ChatSummary } from "@grasp-os/shared/chat";
+import { chatListPage } from "@grasp-os/shared/chat";
+import type {
+  ChatListOptions,
+  ChatListUpdate,
+  ChatSummary,
+} from "@grasp-os/shared/chat";
 import type { Identity } from "@grasp-os/shared/rpc";
 // @vitest-environment happy-dom
 import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
@@ -278,6 +283,7 @@ const shownWith = async ({
   rename = async () => {
     await Promise.resolve();
   },
+  older = [],
 }: {
   chats: ChatSummary[];
   rename?: (
@@ -285,6 +291,8 @@ const shownWith = async ({
     title: string,
     list: ReturnType<typeof listOf>
   ) => Promise<void>;
+  /** The page after the first (`chats`), as core reads it. */
+  older?: ChatSummary[];
 }) => {
   const list = listOf(chats);
   const renamed = vi.fn<(chatId: string, title: string) => Promise<void>>(
@@ -292,8 +300,16 @@ const shownWith = async ({
       await rename(chatId, title, list);
     }
   );
+  const asked: string[] = [];
   const session = {
-    chats: { watchList: list.watchList, rename: renamed },
+    chats: {
+      watchList: list.watchList,
+      rename: renamed,
+      list: async (options: ChatListOptions = {}) => {
+        asked.push(options.before?.id ?? "start");
+        return await Promise.resolve(older);
+      },
+    },
   };
   const core = {
     withSession: async <T,>(
@@ -322,7 +338,7 @@ const shownWith = async ({
     );
     await router.load();
   });
-  return { router, renamed, push: list.push, drop: list.drop };
+  return { router, renamed, push: list.push, drop: list.drop, asked };
 };
 
 /** The chats' links, in the order the sidebar lists them. */
@@ -725,5 +741,30 @@ describe("renaming a recent chat from its row", () => {
       asked: ["/chats/chat-1", "/chats/chat-2"],
       dropped: ["/chats/chat-1"],
     });
+  });
+
+  it("lists eight still once most of the first page was archived or deleted: the next page read, once", async () => {
+    const first = Array.from({ length: chatListPage }, (_, at) => ({
+      ...chatNamed(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`),
+      lastAt: new Date(Date.UTC(2026, 10, 17, 9) - at * 60_000).toISOString(),
+    }));
+    const older = Array.from({ length: 10 }, (_, at) => ({
+      ...chatNamed(`older-${at}`, `Older ${at}`),
+      lastAt: new Date(Date.UTC(2026, 10, 16, 9) - at * 60_000).toISOString(),
+    }));
+    const { drop, asked } = await shownWith({ chats: first, older });
+    await vi.waitFor(() => {
+      expect(order()).toHaveLength(8);
+    });
+
+    await drop(...first.slice(0, chatListPage - 3).map(({ id }) => id));
+
+    await vi.waitFor(() => {
+      expect(order()).toStrictEqual([
+        ...first.slice(chatListPage - 3).map(({ id }) => `/chats/${id}`),
+        ...older.slice(0, 5).map(({ id }) => `/chats/${id}`),
+      ]);
+    });
+    expect(asked).toStrictEqual([first.at(-1)?.id]);
   });
 });

@@ -5723,6 +5723,10 @@ msgstr "Löschen fehlgeschlagen"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "Konnte einen Upload nicht aus dem Brain löschen"
 
+#: src/chat/more-chats.tsx
+msgid "Couldn't load more. Try again"
+msgstr "Weitere konnten nicht geladen werden. Erneut versuchen"
+
 #: src/agents/new-agent.tsx
 msgid "Couldn't make it"
 msgstr "Konnte nicht erstellt werden"
