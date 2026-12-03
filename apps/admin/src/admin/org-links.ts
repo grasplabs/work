@@ -63,6 +63,18 @@ export const setOrgLink = async (
   );
 };
 
+/**
+ * Takes away every link organization `clientId` has, as it starts: one
+ * saved for a discarded organization with its id while that was being
+ * discarded is not its link.
+ */
+export const clearOrgLinks = async (
+  db: AdminDatabase,
+  clientId: string
+): Promise<void> => {
+  await db.delete(orgLinks).where(eq(orgLinks.clientId, clientId));
+};
+
 /** Every organization's `link`, by id, where it has one. */
 export const orgLinksOf = async (
   db: AdminDatabase,

@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { OrganizationPlatformSpend } from "../src/admin/platform-spend.tsx";
 import { fetchClientAiStatus } from "../src/clients/org-functions.ts";
+import { platformSpend } from "../src/clients/platform-spend.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { clients } from "../src/db/schema.ts";
 import { fetchPlatformSpend } from "../src/platform-ai-functions.ts";
@@ -161,6 +162,35 @@ describe("what Grasp's own AI features cost", () => {
       .update(clients)
       .set({ status: "offboarded" })
       .where(ne(clients.status, "offboarded"));
+  });
+
+  it("reads who the organizations are once for the whole page, however many it asks", async () => {
+    await liveClient("Acme", { thisMonth: [conversion(1000)] });
+    await liveClient("Bolt", { thisMonth: [conversion(2000)] });
+    await liveClient("Cobalt", { thisMonth: [conversion(3000)] });
+    // The admin's env, its database counting each read of the directory.
+    let directoryReads = 0;
+    const counted = new Proxy(env.DB, {
+      get: (target, name): unknown => {
+        if (name === "prepare") {
+          return (query: string) => {
+            if (query.includes("rotation_live_at")) {
+              directoryReads += 1;
+            }
+            return target.prepare(query);
+          };
+        }
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const spend = await platformSpend({ ...env, DB: counted });
+
+    expect({
+      organizations: spend.organizations,
+      directoryReads,
+    }).toStrictEqual({ organizations: 3, directoryReads: 1 });
   });
 
   it("shows an organization's spend on Grasp's keys this month and last, by feature and by model, read only", async () => {

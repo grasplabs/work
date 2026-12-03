@@ -10,7 +10,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
+import { clearOrgLinks } from "../admin/org-links.ts";
 import { setAttioCompany } from "../crm/link.ts";
+import { adminDatabase } from "../db/act.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { provisionIfReady } from "../hosting/placement.ts";
 import { createClient, provisionInputSchema } from "./control.ts";
@@ -47,6 +49,8 @@ export const startClient = createServerFn({ method: "POST" })
       }
       throw error;
     }
+    // Before it links anything: it starts with no links.
+    await clearOrgLinks(adminDatabase(env.DB), clientId);
     if (attioCompanyId !== undefined) {
       try {
         await setAttioCompany(env, context.staff, {

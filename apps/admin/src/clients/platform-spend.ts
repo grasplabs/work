@@ -11,6 +11,7 @@ import "@tanstack/react-start/server-only";
 import { monthSpendOf } from "../admin/platform-spend-sums.ts";
 import type { PlatformSpend } from "../admin/platform-spend-sums.ts";
 import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
+import { adminCaller } from "./admin-call.ts";
 import { readAiStatus } from "./ai-status.ts";
 import { directoryOf } from "./directory.ts";
 
@@ -32,11 +33,15 @@ export const platformSpend = async (
   now = new Date()
 ): Promise<PlatformSpend> => {
   const organizations = await directoryOf(env);
+  const coreOf = await adminCaller(env, organizations);
   const active = organizations.filter(({ status }) => status === "active");
   const reports = await eachLimited(
     active,
     defaultLiveReadLimits.concurrency,
-    async (client) => ({ client, report: await readAiStatus(env, client.id) })
+    async (client) => ({
+      client,
+      report: await readAiStatus(coreOf, client.id),
+    })
   );
   const thisPeriod = periodOf(now, 0);
   const lastPeriod = periodOf(now, 1);

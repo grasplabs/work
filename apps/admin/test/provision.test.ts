@@ -236,6 +236,32 @@ describe("adding a client", () => {
     });
   });
 
+  it("starts with no links to Stripe or Attio, whatever a client before it with its id left behind", async () => {
+    const input = inputOf();
+    // A link written for a discarded client with this id, as one saved
+    // while it was being discarded would be.
+    await db.insert(orgLinks).values({
+      clientId: input.clientId,
+      stripeCustomerId: "cus_leftover",
+      attioCompanyId: crypto.randomUUID(),
+    });
+
+    const result = await withoutStage(
+      async () => await callServerFn(startClient, input, { email: staff.email })
+    );
+
+    expect({
+      result,
+      links: await db
+        .select()
+        .from(orgLinks)
+        .where(eq(orgLinks.clientId, input.clientId)),
+    }).toStrictEqual({
+      result: { clientId: input.clientId, refused: null },
+      links: [],
+    });
+  });
+
   it("keeps the onboarding staff chose for it, and none for the whole onboarding", async () => {
     const chosen = inputOf();
     const whole = inputOf();

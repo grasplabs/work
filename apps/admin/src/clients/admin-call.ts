@@ -67,15 +67,20 @@ export const adminCaller = async (
   return coreOf;
 };
 
+/** The caller of client `clientId`'s core alone, for a request that calls it alone (`adminCaller`). */
+export const adminCallerOf = async (
+  env: Env,
+  clientId: string
+): Promise<AdminCaller | null> => {
+  const organization = await directoryEntryOf(env, clientId);
+  return await adminCaller(env, organization === null ? [] : [organization]);
+};
+
 /** Active client `clientId`'s core, for a request that calls it alone (`adminCaller`). */
 export const adminCallOf = async (
   env: Env,
   clientId: string
 ): Promise<ClientCore | null> => {
-  const organization = await directoryEntryOf(env, clientId);
-  const caller = await adminCaller(
-    env,
-    organization === null ? [] : [organization]
-  );
+  const caller = await adminCallerOf(env, clientId);
   return caller === null ? null : await caller(clientId);
 };
