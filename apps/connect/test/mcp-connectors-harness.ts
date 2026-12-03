@@ -289,6 +289,7 @@ export const confirmHeld = async (
       ...call,
       idempotencyKey: waiting?.idempotencyKey,
       origin: originOf(authority),
+      classesOn: classesNow.classes,
       decision: { kind: "confirm", pendingActionId: waiting?.id ?? "" },
     }),
   });

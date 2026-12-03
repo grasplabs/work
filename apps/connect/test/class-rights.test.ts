@@ -879,21 +879,30 @@ describe("a consent coming back", () => {
     });
   });
 
-  it("refused for an account already connected, leaves that connection and its grant as they are", async () => {
+  it("refused for an account they may not connect, says that before what the consent lacks, and leaves a connection of it and its grant as they are", async () => {
     const anna = await connectGoogle(googleDefaultGrant);
-    const account = {
-      ...ownAccount(anna.person, "google"),
-      granted: `openid ${googleScope("gmail.readonly")}`,
+    const short = `openid ${googleScope("gmail.readonly")}`;
+    const annas = { ...ownAccount(anna.person, "google"), granted: short };
+    const someoneElses = {
+      ...ownAccount(someone(), "google"),
+      granted: short,
     };
-    await expect(
-      outcome(connectAccount(providers, anna.person, account))
-    ).resolves.toBe("connection.consent_partial");
+    expect({
+      connectedAlready: await outcome(
+        connectAccount(providers, anna.person, annas)
+      ),
+      notTheirs: await outcome(
+        connectAccount(providers, anna.person, someoneElses)
+      ),
+    }).toStrictEqual({
+      connectedAlready: "connection.already_connected",
+      notTheirs: "connection.not_own_account",
+    });
     // At Google, revoking any token of the account would end its grant.
     expect({
       annas: await stored(anna.connectionId),
-      grantLive: providers.grantHolds(account),
-      revoked: providers.revocations().length,
-    }).toStrictEqual({ annas: active, grantLive: true, revoked: 0 });
+      grantLive: providers.grantHolds(annas),
+    }).toStrictEqual({ annas: active, grantLive: true });
   });
 });
 

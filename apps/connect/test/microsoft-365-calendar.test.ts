@@ -7,6 +7,7 @@ import {
   agentFor,
   callAs,
   chatOrigin,
+  classesNow,
   connectAccount,
   outcome,
   ownAccount,
@@ -370,6 +371,7 @@ describe("the Microsoft 365 connector's calendar writes", () => {
       capability: await signCapability(env.CAPABILITY_SIGNING_KEY, inChat, {
         ...asked,
         origin: chatOrigin,
+        classesOn: classesNow.classes,
         decision: { kind: "confirm", pendingActionId: held?.id ?? "" },
       }),
     });

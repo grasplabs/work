@@ -506,6 +506,7 @@ describe("a Composio tool the admin marked as a read", () => {
         action: held.action,
         idempotencyKey: held.idempotencyKey,
         origin: chatOrigin,
+        classesOn: classesNow.classes,
         decision: { kind: "confirm", pendingActionId: held.id },
       }),
     });
@@ -566,6 +567,7 @@ describe("a Composio tool the admin marked as a read", () => {
           action: held.action,
           idempotencyKey: held.idempotencyKey,
           origin: chatOrigin,
+          classesOn: classesNow.classes,
           decision: { kind: "confirm", pendingActionId: held.id },
         }),
       })

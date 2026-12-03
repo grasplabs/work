@@ -387,7 +387,7 @@ export interface RefusedCall {
    * The classes on for anyone, as core signed them into the call
    * (`CapabilityClaims.classesOn`).
    */
-  classesOn: readonly CompanyToolClass[] | undefined;
+  classesOn: readonly CompanyToolClass[];
 }
 
 /**
@@ -408,8 +408,7 @@ export interface RefusedCall {
  * call on a mailbox nobody pointed at would otherwise ask for rights no
  * consent gives. Those refusals, and one a grant holding the rights got
  * (an item the person may not open, a service switched off), are the
- * provider's answer to give, and the connection stays as it is. Without
- * `classesOn` nothing asked by class is marked.
+ * provider's answer to give, and the connection stays as it is.
  *
  * A provider not asked by class, whose consent asks for every scope it
  * declares, is held to them all (`scopesLacking`), on a write only: what
@@ -441,7 +440,7 @@ export const markIfGrantLacks = async (
   const lacks =
     rightsFor(provider.id, [toolClass]) === undefined
       ? !readOnly && scopesLacking(provider, row.grantedScopes).length > 0
-      : classesOn?.includes(toolClass) === true &&
+      : classesOn.includes(toolClass) &&
         !holdsClassRights(provider.id, row.grantedScopes, [toolClass]);
   return lacks && (await markDead(env, provider.id, row, "scopes_missing"));
 };

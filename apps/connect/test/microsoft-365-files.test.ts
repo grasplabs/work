@@ -8,7 +8,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { callChanges } from "../src/db/schema.ts";
-import { agentFor, callAs, chatOrigin, outcome } from "./connect.ts";
+import {
+  agentFor,
+  callAs,
+  chatOrigin,
+  classesNow,
+  outcome,
+} from "./connect.ts";
 import {
   childrenSkipToken,
   contractCount,
@@ -1251,6 +1257,7 @@ describe("the Microsoft 365 connector's Excel tools", () => {
           action: held.action,
           idempotencyKey: held.idempotencyKey,
           origin: chatOrigin,
+          classesOn: classesNow.classes,
           decision: { kind: "confirm", pendingActionId: held.id },
         }),
       });

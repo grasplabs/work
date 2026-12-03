@@ -898,8 +898,9 @@ const heldRefusal = async (
  * Keeps what a sign-in got (tokens, or a key) for `account`, once it is
  * known to be an account the person may connect: their own for a personal
  * connection, and held by no other connection, unless by one the person
- * may reconnect (`reconnects`), which gets it. The connection's ID.
- * Whatever isn't kept is dropped (`drop`).
+ * may reconnect (`reconnects`), which gets it; and, for tokens, granted
+ * what `asked` needs where it is asked by class (`holdsClassRights`). The
+ * connection's ID. Whatever isn't kept is dropped (`drop`).
  */
 const keepAccount = async (
   env: Env,
@@ -908,6 +909,8 @@ const keepAccount = async (
   person: ConnectionPerson,
   account: ProviderAccount,
   kept: Kept,
+  /** What a consent's grant must hold; none for a key. */
+  asked: ConsentAsked | undefined,
   /** Drops what was minted for the sign-in; none for a key. */
   drop: ((accountId: string | undefined) => Promise<void>) | undefined,
   refuse: Refuse
@@ -929,6 +932,24 @@ const keepAccount = async (
   const refused = await heldRefusal(env, provider, flow, person, held, kept);
   if (refused !== undefined) {
     return await refusal(refused);
+  }
+  // Every right the classes on need, in any order, case or prefix, with
+  // more besides: a person may leave a right unticked on Google's consent
+  // screen, and an organization's policy may grant less, and such a grant
+  // would fail at the provider's first call. Asked after the account is
+  // known to be one they may connect: someone signed in with another
+  // account is told that, not to allow more of it.
+  if (
+    asked !== undefined &&
+    "accessToken" in kept &&
+    !holdsClassRights(
+      provider.id,
+      kept.scope ?? null,
+      asked.classes,
+      asked.sharedMailbox
+    )
+  ) {
+    return await refusal("connection.consent_partial");
   }
   // The account's own addresses, read with the token just issued where
   // its connector's sign-in declares a reader: core counts mail to and
@@ -996,10 +1017,9 @@ const keepAccount = async (
 /**
  * Keeps the tokens a flow came back with, once they are known to be for an
  * account the person may connect: for a suite, in the organization's
- * tenant; for an app, one the app's lookup names; granted what `asked`
- * needs where it is asked by class (`holdsClassRights`), and what it asks
+ * tenant; for an app, one the app's lookup names; granted what it asks
  * where it must hold exactly that (`grantedAsAsked`); and as `keepAccount`
- * says. Tokens that aren't kept are dropped (`dropMint`).
+ * says, with `asked`. Tokens that aren't kept are dropped (`dropMint`).
  */
 const keepTokens = async (
   env: Env,
@@ -1051,20 +1071,6 @@ const keepTokens = async (
   if (!grantedAsAsked(provider, tokens)) {
     return await refusal("connection.scopes_refused");
   }
-  // Every right the classes on need, in any order, case or prefix, with
-  // more besides: a person may leave a right unticked on Google's consent
-  // screen, and an organization's policy may grant less, and such a grant
-  // would fail at the provider's first call.
-  if (
-    !holdsClassRights(
-      provider.id,
-      tokens.scope ?? null,
-      asked.classes,
-      asked.sharedMailbox
-    )
-  ) {
-    return await refusal("connection.consent_partial");
-  }
   const { refreshToken } = tokens;
   if (refreshToken === undefined) {
     // Without one the connection would die within the hour.
@@ -1083,6 +1089,7 @@ const keepTokens = async (
       scope: tokens.scope,
       ...(tokens.hosts === undefined ? {} : { hosts: tokens.hosts }),
     },
+    asked,
     drop,
     refuse
   );
@@ -1844,6 +1851,7 @@ export const connectWithKey = async (
     person,
     account,
     kept,
+    undefined,
     undefined,
     refuse
   );

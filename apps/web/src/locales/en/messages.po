@@ -18330,8 +18330,8 @@ msgid "The access given didn't match what Grasp asked for, so nothing was connec
 msgstr "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again."
 
 #: src/error-words.ts
-msgid "The access given was less than Grasp needs, so nothing was connected. Connect again and allow all of it."
-msgstr "The access given was less than Grasp needs, so nothing was connected. Connect again and allow all of it."
+msgid "The access given was less than Grasp needs, so it isn't connected yet. Connect again and allow all of it. If you can't, ask whoever manages that service at your company."
+msgstr "The access given was less than Grasp needs, so it isn't connected yet. Connect again and allow all of it. If you can't, ask whoever manages that service at your company."
 
 #: src/connections/sync-places.tsx
 msgid "The account connected as {label} can't open any shared drives."

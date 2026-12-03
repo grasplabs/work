@@ -3157,12 +3157,14 @@ export const connectionErrors = defineErrorFamily({
    * oauth.ts): for Microsoft 365, Google Workspace and a connector whose
    * sign-in lists its rights by class, less than the classes on as the
    * consent came back need. Also a consent stored while a class was turned
-   * on, which then waits to be given again (core's connections.ts). Mostly
-   * a right left unticked on the provider's consent screen, which the
-   * person can fix themselves by consenting again.
+   * on, which then waits to be given again (core's connections.ts), and a
+   * connection already there, which stays as it was. Mostly a right left
+   * unticked on the provider's consent screen, which the person can fix
+   * by consenting again; where their company's policy at the provider
+   * grants less, whoever manages it there can.
    */
   "connection.consent_partial":
-    "The access given was less than Grasp needs, so nothing was connected. Connect again and allow all of it.",
+    "The access given was less than Grasp needs, so it isn't connected yet. Connect again and allow all of it. If you can't, ask whoever manages that service at your company.",
   /**
    * The access granted wasn't exactly what the directory's or the
    * documents' connection asks for (providers.ts `grantedAsAsked`), or

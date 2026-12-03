@@ -192,13 +192,9 @@ export const capabilityClaimsSchema = z.strictObject({
    * marks a connection for reconnecting at a refusal only when its grant
    * lacks a right of the call's class among these, which connecting again
    * gives (tokens.ts `markIfGrantLacks`). Only core says it, so no caller
-   * can make a refusal disconnect someone. Absent, no connection asked by
-   * class is marked.
+   * can make a refusal disconnect someone.
    */
-  classesOn: z
-    .array(companyToolClassSchema)
-    .max(companyToolClasses.length)
-    .optional(),
+  classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
 });
 export type CapabilityClaims = z.infer<typeof capabilityClaimsSchema>;
 
@@ -239,7 +235,7 @@ export interface CapabilityScope extends CapabilityCall {
   /** Only for a chat's agent: `CapabilityClaims.toolClass`. */
   toolClass?: ToolClass | undefined;
   /** The classes on for anyone: `CapabilityClaims.classesOn`. */
-  classesOn?: readonly CompanyToolClass[] | undefined;
+  classesOn: readonly CompanyToolClass[];
 }
 
 /** Why connect refuses a call before looking at it any further. */
@@ -310,9 +306,7 @@ export const signCapability = async (
       ? {}
       : { resources: [...scope.resources] }),
     ...(scope.toolClass === undefined ? {} : { toolClass: scope.toolClass }),
-    ...(scope.classesOn === undefined
-      ? {}
-      : { classesOn: [...scope.classesOn] }),
+    classesOn: [...scope.classesOn],
   };
   capabilityClaimsSchema.parse(claims);
   const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
