@@ -695,6 +695,20 @@ const withoutStandardEmoji = (line: string): string => {
 };
 
 /**
+ * One character nobody sees as text (`unseenClass`), but a tab and a line
+ * break, which are text: as a regular expression, for the `u` flag or the
+ * `v` flag, which every rule that shows them builds on.
+ */
+export const unseenCharacter = String.raw`(?![\t\n\r])[${unseenClass}]`;
+
+/**
+ * A backslash before `u{`, which shows as an escape too (`\u{5C}`), so a
+ * written escape never looks like a hidden character: as a regular
+ * expression, for the `u` flag or the `v` flag.
+ */
+export const escapeStart = String.raw`\\(?=u\{)`;
+
+/**
  * What a person sees of text that is sent as it is, which they confirm
  * before it goes (a held write's exact request or values, on a card in
  * Grasp or a chat app): every character nobody sees as text
@@ -710,18 +724,15 @@ const withoutStandardEmoji = (line: string): string => {
  * JSON's own escapes (`\\`, `\"`, `\n`) never start `u{`, and stay as
  * they are.
  */
-const unseenOrEscape = new RegExp(
-  String.raw`\\(?=u\{)|(?![\t\n\r])[${unseenClass}]`,
-  "gu"
-);
+const unseenOrEscape = new RegExp(`${escapeStart}|${unseenCharacter}`, "gu");
+
+/** `character` as an escape of its code point, `\u{200D}`. */
+export const codePointEscape = (character: string): string =>
+  `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`;
 
 /** `text` as a person is shown it before it is sent as it is: see `unseenOrEscape`. */
 export const shownVisibly = (text: string): string =>
-  text.replaceAll(
-    unseenOrEscape,
-    (character) =>
-      `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`
-  );
+  text.replaceAll(unseenOrEscape, codePointEscape);
 
 /**
  * One line of plain text, as everything asked is: taken as written or
