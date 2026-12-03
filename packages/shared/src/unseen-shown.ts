@@ -1,15 +1,14 @@
-import {
-  codePointEscape,
-  escapeStart,
-  unseenCharacter,
-} from "@grasp-os/shared/chat";
+import { codePointEscape, escapeStart, unseenCharacter } from "./chat.ts";
 
-// What the chat's model reads, and its person is shown of the same step,
-// of text a run handed over (code-mode.ts `describeRun`): characters
-// nobody sees as text (`unseenCharacter`) let text from outside carry what
-// a model reads and a person reviewing it can't, an instruction spelt in
-// tag characters, bytes in variation selectors, an address a bidi
-// override draws backwards. So each shows as an escape of its code point,
+// What a model reads of text someone else may have written: what a code
+// run hands the chat's model, and its person is shown of the same step
+// (core's code-mode.ts `describeRun`); a person's question, as each
+// request sends it (core's chat-agent.ts); a source the Brain reads
+// (brain-next's extraction.ts). Characters nobody sees as text
+// (`unseenCharacter`) let text from outside carry what a model reads and
+// a person can't, an instruction spelt in tag characters, bytes in
+// variation selectors, an address a bidi override draws backwards. So
+// each shows as an escape of its code point,
 // `\u{E0041}`, as a card shows what a person confirms (`shownVisibly`):
 // nothing is dropped, and what is shown is all there is.
 //

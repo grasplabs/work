@@ -1,6 +1,7 @@
 import { withinTime } from "@grasp-os/shared/deadline";
 import { lazy } from "@grasp-os/shared/lazy";
 import { log } from "@grasp-os/shared/log";
+import { unseenShown } from "@grasp-os/shared/unseen-shown";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
@@ -850,7 +851,14 @@ const addedBefore = async (sql: SqlStorage, change: string): Promise<boolean> =>
     )
     .toArray().length > 0;
 
-/** The text of `file`, or null when it is gone: within the bucket's time and the item's. */
+/**
+ * The text of `file` as the model reads it, or null when it is gone:
+ * within the bucket's time and the item's. Each character nobody sees
+ * shows as an escape (`unseenShown`), as in what a code run hands the
+ * chat's model, so an instruction hidden in a mail never steers what is
+ * proposed. Every read of the piece, its quotes checked and where it
+ * ends, is of this text, so each run of an item cuts it the same.
+ */
 const textOf = async (
   { bucket, signal }: WorkContext,
   file: string
@@ -859,7 +867,7 @@ const textOf = async (
     return await withinTime(
       async () => {
         const object = await bucket.get(fileKeyOf(file));
-        return object === null ? null : await object.text();
+        return object === null ? null : unseenShown(await object.text());
       },
       bucketCallMs,
       signal

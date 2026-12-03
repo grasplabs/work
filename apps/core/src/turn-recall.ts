@@ -3,6 +3,7 @@ import { delegateActorOf } from "@grasp-os/shared/audit";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
+import { unseenShown } from "@grasp-os/shared/unseen-shown";
 import { z } from "zod";
 
 import { usableConnections } from "./agent-connections.ts";
@@ -157,12 +158,16 @@ const usableQuery = (query: string): string | null => {
   return asked === "" || controlCharacters.test(asked) ? null : asked;
 };
 
-/** What the analysis reads of `history`: the words people and the agent wrote. */
+/**
+ * What the analysis reads of `history`: the words people and the agent
+ * wrote, each character nobody sees in a person's shown, as the chat's
+ * model reads them.
+ */
 const analysisInput = (history: readonly Message[], question: string) => ({
   chat: history
     .flatMap((message) => {
       if (message.role === "user") {
-        return [{ from: "person", text: questionText(message) }];
+        return [{ from: "person", text: unseenShown(questionText(message)) }];
       }
       if (message.role === "assistant") {
         return [{ from: "assistant", text: textOf(message) }];
@@ -175,7 +180,7 @@ const analysisInput = (history: readonly Message[], question: string) => ({
       from,
       text: text.slice(0, analysisMessageChars),
     })),
-  latest: question,
+  latest: unseenShown(question),
 });
 
 /** What the turn's recall reads as, and in which chat. */

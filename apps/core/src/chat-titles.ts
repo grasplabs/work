@@ -2,6 +2,7 @@ import { delegateActorOf } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
@@ -22,7 +23,8 @@ import { models } from "./models.ts";
 // model (model-catalog.ts, `smallModelFor`) by the gateway's own route for
 // it (`models(env).small`), with no fallback, metered as `chat.title`, and
 // refused as any is (past Grasp's AI's limit, say). It reads the question's
-// text and nothing else: no files, nothing recalled, no other chat.
+// text and nothing else: no files, nothing recalled, no other chat; each
+// character nobody sees in it shown, as the chat's model reads it.
 
 /** How long the title may take: past it, the chat keeps its seed. */
 const titleTimeoutMs = 20_000;
@@ -95,7 +97,7 @@ export const generatedTitle = async (
     const { text, truncated } = await models(env).small({
       effort: "low",
       system: titleInstructions,
-      input: question.slice(0, questionChars),
+      input: unseenShown(question.slice(0, questionChars)),
       timeoutMs: titleTimeoutMs,
       // One request: a title that fails is skipped, never sent again.
       providerRetries: false,

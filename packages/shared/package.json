@@ -213,6 +213,7 @@
     "./token-bucket": "./src/token-bucket.ts",
     "./transcripts": "./src/transcripts.ts",
     "./uploads": "./src/uploads.ts",
+    "./unseen-shown": "./src/unseen-shown.ts",
     "./value-bounds": "./src/value-bounds.ts",
     "./value-depth": "./src/value-depth.ts",
     "./voice": "./src/voice.ts",

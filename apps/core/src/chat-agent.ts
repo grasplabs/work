@@ -34,6 +34,7 @@ import {
 } from "@grasp-os/shared/chat";
 import type { ChatPictureType } from "@grasp-os/shared/chat";
 import { toBase64 } from "@grasp-os/shared/encoding";
+import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import { readDocs, searchDocs } from "./agent-docs.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
@@ -291,6 +292,31 @@ const withRecallsNoted = (
   });
   return { message: read ? { ...message, content } : message, read };
 };
+
+/**
+ * `messages` with every character nobody sees in a question shown, as
+ * the model reads a code run's result (`unseenShown`): the person's
+ * words, what someone else wrote that they carry (a mail pasted in, a
+ * quoted reply in a chat app), and the notes beside them (names, files).
+ * pi's summary of earlier questions is a user message of parts too, and
+ * reads so as well: its summarizer read them as written. Only as each
+ * request sends them: the chat keeps and shows each question as written.
+ * Never a recall, which the recall showed so already. The host's own
+ * notes and notices are text alone, and stay as they are.
+ */
+const questionsShown = (messages: readonly Message[]): Message[] =>
+  messages.map((message) =>
+    message.role !== "user" || typeof message.content === "string"
+      ? message
+      : {
+          ...message,
+          content: message.content.map((part) =>
+            part.type !== "text" || recallRunOf(part) !== undefined
+              ? part
+              : { ...part, text: unseenShown(part.text) }
+          ),
+        }
+  );
 
 /** Whether the context withholds every run in `withheld` already. */
 const leftOut = (
@@ -893,7 +919,12 @@ export const chatAgent = (agent: ChatAgent): Extension => {
       hook(GenerationTask, {
         beforeRequest: async ({ messages }, api, context) => {
           agent.asking();
-          const sent = await guarded(agent, messages, api, context);
+          const sent = await guarded(
+            agent,
+            questionsShown(messages),
+            api,
+            context
+          );
           if (sent.stop !== undefined) {
             try {
               agent.stop(sent.stop);

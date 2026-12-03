@@ -9,6 +9,7 @@ import { redact } from "@grasp-os/shared/redact";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { isolateArgumentDepth } from "@grasp-os/shared/stores";
+import { unseenShown, unseenShownIn } from "@grasp-os/shared/unseen-shown";
 import { RpcPromise, RpcStub } from "capnweb";
 import type { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
@@ -26,7 +27,6 @@ import {
 } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
-import { unseenShown, unseenShownIn } from "./unseen-shown.ts";
 
 // Code Mode: the agent acts by writing code against typed APIs, and the
 // code runs here, in a Dynamic Worker of its own, locked down like App code
