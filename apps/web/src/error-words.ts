@@ -464,7 +464,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "member.erase_name_mismatch": msg`That isn't their name as it stands now. Check who you're erasing, and type their name exactly.`,
   "member.release_erasing": msg`Their data is still being erased. Try again in a minute.`,
   "team.not_found": msg`This team no longer exists. Reload the page.`,
-  "team.name_invalid": msg`Give the team a name of up to 80 characters.`,
+  "team.name_invalid": msg`Give the team a name of up to 80 characters, on one line, with no hidden characters.`,
   "team.person_gone": msg`Someone here is no longer a member of your company. Reload the page.`,
   "team.not_in_team": msg`Someone here is no longer in this team. Reload the page.`,
   "team.on_staff_list": msg`This team is on the staff list. Take it off there and confirm the list first.`,

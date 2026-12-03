@@ -125,8 +125,8 @@ export const intoMembersTeams = async (
     taken.add(id);
     idOf.set(team.id, id);
   }
-  // A members' team's name changes in Settings › Members alone (Better
-  // Auth's update-team, the one path): the list takes it as it is there,
+  // A members' team's name changes in Settings › Members alone (core's
+  // `renameTeam`, the one path): the list takes it as it is there,
   // whatever the request says, so a rename there whose copy here was lost
   // comes back at the next save, and a page opened before it never writes
   // the old name back. A team only on the list keeps the list's name until

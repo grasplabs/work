@@ -740,6 +740,51 @@ describe(
       });
     });
 
+    it("keeps a suspended member an admin took out of a team out of it once they are back on", async () => {
+      const { admin } = await connectedDirectory(idp);
+      const team = await teamNamed(admin.session, `Out ${unique()}`);
+      const name =
+        (await env.DB.prepare("SELECT name FROM teams WHERE id = ?")
+          .bind(team)
+          .first<string>("name")) ?? "";
+      const ola = await memberWith(crypto.randomUUID());
+      await directoryHolds([user({ id: ola.oid, department: name })]);
+      await readAt(nextDay());
+      const placed = await membershipsOf(ola.userId);
+      // Turned off: suspended, and taken out of the team by hand meanwhile.
+      await directoryHolds([
+        user({ id: ola.oid, department: name, accountEnabled: false }),
+      ]);
+      await readAt(nextDay());
+      const suspended = await suspensionOf(ola.userId);
+      const teams = await teamsAs(admin.session);
+      const audited = await auditedDuring(async () => {
+        await teams.removeTeamMember(team, ola.userId);
+      });
+      // Back on, still in the department that fills the team.
+      await directoryHolds([user({ id: ola.oid, department: name })]);
+      await readAt(nextDay());
+      const lifted = await suspensionOf(ola.userId);
+
+      expect({
+        placed,
+        suspended: suspended?.suspended,
+        audited: audited.map(({ action, detail }) => [action, detail]),
+        pins: await pinsOf(ola.userId),
+        after: await membershipsOf(ola.userId),
+        lifted: lifted?.suspended,
+      }).toStrictEqual({
+        placed: [{ teamId: team, made: 1 }],
+        suspended: 1,
+        audited: [
+          ["team.member.removed", { userId: ola.userId, pinned: "out" }],
+        ],
+        pins: [{ teamId: team, kept: 0 }],
+        after: [],
+        lifted: 0,
+      });
+    });
+
     it("leaves a suspended member's teams as they are when their department moves", async () => {
       const { admin } = await connectedDirectory(idp);
       const [from, to] = [

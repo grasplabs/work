@@ -11,11 +11,7 @@ import { routerClientIpHeader } from "@grasp-os/shared/router";
 import type { SignInRefusal } from "@grasp-os/shared/sign-in";
 import type { AuthContext } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import {
-  APIError,
-  createAuthMiddleware,
-  getSessionFromCtx,
-} from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { organization } from "better-auth/plugins/organization";
@@ -43,8 +39,6 @@ import {
   organizations,
   sessions,
   ssoProviders,
-  teamMembers,
-  teams,
   users,
   verifications,
 } from "../db/core/schema.ts";
@@ -133,8 +127,6 @@ const schema = {
   organizations,
   members,
   invitations,
-  teams,
-  teamMembers,
   ssoProviders,
 };
 
@@ -1321,22 +1313,6 @@ const createAuth = (
             codes,
             context.context.internalAdapter
           );
-          return;
-        }
-        if (!context.path.startsWith("/organization/")) {
-          return;
-        }
-        // A removed person's membership row may outlive the removal if
-        // deleting it failed; the organization plugin would still trust it.
-        // An interview's session reaches nothing of the organization, though
-        // the directory may have made them a member already (GRA-1790).
-        const caller = await getSessionFromCtx(context);
-        if (
-          caller &&
-          (caller.session.interview === true ||
-            (await mayNotAct(env, caller.user.id)))
-        ) {
-          throw new APIError("FORBIDDEN", { message: "Not a member." });
         }
       }),
     },
@@ -1358,10 +1334,9 @@ const createAuth = (
         },
         allowUserToCreateOrganization: false,
         disableOrganizationDeletion: true,
-        // Its teams' tables stay its own (`teams`, `team_members`), and so
-        // do its routes that list them (routes.ts), but core alone writes
-        // them (organization-teams.ts): none of its team changes is on.
-        teams: { enabled: true },
+        // No teams of its own: core keeps them, in their tables
+        // (`teams`, `team_members`), and alone reads and writes them
+        // (organization-teams.ts).
       }),
       ssoOf({
         // Providers come only from deployment config, never from the

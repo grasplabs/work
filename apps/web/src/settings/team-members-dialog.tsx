@@ -1,4 +1,5 @@
 import type { Member, OrganizationTeam } from "@grasp-os/shared/members";
+import { teamNameMax } from "@grasp-os/shared/onboarding";
 import { Alert } from "@grasp-os/ui/components/alert";
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Button } from "@grasp-os/ui/components/button";
@@ -269,6 +270,7 @@ export const TeamDialog = ({
             <Field data-invalid={problem !== undefined} name="team-name">
               <FieldLabel>{t`Name`}</FieldLabel>
               <Input
+                maxLength={teamNameMax}
                 onValueChange={(value) => {
                   setName(value);
                   setProblem(undefined);

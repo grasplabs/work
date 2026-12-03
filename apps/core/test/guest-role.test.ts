@@ -154,13 +154,6 @@ const routeAnswers = async (cookie?: string) => ({
   }),
 });
 
-/** The status Better Auth's list of the organization's teams answers `cookie`. */
-const teamsListed = async (cookie: string): Promise<number> => {
-  const response = await callAuth("/organization/list-teams", cookie);
-  await response.body?.cancel();
-  return response.status;
-};
-
 /** What a recall of the Brain as `personId` came to. */
 const recalled = async (personId: string): Promise<string> =>
   await outcome(
@@ -199,9 +192,6 @@ describe("a guest", { timeout: 60_000 }, () => {
         .filter(([family, answer]) => answer === Reflect.get(nobody, family))
         .map(([family]) => family)
     ).toStrictEqual([]);
-    await expect(
-      Promise.all([teamsListed(guest.session), teamsListed(member.session)])
-    ).resolves.toStrictEqual([403, 200]);
   });
 
   it("is offered to share an App with only as a guest, and never put in a team", async () => {

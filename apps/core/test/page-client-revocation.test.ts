@@ -160,9 +160,6 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     });
     const { lease } = await member.api.pages.open(opened.app);
     const follower = await followedList(opened, member.api.pages, lease);
-    // The organization keeps a team: this one is never its last.
-    await newTeam(admin, []);
-
     await admin.api.members.deleteTeam(team);
 
     await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);

@@ -322,6 +322,7 @@ const settingsCodes: [string, string][] = [
     "member.release_erasing": true,
   }),
   ...personCodes(teamErrors, {
+    "team.invalid": false,
     "team.not_found": true,
     "team.name_invalid": true,
     "team.person_gone": true,

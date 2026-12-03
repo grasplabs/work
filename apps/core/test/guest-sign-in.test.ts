@@ -725,9 +725,6 @@ describe("the sign-in routes core serves", () => {
         return response.status;
       })
     );
-    const teams = await routed("/api/auth/organization/list-teams", {
-      headers: { origin: clientOrigin, cookie: guest.cookie },
-    });
 
     expect({
       guestSession: {
@@ -735,7 +732,6 @@ describe("the sign-in routes core serves", () => {
         organization: guestSession.session.activeOrganizationId ?? null,
         email: guestSession.user.email,
       },
-      teams: teams.status,
       others,
       memberMailed: mailsTo(mail, memberEmail).length,
       memberSignIn: await codeSignIn(memberEmail, "00000000"),
@@ -747,7 +743,6 @@ describe("the sign-in routes core serves", () => {
         organization: null,
         email: guest.address,
       },
-      teams: 403,
       others: others.map(() => 404),
       memberMailed: 0,
       memberSignIn: refused,

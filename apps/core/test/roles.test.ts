@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { newTeam, teamsAs } from "./admin-teams.ts";
 import { allEvents } from "./audit-events.ts";
+import { landingAt } from "./d1-landing.ts";
 import { mockIdp } from "./idp.ts";
 import {
   runMinuteTasks,
@@ -19,6 +20,7 @@ import {
   outcome,
   signedIn,
   signedInWithRole,
+  staffPerson,
   whoami,
 } from "./sign-in.ts";
 
@@ -265,6 +267,229 @@ describe("teams, as admins manage them", () => {
   });
 });
 
+/** The teams as an admin reads them, by ID: each one's name and people. */
+const teamsNow = async (session: string) => {
+  const teams = await teamsAs(session);
+  const listed = await teams.teams();
+  return new Map(
+    listed.map(({ id, name, memberIds }) => [
+      id,
+      { name, memberIds: memberIds.toSorted() },
+    ])
+  );
+};
+
+/** The people of team `teamId`, as an admin reads them. */
+const membersOfTeam = async (
+  session: string,
+  teamId: string
+): Promise<string[] | undefined> => {
+  const teams = await teamsNow(session);
+  return teams.get(teamId)?.memberIds;
+};
+
+describe("team changes, as core checks each one", () => {
+  it("are refused to an admin demoted, or removed, as the change is made, past the session's check: nothing changes and nothing is audited", async () => {
+    const keeper = await signedInAs("admin");
+    const member = await signedInAs("user");
+    const other = await signedInAs("user");
+    const team = await newTeam(keeper, [member], `Kept ${crypto.randomUUID()}`);
+    const before = await teamsNow(keeper.session);
+    type Members = Awaited<ReturnType<typeof teamsAs>>;
+    const changes: [RegExp, (members: Members) => Promise<unknown>][] = [
+      [
+        /insert into "teams"/u,
+        async (members) =>
+          await members.createTeam(`Theirs ${crypto.randomUUID()}`),
+      ],
+      [
+        /update "teams" set "name"/u,
+        async (members) => {
+          await members.renameTeam(team, "Renamed");
+        },
+      ],
+      [
+        /insert into "team_members"/u,
+        async (members) => {
+          await members.addTeamMember(team, other.userId);
+        },
+      ],
+      [
+        /delete from "team_members"/u,
+        async (members) => {
+          await members.removeTeamMember(team, member.userId);
+        },
+      ],
+      [
+        /delete from "team_members"/u,
+        async (members) => {
+          await members.deleteTeam(team);
+        },
+      ],
+    ];
+
+    const lost = {
+      demoted: (userId: string) =>
+        env.DB.prepare(
+          "UPDATE members SET role = 'user' WHERE user_id = ?"
+        ).bind(userId),
+      removed: (userId: string) =>
+        env.DB.prepare(
+          "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
+        ).bind(userId, Date.now()),
+    };
+    const tried = Object.values(lost).flatMap((losing) =>
+      changes.map(([statement, change]) => ({ losing, statement, change }))
+    );
+
+    const answers: { answer: string; landed: boolean }[] = [];
+    const audited = await auditedDuring(async () => {
+      for (const { losing, statement, change } of tried) {
+        // oxlint-disable-next-line no-await-in-loop -- one admin at a time
+        const admin = await signedInAs("admin");
+        // No longer an admin just before the change's batch, after the
+        // session's check let the call in.
+        const { coreEnv, landed } = landingAt(statement, "before", async () => {
+          await losing(admin.userId).run();
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one admin at a time
+        const members = await teamsAs(admin.session, coreEnv);
+        // oxlint-disable-next-line no-await-in-loop -- one admin at a time
+        const answer = await outcome(change(members));
+        answers.push({ answer, landed: landed() });
+      }
+    });
+
+    expect({
+      answers,
+      audited,
+      after: await teamsNow(keeper.session),
+    }).toStrictEqual({
+      answers: tried.map(() => ({ answer: "role.forbidden", landed: true })),
+      audited: [],
+      after: before,
+    });
+  });
+
+  it("record the hand pin on someone already in the team, so the pin is always explained", async () => {
+    const admin = await signedInAs("admin");
+    const person = await signedInAs("user");
+    const teams = await teamsAs(admin.session);
+    const team = await newTeam(
+      admin,
+      [person],
+      `Pinned ${crypto.randomUUID()}`
+    );
+    await teams.releaseTeamPin(person.userId, team);
+
+    const audited = await auditedDuring(async () => {
+      await teams.addTeamMember(team, person.userId);
+    });
+    const pin = await env.DB.prepare(
+      "SELECT kept FROM team_pins WHERE team_id = ? AND user_id = ?"
+    )
+      .bind(team, person.userId)
+      .first<number>("kept");
+
+    expect({
+      audited: audited.map(({ action, target, detail }) => ({
+        action,
+        target,
+        detail,
+      })),
+      pin,
+      members: await membersOfTeam(admin.session, team),
+    }).toStrictEqual({
+      audited: [
+        {
+          action: "team.member.added",
+          target: { type: "team", id: team },
+          detail: { userId: person.userId, pinned: "in" },
+        },
+      ],
+      pin: 1,
+      members: [person.userId],
+    });
+  });
+
+  it("take a name of up to 80 characters on one line, with nothing hidden in it", async () => {
+    const admin = await signedInAs("admin");
+    const teams = await teamsAs(admin.session);
+    const tag = crypto.randomUUID().slice(0, 8);
+    const longest = `${tag} ${"x".repeat(80 - tag.length - 1)}`;
+
+    expect({
+      longest: await outcome(teams.createTeam(longest)),
+      tooLong: await outcome(teams.createTeam(`${longest}x`)),
+      blank: await outcome(teams.createTeam("   ")),
+      twoLines: await outcome(teams.createTeam(`Sales ${tag}\nLegal`)),
+      hidden: await outcome(teams.createTeam(`Sales\u200B ${tag}`)),
+    }).toStrictEqual({
+      longest: "ok",
+      tooLong: "team.name_invalid",
+      blank: "team.name_invalid",
+      twoLines: "team.name_invalid",
+      hidden: "team.name_invalid",
+    });
+  });
+
+  it("say a team is gone, someone isn't in it, or a request is malformed", async () => {
+    const admin = await signedInAs("admin");
+    const person = await signedInAs("user");
+    const teams = await teamsAs(admin.session);
+    const team = await newTeam(admin, [], `Empty ${crypto.randomUUID()}`);
+    const gone = crypto.randomUUID();
+
+    expect({
+      gone: await Promise.all([
+        outcome(teams.renameTeam(gone, "Renamed")),
+        outcome(teams.deleteTeam(gone)),
+        outcome(teams.addTeamMember(gone, person.userId)),
+        outcome(teams.removeTeamMember(gone, person.userId)),
+      ]),
+      notIn: await outcome(teams.removeTeamMember(team, person.userId)),
+      malformed: await Promise.all([
+        outcome(teams.addTeamMember(team, "")),
+        outcome(teams.removeTeamMember("", person.userId)),
+      ]),
+    }).toStrictEqual({
+      gone: [
+        "team.not_found",
+        "team.not_found",
+        "team.not_found",
+        "team.not_found",
+      ],
+      notIn: "team.not_in_team",
+      malformed: ["team.invalid", "team.invalid"],
+    });
+  });
+
+  it("put nobody in a team who isn't one of the company's people who may act: someone suspended, or Grasp's staff", async () => {
+    const admin = await signedInAs("admin");
+    const suspended = await signedInAs("user");
+    await env.DB.prepare(
+      "UPDATE members SET suspended_at = ?, suspended_by = 'directory' WHERE user_id = ?"
+    )
+      .bind(Date.now(), suspended.userId)
+      .run();
+    const staff = await whoami(
+      await signedIn(idp, "grasp-staff", staffPerson())
+    );
+    const teams = await teamsAs(admin.session);
+    const team = await newTeam(admin, [], `Company ${crypto.randomUUID()}`);
+
+    expect({
+      suspended: await outcome(teams.addTeamMember(team, suspended.userId)),
+      staff: await outcome(teams.addTeamMember(team, staff.userId)),
+      members: await membersOfTeam(admin.session, team),
+    }).toStrictEqual({
+      suspended: "team.person_gone",
+      staff: "team.person_gone",
+      members: [],
+    });
+  });
+});
+
 describe("Better Auth routes", () => {
   it("only serves the ones core chose", async () => {
     const admin = await signedInAs("admin");
@@ -281,7 +506,9 @@ describe("Better Auth routes", () => {
       ],
       ["/organization/leave", { organizationId: "organization" }],
       ["/organization/delete", { organizationId: "organization" }],
-      // Teams are core's to change (organization-teams.ts).
+      // Teams are core's to list and change (organization-teams.ts).
+      ["/organization/list-teams"],
+      ["/organization/list-team-members"],
       ["/organization/create-team", { name: "Mine" }],
       ["/organization/update-team", { teamId: "t", data: { name: "Mine" } }],
       ["/organization/remove-team", { teamId: "t" }],

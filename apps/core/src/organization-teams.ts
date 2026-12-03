@@ -21,6 +21,7 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import {
   activeMember,
   memberMayAct,
+  memberNotRemoved,
   organizationId,
 } from "./auth/membership-sql.ts";
 import { teamMembers, teams } from "./db/core/schema.ts";
@@ -34,7 +35,7 @@ import { namedOnListUnmade } from "./staff-list-teams.ts";
 // changes come here over `/rpc` (members.ts), the directory's read places
 // people (directory-teams.ts), and the staff list makes the teams it names
 // (staff-list-teams.ts). None of Better Auth's team routes is on
-// (auth/routes.ts). Each change is one batch: the change, its audit event
+// (auth/routes.ts), and its organization plugin keeps no teams of its own. Each change is one batch: the change, its audit event
 // (with the actor as they are, staff apart), the hand pin it puts on a
 // membership, a revocation for every App it may take from someone, and the
 // team's count, all only while the admin still is one, checked in the
@@ -97,11 +98,11 @@ const recount = (db: DrizzleD1Database, teamId: string) =>
     })
     .where(eq(teams.id, teamId));
 
-/** An ID as the client sent it, or `team.not_found`. */
+/** An ID as the client sent it, or `team.invalid`: the page never sends one malformed. */
 const idOf = (by: Identity, id: unknown): string => {
   const parsed = identifierSchema.safeParse(id);
   if (!parsed.success) {
-    throw refusal(by, teamErrors.create("team.not_found"));
+    throw refusal(by, teamErrors.create("team.invalid"));
   }
   return parsed.data;
 };
@@ -341,7 +342,8 @@ const pairOf = (
  * may act (never a guest, someone suspended or Grasp's staff: teams are the
  * company's) and the admin still is one. Pinned there in the same batch
  * (directory-teams.ts), so the directory's read never takes them out. Put
- * in already, it changes nothing but the pin.
+ * in already (by the directory, say), it changes nothing but the pin.
+ * Audited whenever the pin is written, so a hand pin is always explained.
  */
 export const addTeamMember = async (
   env: Env,
@@ -355,8 +357,7 @@ export const addTeamMember = async (
     AND ${isAdminNow(env, by)}`;
   const db = drizzle(env.DB);
   const key = await membershipKeyOf(pair.teamId, pair.userId);
-  const [, added] = await auditedBatch(env, db, [
-    pinStatement(env, db, { ...pair, kept: true }, joinable),
+  const [added] = await auditedBatch(env, db, [
     db
       .insert(teamMembers)
       .select(
@@ -365,6 +366,7 @@ export const addTeamMember = async (
       )
       .onConflictDoNothing()
       .returning({ userId: teamMembers.userId }),
+    pinStatement(db, { ...pair, kept: true }, joinable),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: "team.member.added",
@@ -386,9 +388,10 @@ export const addTeamMember = async (
 
 /**
  * Takes the member `userId` out of team `teamId`, while they are in it and
- * the admin still is one. Pinned out in the same batch (directory-teams.ts),
- * so the directory's read never puts them back; a revocation is kept for
- * every App leaving it may take from them (`reachedLeavingTeam`).
+ * the admin still is one, suspended or not. Pinned out in the same batch,
+ * under the same condition (directory-teams.ts), so the directory's read
+ * never puts them back, also once a suspension ends; a revocation is kept
+ * for every App leaving it may take from them (`reachedLeavingTeam`).
  */
 export const removeTeamMember = async (
   env: Env,
@@ -398,10 +401,13 @@ export const removeTeamMember = async (
 ): Promise<void> => {
   requireAdmin(by);
   const pair = pairOf(by, teamId, userId);
-  const leaving = sql`${inTeam(pair.teamId, pair.userId)} AND ${isAdminNow(env, by)}`;
+  // The pin's own condition too (`pinStatement`): taken out only when
+  // pinned out, as the event says.
+  const leaving = sql`${inTeam(pair.teamId, pair.userId)} AND ${isAdminNow(env, by)}
+    AND ${memberNotRemoved(pair.userId)}`;
   const db = drizzle(env.DB);
   const [, kept, removed] = await auditedBatch(env, db, [
-    pinStatement(env, db, { ...pair, kept: false }, leaving),
+    pinStatement(db, { ...pair, kept: false }, leaving),
     revocationsOf(
       db,
       reachedLeavingTeam(pair.teamId, pair.userId),
@@ -414,7 +420,7 @@ export const removeTeamMember = async (
         and(
           eq(teamMembers.teamId, pair.teamId),
           eq(teamMembers.userId, pair.userId),
-          isAdminNow(env, by)
+          leaving
         )
       )
       .returning({ userId: teamMembers.userId }),

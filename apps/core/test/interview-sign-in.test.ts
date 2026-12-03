@@ -11,7 +11,6 @@ import { openLinkAs, signedInAs } from "./interview-link.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
-  callAuth,
   entraPerson,
   outcome,
   signIn,
@@ -171,16 +170,13 @@ describe("signing in for an interview while the gate is closed", () => {
     const { address, secret } = await invited();
     const cookie = await signedInAs(address);
     const { response } = await openLinkAs(secret, cookie);
-    const teams = await callAuth("/organization/list-teams", cookie);
     expect({
       interview: response.status,
       rpc: await outcome(whoami(cookie)),
-      organization: teams.ok,
       memberships: await membershipsOf(address),
     }).toStrictEqual({
       interview: 200,
       rpc: "auth.unauthenticated",
-      organization: false,
       memberships: 0,
     });
   });
@@ -217,19 +213,16 @@ describe("signing in for an interview while the gate is closed", () => {
     await adminCommands().close();
     const cookie = await signedInAs(address);
     const { response } = await openLinkAs(secret, cookie);
-    const teams = await callAuth("/organization/list-teams", cookie);
     expect({
       wasMember,
       before: await outcome(whoami(before)),
       interview: response.status,
       rpc: await outcome(whoami(cookie)),
-      organization: teams.ok,
     }).toStrictEqual({
       wasMember: 1,
       before: "auth.unauthenticated",
       interview: 200,
       rpc: "auth.unauthenticated",
-      organization: false,
     });
   });
 

@@ -21,7 +21,9 @@ import {
  * changing roles and changing teams go only through core's own API
  * (`members.ts`, organization-teams.ts), which checks the admin making
  * each change still is one in the change itself: no route here may
- * change a membership, a role or a team. Nor are Better Auth's own session
+ * change a membership, a role or a team, nor list teams: who is in which
+ * team comes from core's own reads (`members.teams()`, the session's
+ * identity). Nor are Better Auth's own session
  * routes (`/list-sessions`,
  * `/revoke-session(s)`, `/revoke-other-sessions`): they name sessions by
  * their tokens, which are what the cookie holds. A person lists and ends
@@ -41,8 +43,6 @@ const allowedRoutes = new Set([
   `POST ${guestSignInPath}`,
   "GET /get-session",
   "POST /sign-out",
-  "GET /organization/list-teams",
-  "GET /organization/list-team-members",
 ]);
 
 /**

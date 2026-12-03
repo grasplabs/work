@@ -83,7 +83,17 @@ export const remindAfterWorkingDays = 3;
 /** How long the interviews run, in days: by default, and at least and most. */
 export const planDays = { usual: 14, least: 5, most: 42 } as const;
 
-const nameSchema = z.string().trim().min(1).max(80);
+/** The most characters a team's name has, in Settings › Members as on the staff list. */
+export const teamNameMax = 80;
+
+// No control or format characters: a team's name is one line, and nothing
+// in it is hidden from whoever reads it.
+const nameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(teamNameMax)
+  .regex(/^[^\p{Cc}\p{Cf}]*$/u);
 const idSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{1,60}$/u, "Letters, digits, - and _ only");

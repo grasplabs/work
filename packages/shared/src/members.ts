@@ -428,8 +428,10 @@ export const memberErrors = defineErrorFamily({
 
 /** Why an admin's change to a team was refused (`MembersApi.createTeam` and the rest). */
 export const teamErrors = defineErrorFamily({
+  "team.invalid": "That isn't a valid request for a team.",
   "team.not_found": "This team no longer exists. Reload the page.",
-  "team.name_invalid": "Give the team a name of up to 80 characters.",
+  "team.name_invalid":
+    "Give the team a name of up to 80 characters, on one line, with no hidden characters.",
   "team.person_gone":
     "Someone here is no longer a member of your company. Reload the page.",
   "team.not_in_team":

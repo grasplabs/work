@@ -3,6 +3,7 @@ import type {
   Member,
   OrganizationTeam,
 } from "@grasp-os/shared/members";
+import { teamNameMax } from "@grasp-os/shared/onboarding";
 import { Alert } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -188,6 +189,7 @@ const TeamNameDialog = ({
               <FieldLabel>{t`Name`}</FieldLabel>
               <Input
                 autoComplete="off"
+                maxLength={teamNameMax}
                 onValueChange={(value) => {
                   setName(value);
                   setFailure(undefined);

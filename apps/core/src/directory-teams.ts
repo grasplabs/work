@@ -13,7 +13,11 @@ import { revocationsOf } from "./access-revocations.ts";
 import type { KeptRevocation } from "./access-revocations.ts";
 import { auditedBatch } from "./audit-outbox.ts";
 import type { Made } from "./auth/directory-members.ts";
-import { activeMember, organizationId } from "./auth/membership-sql.ts";
+import {
+  activeMember,
+  memberNotRemoved,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import {
   accounts,
   auditOutbox,
@@ -609,19 +613,19 @@ export const placeMember = async (
  * as the admin set it.
  */
 export const pinStatement = (
-  env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   { teamId, userId, kept }: { teamId: string; userId: string; kept: boolean },
   holds: SQL
 ) => {
   const pinnedAt = new Date();
-  // Only while they are a member, in the statement: a removal landing
-  // first leaves nothing of them here.
+  // Only while they are a member an admin hasn't removed, suspended or
+  // not, in the statement: a removal landing first leaves nothing of them
+  // here, and a suspended member taken out stays out once it ends.
   return db
     .insert(teamPins)
     .select(
       sql`SELECT ${teamId}, ${userId}, ${kept ? 1 : 0}, ${pinnedAt.getTime()}
-        WHERE ${activeMember(env, userId)} AND ${holds}`
+        WHERE ${memberNotRemoved(userId)} AND ${holds}`
     )
     .onConflictDoUpdate({
       target: [teamPins.userId, teamPins.teamId],
