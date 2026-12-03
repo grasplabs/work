@@ -82,12 +82,12 @@ import {
   noteKind,
   noticeKind,
   questionContent,
-  questionKind,
   questionText,
   recallTextOf,
   withhold,
 } from "./chat-agent.ts";
 import type { Audience } from "./chat-audiences.ts";
+import { questionKind, ShownDoc } from "./chat-entries.ts";
 import {
   coreMessageProvider,
   partialOf,
@@ -634,19 +634,6 @@ const StoppedDoc = defineDoc<{ turnId: string }>({
   version: 1,
   scope: "session",
   initial: () => ({ turnId: "" }),
-  checkpointWhen: () => true,
-});
-
-/**
- * The last entry the chat shows (`#sync`): its transcript is pi's entries
- * up to it (`shown`), each judged once it is known whether pi went on
- * after it (`cutAttempt`).
- */
-export const ShownDoc = defineDoc<{ after: EntryId | null }>({
-  kind: "grasp.shown",
-  version: 1,
-  scope: "session",
-  initial: () => ({ after: null }),
   checkpointWhen: () => true,
 });
 

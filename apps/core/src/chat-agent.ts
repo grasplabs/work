@@ -59,6 +59,7 @@ import type {
   QuestionAbout,
   TurnContext,
 } from "./agent.ts";
+import { questionKind } from "./chat-entries.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
 // sections of its system prompt and the hooks that keep what a chat can no
@@ -174,9 +175,6 @@ const withheldKind = "grasp.withheld";
 /** What a summary pi made reads as once it may hold what is withheld. */
 export const withheldSummary =
   "(summary withheld: it may hold what this chat can no longer read)";
-
-/** A person's question: it starts a turn. */
-export const questionKind = "grasp.question";
 
 /**
  * What the host tells the turn under way that it answers (what the turn's
