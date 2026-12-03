@@ -400,6 +400,10 @@ export interface NativeMcpServer extends McpServer {
   send: (method: string, params: Record<string, Json>) => Promise<unknown>;
 }
 
+/** What a call past its deadline fails with, as an aborted fetch does. */
+const tookTooLong = (): DOMException =>
+  new DOMException("The call took too long", "TimeoutError");
+
 /**
  * A client for the MCP server at `endpoint`, reached through `send`,
  * reading responses of up to `maxBytes`, for at most `timeoutMs` in all.
@@ -420,19 +424,21 @@ export const mcpServer = (
   // test's fake timers drive it as they drive the clock.
   const endsAt = Date.now() + timeoutMs;
 
-  /** `exchange`, aborted through the signal it is given at the deadline. */
+  /**
+   * `exchange`, aborted through the signal it is given at the deadline;
+   * never begun once the deadline has passed, so nothing is sent then.
+   */
   const beforeDeadline = async <T>(
     exchange: (signal: AbortSignal) => Promise<T>
   ): Promise<T> => {
+    const left = endsAt - Date.now();
+    if (left <= 0) {
+      throw tookTooLong();
+    }
     const timeout = new AbortController();
-    const timer = setTimeout(
-      () => {
-        timeout.abort(
-          new DOMException("The call took too long", "TimeoutError")
-        );
-      },
-      Math.max(0, endsAt - Date.now())
-    );
+    const timer = setTimeout(() => {
+      timeout.abort(tookTooLong());
+    }, left);
     try {
       return await exchange(timeout.signal);
     } finally {

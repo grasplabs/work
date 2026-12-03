@@ -974,22 +974,82 @@ const outboxHeld = async (db: D1Database): Promise<number> => {
  */
 const connectorShares = () => {
   const took = new Map<string, number>();
+  const spent: string[] = [];
   return {
-    /** Whether `connector`'s polls took their share of the sync already. */
-    spent: (connector: string | undefined): boolean =>
-      connector !== undefined && (took.get(connector) ?? 0) >= connectorShareMs,
-    /** Counts a poll of `connector`'s, begun at `started`, against its share. */
-    count: (connector: string | undefined, started: number): void => {
+    /** The connectors whose polls took their share of the sync. */
+    spent: (): readonly string[] => spent,
+    /**
+     * Counts a poll of `connector`'s, begun at `started`, against its
+     * share: whether that spent it.
+     */
+    count: (connector: string | undefined, started: number): boolean => {
       if (connector === undefined) {
-        return;
+        return false;
       }
       const tookMs = (took.get(connector) ?? 0) + Date.now() - started;
       took.set(connector, tookMs);
-      if (tookMs >= connectorShareMs) {
-        log.info("events.connector_share_spent", { connector, tookMs });
+      if (tookMs < connectorShareMs) {
+        return false;
       }
+      spent.push(connector);
+      log.info("events.connector_share_spent", { connector, tookMs });
+      return true;
     },
   };
+};
+
+/** The places a sync has left: for sources to prime, and to read. */
+type Places = Record<"prime" | "read", number>;
+
+/**
+ * The sources due, in the order they fell due, each with its connection
+ * and the kind of place it takes: the longest due `places.prime` of those
+ * with no position yet, on active connections, and, while `reading`, the
+ * longest due `places.read` of the rest. None this sync `polled` already,
+ * and none of a connector whose polls took their share of it (`spent`):
+ * those keep their place for the next sync, and give the places of this
+ * one to the sources due after them.
+ */
+const dueSources = async (
+  db: D1Database,
+  places: Places,
+  reading: boolean,
+  polled: readonly string[],
+  spent: readonly string[]
+) => {
+  // A declared event's type starts with its connector's name and the
+  // separator; connect's own types have no separator, so nothing.
+  const prefixes = spent.map((name) => `${name}${declaredTypeSeparator}`);
+  const eligible = sql`substr(${eventSources.type}, 1, instr(${eventSources.type}, ${declaredTypeSeparator}))
+    NOT IN (SELECT value FROM json_each(${JSON.stringify(prefixes)}))
+    AND ${eventSources.id} NOT IN (SELECT value FROM json_each(${JSON.stringify(polled)}))`;
+  const dueOf = async (
+    where: SQL | undefined,
+    limit: number,
+    place: keyof Places
+  ) => {
+    if (limit <= 0) {
+      return [];
+    }
+    const rows = await drizzle(db)
+      .select({ source: eventSources, connection: connections })
+      .from(eventSources)
+      .innerJoin(connections, eq(connections.id, eventSources.connectionId))
+      .where(and(lte(eventSources.pollAt, new Date()), eligible, where))
+      .orderBy(eventSources.pollAt)
+      .limit(limit);
+    return rows.map((row) => ({ ...row, place }));
+  };
+  return [
+    ...(await dueOf(
+      and(unprimedSql, eq(connections.status, "active")),
+      places.prime,
+      "prime"
+    )),
+    ...(reading ? await dueOf(not(unprimedSql), places.read, "read") : []),
+  ].toSorted(
+    (one, other) => one.source.pollAt.getTime() - other.source.pollAt.getTime()
+  );
 };
 
 /**
@@ -1007,9 +1067,11 @@ const connectorShares = () => {
  * every source of its kind the sync polled, each of which now waits for
  * its next poll, so the next sync comes to it before any of them. A slow
  * or failing source is polled at most once a sync, never ahead of one of
- * its kind due longer. A declared event's source whose connector's polls
- * have taken their share of the sync (`connectorShareMs`) is one the sync
- * doesn't poll.
+ * its kind due longer. Once a connector's polls have taken their share
+ * of the sync (`connectorShareMs`), the sync polls none of its other
+ * sources, and the places they held go to the sources due after them
+ * (`dueSources`): a connector whose sources fill every place still leaves
+ * the rest of the sync to the others.
  */
 const pollDue = async (
   env: Env,
@@ -1022,25 +1084,12 @@ const pollDue = async (
   if (!reading) {
     log.warn("events.outbox_full", { room });
   }
-  const dueOf = async (where: SQL | undefined, places: number) =>
-    await db
-      .select({ source: eventSources, connection: connections })
-      .from(eventSources)
-      .innerJoin(connections, eq(connections.id, eventSources.connectionId))
-      .where(and(lte(eventSources.pollAt, new Date()), where))
-      .orderBy(eventSources.pollAt)
-      .limit(places);
-  const due = [
-    ...(await dueOf(
-      and(unprimedSql, eq(connections.status, "active")),
-      primesPerSync
-    )),
-    ...(reading ? await dueOf(not(unprimedSql), readsPerSync) : []),
-  ].toSorted(
-    (one, other) => one.source.pollAt.getTime() - other.source.pollAt.getTime()
-  );
   const shares = connectorShares();
-  for (const { source, connection } of due) {
+  const places: Places = { prime: primesPerSync, read: readsPerSync };
+  const polled: string[] = [];
+  let due = await dueSources(env.DB, places, reading, polled, []);
+  for (let next = due.shift(); next !== undefined; next = due.shift()) {
+    const { source, connection, place } = next;
     if (budget.left < requestsPerPrime) {
       log.info("events.budget_spent", { left: budget.left });
       return;
@@ -1050,10 +1099,8 @@ const pollDue = async (
       return;
     }
     const listened = listenedOf(source.type);
-    const connector = listened?.connector;
-    if (shares.spent(connector)) {
-      continue;
-    }
+    places[place] -= 1;
+    polled.push(source.id);
     const started = Date.now();
     try {
       if (listened === undefined || connection.status !== "active") {
@@ -1099,7 +1146,10 @@ const pollDue = async (
         ...errorFields(error),
       });
     }
-    shares.count(connector, started);
+    if (shares.count(listened?.connector, started)) {
+      // oxlint-disable-next-line no-await-in-loop -- once a connector, bounded
+      due = await dueSources(env.DB, places, reading, polled, shares.spent());
+    }
   }
 };
 

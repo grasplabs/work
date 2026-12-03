@@ -858,6 +858,65 @@ describe("events a connector declares", () => {
     });
   });
 
+  it("read a mailbox and prime another connector's new source in the same sync, however many of a slow connector's sources fill the places ahead of them", async () => {
+    const person = someone();
+    const account = ownAccount(person);
+    const outlook = connectionIdSchema.parse(
+      await connectAccount(providers, person, account)
+    );
+    const mailbox: EventListener = {
+      type: "m365.mail.received",
+      connection: outlook,
+      resource: null,
+      owner: person.userId,
+      action: "users.messages.list",
+    };
+    const crm = await connected();
+    await sync([mailbox, listener(crm)]);
+    const relay = await connected("sample-relay");
+    const pipelines = Array.from({ length: 60 }, (_, at) =>
+      listener(relay, relayPipelineWon, { resource: String(at + 1) })
+    );
+    const listeners = [mailbox, listener(crm), ...pipelines];
+    await sync(listeners);
+    // Half the connector's sources with a position and half new, more of
+    // each than a sync has places for, all due longer than the mailbox
+    // and the CRM's source, which is new again.
+    await env.DB.prepare(
+      `UPDATE event_sources SET failures = 0, poll_at = ?,
+        cursor = CASE WHEN CAST(resource AS INTEGER) <= 30 THEN 'relay-cursor' END
+      WHERE type = ?`
+    )
+      .bind(Date.now() - 1000, relayPipelineWon)
+      .run();
+    await env.DB.prepare(
+      "UPDATE event_sources SET cursor = NULL, failures = 0, poll_at = ? WHERE type = ?"
+    )
+      .bind(Date.now(), dealWon)
+      .run();
+    later();
+    const mail = invoiceMail(account.subject, 1, new Date().toISOString());
+    graph.receive(account.subject, mail);
+    relayTakesMs = 6000;
+    relayPolls = [];
+    await sync(listeners);
+    const crmSource = await env.DB.prepare(
+      "SELECT cursor FROM event_sources WHERE type = ?"
+    )
+      .bind(dealWon)
+      .first<{ cursor: string | null }>();
+
+    expect({
+      relayPolls: relayPolls.length,
+      outbox: await outboxedIds(),
+      dealsPrimed: typeof crmSource?.cursor,
+    }).toStrictEqual({
+      relayPolls: 2,
+      outbox: [mail.id],
+      dealsPrimed: "string",
+    });
+  });
+
   it("keep nothing of an answer that comes after its poll's time, and count it a failure", async () => {
     const { listeners } = await primedRelay();
     // The call's deadline is a timer: faked here, in the test's own
@@ -883,19 +942,39 @@ describe("events a connector declares", () => {
     }).toStrictEqual({ outbox: [], source: ["relay-cursor", 1] });
   });
 
-  it("record a page's reads in one audit event with their count, naming the items that don't fit in it in its continuations, each within what an audit event holds", async () => {
+  it("record a page's reads in one audit event with their count, naming the items that don't fit in it in its continuations under its request ID, each within what an audit event holds", async () => {
     const { listeners } = await primedRelay();
     // Two bytes a character: a hundred of them would be some 40 KB.
     const ids = Array.from({ length: 100 }, (_, at) =>
       `${at}@`.padEnd(200, "é")
     );
-    relayAnswers = [answered({ events: ids.map((id) => occurrence(id)) })];
+    relayAnswers = [
+      answered({ events: ids.map((id) => occurrence(id)) }),
+      answered({ events: [occurrence("next@a")] }),
+    ];
     await sync(listeners);
     const reads = await listening(
       "connection.events.read",
       "connection.events.read.provenance"
     );
+    later();
+    await sync(listeners);
+    const recorded = await audit.events();
+    const requests = recorded
+      .filter(({ action }) => action.startsWith("connection.events.read"))
+      .map(({ requestId }) => requestId);
+    const [firstPoll] = requests;
 
+    // One poll's events share its request ID, which no other poll has.
+    expect({
+      firstPoll: typeof firstPoll,
+      polls: requests.map((id) => (id === firstPoll ? 1 : 2)),
+      distinct: new Set(requests).size,
+    }).toStrictEqual({
+      firstPoll: "string",
+      polls: [...Array.from({ length: 10 }, () => 1), 2],
+      distinct: 2,
+    });
     expect({
       reads: reads.map(({ action, detail, provenance }) => [
         action,
