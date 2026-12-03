@@ -629,6 +629,50 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     });
   });
 
+  it("pushes a page the build of a version that went live under a draft that changes nothing while nobody followed it, once it follows again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id } = await builder.api.apps.create({ name: "Desk" });
+    const app = appIdSchema.parse(id);
+    const { version: madeWith } = await commitApp(
+      builder.api,
+      app,
+      deskFiles()
+    );
+    const { version } = await commitApp(builder.api, app, deskFiles("Later"));
+    const { revision } = await builder.api.drafts.get({ kind: "app", id: app });
+    const before = await followBuilds(builder, app);
+    const first = refreshed(await before.at(revision));
+    // The page's socket down: the object holds none.
+    await before.release();
+    await vi.waitFor(async () => {
+      await expect(
+        runInDurableObject(
+          previewOf(app),
+          (_instance, state) => state.getWebSockets().length
+        )
+      ).resolves.toBe(0);
+    });
+
+    // The later one goes live meanwhile: the draft, never written,
+    // changing nothing, is over it.
+    await makeLive(env, await builder.api.whoami(), app, version);
+    // The page follows again.
+    const again = await followBuilds(builder, app);
+    await vi.waitFor(
+      () => {
+        const latest = again.told.at(-1)?.preview;
+        expect(
+          latest !== undefined && "refresh" in latest
+            ? latest.refresh.appVersion
+            : undefined
+        ).toBe(version);
+      },
+      { timeout: 60_000, interval: 20 }
+    );
+    await again.release();
+    expect(first.appVersion).toBe(madeWith);
+  });
+
   it("pushes the builders' pages the build of a version that goes live under a draft that changes nothing, so they show the App live", async () => {
     const builder = await signedInApi(idp, "builder");
     const { id } = await builder.api.apps.create({ name: "Desk" });
@@ -3533,12 +3577,22 @@ export const Route = createFileRoute("/")({ component: Desk });
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const following = await followBuilds(builder, app);
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
     const stopped = await withPageCompilesStopped(async () => {
       const at = await writeDraft(builder, app, {
         "src/routes/index.tsx": deskSaying("Stopped"),
       });
-      // Its retry is due in a moment; restarted before it, the page's
-      // socket kept: the object's alarm wakes the one after.
+      // Its build stopped, so its retry is due in a moment; restarted
+      // before it, the page's socket kept: the object's alarm wakes the
+      // one after.
+      await vi.waitFor(() => {
+        expect(
+          linesOf(logged, { event: "preview.prepare", outcome: "unchecked" })
+        ).toBeGreaterThan(0);
+      });
       await evictDurableObject(previewOf(app));
       return at;
     });

@@ -511,7 +511,7 @@ export class AppPreview extends CoreObject {
    * it (draft-store.ts), and, while a page follows it, is built for it,
    * so a preview showing the App's version it is over takes the new one
    * (`#tellBuilt`), a draft never written too, which moves on no revision.
-   * With nobody following, the next open builds it.
+   * With nobody following, the next page to follow or open builds it.
    */
   async activated(live: Live): Promise<void> {
     await this.#store().activated(live);
@@ -530,19 +530,17 @@ export class AppPreview extends CoreObject {
 
   /**
    * Hands what the draft audited to the log, while any is left; builds the
-   * draft again once a build that stopped at a bound is due (`#tellBuilt`),
-   * and, in an object just started with pages still following, picks up
-   * whatever the one before was building or retrying (`#resume`).
+   * draft again once a build that stopped at a bound is due (`#tellBuilt`);
+   * otherwise, with pages following and no retry pending, brings what they
+   * hear up to the draft (`#resume`): an object just started has lost the
+   * retry it was waiting for.
    */
   override async alarm(): Promise<void> {
     const retry = this.#slowRetry;
-    const due = retry?.at !== undefined && retry.at <= Date.now();
-    if (due) {
+    if (retry?.at !== undefined && retry.at <= Date.now()) {
       delete retry.at;
-    }
-    if (due) {
       this.ctx.waitUntil(this.prepare());
-    } else if (this.#restarted() && this.#followers.followed()) {
+    } else if (retry === undefined && this.#followers.followed()) {
       this.ctx.waitUntil(this.#resume());
     }
     await this.#store().drainAudit(loneNotesPerDrain);
@@ -551,24 +549,26 @@ export class AppPreview extends CoreObject {
   /**
    * A page of the person the request names follows the App's draft
    * (draft-followers.ts): core's Worker's socket, once core checked they
-   * build the App (drafts-rpc.ts). In an object just started, what the
-   * one before was building is picked up again (`#resume`).
+   * build the App (drafts-rpc.ts). What it hears is brought up to the
+   * draft (`#resume`), unless a retry is pending, which tells it.
    */
   override fetch(request: Request): Response {
     const followed = this.#followers.follow(request);
-    if (this.#restarted()) {
+    if (this.#slowRetry === undefined) {
       this.ctx.waitUntil(this.#resume());
     }
     return followed;
   }
 
   /**
-   * Picks up, in an object just started (`#restarted`), what the one
-   * before was building as it went (a deploy, an eviction): its pages
-   * would otherwise hear only the draft's revision. The build kept, when it
-   * is the draft as it is now and this release didn't refuse it, is told
-   * them once more, built again by nobody, a release's build too
-   * (`opened`); anything else is built.
+   * Brings what the draft's pages hear up to the draft as it is now, as a
+   * page follows it: what was built while none followed (a version gone
+   * live under a draft that changes nothing, whose build ran only while a
+   * page followed, `activated`), and what an object restarted (a deploy,
+   * an eviction) lost of a build under way. The build kept, when it is the
+   * draft as it is now and this release didn't refuse it, is told again,
+   * which the pages that heard it already take once; built again by
+   * nobody, a release's build too (`opened`). Anything else is built.
    */
   async #resume(): Promise<void> {
     if (this.#results.discarded || draftErased(this.ctx.storage)) {
@@ -594,15 +594,6 @@ export class AppPreview extends CoreObject {
       return;
     }
     await this.prepare();
-  }
-
-  /**
-   * Whether this object has told its pages nothing of a build since it
-   * started, nor is retrying one: a restart (a deploy, an eviction) loses
-   * a build under way and a retry's turn with it.
-   */
-  #restarted(): boolean {
-    return this.#toldBuilt === undefined && this.#slowRetry === undefined;
   }
 
   // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
