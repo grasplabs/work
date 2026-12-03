@@ -5,6 +5,7 @@
  * adding the client has an entry there (`made`): its deploys and
  * settings are the setup's, not the onboarding's.
  */
+import "@tanstack/react-start/server-only";
 import type { TrailEntry } from "@grasp-os/shared/admin/trail";
 import { and, asc, eq } from "drizzle-orm";
 

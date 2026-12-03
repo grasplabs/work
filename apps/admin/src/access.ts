@@ -143,16 +143,19 @@ const verifyAccessToken = async (
 
 /**
  * The development identity: who every request comes from in a
- * development build (`vp dev`) with `DEV_ACCESS_EMAIL` set; null in a
- * deployed build, which holds no code that reads it (CI's admin-build
- * checks).
+ * development build (`vp dev`) with its staff email set (`AccessEnv`);
+ * null in a deployed build, which holds no code that reads it (CI's
+ * admin-build checks).
  */
 const devStaff = (env: AccessEnv): Staff | null => {
-  if (!import.meta.env.DEV) {
-    return null;
+  // A build drops this branch whole, the read of the variable with it.
+  if (import.meta.env.DEV) {
+    const email = env.DEV_ACCESS_EMAIL ?? "";
+    if (email !== "") {
+      return { email, sub: "" };
+    }
   }
-  const email = env.DEV_ACCESS_EMAIL ?? "";
-  return email === "" ? null : { email, sub: "" };
+  return null;
 };
 
 /**
