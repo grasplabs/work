@@ -62,8 +62,9 @@ const DOTS = 3;
 const DOT_GAP = 0.06;
 // The light that passes through a tube, as a share of its line.
 const LIGHT = 0.14;
-// An open ring's radius, where a tube leaves its card.
+// An open ring's radius, where a tube leaves its card, and a cap's, where it arrives.
 const RING = 9;
+const CAP = 4.5;
 // How long a run's last state stays before the summary.
 const SETTLE = 400;
 
@@ -152,6 +153,8 @@ const styles = stylex.create({
     overflow: "visible",
     pointerEvents: "none",
   },
+  // Over the cards, as the cards' own ports are.
+  over: { zIndex: 3 },
   path: {
     fill: "none",
     strokeLinecap: "round",
@@ -222,6 +225,8 @@ const styles = stylex.create({
     stroke: colors.mint,
     strokeWidth: 3.5,
   },
+  capBlue: { fill: `oklch(from ${colors.info} 0.66 0.17 h)` },
+  capMint: { fill: colors.mint },
   light: {
     stroke: `color-mix(in oklab, ${colors.card} 85%, transparent)`,
     strokeWidth: 1.75,
@@ -482,7 +487,6 @@ const TubeLine = ({
   mint: boolean;
 }) => {
   const to = drawnTo(share);
-  const [start] = endsOf(d);
   return (
     <>
       <Reveal d={d} style={mint ? styles.tubeMint : styles.tubeBlue} to={to} />
@@ -494,13 +498,6 @@ const TubeLine = ({
           style={styles.light}
         />
       ) : null}
-      <circle
-        cx={start[0]}
-        // Just under the card's foot, the tube leaving from its ring.
-        cy={start[1] + RING}
-        r={RING}
-        {...stylex.props(mint ? styles.ringMint : styles.ringBlue, styles.ring)}
-      />
     </>
   );
 };
@@ -545,6 +542,63 @@ export const RunLayer = ({
           return null;
         }
         return <Part d={d} key={link.id} share={reduced ? 1 : at.share} />;
+      })}
+    </svg>
+  );
+};
+
+/**
+ * The tube's ends, over the cards, in place of the cards' own ports (which
+ * `litEnds` hides): an open ring on the card's edge where it leaves, a
+ * filled cap where it has arrived.
+ */
+export const RunPorts = ({
+  drawn,
+  script,
+  time,
+  line,
+}: {
+  drawn: { link: Link; d: string }[];
+  script: RunScript;
+  time: number;
+  line: RunLine;
+}) => {
+  if (!tubeLines.has(line)) {
+    return null;
+  }
+  const mint = line === 7;
+  return (
+    <svg aria-hidden="true" {...stylex.props(styles.svg, styles.over)}>
+      {drawn.map(({ link, d }) => {
+        const at = lineAt(script, link.id, time);
+        if (at === null || at.skipped) {
+          return null;
+        }
+        const [start, end] = endsOf(d);
+        return (
+          <g key={link.id}>
+            <circle
+              cx={start[0]}
+              cy={start[1]}
+              r={RING}
+              {...stylex.props(
+                mint ? styles.ringMint : styles.ringBlue,
+                styles.ring
+              )}
+            />
+            {at.share >= 1 || still() ? (
+              <circle
+                cx={end[0]}
+                cy={end[1]}
+                r={CAP}
+                {...stylex.props(
+                  mint ? styles.capMint : styles.capBlue,
+                  styles.ring
+                )}
+              />
+            ) : null}
+          </g>
+        );
       })}
     </svg>
   );

@@ -92,6 +92,7 @@ import type { End, Side } from "./connectors.tsx";
 import { NodesPanel, useStepGroups } from "./nodes-panel.tsx";
 import {
   RunLayer,
+  RunPorts,
   RunPill,
   RunSummary,
   fadedOf,
@@ -100,8 +101,8 @@ import {
   runStyleOf,
   useRunClock,
 } from "./run-motion.tsx";
-import { cardAt, focusAt, scriptOf } from "./run-script.ts";
-import type { CardState } from "./run-script.ts";
+import { cardAt, focusAt, lineAt, scriptOf } from "./run-script.ts";
+import type { CardState, RunScript } from "./run-script.ts";
 
 // The build canvas (concept/workflow-canvas only): one free canvas a person
 // builds a workflow on. It starts from a trigger. Steps come from the steps
@@ -1172,6 +1173,35 @@ const endsOf = (board: Board, near: string | null): End[] => {
   return [...ends.values()];
 };
 
+/**
+ * The ports a run's tube draws its own ends over: where each line it has
+ * reached leaves its card, and where it meets the next once it arrived.
+ */
+const litEnds = (
+  board: Board,
+  script: RunScript,
+  time: number | null,
+  tubes: boolean
+): Set<string> => {
+  const lit = new Set<string>();
+  if (!tubes || time === null) {
+    return lit;
+  }
+  const starts = startsOf(board);
+  for (const link of board.links) {
+    const at = lineAt(script, link.id, time);
+    if (at !== null && !at.skipped) {
+      lit.add(
+        `${link.from}:${link.fromSide}:${String(starts.get(link.id) ?? 0)}`
+      );
+      if (at.share >= 1) {
+        lit.add(`${link.to}:${link.toSide}:0`);
+      }
+    }
+  }
+  return lit;
+};
+
 /** A line drawn from the grip `grip` names ("card:side"), by the card's first free way, or null. */
 const draftFrom = (board: Board, grip: string): Draft | null => {
   const [id = "", side = ""] = grip.split(":");
@@ -1346,6 +1376,7 @@ export const BuildCanvas = () => {
   // What is drawn: the board with a carried card where the pointer holds it.
   const shown = shownOf(board, hold);
   const drawn = drawnOf(shown, tubeLines.has(treatment));
+  const lit = litEnds(shown, script, clock.time, tubeLines.has(treatment));
   const rooms = roomsOf(shown);
   const bottom = Math.max(...shown.cards.map((card) => card.y + CARD_H));
   const tail = tailOf(board);
@@ -1786,11 +1817,21 @@ export const BuildCanvas = () => {
             />
           )}
           <Ends
-            ends={endsOf(shown, draft === null ? hovered : "*")}
+            ends={endsOf(shown, draft === null ? hovered : "*").filter(
+              (end) => !lit.has(end.id)
+            )}
             hovered={draft === null ? hovered : null}
             kind="port"
             snapping={snapping === null ? null : `${snapping}:0`}
           />
+          {clock.time === null ? null : (
+            <RunPorts
+              drawn={drawn}
+              line={treatment}
+              script={script}
+              time={clock.time}
+            />
+          )}
           {hold === null && draft === null ? (
             <Grips board={shown} onHover={setHovered} />
           ) : null}
