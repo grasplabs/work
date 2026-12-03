@@ -1,13 +1,18 @@
 import type { FunctionResult } from "@grasp-os/shared/functions";
-import { appIdSchema } from "@grasp-os/shared/ids";
+import {
+  appIdSchema,
+  chatIdSchema,
+  workspaceIdSchema,
+} from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { callAppFunction } from "../src/app-functions.ts";
+import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appMembers } from "../src/db/core/schema.ts";
+import { appMembers, teamMembers, teams } from "../src/db/core/schema.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitDefined, release as released } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -19,14 +24,16 @@ import type { Fixture } from "./sealed-apps.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // What App code keeps of one person's call never reaches another
-// person's call (GRA-383, GRA-387), through the real Loader. The Loader
-// keeps one isolate per release and person the call acts for, so one
-// person's own calls of a release may share its module state, and another
-// person's calls never do; a mutation runs in a fresh isolate of its own;
-// every channel stops working when its call ends. Below on a page's calls
-// and on the App's preview of its draft (draft-runs.ts), across two people
-// who build it. A call cut short at its deadline is
-// app-functions.test.ts's ("a call past its deadline").
+// person's call, nor a call made for them with other authority (GRA-383,
+// GRA-387), through the real Loader. On Cloudflare the Loader keeps one
+// isolate per release for a person's own calls from their page, under
+// their access as admitted, so those may share module state; an agent's,
+// a workflow's or a confirmed held call runs fresh, as a mutation does;
+// every channel stops working when its call ends. These calls run as on
+// Cloudflare (`RUNTIME_PROFILE`), where it applies; anywhere else every
+// call runs fresh. Below on a page's calls and on the App's preview of its
+// draft (draft-runs.ts), across two people who build it. A call cut short
+// at its deadline is app-functions.test.ts's ("a call past its deadline").
 //
 // That a channel refuses every use once its invocation ended
 // (`function.ended`) is function-host.test.ts's, where the host's channel
@@ -34,6 +41,9 @@ import { signedInApi } from "./sign-in.ts";
 
 type Sealed = Fixture & { release: Release };
 type Caller = Fixture["owner"];
+
+/** Core's env as on Cloudflare, where a person's own calls keep an isolate. */
+const onCloudflare: Env = { ...env, RUNTIME_PROFILE: "cloudflare" };
 
 /** The App, sealed and current, used by its builder and by `others`. */
 const sealedApp = async (): Promise<Sealed & { other: Caller }> => {
@@ -53,8 +63,8 @@ const sealedApp = async (): Promise<Sealed & { other: Caller }> => {
 };
 
 /**
- * Core's Loader, counting the isolates it starts: the Loader asks for an
- * isolate's code only when it starts one.
+ * Core's env on Cloudflare, its Loader counting the isolates it starts:
+ * the Loader asks for an isolate's code only when it starts one.
  */
 const countingStarts = (): { env: Env; started: () => number } => {
   let starts = 0;
@@ -69,26 +79,54 @@ const countingStarts = (): { env: Env; started: () => number } => {
       return env.LOADER.load(code);
     },
   };
-  return { env: { ...env, LOADER: loader }, started: () => starts };
+  return { env: { ...onCloudflare, LOADER: loader }, started: () => starts };
 };
 
-/** Calls `path` of the App for `by`, as a page sends it. */
+/** The request a page sends for `path` of the App. */
+const requestOf = ({ release }: Sealed, path: string, input: Json): string =>
+  JSON.stringify({
+    reference: { name: path, kind: release.app.functions[path]?.kind },
+    args: input,
+  });
+
+/** Calls `path` of the App from `by`'s page: their own direct call. */
 const call = async (
-  { app, release }: Sealed,
+  sealed: Sealed,
   by: Caller,
   path: string,
   input: Json = {},
-  coreEnv: Env = env
+  coreEnv: Env = onCloudflare
 ): Promise<FunctionResult> => {
-  const fn = release.app.functions[path];
+  const { result } = await callPageFunction(
+    coreEnv,
+    by,
+    sealed.app,
+    requestOf(sealed, path, input),
+    Date.now() + 30_000
+  );
+  return result;
+};
+
+/** Calls `path` of the App as the agent of a chat of `by`'s. */
+const agentCall = async (
+  sealed: Sealed,
+  by: Caller,
+  path: string,
+  coreEnv: Env = onCloudflare
+): Promise<FunctionResult> => {
   const { result } = await callAppFunction(
     coreEnv,
     by,
-    app,
-    JSON.stringify({
-      reference: { name: path, kind: fn?.kind },
-      args: input,
-    })
+    sealed.app,
+    requestOf(sealed, path, {}),
+    undefined,
+    undefined,
+    undefined,
+    {
+      agentId: "agent-stand-in",
+      workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
+      chatId: chatIdSchema.parse(crypto.randomUUID()),
+    }
   );
   return result;
 };
@@ -117,6 +155,32 @@ describe("an invocation's authority", { timeout: 120_000 }, () => {
     ).resolves.toStrictEqual({
       ok: true,
       value: ["A holding", "release"],
+    });
+  });
+
+  it("refuses a channel kept from the person's own call, alongside it or past it, and writes nothing", async () => {
+    const isolated = await sealedApp();
+    const held = call(isolated, isolated.owner, "notes.hold");
+    await vi.waitFor(
+      async () => {
+        await expect(
+          call(isolated, isolated.owner, "notes.titles")
+        ).resolves.toStrictEqual({ ok: true, value: ["A holding"] });
+      },
+      { timeout: 10_000, interval: 100 }
+    );
+    // The same person, the same isolate: A's channel is in its module
+    // state, and this call is another request.
+    const alongside = await call(isolated, isolated.owner, "notes.useKept");
+    await call(isolated, isolated.owner, "notes.create", { title: "release" });
+    await held;
+    const past = await call(isolated, isolated.owner, "notes.useKept");
+    const titles = await call(isolated, isolated.owner, "notes.titles");
+
+    expect({ alongside: alongside.ok, past: past.ok, titles }).toStrictEqual({
+      alongside: false,
+      past: false,
+      titles: { ok: true, value: ["A holding", "release"] },
     });
   });
 
@@ -159,6 +223,39 @@ describe("an invocation's authority", { timeout: 120_000 }, () => {
           "by the first caller",
         ],
       },
+    });
+  });
+
+  it("leaves nothing an agent's call kept for the person's own later action", async () => {
+    const isolated = await sealedApp();
+    const { env: counting, started } = countingStarts();
+
+    // The agent of the person's chat, which may have read what only they
+    // may: its query keeps what it can in module state.
+    const kept = await agentCall(
+      isolated,
+      isolated.owner,
+      "notes.poison",
+      counting
+    );
+    const afterAgent = started();
+    // The person's own page, whose action could write it out.
+    const reported = await call(
+      isolated,
+      isolated.owner,
+      "notes.report",
+      {},
+      counting
+    );
+
+    expect({
+      kept,
+      reported,
+      starts: { agent: afterAgent, person: started() - afterAgent },
+    }).toStrictEqual({
+      kept: { ok: true, value: null },
+      reported: { ok: true, value: ["clean", "clean", "clean"] },
+      starts: { agent: 1, person: 1 },
     });
   });
 
@@ -214,6 +311,46 @@ describe("an invocation's authority", { timeout: 120_000 }, () => {
       together: [3, 4],
       next: { ok: true, value: 1 },
       starts: { first: 1, second: 0, theirs: 1, together: 0, next: 1 },
+    });
+  });
+
+  it("starts a person's next call in another isolate once they left a team", async () => {
+    const isolated = await sealedApp();
+    const { env: counting, started } = countingStarts();
+    const db = drizzle(env.DB);
+    const team = crypto.randomUUID();
+    await db.insert(teams).values({
+      id: team,
+      name: "Sales",
+      organizationId: "organization",
+      createdAt: new Date(),
+    });
+    const membership = crypto.randomUUID();
+    await db.insert(teamMembers).values({
+      id: membership,
+      teamId: team,
+      userId: isolated.other.userId,
+      createdAt: new Date(),
+    });
+    const counted = async (): Promise<FunctionResult> =>
+      await call(isolated, isolated.other, "notes.counted", {}, counting);
+
+    const inTeam = [await counted(), await counted()];
+    const beforeLeaving = started();
+    await db.delete(teamMembers).where(eq(teamMembers.id, membership));
+    const left = await counted();
+
+    expect({
+      inTeam,
+      left,
+      starts: { inTeam: beforeLeaving, left: started() - beforeLeaving },
+    }).toStrictEqual({
+      inTeam: [
+        { ok: true, value: 1 },
+        { ok: true, value: 2 },
+      ],
+      left: { ok: true, value: 1 },
+      starts: { inTeam: 1, left: 1 },
     });
   });
 });

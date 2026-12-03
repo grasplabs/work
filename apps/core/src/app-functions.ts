@@ -240,6 +240,23 @@ export const invocationFor = async (
   const actor = callerActor(by, agent);
   return {
     principal: by.userId,
+    // Only the person's own page shares their isolate (`Invocation.keptFor`):
+    // who they are and their access as last admitted.
+    ...(origin === "page"
+      ? {
+          keptFor: () =>
+            admitted === undefined
+              ? undefined
+              : JSON.stringify([
+                  by.userId,
+                  by.role,
+                  by.staff === true,
+                  admitted.appMember,
+                  admitted.appBuilder,
+                  (admitted.teams ?? []).toSorted(),
+                ]),
+        }
+      : {}),
     actor,
     sensitiveReads: keptSensitiveReads(env, {
       actor,

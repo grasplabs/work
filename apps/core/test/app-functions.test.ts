@@ -144,7 +144,7 @@ export const tally = action({
 let kept = "";
 let calls = 0;
 
-/** Counts its calls in module state: its isolate's, which one person's calls share. */
+/** Counts its calls in module state: a fresh isolate counts from 0. */
 export const bump = query({
   args: {},
   returns: v.number(),
@@ -469,10 +469,10 @@ describe("an App's functions", { timeout: 120_000 }, () => {
     expect(valueOf(await call(notes, notes.owner, "notes.tally", {}))).toBe(2);
   });
 
-  it("keep nothing of one person's call for another person's, and share one person's isolate between their calls", async () => {
+  it("keep nothing of one invocation for the next: each runs in a fresh isolate", async () => {
     const notes = await sealedNotes();
     expect(valueOf(await call(notes, notes.owner, "notes.bump", {}))).toBe(1);
-    expect(valueOf(await call(notes, notes.owner, "notes.bump", {}))).toBe(2);
+    expect(valueOf(await call(notes, notes.owner, "notes.bump", {}))).toBe(1);
     // One person's secret, kept in module state, never reaches another's call.
     const other = await person("builder");
     await share(notes, other);

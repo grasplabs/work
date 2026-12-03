@@ -472,6 +472,7 @@ const evaluatePage = async (
     const answer = await callDraftOn(env, by, app, request, {
       deadline,
       kind: "query",
+      direct: true,
       observeReads: (storeId, readSet) => {
         reads = { storeId: storeIdSchema.parse(storeId), readSet };
       },

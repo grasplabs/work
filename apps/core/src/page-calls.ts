@@ -557,6 +557,7 @@ const memberCall = async (
     return withinFrame(
       await callDraftOn(env, person, id, body, {
         deadline,
+        direct: true,
       })
     );
   }

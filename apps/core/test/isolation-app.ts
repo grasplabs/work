@@ -7,7 +7,7 @@ import type { TestApp } from "./app-definitions.ts";
 // `useKept` writes through whatever channel an earlier call left,
 // `keepAfter` schedules work for after its call, `late` writes after a
 // wait longer than a short deadline, `poison` leaves what it can for the
-// next caller, which `probe` reports, and `counted` counts the calls its
+// next caller, which `probe` and `report` report, and `counted` counts the calls its
 // isolate has served. Shared by every path that calls an App's functions
 // (app-invocation-isolation.test.ts).
 
@@ -131,15 +131,24 @@ export const counted = query({
   },
 });
 
+const found = () => [
+  String(shared.poisoned ?? "clean"),
+  String(loose({}).polluted ?? "clean"),
+  String(loose(AppError.prototype).leaked ?? "clean"),
+];
+
 /** What the previous callers left, as this call finds it. */
 export const probe = query({
   args: {},
   returns: v.array(v.string()),
-  handler: () => [
-    String(shared.poisoned ?? "clean"),
-    String(loose({}).polluted ?? "clean"),
-    String(loose(AppError.prototype).leaked ?? "clean"),
-  ],
+  handler: found,
+});
+
+/** The same, from an action: what a page's action would write out. */
+export const report = action({
+  args: {},
+  returns: v.array(v.string()),
+  handler: found,
 });
 `,
   }

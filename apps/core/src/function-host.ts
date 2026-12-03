@@ -274,6 +274,15 @@ export interface Invocation {
   /** The person the call acts for, who owns what it inserts. */
   readonly principal: string;
   /**
+   * The key of the isolate the person's own direct calls of a release may
+   * share (release-runner.ts): who they are and their access as the call
+   * was admitted, so a change of either starts another. Only a call the
+   * person makes themselves, from their page, sets it; any other (an
+   * agent's, a workflow run's, a held call confirmed, Code Mode's) runs in
+   * a fresh isolate, and so does any entry point that doesn't set it.
+   */
+  readonly keptFor?: () => string | undefined;
+  /**
    * Who the audit log names as making the call: the person, an agent for
    * them, a workflow run, or the App. Each commit names them,
    * in the store's change history of every record it writes.
@@ -3012,6 +3021,8 @@ const runHandler = async (
     refusals: refusalsOf[fn.kind],
   });
   const stopped = new AbortController();
+  // Read once the call was admitted, as its scope then stood.
+  const keptFor = run.invocation.keptFor?.();
   const ran = settle(
     run.app.run(
       fn.path,
@@ -3021,7 +3032,7 @@ const runHandler = async (
       {
         tree: run.call,
         nested: run.depth > 0,
-        principal: run.invocation.principal,
+        ...(keptFor === undefined ? {} : { keptFor }),
       },
       start
     )

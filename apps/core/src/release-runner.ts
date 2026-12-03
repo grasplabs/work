@@ -50,36 +50,53 @@ import { sessionHost } from "./sandboxed.ts";
 
 // Running an App's server functions from its sealed release (spec 6, 8,
 // 16, 32.6): the App's code runs in an isolate loaded from the release's
-// verified artifacts, one per release and person the call acts for, and
-// each invocation holds nothing but its own channel to core's function
-// host (function-host.ts), which decides everything the call may do. The
+// verified artifacts, and each invocation holds nothing but its own
+// channel to core's function host (function-host.ts), which decides
+// everything the call may do. On Cloudflare, a person's own direct calls
+// of a release (from their page) share one isolate the Loader keeps, as a
+// Dynamic Worker is billed per name a day and an unnamed one on every
+// call; every other call runs in a fresh isolate of its own, and so does
+// every call anywhere else (on-prem, local development, tests). The
 // promise: nothing of one person's call is reachable from another
-// person's call; one person's own calls of a release may share its module
-// state, as one isolate serves them (a Dynamic Worker is billed per name a
-// day, an unnamed one on every call). Threat model, and how each is
-// closed:
+// person's call, nor from a call made for them with other authority; one
+// person's own direct calls may share module state. Threat model, and how
+// each is closed:
 //
 // - App code keeps something of one person's for another person's call (a
-//   value in module state, work it left running): the Loader keeps an
-//   isolate per release and person (`runIsolateName`), never one for two
-//   people, and a call for nobody named (`principal` unknown) gets a fresh
-//   isolate of its own.
+//   value in module state, work it left running): an isolate is kept only
+//   under `Invocation.keptFor`, which names the person, and only their
+//   page sets it.
+// - App code keeps what a call with other authority read for the person's
+//   own later call: an agent's query in a chat that read what only its
+//   person may (whose writes are held for the person, but not its reads),
+//   a workflow run's, a held call the person confirmed, Code Mode's. Only
+//   a call the person makes themselves sets `keptFor`; every other runs
+//   fresh, and so does an entry point that sets nothing.
+// - App code keeps rows read under access the person has since lost (a
+//   team left, a role lowered, an App role withdrawn): `keptFor` carries
+//   their role, staff flag, App roles and sorted teams as the call was
+//   admitted, so any change of scope starts another isolate.
 // - App code keeps a channel, a person's identity or a token for a later
-//   call: identity comes over each call's own channel, which stops
-//   working when its call ends (function-channel.ts), and no token ever
-//   enters the isolate; a later call of the same person reaches nothing
-//   through an earlier call's channel.
+//   call: identity comes over each call's own channel, and no token ever
+//   enters the isolate. A channel kept past its call is refused by the
+//   host (`function.ended`, function-channel.ts); one kept from the same
+//   person's concurrent call is refused by workerd, which refuses I/O on
+//   behalf of a different request.
 // - Code kept warm runs something other than what the call was admitted
 //   under: the name covers the release (its manifest hash names every
-//   module, the SDK's and the trust it was sealed with), the modules core
-//   adds, the sandbox settings and the wrapper (`kept`,
-//   @grasp-os/shared/quiet-loader), and a draft's tail, so any change
-//   starts another isolate.
+//   module, the SDK's and the trust it was sealed with) and the modules
+//   core adds, as the content hash of `kept` (@grasp-os/shared/quiet-
+//   loader), which adds the sandbox settings, the wrapper and a draft's
+//   tail, so any change starts another isolate.
 // - A mutation's fixed time and seed leak into another call: the SDK's
 //   mutation runtime fixes them once for its whole isolate, sealed with
-//   the release, so a mutation always runs in a fresh isolate of its own,
-//   as do a draft's calls off Cloudflare, whose console is captured per
-//   isolate. On-prem every call runs in a sandbox session of its own.
+//   the release, so a mutation always runs in a fresh isolate of its own.
+// - Accepted for now: what App code breaks in a person's module state
+//   (a global it overwrote, a prototype it changed) lasts for their calls
+//   until the Loader evicts the isolate or a new build ships, which starts
+//   fresh; and a person's concurrent direct calls share one thread and one
+//   memory limit, so one heavy call can slow or end another of theirs.
+//   CPU time stays per call.
 // - App code reaches outside the host: its isolate has no network
 //   (`globalOutbound: null`), no env and no importable one; its only way
 //   out is the channel it is handed.
@@ -499,7 +516,10 @@ const tailLines = async (
 
 /**
  * What a draft's isolate writes with `console` goes to: the stub, and the
- * key that names it (its props), as a kept isolate's name needs it.
+ * key that names it (its props), as a kept isolate's name needs it. A
+ * tail is part of an isolate's code and is made for one function
+ * (server-logs.ts, `AppTail`), so a draft's kept isolates are one per
+ * function its person calls.
  */
 export interface RunTail {
   readonly key: string;
@@ -510,30 +530,34 @@ export interface RunTail {
 let runModulesDigest: string | undefined;
 
 /**
- * The name of the isolate the Loader keeps for `principal`'s calls of the
- * release `manifestHash` names: that, and the modules core adds
- * (`runModulesDigest`); `kept` adds the settings, the wrapper and the
- * tail.
+ * What the isolate kept for `keptFor` is named by (`kept`): its name, a
+ * hash of `keptFor`; its content hash, the release `manifestHash` names
+ * and the modules core adds (`runModulesDigest`). `kept` adds the
+ * settings, the wrapper and the tail.
  */
-const runIsolateName = async (
+const runIsolateOf = async (
   manifestHash: string,
-  principal: string
-): Promise<string> => {
+  keptFor: string
+): Promise<{ name: string; contentHash: string }> => {
   if (runModulesDigest === undefined) {
     const digest = await sha256Hex(
       JSON.stringify([hostJsonSource(), mutationRuntimeMain, runMain])
     );
     runModulesDigest = digest.slice(0, 24);
   }
-  return `run:${manifestHash}:${runModulesDigest}:${principal}`;
+  const caller = await sha256Hex(keptFor);
+  return {
+    name: `run:${caller.slice(0, 32)}`,
+    contentHash: `${manifestHash}:${runModulesDigest}`,
+  };
 };
 
 /**
  * Runs `path` with `args` in an isolate of core's own Loader, loaded with
- * `modules`, what it writes with `console` going to `tail`, if given: the
- * one kept for `principal`'s calls of the release (`runIsolateName`), or
- * a fresh one for a mutation, a call for nobody named, or a tailed call
- * off Cloudflare.
+ * `modules`, what it writes with `console` going to `tail`, if given: on
+ * Cloudflare, the isolate kept for `keptFor` (a person's own direct calls
+ * of the release, `runIsolateOf`) unless it runs a mutation; otherwise a
+ * fresh one.
  * On Cloudflare the Loader hands it there itself, and prints nothing.
  * Plain workerd would print it to the process's logs too, the deployment's
  * (GRA-919): there the isolate records it instead, printing nothing, and
@@ -542,7 +566,7 @@ const runIsolateName = async (
  */
 const inLoader = async (
   env: Pick<Env, "LOADER" | "RUNTIME_PROFILE">,
-  { manifestHash, principal }: { manifestHash: string; principal?: string },
+  { manifestHash, keptFor }: { manifestHash: string; keptFor?: string },
   tail: RunTail | undefined,
   modules: WorkerLoaderWorkerCode["modules"],
   path: string,
@@ -552,11 +576,13 @@ const inLoader = async (
 ): Promise<Settled> => {
   const settings = { ...sandbox, env: {} };
   const loader = quietLoader(env.LOADER);
-  const capturing = tail !== undefined && env.RUNTIME_PROFILE !== "cloudflare";
-  if (principal !== undefined && start === null && !capturing) {
+  const onCloudflare = env.RUNTIME_PROFILE === "cloudflare";
+  if (onCloudflare && keptFor !== undefined && start === null) {
+    const { name, contentHash } = await runIsolateOf(manifestHash, keptFor);
     return await loader
       .kept(
-        await runIsolateName(manifestHash, principal),
+        name,
+        contentHash,
         settings,
         async () => await Promise.resolve({ mainModule: runModule, modules }),
         tail
@@ -570,7 +596,7 @@ const inLoader = async (
     modules,
     ...(tail === undefined ? {} : { tails: [tail.stub] }),
   };
-  if (!capturing) {
+  if (tail === undefined || onCloudflare) {
     return await loader
       .get(null, () => code)
       .getEntrypoint<RunEntrypoint>("Run")
@@ -591,8 +617,8 @@ const inLoader = async (
 };
 
 /**
- * The runner of `release`: each call in the isolate kept for the person it
- * acts for, or a fresh one (`inLoader`), loaded with the release's
+ * The runner of `release`: each call in the isolate kept for a person's
+ * own direct calls on Cloudflare, or a fresh one (`inLoader`), loaded with the release's
  * verified modules and the SDK modules sealed with it (never the SDK the
  * host serves now), with no network and an empty env. On-prem it runs in a
  * sandbox session (sandbox-session.ts), its process killed past the CPU
@@ -640,7 +666,9 @@ export const releaseRunner =
               env,
               {
                 manifestHash: release.manifestHash,
-                ...(call === undefined ? {} : { principal: call.principal }),
+                ...(call?.keptFor === undefined
+                  ? {}
+                  : { keptFor: call.keptFor }),
               },
               tailOf?.(path),
               modules,

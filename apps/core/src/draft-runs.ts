@@ -545,6 +545,8 @@ interface DraftCall {
   readonly deadline: number;
   /** Told what the draft's code threw, for the agent's check alone. */
   readonly draftFailure?: (message: string) => void;
+  /** The person's own call (`DraftCallOptions.direct`). */
+  readonly direct?: true;
 }
 
 /**
@@ -556,12 +558,19 @@ const invocationOf = (
   by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   store: OpenStore,
-  { requestId, deadline, draftFailure }: DraftCall
+  { requestId, deadline, draftFailure, direct }: DraftCall
 ): Invocation => {
   const authorize = builderGate(env, by.userId, run.app);
   return {
     ...(draftFailure === undefined ? {} : { draftFailure }),
     principal: by.userId,
+    // A builder's own preview, its store throwaway test data and nothing
+    // else bound: who they are is its whole scope, past the builder gate.
+    ...(direct === true
+      ? {
+          keptFor: () => JSON.stringify([by.userId, "draft", by.staff]),
+        }
+      : {}),
     actor: actorOf(by),
     // The throwaway store holds no one's data: nothing to record.
     sensitiveReads: null,
@@ -623,6 +632,11 @@ export interface DraftCallOptions {
    * hears how the call went itself.
    */
   readonly thrown?: (message: string) => void;
+  /**
+   * The person's own call, from their preview page: it may share their
+   * isolate of the revision (`Invocation.keptFor`). Unset, it runs fresh.
+   */
+  readonly direct?: true;
 }
 
 /** The answer to `request` once it ran, or why it was refused. */
@@ -832,9 +846,11 @@ export const invokeDraftAction = async (
     const path = publicFunctionOf(run.release, call.reference);
     await builderGate(env, by.userId, run.app)();
     const store = await draftStore(env, run);
+    // Only a person's page invokes an action (action-invocation.ts).
     const invocation = invocationOf(env, by, run, store, {
       requestId,
       deadline,
+      direct: true,
       draftFailure: (message) => {
         thrown = message;
       },

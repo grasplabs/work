@@ -117,8 +117,8 @@ export interface RunnerCall {
   /** Whether the function is nested in another of the call's. */
   readonly nested: boolean;
   /**
-   * The person the call acts for (`Invocation.principal`): a runner may
-   * keep one isolate for their calls of a release, never anyone else's.
+   * The key of the isolate a person's own direct calls of a release may
+   * share (`Invocation.keptFor`); none, and the function runs fresh.
    */
-  readonly principal: string;
+  readonly keptFor?: string;
 }
