@@ -2,7 +2,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { callAsIs, outcome, someone } from "./connect.ts";
+import { auditEvents, callAsIs, outcome, someone } from "./connect.ts";
 import type { LinearTool } from "./linear-mcp-fake.ts";
 import {
   addLinear,
@@ -21,6 +21,7 @@ import {
 // tool-choices-suite.test.ts.
 
 mcpInternet();
+const audit = auditEvents();
 
 /** What `person` chooses for `tool` of `connectionId`, as the page asks. */
 const set = async (
@@ -127,6 +128,67 @@ describe("a connector's tool chosen as Write", () => {
       confirmed,
       sent: toolCalls() - before,
     }).toStrictEqual({ held: "held", confirmed: "connect.tool_off", sent: 0 });
+  });
+
+  it("set to Read while its confirmed call is on its way, is refused unsent and recorded so, its key free for the same call again", async () => {
+    const ada = admin();
+    const connectionId = await connectLinear(await addLinear(), ada, "shared");
+    const agent = chatAgent(ada);
+    await set(ada, connectionId, "list_issues", "write");
+    const call = { connectionId, action: "list_issues", input: {} };
+    const held = await callAsIs(agent, call);
+    const [listed] = await exports.default.listPendingActions(ada, "grasp");
+    // Its list read again on the confirmed call, after its choice was
+    // first read: an admin sets it to Read meanwhile.
+    await env.DB.prepare(
+      "UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?"
+    )
+      .bind(connectionId)
+      .run();
+    let toRead = "not asked";
+    linear.next = async (): Promise<undefined> => {
+      toRead = await set(ada, connectionId, "list_issues", "read");
+    };
+    const before = toolCalls();
+    const confirmed = await outcome(confirmHeld(ada, agent, call, listed));
+    const sent = toolCalls() - before;
+    // Write again, the agent makes the same call, under the same key: a
+    // key spent would answer it as unknown rather than hold it.
+    await set(ada, connectionId, "list_issues", "write");
+    const again = await callAsIs(agent, {
+      ...call,
+      idempotencyKey: listed?.idempotencyKey,
+    });
+    const confirmedAgain = await outcome(confirmHeld(ada, agent, call));
+    const events = await audit.events();
+    const calls = events
+      .filter(({ action }) => action === "connection.call")
+      .map(({ detail }) => [detail.outcome, detail.reason ?? null]);
+
+    expect({
+      held: held.pending === undefined ? "ran" : "held",
+      toRead,
+      confirmed,
+      sent,
+      again: again.pending === undefined ? "ran" : "held",
+      confirmedAgain,
+      sentAgain: toolCalls() - before,
+      calls,
+    }).toStrictEqual({
+      held: "held",
+      toRead: "ok",
+      confirmed: "connect.class_changed",
+      sent: 0,
+      again: "held",
+      confirmedAgain: "ok",
+      sentAgain: 1,
+      calls: [
+        ["held", null],
+        ["refused", "connect.class_changed"],
+        ["held", null],
+        ["ok", null],
+      ],
+    });
   });
 });
 

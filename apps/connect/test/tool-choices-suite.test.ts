@@ -567,6 +567,42 @@ describe("a suite's tool an admin blocked", () => {
     });
   });
 
+  it("is blocked and let through by Grasp staff as an admin, each recorded as staff's", async () => {
+    const staff = { ...someone("admin"), staff: true };
+    onTestFinished(async () => {
+      await block(someone("admin"), "probe.cache", false);
+    });
+
+    const outcomes = {
+      blocked: await block(staff, "probe.cache"),
+      letThrough: await block(staff, "probe.cache", false),
+    };
+    const events = await audit.events();
+
+    expect({
+      outcomes,
+      recorded: events
+        .filter(({ action }) =>
+          ["connector.tool.blocked", "connector.tool.unblocked"].includes(
+            action
+          )
+        )
+        .map(({ action, actor }) => ({ action, actor })),
+    }).toStrictEqual({
+      outcomes: { blocked: "ok", letThrough: "ok" },
+      recorded: [
+        {
+          action: "connector.tool.blocked",
+          actor: { type: "staff", userId: staff.userId },
+        },
+        {
+          action: "connector.tool.unblocked",
+          actor: { type: "staff", userId: staff.userId },
+        },
+      ],
+    });
+  });
+
   it("is blocked only by an admin, only for a tool the suite has, and audited once for a change", async () => {
     const anAdmin = someone("admin");
     onTestFinished(async () => {

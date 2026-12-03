@@ -826,10 +826,15 @@ const sendClaimed = async (
     );
   } catch (error) {
     // Refused by connect itself before anything went out (a tool an admin
-    // blocked meanwhile, or set to Never: mcp-connectors.ts): nothing was
-    // sent, so the key is free, as for a call that did nothing (below).
+    // blocked meanwhile, set to Never, or chosen otherwise than the call
+    // was prepared under: mcp-connectors.ts): nothing was sent, so the key
+    // is free, as for a call that did nothing (below).
     const refusal = connectErrors.codeOf(error);
-    if (refusal === "connect.tool_blocked" || refusal === "connect.tool_off") {
+    if (
+      refusal === "connect.tool_blocked" ||
+      refusal === "connect.tool_off" ||
+      refusal === "connect.class_changed"
+    ) {
       await (recovering ? store.spend() : store.release());
       throw error;
     }
