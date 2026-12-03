@@ -143,8 +143,16 @@ export const noticeSources = async (
       }))
     )
   );
+  // A source that goes on leaving records out names the same notice in
+  // each of its polls' events: each is written once, by the first.
+  const written = new Set<string>();
+  const once = notices.filter(({ id }) => {
+    const fresh = !written.has(id);
+    written.add(id);
+    return fresh;
+  });
   const db = drizzle(env.DB);
-  const [first, ...rest] = notices.map(({ reason, ...notice }) =>
+  const [first, ...rest] = once.map(({ reason, ...notice }) =>
     reason === "dropping"
       ? eventsDropNoticed(env, db, notice)
       : eventsStopNoticed(env, db, { ...notice, reason })

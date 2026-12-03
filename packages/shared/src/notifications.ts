@@ -115,7 +115,10 @@ export interface EventsDroppedNotification {
   description: string | null;
   /** The part of the connection the event is of; null for the account's own. */
   resource: string | null;
-  /** When connect began leaving them out (ISO 8601). */
+  /**
+   * When the person was first told of it: the poll that left records out
+   * as their trigger listened (ISO 8601).
+   */
   at: string;
   read: boolean;
 }
