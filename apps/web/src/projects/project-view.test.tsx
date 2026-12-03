@@ -2,6 +2,7 @@
 import type { AppOverview } from "@grasp-os/shared/apps";
 import type {
   ChatListOptions,
+  ChatListUpdate,
   ChatSearchHit,
   ChatSearchOptions,
   ChatSummary,
@@ -191,7 +192,25 @@ const fakeProjects = (
     ),
     filedOlder,
   ];
+  /** What the person's list says of their search (`ChatListUpdate.searchComplete`). */
+  const searching = { complete: true };
   const chats = {
+    watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
+      onUpdate({
+        kind: "first",
+        chats: [],
+        archived: 0,
+        searchComplete: searching.complete,
+      });
+      return await Promise.resolve({
+        release: async () => {
+          await Promise.resolve();
+        },
+        [Symbol.dispose]: () => {
+          // Nothing more is pushed.
+        },
+      });
+    },
     list: async ({ notInProject }: ChatListOptions = {}): Promise<
       ChatSummary[]
     > => {
@@ -231,7 +250,7 @@ const fakeProjects = (
       );
     },
   };
-  return { session: { projects, workflowResources, chats }, asked };
+  return { session: { projects, workflowResources, chats }, asked, searching };
 };
 
 /** A workflow as the Workflows page reads it, live and quiet. */
@@ -338,6 +357,14 @@ const button = (name: string) =>
       each.textContent?.trim() === name ||
       each.getAttribute("aria-label") === name
   );
+
+/** Whether the open dialog says search doesn't cover the newest messages. */
+const line = () =>
+  document
+    .querySelector('[role="dialog"]')
+    ?.textContent?.includes(
+      "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
+    );
 
 /** The rows of the open dialog, by their words. */
 const dialogRows = () =>
@@ -759,6 +786,26 @@ describe("A project's page", () => {
         ["setProject", "chat-accruals", null],
       ],
     });
+  });
+
+  it("says, as the person searches for a chat to add, that search doesn't cover their newest messages while their list says so", async () => {
+    const { session, searching } = fakeProjects();
+    searching.complete = false;
+    await shown(session, project("user"), {
+      chatsInIt: [accruals],
+      tab: "chats",
+    });
+    await press(button("Add a chat"));
+    const atRest = line();
+    await type(
+      document.querySelector('[role="dialog"] input[type="search"]'),
+      "forecast"
+    );
+
+    await vi.waitFor(() => {
+      expect(line()).toBeTruthy();
+    });
+    expect(atRest).toBeFalsy();
   });
 
   it("finds one of the person's chats to add by what was said in it, never an archived one or one in it already, however far down the project's chats", async () => {

@@ -53,8 +53,8 @@ import type { Taken, TakenTool } from "./chat-taken-calls.ts";
 import { frameBytes, shownBytes, turnToldSchema } from "./chat-transcript.ts";
 import type {
   ChatListed,
-  ChatSaid,
   ChatTranscript,
+  SaidPage,
   Shown,
   TurnTold,
 } from "./chat-transcript.ts";
@@ -525,20 +525,18 @@ export class ChatSession extends ConversationObject {
 
   /**
    * What the chat's messages after message `after` said, a page of them
-   * (chat-transcript.ts `saidAfter`), up to the last its list was told
-   * of, and the last message the page went through: its person's object
-   * reads it to index what it couldn't as it was said
-   * (workspace.ts `#catchUpSearch`).
+   * (chat-transcript.ts `saidAfter`), up to its last message, told to its
+   * list or not yet, and the last message the page went through: its
+   * person's object reads it to index what it couldn't as it was said
+   * (workspace.ts `#catchUpSearch`). Reading past what the list was told
+   * is harmless, as each message is indexed once.
    */
-  async saidAfter(after: number): Promise<{ said: ChatSaid; through: number }> {
+  async saidAfter(after: number): Promise<SaidPage> {
     if ((await this.conversation.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    const told = z.int().safeParse(this.ctx.storage.kv.get(listedKey));
-    return await this.conversation.transcript.saidAfter(
-      after,
-      told.success ? told.data : after
-    );
+    const { transcript } = this.conversation;
+    return await transcript.saidAfter(after, await transcript.lastId());
   }
 
   /**

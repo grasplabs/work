@@ -101,8 +101,10 @@ export const chats = sqliteTable(
     index("chats_archived").on(table.personId, table.archivedAt),
     index("chats_project").on(table.personId, table.projectId),
     // Whether search covers all they said, read with every change to
-    // their list: the chats it doesn't cover alone.
-    index("chats_unindexed").on(table.personId, table.unindexedAfter),
+    // their list, and what waits to be indexed: those chats alone.
+    index("chats_unindexed")
+      .on(table.personId, table.unindexedAfter)
+      .where(sql`${table.unindexedAfter} IS NOT NULL`),
   ]
 );
 

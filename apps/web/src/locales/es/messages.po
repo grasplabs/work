@@ -16244,7 +16244,7 @@ msgstr "Buscar conectores"
 
 #: src/chat/chat-window.tsx
 msgid "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
-msgstr "La búsqueda no incluye tus mensajes más recientes. Elimina los chats que ya no necesites para hacer espacio."
+msgstr "La búsqueda no incluye tus mensajes más recientes. Elimina los chats que ya no necesites para liberar espacio."
 
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"

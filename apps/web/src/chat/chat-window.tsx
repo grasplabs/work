@@ -2,7 +2,6 @@ import { chatTitleSchema } from "@grasp-os/shared/chat";
 import type { ChatSearchHit, ChatSummary } from "@grasp-os/shared/chat";
 import { hasEvery } from "@grasp-os/shared/chat-search";
 import { AgentIndicator } from "@grasp-os/ui/components/agent-indicator";
-import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   CommandDialog,
@@ -57,6 +56,7 @@ import { moreChatsRetryValue, useMoreChatsRow } from "./more-chats.tsx";
 import type { MoreChatsState } from "./more-chats.tsx";
 import { useSaidSearch } from "./said-search.ts";
 import type { Found } from "./said-search.ts";
+import { SearchShortLine } from "./search-short-line.tsx";
 
 // The person's chats in one window, ⌘K away on every page and loaded the
 // first time it opens (`ChatSwitcherProvider` in chat-switcher.tsx), as
@@ -616,21 +616,6 @@ const useChatItems = ({
     dialogs,
     label,
   };
-};
-
-/**
- * What search doesn't find while the person's storage holds its most:
- * Damsko's quiet Alert, said once as it appears.
- */
-const SearchShortLine = () => {
-  const { t } = useLingui();
-  return (
-    <Alert appearance="subtle">
-      <AlertDescription>
-        {t`Search doesn't cover your most recent messages. Delete chats you no longer need to make room.`}
-      </AlertDescription>
-    </Alert>
-  );
 };
 
 /** How many frames the window may take to list a chat it comes back to. */

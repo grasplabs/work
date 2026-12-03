@@ -62,7 +62,7 @@ import {
   turnToldSchema,
   chatSaidSchema,
 } from "./chat-transcript.ts";
-import type { ChatFacts, ChatSaid, TurnTold } from "./chat-transcript.ts";
+import type { ChatFacts, SaidPage, TurnTold } from "./chat-transcript.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
@@ -144,12 +144,6 @@ const listedOf = (chat: Chat): TurnListed => ({
   make: makeOf(chat),
 });
 
-/** A page of what a chat said, and the last message it went through (chat-session.ts `saidAfter`). */
-interface ChatSaidPage {
-  said: ChatSaid;
-  through: number;
-}
-
 /** A memory this person used, by its store and id, and when they last did. */
 export interface MemoryUse {
   store: "own" | "shared";
@@ -184,6 +178,19 @@ const deletesPerAlarm = 10;
  * objects woken a run.
  */
 const searchCatchUpChats = 10;
+
+/** The chat the last run of `#catchUpSearch` read last, as `searchCatchUpAfter`: the next run goes on after it. */
+const searchCatchUpAfterKey = "searchCatchUpAfter";
+
+/** How many runs of `#catchUpSearch` in a row indexed nothing, as `searchCatchUpTries`. */
+const searchCatchUpTriesKey = "searchCatchUpTries";
+
+/**
+ * The pauses before `#catchUpSearch` runs again after a run that indexed
+ * nothing, as its chats' objects couldn't be read: the first after
+ * `first`, doubling each time, never past `most`.
+ */
+const searchCatchUpRetryMs = { first: 5000, most: 15 * 60 * 1000 };
 
 /** Most chats one search finds: the most recently active first. */
 export const searchHitsMax = 50;
@@ -1080,10 +1087,11 @@ export class Workspace extends CoreObject {
    */
   override async alarm(): Promise<void> {
     await this.#finishDeletes();
-    // What deletions made room for, among what waits.
-    await this.#catchUpSearch();
     // Audit events the log didn't take yet go first: a turn may run long.
     await this.#drainAudit(loneNotesPerDrain);
+    // What deletions made room for, among what waits to be indexed: last,
+    // as it reads chats' own objects.
+    await this.#catchUpSearch();
   }
 
   /**
@@ -1286,7 +1294,7 @@ export class Workspace extends CoreObject {
     }
     // Room again for what waits to be indexed: read it soon.
     if (behind && !this.#full()) {
-      void this.#alarmBy(Date.now());
+      void this.#armCatchUp();
     }
     return true;
   }
@@ -1295,26 +1303,26 @@ export class Workspace extends CoreObject {
    * Indexes again what the chats said while the person's storage held
    * its most (`unindexedAfter`), now that there is room: a page of each
    * of a few chats a run (`searchCatchUpChats`), read from the chat's own
-   * object from where its index stops, the alarm going again soon while
-   * any wait. Stops as the storage holds its most again. A chat whose
-   * object can't be read now waits for the next run; one being deleted
-   * goes with its row.
+   * object from where its index stops, in turn by chat ID from where the
+   * last run left off (`searchCatchUpAfterKey`), so a chat that can't be
+   * read never holds up the rest. While any wait, the alarm goes again at
+   * once after a run that indexed something, and later each time after
+   * one that couldn't (`searchCatchUpRetryMs`). Stops as the storage
+   * holds its most again, which a told message or a finished deletion
+   * looks at again; and while the person is being erased.
    */
   async #catchUpSearch(): Promise<void> {
-    if (this.#full()) {
+    const personId = personOfWorkspace(this.ctx.id.name);
+    if (this.#erasing || personId === undefined || this.#full()) {
       return;
     }
-    const waiting = this.#db
-      .select({ id: chats.id, after: chats.unindexedAfter })
-      .from(chats)
-      .where(and(isNotNull(chats.unindexedAfter), notDeleting))
-      .limit(searchCatchUpChats)
-      .all();
-    for (const { id, after } of waiting) {
-      if (after === null || this.#full()) {
+    let indexed = false;
+    for (const { id, after } of this.#waitingForIndex(personId)) {
+      if (this.#full()) {
         return;
       }
-      let page: ChatSaidPage;
+      this.ctx.storage.kv.put(searchCatchUpAfterKey, id);
+      let page: SaidPage;
       try {
         // oxlint-disable-next-line no-await-in-loop -- one chat's object at a time
         page = await this.#toSession(
@@ -1328,49 +1336,130 @@ export class Workspace extends CoreObject {
         });
         continue;
       }
-      const caughtUp = this.ctx.storage.transactionSync(() => {
-        const now = this.#db
-          .select({
-            after: chats.unindexedAfter,
-            lastMessageId: chats.lastMessageId,
-          })
-          .from(chats)
-          .where(eq(chats.id, id))
-          .get();
-        // Gone meanwhile, or read again by another run.
-        if (now?.after !== after) {
-          return false;
-        }
-        for (const { id: messageId, text } of page.said) {
-          this.#search.add(id, messageId, foldOf(text));
-        }
-        // Through all it told: what it tells from now on is indexed as
-        // it comes. A page that went nowhere has nothing more to give.
-        const done =
-          page.through <= after || page.through >= (now.lastMessageId ?? 0);
-        this.#db
-          .update(chats)
-          .set({ unindexedAfter: done ? null : page.through })
-          .where(eq(chats.id, id))
-          .run();
-        return done;
-      });
-      if (caughtUp) {
+      indexed = true;
+      if (this.#keepCaughtUp(id, after, page)) {
         this.#listChanged(id);
       }
     }
-    if (waiting.length > 0 && !this.#full()) {
+    if (this.#searchComplete(personId)) {
+      this.ctx.storage.kv.delete(searchCatchUpAfterKey);
+      this.ctx.storage.kv.delete(searchCatchUpTriesKey);
+      return;
+    }
+    if (indexed) {
+      this.ctx.storage.kv.delete(searchCatchUpTriesKey);
       await this.#alarmBy(Date.now());
+      return;
+    }
+    const tries =
+      (z.int().safeParse(this.ctx.storage.kv.get(searchCatchUpTriesKey)).data ??
+        0) + 1;
+    this.ctx.storage.kv.put(searchCatchUpTriesKey, tries);
+    await this.#alarmBy(
+      Date.now() +
+        doublingMs(searchCatchUpRetryMs.first, tries, searchCatchUpRetryMs.most)
+    );
+  }
+
+  /**
+   * The chats of `personId`'s whose index waits (`unindexedAfter`), at most
+   * `searchCatchUpChats`, in turn by ID after the one the last run left off
+   * at, then from the first: none being deleted. Read by their own index
+   * alone (`SEARCH chats USING INDEX chats_unindexed (person_id=? AND
+   * unindexed_after>?)`), sorted among themselves.
+   */
+  #waitingForIndex(personId: string): { id: ChatId; after: number }[] {
+    const left = chatIdSchema.safeParse(
+      this.ctx.storage.kv.get(searchCatchUpAfterKey)
+    ).data;
+    const waiting = (from?: ChatId) =>
+      this.#db
+        .select({ id: chats.id, after: chats.unindexedAfter })
+        .from(chats)
+        .where(
+          and(
+            eq(chats.personId, personId),
+            isNotNull(chats.unindexedAfter),
+            notDeleting,
+            from === undefined ? undefined : gt(chats.id, from)
+          )
+        )
+        .orderBy(asc(chats.id))
+        .limit(searchCatchUpChats)
+        .all();
+    const next = waiting(left);
+    const turn = [
+      ...next,
+      ...(left === undefined || next.length === searchCatchUpChats
+        ? []
+        : waiting().filter(({ id }) => !next.some((taken) => taken.id === id))),
+    ].slice(0, searchCatchUpChats);
+    return turn.flatMap(({ id, after }) =>
+      after === null ? [] : [{ id, after }]
+    );
+  }
+
+  /**
+   * Indexes `page` of what chat `id` said after message `after`, unless
+   * the chat is gone or another run read it meanwhile, and moves where
+   * its index stops on to where the page went: to nothing waiting once
+   * the page went through all the chat told (what it tells from then on
+   * is indexed as it comes), or nowhere (it has nothing more to give).
+   * Whether the chat's index is whole now.
+   */
+  #keepCaughtUp(id: ChatId, after: number, page: SaidPage): boolean {
+    return this.ctx.storage.transactionSync(() => {
+      const now = this.#db
+        .select({
+          after: chats.unindexedAfter,
+          lastMessageId: chats.lastMessageId,
+        })
+        .from(chats)
+        .where(eq(chats.id, id))
+        .get();
+      if (now?.after !== after) {
+        return false;
+      }
+      for (const { id: messageId, text } of page.said) {
+        this.#search.add(id, messageId, foldOf(text));
+      }
+      const done =
+        page.through <= after || page.through >= (now.lastMessageId ?? 0);
+      this.#db
+        .update(chats)
+        .set({ unindexedAfter: done ? null : page.through })
+        .where(eq(chats.id, id))
+        .run();
+      return done;
+    });
+  }
+
+  /** Has the alarm read what waits to be indexed soon (`#catchUpSearch`); a failure to set it is logged, as the next told message sets it again. */
+  async #armCatchUp(): Promise<void> {
+    try {
+      await this.#alarmBy(Date.now());
+    } catch (error) {
+      log.warn("chat.search_catch_up_unarmed", errorFields(error));
     }
   }
 
-  /** Whether search covers all `personId` said: no chat of theirs waits to be indexed (`unindexedAfter`). */
+  /**
+   * Whether search covers all `personId` said: no chat of theirs waits to
+   * be indexed (`unindexedAfter`). Read with every change to their list,
+   * by the waiting chats' own index alone (`chats_unindexed`).
+   */
   #searchComplete(personId: string): boolean {
     return (
       this.#db
         .select({ id: chats.id })
         .from(chats)
-        .where(and(shownInGrasp(personId), isNotNull(chats.unindexedAfter)))
+        .where(
+          and(
+            eq(chats.personId, personId),
+            isNotNull(chats.unindexedAfter),
+            notDeleting
+          )
+        )
         .limit(1)
         .get() === undefined
     );
