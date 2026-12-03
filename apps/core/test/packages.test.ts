@@ -1076,8 +1076,9 @@ describe("building approved packages", () => {
 
     let modules: Record<string, string> = {};
     let chunks: Record<string, string> = {};
+    let aliases: Record<string, string> = {};
     const events = await auditedDuring(async () => {
-      ({ modules, chunks } = await buildPackages(
+      ({ modules, chunks, aliases } = await buildPackages(
         env,
         actorOf(builder),
         { type: "app", id: app },
@@ -1089,7 +1090,9 @@ describe("building approved packages", () => {
 
     expect({
       entries: Object.keys(modules),
-      exports: codeOf(modules, chunks, name).includes(JSON.stringify(name)),
+      exports: codeOf({ modules, chunks, aliases }, name).includes(
+        JSON.stringify(name)
+      ),
       audited: events.map(({ action }) => action),
     }).toStrictEqual({
       entries: [name],
@@ -1223,8 +1226,8 @@ describe("building approved packages", () => {
     await expect.poll(() => kept.length).toBe(3);
 
     expect({
-      first: codeOf(first.modules, first.chunks, top).includes("from the base"),
-      second: codeOf(second.modules, second.chunks, top).includes('"more"'),
+      first: codeOf(first, top).includes("from the base"),
+      second: codeOf(second, top).includes('"more"'),
       // The base's build of the first is the second's, byte for byte.
       base: Object.values(second.chunks).filter((code) =>
         Object.values(first.chunks).includes(code)
@@ -1684,7 +1687,7 @@ describe("building approved packages", () => {
     });
     const { builder, app, request } = await approvedPackage(name);
     const built = async (target: "browser" | "worker") => {
-      const { modules, chunks, refused } = await buildPackages(
+      const { modules, chunks, aliases, refused } = await buildPackages(
         env,
         actorOf(builder),
         { type: "app", id: app },
@@ -1693,8 +1696,8 @@ describe("building approved packages", () => {
         whole
       );
       return {
-        web: codeOf(modules, chunks, name).includes("for the web"),
-        node: codeOf(modules, chunks, name).includes("for Node"),
+        web: codeOf({ modules, chunks, aliases }, name).includes("for the web"),
+        node: codeOf({ modules, chunks, aliases }, name).includes("for Node"),
         refused,
       };
     };
@@ -1725,7 +1728,7 @@ describe("building approved packages", () => {
     });
     const { builder, app, request } = await approvedPackage(name);
 
-    const { modules, chunks, refused } = await buildPackages(
+    const { modules, chunks, aliases, refused } = await buildPackages(
       env,
       actorOf(builder),
       { type: "app", id: app },
@@ -1735,7 +1738,9 @@ describe("building approved packages", () => {
     );
 
     expect({
-      built: codeOf(modules, chunks, name).includes("a part of its own"),
+      built: codeOf({ modules, chunks, aliases }, name).includes(
+        "a part of its own"
+      ),
       refused,
     }).toStrictEqual({ built: true, refused: {} });
   });
@@ -2034,12 +2039,14 @@ describe("building approved packages", () => {
     }
     await publish({ name, version: "1.0.0", entries });
 
-    const { modules, chunks, refused } = await builtWhole(name, [name]);
+    const { modules, chunks, aliases, refused } = await builtWhole(name, [
+      name,
+    ]);
 
     expect({
       built: Object.keys(modules),
       refused,
-      answer: codeOf(modules, chunks, name).includes("42"),
+      answer: codeOf({ modules, chunks, aliases }, name).includes("42"),
     }).toStrictEqual({ built: [name], refused: {}, answer: true });
   });
 
@@ -2067,7 +2074,7 @@ describe("building approved packages", () => {
       `${name}/all`,
     ]);
 
-    const { modules, chunks, refused } = await buildPackages(
+    const { modules, chunks, aliases, refused } = await buildPackages(
       env,
       actorOf(builder),
       { type: "app", id: app },
@@ -2077,7 +2084,7 @@ describe("building approved packages", () => {
     );
 
     expect({
-      built: codeOf(modules, chunks, name).includes("42"),
+      built: codeOf({ modules, chunks, aliases }, name).includes("42"),
       refused: refused[`${name}/all`],
     }).toStrictEqual({
       built: true,
@@ -2103,7 +2110,7 @@ describe("building approved packages", () => {
     });
     const { builder, app, request } = await approvedPackage(name);
 
-    const { modules, chunks } = await buildPackages(
+    const { modules, chunks, aliases } = await buildPackages(
       env,
       actorOf(builder),
       { type: "app", id: app },
@@ -2112,7 +2119,9 @@ describe("building approved packages", () => {
       whole
     );
 
-    expect(codeOf(modules, chunks, name).includes("42")).toBeTruthy();
+    expect(
+      codeOf({ modules, chunks, aliases }, name).includes("42")
+    ).toBeTruthy();
   });
 
   it("reads a package's browser field only up to the file resolution finds: an entry for a later extension replaces nothing", async () => {
@@ -2134,7 +2143,7 @@ describe("building approved packages", () => {
     });
     const { builder, app, request } = await approvedPackage(name);
 
-    const { modules, chunks } = await buildPackages(
+    const { modules, chunks, aliases } = await buildPackages(
       env,
       actorOf(builder),
       { type: "app", id: app },
@@ -2143,7 +2152,9 @@ describe("building approved packages", () => {
       whole
     );
 
-    expect(codeOf(modules, chunks, name).includes("from foo.js")).toBeTruthy();
+    expect(
+      codeOf({ modules, chunks, aliases }, name).includes("from foo.js")
+    ).toBeTruthy();
   });
 
   it("builds a package whose browser field leads back to itself, replacing once", async () => {
@@ -2161,7 +2172,7 @@ describe("building approved packages", () => {
     });
     const { builder, app, request } = await approvedPackage(name);
 
-    const { modules, chunks } = await buildPackages(
+    const { modules, chunks, aliases } = await buildPackages(
       env,
       actorOf(builder),
       { type: "app", id: app },
@@ -2170,7 +2181,9 @@ describe("building approved packages", () => {
       whole
     );
 
-    expect(codeOf(modules, chunks, name).includes("found itself")).toBeTruthy();
+    expect(
+      codeOf({ modules, chunks, aliases }, name).includes("found itself")
+    ).toBeTruthy();
   });
 
   it("builds a package that branches on NODE_ENV for production, with no process left to read", async () => {
@@ -2184,7 +2197,7 @@ describe("building approved packages", () => {
     });
     const { builder, app, request } = await approvedPackage(name);
 
-    const { modules, chunks } = await buildPackages(
+    const { modules, chunks, aliases } = await buildPackages(
       env,
       actorOf(builder),
       { type: "app", id: app },
@@ -2193,7 +2206,9 @@ describe("building approved packages", () => {
       whole
     );
 
-    expect(codeOf(modules, chunks, name).includes("process")).toBeFalsy();
+    expect(
+      codeOf({ modules, chunks, aliases }, name).includes("process")
+    ).toBeFalsy();
   });
 
   it("refuses packages that stopped the builder themselves, and says the sandbox was unavailable when a crash cut it off, or that the packages couldn't be checked when it cut off their check", async () => {

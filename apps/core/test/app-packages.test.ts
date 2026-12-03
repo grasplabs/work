@@ -1881,10 +1881,11 @@ const shown = all;`)
       // An entry the page doesn't import is nothing to build.
       unimported: textsIn(packageModuleOf(wholly, icon, request.graphHash)),
     }).toStrictEqual({
-      // A module for each entry the page takes, holding what it gives:
-      // never what another entry or nothing takes.
-      dates: ["formatted", "polyfill kept"],
-      add: ["added"],
+      // One module for the package, which says its entries have no side
+      // effects, holding what both its entries the page takes give: never
+      // what nothing takes.
+      dates: ["formatted", "polyfill kept", "added"],
+      add: ["formatted", "polyfill kept", "added"],
       icons: ["inbox drawn"],
       whole: ["formatted", "polyfill kept", "added", "subtracted"],
       unimported: [],

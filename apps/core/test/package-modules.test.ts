@@ -99,18 +99,34 @@ const builtFor = async (
  * What `expression` evaluates to in a fresh isolate where the App's
  * modules of `built` load as a page or an App's server loads them: each
  * of `entries` imported in that order, as `m0`, `m1`…, and every file of
- * the packages built beside them.
+ * the packages built beside them, each importing an entry file its
+ * package's one module holds as that module.
  */
 const ran = async (
-  built: { modules: Record<string, string>; chunks: Record<string, string> },
+  built: {
+    modules: Record<string, string>;
+    chunks: Record<string, string>;
+    aliases: Record<string, string>;
+  },
   entries: readonly string[],
   expression: string
 ): Promise<unknown> => {
+  // An entry file its package's one module holds is that module, as a
+  // page build points it.
+  const pointed = (js: string): string =>
+    js.replaceAll(/"\.\/(?<file>~[A-Z0-9]+\.js)"/gu, (whole, file: string) =>
+      Object.hasOwn(built.aliases, file)
+        ? JSON.stringify(`./${built.aliases[file] ?? file}`)
+        : whole
+    );
   const modules: Record<string, { js: string }> = Object.fromEntries(
-    Object.entries(built.chunks).map(([file, js]) => [file, { js }])
+    Object.entries(built.chunks).map(([file, js]) => [
+      file,
+      { js: pointed(js) },
+    ])
   );
   for (const [at, entry] of entries.entries()) {
-    modules[`entry${at}.js`] = { js: built.modules[entry] ?? "" };
+    modules[`entry${at}.js`] = { js: pointed(built.modules[entry] ?? "") };
   }
   const probe = `${entries.map((_, at) => `import * as m${at} from "./entry${at}.js";`).join("\n")}
 export default {
@@ -328,6 +344,64 @@ describe("an App's packages, each built on its own", () => {
     await expect(
       ran(built, [`${name}/polyfill`, name], "globalThis.ran")
     ).resolves.toStrictEqual({ value: ["polyfill", "main sees filled"] });
+  });
+
+  it("build a package that says it has no side effects as one module for every entry taken, its entries' names apart, another package's import of each pointed at it", async () => {
+    const [shared, user] = [named("one-module"), named("one-module-user")];
+    await publish(
+      esm(
+        shared,
+        {
+          "index.js":
+            'export default "the root";\nexport const $$62$x = "a root name like a subpath\'s";',
+          "a.js": 'export default "a";\nexport const x = "a\'s x";',
+          "b.js": 'export default "b";\nexport const x = "b\'s x";',
+        },
+        {
+          sideEffects: false,
+          exports: { ".": "./index.js", "./a": "./a.js", "./b": "./b.js" },
+        }
+      )
+    );
+    await publish(
+      esm(
+        user,
+        {
+          "index.js": `import a, { x as ax } from ${JSON.stringify(`${shared}/a`)};\nimport b, { x as bx } from ${JSON.stringify(`${shared}/b`)};\nexport const seen = [a, ax, b, bx];`,
+        },
+        { dependencies: onThe(shared) }
+      )
+    );
+
+    const { built } = await builtFor(onThe(shared, user), {
+      [shared]: ["$$62$x", "default"],
+      [`${shared}/a`]: ["default", "x"],
+      [user]: ["seen"],
+    });
+    const holders = new Set(Object.values(built.aliases));
+
+    expect({
+      ran: await ran(
+        built,
+        [shared, `${shared}/a`, user],
+        "[m0.default, m0.$$62$x, m1.default, m1.x, m2.seen]"
+      ),
+      // The root, a and b, which the other package imports: one module.
+      held: Object.keys(built.aliases).length,
+      modules: holders.size,
+    }).toStrictEqual({
+      ran: {
+        value: [
+          "the root",
+          "a root name like a subpath's",
+          "a",
+          "a's x",
+          ["a", "a's x", "b", "b's x"],
+        ],
+      },
+      held: 3,
+      modules: 1,
+    });
   });
 
   it("give a module Node runs as an ES module (.mjs) a CommonJS package's module.exports as its default, and a plain ES module the default the package says it has", async () => {
@@ -584,9 +658,7 @@ describe("an App's packages, each built on its own", () => {
         const again = await build({ ...env, FILES: counting }, true);
         return {
           reads: reads.length,
-          same:
-            codeOf(again.modules, again.chunks, top) ===
-            codeOf(first.modules, first.chunks, top),
+          same: codeOf(again, top) === codeOf(first, top),
         };
       })
       .toStrictEqual({ reads: 1, same: true });
