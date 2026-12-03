@@ -16973,6 +16973,10 @@ msgstr "¿Retirar {name}?"
 msgid "Retried"
 msgstr "Reintentado"
 
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Retries"
+msgstr "Reintenta"
+
 #: src/workflows/canvas/step-panel.tsx
 msgid "Retry"
 msgstr "Reintentar"
@@ -18739,13 +18743,13 @@ msgstr "Omitido"
 msgid "Skipped {name}"
 msgstr "{name} omitida"
 
-#: src/workflows/canvas/build-canvas.tsx
-msgid "Skipped if it fails"
-msgstr "Se salta si falla"
-
 #: src/settings/erasures.tsx
 msgid "Skipped, may still hold data"
 msgstr "Omitido, puede contener datos todavía"
+
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Skips"
+msgstr "Se omite"
 
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel's slide is"
@@ -21714,10 +21718,6 @@ msgstr "Transcripción"
 #: src/agents/new-agent.tsx
 msgid "Triangle"
 msgstr "Triángulo"
-
-#: src/workflows/canvas/build-canvas.tsx
-msgid "Tries again"
-msgstr "Lo vuelve a intentar"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"

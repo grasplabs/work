@@ -292,6 +292,7 @@ const styles = stylex.create({
     display: "flex",
     gap: space["1"],
     whiteSpace: "nowrap",
+    overflow: "hidden",
   },
   // A chosen step's settings, beside its card.
   settings: {
@@ -372,8 +373,8 @@ const styles = stylex.create({
 
 const place = stylex.create({
   at: (x: number, y: number) => ({ left: x, top: y }),
-  // Moved left, clear of what comes in at a card's top.
-  shift: (by: number) => ({ translate: `${String(-by)}px 0` }),
+  // As wide as a card's top is free of lines and ports.
+  upTo: (width: number) => ({ maxWidth: width }),
   // A card's or a slot's box, centred on its x.
   box: (width: number, height: number) => ({
     width,
@@ -802,25 +803,23 @@ const Lines = ({
   );
 };
 
-/** A card's pills, flush left above it, moved left only as far as keeps them clear of its top's lines. */
-const Pills = ({ room, children }: { room: number; children: ReactNode }) => {
-  const [wide, setWide] = useState(0);
-  return (
-    <span
-      ref={(node) => {
-        if (node !== null && node.offsetWidth !== wide) {
-          setWide(node.offsetWidth);
-        }
-      }}
-      {...stylex.props(
-        styles.pills,
-        place.shift(Math.max(0, wide + PILL_CLEAR - room))
-      )}
-    >
-      {children}
-    </span>
-  );
-};
+/** A card's pills, flush left above it, cut short before any line or port at its top; the full words show on hover. */
+const Pills = ({
+  room,
+  words,
+  children,
+}: {
+  room: number;
+  words: string;
+  children: ReactNode;
+}) => (
+  <span
+    title={words}
+    {...stylex.props(styles.pills, place.upTo(Math.max(0, room - PILL_CLEAR)))}
+  >
+    {children}
+  </span>
+);
 
 /** How far from each card's left edge its top is free: lines come in at its middle, and leave it spread. */
 const roomsOf = (board: Board): Map<string, number> => {
@@ -906,7 +905,16 @@ const Card = ({
       )}
     >
       <CompactCard step={step} />
-      {pills.length === 0 ? null : <Pills room={room}>{pills}</Pills>}
+      {pills.length === 0 ? null : (
+        <Pills
+          room={room}
+          words={[flaw === undefined ? undefined : flawWords[flaw], note]
+            .filter((word) => word !== undefined)
+            .join(" · ")}
+        >
+          {pills}
+        </Pills>
+      )}
     </button>
   );
 };
@@ -940,9 +948,9 @@ const useCardWords = (
   const noteOf = (card: BoardCard): string | undefined => {
     const fails = cardOf(board, card.id)?.fails;
     if (fails === "retry") {
-      return t`Tries again`;
+      return t`Retries`;
     }
-    return fails === "skip" ? t`Skipped if it fails` : undefined;
+    return fails === "skip" ? t`Skips` : undefined;
   };
 
   return { viewOf, noteOf };
