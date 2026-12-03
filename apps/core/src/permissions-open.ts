@@ -1,5 +1,7 @@
+import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
-import type { Permission } from "@grasp-os/shared/permissions";
+import { errorFields, log } from "@grasp-os/shared/log";
+import type { ConnectionLabel, Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -123,27 +125,50 @@ const connectionsOf = ({ object, trigger }: Permission): string[] => [
 ];
 
 /**
- * The names of connections `ids` that `by` may see as connect lists them
- * to them (`listConnections`: the shared ones and their own, never one
- * disconnected), by ID: each its account, else its provider, as a
- * workflow's Triggers tab names it. Another person's personal connection
- * is left out: its account is usually that person's address, which no
- * page shows `by`, admins included.
+ * What connect says of connections `ids`, by ID (one it doesn't know is
+ * left out); undefined when connect didn't answer. A connection's label is
+ * only a label: a request lists, and is decided, without it.
  */
-const namesOfConnections = async (
+const ownersOf = async (
   env: Env,
-  by: Member,
   ids: readonly string[]
-): Promise<Map<string, string>> => {
-  const owners = await connectionOwnersOf(env, [...new Set(ids)]);
-  return new Map(
-    owners.flatMap(({ id, ownerUserId, status, accountName, provider }) =>
-      status !== "disconnected" &&
-      (ownerUserId === null || ownerUserId === by.userId)
-        ? [[id, accountName ?? provider] as const]
-        : []
-    )
-  );
+): Promise<Map<string, ConnectionOwner> | undefined> => {
+  try {
+    const owners = await connectionOwnersOf(env, [...new Set(ids)]);
+    return new Map(owners.map((owner) => [owner.id, owner]));
+  } catch (error) {
+    log.warn("permissions.connections_unlabelled", {
+      connections: ids.length,
+      ...errorFields(error),
+    });
+    return undefined;
+  }
+};
+
+/**
+ * Connection `owner` (undefined: gone from connect) as `by` may see it in
+ * a request `requestedBy` asked for (`ConnectionLabel`): by its account,
+ * else its provider, where connect lists it to them (`listConnections`:
+ * the shared ones and their own), as a workflow's Triggers tab names it.
+ * Another person's own is never named by its account, which is usually
+ * that person's address and which no page shows `by`, admins included;
+ * its owner only when they asked for the request, which shows them.
+ */
+const labelOf = (
+  owner: ConnectionOwner | undefined,
+  by: Member,
+  requestedBy: string
+): ConnectionLabel => {
+  if (owner === undefined || owner.status === "disconnected") {
+    return { kind: "disconnected" };
+  }
+  if (owner.ownerUserId === null || owner.ownerUserId === by.userId) {
+    return { kind: "named", name: owner.accountName ?? owner.provider };
+  }
+  return {
+    kind: "personal",
+    ownerUserId: owner.ownerUserId === requestedBy ? requestedBy : null,
+  };
 };
 
 /**
@@ -155,9 +180,9 @@ const namesOfConnections = async (
  * only if they have a role in it or manage it (`resourcesOpen`). One a
  * live trigger holds carries what the trigger is (`trigger`), and one
  * naming a workflow that workflow's name (`workflowNames`), and one
- * naming a connection its name where `by` may see it
- * (`namesOfConnections`), so whoever decides it knows which trigger or
- * workflow asks and what it reaches.
+ * naming a connection that connection as `by` may see it (`labelOf`), so
+ * whoever decides it knows which trigger or workflow asks and what it
+ * reaches.
  */
 export const permissionsOpenTo = async (
   env: Env,
@@ -214,9 +239,8 @@ export const permissionsOpenTo = async (
       of.type === "trigger" ? triggers.get(of.triggerId) : undefined;
     return trigger === undefined ? permission : { ...permission, trigger };
   });
-  const connectionNames = await namesOfConnections(
+  const owners = await ownersOf(
     env,
-    by,
     described.flatMap((permission) => connectionsOf(permission))
   );
   // Imported here, not at the top: the App registry reaches back into
@@ -248,10 +272,13 @@ export const permissionsOpenTo = async (
       const name = workflowNames.get(id);
       return name === undefined ? [] : [[id, name] as const];
     });
-    const ofConnections = connectionsOf(permission).flatMap((id) => {
-      const name = connectionNames.get(id);
-      return name === undefined ? [] : [[id, name] as const];
-    });
+    const ofConnections =
+      owners === undefined
+        ? []
+        : connectionsOf(permission).map(
+            (id) =>
+              [id, labelOf(owners.get(id), by, permission.requestedBy)] as const
+          );
     return {
       ...permission,
       ...(ofWorkflows.length === 0
@@ -259,7 +286,7 @@ export const permissionsOpenTo = async (
         : { workflowNames: Object.fromEntries(ofWorkflows) }),
       ...(ofConnections.length === 0
         ? {}
-        : { connectionNames: Object.fromEntries(ofConnections) }),
+        : { connectionLabels: Object.fromEntries(ofConnections) }),
       ...(functionName === undefined ? {} : { functionName }),
     };
   });

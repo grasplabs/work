@@ -3,10 +3,7 @@ import type {
   Permission,
   PermissionSubject,
 } from "@grasp-os/shared/permissions";
-import type {
-  TriggerKind,
-  TriggerSummary,
-} from "@grasp-os/shared/workflow-triggers";
+import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
@@ -88,17 +85,41 @@ export const holderName = (
 };
 
 /**
- * What starts a run of `trigger`, in words, its connection by the name
- * core gave it in `names`, else by its ID.
+ * Connection `id` in words, as core labelled it for the reader in
+ * `labels`: by its account; as another person's own, by that person where
+ * core named them and the directory knows them; as disconnected; or as a
+ * connection, where core gave no label (connect didn't answer). Never by
+ * its ID, which means nothing to whoever decides.
  */
-const triggerWords = (
-  trigger: TriggerSummary,
-  names: Permission["connectionNames"]
+const connectionWords = (
+  id: string,
+  labels: Permission["connectionLabels"],
+  directory: Directory
 ): string => {
-  const id = trigger.connection?.connectionId;
-  return triggerDescription(trigger, {
-    accountName: id === undefined ? undefined : names?.[id],
-  });
+  const label = labels?.[id];
+  if (label === undefined) {
+    return i18n._(msg`a connection`);
+  }
+  switch (label.kind) {
+    case "named": {
+      return label.name;
+    }
+    case "personal": {
+      const person =
+        label.ownerUserId === null
+          ? undefined
+          : directory.people.get(label.ownerUserId);
+      return person === undefined
+        ? i18n._(msg`someone's own account`)
+        : i18n._(msg`${ph({ person })}'s own account`);
+    }
+    case "disconnected": {
+      return i18n._(msg`a connection that was disconnected`);
+    }
+    default: {
+      return label satisfies never;
+    }
+  }
 };
 
 /**
@@ -106,7 +127,7 @@ const triggerWords = (
  * a trigger by its kind and what starts it, as core lists it.
  */
 export const subjectOf = (
-  { subject, trigger, workflowNames, connectionNames }: Permission,
+  { subject, trigger, workflowNames, connectionLabels }: Permission,
   directory: Directory
 ): string => {
   if (subject.type === "app") {
@@ -116,24 +137,41 @@ export const subjectOf = (
     return holderName(subject, workflowNames);
   }
   const kind = i18n._(kindLabels[trigger.kind]);
-  const what = triggerWords(trigger, connectionNames);
+  const id = trigger.connection?.connectionId;
+  const what = triggerDescription(trigger, {
+    accountName:
+      id === undefined
+        ? undefined
+        : connectionWords(id, connectionLabels, directory),
+  });
   return i18n._(msg`${kind} (${what})`);
 };
 
 /**
- * What it asks for: a workflow by its name; a connection by the name core
- * gave it, else by its ID.
+ * What it asks for: a workflow by its name; a connection by its account,
+ * or as core labelled it where the reader may not see that
+ * (`connectionWords`), and the part of it asked for.
  */
 export const objectOf = (
-  { object, actions, workflowNames, connectionNames, functionName }: Permission,
+  {
+    object,
+    actions,
+    workflowNames,
+    connectionLabels,
+    functionName,
+  }: Permission,
   directory: Directory
 ): string => {
   if (object.type === "connection") {
     const { connectionId, resource } = object;
-    const connection = connectionNames?.[connectionId] ?? connectionId;
+    const words = connectionWords(connectionId, connectionLabels, directory);
+    const connection =
+      connectionLabels?.[connectionId]?.kind === "named"
+        ? i18n._(msg`Connection ${ph({ connection: words })}`)
+        : words;
     return resource === undefined
-      ? i18n._(msg`Connection ${connection}`)
-      : i18n._(msg`Connection ${connection}, ${resource}`);
+      ? connection
+      : i18n._(msg`${ph({ connection })}, ${ph({ resource })}`);
   }
   if (object.type === "app" && object.function !== undefined) {
     // A workflow's permission on one function, by its ID, named by its
@@ -303,7 +341,6 @@ export const triggerStartOf = ({
   object,
   actions,
   workflowNames,
-  connectionNames,
 }: Permission):
   | { kind: TriggerKind; workflow: string; what: string }
   | undefined => {
@@ -317,15 +354,15 @@ export const triggerStartOf = ({
   return {
     kind: trigger.kind,
     workflow: workflowNames?.[object.workflowId] ?? object.workflowId,
-    what: triggerWords(trigger, connectionNames),
+    what: triggerDescription(trigger),
   };
 };
 
 /**
  * A trigger asking to start its workflow, by its kind and the workflow; a
  * webhook trigger by its source too (`triggerDescription`), as an admin
- * may have several. Core's request names no mailbox, and a connection
- * only to whoever may see it, so the others say no more.
+ * may have several. The others say no more: a connection trigger's own
+ * request to hear its connection says where it listens.
  */
 const startAskers = {
   email: msg({ message: "Email trigger for {workflow}" }),

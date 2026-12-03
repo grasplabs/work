@@ -1,5 +1,6 @@
-import type { Permission } from "@grasp-os/shared/permissions";
+import type { ConnectionLabel, Permission } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import {
   triggerEventsRequest,
   triggerStartRequest,
@@ -8,6 +9,8 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { permissionsOpenTo } from "../src/permissions-open.ts";
+import { grantPermission } from "../src/permissions.ts";
 import {
   deliverConnectorEvent,
   listenersOf,
@@ -109,6 +112,9 @@ const changedFor = async (person: Person) => {
       : []
   );
 };
+
+/** A connection core labels by `name`, its account. */
+const namedAs = (name: string): ConnectionLabel => ({ kind: "named", name });
 
 /** The trigger holding a permission, if a trigger does. */
 const triggerOf = ({ subject }: Pick<Permission, "subject">): string =>
@@ -457,7 +463,7 @@ describe("an independent workflow's triggers over /rpc", () => {
     }).toStrictEqual({ config, nextAt: null, listed: [trigger] });
   });
 
-  it("name a connector trigger's connection in its requests by its account, only to whoever connect lists that connection to", async () => {
+  it("label a connector trigger's connection in its requests as each reader may see it, and list them while connect is down", async () => {
     const owner = await personApi("builder");
     const [coBuilder, admin, outsider] = await Promise.all([
       personApi("builder"),
@@ -506,51 +512,104 @@ describe("an independent workflow's triggers over /rpc", () => {
         },
       });
     const [onOwn, onShared] = [await triggerOn(own), await triggerOn(shared)];
-    // Each request of these triggers `reader` sees, with the names core
-    // gave its connections.
-    const seenBy = async (reader: Person) => {
-      const listed = await reader.api.permissions.list();
-      return listed
+    const ours = (listed: Permission[]) =>
+      listed
         .filter(({ subject }) =>
           [onOwn.id, onShared.id].includes(triggerOf({ subject }))
         )
-        .map(({ subject, binding, connectionNames }) => ({
+        .map(({ subject, binding, connectionLabels }) => ({
           on: triggerOf({ subject }) === onOwn.id ? "own" : "shared",
           binding,
-          connectionNames,
+          connectionLabels,
         }))
         .toSorted(
           (one, other) =>
             one.on.localeCompare(other.on) ||
             one.binding.localeCompare(other.binding)
         );
-    };
-    const ownName = { [own]: ownAccount };
-    const sharedName = { [shared]: sharedAccount };
-    // What anyone sees who manages the triggers and isn't the owner: the
-    // shared mailbox by its account, the owner's own by nothing but its ID.
-    const managing = [
-      { on: "own", binding: "EVENTS", connectionNames: undefined },
-      { on: "own", binding: "START", connectionNames: undefined },
-      { on: "shared", binding: "EVENTS", connectionNames: sharedName },
-      { on: "shared", binding: "START", connectionNames: sharedName },
-    ];
+    // Each request of these triggers `reader` sees, with core's labels.
+    const seenBy = async (reader: Person) =>
+      ours(await reader.api.permissions.list());
+    // Each trigger's two requests, with `ownLabel` and `sharedLabel` for
+    // their connections (none: unlabelled).
+    const both = (ownLabel?: ConnectionLabel, sharedLabel?: ConnectionLabel) =>
+      (
+        [
+          ["own", own, ownLabel],
+          ["shared", shared, sharedLabel],
+        ] as const
+      ).flatMap(([on, id, label]) =>
+        ["EVENTS", "START"].map((binding) => ({
+          on,
+          binding,
+          connectionLabels: label === undefined ? undefined : { [id]: label },
+        }))
+      );
+    // Another person's own mailbox, by its owner, who asked: never by its
+    // account.
+    const owners = { kind: "personal", ownerUserId: owner.userId } as const;
+    const gone = { kind: "disconnected" } as const;
 
-    expect({
+    const before = {
       owner: await seenBy(owner),
       coBuilder: await seenBy(coBuilder),
       admin: await seenBy(admin),
       outsider: await seenBy(outsider),
+    };
+    await connectDb()
+      .prepare("UPDATE connections SET status = 'disconnected' WHERE id = ?")
+      .bind(shared)
+      .run();
+    const disconnected = {
+      owner: await seenBy(owner),
+      admin: await seenBy(admin),
+    };
+    // Connect down: the requests list, unlabelled, and are decided.
+    const down: Env = new Proxy(env, {
+      get: (target, key, receiver): unknown => {
+        if (key === "CONNECT") {
+          throw new Error("connect isn't answering");
+        }
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const deciding: Identity = {
+      userId: admin.userId,
+      email: `${admin.userId}@acme.test`,
+      name: "Admin",
+      role: "admin",
+      teams: [],
+      staff: false,
+      expiresAt: new Date(Date.UTC(2100, 0)).toISOString(),
+    };
+    const listedDown = await permissionsOpenTo(down, deciding);
+    const unreached = ours(listedDown);
+    const start = listedDown.find(
+      ({ subject, binding }) =>
+        triggerOf({ subject }) === onShared.id && binding === "START"
+    );
+    const granted = await grantPermission(down, deciding, start?.id, {
+      version: null,
+    });
+
+    expect({
+      before,
+      disconnected,
+      unreached,
+      granted: granted.status,
     }).toStrictEqual({
-      owner: [
-        { on: "own", binding: "EVENTS", connectionNames: ownName },
-        { on: "own", binding: "START", connectionNames: ownName },
-        { on: "shared", binding: "EVENTS", connectionNames: sharedName },
-        { on: "shared", binding: "START", connectionNames: sharedName },
-      ],
-      coBuilder: managing,
-      admin: managing,
-      outsider: [],
+      before: {
+        owner: both(namedAs(ownAccount), namedAs(sharedAccount)),
+        coBuilder: both(owners, namedAs(sharedAccount)),
+        admin: both(owners, namedAs(sharedAccount)),
+        outsider: [],
+      },
+      disconnected: {
+        owner: both(namedAs(ownAccount), gone),
+        admin: both(owners, gone),
+      },
+      unreached: both(),
+      granted: "active",
     });
   });
 

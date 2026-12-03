@@ -11,7 +11,7 @@ import {
 } from "@grasp-os/shared/ids";
 import type { GapAskedNotification } from "@grasp-os/shared/notifications";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import type { Permission } from "@grasp-os/shared/permissions";
+import type { ConnectionLabel, Permission } from "@grasp-os/shared/permissions";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -78,6 +78,7 @@ const requestOf = (id: string, name: string): Permission => ({
   revokedAt: null,
   requestedVia: null,
   chat: null,
+  connectionLabels: { invoices: { kind: "named", name: "invoices" } },
 });
 
 /**
@@ -179,6 +180,7 @@ const shown = async ({
   notLoaded = [],
   answers = taken,
   gapClosed = false,
+  people = new Map<string, string>(),
 }: {
   asked?: GapAskedNotification[];
   requests?: Permission[];
@@ -188,6 +190,8 @@ const shown = async ({
   answers?: Answers;
   /** Someone answered every Brain question just before: core refuses an answer. */
   gapClosed?: boolean;
+  /** The people the directory knows, by ID. */
+  people?: ReadonlyMap<string, string>;
 }) => {
   windowOf(width);
   let open = asked;
@@ -260,7 +264,7 @@ const shown = async ({
         state: "ready",
         data: {
           requests: pending,
-          directory: { people: new Map(), teams: new Map(), apps: new Map() },
+          directory: { people, teams: new Map(), apps: new Map() },
         },
       },
       decisions: { state: "ready", data: [] },
@@ -438,13 +442,15 @@ const startRequestOf = (id: string, title: string): Permission => {
 };
 
 /**
- * Connection trigger `id`'s request to hear mail at connection `id`,
- * which core names `account` where it gave the reader a name.
+ * Connection trigger `id`'s request to hear mail at connection `id`, as
+ * core labelled that connection for the reader (none: connect didn't
+ * answer).
  */
-const eventsRequestOf = (id: string, account?: string): Permission => {
+const eventsRequestOf = (id: string, label?: ConnectionLabel): Permission => {
   const connectionId = connectionIdSchema.parse(`connection-${id}`);
+  const { connectionLabels: _invoices, ...request } = requestOf(id, "EVENTS");
   return {
-    ...requestOf(id, "EVENTS"),
+    ...request,
     subject: {
       type: "trigger",
       triggerId: triggerIdSchema.parse(
@@ -462,11 +468,20 @@ const eventsRequestOf = (id: string, account?: string): Permission => {
       eventAction: "users.messages.list",
       eventDescription: null,
     },
-    ...(account === undefined
+    ...(label === undefined
       ? {}
-      : { connectionNames: { [connectionId]: account } }),
+      : { connectionLabels: { [connectionId]: label } }),
   };
 };
+
+/**
+ * The row and the question of a connection trigger's request to hear
+ * mail, its connection read as `where` (and `on`, as its object).
+ */
+const hearingAsked = (where: string, on = where) => ({
+  row: `Connection trigger (New mail in Microsoft 365, at ${where})`,
+  open: `Grant Connection trigger (New mail in Microsoft 365, at ${where}): users.messages.list on ${on}?`,
+});
 
 /** Two permission requests, the newer first in the list. */
 const twoRequests = (): Permission[] => [
@@ -753,26 +768,33 @@ describe("the inbox", () => {
     });
   });
 
-  it("names a connection trigger's connection by the account core gave it, in its row and its question, and by its ID where core gave none", async () => {
+  it("names a connection trigger's connection as core labelled it, in its row and its question, and never by its ID", async () => {
     await shown({
-      requests: [eventsRequestOf("1"), eventsRequestOf("2", "sales@acme.test")],
+      requests: [
+        eventsRequestOf("1", { kind: "named", name: "sales@acme.test" }),
+        eventsRequestOf("2", { kind: "personal", ownerUserId: "anna" }),
+        eventsRequestOf("3", { kind: "personal", ownerUserId: null }),
+        eventsRequestOf("4", { kind: "disconnected" }),
+        eventsRequestOf("5"),
+      ],
+      people: new Map([["anna", "Anna de Vries"]]),
     });
-    const named = { row: rowText("request:2"), open: panelTitle() };
-    await pressRow("request:1");
-
-    expect({
-      named,
-      unnamed: { row: rowText("request:1"), open: panelTitle() },
-    }).toStrictEqual({
-      named: {
-        row: "Connection trigger (New mail in Microsoft 365, at sales@acme.test)",
-        open: "Grant Connection trigger (New mail in Microsoft 365, at sales@acme.test): users.messages.list on Connection sales@acme.test?",
-      },
-      unnamed: {
-        row: "Connection trigger (New mail in Microsoft 365, at connection-1)",
-        open: "Grant Connection trigger (New mail in Microsoft 365, at connection-1): users.messages.list on Connection connection-1?",
-      },
-    });
+    const read = async (id: string) => {
+      await pressRow(`request:${id}`);
+      return { row: rowText(`request:${id}`), open: panelTitle() };
+    };
+    const seen = [];
+    for (const id of ["1", "2", "3", "4", "5"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one row after another
+      seen.push(await read(id));
+    }
+    expect(seen).toStrictEqual([
+      hearingAsked("sales@acme.test", "Connection sales@acme.test"),
+      hearingAsked("Anna de Vries's own account"),
+      hearingAsked("someone's own account"),
+      hearingAsked("a connection that was disconnected"),
+      hearingAsked("a connection"),
+    ]);
   });
 
   it.each(["Grant it", "Decline"])(
