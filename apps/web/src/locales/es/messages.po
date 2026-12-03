@@ -1427,6 +1427,10 @@ msgid "{removed} removed"
 msgstr "{removed} quitadas"
 
 #: src/workflows/canvas/canvas-comments.tsx
+msgid "{replies, plural, one {# reply} other {# replies}}"
+msgstr "{replies, plural, one {# respuesta} other {# respuestas}}"
+
+#: src/workflows/canvas/canvas-comments.tsx
 msgid "{replies, plural, one {Comment by {author} on {where}, # reply} other {Comment by {author} on {where}, # replies}}"
 msgstr "{replies, plural, one {Comentario de {author} en {where}, # respuesta} other {Comentario de {author} en {where}, # respuestas}}"
 

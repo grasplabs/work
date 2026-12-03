@@ -25,9 +25,11 @@ import {
 } from "@grasp-os/ui/components/toggle-group";
 import {
   ArrowUpIcon,
+  BuildingIcon,
   CheckIcon,
   CircleCheckIcon,
   Icon,
+  InboxIcon,
   LinkIcon,
   MapPinIcon,
   MessageCircleIcon,
@@ -136,6 +138,7 @@ export const useSampleThreads = (): CommentThread[] => {
       step: {
         title: t`When an invoice arrives`,
         app: { name: "Gmail", logo: GmailLogo },
+        icon: InboxIcon,
       },
       messages: [
         {
@@ -187,7 +190,11 @@ export const useSampleThreads = (): CommentThread[] => {
       x: 150,
       y: 300,
       resolved: false,
-      step: { title: t`Look the supplier up in Exact`, app: apps.exact },
+      step: {
+        title: t`Look the supplier up in Exact`,
+        app: apps.exact,
+        icon: BuildingIcon,
+      },
       messages: [
         {
           id: "sample-2-1",
@@ -1564,17 +1571,62 @@ const list = stylex.create({
     paddingInline: 0,
     listStyle: "none",
   },
-  // Variant b: each thread a card of its own, the cards apart.
-  cards: { rowGap: space[2] },
+  // Variant a: flat rows, a hairline between them; only the open one has a ground.
+  divided: {
+    borderBlockEndWidth: { default: size.hairline, ":last-child": 0 },
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
+  },
+  rowsFlat: { rowGap: 0 },
+  rowFlat: {
+    borderRadius: 0,
+    backgroundColor: { default: "transparent", ":active": colors.accentActive },
+  },
+  // Variant b: each thread a card of its own, the cards apart: the step in a band on top, who
+  // and the words, and the replies at the foot.
+  cards: { rowGap: space[3] },
   card: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "stretch",
+    padding: 0,
+    overflow: "hidden",
     borderWidth: size.hairline,
     borderStyle: "solid",
     borderColor: colors.border,
+    borderRadius: radius.lg,
     backgroundColor: {
       default: colors.card,
       ":hover": { default: null, [HOVER]: colors.accent },
       ":active": colors.accentActive,
     },
+  },
+  cardHead: {
+    paddingInline: space[4],
+    paddingBlock: space[2],
+    height: "auto",
+    borderBlockEndWidth: size.hairline,
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colors.border,
+  },
+  cardBody: {
+    display: "grid",
+    gridTemplateColumns: `${size.avatarXs} minmax(0, 1fr)`,
+    columnGap: space[3],
+    alignItems: "start",
+    padding: space[4],
+    paddingBlockEnd: space[3],
+  },
+  cardFoot: {
+    display: "flex",
+    alignItems: "center",
+    gap: space[2],
+    paddingInlineStart: `calc(${space[4]} + ${size.avatarXs} + ${space[3]})`,
+    paddingInlineEnd: space[4],
+    paddingBlockEnd: space[4],
+    color: colors.mutedForeground,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
   },
   // Variant c: a timeline per step, the step's name over a rail its threads hang on.
   group: {
@@ -1711,7 +1763,11 @@ const list = stylex.create({
     [iconVars.size]: size.iconSm,
   },
   placeName: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
-  placeMark: { display: "inline-flex", flexShrink: 0 },
+  placeMark: {
+    display: "inline-flex",
+    flexShrink: 0,
+    color: colors.mutedForeground,
+  },
   // The canvas stage's list panel, drawn on the board for the picture.
   sheet: {
     boxSizing: "border-box",
@@ -1792,15 +1848,11 @@ const RowWords = ({
   );
 };
 
-/** The step a thread lives on, small: its mark and name, or the canvas. */
+/** The step a thread lives on, small: its kind's plain icon and its name, or the canvas. Lists keep
+ * to plain icons; a brand's logo is for the cards on the canvas. */
 const Place = ({ step }: { step?: CommentStep }) => {
   const { t } = useLingui();
-  let mark = <Icon icon={MapPinIcon} />;
-  if (step?.app !== undefined) {
-    mark = <AppMark app={step.app} size="xs" />;
-  } else if (step?.icon !== undefined) {
-    mark = <Icon icon={step.icon} />;
-  }
+  const mark = <Icon icon={step?.icon ?? MapPinIcon} />;
   return (
     <>
       <span {...stylex.props(list.placeMark)}>{mark}</span>
@@ -1810,6 +1862,23 @@ const Place = ({ step }: { step?: CommentStep }) => {
     </>
   );
 };
+
+/** Who answered a thread, besides who started it: two faces at most. */
+const answeredOf = (thread: CommentThread) => {
+  const [first, ...rest] = thread.messages;
+  return [...new Set(rest.map((each) => each.author))]
+    .filter((name) => name !== first?.author)
+    .slice(0, 2);
+};
+
+/** The faces of who answered, overlapping. */
+const AnsweredFaces = ({ thread }: { thread: CommentThread }) => (
+  <span {...stylex.props(styles.faces)}>
+    {answeredOf(thread).map((name, index) => (
+      <Face avatar="2xs" key={name} name={name} tucked={index > 0} />
+    ))}
+  </span>
+);
 
 /** The replies at a row's end: the faces of who answered, two at most, and how many replies. */
 const Replies = ({ thread }: { thread: CommentThread }) => {
@@ -1829,18 +1898,83 @@ const Replies = ({ thread }: { thread: CommentThread }) => {
   if (rest.length === 0) {
     return null;
   }
-  const answered = [...new Set(rest.map((each) => each.author))]
-    .filter((name) => name !== first.author)
-    .slice(0, 2);
   return (
     <span {...stylex.props(list.end)}>
-      <span {...stylex.props(styles.faces)}>
-        {answered.map((name, index) => (
-          <Face avatar="2xs" key={name} name={name} tucked={index > 0} />
-        ))}
-      </span>
+      <AnsweredFaces thread={thread} />
       {rest.length}
     </span>
+  );
+};
+
+/** A thread as a card (variant b): the step in a band on top, who and the words, the replies at the foot. */
+const CardRow = ({
+  thread,
+  label,
+  open,
+  onOpen,
+}: {
+  thread: CommentThread;
+  label: string;
+  open: boolean;
+  onOpen: (id: string) => void;
+}) => {
+  const { t } = useLingui();
+  const ago = useShortAgo();
+  const [first] = thread.messages;
+  const last = thread.messages.at(-1);
+  if (first === undefined || last === undefined) {
+    return null;
+  }
+  const replies = thread.messages.length - 1;
+  let foot = null;
+  if (thread.resolved) {
+    foot = (
+      <span {...stylex.props(list.cardFoot)}>
+        <span {...stylex.props(styles.done)}>
+          <Icon icon={CheckIcon} />
+        </span>
+        {t`Resolved`}
+      </span>
+    );
+  } else if (replies > 0) {
+    foot = (
+      <span {...stylex.props(list.cardFoot)}>
+        <AnsweredFaces thread={thread} />
+        {t`${plural(replies, { one: "# reply", other: "# replies" })}`}
+      </span>
+    );
+  }
+  return (
+    <li>
+      <button
+        aria-current={open ? "true" : undefined}
+        aria-label={label}
+        onClick={() => {
+          onOpen(thread.id);
+        }}
+        type="button"
+        {...stylex.props(list.row, list.card, open && list.rowOpen)}
+      >
+        <span {...stylex.props(list.place, list.cardHead)}>
+          <Place step={thread.step} />
+        </span>
+        <span {...stylex.props(list.cardBody)}>
+          <span {...stylex.props(list.face)}>
+            <Face name={first.author} square />
+          </span>
+          <span {...stylex.props(list.body)}>
+            <span {...stylex.props(list.meta)}>
+              <span {...stylex.props(list.name)}>{first.author}</span>
+              <span {...stylex.props(list.time)}>
+                <time dateTime={last.time}>{ago(last.time)}</time>
+              </span>
+            </span>
+            <RowWords done={thread.resolved} text={first.text} />
+          </span>
+        </span>
+        {foot}
+      </button>
+    </li>
   );
 };
 
@@ -1902,14 +2036,11 @@ const Row = ({
     </>
   );
   if (look === "b") {
-    body = (
-      <>
-        {place}
-        {meta}
-        {words}
-      </>
+    return (
+      <CardRow label={label} onOpen={onOpen} open={open} thread={thread} />
     );
-  } else if (look === "c") {
+  }
+  if (look === "c") {
     body = (
       <>
         {meta}
@@ -1918,7 +2049,7 @@ const Row = ({
     );
   }
   return (
-    <li>
+    <li {...stylex.props(look === "a" && list.divided)}>
       <button
         aria-current={open ? "true" : undefined}
         aria-label={label}
@@ -1928,7 +2059,7 @@ const Row = ({
         type="button"
         {...stylex.props(
           list.row,
-          look === "b" && list.card,
+          look === "a" && list.rowFlat,
           look === "c" && list.rowBare,
           open && list.rowOpen
         )}
@@ -1991,7 +2122,13 @@ export const CommentsList = ({
   );
 
   let rows = (
-    <ol {...stylex.props(list.rows, look === "b" && list.cards)}>
+    <ol
+      {...stylex.props(
+        list.rows,
+        look === "a" && list.rowsFlat,
+        look === "b" && list.cards
+      )}
+    >
       {shown.map(row)}
     </ol>
   );
