@@ -162,7 +162,7 @@ const choiceAsks: {
   audiences: ConnectionAudienceSetting[];
   /** What a change of choices waits for before core answers it: nothing unless a test holds it. */
   saving: Promise<unknown>;
-  /** What a read of the choices waits for before it answers: nothing unless a test holds it. */
+  /** What a read of the choices waits for on its way back: nothing unless a test holds it. */
   held: Promise<unknown>;
 } = {
   sets: [],
@@ -360,8 +360,10 @@ const coreOf = (
         connectionId: string
       ): Promise<ConnectionToolChoice[]> => {
         choiceAsks.reads.push(connectionId);
+        // What core holds when asked; held on its way back.
+        const tools = chosenTools();
         await choiceAsks.held;
-        return chosenTools();
+        return tools;
       },
       setToolChoices: async (request: {
         connectionId: string;
@@ -1019,6 +1021,40 @@ describe("the Connectors pages, back from a sign-in", () => {
       picked: "Never",
       after: "Never",
       sets: ["c-linear"],
+    });
+  });
+
+  it("shows a change saved on a connection picked away from and back to while it saved, never the choices read before it landed", async () => {
+    await shown(`/connectors/connector:${linear.id}`, [
+      ownLinear,
+      sharedLinear,
+    ]);
+    const save = Promise.withResolvers<null>();
+    const early = Promise.withResolvers<null>();
+    choiceAsks.saving = save.promise;
+    const issues = () =>
+      wordsOf(control("What Grasp may do: Issues") ?? document.body);
+    await pick("What Grasp may do: Issues", "Write");
+    await pick("Connection shown", "acme · For the company");
+    // Back to the first while its change saves: a read of it asked now
+    // would answer what core had before the change, and slowly.
+    choiceAsks.held = early.promise;
+    await pick("Connection shown", "ada@example.com · Only you");
+    choiceAsks.held = Promise.resolve();
+    await act(async () => {
+      save.resolve(null);
+      await save.promise;
+    });
+    await settled();
+    await act(async () => {
+      early.resolve(null);
+      await early.promise;
+    });
+    await settled();
+
+    expect({ issues: issues(), sets: choiceAsks.sets.length }).toStrictEqual({
+      issues: "Write",
+      sets: 1,
     });
   });
 

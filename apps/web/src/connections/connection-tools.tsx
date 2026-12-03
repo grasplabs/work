@@ -69,6 +69,27 @@ const readChoices = async (
     signal
   );
 
+/**
+ * Runs `run` once all `queues` holds for connection `id` is done, in its
+ * place: a connection's changes and reads in turn, so a read never
+ * overtakes a change, nor one asked before a change answers after one
+ * asked after it. Another connection's go meanwhile.
+ */
+const inTurn = (
+  queues: Map<string, Promise<void>>,
+  id: string,
+  run: () => Promise<void>
+): void => {
+  const before = queues.get(id) ?? Promise.resolve();
+  queues.set(
+    id,
+    (async () => {
+      await before;
+      await run();
+    })()
+  );
+};
+
 /** What the card draws for a connector's or a suite's page. */
 export interface ConnectionTools {
   /** The tools in place of the catalog's, with their choices; none where they aren't read. */
@@ -403,22 +424,25 @@ export const useConnectionTools = ({
   const [read, setRead] = useState<
     Readonly<Record<string, Loaded<ConnectionToolChoice[]>>>
   >({});
-  // The changes made, in turn: each made once the one before it is done.
-  const queue = useRef(Promise.resolve());
+  // Each connection's changes and reads, in turn (`inTurn`).
+  const queues = useRef(new Map<string, Promise<void>>());
   useEffect(() => {
     const left = new AbortController();
     if (reading !== undefined) {
-      void (async () => {
+      inTurn(queues.current, reading, async () => {
+        if (left.signal.aborted) {
+          return;
+        }
         const tools = await readChoices(core, reading, left.signal);
         if (!left.signal.aborted) {
           setRead((had) => ({ ...had, [reading]: tools }));
         }
-      })();
+      });
     }
     return () => {
       left.abort();
     };
-  }, [core, reading]);
+  }, [core, queues, reading]);
   if (integration.source !== "connector" && integration.source !== "native") {
     return undefined;
   }
@@ -427,17 +451,16 @@ export const useConnectionTools = ({
   // the choices stay open meanwhile, and none is lost. Each is a choice
   // in full (Write, not "one more"), so the last one made is what stays.
   const changed = (make: (session: Session) => Promise<unknown>): void => {
-    const before = queue.current;
-    queue.current = (async () => {
-      await before;
+    if (reading === undefined) {
+      return;
+    }
+    inTurn(queues.current, reading, async () => {
       await change(make, (reason) => {
         toast.error(reason);
       });
-      if (reading !== undefined) {
-        const tools = await readChoices(core, reading);
-        setRead((had) => ({ ...had, [reading]: tools }));
-      }
-    })();
+      const tools = await readChoices(core, reading);
+      setRead((had) => ({ ...had, [reading]: tools }));
+    });
   };
   const picking = choosable.length + (blocks === undefined ? 0 : 1) > 1;
   const shown: ConnectionTools = {
