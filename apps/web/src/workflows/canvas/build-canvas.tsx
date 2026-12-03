@@ -125,6 +125,8 @@ const SPREAD_LONG = 64;
 const SPREAD_SHORT = 20;
 // What the toolbar and composer island cover of the stage's foot: cards stay above it.
 const ISLAND_ROOM = 200;
+// Kept between a card's pills and the first line or port at its top.
+const PILL_CLEAR = 16;
 // A line's name sits on the line, this far along it from its start.
 const NAME_AT = 48;
 
@@ -282,18 +284,14 @@ const styles = stylex.create({
     borderRadius: radius.full,
     cursor: "crosshair",
   },
-  // Above the card's top edge, past where lines come in at its top (they
-  // spread SPREAD_LONG apart from its middle).
-  flaw: {
+  // A card's pills: above it, flush with its left edge, side by side.
+  pills: {
     position: "absolute",
     insetBlockEnd: `calc(100% + ${space["1"]})`,
-    insetInlineStart: "calc(50% + 80px)",
-  },
-  // A card no line reaches has its badge at its top-right edge.
-  flawEnd: {
-    position: "absolute",
-    insetBlockEnd: `calc(100% + ${space["1"]})`,
-    insetInlineEnd: space["3"],
+    insetInlineStart: 0,
+    display: "flex",
+    gap: space["1"],
+    whiteSpace: "nowrap",
   },
   // A chosen step's settings, beside its card.
   settings: {
@@ -374,6 +372,8 @@ const styles = stylex.create({
 
 const place = stylex.create({
   at: (x: number, y: number) => ({ left: x, top: y }),
+  // Moved left, clear of what comes in at a card's top.
+  shift: (by: number) => ({ translate: `${String(-by)}px 0` }),
   // A card's or a slot's box, centred on its x.
   box: (width: number, height: number) => ({
     width,
@@ -802,6 +802,39 @@ const Lines = ({
   );
 };
 
+/** A card's pills, flush left above it, moved left only as far as keeps them clear of its top's lines. */
+const Pills = ({ room, children }: { room: number; children: ReactNode }) => {
+  const [wide, setWide] = useState(0);
+  return (
+    <span
+      ref={(node) => {
+        if (node !== null && node.offsetWidth !== wide) {
+          setWide(node.offsetWidth);
+        }
+      }}
+      {...stylex.props(
+        styles.pills,
+        place.shift(Math.max(0, wide + PILL_CLEAR - room))
+      )}
+    >
+      {children}
+    </span>
+  );
+};
+
+/** How far from each card's left edge its top is free: lines come in at its middle, and leave it spread. */
+const roomsOf = (board: Board): Map<string, number> => {
+  const starts = startsOf(board);
+  const rooms = new Map<string, number>();
+  for (const link of board.links) {
+    if (link.fromSide === "top") {
+      const along = CARD_W / 2 + (starts.get(link.id) ?? 0);
+      rooms.set(link.from, Math.min(rooms.get(link.from) ?? CARD_W / 2, along));
+    }
+  }
+  return rooms;
+};
+
 /** A card on the canvas: its step, how it stands, and why the workflow leaves it out. */
 const Card = ({
   card,
@@ -811,6 +844,7 @@ const Card = ({
   live,
   flaw,
   note,
+  room,
   onHover,
 }: {
   card: BoardCard;
@@ -821,6 +855,8 @@ const Card = ({
   flaw: Flaw | undefined;
   /** What it does when it fails, when that isn't a line of its own. */
   note: string | undefined;
+  /** How far from its left edge its top is free of lines and ports. */
+  room: number;
   onHover: (id: string | null) => void;
 }) => {
   const { t } = useLingui();
@@ -829,20 +865,21 @@ const Card = ({
     merge: t`Two lines lead in`,
     loop: t`Loops back`,
   };
-  let badge: ReactNode = null;
+  const pills: ReactNode[] = [];
   if (flaw !== undefined) {
-    badge = (
+    pills.push(
       <Badge
+        key="flaw"
         size="sm"
-        style={flaw === "loose" ? styles.flawEnd : styles.flaw}
         variant={flaw === "loose" ? "secondary" : "warning"}
       >
         {flawWords[flaw]}
       </Badge>
     );
-  } else if (note !== undefined) {
-    badge = (
-      <Badge size="sm" style={styles.flaw} variant="secondary">
+  }
+  if (note !== undefined) {
+    pills.push(
+      <Badge key="note" size="sm" variant="secondary">
         {note}
       </Badge>
     );
@@ -869,7 +906,7 @@ const Card = ({
       )}
     >
       <CompactCard step={step} />
-      {badge}
+      {pills.length === 0 ? null : <Pills room={room}>{pills}</Pills>}
     </button>
   );
 };
@@ -1205,6 +1242,7 @@ export const BuildCanvas = () => {
   // What is drawn: the board with a carried card where the pointer holds it.
   const shown = shownOf(board, hold);
   const drawn = drawnOf(shown);
+  const rooms = roomsOf(shown);
   const live = liveOf(run, order);
   const bottom = Math.max(...shown.cards.map((card) => card.y + CARD_H));
   const tail = tailOf(board);
@@ -1604,6 +1642,7 @@ export const BuildCanvas = () => {
               live={live === card.id}
               note={noteOf(card)}
               onHover={setHovered}
+              room={rooms.get(card.id) ?? CARD_W / 2}
               step={viewOf(card)}
             />
           ))}
