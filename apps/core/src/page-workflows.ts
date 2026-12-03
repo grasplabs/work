@@ -1524,7 +1524,7 @@ const sent = async (
       env,
       maySendSql(env, asking, resolved.alias, workflowId)
     ))
-      ? await admitRunEvent(env, delivery, true)
+      ? await admitRunEvent(env, delivery, asking.app)
       : await refuse(workflowResourceErrors.create("workflow.event_denied"));
   } catch (error) {
     // Every send refused, the grant's or the run's inbox's, is recorded

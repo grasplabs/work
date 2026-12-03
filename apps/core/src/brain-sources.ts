@@ -6,7 +6,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { holdsOutsideData } from "./app-provenance.ts";
 import { auditedBatch, outboxedWhere } from "./audit-outbox.ts";
 import { memberRole } from "./auth/identity.ts";
 import {
@@ -91,14 +90,15 @@ import { readAnything } from "./workflows/run-evidence.ts";
 //   only how it ended, never what it returned: the Brain never holds a
 //   second copy of what it read, which would outlive that source being
 //   narrowed or erased, or a person's erasure (GRA-1731, GRA-1996). So
-//   does a run whose workflow may hold what came from outside the company
-//   (app-provenance.ts `holdsOutsideData`: a connection it, or what feeds
-//   it, was ever granted, read or not, kept or not; or a message to an
-//   email trigger's address, or a webhook's, from anyone): recalled into
-//   its person's chats, a third party's words would read as the
-//   company's own, where the Brain's own copy of a connection's data is
-//   keyed to that connection and named as outside data (code-mode.ts
-//   `describeRun`).
+//   does a run that took in what came from outside the company, or whose
+//   kept state came from one that did (`readAnything` too: a read through
+//   a connection, kept or not; an answer of an App that may hold such
+//   data; an event from outside; a start by a trigger that isn't a
+//   schedule, a mail to an email trigger's address or a webhook's body
+//   from anyone): recalled into its person's chats, a third party's words
+//   would read as the company's own, where the Brain's own copy of a
+//   connection's data is keyed to that connection and named as outside
+//   data (code-mode.ts `describeRun`).
 //
 // - A turn of a person's own chat (`chat:<person>/<chat>/<answer>`), in
 //   their own store alone, in its chat's group (brain-next-origins.ts):
@@ -185,12 +185,11 @@ const runOfId = async (env: Env, id: string): Promise<Handed> => {
   ) {
     return { kind: "gone", skipped: "past_retention" };
   }
-  const [{ result, error }, read, outside] = await Promise.all([
+  const [{ result, error }, read] = await Promise.all([
     resultOf(env, row),
     readAnything(env, row.id),
-    holdsOutsideData(env, row.workflowResourceId),
   ]);
-  const returned = read || outside ? undefined : result;
+  const returned = read ? undefined : result;
   // How it ended, and a failure by its code alone, which the run's row
   // keeps: the same text whether the engine still answers or not.
   const ending = [

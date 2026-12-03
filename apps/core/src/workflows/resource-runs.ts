@@ -209,6 +209,12 @@ export interface RunAdmission {
    * it sits there (quotas.ts, `admitInLineage`). None for the root of its own.
    */
   lineage?: { rootRunId: string; depth: number };
+  /**
+   * Whether what started it may hold what came from outside the company
+   * (an App that may: run-evidence.ts `markOutsideData`): then it is
+   * marked so as it is admitted.
+   */
+  outsideData?: boolean;
 }
 
 /**
@@ -261,6 +267,11 @@ export const runAdmitted = (db: DrizzleD1Database, run: RunAdmission) =>
         ),
         failedTask: sql<null>`NULL`.as("failed_task"),
         capturedAt: sql<null>`NULL`.as("captured"),
+        outsideDataAt: sql<
+          number | null
+        >`${run.outsideData === true ? run.createdAt : null}`.as(
+          "outside_data"
+        ),
       })
       .from(sql`(SELECT 1)`)
       .where(

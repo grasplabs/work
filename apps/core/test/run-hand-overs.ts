@@ -1,9 +1,11 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { vi } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { readSourceVersionAs, workBrain } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+import { clock } from "../src/clock.ts";
 
 // What the Brain keeps of a workflow run that ended (brain-sources.ts
 // `runOfId`), for the tests that read it back.
@@ -28,23 +30,37 @@ export const keptOf = async (
 };
 
 /**
- * What the Brain keeps of run `runId` for `personId`, once its hand-over
- * landed: core's clock, which a delivered mail arms, runs the same drain
- * and hand-over beside the test's, and holds the hand-over while its own
- * attempt runs.
+ * Core's clock stopped: its alarm cleared, so it starts none of its tasks
+ * again, and none it started still running, the Brain's hand-overs
+ * among them, which hold what they work on while they run. Read from the
+ * clock's own record of its tasks, as its tests settle it.
+ */
+const clockStopped = async (): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      await runInDurableObject(clock(env), async (_, state) => {
+        await state.storage.deleteAlarm();
+      });
+      const tasks = await clock(env).tasks();
+      expect(
+        tasks.filter(({ runningSince }) => runningSince !== null)
+      ).toStrictEqual([]);
+    },
+    { timeout: 30_000, interval: 50 }
+  );
+};
+
+/**
+ * What the Brain keeps of run `runId` for `personId`, once handed over
+ * with core's clock stopped: a request (a delivered mail among them)
+ * arms the clock, whose own hand-over would otherwise hold the run's
+ * while it runs.
  */
 export const keptOnceHandedOver = async (
   personId: string,
   runId: string
-): Promise<string> =>
-  await vi.waitFor(
-    async () => {
-      await handedOver();
-      const kept = await keptOf(personId, runId);
-      if (kept === undefined) {
-        throw new Error(`Run ${runId} is not handed over yet`);
-      }
-      return kept;
-    },
-    { timeout: 30_000, interval: 100 }
-  );
+): Promise<string | undefined> => {
+  await clockStopped();
+  await handedOver();
+  return await keptOf(personId, runId);
+};

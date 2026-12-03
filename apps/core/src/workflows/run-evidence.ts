@@ -9,7 +9,9 @@ import {
   runBrainMemories,
   runBrainVersions,
   runStateWriters,
+  triggerResources,
   workflowResourceRuns,
+  workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 
@@ -201,7 +203,14 @@ export const erasedChatPin = {
  * that it kept a read through a connection in its person's own store
  * (`markCaptured`, GRA-1828). What it returned may then copy what can
  * later be erased or narrowed, so the Brain keeps only how it ended
- * (brain-sources.ts, GRA-1996). One statement.
+ * (brain-sources.ts, GRA-1996). So too when it, or a run whose kept
+ * state it started from, took in what came from outside the company:
+ * marked as it came in (`markOutsideData`), or started by a trigger that
+ * isn't a schedule (a mail to an email trigger's address, a webhook's
+ * body, a connector's event: its receipt names the trigger, which keeps
+ * its kind once deleted; one no longer found counts too). Its result may
+ * then carry a third party's words, which the Brain would hand on to its
+ * person's chats as the company's own. One statement.
  */
 export const readAnything = async (
   env: Env,
@@ -213,7 +222,10 @@ export const readAnything = async (
       SELECT (EXISTS (SELECT 1 FROM run_brain_versions WHERE run_id IN (SELECT id FROM read_by))
       OR EXISTS (SELECT 1 FROM run_brain_memories WHERE run_id IN (SELECT id FROM read_by))
       OR EXISTS (SELECT 1 FROM run_chat_sources WHERE run_id IN (SELECT id FROM read_by))
-      OR EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} = ${runId} AND ${workflowResourceRuns.capturedAt} IS NOT NULL)) AS read`
+      OR EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} = ${runId} AND ${workflowResourceRuns.capturedAt} IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} IN (SELECT id FROM read_by) AND ${workflowResourceRuns.outsideDataAt} IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM ${workflowStartReceipts} WHERE ${workflowStartReceipts.id} IN (SELECT id FROM read_by) AND ${workflowStartReceipts.invokerType} = 'trigger'
+        AND NOT EXISTS (SELECT 1 FROM ${triggerResources} WHERE ${triggerResources.id} = ${workflowStartReceipts.invokerId} AND ${triggerResources.kind} = 'schedule'))) AS read`
   );
   return row?.read === 1;
 };
@@ -245,6 +257,26 @@ export const markCaptured = async (env: Env, runId: string): Promise<void> => {
     .update(workflowResourceRuns)
     .set({
       capturedAt: sql`coalesce(${workflowResourceRuns.capturedAt}, ${Date.now()})`,
+    })
+    .where(eq(workflowResourceRuns.id, runId));
+};
+
+/**
+ * Marks run `runId` as one that took in what came from outside the
+ * company (`readAnything`): before a read through a connection is made,
+ * and before an App's answer or an event from outside reaches it, so
+ * the mark is kept before anything it brought can be. Set once, by this
+ * act alone; a run whose row takes no change (it ended) takes in nothing
+ * more either.
+ */
+export const markOutsideData = async (
+  env: Env,
+  runId: string
+): Promise<void> => {
+  await drizzle(env.DB)
+    .update(workflowResourceRuns)
+    .set({
+      outsideDataAt: sql`coalesce(${workflowResourceRuns.outsideDataAt}, ${Date.now()})`,
     })
     .where(eq(workflowResourceRuns.id, runId));
 };

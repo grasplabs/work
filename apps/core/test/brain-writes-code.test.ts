@@ -10,7 +10,7 @@ import {
 } from "../../../packages/brain-next/test/export-reads.ts";
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
-import { holdingsOf, holdsAnySource } from "../src/app-provenance.ts";
+import { holdingsOf, sourceHeld } from "../src/app-provenance.ts";
 import { removeApp } from "../src/app-removal.ts";
 import { resetAppData } from "../src/app-schema.ts";
 import { setArchived } from "../src/app-status.ts";
@@ -50,6 +50,7 @@ import {
   teamOf,
 } from "./brain-writing-app.ts";
 import type { App, Member } from "./brain-writing-app.ts";
+import { triggerFed } from "./outside-fed.ts";
 import { failure as failureOf, person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -537,12 +538,12 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       found: idsOf(await onPage(app, ada, "find", { name })),
       // It declares no recall, yet holds the Brain: it takes no guests
       // (guest-apps.test.ts holds a guest to that).
-      takesNoGuests: await holdsAnySource(env, app.app),
+      held: await sourceHeld(env, app.app),
     }).toStrictEqual({
       agent: { failed: "permission.brain_write_caller" },
       codeMode: { failed: "permission.brain_write_caller" },
       found: [],
-      takesNoGuests: true,
+      held: "company",
     });
   });
 
@@ -624,7 +625,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
     });
   });
 
-  it("writes only while everything the App can reach is everyone's: a team's part of the Brain, a personal connection, a shared one only a team's audience holds and another App each refuse, for good", async () => {
+  it("writes only while everything the App can reach is everyone's: a team's part of the Brain, a personal connection, a shared one only a team's audience holds, another App and what anyone outside writes to each refuse, for good", async () => {
     const admin = await person("admin");
     const ada = await signedIn(await person("builder"));
     const team = await teamOf(ada);
@@ -637,6 +638,10 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
     const everyoneShared = await appOf(ada, admin);
     // One reaching an App that can't be placed.
     const cantPlace = await appOf(ada, admin);
+    // One a workflow calls that mail to an email trigger's address
+    // starts: anyone outside may write what it keeps.
+    const mailed = await appOf(ada, admin);
+    const { workflow: intake } = await triggerFed(admin, "email");
     // A personal connection, granted and then revoked: it still counts.
     const connection = `connection-mailbox-${unique()}`;
     const now = Date.now();
@@ -690,6 +695,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       grant("workflow", workflow, "app", reached.app, ["call"]),
       grant("app", cantPlace.app, "workflow", unplaced, ["start"]),
       grant("workflow", unplaced, "app", crypto.randomUUID(), ["call"]),
+      grant("workflow", intake, "app", mailed.app, ["call"]),
     ]);
 
     const tried = async (app: App) =>
@@ -703,6 +709,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       // Everyone's: written.
       everyoneShared: entityOf(await tried(everyoneShared)) !== "",
       cantPlace: await tried(cantPlace),
+      mailed: await tried(mailed),
     }).toStrictEqual({
       teamBrain: { failed: "permission.brain_write_reach" },
       mailbox: { failed: "permission.brain_write_reach" },
@@ -711,6 +718,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       teamShared: { failed: "permission.brain_write_reach" },
       everyoneShared: true,
       cantPlace: { failed: "permission.brain_write_unplaced" },
+      mailed: { failed: "permission.brain_write_reach" },
     });
   });
 

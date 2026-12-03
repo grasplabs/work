@@ -52,6 +52,7 @@ import type {
   FrozenCatalogBinding,
 } from "./resource-authority.ts";
 import { requireResourceRunEvidenceReadable } from "./resource-reads.ts";
+import { markOutsideData } from "./run-evidence.ts";
 import {
   attachRunFiles,
   callFiles,
@@ -657,6 +658,10 @@ const callConnector = async (
   onFiles(attached.detail);
   const { input } = attached;
   const connectionId = connectionIdSchema.parse(row.objectId);
+  // Whatever it answers is a third party's: the run is marked before it
+  // is asked, so it hands the Brain only how it ended (run-evidence.ts),
+  // kept or not, read or write.
+  await markOutsideData(env, run.runId);
   const result = await runStubCall(
     env,
     // Refused at once, before any check, for a key other than the step's.

@@ -79,9 +79,8 @@ const brainRead = async (
       env,
       {
         ...caller,
-        keep: async (pack) => {
+        keep: (pack) => {
           noteRecalled(sources, pack.items);
-          await Promise.resolve();
         },
       },
       args[0]
@@ -95,9 +94,8 @@ const brainRead = async (
       env,
       {
         ...caller,
-        keep: async (restsOn) => {
+        keep: (restsOn) => {
           noteRecalled(sources, restsOn.versions);
-          await Promise.resolve();
         },
         ...(appUsers === undefined ? {} : { appUsers }),
       },
@@ -178,7 +176,7 @@ export const brainAdapter: ResourceAdapter<"brain"> = {
  * never gets here: it is refused before anything else. The App is marked
  * (`brain_default_reads`), for good, before anything is read: from then
  * on it takes no guests, as a granted App
- * (app-provenance.ts `holdsAnySource`). A mark that can't be written
+ * (app-provenance.ts `sourceHeld`). A mark that can't be written
  * refuses the read.
  */
 export const brainByDefault = (

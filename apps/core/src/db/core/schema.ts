@@ -2080,7 +2080,7 @@ export const runLineageChildren = sqliteTable("run_lineage_children", {
  * (resource-brain.ts, GRA-2218), from the first such read on: written
  * before what it read is handed over, never removed, as what it read may
  * stay in its data. Counted as a grant to read the Brain is
- * (app-provenance.ts `holdsAnySource`): such an App takes no guests.
+ * (app-provenance.ts `sourceHeld`): such an App takes no guests.
  * `subject_type` leaves room for a workflow's.
  */
 export const brainDefaultReads = sqliteTable(
@@ -4239,6 +4239,15 @@ export const workflowResourceRuns = sqliteTable(
      * would outlive the capture's erasure. Null for a run that kept none.
      */
     capturedAt: timestamp("captured_at"),
+    /**
+     * When it first took in what came from outside the company
+     * (run-evidence.ts `markOutsideData`): a read through a connection,
+     * an answer of an App that may hold such data, or an event from
+     * outside. Set before what came in reaches the run; such a run hands
+     * over only how it ended (`readAnything`). Null for a run that took
+     * in none.
+     */
+    outsideDataAt: timestamp("outside_data_at"),
   },
   (table) => [
     // A workflow's runs that haven't ended, for its deletion check.

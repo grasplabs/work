@@ -27,7 +27,7 @@ import { revocationsOf, tellKept } from "./access-revocations.ts";
 import { appsBuiltBy } from "./app-access.ts";
 import {
   hasSources,
-  holdsAnySource,
+  sourceHeld,
   readerOf,
   sourcesOf,
   unreadableBy,
@@ -351,8 +351,9 @@ const requireReadable = async (
 
 /**
  * Refuses sharing `app` with a guest, whoever shares it, when the App
- * holds any source (`holdsAnySource`, GRA-2235), with
- * `app.guest_sources`; the refusal is audited. The same rule holds on
+ * holds any source (`sourceHeld`, GRA-2235): with `app.guest_sources`
+ * for the company's data, or `app.guest_outside` for only what anyone
+ * outside sent it; the refusal is audited. The same rule holds on
  * each of the guest's requests (app-access.ts `requireAppRole`).
  */
 const requireGuestShareable = async (
@@ -361,9 +362,11 @@ const requireGuestShareable = async (
   app: App,
   member: NewSubjectMember
 ): Promise<void> => {
-  if (!(await holdsAnySource(env, app.id))) {
+  const held = await sourceHeld(env, app.id);
+  if (held === undefined) {
     return;
   }
+  const reason = held === "company" ? "app.guest_sources" : "app.guest_outside";
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     outboxed(db, {
@@ -374,11 +377,11 @@ const requireGuestShareable = async (
         memberType: member.type,
         member: member.id,
         role: member.role,
-        reason: "app.guest_sources",
+        reason,
       },
     }),
   ]);
-  throw appErrors.create("app.guest_sources");
+  throw appErrors.create(reason);
 };
 
 /** Whom an App is shared with, in the order they were shared or changed. */

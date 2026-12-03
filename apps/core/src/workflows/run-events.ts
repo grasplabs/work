@@ -1,5 +1,6 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import {
   workflowEventTypeSchema,
@@ -8,6 +9,7 @@ import {
 import { decode } from "@grasp-os/workerflow/codec";
 import { z } from "zod";
 
+import { holdsOutsideData } from "../app-provenance.ts";
 import { runEngine } from "./engine.ts";
 import { acceptedEventData, pinnedEventDataOf } from "./event-contracts.ts";
 import {
@@ -21,6 +23,7 @@ import type { StoredEvent } from "./event-envelopes.ts";
 import { quotaLimits } from "./quotas.ts";
 import { callingRunOf, requireCallAuthority } from "./resource-authority.ts";
 import { runOf } from "./resource-runs.ts";
+import { markOutsideData } from "./run-evidence.ts";
 
 // Events into a run's inbox (platform specification 13.5, 10.4.6, 14.3):
 // what a JSON workflow's `listen` task takes. Every event is admitted for
@@ -260,11 +263,11 @@ export const admitRunEvent = async (
   env: Env,
   delivery: RunEventDelivery,
   /**
-   * Whether an App sends it (a page's `send`, a mutation's
+   * The App that sends it, if one does (a page's `send`, a mutation's
    * `ctx.sendEvent`): then only a type its binding's contract lets a page
    * send (`pinnedEventDataOf`), whatever the App's release declares.
    */
-  sentByApp = false
+  sentBy?: AppId
 ): Promise<AdmittedEvent> => {
   const parsed = deliverySchema.safeParse(delivery);
   if (!parsed.success) {
@@ -287,7 +290,7 @@ export const admitRunEvent = async (
     env,
     run,
     event,
-    sentByApp
+    sentBy !== undefined
   );
   try {
     await requireCallAuthority(env, run, binding);
@@ -307,6 +310,14 @@ export const admitRunEvent = async (
   // lineage's root.
   if (Date.now() - row.createdAt.getTime() >= quotaLimits(env).workflowAgeMs) {
     throw workflowResourceErrors.create("workflow.event_refused");
+  }
+  // What anyone outside sent (a reply to the run's mail, a webhook
+  // source's event), or what an App that may hold such data sent, marks
+  // the run before the engine takes it: it then hands the Brain only how
+  // it ended (run-evidence.ts). What an App holding none sent is the
+  // company's own.
+  if (sentBy === undefined || (await holdsOutsideData(env, sentBy))) {
+    await markOutsideData(env, event.runId);
   }
   const id = await eventIdOf(event);
   const stored: StoredEvent = {

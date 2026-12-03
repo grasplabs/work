@@ -121,7 +121,19 @@ const searching = async (
   by: Identity,
   admin: Identity,
   connectionId: string,
-  { token, timeout }: { token?: string; timeout?: `${number} seconds` } = {}
+  {
+    token,
+    timeout,
+    only,
+    status = "search.messages[0]",
+  }: {
+    token?: string;
+    timeout?: `${number} seconds`;
+    /** When its run searches, as an expression; always if not given. */
+    only?: string;
+    /** What its run's `status` ends as, as an expression. */
+    status?: string;
+  } = {}
 ) => {
   const key = `mail-search-${unique()}`;
   await publishCatalogContract(env, admin, {
@@ -150,9 +162,10 @@ const searching = async (
           query: { $expr: token === undefined ? "args.who" : "params.token" },
         },
         ...(timeout === undefined ? {} : { timeout }),
+        ...(only === undefined ? {} : { if: { $expr: only } }),
       },
     ],
-    status: "search.messages[0]",
+    status,
   });
   if (token !== undefined) {
     await setWorkflowParams(env, by, workflow.id, {
@@ -625,6 +638,44 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       // Brain keeps only how it ended, never a copy that would reach
       // Ada's chats unmarked.
       handedOver: "Workflow run completed.",
+    });
+  });
+
+  it("hands the Brain what a run that called no connection returned, credentials redacted, though its workflow holds a grant on one", async () => {
+    const [admin, ada] = await Promise.all([
+      person("admin"),
+      person("builder"),
+    ]);
+    const marker = markerOf();
+    const secret = `hunter${markerOf()}`;
+    const shared = await ownMail(undefined, [`The team's quote ${marker}`]);
+    // Its runs search only when asked to: this one isn't, and ends with
+    // its input, a credential in it.
+    const { workflow, serving } = await searching(ada, admin, shared.id, {
+      only: 'args.who === "search"',
+      status: "args.who",
+    });
+    const runId = await startedAs(
+      serving,
+      { type: "person", person: ada },
+      workflow.id,
+      `${marker} password=${secret}`
+    );
+    const end = endOf(await ended(ada, workflow.id, runId));
+    await handedOver();
+    const handed = (await keptOf(ada.userId, runId)) ?? "";
+
+    expect({
+      end: end.status,
+      handedOver: {
+        result: handed.includes(marker),
+        secret: handed.includes(secret),
+      },
+    }).toStrictEqual({
+      end: "completed",
+      // Nothing from outside reached this run: what it returned is handed
+      // over, redacted, whatever its workflow may read in other runs.
+      handedOver: { result: true, secret: false },
     });
   });
 });

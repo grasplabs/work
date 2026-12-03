@@ -19,6 +19,7 @@ import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive, restoredAndPublished } from "./live-version.ts";
+import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import {
   moduleOf,
   newerEngine,
@@ -26,6 +27,7 @@ import {
   refusedAs,
 } from "./sealed-run-harness.ts";
 import { refusal, signedInApi, unique } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A grasp-workflow/2 workflow calling an App's functions through
@@ -331,6 +333,46 @@ describe("a workflow calling an App's functions", () => {
       halfway: { status: "failed", code: "workflow.call_denied" },
       granted: { status: "completed", titles: ["First", "Second"] },
     });
+  });
+
+  it("hands the Brain what a run returned from an App holding nothing, and only how a run ended once the App may hold a connection's data", async () => {
+    const { builder, acting, app, workflow, create, titles } = await setUp();
+    await publishDefinition(
+      env,
+      acting,
+      workflow.id,
+      writingNotes(app, create, titles)
+    );
+    await requestGranted(idp, builder, callRequest(workflow.id, app, create));
+    await requestGranted(idp, builder, callRequest(workflow.id, app, titles));
+    const runOf = async (title: string) => {
+      const { runId } = await builder.api.workflowResources.start(workflow.id, {
+        expected: 1,
+        args: { title },
+        key: unique(),
+      });
+      await ended(builder, workflow.id, runId);
+      return runId;
+    };
+    const before = await runOf(`Before ${unique()}`);
+    // The App is granted a connection: what it answers may now hold a
+    // third party's words, read or not.
+    await storedGrant(
+      { type: "app", id: app },
+      { type: "connection", id: `connection-${unique()}` },
+      ["mail.search"],
+      `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`
+    );
+    const after = await runOf(`After ${unique()}`);
+    const [keptBefore, keptAfter] = [
+      await keptOnceHandedOver(builder.userId, before),
+      await keptOnceHandedOver(builder.userId, after),
+    ];
+
+    expect({
+      before: keptBefore?.startsWith("Workflow run completed.\n\n{"),
+      after: keptAfter,
+    }).toStrictEqual({ before: true, after: "Workflow run completed." });
   });
 
   it("keeps calling the same function after the App renamed it", async () => {
