@@ -9,6 +9,7 @@
 import { runInDurableObject } from "cloudflare:test";
 
 import type { Onboarding } from "../src/onboarding/store.ts";
+import { holdAlarmOf } from "./interview-link.ts";
 
 /** A store, as a test reaches it. */
 type Store = DurableObjectStub<Onboarding>;
@@ -149,9 +150,14 @@ export const deliverUntil = async (
 
 /**
  * Queues the links of a roster of `size` people at once, as a store
- * releases a roster's: one team, the interviews open since yesterday.
+ * releases a roster's: one team, the interviews open since yesterday. The
+ * store's own alarm is held first, so the test alone sends its mail:
+ * saving the roster sets the alarm half a second on, and on a slow runner
+ * it went off amid the test and sent the admin's update too, on the days
+ * one goes (Mondays and Thursdays).
  */
 export const releaseRoster = async (store: Store, size: number) => {
+  await holdAlarmOf(store);
   const by = { type: "system" } as const;
   const yesterday = new Date(Date.now() - 86_400_000).toISOString();
   await store.saveRoster(

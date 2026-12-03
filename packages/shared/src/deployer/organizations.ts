@@ -218,6 +218,8 @@ export interface ClientSetup {
   moreReleases: boolean;
   /** The release it should run (apps/admin/src/rollout/desired.ts); null while its channel has none. */
   target: string | null;
+  /** Whether that release needs a newer admin: it waits until the admin is updated. */
+  targetWaitsForAdmin: boolean;
   /**
    * Where it stands in its channel's rollout, its row as Platform shows
    * it (no place in line: that takes its whole channel); null for one not

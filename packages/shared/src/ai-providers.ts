@@ -319,13 +319,14 @@ export const aiProviderHost = (provider: AiProviderId): string | undefined => {
 
 /**
  * The host Grasp's own key for a provider goes to where it isn't the
- * provider's usual one: its EU data residency host, for OpenAI and
- * ElevenLabs. Grasp's own features always go there, in the EU whatever
- * the deployment: keeping them there is Grasp's to do.
+ * provider's usual one: its EU data residency host, for OpenAI. Grasp's
+ * own features there always go to it, in the EU whatever the deployment:
+ * keeping them there is Grasp's to do. ElevenLabs isn't here: Grasp's
+ * ElevenLabs workspace has no EU data residency, so Stephen's voice and
+ * his agent are on its usual host (`usualHosts`) on every deployment.
  */
 const platformHosts: Readonly<Partial<Record<AiProviderId, string>>> = {
   openai: "eu.api.openai.com",
-  elevenlabs: "api.eu.residency.elevenlabs.io",
 };
 
 /** Where a platform feature's requests go on Grasp's own key, and where that is. */
@@ -338,11 +339,10 @@ export interface PlatformRoute {
 }
 
 /**
- * A provider's usual host, outside the EU, for a provider whose platform
- * features may be sent there for testing (`usualHostProviders`): OpenAI
- * and ElevenLabs, whose EU data residency hosts take only keys of an
- * account or project that has EU residency. A provider not named here
- * always goes to its platform host.
+ * A provider's usual host, outside the EU: where OpenAI's platform
+ * features may be sent for testing (`usualHostProviders`), as its EU data
+ * residency host takes only keys of a project that has EU residency; and
+ * where ElevenLabs's always go (`platformHosts`).
  */
 const usualHosts: Readonly<Partial<Record<AiProviderId, string>>> = {
   openai: "api.openai.com",
@@ -395,7 +395,9 @@ export const platformRouteOf = (
       whereItRuns: `${aiProviders[provider].label}, European Union`,
     };
   }
-  const host = aiProviderHost(provider);
+  // A provider with no host of its own for an organization's key, such as
+  // ElevenLabs, goes to its usual host on Grasp's.
+  const host = aiProviderHost(provider) ?? usualHosts[provider];
   return host === undefined
     ? undefined
     : {
