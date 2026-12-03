@@ -371,6 +371,12 @@ const pressRow = async (id: string) => {
   await settle();
 };
 
+/** What the row of item `id` says. */
+const rowText = (id: string): string =>
+  document.querySelector(
+    `ul[aria-label='What waits on you'] a[href$='item=${encodeURIComponent(id)}']`
+  )?.textContent ?? "";
+
 const asked = /Who [^?]+\?/u;
 const placed = /\d of \d/u;
 
@@ -428,6 +434,37 @@ const startRequestOf = (id: string, title: string): Permission => {
       eventDescription: null,
     },
     workflowNames: { [workflow]: title },
+  };
+};
+
+/**
+ * Connection trigger `id`'s request to hear mail at connection `id`,
+ * which core names `account` where it gave the reader a name.
+ */
+const eventsRequestOf = (id: string, account?: string): Permission => {
+  const connectionId = connectionIdSchema.parse(`connection-${id}`);
+  return {
+    ...requestOf(id, "EVENTS"),
+    subject: {
+      type: "trigger",
+      triggerId: triggerIdSchema.parse(
+        `55555555-5555-4555-8555-55555555555${id}`
+      ),
+    },
+    object: { type: "connection", connectionId },
+    actions: ["users.messages.list"],
+    trigger: {
+      kind: "connector",
+      schedule: null,
+      event: "m365.mail.received",
+      connection: { connectionId, resource: null },
+      source: null,
+      eventAction: "users.messages.list",
+      eventDescription: null,
+    },
+    ...(account === undefined
+      ? {}
+      : { connectionNames: { [connectionId]: account } }),
   };
 };
 
@@ -713,6 +750,28 @@ describe("the inbox", () => {
         pause: true,
       },
       answered: ["grant 2", "decline 1"],
+    });
+  });
+
+  it("names a connection trigger's connection by the account core gave it, in its row and its question, and by its ID where core gave none", async () => {
+    await shown({
+      requests: [eventsRequestOf("1"), eventsRequestOf("2", "sales@acme.test")],
+    });
+    const named = { row: rowText("request:2"), open: panelTitle() };
+    await pressRow("request:1");
+
+    expect({
+      named,
+      unnamed: { row: rowText("request:1"), open: panelTitle() },
+    }).toStrictEqual({
+      named: {
+        row: "Connection trigger (New mail in Microsoft 365, at sales@acme.test)",
+        open: "Grant Connection trigger (New mail in Microsoft 365, at sales@acme.test): users.messages.list on Connection sales@acme.test?",
+      },
+      unnamed: {
+        row: "Connection trigger (New mail in Microsoft 365, at connection-1)",
+        open: "Grant Connection trigger (New mail in Microsoft 365, at connection-1): users.messages.list on Connection connection-1?",
+      },
     });
   });
 

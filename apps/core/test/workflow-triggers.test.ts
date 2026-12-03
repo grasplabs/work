@@ -457,6 +457,103 @@ describe("an independent workflow's triggers over /rpc", () => {
     }).toStrictEqual({ config, nextAt: null, listed: [trigger] });
   });
 
+  it("name a connector trigger's connection in its requests by its account, only to whoever connect lists that connection to", async () => {
+    const owner = await personApi("builder");
+    const [coBuilder, admin, outsider] = await Promise.all([
+      personApi("builder"),
+      personApi("admin"),
+      personApi("builder"),
+    ]);
+    const workflow = await reporting(owner);
+    await owner.api.workflowResources.members.add(workflow, {
+      type: "person",
+      id: coBuilder.userId,
+      role: "builder",
+    });
+    // The owner's own mailbox, whose account is their address, and the
+    // company's shared one.
+    const mailConnection = async (owned: boolean, account: string) => {
+      const connectionId = `connection-${unique()}`;
+      const now = Date.now();
+      await connectDb()
+        .prepare(
+          "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, 'microsoft', ?, ?, 'active', 'native', 'microsoft-365', '[]', ?, ?, ?, ?)"
+        )
+        .bind(
+          connectionId,
+          owned ? "personal" : "shared",
+          owned ? owner.userId : null,
+          account,
+          account,
+          now,
+          now
+        )
+        .run();
+      return connectionId;
+    };
+    const ownAccount = `owner-${unique()}@acme.test`;
+    const sharedAccount = `sales-${unique()}@acme.test`;
+    const own = await mailConnection(true, ownAccount);
+    const shared = await mailConnection(false, sharedAccount);
+    const triggerOn = async (connectionId: string) =>
+      await owner.api.workflowResources.triggers.create({
+        kind: "connector",
+        workflowId: workflow,
+        config: {
+          connection: { connectionId },
+          event: "m365.mail.received",
+          input: { fields: { report: "/payload/subject" }, defaults: {} },
+        },
+      });
+    const [onOwn, onShared] = [await triggerOn(own), await triggerOn(shared)];
+    // Each request of these triggers `reader` sees, with the names core
+    // gave its connections.
+    const seenBy = async (reader: Person) => {
+      const listed = await reader.api.permissions.list();
+      return listed
+        .filter(({ subject }) =>
+          [onOwn.id, onShared.id].includes(triggerOf({ subject }))
+        )
+        .map(({ subject, binding, connectionNames }) => ({
+          on: triggerOf({ subject }) === onOwn.id ? "own" : "shared",
+          binding,
+          connectionNames,
+        }))
+        .toSorted(
+          (one, other) =>
+            one.on.localeCompare(other.on) ||
+            one.binding.localeCompare(other.binding)
+        );
+    };
+    const ownName = { [own]: ownAccount };
+    const sharedName = { [shared]: sharedAccount };
+    // What anyone sees who manages the triggers and isn't the owner: the
+    // shared mailbox by its account, the owner's own by nothing but its ID.
+    const managing = [
+      { on: "own", binding: "EVENTS", connectionNames: undefined },
+      { on: "own", binding: "START", connectionNames: undefined },
+      { on: "shared", binding: "EVENTS", connectionNames: sharedName },
+      { on: "shared", binding: "START", connectionNames: sharedName },
+    ];
+
+    expect({
+      owner: await seenBy(owner),
+      coBuilder: await seenBy(coBuilder),
+      admin: await seenBy(admin),
+      outsider: await seenBy(outsider),
+    }).toStrictEqual({
+      owner: [
+        { on: "own", binding: "EVENTS", connectionNames: ownName },
+        { on: "own", binding: "START", connectionNames: ownName },
+        { on: "shared", binding: "EVENTS", connectionNames: sharedName },
+        { on: "shared", binding: "START", connectionNames: sharedName },
+      ],
+      coBuilder: managing,
+      admin: managing,
+      outsider: [],
+    });
+  });
+
   it("ask an admin, as a connector trigger is created, to start and to read its event on exactly its connection, named by what they are, and once granted hear and start", async () => {
     const owner = await personApi("builder");
     const decider = await personApi("admin");

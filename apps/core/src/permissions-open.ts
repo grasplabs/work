@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { appsFoundBy, appsReadableBy } from "./app-access.ts";
 import type { Member } from "./auth/identity.ts";
+import { connectionOwnersOf } from "./connections.ts";
 import { workflowResources } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { listPermissions } from "./permissions.ts";
@@ -115,6 +116,36 @@ const namesOfWorkflows = async (
   return new Map(rows.map(({ id, name }) => [id, name]));
 };
 
+/** The connections `permission` names: its object, its trigger's. */
+const connectionsOf = ({ object, trigger }: Permission): string[] => [
+  ...(object.type === "connection" ? [object.connectionId] : []),
+  ...(trigger?.connection ? [trigger.connection.connectionId] : []),
+];
+
+/**
+ * The names of connections `ids` that `by` may see as connect lists them
+ * to them (`listConnections`: the shared ones and their own, never one
+ * disconnected), by ID: each its account, else its provider, as a
+ * workflow's Triggers tab names it. Another person's personal connection
+ * is left out: its account is usually that person's address, which no
+ * page shows `by`, admins included.
+ */
+const namesOfConnections = async (
+  env: Env,
+  by: Member,
+  ids: readonly string[]
+): Promise<Map<string, string>> => {
+  const owners = await connectionOwnersOf(env, [...new Set(ids)]);
+  return new Map(
+    owners.flatMap(({ id, ownerUserId, status, accountName, provider }) =>
+      status !== "disconnected" &&
+      (ownerUserId === null || ownerUserId === by.userId)
+        ? [[id, accountName ?? provider] as const]
+        : []
+    )
+  );
+};
+
 /**
  * The permissions `by` may see, of `subject` and in `status` when given
  * (`listPermissions`): each naming only Apps they have a role in
@@ -123,8 +154,10 @@ const namesOfWorkflows = async (
  * is checked once. One naming an independent workflow or trigger
  * only if they have a role in it or manage it (`resourcesOpen`). One a
  * live trigger holds carries what the trigger is (`trigger`), and one
- * naming a workflow that workflow's name (`workflowNames`), so whoever
- * decides it knows which trigger or workflow asks and what it reaches.
+ * naming a workflow that workflow's name (`workflowNames`), and one
+ * naming a connection its name where `by` may see it
+ * (`namesOfConnections`), so whoever decides it knows which trigger or
+ * workflow asks and what it reaches.
  */
 export const permissionsOpenTo = async (
   env: Env,
@@ -175,6 +208,17 @@ export const permissionsOpenTo = async (
       open.flatMap((permission) => workflowsOf(permission))
     ),
   ]);
+  const described = open.map((permission) => {
+    const { subject: of } = permission;
+    const trigger =
+      of.type === "trigger" ? triggers.get(of.triggerId) : undefined;
+    return trigger === undefined ? permission : { ...permission, trigger };
+  });
+  const connectionNames = await namesOfConnections(
+    env,
+    by,
+    described.flatMap((permission) => connectionsOf(permission))
+  );
   // Imported here, not at the top: the App registry reaches back into
   // this module.
   const { currentFunctionNames } = await import("./app-function-bindings.ts");
@@ -194,24 +238,28 @@ export const permissionsOpenTo = async (
       )
     )
   );
-  return open.map((permission) => {
-    const { subject: of, object } = permission;
+  return described.map((permission) => {
+    const { object } = permission;
     const functionName =
       object.type === "app" && object.function !== undefined
         ? functionNames.get(object.appId)?.get(object.function)
         : undefined;
-    const trigger =
-      of.type === "trigger" ? triggers.get(of.triggerId) : undefined;
     const ofWorkflows = workflowsOf(permission).flatMap((id) => {
       const name = workflowNames.get(id);
       return name === undefined ? [] : [[id, name] as const];
     });
+    const ofConnections = connectionsOf(permission).flatMap((id) => {
+      const name = connectionNames.get(id);
+      return name === undefined ? [] : [[id, name] as const];
+    });
     return {
       ...permission,
-      ...(trigger === undefined ? {} : { trigger }),
       ...(ofWorkflows.length === 0
         ? {}
         : { workflowNames: Object.fromEntries(ofWorkflows) }),
+      ...(ofConnections.length === 0
+        ? {}
+        : { connectionNames: Object.fromEntries(ofConnections) }),
       ...(functionName === undefined ? {} : { functionName }),
     };
   });

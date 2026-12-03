@@ -580,6 +580,14 @@ export interface Permission {
    */
   workflowNames?: Record<string, string>;
   /**
+   * The names of the connections it names, as its object or its trigger's
+   * connection, by ID: each its account, else its provider, only for one
+   * the reader may see as connect lists it to them (a shared one, or their
+   * own), as a workflow's Triggers tab names it. Absent where it names none
+   * the reader may see.
+   */
+  connectionNames?: Record<string, string>;
+  /**
    * For an independent workflow's permission on one of an App's functions
    * (an `app` object with its `function`), that function's path in the
    * App's current version, such as `tasks.create`: so whoever decides it

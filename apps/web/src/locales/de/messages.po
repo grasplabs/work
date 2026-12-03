@@ -5369,13 +5369,16 @@ msgid "Connection"
 msgstr "Verbindung"
 
 #: src/activity/pending.tsx
+msgid "Connection {connection}"
+msgstr "Verbindung {connection}"
+
+#: src/activity/pending.tsx
+msgid "Connection {connection}, {resource}"
+msgstr "Verbindung {connection}, {resource}"
+
 #: src/apps/resource-bindings.tsx
 msgid "Connection {connectionId}"
 msgstr "Verbindung {connectionId}"
-
-#: src/activity/pending.tsx
-msgid "Connection {connectionId}, {resource}"
-msgstr "Verbindung {connectionId}, {resource}"
 
 #: src/chat/connection-requests.tsx
 msgid "Connection requests"
