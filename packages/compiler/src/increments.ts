@@ -207,13 +207,8 @@ const generatedModules: ReadonlyMap<string, string> = new Map([
   [pageDataModel.specifier, pageDataModel.path],
 ]);
 
-/** A name's package answers when it names no approved package: its module, its type module, its digest, CommonJS. */
-const noPackage: readonly (string | boolean | null)[] = [
-  null,
-  null,
-  null,
-  false,
-];
+/** A name's package answers when it names no approved package: its module, its type module, its digest. */
+const noPackage: readonly (string | boolean | null)[] = [null, null, null];
 
 /** A specifier's `.js` or `.jsx`, which a type import names its file's `.ts` by (imports.ts `resolveTypeFile`). */
 const scriptExtension = /\.(?:js|jsx)$/u;
@@ -250,15 +245,7 @@ const suffixOf = (
 const resolutionOf = (
   path: string,
   [kind, name]: Lookup,
-  {
-    known,
-    typeFiles,
-    bundled,
-    entries,
-    values,
-    packages,
-    typedPackages,
-  }: Lookups
+  { known, typeFiles, entries, values, packages, typedPackages }: Lookups
 ): Resolution => {
   if (kind === "reference") {
     return [kind, name, typeFiles.has(name)];
@@ -284,7 +271,6 @@ const resolutionOf = (
     packageModuleIn(packages, name) ?? null,
     packageModuleIn(typedPackages, name) ?? null,
     entries.get(name) ?? null,
-    bundled?.commonJs.has(name) ?? false,
   ];
   // What isn't an approved package's (the kit's modules, mostly) said
   // with what it is: the answers past the last that isn't its default.
@@ -306,7 +292,7 @@ const resolutionOf = (
  * | Name | Answers |
  * | --- | --- |
  * | a relative import (`./x`, `../x`) | the module it resolves to (`resolveRelative`); the file its types resolve to among what types may name, and among the modules and declarations (`resolveTypeFile`); once, when the three are one file |
- * | any other import | for the references and the data model, whether the build has them; the approved package's module it names, among the modules and among what types may name (`packageModuleIn`), that entry's module by its digest, and whether it stands in for CommonJS, but for what answers as no package does |
+ * | any other import | for the references and the data model, whether the build has them; the approved package's module it names, among the modules and among what types may name (`packageModuleIn`), that entry's module by its digest, but for what answers as no package does |
  * | a `/// <reference path>` | whether what types may name holds it |
  *
  * The rest of what a transform makes is its own path and source, whether

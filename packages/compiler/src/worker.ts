@@ -676,8 +676,8 @@ const keepFresh = (
 };
 
 /**
- * Adds each approved package's module (`packages`), its entries' and
- * the chunks they share, to a pages build's `modules` and `imports`,
+ * Adds each approved package's file (`packages`), its entries' modules
+ * and its packages' modules, to a pages build's `modules` and `imports`,
  * pointed at the kit's React and at each other: what a page imports of
  * them loads from the build's own directory. Answers what doesn't point.
  */

@@ -330,11 +330,12 @@ export const graphsOfModules = (names: Iterable<string>): string[] => [
 
 /**
  * Where core hands an App's page or server build its approved packages,
- * each entry already bundled for where it runs (packages/build.ts in
- * core), as JSON `{ graphHash, modules: { [entry]: code }, chunks: {
- * [file]: code }, refused: { [entry]: reasons }, commonJs: [entry] }`:
- * never an App file, and part of what the build is cached by, as every
- * file is.
+ * each built for where it runs (packages/build.ts in core), as JSON `{
+ * graphHash, modules: { [entry]: code }, chunks: { [file]: code },
+ * refused: { [entry]: reasons } }`: the module of each entry the App
+ * imports, which re-exports what the App takes of it from its package's
+ * module, and every package's files; never an App file, and part of
+ * what the build is cached by, as every file is.
  */
 export const packageModulesFile = ".grasp/package-modules.json";
 
@@ -349,15 +350,10 @@ export interface BundledPackages {
   graphHash: string;
   /** Each entry's module code. */
   modules: Record<string, string>;
-  /** The chunks the entries share, by file (`./<file>`, as they import each other). */
+  /** Each package's files, by file (`./<file>`, as they import each other). */
   chunks: Record<string, string>;
   /** Why each entry that can't run where the build is for doesn't, as the package builder said. */
   refused: Record<string, string[]>;
-  /**
-   * The entries whose module stands in for a CommonJS one, as the
-   * package builder said: its `"*"` export is the entry's namespace.
-   */
-  commonJs: ReadonlySet<string>;
 }
 
 /** Why approved entries didn't build, by entry: none when none or unreadable. */
@@ -437,17 +433,11 @@ export const bundledPackagesOf = (
   ) {
     return undefined;
   }
-  const commonJs: unknown = Reflect.get(value, "commonJs");
   return {
     graphHash,
     modules: textsOf(modules),
     chunks: textsOf(Reflect.get(value, "chunks")),
     refused: refusedOf(Reflect.get(value, "refused")),
-    commonJs: new Set(
-      Array.isArray(commonJs)
-        ? commonJs.filter((entry) => typeof entry === "string")
-        : []
-    ),
   };
 };
 

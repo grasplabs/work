@@ -167,12 +167,12 @@ const exportsOfEntry = (
  * An import of an approved package's entry (`site` of `code`), held to
  * the names its built module (`module`, built down to what the App takes
  * of it) exports, and pointed at it: a name it doesn't export is refused
- * here, never left to fail in a page or an isolate. The whole of a
- * CommonJS entry (its `*` export, the package builder's) stands in for
- * its namespace, as Vite's interop gives one: an `import * as`, an
- * `export * as` and an `import()` of it take that; an `export *` of it is
- * refused, as its names are only known once it runs. Undefined when only
- * the specifier changes.
+ * here, never left to fail in a page or an isolate. An entry's whole is
+ * its module's `*` export, the package builder's: its namespace, or a
+ * CommonJS entry's stand-in for one, as Vite's interop gives one; an
+ * `import * as`, an `export * as` and an `import()` of it take that; an
+ * `export *` of it is refused, as its module re-exports only what is
+ * taken by name. Undefined when only the specifier changes.
  */
 const packageStatement = (
   code: string,
@@ -182,13 +182,16 @@ const packageStatement = (
 ): string | undefined => {
   const specifier = site.specifier ?? "";
   const exported = exportsOfEntry(bundled, specifier);
-  // Said by the package builder, never read off the names: an ES module
-  // may call one of its own exports `"*"`.
-  const whole = bundled.commonJs.has(specifier);
+  const lacks = (name: string): PackageImportError =>
+    new PackageImportError(
+      `"${specifier}" doesn't export "${name}": import only what it exports, and check the name's spelling and case.`,
+      specifier
+    );
   if (site.type === "dynamic") {
-    return whole
-      ? `import(${JSON.stringify(module)}).then((m)=>m[${JSON.stringify(wholeEntry)}])`
-      : undefined;
+    if (!exported.has(wholeEntry)) {
+      throw lacks(wholeEntry);
+    }
+    return `import(${JSON.stringify(module)}).then((m)=>m[${JSON.stringify(wholeEntry)}])`;
   }
   const [read] = children(
     parsed("statement.js", code.slice(site.importStart, site.importEnd))
@@ -197,12 +200,9 @@ const packageStatement = (
   );
   if (read?.type === "ExportAllDeclaration") {
     const as = moduleExportNameOf(child(read, "exported"));
-    if (!whole) {
-      return undefined;
-    }
     if (as === undefined) {
       throw new PackageImportError(
-        `export * can't re-export "${specifier}": it is a CommonJS package, whose names are known only once it runs. Re-export each name instead, as export { name } from "${specifier}".`,
+        `export * can't re-export "${specifier}": an npm package's module gives only the names the App takes of it. Re-export each name instead, as export { name } from "${specifier}".`,
         specifier
       );
     }
@@ -222,13 +222,9 @@ const packageStatement = (
       ? [local, moduleExportNameOf(child(each, "exported")) ?? local]
       : [moduleExportNameOf(child(each, "imported")) ?? "", local];
   });
-  // Every name taken by name, `"*"` included (`import { "*" as all }`),
-  // which only the CommonJS stand-in exports; a namespace import of an ES
-  // module is the module itself.
-  const byName = taken.filter(
-    (_, at) => specifiers[at]?.type !== "ImportNamespaceSpecifier"
-  );
-  for (const [name] of byName) {
+  // Every name taken, `"*"` included (`import { "*" as all }`), which a
+  // namespace import takes too, below.
+  for (const [name] of taken) {
     if (name === "default" && !exported.has(name)) {
       throw new PackageImportError(
         `"${specifier}" has no default export: import its names instead, as import { name } from "${specifier}".`,
@@ -236,16 +232,12 @@ const packageStatement = (
       );
     }
     if (!exported.has(name)) {
-      throw new PackageImportError(
-        `"${specifier}" doesn't export "${name}": import only what it exports, and check the name's spelling and case.`,
-        specifier
-      );
+      throw lacks(name);
     }
   }
-  // Only an `import * as` of the stand-in changes more than its specifier:
-  // the stand-in's namespace is its `"*"` export.
+  // Only an `import * as` changes more than its specifier: the namespace
+  // is the module's `"*"` export.
   if (
-    !whole ||
     read?.type !== "ImportDeclaration" ||
     !specifiers.some((each) => each.type === "ImportNamespaceSpecifier")
   ) {
