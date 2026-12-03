@@ -70,15 +70,20 @@ export const setWatcherState = (socket: WebSocket, state: unknown): void => {
  * Accepts the Worker's upgrade as a watcher that hibernates with the
  * object: its socket carries `state` (at most 16 KiB as JSON, what
  * `watchersOf` reads back) and its place after every watcher the object
- * holds, and `tags` name it for `watchersOf`. Answers the upgrade.
+ * holds, or only those tagged `among`, and `tags` name it for
+ * `watchersOf`. An object that holds many sockets and compares no places
+ * across them (a store's: store-watches.ts) names a few, so accepting one
+ * doesn't read every socket back (51.6 s against 7.6 s to fill a store's
+ * 10,000 in its test). Answers the upgrade.
  */
 export const acceptWatcher = (
   ctx: DurableObjectState,
   state: unknown,
-  tags?: string[]
+  tags?: string[],
+  among?: string
 ): { socket: WebSocket; response: Response } => {
   let order = 0;
-  for (const socket of ctx.getWebSockets()) {
+  for (const socket of ctx.getWebSockets(among)) {
     const read = carriedSchema.safeParse(socket.deserializeAttachment());
     if (read.success) {
       order = Math.max(order, read.data.order + 1);
