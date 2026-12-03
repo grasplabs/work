@@ -125,13 +125,27 @@ const lastNameOf = (node: Node): string => {
   return isNode(last) ? (last.name ?? "") : "";
 };
 
-/** Whether a type under `node` names one of {@link ioTypes}, outside function types. */
+/** Readonly views of collections, read as the collections they view. */
+const readonlyViews = new Set(["ReadonlyMap", "ReadonlySet"]);
+
+/**
+ * Whether a type under `node` names one of {@link ioTypes}, outside function
+ * types; a collection's by what it holds (`holdsIo`), wherever it stands (in
+ * a union, an array, another type's arguments).
+ */
 const namesIoType = (node: Node | null | undefined): boolean => {
   if (node === null || node === undefined || functionTypes.has(node.type)) {
     return false;
   }
-  if (node.type === "TSTypeReference" && ioTypes.has(lastNameOf(node))) {
-    return true;
+  if (node.type === "TSTypeReference") {
+    const name = lastNameOf(node);
+    if (ioTypes.has(name)) {
+      return true;
+    }
+    if (collections.has(name) || readonlyViews.has(name)) {
+      // oxlint-disable-next-line no-use-before-define -- the two read each other
+      return holdsIo(name.replace(/^Readonly/u, ""), node.typeArguments);
+    }
   }
   return Object.entries(node).some(
     ([key, value]) =>
@@ -191,22 +205,6 @@ const isIoValue = (node: Node | null | undefined): boolean => {
   return node?.type === "CallExpression" && callMakesIo(node.callee);
 };
 
-/** Whether a variable's type `node` holds a value bound to its maker. */
-const annotatesIo = (node: Node | undefined): boolean => {
-  if (node?.type === "TSTypeReference") {
-    const named = Reflect.get(node, "typeName");
-    const name = isNode(named) ? (named.name ?? "") : "";
-    if (
-      collections.has(name) ||
-      name === "ReadonlyMap" ||
-      name === "ReadonlySet"
-    ) {
-      return holdsIo(name.replace(/^Readonly/u, ""), node.typeArguments);
-    }
-  }
-  return namesIoType(node);
-};
-
 /** Whether `node` is a statement of the module itself, an export's too. */
 const atTopLevel = (node: Node | undefined): boolean =>
   node?.parent?.type === "Program" ||
@@ -261,7 +259,7 @@ export const noSharedIo = {
         return;
       }
       for (const declarator of node.declarations ?? []) {
-        if (annotatesIo(declarator.id?.typeAnnotation?.typeAnnotation)) {
+        if (namesIoType(declarator.id?.typeAnnotation?.typeAnnotation)) {
           context.report({ node: declarator, messageId: "ioType" });
         } else if (isIoValue(declarator.init)) {
           context.report({ node: declarator, messageId: "ioValue" });

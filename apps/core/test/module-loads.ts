@@ -19,7 +19,11 @@
  * still evaluating, which every import of it awaits. Any other is asked
  * about by each import for itself, and an answer about a module another
  * import had one for first never resets it (`invalidate`): two imports
- * that asked at once evaluate it once. The modules core imports lazily are
+ * that asked at once evaluate it once. Both look a module up by the URL
+ * as the import spells it: a dynamic import spelled other than the URL the
+ * runner knows the module by (a relative path, an alias) is asked about,
+ * and can reset the module, as before, until the runner has an answer
+ * under that spelling. The modules core imports lazily are
  * evaluated before any object runs (start-each-file.ts, from
  * `lazyImports` in lazy-imports.ts).
  *

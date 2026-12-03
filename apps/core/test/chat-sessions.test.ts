@@ -1405,8 +1405,11 @@ describe("a turn a restart cuts off", () => {
   it("reads its history and goes on with its turn when both start in the same moment after a restart, at every turn of the event loop between them", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId);
+    // Gaps of 0 to 30 microtasks: wide enough that a few more awaits on
+    // either side, as code changes, leave the race inside them.
+    const gaps = 31;
     // Every request held: the turn stays under way through each restart.
-    const held = Array.from({ length: 12 }, () =>
+    const held = Array.from({ length: gaps + 2 }, () =>
       pausedReply(says("Still looking."), 0)
     );
     await fakeProviderFor([model], ...held.map(({ reply }) => reply));
@@ -1426,7 +1429,7 @@ describe("a turn a restart cuts off", () => {
       // second started as many microtasks after the first as `gap` says:
       // a read that took a viewer beside pi's open in its block waited
       // with it until the block reset the object.
-      for (let gap = 0; gap < 10; gap += 1) {
+      for (let gap = 0; gap < gaps; gap += 1) {
         // oxlint-disable-next-line no-await-in-loop -- one restart at a time
         await restart(session());
         // oxlint-disable-next-line no-await-in-loop -- as above
@@ -1448,7 +1451,7 @@ describe("a turn a restart cuts off", () => {
         );
         read.push(outcome);
       }
-      expect(read).toStrictEqual(Array.from({ length: 10 }, () => "read"));
+      expect(read).toStrictEqual(Array.from({ length: gaps }, () => "read"));
     } finally {
       for (const { release } of held) {
         release();

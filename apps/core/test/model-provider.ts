@@ -20,7 +20,6 @@ import { orgSettings } from "../src/db/core/schema.ts";
 import { bridgeUrl, compatibleHost } from "./ai-providers-fake.ts";
 import type { BridgeCommand, BridgedRequest } from "./ai-providers-fake.ts";
 import { relabelled } from "./drawing-labels.ts";
-import { usageRowCount } from "./model-usage.ts";
 import { eventsFor, sse } from "./provider-streams.ts";
 import type { ProviderReply } from "./provider-streams.ts";
 import { testBinding } from "./test-env.ts";
@@ -358,13 +357,12 @@ export interface FakeProvider {
   /** Every request for a chat's title that reached it, oldest first. */
   titles: SentRequest[];
   /**
-   * How many of the requests that reached it it answered, rather than
-   * refused: the gateway records each as one usage row, in the background
-   * after the answer (model-usage.ts, `answersRecorded`).
+   * The requests it answered in full, rather than refused, by the ID the
+   * gateway sent each under (`x-request-id`; none where a request came
+   * without one): the gateway records each as the usage row of that ID, in
+   * the background after the answer (model-usage.ts, `answersRecorded`).
    */
-  answered: () => number;
-  /** How many usage rows core held as it started. */
-  usageBefore: number;
+  answered: () => readonly (string | undefined)[];
 }
 
 /**
@@ -427,15 +425,15 @@ export const answeringProvider = async (
     state.stopped = true;
   };
   running.add(stop);
-  const usageBefore = await usageRowCount();
-  let answered = 0;
+  const answered: (string | undefined)[] = [];
   const answerWith = async (
-    id: string,
-    path: string,
+    taken: BridgedRequest,
     reply: ProviderReply
   ): Promise<void> => {
-    if (await answerOrNot(id, path, reply)) {
-      answered += 1;
+    if (await answerOrNot(taken.id, taken.path, reply)) {
+      answered.push(
+        new Headers(taken.headers).get("x-request-id") ?? undefined
+      );
     }
   };
   const answer = async (taken: BridgedRequest): Promise<void> => {
@@ -451,8 +449,7 @@ export const answeringProvider = async (
       stephenRequestCalls.push(body);
       const judging = (JSON.stringify(body) ?? "").includes(judgeOpening);
       await answerWith(
-        taken.id,
-        taken.path,
+        taken,
         judging
           ? (stephenJudgeReplies.shift() ?? answeredIt)
           : (stephenRequestReplies.shift() ?? sortsNothing)
@@ -463,7 +460,7 @@ export const answeringProvider = async (
       arrangementCalls.push(body);
       const queued = arrangementReplies.shift() ?? arrangesNothing;
       const reply = typeof queued === "function" ? await queued() : queued;
-      await answerWith(taken.id, taken.path, reply);
+      await answerWith(taken, reply);
       return;
     }
     const controller = new AbortController();
@@ -479,11 +476,7 @@ export const answeringProvider = async (
         body,
         signal: controller.signal,
       });
-      await answerWith(
-        taken.id,
-        taken.path,
-        analysisReplies.shift() ?? nothingToLookUp
-      );
+      await answerWith(taken, analysisReplies.shift() ?? nothingToLookUp);
       return;
     }
     // A new chat's title too, as it is asked for beside the turn.
@@ -494,7 +487,7 @@ export const answeringProvider = async (
         body,
         signal: controller.signal,
       });
-      await answerWith(taken.id, taken.path, titleReplies.shift() ?? noTitle);
+      await answerWith(taken, titleReplies.shift() ?? noTitle);
       return;
     }
     requests.push({
@@ -509,8 +502,7 @@ export const answeringProvider = async (
     }
     // None left: refused, as a provider that failed (the call fails).
     await answerWith(
-      taken.id,
-      taken.path,
+      taken,
       reply ?? {
         status: 500,
         body: { error: "The fake provider has no reply left" },
@@ -562,8 +554,7 @@ export const answeringProvider = async (
     analyses,
     titleReplies,
     titles,
-    answered: () => answered,
-    usageBefore,
+    answered: () => [...answered],
   };
   return latest;
 };

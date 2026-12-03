@@ -58,6 +58,16 @@ tester.run("grasp/no-shared-io", rule, {
       "ioType"
     ),
     refused(
+      "responses kept by URL, until there are any",
+      "let answers: Map<string, Response> | undefined;",
+      "ioType"
+    ),
+    refused(
+      "promises a weak map keeps, among caches",
+      "let caches: Array<WeakMap<object, Promise<string>>> = [];",
+      "ioType"
+    ),
+    refused(
       "a stub kept",
       "let store: DurableObjectStub<Store> | undefined;",
       "ioType"
@@ -119,6 +129,10 @@ tester.run("grasp/no-shared-io", rule, {
     passed(
       "what a weak collection keeps for a socket or a response it is given",
       "const sent = new WeakMap<WebSocket, { at: number }>();\nconst own = new WeakSet<Response>();"
+    ),
+    passed(
+      "what a weak collection keeps for a response, until there is one",
+      "let cache: WeakMap<Response, string> | undefined;\nlet seen: Readonly<{ own: WeakSet<Request> }> | null = null;"
     ),
     passed(
       "a request's promises in the request",
