@@ -647,7 +647,7 @@ describe(
       expect(frame?.modules["app~desk"]).toBe(code.modules["app~desk"]);
     });
 
-    it("mints no token for Grasp staff, and records each ask for a page's frame or a preview's", async () => {
+    it("opens a page's frame or a preview's for Grasp staff as for an admin, each ask on record", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app } = await deskDraft(builder);
       const session = await signedIn(idp, "grasp-staff", staffPerson());
@@ -664,7 +664,7 @@ describe(
         { staffAccesses: true }
       );
       expect({ answers, surfaces: staffSurfaces(events) }).toStrictEqual({
-        answers: ["role.forbidden", "role.forbidden"],
+        answers: ["ok", "ok"],
         surfaces: ["pages.open", "appPreview.open"],
       });
     });

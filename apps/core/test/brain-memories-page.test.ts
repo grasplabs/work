@@ -15,7 +15,6 @@ import type {
   BrainStoreCursor,
 } from "@grasp-os/shared/brain-memories";
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
-import { roleErrors } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
@@ -27,7 +26,7 @@ import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { mockIdp } from "./idp.ts";
 import { eventsOf } from "./model-rules.ts";
-import { openRpc, signedIn, signedInApi, staffPerson } from "./sign-in.ts";
+import { signedInApi } from "./sign-in.ts";
 
 type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 
@@ -1102,14 +1101,5 @@ describe("the Brain's memories, as a person reads them", () => {
       gone: { entity: null, memories: [], next: null },
       none: { entity: null, memories: [], next: null },
     });
-  });
-
-  it("refuses a Grasp staff session", async () => {
-    const staff = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    await expect(
-      staff.core.authenticate().brainMemories.entities("customer")
-    ).rejects.toThrow(roleErrors.create("role.forbidden").message);
   });
 });

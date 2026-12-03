@@ -45,7 +45,9 @@ import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
+import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
+import { z } from "zod";
 
 import type { Staff } from "../access-token.ts";
 import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
@@ -78,6 +80,8 @@ const encoder = new TextEncoder();
  */
 export type AdminReadError =
   | "not_deployed"
+  /** The company turned Grasp staff access off: core keeps its snapshot from staff. */
+  | "staff_access_off"
   | "no_route"
   | "unconfigured"
   | "not_served"
@@ -118,10 +122,16 @@ export interface AdminSnapshotRequestOptions {
 }
 
 /** The code for an answer that isn't OK: core's, or the router's own (`answeredByCore`). */
-const statusError = (response: Response): AdminReadError => {
+const statusError = async (response: Response): Promise<AdminReadError> => {
   const { status } = response;
   if (status === 404) {
     return answeredByCore(response) ? "not_served" : "no_route";
+  }
+  if (status === 403 && answeredByCore(response)) {
+    // Its company keeps Grasp's staff out (core's staff-access.ts).
+    const body: unknown = await response.json().catch(() => null);
+    const code = z.object({ code: z.string() }).safeParse(body).data?.code;
+    return code === staffAccessOffCode ? "staff_access_off" : "refused";
   }
   if (status === 401 || status === 403) {
     return "refused";
@@ -165,8 +175,11 @@ export const adminSnapshotOf = async ({
     signal,
   });
   if (!response.ok) {
-    await response.body?.cancel();
-    return { error: statusError(response) };
+    const error = await statusError(response);
+    if (!response.bodyUsed) {
+      await response.body?.cancel();
+    }
+    return { error };
   }
   let answer: unknown = undefined;
   try {

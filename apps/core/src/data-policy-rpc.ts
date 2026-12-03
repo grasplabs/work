@@ -10,6 +10,7 @@ import type {
 } from "@grasp-os/shared/data-policy";
 import type { AppId } from "@grasp-os/shared/ids";
 import { pageErrors } from "@grasp-os/shared/pages";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -24,20 +25,16 @@ import {
 } from "./audit-outbox.ts";
 import { generationSql, policyOf } from "./data-policy.ts";
 import { apps, pagePolicies } from "./db/core/schema.ts";
-import {
-  requireMemberAdmin,
-  requireStillAdmin,
-  stillAdminSql,
-} from "./permissions.ts";
+import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 
 // An admin saying what an App's data is to code Grasp didn't serve
-// (data-policy.ts). Only one of the organization's own admins classifies,
+// (data-policy.ts). Only one of the organization's admins classifies,
 // from their own session: this is reached over a person's `/rpc` only,
-// so no agent, workflow or App gets here, Grasp staff are refused, and
-// that the admin still is one is part of the write.
+// so no agent, workflow or App gets here, and that the admin still is one
+// is part of the write.
 
 /** What the App's data is now, for its builders, which every admin is. */
 export const readPolicy = async (
@@ -50,8 +47,13 @@ export const readPolicy = async (
 };
 
 /** The condition a classification's write carries: still an admin, and nothing changed since it was read. */
-const reviewedUnder = (by: Identity, app: AppId, generation: number): SQL =>
-  sql`${stillAdminSql(by)} AND ${generationSql(app)} = ${generation}`;
+const reviewedUnder = (
+  env: Pick<Env, "SIGN_IN">,
+  by: Identity,
+  app: AppId,
+  generation: number
+): SQL =>
+  sql`${stillAdminSql(env, by)} AND ${generationSql(app)} = ${generation}`;
 
 /**
  * Says what the App's data is to code Grasp didn't serve: `ordinary` is
@@ -71,7 +73,7 @@ export const classifyOutput = async (
   input: unknown,
   reviewed: unknown
 ): Promise<OutputClass> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const found = await editableApp(env, by, app);
   const output = pageErrors.parse("page.invalid", outputClassSchema, input);
   const generation = pageErrors.parse(
@@ -98,7 +100,7 @@ export const classifyOutput = async (
       .insert(pagePolicies)
       // The table's columns, in its order.
       .select(
-        sql`SELECT ${found.id}, ${output}, 1 WHERE ${reviewedUnder(by, found.id, generation)}`
+        sql`SELECT ${found.id}, ${output}, 1 WHERE ${reviewedUnder(env, by, found.id, generation)}`
       )
       .onConflictDoUpdate({
         target: pagePolicies.appId,

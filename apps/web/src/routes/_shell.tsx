@@ -96,11 +96,6 @@ export const Route = createFileRoute("/_shell")({
         },
       });
     }
-    // Grasp's staff work from the admin dashboard: nothing here is theirs.
-    if (identity.staff) {
-      // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/staff", replace: true });
-    }
     // A guest reaches the Apps shared with them alone (routes/guest.tsx).
     if (identity.guest === true) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect

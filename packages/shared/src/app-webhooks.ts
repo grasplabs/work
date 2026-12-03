@@ -105,7 +105,7 @@ export interface AppWebhooksApi {
   /** For its builders and the workspace's admins. */
   list: (app: string) => Promise<AppWebhook[]>;
   /**
-   * Adds one, for its builders, never Grasp staff: answered with its
+   * Adds one, for its builders: answered with its
    * secret, this once and never again. It carries no App data until an
    * admin approves it.
    */

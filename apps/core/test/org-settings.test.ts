@@ -15,8 +15,8 @@ import {
 
 // The organization's billing settings (src/org-settings.ts).
 // These tests start from the ways they can fail: someone but an admin
-// reading them (a billing address, a VAT number), someone but the
-// organization's own admins (Grasp staff included) changing them, a value
+// reading them (a billing address, a VAT number), someone but an admin
+// changing them, a value
 // that breaks what shows it, a change that leaves no record, and a record
 // that carries the values themselves.
 
@@ -58,7 +58,7 @@ describe("the organization's settings", () => {
     });
   });
 
-  it("are read and changed by the organization's own admins alone", async () => {
+  it("are read and changed by admins alone, Grasp's staff among them", async () => {
     const admin = await signedInApi(idp, "admin");
     const builder = await signedInApi(idp, "builder");
     const member = await signedInApi(idp, "user");
@@ -81,12 +81,12 @@ describe("the organization's settings", () => {
     }).toStrictEqual({
       builder: "role.forbidden",
       member: "role.forbidden",
-      staffReads: "role.forbidden",
+      staffReads: "ok",
       builderChanges: "role.forbidden",
-      staffChanges: "role.forbidden",
+      staffChanges: "ok",
       kept: {
         ...billing,
-        company: "Acme Holding B.V.",
+        company: "Grasp",
         vatNumber: "NL123456789B01",
       },
     });
@@ -171,14 +171,9 @@ describe("the organization's settings", () => {
             offered: true,
           },
         ],
-        // Its end is the deployment's, set when the test's config was made.
-        staffWindow: { open: true, until: signIn.staffWindow?.until },
       },
       builder: "role.forbidden",
     });
-    expect(Date.parse(signIn.staffWindow?.until ?? "")).toBeGreaterThan(
-      Date.now()
-    );
     expect(JSON.stringify(signIn)).not.toContain(entraClient.secret);
     expect(JSON.stringify(signIn)).not.toContain(googleClient.secret);
   });

@@ -5,7 +5,7 @@ import type {
   ConnectorToolView,
   ListedConnection,
 } from "@grasp-os/shared/connect";
-import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import type { AppTool, AppToolChoice } from "./app/model.ts";
@@ -110,15 +110,14 @@ export const allowedOf = (connection: ListedConnection): AllowedTool[] =>
 
 /**
  * The connection whose tools `identity` may change on `integration`'s page:
- * its active shared Composio connection, for an admin who isn't Grasp
- * staff (connect leaves the choice to the client's admins). A native
- * connector's tools are fixed.
+ * its active shared Composio connection, for an admin (connect leaves the
+ * choice to the client's admins). A native connector's tools are fixed.
  */
 export const changeableConnectionOf = (
   integration: Integration,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): ListedConnection | undefined =>
-  isAdmin(identity.role) && !identity.staff && integration.source === "composio"
+  isAdmin(identity.role) && integration.source === "composio"
     ? integration.connections.find(
         ({ scope, status, tools }) =>
           scope === "shared" && status === "active" && tools !== undefined
@@ -179,8 +178,8 @@ export const appToolsOf = (
 /**
  * Whether `identity` chooses what `connection`'s tools may do in chats:
  * a connector's or a native suite's not disconnected, its admin's for a
- * shared one, its owner's for their own, never Grasp staff's (connect
- * decides the same).
+ * shared one, Grasp's staff among its admins, its owner's for their own
+ * (connect decides the same).
  */
 export const choosesTools = (
   connection: Pick<
@@ -191,9 +190,8 @@ export const choosesTools = (
 ): boolean =>
   (connection.source === "connector" || connection.source === "native") &&
   connection.status !== "disconnected" &&
-  !identity.staff &&
   (connection.scope === "shared"
-    ? isMemberAdmin(identity)
+    ? isAdmin(identity.role)
     : connection.ownerUserId === identity.userId);
 
 /**

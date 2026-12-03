@@ -940,7 +940,7 @@ describe("a linked person's answer in Slack", () => {
 /** A builder's workflow shared with `userId`, open to asking Stephen. */
 const askableWorkflow = async (userId: string, definition = greetingOf()) => {
   const builder = await signedInApi(idp, "builder");
-  const by = await memberOf(env.DB, builder.userId);
+  const by = await memberOf(env, builder.userId);
   if (by === undefined) {
     throw new Error("Expected the builder to be a member");
   }

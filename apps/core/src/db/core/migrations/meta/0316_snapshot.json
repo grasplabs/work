@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "234d2fbf-f5cc-426a-a592-5164bb8c02e6",
+  "id": "eee2fd7f-6fa1-4d31-b4fb-35a5a2b1bad4",
   "prevId": "6923c447-520e-4d6e-a628-fd4e0953b7f0",
   "tables": {
     "access_revocations": {
@@ -1965,6 +1965,67 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "app_tool_classes": {
+      "name": "app_tool_classes",
+      "columns": {
+        "app": {
+          "name": "app",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tool_class": {
+          "name": "tool_class",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "who": {
+          "name": "who",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "teams": {
+          "name": "teams",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "changed_by": {
+          "name": "changed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "app_tool_classes_app_tool_class_pk": {
+          "columns": [
+            "app",
+            "tool_class"
+          ],
+          "name": "app_tool_classes_app_tool_class_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
@@ -7198,13 +7259,6 @@
         },
         "opened_at": {
           "name": "opened_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "staff_ended_at": {
-          "name": "staff_ended_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

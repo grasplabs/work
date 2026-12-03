@@ -22,9 +22,9 @@ import { useState } from "react";
 import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 
-// What the organization's own admins do to an App's sealed releases, on
-// its History (`apps.releases.list`, `revoke`, `placeHold`,
-// `releaseHold`, which core refuses anyone else, Grasp staff included):
+// What the organization's admins do to an App's sealed releases, on its
+// History (`apps.releases.list`, `revoke`, `placeHold`, `releaseHold`,
+// which core refuses anyone else):
 // revoke one, so it runs no more, calls already running included; or
 // place a legal hold that keeps it, however old, until it is lifted. Each
 // is for good or close to it and lands in the audit log with why, so each

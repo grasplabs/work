@@ -1073,6 +1073,43 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     );
   });
 
+  it("are listened for no more once their person is no member of the organization", async () => {
+    const admin = await person("admin");
+    const workflow = await filing(admin);
+    const shared = await connection();
+    const trigger = await connectorTrigger(admin, workflow.id, shared, {
+      hears: false,
+    });
+    await granted(admin, {
+      subject: {
+        type: "trigger",
+        triggerId: triggerIdSchema.parse(trigger.id),
+      },
+      object: {
+        type: "connection",
+        connectionId: connectionIdSchema.parse(shared),
+      },
+      actions: ["users.messages.list"],
+    });
+    const listening = async () => {
+      const listeners = await listenersOf(env);
+      return listeners.some(
+        (listener) =>
+          listener.connection === shared && listener.owner === admin.userId
+      );
+    };
+    const before = await listening();
+    // No membership, and no removal either: whoever it is, nobody here.
+    await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+      .bind(admin.userId)
+      .run();
+
+    expect({ before, after: await listening() }).toStrictEqual({
+      before: true,
+      after: false,
+    });
+  });
+
   it("sweep a backlog of places past their hour larger than one statement deletes, in one clock run", async () => {
     const admin = await person("admin");
     const workflow = await filing(admin);

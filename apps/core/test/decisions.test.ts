@@ -418,7 +418,7 @@ describe("decisions", { timeout: 60_000 }, () => {
     ).resolves.toBe("decision.closed");
   });
 
-  it("never take an answer from Grasp staff, even on an admins' decision", async () => {
+  it("never take an answer from Grasp staff, who are no member, even on an admins' decision", async () => {
     const people = await owners();
     const { decision } = await asking(people, people.admin, "role:admin");
     const staffSession = await staffSignedIn(idp, "grasp-staff", staffPerson());
@@ -432,9 +432,10 @@ describe("decisions", { timeout: 60_000 }, () => {
       answer: await outcome(decisions.answer(decision, { approved: true })),
     }).toStrictEqual({
       role: "admin",
-      // A staff session reaches no decision at all, only the onboarding.
-      get: "role.forbidden",
-      answer: "role.forbidden",
+      // A decision asks members: staff, admins by their session alone, are
+      // asked none.
+      get: "decision.forbidden",
+      answer: "decision.forbidden",
     });
   });
 

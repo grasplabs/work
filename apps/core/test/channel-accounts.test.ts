@@ -21,14 +21,15 @@ import {
   signedInApi,
   staffPerson,
   unique,
+  whoami,
 } from "./sign-in.ts";
 
 // Linking a person's chat account to them (Settings › Security). The ways
 // it can fail, first: a link that links by being opened (chat apps
 // prefetch links), one that links twice, after its time, after a newer
 // one, or to a second person; someone linking an account they weren't
-// sent, or unlinking another's; staff linking anything; a removed person
-// still known on a platform; and the platform's id or the secret kept
+// sent, or unlinking another's; a removed person still known on a
+// platform; and the platform's id or the secret kept
 // where it shouldn't be.
 
 const idp = mockIdp();
@@ -48,6 +49,32 @@ const sentLink = async (
 };
 
 describe("linking a chat account", { timeout: 60_000 }, () => {
+  it("is never Grasp staff's: no link opens or takes for them, and an account under a staff member answers as nobody", async () => {
+    const session = await signedIn(idp, "grasp-staff", staffPerson());
+    const { userId } = await whoami(session);
+    const { core } = await openRpc(session);
+    const staff = core.authenticate();
+    const { platformUserId, secret } = await sentLink();
+    const refused = {
+      preview: await outcome(staff.channelAccounts.preview(secret)),
+      link: await outcome(staff.channelAccounts.link(secret)),
+    };
+    // As if one had been kept for them: a chat app's sender is a member's.
+    await env.DB.prepare(
+      "INSERT INTO channel_accounts (id, platform, platform_user_id, user_id, name, linked_at, linked_how) VALUES (?, 'slack', ?, ?, NULL, ?, 'sign_in_link')"
+    )
+      .bind(crypto.randomUUID(), platformUserId, userId, Date.now())
+      .run();
+
+    expect({
+      refused,
+      sender: await personOnChannel(env, "slack", platformUserId),
+    }).toStrictEqual({
+      refused: { preview: "role.forbidden", link: "role.forbidden" },
+      sender: null,
+    });
+  });
+
   it("links nothing on opening: a preview shows whose it is and leaves it open", async () => {
     const me = await signedInApi(idp, "user");
     const { platformUserId, secret } = await sentLink();
@@ -203,27 +230,6 @@ describe("linking a chat account", { timeout: 60_000 }, () => {
 
     expect(audited).toStrictEqual([]);
     await expect(owner.api.channelAccounts.list()).resolves.toHaveLength(1);
-  });
-
-  it("refuse Grasp staff everything, linking nothing", async () => {
-    const staff = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const api = staff.core.authenticate();
-    const { platformUserId, secret } = await sentLink();
-
-    await expect(
-      Promise.all([
-        outcome(api.channelAccounts.list()),
-        outcome(api.channelAccounts.preview(secret)),
-        outcome(api.channelAccounts.link(secret)),
-        outcome(api.channelAccounts.unlink(crypto.randomUUID())),
-        outcome(api.channelAccounts.reach()),
-      ])
-    ).resolves.toStrictEqual(Array.from({ length: 5 }, () => "role.forbidden"));
-    await expect(
-      personOnChannel(env, "slack", platformUserId)
-    ).resolves.toBeNull();
   });
 
   it("forget a removed person's accounts, and link none back on a connection checked before the removal", async () => {

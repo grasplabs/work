@@ -341,7 +341,7 @@ export class DataStore extends CoreObject {
   /** `FileHost.publish`; its audit event, and orphan expiry, after. */
   async publish(
     storeId: StoreId,
-    principal: string,
+    principal: { userId: string; staff: boolean },
     resource: string,
     fileId: string,
     verified: boolean,
@@ -416,7 +416,7 @@ export class DataStore extends CoreObject {
   /** `FileHost.delete`; its audit event, and the purge, after. */
   async deleteFile(
     storeId: StoreId,
-    principal: string,
+    principal: { userId: string; staff: boolean },
     resource: string,
     fileId: string,
     key?: string

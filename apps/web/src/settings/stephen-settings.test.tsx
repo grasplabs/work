@@ -354,7 +354,7 @@ describe("Settings › Stephen", () => {
     });
   });
 
-  it("shows Grasp staff every setting, with nothing they can change", async () => {
+  it("shows someone who may not change them every setting, with nothing they can change", async () => {
     const { connections } = fakeConnections();
     await shown(connections, false);
     const controls = [

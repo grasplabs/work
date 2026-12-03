@@ -12,7 +12,7 @@ import { and, asc, eq, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { activeMember } from "../auth/auth.ts";
+import { memberMayAct } from "../auth/membership-sql.ts";
 import type { ToolCall } from "../chat-tool-events.ts";
 import {
   stephenRequestCards,
@@ -282,7 +282,7 @@ export const takeRequest = async (
         (id, day, place, person_id, team_id, kind, outcome, tools, missing)
         SELECT ${id}, ${day}, ${platform}, ${userId}, ${teamId}, 'answered',
           'stopped', '[]', '[]'
-        WHERE ${activeMember(userId)}
+        WHERE ${memberMayAct(userId)}
         ON CONFLICT (id) DO NOTHING`
     );
     return written.meta.changes > 0 ? id : null;

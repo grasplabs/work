@@ -22,7 +22,7 @@ import type {
   ToolClassSetting,
 } from "@grasp-os/shared/connect";
 import type { PermissionObject, Authority } from "@grasp-os/shared/permissions";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -46,8 +46,8 @@ import {
 // connect. The ways it can fail, which the tests start from: a tool the
 // gate refuses reaches connect anyway; a tool nobody classed, or nobody
 // chose, counts as a harmless one; a change of class leaves no trace, or
-// is made by someone other than the company's own admins (staff
-// included); a class offered for some teams, as if that restricted anyone.
+// is made by someone other than the company's admins; a class offered
+// for some teams, as if that restricted anyone.
 //
 // The gate, after the connection's audience (ungranted-reads.ts): for a
 // connection to a connector or a native suite, the choice its admin or
@@ -204,13 +204,11 @@ export const anyMailboxPointed = async (env: Env): Promise<boolean> => {
 };
 
 /**
- * Turns `toolClass` on, or off. Admins only, and never Grasp staff, who
- * are admins but never decide what a client's agent may do; every change
- * is audited, and one that changes nothing records nothing. On is for
- * everyone: a class says which rights Grasp asks a suite for, for every
- * connection, so some teams would restrict nobody (GRA-2383). Throws
- * `connection.invalid` for a class or audience that isn't one, some teams
- * among them.
+ * Turns `toolClass` on, or off. Admins only; every change is audited, and
+ * one that changes nothing records nothing. On is for everyone: a class
+ * says which rights Grasp asks a suite for, for every connection, so some
+ * teams would restrict nobody (GRA-2383). Throws `connection.invalid` for
+ * a class or audience that isn't one, some teams among them.
  */
 export const setToolClass = async (
   env: Env,
@@ -219,9 +217,6 @@ export const setToolClass = async (
   audience: unknown
 ): Promise<void> => {
   requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const parsedClass = companyToolClassSchema.safeParse(toolClass);
   const parsedAudience = toolClassAudienceSchema.safeParse(audience);
   if (

@@ -5,7 +5,7 @@ import {
   toolClassAudienceSchema,
 } from "@grasp-os/shared/connect";
 import type { ToolClassAudience } from "@grasp-os/shared/connect";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   placeAudienceSchema,
@@ -50,12 +50,12 @@ import {
 // the apps listed here are only those he can act in.
 //
 // The chat door asks `stephenFor` on every message, before it reads it,
-// so a change holds from the next message on. Admins change it, never
-// Grasp staff, and every change is audited; one that changes nothing
-// records nothing. The ways it can fail, which the tests start from: a
-// place or an app reaching more people than Stephen or the class; someone
-// outside the audience reaching him; a change left unaudited or made by
-// someone who isn't the company's own admin.
+// so a change holds from the next message on. Admins change it, and every
+// change is audited; one that changes nothing records nothing. The ways
+// it can fail, which the tests start from: a place or an app reaching
+// more people than Stephen or the class; someone outside the audience
+// reaching him; a change left unaudited or made by someone who isn't the
+// company's admin.
 
 /** The one row Stephen as a whole has. */
 const stephenId = "stephen";
@@ -72,14 +72,6 @@ const narrowingOf = <Kept extends string>(
   kept: Kept
 ): ToolClassAudience | { who: Kept } =>
   row.who === kept ? { who: kept } : (audienceOf(row) ?? off);
-
-/** Refuses a change by anyone but the company's own admins. */
-export const requireCompanyAdmin = (identity: Identity): void => {
-  requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
 
 /** Refuses teams the company doesn't have. */
 export const requireKnownTeams = async (
@@ -169,7 +161,7 @@ export const setStephenReach = async (
   on: unknown,
   audience: unknown
 ): Promise<void> => {
-  requireCompanyAdmin(identity);
+  requireAdmin(identity);
   const parsed = toolClassAudienceSchema.safeParse(audience);
   if (!(typeof on === "boolean" && parsed.success)) {
     throw connectionErrors.create("connection.invalid");
@@ -222,7 +214,7 @@ export const setStephenPlace = async (
   audience: unknown,
   acts: unknown
 ): Promise<void> => {
-  requireCompanyAdmin(identity);
+  requireAdmin(identity);
   const parsedPlace = chatPlatformSchema.safeParse(place);
   const parsedAudience = placeAudienceSchema.safeParse(audience);
   if (

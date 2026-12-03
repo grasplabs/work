@@ -17,23 +17,15 @@ import { consentCode } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { suiteToolsChosen } from "./mail-connection.ts";
 import { acmeTenant } from "./sign-in-config.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  routed,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
 
 // Pointing Stephen, the chat's agent, at a shared mailbox, for named
 // people (GRA-724). These start from the ways it can fail: a shared
 // mailbox read without a pointer, or by someone it doesn't name; a sort
 // run without its person's press; a pointer changed by someone who isn't
-// the company's own admin (Grasp staff included), or without a trace; an
-// address in another case counting as another mailbox; the right to
-// shared mailboxes asked while nothing is pointed at.
+// the company's admin, or without a trace; an address in another case
+// counting as another mailbox; the right to shared mailboxes asked while
+// nothing is pointed at.
 
 const idp = mockIdp();
 
@@ -203,20 +195,12 @@ describe("a shared mailbox", setUpTime, () => {
     }).toStrictEqual({ before: false, after: true, sendsShared: false });
   });
 
-  it("is pointed at by the company's admins only, never by Grasp staff, and each change is audited once", async () => {
+  it("is pointed at by the company's admins only, and each change is audited once", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const refused = await Promise.all([
       outcome(
         member.api.connections.pointSharedMailbox("invoices@acme.test", {
-          who: "everyone",
-        })
-      ),
-      outcome(
-        staff.connections.pointSharedMailbox("invoices@acme.test", {
           who: "everyone",
         })
       ),
@@ -234,7 +218,6 @@ describe("a shared mailbox", setUpTime, () => {
       outcome(member.api.connections.sharedMailboxes()),
     ]);
     expect(refused).toStrictEqual([
-      "role.forbidden",
       "role.forbidden",
       "connection.invalid",
       "connection.invalid",

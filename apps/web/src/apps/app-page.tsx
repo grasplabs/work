@@ -266,7 +266,7 @@ export const OpenedApp = ({
   shown: ReadOnlyShown | undefined;
   section: AppSettingsSection | undefined;
 }) =>
-  buildsApp(app, identity) ? (
+  buildsApp(app) ? (
     <AppWorkspace
       app={app}
       back={back}

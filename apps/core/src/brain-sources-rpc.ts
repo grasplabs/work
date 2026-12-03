@@ -58,11 +58,10 @@ import { keptOf } from "./shared-reads.ts";
 // now and answers only from what they may read. Search is `recallAs`
 // with a fixed budget, its pack of passages and memories handed on as it
 // is, and shown whole (sources-page.tsx): the page ranks nothing of its
-// own, and nothing the budget was spent on is left out. Like the rest of
-// the workspace it refuses a Grasp staff session (session-check.ts
-// `fullAccess`). Nothing here is audited per read, as `recallAs` isn't:
-// what a source is and who may read it are the Brain's, and brain-next.ts
-// checks every source and version it is given with its own rules. Uploads
+// own, and nothing the budget was spent on is left out. Nothing here is
+// audited per read, as `recallAs` isn't: what a source is and who may
+// read it are the Brain's, and brain-next.ts checks every source and
+// version it is given with its own rules. Uploads
 // are brain-uploads.ts's, which checks the file, who may act on an upload
 // and its readers, and audits each.
 

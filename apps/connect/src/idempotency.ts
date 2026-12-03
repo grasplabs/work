@@ -140,8 +140,8 @@ import { ownerErased } from "./erased-people.ts";
 //   hash of the effect key, never the key; an auditor hashes the tag on
 //   the provider's record.
 // - Someone who may not see obligations reads them: the audit export and
-//   the admin listing are an admin's only, staff refused, and each read
-//   of everyone's is recorded; neither shows input, key, claim or origin.
+//   the admin listing are an admin's only, and each read of everyone's
+//   is recorded; neither shows input, key, claim or origin.
 //   Both show the receipt, a digest derived from the key: a reader who
 //   can guess a key can confirm the guess with it, exactly as with the
 //   log's `idempotencyKeyHash`, which admins read already, and no more.

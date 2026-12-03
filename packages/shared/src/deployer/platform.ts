@@ -30,7 +30,6 @@ export const staffActions = [
   "client.sign_in",
   "client.sealed_secret",
   "client.teams_bot",
-  "client.staff_window",
   "alerts.on",
   "alerts.off",
   "alerts.test",

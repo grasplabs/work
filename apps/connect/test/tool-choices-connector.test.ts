@@ -139,12 +139,6 @@ describe("a person's own connector connection's choices", () => {
     const viewByAdmin = await outcome(
       exports.default.connectionToolChoices({ person: admin(), connectionId })
     );
-    const viewByStaff = await outcome(
-      exports.default.connectionToolChoices({
-        person: { ...anna, staff: true },
-        connectionId,
-      })
-    );
     const writeOfRead = await set(anna, connectionId, "list_issues", "write");
     await exports.default.disconnect({ person: anna, connectionId });
     const disconnected = await set(anna, connectionId, "list_issues", "read");
@@ -152,13 +146,11 @@ describe("a person's own connector connection's choices", () => {
     expect({
       byAdmin,
       viewByAdmin,
-      viewByStaff,
       writeOfRead,
       disconnected,
     }).toStrictEqual({
       byAdmin: "role.forbidden",
       viewByAdmin: "role.forbidden",
-      viewByStaff: "connection.staff_not_allowed",
       writeOfRead: "connection.tool_only_reads",
       disconnected: "connect.connection_not_found",
     });

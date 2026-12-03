@@ -13,12 +13,8 @@ import {
   auditedDuring,
   firstVersion,
   letSessionRecheckPass,
-  openRpc,
   outcome,
-  signedIn,
   signedInApi,
-  signedInWithRole,
-  staffPerson,
   unique,
 } from "./sign-in.ts";
 
@@ -28,8 +24,8 @@ import {
 // go wrong, tried below: someone without a role reaching an App or
 // learning it exists, a user changing code or settings or sharing it on,
 // someone becoming a builder whose role in the organization doesn't
-// build, access outliving unsharing or a team change, staff deciding whom
-// a client's App reaches, and a change nobody recorded.
+// build, access outliving unsharing or a team change, and a change nobody
+// recorded.
 
 const idp = mockIdp();
 
@@ -770,34 +766,6 @@ export const Route = createFileRoute("/later")({ component: Page });
         })
       ),
       "app.not_found",
-    ]);
-  });
-
-  it("leave whom a client's App reaches to the client, not Grasp staff", async () => {
-    const owner = await personApi("builder");
-    const person = await signedInWithRole(idp, "user");
-    const app = await newApp(owner);
-    const { core } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = core.authenticate();
-
-    await expect(
-      Promise.all([
-        outcome(staff.drafts.files({ kind: "app", id: app })),
-        outcome(staff.apps.members.list(app)),
-        outcome(
-          staff.apps.members.add(app, {
-            type: "person",
-            id: person.userId,
-            role: "user",
-          })
-        ),
-      ])
-    ).resolves.toStrictEqual([
-      "role.forbidden",
-      "role.forbidden",
-      "role.forbidden",
     ]);
   });
 });

@@ -10,11 +10,9 @@ import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
   entraPerson,
-  openRpc,
   outcome,
   signedIn,
   signedInApi,
-  staffPerson,
   whoami,
   withSignIn,
 } from "./sign-in.ts";
@@ -190,7 +188,7 @@ describe("inviting someone", () => {
     await expect(joins(person)).resolves.toBe("user");
   });
 
-  it("is refused for anyone but an admin, Grasp staff included", async () => {
+  it("is refused for anyone but an admin", async () => {
     const builder = await signedInApi(idp, "builder");
     await expect(
       outcome(builder.api.members.invite(String(newcomer().email), "admin"))
@@ -198,13 +196,6 @@ describe("inviting someone", () => {
     await expect(outcome(builder.api.members.invitations())).resolves.toBe(
       "role.forbidden"
     );
-
-    const staff = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(staff);
-    using api = core.authenticate();
-    await expect(
-      outcome(api.members.invite(String(newcomer().email), "user"))
-    ).resolves.toBe("role.forbidden");
   });
 
   it("is refused for an address that could never sign in", async () => {

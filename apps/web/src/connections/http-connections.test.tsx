@@ -20,12 +20,12 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { HttpConnections } from "./http-connections.tsx";
 
 // The Integrations page's HTTP connections (http-connections.tsx), against
-// core's `connections` as the page reaches it, faked: only an admin who
-// isn't Grasp staff is offered the form, Revoke and who may use each
-// connection; what they type is exactly what core is asked to approve;
-// the credential is never shown back, nor kept in the form; revoking and
-// opening one to anyone ask first. Core and connect decide
-// all of it again (connect's http-connections.test.ts).
+// core's `connections` as the page reaches it, faked: only an admin is
+// offered the form, Revoke and who may use each connection; what they type
+// is exactly what core is asked to approve; the credential is never shown
+// back, nor kept in the form; revoking and opening one to anyone ask
+// first. Core and connect decide all of it again (connect's
+// http-connections.test.ts).
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -62,13 +62,13 @@ const billing: ListedConnection = {
   },
 };
 
-const identityOf = (role: Role, staff = false): Identity => ({
+const identityOf = (role: Role): Identity => ({
   userId: "me",
   email: "me@acme.test",
   name: "Me",
   role,
   teams: [],
-  staff,
+  staff: false,
   expiresAt: "2026-11-04T09:00:00.000Z",
 });
 
@@ -271,11 +271,10 @@ const fill = async (label: string, value: string): Promise<void> => {
 describe(HttpConnections, () => {
   afterEach(takenDown);
 
-  it("offers the form, Revoke and who may use it to admins only, never to Grasp staff", async () => {
+  it("offers the form, Revoke and who may use it to admins only", async () => {
     const seen: Record<string, { buttons: string[]; audience: boolean }> = {};
     for (const [who, viewer] of [
       ["admin", identityOf("admin")],
-      ["staff", identityOf("admin", true)],
       ["builder", identityOf("builder")],
       ["user", identityOf("user")],
     ] as const) {
@@ -295,7 +294,6 @@ describe(HttpConnections, () => {
     // The audience's choice shows the one held: nobody, until an admin chooses.
     expect(seen).toStrictEqual({
       admin: { buttons: ["Add", "Revoke", "Nobody"], audience: true },
-      staff: { buttons: [], audience: false },
       builder: { buttons: [], audience: false },
       user: { buttons: [], audience: false },
     });

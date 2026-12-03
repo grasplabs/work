@@ -585,7 +585,7 @@ describe("a person's run results once they lose the workflow", () => {
     // Each as their membership is read now, their team among it.
     const [leavingRun, stayingRun] = await Promise.all(
       [leaving, staying].map(async ({ userId }) => {
-        const now = await memberOf(env.DB, userId);
+        const now = await memberOf(env, userId);
         if (now === undefined) {
           throw new Error("Not a member");
         }

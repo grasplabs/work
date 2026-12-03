@@ -333,7 +333,6 @@ export const rpcParamNames: ParamNames = {
     "markRead": ["ids","upTo"],
   },
   "OnboardingGateRpc": {
-    "endStaffAccess": [],
     "view": [],
   },
   "OnboardingRpc": {
@@ -385,8 +384,10 @@ export const rpcParamNames: ParamNames = {
     "billing": [],
     "ownAgents": [],
     "signIn": [],
+    "staffAccess": [],
     "updateBilling": ["input"],
     "updateOwnAgents": ["input"],
+    "updateStaffAccess": ["input"],
   },
   "OrganizationRpc": {
     "get": [],

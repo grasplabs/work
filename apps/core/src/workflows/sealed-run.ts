@@ -1535,7 +1535,7 @@ class SealedRun implements SealedRunKind {
     if (calling.fixture === true) {
       return;
     }
-    if ((await memberRole(this.#env.DB, calling.principal)) === undefined) {
+    if ((await memberRole(this.#env, calling.principal)) === undefined) {
       throw permissionErrors.create("permission.person_inactive");
     }
   }

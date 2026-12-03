@@ -35,11 +35,7 @@ import {
   nativeConnectors,
   suiteRecord,
 } from "./bundled-connectors.ts";
-import {
-  auditRefusal,
-  connectionEvent,
-  refuseStaff,
-} from "./connection-audit.ts";
+import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
 import {
   connections,
@@ -68,7 +64,7 @@ import type { McpTool } from "./mcp.ts";
 // read, or its server or release says otherwise now; a tool an admin
 // blocked on its connector runs because its connection's owner chose it;
 // someone other than the admin of a shared connection, or the owner of a
-// personal one, sets a choice; Grasp staff set one; a change leaves no
+// personal one, sets a choice; a change, or a refused one, leaves no
 // trace. Core asks the same choice before it signs a call
 // (tool-classes.ts), and connect asks it again at every call, so a choice
 // changed between the two is held to the one stored now.
@@ -366,8 +362,8 @@ const choosableTools = async (
 
 /**
  * Whether `person` sets the choices of `connection`'s tools: an admin for
- * a shared connection, its owner for a personal one. Grasp staff never
- * do (`refuseStaff`).
+ * a shared connection, Grasp's staff among them, its owner for a personal
+ * one, which staff never own.
  */
 const choosesFor = (
   person: ConnectionPerson,
@@ -414,10 +410,6 @@ export const toolChoicesView = async (
     connectionToolChoicesRequestSchema,
     request
   );
-  // Grasp staff choose nothing, so they read nothing of it either.
-  if (person.staff) {
-    throw connectionErrors.create("connection.staff_not_allowed");
-  }
   const connection = await choosableConnection(env.DB, connectionId);
   if (!choosesFor(person, connection)) {
     throw roleErrors.create("role.forbidden");
@@ -460,8 +452,8 @@ const unblocked = (
 
 /**
  * The connection `connectionId`, for `person` to choose its tools'
- * choices: staff and anyone but its admin or owner refused, and recorded
- * as a refused `connection.tool.chosen` with `detail`.
+ * choices: anyone but its admin or owner refused, and recorded as a
+ * refused `connection.tool.chosen` with `detail`.
  */
 const connectionToChoose = async (
   env: Env,
@@ -469,7 +461,6 @@ const connectionToChoose = async (
   connectionId: string,
   detail: Record<string, string>
 ): Promise<Connection> => {
-  await refuseStaff(env, person, detail, "connection.tool.chosen");
   const connection = await choosableConnection(env.DB, connectionId);
   if (!choosesFor(person, connection)) {
     await auditRefusal(
@@ -602,11 +593,6 @@ export const suiteTools = async (
     suiteToolsRequestSchema,
     request
   );
-  // Grasp staff block nothing, so they read nothing of it either, as with
-  // a connection's choices.
-  if (person.staff) {
-    throw connectionErrors.create("connection.staff_not_allowed");
-  }
   if (!isAdmin(person.role)) {
     throw roleErrors.create("role.forbidden");
   }
@@ -635,7 +621,7 @@ interface ToolBlock {
 
 /**
  * Blocks a tool over every connection it covers, or lets it through
- * again, for an admin who isn't staff (`check` refuses what isn't there,
+ * again, for an admin (`check` refuses what isn't there,
  * once the role is checked). A block clears each of those connections'
  * choice of it, counted in its event, so letting it through again leaves
  * it on Never until someone chooses it. The write, the clearing and the
@@ -651,7 +637,6 @@ const blockTool = async (
   const action = blocked
     ? "connector.tool.blocked"
     : "connector.tool.unblocked";
-  await refuseStaff(env, person, detail, action);
   if (!isAdmin(person.role)) {
     await auditRefusal(env, person, action, {
       ...detail,
@@ -856,9 +841,9 @@ const refuseChoices = async (
 /**
  * Sets what some tools of a connection may do in chats, all or none
  * (`ConnectApi.setToolChoices`): one tool's choice, or a group's from the
- * app's page. For its admin or owner (`choosesFor`), never Grasp staff,
- * and each choice one the tool can take (`choiceRefusal`), or none is
- * written. The connection as it was read, and every tool allowed still
+ * app's page. For its admin or owner (`choosesFor`), and each choice one
+ * the tool can take (`choiceRefusal`), or none is written, and the
+ * refusal is recorded once. The connection as it was read, and every tool allowed still
  * unblocked, guard the one statement that writes them all; one event,
  * recorded exactly when it changed a choice, says how many it changed.
  */

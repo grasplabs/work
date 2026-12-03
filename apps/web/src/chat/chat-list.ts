@@ -294,20 +294,11 @@ const subscriberFor = (
   return subscriber;
 };
 
-/** Follows nothing, for someone who may not chat. */
-const followNothing = (): (() => void) => () => {
-  // Nothing was followed, so there is nothing to stop.
-};
-
-/**
- * The person's chats, as core pushes them; nothing while `enabled` is
- * false (Grasp staff in the onboarding alone, whom core refuses chats).
- */
-export const useChatList = (enabled = true): ChatList => {
+/** The person's chats, as core pushes them. */
+export const useChatList = (): ChatList => {
   const core = useCore();
-  return useSyncExternalStore(
-    enabled ? subscriberFor(core) : followNothing,
-    () => (enabled && watch?.core === core ? watch.list : notLoaded)
+  return useSyncExternalStore(subscriberFor(core), () =>
+    watch?.core === core ? watch.list : notLoaded
   );
 };
 

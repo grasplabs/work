@@ -1,5 +1,5 @@
 import type { ConnectorToolView } from "@grasp-os/shared/connect";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { useLingui } from "@lingui/react/macro";
@@ -270,7 +270,7 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
     // A connector's tools as its admin blocks them (connection-tools.tsx),
     // not awaited either.
     let connectorTools: Promise<Loaded<ConnectorToolView[]>> | undefined;
-    if (parsed?.source === "connector" && isMemberAdmin(identity)) {
+    if (parsed?.source === "connector" && isAdmin(identity.role)) {
       connectorTools = loadFromCore(
         core,
         async (session) => await session.connections.connectorTools(parsed.id)
@@ -278,12 +278,7 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
     }
     // A suite's tools as its admin blocks them over every connection to it,
     // a person's own too (GRA-2383).
-    if (
-      parsed !== undefined &&
-      suite &&
-      isMemberAdmin(identity) &&
-      !identity.staff
-    ) {
+    if (parsed !== undefined && suite && isAdmin(identity.role)) {
       connectorTools = loadFromCore(
         core,
         async (session) => await session.connections.suiteTools(parsed.id)

@@ -4,7 +4,7 @@ import {
 } from "@grasp-os/shared/connect";
 import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Permission } from "@grasp-os/shared/permissions";
-import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import {
@@ -244,11 +244,7 @@ const ConsentRecord = ({ connection }: { connection: ListedConnection }) => {
  * the organization offers it: core refuses to start a flow for one it
  * doesn't, whoever asks.
  */
-const ranOutText = (
-  known: boolean,
-  offered: boolean,
-  staff: boolean
-): string => {
+const ranOutText = (known: boolean, offered: boolean): string => {
   if (!known) {
     return i18n._(msg`Its access ran out, and it can't be reconnected here.`);
   }
@@ -257,13 +253,9 @@ const ranOutText = (
       msg`Its access ran out. An admin must offer this connector again before it can be reconnected.`
     );
   }
-  return staff
-    ? i18n._(
-        msg`Its access ran out. Grasp staff can't reconnect it: an admin of the organization can.`
-      )
-    : i18n._(
-        msg`Its access ran out. An admin of your organization can reconnect it.`
-      );
+  return i18n._(
+    msg`Its access ran out. An admin of your organization can reconnect it.`
+  );
 };
 
 /** Signing in again to a connection whose access ran out, in the connect dialog. */
@@ -414,30 +406,26 @@ export const DisconnectDialog = ({
 
 /**
  * Whether `identity` chooses who may use `connection`
- * (connection-audience.tsx): one of the company's own
- * admins, never Grasp staff, on a shared connection still connected.
- * Core checks it again.
+ * (connection-audience.tsx): one of the company's admins, on a shared
+ * connection still connected. Core checks it again.
  */
 export const choosesAudience = (
   connection: ListedConnection,
   identity: Identity
 ): boolean =>
   isAdmin(identity.role) &&
-  !identity.staff &&
   connection.scope === "shared" &&
   connection.status !== "disconnected";
 
 /**
  * Whether this person disconnects `connection` from the app's page: only its
- * owner sees a personal one, admins disconnect shared ones, and Grasp staff
- * none. Connect checks it again.
+ * owner sees a personal one, and admins disconnect shared ones. Connect
+ * checks it again.
  */
 export const mayDisconnect = (
   connection: ListedConnection,
-  identity: Pick<Identity, "role" | "staff">
-): boolean =>
-  (connection.scope === "personal" || isAdmin(identity.role)) &&
-  !identity.staff;
+  identity: Pick<Identity, "role">
+): boolean => connection.scope === "personal" || isAdmin(identity.role);
 
 /**
  * Whether `other` is the same account as `connection`, as far as the page
@@ -484,7 +472,7 @@ export const takesPlaceOf = (
 export const stoppedBesideWorking = (
   connection: ListedConnection,
   integration: Integration,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): boolean =>
   mayDisconnect(connection, identity) &&
   !canReconnect(connection, integration.offered, identity) &&
@@ -615,8 +603,7 @@ export const ConnectionsAccess = ({
                   connection.source === "connector" ||
                     (connection.source === "native" &&
                       connection.suite === true),
-                  integration.offered,
-                  identity.staff
+                  integration.offered
                 )}
               </RowAlert>
             ) : null}
@@ -635,7 +622,7 @@ export const ConnectionsAccess = ({
           <Holders
             appNames={holders.appNames}
             holding={holding}
-            mayRevoke={isMemberAdmin(identity)}
+            mayRevoke={isAdmin(identity.role)}
           />
         )}
       </SectionCard>

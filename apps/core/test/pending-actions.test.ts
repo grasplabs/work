@@ -15,11 +15,8 @@ import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import {
   letSessionRecheckPass,
-  openRpc,
   outcome,
-  signedIn,
   signedInApi,
-  staffPerson,
   unique,
 } from "./sign-in.ts";
 
@@ -29,7 +26,7 @@ import {
 // the agent's permission, its chat and the person again.
 // The ways it can fail come first: the write goes out before the person
 // confirms; confirming twice sends twice; someone else confirms it (another
-// member, Grasp staff, a person who was removed); it is confirmed after its
+// member, a person who was removed); it is confirmed after its
 // permission was revoked.
 
 const idp = mockIdp();
@@ -154,21 +151,15 @@ describe("a side effect an agent asks for in chat", () => {
     ]);
   });
 
-  it("is seen and decided by nobody else: not another member, staff or someone removed", async () => {
+  it("is seen and decided by nobody else: not another member or someone removed", async () => {
     const { owner, admin, mail, send } = await setUp();
     await send();
     const held = await heldFor(owner);
     const other = await person("admin");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(staffSession);
-    const staff = { api: core.authenticate() };
     const others = {
       otherList: await inboxHeld(other),
-      staffList: await outcome(inboxHeld(staff)),
       other: await confirm(other, held),
-      staff: await confirm(staff, held),
       otherDecline: await outcome(other.api.pendingActions.decline(held.id)),
-      staffDecline: await outcome(staff.api.pendingActions.decline(held.id)),
     };
     await admin.api.members.remove(owner.userId);
     using _clock = letSessionRecheckPass();
@@ -178,11 +169,8 @@ describe("a side effect an agent asks for in chat", () => {
       sent: await mail.did(),
     }).toStrictEqual({
       otherList: [],
-      staffList: "role.forbidden",
       other: "connect.pending_not_found",
-      staff: "role.forbidden",
       otherDecline: "connect.pending_not_found",
-      staffDecline: "role.forbidden",
       removed: "auth.unauthenticated",
       sent: { calls: 0, sent: [] },
     });

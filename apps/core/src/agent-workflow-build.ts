@@ -75,7 +75,7 @@ import {
 //   builders read or edit its draft or test it; only its builders ask for
 //   its permissions. A
 //   workflow the person has no role in is "unavailable", as one that
-//   doesn't exist. Grasp staff never act through a chat.
+//   doesn't exist.
 // - The agent granting itself, or anything, authority. No call here
 //   grants, approves or starts: a published version runs nothing until
 //   something with a grant starts it; each catalog binding it declares

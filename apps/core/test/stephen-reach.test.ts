@@ -3,14 +3,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { stephenFor } from "../src/stephen-reach.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // Settings › Stephen as core keeps it: who reaches the company's assistant
 // in its chat apps, and whether he acts there, as the chat door asks on
@@ -148,11 +141,8 @@ describe("Settings › Stephen", setUpTime, () => {
     });
   });
 
-  it("is changed by the company's admins only, never by Grasp staff, and only to places and teams there are", async () => {
+  it("is changed by the company's admins only, and only to places and teams there are", async () => {
     const member = await signedInApi(idp, "user");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const admin = await signedInApi(idp, "admin");
     const everyone = { who: "everyone" } as const;
 
@@ -163,10 +153,6 @@ describe("Settings › Stephen", setUpTime, () => {
       ),
       memberPlace: await outcome(
         member.api.connections.setStephenPlace("teams", everyone, true)
-      ),
-      staff: await outcome(staff.connections.setStephenReach(false, everyone)),
-      staffPlace: await outcome(
-        staff.connections.setStephenPlace("teams", everyone, true)
       ),
       unknownTeam: await outcome(
         admin.api.connections.setStephenReach(true, {
@@ -197,8 +183,6 @@ describe("Settings › Stephen", setUpTime, () => {
       memberReads: "role.forbidden",
       member: "role.forbidden",
       memberPlace: "role.forbidden",
-      staff: "role.forbidden",
-      staffPlace: "role.forbidden",
       unknownTeam: "connection.invalid",
       notAPlace: "connection.invalid",
       classForSomeTeams: "connection.invalid",

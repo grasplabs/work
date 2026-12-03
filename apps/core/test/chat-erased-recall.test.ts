@@ -1300,7 +1300,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const quoted = word();
       const marker = word();
       const person = await signedInApi(idp, "builder");
-      const by = await memberOf(env.DB, person.userId);
+      const by = await memberOf(env, person.userId);
       if (by === undefined) {
         throw new Error("Expected the builder to be a member");
       }

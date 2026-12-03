@@ -77,7 +77,6 @@ import {
   isAdmin,
   requireAdmin,
   roleErrors,
-  roleSchema,
 } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
@@ -121,9 +120,8 @@ import {
   keepAuditEvent,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
 import { providerIds, signInConfig } from "./auth/config.ts";
-import { identify } from "./auth/identity.ts";
+import { identify, memberOf as memberOfUser } from "./auth/identity.ts";
 import { eraseCaptures } from "./brain-next-origins.ts";
 import { listAppRequests, requestApp } from "./catalog-requests.ts";
 import {
@@ -321,29 +319,25 @@ export const memberOf = async (
   env: Env,
   userId: string
 ): Promise<{ identity: Identity; person: ConnectionPerson } | null> => {
-  const [row] = await drizzle(env.DB)
-    .select({ role: members.role, email: users.email, name: users.name })
-    .from(members)
-    .innerJoin(users, eq(users.id, members.userId))
-    .where(
-      and(
-        eq(members.organizationId, organizationId),
-        eq(members.userId, userId),
-        activeMember(members.userId)
-      )
-    )
-    .limit(1);
-  const role = roleSchema.safeParse(row?.role);
-  if (row === undefined || !role.success) {
+  const [member, [user]] = await Promise.all([
+    memberOfUser(env, userId),
+    drizzle(env.DB)
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1),
+  ]);
+  if (member === undefined || user === undefined) {
     return null;
   }
   const identity: Identity = {
     userId,
-    email: row.email,
-    name: row.name,
-    role: role.data,
+    email: user.email,
+    name: user.name,
+    role: member.role,
     teams: [],
-    staff: false,
+    // Grasp's staff too, as the admin they are here (auth/identity.ts).
+    staff: member.staff,
     expiresAt: new Date().toISOString(),
   };
   return { identity, person: await personOf(env, identity) };
@@ -924,7 +918,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
 
   /**
    * Approves an HTTP connection, as the signed-in person: connect checks
-   * the rest (the role, staff, the origin and where it leads), keeps the
+   * the rest (the role, the origin and where it leads), keeps the
    * credential sealed, and audits it (GRA-1478).
    */
   async createHttp(connection: unknown): Promise<{ connectionId: string }> {
@@ -981,15 +975,15 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   /**
    * Adds a connector by its MCP server's URL, as the signed-in person,
    * with this deployment's origin from its config, where the server's
-   * sign-in returns. Once the person is an admin and not Grasp's staff,
-   * its source is generated from the checked fields alone
-   * (`mcpConnectorSource`: its ID, made here, the name typed as its
-   * title, the URL, how it gets a client and whether its server sits
-   * inside the company's network) and built with the compiler's
-   * `connector` target. Connect checks the person again, and the rest
-   * (that the source is the one generated, the URL and where it leads,
-   * the server's sign-in), keeps it as the connector's version and audits
-   * it (GRA-1375, GRA-2325); what core refuses first, it audits itself.
+   * sign-in returns. Once the person is an admin, its source is generated
+   * from the checked fields alone (`mcpConnectorSource`: its ID, made
+   * here, the name typed as its title, the URL, how it gets a client and
+   * whether its server sits inside the company's network) and built with
+   * the compiler's `connector` target. Connect checks the person again,
+   * and the rest (that the source is the one generated, the URL and where
+   * it leads, the server's sign-in), keeps it as the connector's version
+   * and audits it (GRA-1375, GRA-2325); what core refuses first, it audits
+   * itself.
    * The client an admin entered goes beside the source, never in it.
    */
   async addConnector(request: unknown): Promise<{ id: string }> {
@@ -1003,11 +997,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       throw refusal;
     };
     // Before anything is generated or built.
-    if (person.staff) {
-      return await refuse(
-        connectionErrors.create("connection.staff_not_allowed")
-      );
-    }
     if (!isAdmin(person.role)) {
       return await refuse(roleErrors.create("role.forbidden"));
     }
@@ -1091,7 +1080,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
 
   /**
    * Blocks a connector's tool by its name, or lets it through again, as
-   * the signed-in person: connect checks the role and staff, and audits it.
+   * the signed-in person: connect checks the role, and audits it.
    */
   async blockConnectorTool(request: unknown): Promise<void> {
     const person = await this.#person();
@@ -1235,10 +1224,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   ): Promise<void> {
     await withPerson(this.#check, async (identity) => {
       requireAdmin(identity);
-      // Staff are admins, but never decide what a client's people connect.
-      if (identity.staff) {
-        throw roleErrors.create("role.forbidden");
-      }
       const parsed = offerSchema.safeParse({ source, id, offered });
       if (!parsed.success) {
         throw connectionErrors.create("connection.invalid");
@@ -1419,9 +1404,9 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   }
 
   async ownAgents(): Promise<Agent[]> {
-    return await withPerson(this.#check, async (identity) =>
-      // Grasp's staff are no one of the company: they have none.
-      identity.staff ? [] : await listOwnAgents(this.#env, identity.userId)
+    return await withPerson(
+      this.#check,
+      async (identity) => await listOwnAgents(this.#env, identity.userId)
     );
   }
 

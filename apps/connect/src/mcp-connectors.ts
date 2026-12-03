@@ -33,11 +33,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { recordEvents, recordEventsIf } from "./audit.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
-import {
-  auditRefusal,
-  connectionEvent,
-  refuseStaff,
-} from "./connection-audit.ts";
+import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
 import {
   builtIn,
@@ -176,8 +172,7 @@ const generatedFields = (
 };
 
 /**
- * Adds a connector made from its server's URL, for an admin who isn't
- * staff: core generated its source from what the admin entered and built
+ * Adds a connector made from its server's URL, for an admin: core generated its source from what the admin entered and built
  * it (core's connections.ts `addConnector`). Connect reads its manifest by
  * loading its code, and keeps it only as the platform generated it: the
  * source must be exactly `mcpConnectorSource` of the manifest's own fields,
@@ -203,7 +198,6 @@ export const addConnector = async (
       request
     );
   // Before its code runs at all.
-  await refuseStaff(env, person, { connector: id }, "connector.added");
   if (!isAdmin(person.role)) {
     await auditRefusal(env, person, "connector.added", {
       connector: id,

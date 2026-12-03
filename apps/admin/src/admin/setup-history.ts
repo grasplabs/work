@@ -33,7 +33,6 @@ const plainEventWords: Readonly<Record<string, string>> = {
   "client.rotate_secrets": "Rotated its secrets.",
   "client.sign_in": "Changed how its people sign in.",
   "client.teams_bot": "Changed its Teams bot.",
-  "client.staff_window": "Opened or closed Grasp's staff window.",
   "client.retry": "Retried its deploy.",
   "client.offboard": "Offboarded it.",
 };

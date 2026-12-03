@@ -37,15 +37,7 @@ import {
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { clientOrigin } from "./sign-in-config.ts";
-import {
-  openRpc,
-  outcome,
-  routed,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 // A company's webhooks for an App (core's app-webhooks.ts, connect's
@@ -462,15 +454,11 @@ const deliveriesOf = async (webhook: string) => {
 };
 
 describe("an App's webhooks", { timeout: 120_000 }, () => {
-  it("takes only an https URL on the public internet, from the App's builders, never its users or Grasp staff", async () => {
+  it("takes only an https URL on the public internet, from the App's builders, never its users", async () => {
     const [builder, user] = await Promise.all([
       personApi("builder"),
       personApi("user"),
     ]);
-    const { core } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = core.authenticate();
     const { app } = await notesApp(builder);
     await builder.api.apps.members.add(app, {
       type: "person",
@@ -502,9 +490,6 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     const byUser = await outcome(
       user.api.apps.webhooks.add(app, { url, events })
     );
-    const byStaff = await outcome(
-      staff.apps.webhooks.add(app, { url, events })
-    );
     const added = await builder.api.apps.webhooks.add(app, {
       url: `${url}?token=receiver-own-secret`,
       events,
@@ -530,7 +515,6 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       refused,
       noEvents,
       byUser,
-      byStaff,
       secret: added.secret.startsWith("gwhsec_"),
       approved: added.webhook.approved,
       more: more.length,
@@ -546,7 +530,6 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       // Nothing of it live yet, its user has no role in it: as an App that
       // isn't there.
       byUser: "app.not_found",
-      byStaff: "role.forbidden",
       secret: true,
       approved: null,
       more: 4,
@@ -561,15 +544,11 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     });
   });
 
-  it("is approved for the App's data only by an admin of the workspace, never its builder or Grasp staff", async () => {
+  it("is approved for the App's data only by an admin of the workspace, never its builder", async () => {
     const [builder, admin] = await Promise.all([
       personApi("builder"),
       personApi("admin"),
     ]);
-    const { core } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = core.authenticate();
     const { app } = await notesApp(builder);
     const { webhook } = await builder.api.apps.webhooks.add(app, {
       url: receiver(),
@@ -579,7 +558,6 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     const byBuilder = await outcome(
       builder.api.apps.webhooks.approve(app, webhook.id)
     );
-    const byStaff = await outcome(staff.apps.webhooks.approve(app, webhook.id));
     const unknown = await outcome(
       admin.api.apps.webhooks.approve(app, crypto.randomUUID())
     );
@@ -590,7 +568,6 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
 
     expect({
       byBuilder,
-      byStaff,
       unknown,
       approvedBy: approved.approved?.by,
       entries: logged
@@ -601,7 +578,6 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
         .map(({ actor }) => actor),
     }).toStrictEqual({
       byBuilder: "role.forbidden",
-      byStaff: "role.forbidden",
       unknown: "webhook.not_found",
       approvedBy: admin.userId,
       entries: [{ type: "person", userId: admin.userId }],
@@ -1362,6 +1338,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       userId: open.builder.userId,
       role: "builder" as const,
       teams: [],
+      staff: false,
     };
 
     // Started as the page's keyed action is, its answer never read.
@@ -1772,6 +1749,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       userId: open.builder.userId,
       role: "builder" as const,
       teams: [],
+      staff: false,
     };
     const input = { title: "Resolved" };
     // Started as a page's keyed action is, given only its key: what it

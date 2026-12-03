@@ -12,7 +12,7 @@ import {
   sha256HexSchema,
 } from "@grasp-os/shared/app-files";
 import type { UploadState } from "@grasp-os/shared/app-files";
-import { auditEventSchema } from "@grasp-os/shared/audit";
+import { actorOf, auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
@@ -262,12 +262,20 @@ const lifecycle = {
   deleted: [],
 } as const satisfies Record<FileRow["state"], readonly string[]>;
 
-/** A move along the lifecycle. */
+/**
+ * A move along the lifecycle; one its uploader makes, with whether they are
+ * one of Grasp's staff, as the audit log names them.
+ */
 type Move =
-  | { readonly state: "published" }
+  | { readonly state: "published"; readonly staff: boolean }
   | {
       readonly state: "deleted";
-      readonly how: NonNullable<FileRow["deletedHow"]>;
+      readonly how: "deleted";
+      readonly staff: boolean;
+    }
+  | {
+      readonly state: "deleted";
+      readonly how: Exclude<NonNullable<FileRow["deletedHow"]>, "deleted">;
     };
 
 const notFound = () => fileErrors.create("file.not_found");
@@ -439,13 +447,13 @@ export class FileHost {
     if (to.state === "published") {
       this.#event(
         "file.published",
-        { type: "person", userId: row.ownerId },
+        actorOf({ userId: row.ownerId, staff: to.staff }),
         moved
       );
     } else if (to.how === "deleted") {
       this.#event(
         "file.deleted",
-        { type: "person", userId: row.ownerId },
+        actorOf({ userId: row.ownerId, staff: to.staff }),
         moved
       );
     } else if (to.how !== "cancelled") {
@@ -893,7 +901,7 @@ export class FileHost {
    */
   publish(
     storeId: StoreId,
-    principal: string,
+    principal: { userId: string; staff: boolean },
     resource: unknown,
     fileId: unknown,
     verified: boolean,
@@ -912,7 +920,7 @@ export class FileHost {
   /** `publish`, its claim apart. */
   #published(
     storeId: StoreId,
-    principal: string,
+    { userId: principal, staff }: { userId: string; staff: boolean },
     resource: unknown,
     fileId: unknown,
     verified: boolean
@@ -937,7 +945,7 @@ export class FileHost {
         this.#move(row, { state: "deleted", how: "rejected" });
         return null;
       }
-      return this.#stateOf(this.#move(row, { state: "published" }));
+      return this.#stateOf(this.#move(row, { state: "published", staff }));
     });
     if (state === null) {
       throw fileErrors.create("file.content_mismatch");
@@ -1130,7 +1138,7 @@ export class FileHost {
    */
   delete(
     storeId: StoreId,
-    principal: string,
+    { userId: principal, staff }: { userId: string; staff: boolean },
     resource: unknown,
     fileId: unknown,
     key?: string
@@ -1173,7 +1181,7 @@ export class FileHost {
       } else if (this.#held(row.fileId)) {
         throw fileErrors.create("file.referenced");
       } else {
-        this.#move(row, { state: "deleted", how: "deleted" });
+        this.#move(row, { state: "deleted", how: "deleted", staff });
       }
       if (key !== undefined) {
         this.#db

@@ -57,7 +57,7 @@ export const sharedFor = async (
 ): Promise<ReadonlySet<string>> => {
   const [audiences, teams] = await Promise.all([
     audiencesRead(drizzle(env.DB)),
-    teamsOf(env.DB, personId),
+    teamsOf(env, personId),
   ]);
   const theirs = new Set(teams.map(({ id }) => id));
   return new Set(

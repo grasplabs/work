@@ -63,10 +63,12 @@ const onboardingWords = wordsOf(onboardingErrors);
 /** What staff read when a command didn't apply, by why. */
 const refusals: Readonly<Record<CommandRefusal, string>> = {
   not_deployed:
-    "The company has no Grasp to steer yet: it isn’t deployed, or the admin can’t reach it.",
+    "This organization has no Grasp to steer yet: it isn’t deployed, or the admin can’t reach it.",
   shut_out:
-    "The company doesn’t let Grasp’s staff in now: open a staff window from Setup first, or ask its admin.",
-  refused: "The company’s Grasp turned the request away.",
+    "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
+  older_release:
+    "This organization runs an older release, which lets Grasp’s staff in only while a staff window is open. Deploy a current release to it first.",
+  refused: "This organization’s Grasp turned the request away.",
   pending: "That is being done right now. Try again in a moment.",
   // Core's own, in its English (@grasp-os/shared/onboarding): one wording.
   "onboarding.no_link": onboardingWords("onboarding.no_link"),
@@ -81,7 +83,8 @@ const refusals: Readonly<Record<CommandRefusal, string>> = {
   "onboarding.invalid": onboardingWords("onboarding.invalid"),
   "onboarding.agreements_kept": onboardingWords("onboarding.agreements_kept"),
   "onboarding.interviews_kept": onboardingWords("onboarding.interviews_kept"),
-  not_answered: "The company’s Grasp didn’t answer. Try again in a moment.",
+  not_answered:
+    "This organization’s Grasp didn’t answer. Try again in a moment.",
 };
 
 /**

@@ -629,14 +629,12 @@ describe("a connector's server", () => {
         ({ headers }) => headers.authorization !== undefined
       ),
       member: await outcome(addServer(linear.url, someone("user"))),
-      staff: await outcome(addServer(linear.url, { ...admin(), staff: true })),
     }).toStrictEqual({
       colleague: "connect.not_owner",
       bobsRead: JSON.stringify("[]"),
       keyAtLinear: false,
       tokenAtNotes: false,
       member: "role.forbidden",
-      staff: "connection.staff_not_allowed",
     });
   });
 

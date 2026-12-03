@@ -185,7 +185,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
         host.files.admitChunk(storeId, principal, "files", file, 0, 64);
         host.files.publish(
           storeId,
-          principal,
+          { userId: principal, staff: false },
           "files",
           file,
           true,

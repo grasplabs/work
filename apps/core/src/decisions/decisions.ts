@@ -85,7 +85,7 @@ import type { ReviewContext } from "./confirmations.ts";
 //   at that moment: who may answer is part of the one conditional update
 //   that takes the answer (`mayAnswer`), so someone removed, demoted or
 //   taken out of the team since they were asked can't, even mid-request.
-//   Grasp staff never answer a client's decisions.
+//   Grasp staff, who aren't members, are asked nothing.
 // - Nobody answers their own request (R8): the person the run acts for
 //   (`principal_id`) can't answer its decisions, unless the decision names
 //   exactly them (`person:<them>`), which is their own explicit
@@ -981,15 +981,12 @@ const decisionWithRun = async (
   return found;
 };
 
-/** Whether `by` may answer the decision now (`mayAnswer`); never staff. */
+/** Whether `by` may answer the decision now (`mayAnswer`). */
 const mayAnswerNow = async (
   env: Env,
   by: Identity,
   row: DecisionRow
 ): Promise<boolean> => {
-  if (by.staff) {
-    return false;
-  }
   const db = drizzle(env.DB);
   const found = await db
     .select({ id: workflowDecisions.id })
@@ -1128,16 +1125,16 @@ export const decisionFor = async (
   await toView(env, await allowedDecision(env, by, decision));
 
 /**
- * Of `decisions`, the ones `by` may answer now (`mayAnswer`): none for
- * Grasp staff. One query per distinct set of deciders among them, all in
- * one batch: one round trip, and one snapshot.
+ * Of `decisions`, the ones `by` may answer now (`mayAnswer`). One query
+ * per distinct set of deciders among them, all in one batch: one round
+ * trip, and one snapshot.
  */
 export const answerableBy = async (
   env: Env,
   by: Member,
   decisions: readonly { id: string; deciders: string }[]
 ): Promise<Set<string>> => {
-  if (by.staff || decisions.length === 0) {
+  if (decisions.length === 0) {
     return new Set();
   }
   const byDeciders = new Map<string, string[]>();
@@ -1186,15 +1183,12 @@ const waitingScanMax = 2000;
  * them (their inbox). Read by
  * the deciders that could name them (themselves, their role, their teams),
  * a page at a time, then held to who may answer each now (`answerableBy`),
- * as answering is; none for Grasp staff.
+ * as answering is.
  */
 export const waitingDecisions = async (
   env: Env,
   by: Identity
 ): Promise<DecisionView[]> => {
-  if (by.staff) {
-    return [];
-  }
   const db = drizzle(env.DB);
   const naming = [
     `person:${by.userId}`,

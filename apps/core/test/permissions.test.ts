@@ -30,15 +30,7 @@ import {
   waitingInOutbox,
   whileLogDown,
 } from "./maintenance.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 // Apps and agents start with nothing: a person asks, an admin grants, and
@@ -128,14 +120,6 @@ describe("permissions", () => {
     const admin = await permissionApi("admin");
     const builder = await permissionApi("builder");
     const user = await permissionApi("user");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core: staffCore } = await openRpc(staffSession);
-    const staff = staffCore.authenticate();
-    // Staff sign in as admins: refused for being staff, not for the role.
-    await expect(staff.whoami()).resolves.toMatchObject({
-      role: "admin",
-      staff: true,
-    });
     const app = await newApp(admin.api);
     const { id } = await admin.api.permissions.request(outlook(app.appId));
     const grantAndRevoke = async (api: Api) =>
@@ -147,12 +131,8 @@ describe("permissions", () => {
     const refused = {
       builder: await grantAndRevoke(builder.api),
       user: await grantAndRevoke(user.api),
-      staff: await grantAndRevoke(staff),
       userAsks: await outcome(user.api.permissions.request(outlook(app.appId))),
       userLists: await outcome(user.api.permissions.list()),
-      staffAsks: await outcome(
-        staff.permissions.request({ ...outlook(app.appId), binding: "STAFF" })
-      ),
     };
     const listed = await admin.api.permissions.list(app);
     expect({
@@ -161,10 +141,8 @@ describe("permissions", () => {
     }).toStrictEqual({
       builder: ["role.forbidden", "role.forbidden", "role.forbidden"],
       user: ["role.forbidden", "role.forbidden", "role.forbidden"],
-      staff: ["role.forbidden", "role.forbidden", "role.forbidden"],
       userAsks: "role.forbidden",
       userLists: "role.forbidden",
-      staffAsks: "role.forbidden",
       status: ["requested"],
     });
 

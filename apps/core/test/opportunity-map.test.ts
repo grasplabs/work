@@ -188,7 +188,6 @@ const staff: Identity = {
   role: "admin",
   teams: [],
   staff: true,
-  onboardingOnly: true,
   expiresAt: "2099-01-01T00:00:00.000Z",
 };
 

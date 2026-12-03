@@ -1,3 +1,4 @@
+import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { and, asc, count, desc, eq, gt, lte, or } from "drizzle-orm";
@@ -189,13 +190,13 @@ export class ChatHeldCalls {
   }
 
   /**
-   * Decides `personId`'s hold `id` once, while it waits, and, to confirm
+   * Decides `person`'s hold `id` once, while it waits, and, to confirm
    * it, only for request `requestHash`: emptied in the same write, with
    * the person's decision recorded through `record`. The hold as it was
    * held; `undefined` for any other.
    */
   decide(
-    personId: string,
+    person: { userId: string; staff: boolean },
     id: string,
     decision: { confirm: true; requestHash: string } | { confirm: false },
     record: (entry: AuditEntry) => void
@@ -206,7 +207,7 @@ export class ChatHeldCalls {
       .where(
         and(
           eq(heldAppCalls.id, id),
-          eq(heldAppCalls.personId, personId),
+          eq(heldAppCalls.personId, person.userId),
           eq(heldAppCalls.status, "waiting")
         )
       )
@@ -228,7 +229,7 @@ export class ChatHeldCalls {
     const { workspaceId, chatId } = this.#chat();
     // The person's decision, recorded before anything runs of it.
     record({
-      actor: { type: "person", userId: personId },
+      actor: actorOf(person),
       action: decision.confirm
         ? "chat.app_call.confirmed"
         : "chat.app_call.declined",

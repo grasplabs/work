@@ -279,6 +279,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.document_named": msg`The agent already has another document with that name. Remove it first, or rename the file.`,
   "agent.wake_invalid": msg`This schedule can't be saved. Choose a time in the future, a person, and what to ask.`,
   "agent.wake_unknown": msg`This schedule no longer exists.`,
+  "agent.wake_staff": msg`A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff.`,
   "agent.settings_elsewhere": msg`Change who can use the company's first agent, and what it may do, on its own page under Access.`,
   "agent.busy": msg`Grasp is still answering in this chat. Wait for it to finish, or stop it.`,
   "agent.nothing_to_continue": msg`The last answer in this chat wasn't cut off, so there's nothing to continue.`,

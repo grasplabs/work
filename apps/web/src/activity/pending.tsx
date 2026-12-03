@@ -27,7 +27,7 @@ import {
 // Pending approvals: the permissions Apps and agents asked for, which an
 // admin grants or rejects in the Inbox (`inbox/item-detail.tsx`). Core
 // checks the role on every call; the Inbox reads them only for those core
-// lets decide (the organization's own admins, never Grasp staff).
+// lets decide (the organization's admins).
 
 /** The requests an admin decides, oldest first, with the names to show. */
 export interface PendingRequests {

@@ -97,11 +97,9 @@ const readFor = (
   return read;
 };
 
-/** What waits on the person and needs them; `undefined` until core says, or while `enabled` is false. */
-export const useWaitingItems = (
-  identity: Identity,
-  enabled: boolean
-): InboxItem[] | undefined => useFrameRead(readFor(identity), enabled).value;
+/** What waits on the person and needs them; `undefined` until core says. */
+export const useWaitingItems = (identity: Identity): InboxItem[] | undefined =>
+  useFrameRead(readFor(identity)).value;
 
 /** How many things wait in a view, in words, for a screen reader. */
 const waitingLabel = (count: number): string =>

@@ -3,7 +3,6 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
-import { intakesWith } from "./brain-intakes.ts";
 import { mockIdp } from "./idp.ts";
 import { aloneInTheStore, answering } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -19,7 +18,7 @@ import {
   zendeskClaim,
 } from "./onboarding-team.ts";
 import type { Ids, PartJudge } from "./onboarding-team.ts";
-import { outcome, signedInApi } from "./sign-in.ts";
+import { signedInApi } from "./sign-in.ts";
 
 // What the onboarding learned, in the brain (GRA-367,
 // src/onboarding/brain-intake.ts): once a piece of work is drawn, its
@@ -38,12 +37,10 @@ import { outcome, signedInApi } from "./sign-in.ts";
 // - What a record rests on lost, so deleting an interview can't find it.
 // - Someone else adding, or squatting on, the onboarding's own records.
 // - What someone said, approved or not, on their team's interviews'
-//   source: it has no transcript, for members and admins alike, and
-//   Grasp's staff read no brain at all.
+//   source: it has no transcript, for members, admins and Grasp's staff
+//   alike.
 
 const idp = mockIdp();
-
-const { asStaff } = intakesWith(idp);
 
 /** How long one takes, as a drawing shows it: its quickest and longest; none without. */
 const rangeOf = (
@@ -60,7 +57,7 @@ const ticketsDrawingFor = async (
 ) => {
   const brain = await api.brain.read();
   // The team's one piece of work in the brain: the rota, its lead's own,
-  // stays out. Found by its team, as staff read no name.
+  // stays out. Found by its team.
   const workflow = brain.workflows.find(({ teamId }) => teamId === ids.team);
   const drawing = workflow?.drawings?.at(-1);
   return {
@@ -123,17 +120,15 @@ const givenWith = async (
 
 // A drawing reaches the brain only as far as the people it was drawn from
 // are checked to have told it, each part apart, from the first one
-// (GRA-1084, GRA-1987, brain-intake.ts `versionOf`), and Grasp's staff read
-// none of it. The lead is never one of a drawing's tellers while others do
-// the work (store.ts `#briefOf`), and `versionOf` leaves them out of every
-// count besides. The ways it can fail, tried here:
+// (GRA-1084, GRA-1987, brain-intake.ts `versionOf`). The lead is never
+// one of a drawing's tellers while others do the work (store.ts
+// `#briefOf`), and `versionOf` leaves them out of every count besides. The ways it can fail, tried here:
 //
 // - A step, a wait, how one starts or a one-line answer nobody is checked
 //   to have told, or one told of other work.
 // - A number someone didn't give, gave for other work or in another
 //   period, or gave as their own count; a count of people.
 // - A question for the next interviews.
-// - Staff reading what the company's people told.
 describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
   // The test draws and gives the brain each team itself, with a model
   // faked: the store's own alarm would try first, and take its replies.
@@ -695,13 +690,5 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
       aboutTickets: true,
       told: [],
     });
-  });
-
-  it("gives Grasp's staff no drawing, as they read no brain", async () => {
-    const ids = await givenWith(fiveToldReply);
-    const staff = await asStaff();
-    await expect(outcome(ticketsDrawingFor(staff, ids))).resolves.toBe(
-      "role.forbidden"
-    );
   });
 });

@@ -8,19 +8,13 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { notesFiles } from "./notes-client-app.ts";
 import { appWith, failure, seal } from "./sealed-apps.ts";
-import {
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 
 // An admin's controls over an App's sealed releases over the session's
 // `/rpc` (`apps.releases`), from release-controls.ts's threat model:
 // revoking a release stops it running, and a legal hold keeps it, so only
-// the organization's own admins see or change either, never its builders
-// or Grasp staff; and an admin demoted since signing in changes nothing.
+// the organization's admins see or change either, never its builders;
+// and an admin demoted since signing in changes nothing.
 
 const idp = mockIdp();
 
@@ -235,7 +229,7 @@ describe("an App's releases over /rpc", () => {
     });
   });
 
-  it("are neither seen, revoked nor held by anyone but the organization's own admins", async () => {
+  it("are neither seen, revoked nor held by anyone but the organization's admins", async () => {
     const fixture = await sealedTwice();
     const { app } = fixture;
     const admin = await signedInApi(idp, "admin");
@@ -253,13 +247,10 @@ describe("an App's releases over /rpc", () => {
     )
       .bind(demoted.userId)
       .run();
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(staffSession);
-    const staff = core.authenticate();
     const before = await admin.api.apps.releases.list(app);
 
     const tries = await Promise.all(
-      [builder.api, user.api, demoted.api, staff].map(
+      [builder.api, user.api, demoted.api].map(
         async ({ apps: { releases } }) => ({
           releases: await outcome(releases.list(app)),
           revoke: await outcome(
@@ -285,7 +276,7 @@ describe("an App's releases over /rpc", () => {
       after: await admin.api.apps.releases.list(app),
       logged: logged.map(({ action }) => action),
     }).toStrictEqual({
-      tries: [refused, refused, refused, refused],
+      tries: [refused, refused, refused],
       after: before,
       logged: ["app.release.held"],
     });

@@ -167,7 +167,7 @@ describe("a suite connection's tool, called by the chat's agent", () => {
 });
 
 describe("a tool's choice", () => {
-  it("is set by a personal connection's owner alone, never Grasp staff, and audited once for a change", async () => {
+  it("is set by a personal connection's owner alone, and audited once for a change", async () => {
     const connection = await connectionTo("sample");
     const owner = connection.person;
     const anAdmin = someone("admin");
@@ -175,12 +175,6 @@ describe("a tool's choice", () => {
     const outcomes = {
       admin: await set(anAdmin, connection.id, "items.list", "read"),
       someoneElse: await set(someone(), connection.id, "items.list", "read"),
-      staff: await set(
-        { ...owner, staff: true },
-        connection.id,
-        "items.list",
-        "read"
-      ),
       owner: await set(owner, connection.id, "items.list", "read"),
       again: await set(owner, connection.id, "items.list", "read"),
     };
@@ -198,7 +192,6 @@ describe("a tool's choice", () => {
       outcomes: {
         admin: "role.forbidden",
         someoneElse: "role.forbidden",
-        staff: "connection.staff_not_allowed",
         owner: "ok",
         again: "ok",
       },
@@ -574,7 +567,7 @@ describe("a suite's tool an admin blocked", () => {
     });
   });
 
-  it("is blocked only by an admin who isn't Grasp staff, only for a tool the suite has, and audited once for a change", async () => {
+  it("is blocked only by an admin, only for a tool the suite has, and audited once for a change", async () => {
     const anAdmin = someone("admin");
     onTestFinished(async () => {
       await block(anAdmin, "probe.cache", false);
@@ -583,18 +576,11 @@ describe("a suite's tool an admin blocked", () => {
 
     const outcomes = {
       member: await block(someone(), "probe.cache"),
-      staff: await block({ ...anAdmin, staff: true }, "probe.cache"),
       unknown: await block(anAdmin, "items.unknown"),
       admin: await block(anAdmin, "probe.cache"),
       again: await block(anAdmin, "probe.cache"),
       memberReads: await outcome(
         exports.default.suiteTools({ person: someone(), provider: "microsoft" })
-      ),
-      staffReads: await outcome(
-        exports.default.suiteTools({
-          person: { ...anAdmin, staff: true },
-          provider: "microsoft",
-        })
       ),
     };
     const tools = await exports.default.suiteTools({
@@ -615,12 +601,10 @@ describe("a suite's tool an admin blocked", () => {
     }).toStrictEqual({
       outcomes: {
         member: "role.forbidden",
-        staff: "connection.staff_not_allowed",
         unknown: "connect.action_not_found",
         admin: "ok",
         again: "ok",
         memberReads: "role.forbidden",
-        staffReads: "connection.staff_not_allowed",
       },
       listed: true,
       recorded: [

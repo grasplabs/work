@@ -101,7 +101,7 @@ const UsageRows = ({
   );
 };
 
-/** The card of people's own agents; `editable` for the company's own admins. */
+/** The card of people's own agents; `editable` for the company's admins. */
 export const OwnAgentsCard = ({
   admin,
   editable,

@@ -62,7 +62,6 @@ const data: SetupData = {
     ready: false,
     over: false,
     openedAt: null,
-    staff: null,
   },
   review: { differences: [], mapped: 0 },
   directory: null,

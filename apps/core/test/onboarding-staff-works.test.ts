@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
+import { mockIdp } from "./idp.ts";
 import {
   aloneInTheStore,
   answering,
@@ -22,7 +23,13 @@ import {
   signedInAs,
 } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { auditedDuring, outcome, unique, withSignIn } from "./sign-in.ts";
+import {
+  auditedDuring,
+  keepStaffOut,
+  outcome,
+  signedInApi,
+  unique,
+} from "./sign-in.ts";
 
 // Every piece of work for Grasp's staff (GRA-377), as Grasp's admin reads
 // it in the snapshot and steers it with commands: as drawn from what its
@@ -36,6 +43,8 @@ import { auditedDuring, outcome, unique, withSignIn } from "./sign-in.ts";
 // - Each person's numbers merged into one on the way out.
 // - Counting by hand hiding a difference nobody can explain.
 // - Drawing again a piece of work nobody agreed to anything about.
+
+const idp = mockIdp();
 
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -238,7 +247,7 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
     });
   });
 
-  it("sends the admin what each person told as counts and yes or no, never the example they shared or a fact of theirs, and nothing of it outside the staff window", async () => {
+  it("sends the admin what each person told as counts and yes or no, never the example they shared or a fact of theirs, and nothing while the company keeps Grasp's staff out", async () => {
     const { booking } = await drawn();
     const example = `example-${crypto.randomUUID()}.pdf`;
     const said = `fact-${crypto.randomUUID()}`;
@@ -267,18 +276,19 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
       );
     });
     const text = JSON.stringify(await adminSnapshot());
-    // Outside the staff window, the admin gets no drawing at all.
-    const outside = await adminSnapshot(withSignIn({ staff: undefined }));
+    // With Grasp staff access off, the admin gets no snapshot at all.
+    const { api: admin } = await signedInApi(idp, "admin");
+    await keepStaffOut(admin);
     expect({
       example: text.includes(example),
       said: text.includes(said),
       drawn: text.includes('"drawn":{'),
-      drawnOutside: outside.works.works.find(({ id }) => id === booking)?.drawn,
+      outside: await outcome(adminSnapshot()),
     }).toStrictEqual({
       example: false,
       said: false,
       drawn: true,
-      drawnOutside: null,
+      outside: "Error: The snapshot wasn't read (403)",
     });
   });
 

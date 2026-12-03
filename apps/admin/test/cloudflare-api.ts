@@ -615,8 +615,19 @@ const answerAdmin = async (
     return new Response("Unauthorized", { status: 401 });
   }
   const asked = adminSnapshotRequestSchema.safeParse(JSON.parse(body));
-  if (!asked.success || core.admin === "ended") {
+  if (!asked.success) {
     return new Response("Forbidden", { status: 403 });
+  }
+  if (core.admin === "staff_off") {
+    // As core answers while the company keeps Grasp's staff out.
+    return Response.json(
+      {
+        code: "org_settings.staff_access_off",
+        message:
+          "This organization doesn't let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
+      },
+      { status: 403, headers: { [requestIdHeader]: "request-staff-off" } }
+    );
   }
   core.adminReaders.push(asked.data.staff.email);
   if (core.admin === "garbled") {
@@ -673,7 +684,10 @@ const answerKickoff = async (
   }
   core.kickoffAsks.push(asked.data);
   if (core.kickoff === "shut_out") {
-    return Response.json({ code: "onboarding.staff_only" }, { status: 403 });
+    return Response.json(
+      { code: "org_settings.staff_access_off" },
+      { status: 403 }
+    );
   }
   return Response.json(core.kickoff ?? emptyKickoff());
 };

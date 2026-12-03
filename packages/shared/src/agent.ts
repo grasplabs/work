@@ -48,6 +48,8 @@ export const agentErrors = defineErrorFamily({
   "agent.wake_invalid":
     "This schedule can't be saved. Choose a time in the future, a person, and what to ask.",
   "agent.wake_unknown": "This schedule no longer exists.",
+  "agent.wake_staff":
+    "A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff.",
   "agent.settings_elsewhere":
     "Change who can use the company's first agent, and what it may do, on its own page under Access.",
   "agent.busy":

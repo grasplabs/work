@@ -123,7 +123,7 @@ const streakOf = async (
         eq(workflowResourceRuns.principalId, person),
         isNotNull(workflowResourceRuns.endedAt),
         inArray(workflowStartReceipts.invokerType, ["person", "agent"]),
-        holdsWorkflowSql(person, workflowId)
+        holdsWorkflowSql(env, person, workflowId)
       )
     )
     .orderBy(desc(workflowResourceRuns.endedAt), desc(workflowResourceRuns.id))
@@ -255,7 +255,7 @@ const basisOf = async (
         inArray(workflowResourceRuns.id, ids),
         eq(workflowResourceRuns.principalId, person),
         isNotNull(workflowResourceRuns.endedAt),
-        holdsWorkflowSql(person, workflowResourceRuns.workflowResourceId)
+        holdsWorkflowSql(env, person, workflowResourceRuns.workflowResourceId)
       )
     )
     .orderBy(desc(workflowResourceRuns.endedAt), desc(workflowResourceRuns.id));

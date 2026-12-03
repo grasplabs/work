@@ -29,15 +29,7 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { consentCode, graphSentUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  routed,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 // The classes a company turned on, as core keeps them, and the gate core
@@ -48,7 +40,7 @@ import { testBinding } from "./test-env.ts";
 // nobody allowed, or whose class is off, reaches connect (and so
 // Microsoft) anyway; a tool is allowed while Grasp asks no right for it; a
 // change leaves no trace, or is made by someone who isn't the company's
-// own admin, Grasp staff included; a change to nothing is recorded as one.
+// admin; a change to nothing is recorded as one.
 
 const idp = mockIdp();
 
@@ -484,30 +476,20 @@ describe("the classes a company turned on", setUpTime, () => {
     await expect(sentWith(theirs.subject)).resolves.toStrictEqual([]);
   });
 
-  it("let a suite's tool be Read only when it only reads, and be chosen on a shared connection by its admins alone, never Grasp staff", async () => {
+  it("let a suite's tool be Read only when it only reads, and be chosen on a shared connection by its admins alone", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const { id } = await connectShared(admin, everyRightGrant);
     await admin.api.connections.setToolClass("reach-others", {
       who: "everyone",
     });
     const readOfSend = await choose(admin, id, "users.sendMail", "read");
     const byMember = await choose(member, id, "users.messages.list", "read");
-    const byStaff = await outcome(
-      staff.connections.setToolChoices({
-        connectionId: id,
-        choices: [{ tool: "users.messages.list", choice: "read" }],
-      })
-    );
     const tools = await admin.api.connections.connectionToolChoices(id);
 
     expect({
       readOfSend,
       member: byMember,
-      staff: byStaff,
       shown: tools
         .filter(({ name }) =>
           ["users.messages.list", "users.sendMail"].includes(name)
@@ -516,11 +498,6 @@ describe("the classes a company turned on", setUpTime, () => {
     }).toStrictEqual({
       readOfSend: "connection.tool_not_read_only",
       member: "role.forbidden",
-      // A staff session never reaches the workspace (session-check.ts
-      // `fullAccess`): core refuses it before connect is asked, which
-      // refuses a staff person itself (`connection.staff_not_allowed`,
-      // connect's tool-choices tests).
-      staff: "role.forbidden",
       shown: [
         { name: "users.messages.list", readOnly: true, choice: null },
         { name: "users.sendMail", readOnly: false, choice: null },
@@ -528,12 +505,9 @@ describe("the classes a company turned on", setUpTime, () => {
     });
   });
 
-  it("refuse a member's or Grasp staff's choices on a shared suite connection as theirs to make, recorded, before what the class allows", async () => {
+  it("refuse a member's choices on a shared suite connection as theirs to make, before what the class allows, each refusal recorded", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     // Reach others off: an admin's Write of a send would be refused for
     // its class, a member's for who they are, first.
     const { id } = await connectShared(admin, readCompanyGrant);
@@ -543,33 +517,27 @@ describe("the classes a company turned on", setUpTime, () => {
     expect({
       memberSend: await choose(member, id, "users.sendMail", "write"),
       memberReads: await outcome(member.api.connections.allowReadTools(id)),
-      staffReads: await outcome(staff.connections.allowReadTools(id)),
       adminSend: await choose(admin, id, "users.sendMail", "write"),
     }).toStrictEqual({
       memberSend: "role.forbidden",
       memberReads: "role.forbidden",
-      // A staff session never reaches the workspace (session-check.ts
-      // `fullAccess`): refused before connect is asked, and on record as
-      // the staff member's access (staff-audit.ts).
-      staffReads: "role.forbidden",
       adminSend: "connection.tool_class_off",
     });
     const events = await eventsAfter(after);
 
-    expect({
-      refused: events
+    expect(
+      events
         .filter(
           ({ action, detail }) =>
             action === "connection.tool.chosen" && detail.outcome === "refused"
         )
-        .map(({ detail }) => detail.reason),
-      staff: events
-        .filter(({ action }) => action === "staff.accessed")
-        .map(({ detail }) => detail.surface),
-    }).toStrictEqual({
-      refused: ["role.forbidden", "role.forbidden"],
-      staff: ["connections.allowReadTools"],
-    });
+        .map(({ detail }) => detail.reason)
+    ).toStrictEqual([
+      "role.forbidden",
+      "role.forbidden",
+      // The admin's, for what it asks: its class is off.
+      "connection.tool_class_off",
+    ]);
   });
 
   it("let an admin block a suite's tool over a person's own connection, which its owner then can't allow, and only an admin", async () => {
@@ -699,11 +667,8 @@ describe("the classes a company turned on", setUpTime, () => {
     ).toStrictEqual([]);
   });
 
-  it("are changed by the company's admins only, never by Grasp staff, and only to teams it has", async () => {
+  it("are changed by the company's admins only, and on for everyone or off, never some teams", async () => {
     const member = await signedInApi(idp, "user");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const admin = await signedInApi(idp, "admin");
 
     expect({
@@ -711,9 +676,6 @@ describe("the classes a company turned on", setUpTime, () => {
         member.api.connections.setToolClass("reach-others", { who: "everyone" })
       ),
       memberReads: await outcome(member.api.connections.toolClasses()),
-      staff: await outcome(
-        staff.connections.setToolClass("reach-others", { who: "everyone" })
-      ),
       // On for some teams restricts nobody: refused, a team it has too.
       someTeams: await outcome(
         admin.api.connections.setToolClass("reach-others", {
@@ -737,7 +699,6 @@ describe("the classes a company turned on", setUpTime, () => {
     }).toStrictEqual({
       member: "role.forbidden",
       memberReads: "role.forbidden",
-      staff: "role.forbidden",
       someTeams: "connection.invalid",
       never: "connection.invalid",
       noTeams: "connection.invalid",

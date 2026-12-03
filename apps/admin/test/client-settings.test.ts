@@ -4,15 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { clientHistory, clientSettings } from "../src/clients/queries.ts";
-import {
-  closeStaffWindow,
-  openStaffWindow,
-  SettingsError,
-  setSignIn,
-} from "../src/clients/settings.ts";
+import { SettingsError, setSignIn } from "../src/clients/settings.ts";
 import { act, adminDatabase } from "../src/db/act.ts";
 import { auditEvents, clients } from "../src/db/schema.ts";
-import { staffWindowOf } from "../src/deploy/core-config.ts";
 import { moveTo } from "./edge.ts";
 import { racingDb } from "./racing-db.ts";
 import { emptyStoreSecret, useStoreSecrets } from "./secrets-store.ts";
@@ -394,86 +388,5 @@ describe("a client's settings", () => {
         ["client.create", null],
       ]
     );
-  });
-
-  describe("Grasp's staff window", () => {
-    const windowOf = async (clientId: string) => {
-      const [row] = await db
-        .select({
-          staffWindow: clients.staffWindow,
-          configChangedAt: clients.configChangedAt,
-        })
-        .from(clients)
-        .where(eq(clients.id, clientId));
-      return row;
-    };
-
-    it("opens for the days asked, in the onboarding's scope, audited, and marks the client's config changed", async () => {
-      const clientId = await recordClient();
-      const now = new Date("2026-11-06T09:00:00.000Z");
-      const opened = await openStaffWindow(
-        env,
-        staff,
-        { clientId, days: 3 },
-        now
-      );
-      expect(opened).toStrictEqual({
-        opened: "2026-11-06T09:00:00.000Z",
-        until: "2026-11-09T09:00:00.000Z",
-        scope: "onboarding",
-      });
-      const row = await windowOf(clientId);
-      expect(staffWindowOf(row?.staffWindow ?? null)).toStrictEqual(opened);
-      expect(row?.configChangedAt).not.toBeNull();
-      const events = await eventsOf(clientId, "client.staff_window");
-      expect(
-        events.map(({ actor, detail }) => ({
-          actor,
-          detail: staffWindowOf(detail),
-        }))
-      ).toStrictEqual([{ actor: staff.email, detail: opened }]);
-    });
-
-    it("closes, audited once, and is no change when none is open", async () => {
-      const clientId = await recordClient();
-      await openStaffWindow(env, staff, { clientId, days: 1 });
-      await expect(
-        closeStaffWindow(env, staff, { clientId })
-      ).resolves.toBeTruthy();
-      await expect(
-        closeStaffWindow(env, staff, { clientId })
-      ).resolves.toBeFalsy();
-      const closed = await windowOf(clientId);
-      expect(closed?.staffWindow).toBeNull();
-      const events = await eventsOf(clientId, "client.staff_window");
-      expect(events.map(({ detail }) => detail)).toStrictEqual([
-        expect.stringContaining('"scope":"onboarding"'),
-        JSON.stringify({ closed: true }),
-      ]);
-    });
-
-    it("opens without Grasp's staff known, and refuses beyond seven days, or for a client it doesn't have", async () => {
-      const clientId = await recordClient();
-      expect({
-        tooLong: await codeOf(
-          openStaffWindow(env, staff, { clientId, days: 8 })
-        ),
-        none: await codeOf(openStaffWindow(env, staff, { clientId, days: 0 })),
-        unknownClient: await codeOf(
-          openStaffWindow(env, staff, { clientId: "nobody", days: 1 })
-        ),
-      }).toStrictEqual({
-        tooLong: "staff_window_invalid",
-        none: "staff_window_invalid",
-        unknownClient: "unknown_client",
-      });
-      const refused = await windowOf(clientId);
-      expect(refused?.staffWindow).toBeNull();
-      await openStaffWindow(env, staff, { clientId, days: 1 });
-      const opened = await windowOf(clientId);
-      expect(staffWindowOf(opened?.staffWindow ?? null)?.scope).toBe(
-        "onboarding"
-      );
-    });
   });
 });

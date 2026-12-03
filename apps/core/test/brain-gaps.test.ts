@@ -5,15 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { mockIdp } from "./idp.ts";
 import { teamsMade } from "./members-teams.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // The brain's teams and gaps (core's brain-records.ts and brain-gaps.ts):
 // a team's sizes and stakeholders added as dated values, joining the
@@ -71,13 +63,6 @@ const askedOf = async (person: Signed) => {
       ? [{ gap: notice.gap, question: notice.question, owner: notice.owner }]
       : []
   );
-};
-
-/** Grasp's staff, signed in to the deployment. */
-const staff = async () => {
-  const session = await signedIn(idp, "grasp-staff", staffPerson());
-  const { core } = await openRpc(session);
-  return await core.authenticate();
 };
 
 /** A source, and a gap noticed in it, about a candidate. */
@@ -642,7 +627,6 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
     const member = await signedInApi(idp, "user");
     const owner = await signedInApi(idp, "user");
     const newcomer = await signedInApi(idp, "user");
-    const grasp = await staff();
     const { ids, records } = gapRecords(unique());
     await admin.api.brain.addRecords(records);
     await rosterWith(admin, "Head of finance", owner);
@@ -674,10 +658,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       );
       readFirst = await noticesOf(owner);
       // Asked once already, it is still the company's admins' alone to ask.
-      refused = {
-        member: await outcome(member.api.brain.askAboutGap(ids.gap)),
-        staff: await outcome(grasp.brain.askAboutGap(ids.gap)),
-      };
+      refused = await outcome(member.api.brain.askAboutGap(ids.gap));
       // Someone else holds the role too by the second ask, two days on,
       // by another admin who signs in then: core runs in this isolate, so
       // its clock is the one set here.
@@ -744,7 +725,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         about: [ids.candidate],
         askedAt: later,
       },
-      refused: { member: "role.forbidden", staff: "role.forbidden" },
+      refused: "role.forbidden",
       readFirst: { read: true, unread: 0 },
       owner: {
         notices: 1,
@@ -913,35 +894,21 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
 });
 
 describe("the brain's gap answers", { timeout: 120_000 }, () => {
-  it("show who answered by their name now, and are never answered, asked about or closed by Grasp's staff", async () => {
+  it("show who answered by their name now", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
     const { ids, records } = gapRecords(unique());
     await admin.api.brain.addRecords(records);
-    const grasp = await staff();
 
-    const byStaff = {
-      ask: await outcome(grasp.brain.askAboutGap(ids.gap)),
-      answer: await outcome(grasp.brain.answerGap(ids.gap, "About 400.")),
-      close: await outcome(grasp.brain.closeGap(ids.gap)),
-    };
     await member.api.brain.answerGap(ids.gap, "About 400.");
     await env.DB.prepare("UPDATE users SET name = ? WHERE id = ?")
       .bind("Renamed Person", member.userId)
       .run();
     const read = await admin.api.brain.read();
 
-    expect({
-      byStaff,
-      answeredBy: read.gaps.find(({ id }) => id === ids.gap)?.answeredBy,
-    }).toStrictEqual({
-      byStaff: {
-        ask: "role.forbidden",
-        answer: "role.forbidden",
-        close: "role.forbidden",
-      },
-      answeredBy: "Renamed Person",
-    });
+    expect(read.gaps.find(({ id }) => id === ids.gap)?.answeredBy).toBe(
+      "Renamed Person"
+    );
   });
 
   it("are redacted by the company's admins alone, keeping the gap closed, and audited", async () => {

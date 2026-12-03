@@ -8613,7 +8613,7 @@ const writingAppFixture = async (probing: Probing) => {
   const shared =
     writingShares.get(personId) ??
     (async () => {
-      const member = await memberOf(env.DB, personId);
+      const member = await memberOf(env, personId);
       if (member === undefined || member.role === "admin") {
         return false;
       }

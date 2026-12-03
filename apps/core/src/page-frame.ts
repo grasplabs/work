@@ -218,8 +218,8 @@ interface KitSource {
 // keeps the token it opened with, and once that expires its modules are
 // refused, as before. A hash
 // alone, from an audit entry say, reads nothing. Only a person's call
-// mints one, and Grasp staff's calls are refused and audited
-// (staff-audit.ts). Every answer on these paths sends no referrer, so no
+// mints one, and Grasp staff's calls are audited (staff-audit.ts).
+// Every answer on these paths sends no referrer, so no
 // token leaves as a Referer; the content hash stays in the path, an
 // immutable cache key and no secret.
 //

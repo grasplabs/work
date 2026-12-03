@@ -3,7 +3,7 @@ import type {
   ConnectorToolView,
   ListedConnection,
 } from "@grasp-os/shared/connect";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -520,7 +520,7 @@ export const useConnectionTools = ({
     editable: true,
     notes: (
       <ChoiceNotes
-        admin={isMemberAdmin(identity)}
+        admin={isAdmin(identity.role)}
         busy={busy}
         choices={choices.data}
         closed={openToNobody(connection, audiences)}

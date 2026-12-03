@@ -203,7 +203,6 @@ const forAdmin = async (
   if (!fromOwnSite(request.headers, signInConfig(env)?.origin)) {
     return refused(403, requestErrors.create("request.forbidden"), requestId);
   }
-  // Grasp's staff, who may reach the onboarding alone, among them.
   const person = await identify(env, request.headers);
   if (person === undefined) {
     return refused(401, authErrors.create("auth.unauthenticated"), requestId);

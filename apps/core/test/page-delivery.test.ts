@@ -38,9 +38,7 @@ import {
   openRpc,
   outcome,
   routed,
-  signedIn,
   signedInApi,
-  staffPerson,
 } from "./sign-in.ts";
 
 // Whether an App's data reaches code, taken from the side of the code that
@@ -1095,7 +1093,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
     });
   });
 
-  it("is classified only by one of the organization's own admins, who still is one as it lands", async () => {
+  it("is classified only by an admin, who still is one as it lands", async () => {
     const admin = await personApi("admin");
     const builder = await personApi("builder");
     const user = await personApi("user");
@@ -1105,14 +1103,10 @@ describe("page delivery", { timeout: 60_000 }, () => {
       id: user.userId,
       role: "user",
     });
-    const { core } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = core.authenticate();
     const { generation } = await admin.api.dataPolicy.read(app);
 
     const byOthers = await Promise.all(
-      [builder.api, user.api, staff].map(
+      [builder.api, user.api].map(
         async (api) =>
           await outcome(api.dataPolicy.classify(app, "ordinary", generation))
       )
@@ -1139,7 +1133,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
       events,
       after,
     }).toStrictEqual({
-      byOthers: ["role.forbidden", "role.forbidden", "role.forbidden"],
+      byOthers: ["role.forbidden", "role.forbidden"],
       demoted: "role.forbidden",
       events: [],
       after: "sensitive",

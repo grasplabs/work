@@ -165,14 +165,13 @@ const Access = ({
   const { t, i18n } = useLingui();
   const { name } = agent;
   if (settings === undefined) {
-    // Core didn't say, as it won't for Grasp's staff: said, never left
-    // blank or shown as anyone's.
+    // Core didn't say: said, never left blank or shown as anyone's.
     return (
       <Empty size="default" variant="destructive">
         <EmptyHeader>
           <EmptyTitle>{t`Access isn't shown`}</EmptyTitle>
           <EmptyDescription>
-            {t`Only the company's own admins see it. If that is you, load the page again.`}
+            {t`It couldn't be read. Load the page again.`}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>

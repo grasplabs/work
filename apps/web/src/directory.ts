@@ -5,9 +5,9 @@ import type { Session } from "./core.ts";
 import { formatDateTime } from "./format.ts";
 
 // Who and what a page names by ID: people, teams and Apps, read beside
-// the page's own data, only for their names. Either list may be refused (Grasp staff
-// don't list members) or slow; IDs then stand in for the names, and the
-// page still shows what it read. A page that decides anything by these
+// the page's own data, only for their names. Either list may be refused or
+// slow; IDs then stand in for the names, and the page still shows what it
+// read. A page that decides anything by these
 // lists reads them itself, and fails with them.
 
 /** People's and teams' names, and the Apps, by ID. */

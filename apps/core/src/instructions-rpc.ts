@@ -16,8 +16,6 @@ import type { SessionCheck } from "./session-check.ts";
 // where people edit them. Each call passes the session's own `Identity`
 // to instruction-files.ts, whose rule decides what they may read and
 // write, with their role and membership read from core's records then.
-// Like the rest of the workspace it refuses a Grasp staff session
-// (session-check.ts `fullAccess`).
 
 export class InstructionsRpc extends CoreRpcTarget implements InstructionsApi {
   readonly #env: Env;
