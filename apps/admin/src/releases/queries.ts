@@ -7,7 +7,7 @@ import type {
 } from "@grasp-os/shared/deployer/releases";
 import { commitsSince } from "@grasp-os/shared/release";
 import { compareReleaseIds } from "@grasp-os/shared/release-id";
-import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { AdminDatabase } from "../db/act.ts";
@@ -25,7 +25,6 @@ const summaryColumns = {
   notes: releases.notes,
   builtAt: releases.builtAt,
   importedAt: releases.importedAt,
-  bundleDeletedAt: releases.bundleDeletedAt,
 };
 
 /**
@@ -48,18 +47,15 @@ export const listReleases = async (
 };
 
 /**
- * Every release with its bundle, newest first: all a channel may be set
- * to, however many newer releases the list shows instead
- * (`RELEASE_LIST_LIMIT`). No channel's release lost its bundle, so each
- * channel's is here.
+ * Every release, newest first: all a channel may be set to, however many
+ * newer releases the list shows instead (`RELEASE_LIST_LIMIT`).
  */
-export const listDeployableReleases = async (
+export const listEveryRelease = async (
   db: AdminDatabase
 ): Promise<{ id: string; notes: string }[]> =>
   await db
     .select({ id: summaryColumns.id, notes: summaryColumns.notes })
     .from(releases)
-    .where(isNull(releases.bundleDeletedAt))
     .orderBy(desc(releases.builtAt), desc(releases.id));
 
 /** The release imported that was built right before `release`, in the list's order; null for none. */

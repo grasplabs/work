@@ -42,7 +42,7 @@ const ReleaseRow = ({
             {title === "" ? built : `${built} · ${title}`}
           </ItemDescription>
         </ItemContent>
-        {on.length === 0 && release.bundleDeletedAt === null ? null : (
+        {on.length === 0 ? null : (
           <ItemActions>
             {channelIds
               .filter((channel) => on.includes(channel))
@@ -51,9 +51,6 @@ const ReleaseRow = ({
                   {channelWords[channel]}
                 </Badge>
               ))}
-            {release.bundleDeletedAt === null ? null : (
-              <Badge variant="outline">Bundle deleted</Badge>
-            )}
           </ItemActions>
         )}
       </Link>
