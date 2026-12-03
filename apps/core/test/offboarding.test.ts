@@ -58,10 +58,10 @@ const nowSignedIn = async (session: string) => {
 };
 
 /** `person` as core names them to connect. */
-const asConnectPerson = (person: Person, role: Role, staff = false) => ({
+const asConnectPerson = (person: Person, role: Role) => ({
   userId: person.userId,
   role,
-  staff,
+  staff: false,
   email: String(person.person.email),
   accounts: [],
 });
@@ -308,27 +308,25 @@ describe("offboarding", () => {
     await expect(target.api.whoami()).resolves.toMatchObject({ role: "user" });
   });
 
-  it("is refused to Grasp staff, even with the admin role", async () => {
+  it("is done by Grasp staff as an admin, on record as staff", async () => {
     const target = await signedInApi(idp, "user");
     const staff = await signedIn(idp, "grasp-staff", staffPerson());
     const { core } = await openRpc(staff);
     const api = core.authenticate();
-    await expect(api.whoami()).resolves.toMatchObject({
-      role: "admin",
-      staff: true,
+    const { userId: staffId } = await api.whoami();
+    const audited = await auditedDuring(async () => {
+      await api.members.remove(target.userId);
     });
-    await expect(
-      Promise.all([
-        outcome(api.members.list()),
-        outcome(api.members.remove(target.userId)),
-        outcome(api.members.revokeSessions(target.userId)),
-      ])
-    ).resolves.toStrictEqual([
-      "role.forbidden",
-      "role.forbidden",
-      "role.forbidden",
+    expect(
+      audited
+        .filter(({ action }) => action === "member.removed")
+        .map(({ actor, detail }) => ({ actor, removed: detail.userId }))
+    ).toStrictEqual([
+      { actor: { type: "staff", userId: staffId }, removed: target.userId },
     ]);
-    await expect(target.api.whoami()).resolves.toMatchObject({ role: "user" });
+    await expect(nowSignedIn(target.session)).resolves.toBe(
+      "auth.unauthenticated"
+    );
   });
 
   it("can't be turned on the admin themselves", async () => {
@@ -413,21 +411,13 @@ describe("connect's offboarding call", () => {
     const connectionId = await connectOwnAccount(person);
     const colleague = await signedInApi(idp, "builder");
     await expect(
-      Promise.all([
-        outcome(
-          env.CONNECT.disconnectPersonal({
-            person: asConnectPerson(colleague, "builder"),
-            ownerUserIds: [person.userId],
-          })
-        ),
-        outcome(
-          env.CONNECT.disconnectPersonal({
-            person: asConnectPerson(colleague, "admin", true),
-            ownerUserIds: [person.userId],
-          })
-        ),
-      ])
-    ).resolves.toStrictEqual(["role.forbidden", "role.forbidden"]);
+      outcome(
+        env.CONNECT.disconnectPersonal({
+          person: asConnectPerson(colleague, "builder"),
+          ownerUserIds: [person.userId],
+        })
+      )
+    ).resolves.toBe("role.forbidden");
     await expect(tokensHeld(connectionId)).resolves.toBeGreaterThan(0);
   });
 });

@@ -885,7 +885,7 @@ describe("deciding packages", () => {
     });
   });
 
-  it("takes a decision only from a builder of the request's own app, never Grasp staff", async () => {
+  it("takes a decision only from a builder of the request's own app", async () => {
     const name = await published();
     const { builder, app } = await appOfBuilder();
     const request = await asked(builder, app, { [name]: "1" });
@@ -894,12 +894,10 @@ describe("deciding packages", () => {
     expect({
       otherBuilder: await outcome(decided(elsewhere.builder, request)),
       user: await outcome(decided(await person("user"), request)),
-      staff: await outcome(decided({ ...builder, staff: true }, request)),
       still: await pendingOf(builder, app),
     }).toStrictEqual({
       otherBuilder: "dependency.not_found",
       user: "dependency.not_found",
-      staff: "dependency.forbidden",
       still: request.id,
     });
   });

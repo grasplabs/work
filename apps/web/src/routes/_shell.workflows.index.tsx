@@ -1,4 +1,4 @@
-import { canBuild, isMemberAdmin } from "@grasp-os/shared/roles";
+import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Button } from "@grasp-os/ui/components/button";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
@@ -60,7 +60,7 @@ const Workflows = () => {
       <AppShellPage>
         <PageHeader actions={<WorkflowsActions />} title={t`Workflows`} />
         <WorkflowRows
-          admin={isMemberAdmin(identity)}
+          admin={isAdmin(identity.role)}
           builds={canBuild(identity.role)}
           rows={page.overview.data}
           triggers={page.triggers}
@@ -101,7 +101,7 @@ export const Route = createFileRoute("/_shell/workflows/")({
     // how each stands, so the rows wait for it. Only where the reader
     // manages its triggers: core lists anyone else their own alone, which
     // would read as nothing starting it.
-    const admin = isMemberAdmin(identity);
+    const admin = isAdmin(identity.role);
     const triggers = await readTriggers(
       core,
       read.data.flatMap(({ id, role }) =>

@@ -530,27 +530,6 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({ unnamed: true, gone: false });
     });
 
-    it("gives an admin among Grasp's staff no way to turn people's own agents off", async () => {
-      const asked = await mounted(
-        <OwnAgentsCard
-          admin={{ on: true, people: [], usage: [] }}
-          editable={false}
-        />
-      );
-      const toggle = document.querySelector(
-        "[role='switch'][aria-label='Let people make agents of their own']"
-      );
-      await press(toggle);
-      expect({
-        disabled:
-          toggle instanceof HTMLElement &&
-          (Object.hasOwn(toggle.dataset, "disabled") ||
-            toggle.getAttribute("aria-disabled") === "true" ||
-            toggle.hasAttribute("disabled")),
-        asked,
-      }).toStrictEqual({ disabled: true, asked: [] });
-    });
-
     it("shows an admin the agents people offered the company and who from, and takes one on or declines it", async () => {
       const offered = [
         agentOf("agent-scribe", "Scribe", {
@@ -592,33 +571,6 @@ describe("the company's agents, on pages of their own", () => {
           ["declined", "agent-idle"],
         ],
       });
-    });
-
-    it("gives an admin among Grasp's staff no way to take an offered agent on", async () => {
-      await mounted(
-        <Overview
-          at="organization"
-          makes={false}
-          makesOwn={false}
-          managed={managed}
-          offered={{
-            agents: [
-              agentOf("agent-scribe", "Scribe", {
-                ownerId: "user-anna",
-                offeredAt: "2026-11-13T09:00:00.000Z",
-              }),
-            ],
-            people: [],
-          }}
-          own={[]}
-        />
-      );
-      expect({
-        listed: document.body.textContent?.includes("Scribe"),
-        takeOn: document.querySelector(
-          "[aria-label='Take Scribe on for the company']"
-        ),
-      }).toStrictEqual({ listed: true, takeOn: null });
     });
 
     it("shows an admin every agent of the company under Organization, each card opening its page with whom it answers at its foot", async () => {
@@ -831,7 +783,7 @@ describe("the company's agents, on pages of their own", () => {
     });
 
     it("says nothing of whom an agent answers where core didn't say it, never that it answers everyone", async () => {
-      // As for an admin among Grasp's staff, whom core refuses the read.
+      // As when core's read of it fails.
       const unread: ManagedAgents = { ...managed, settings: {} };
       await mounted(
         <Overview makes={false} makesOwn={false} managed={unread} own={[]} />

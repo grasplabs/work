@@ -1570,7 +1570,7 @@ describe(
       // does: a workflow run of the holder's that ended, and a turn of the
       // holder's own chat (GRA-1805), its question and answer both marked
       // (the question alone is kept). Each is the holder's alone.
-      const holderMember = await memberOf(env.DB, holder);
+      const holderMember = await memberOf(env, holder);
       if (holderMember === undefined) {
         throw new Error("The holder is not a member");
       }
@@ -1928,7 +1928,7 @@ describe(
         ])
       );
       // And the outsider does use it: it is theirs to open.
-      const outsiderMember = await memberOf(env.DB, outsider);
+      const outsiderMember = await memberOf(env, outsider);
       const outsiderOpens =
         outsiderMember === undefined
           ? "not a member"

@@ -484,6 +484,20 @@
       "when": 1796259610254,
       "tag": "0068_staff_without_entra",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1796284817092,
+      "tag": "0069_drop_release_bundle_deleted_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "6",
+      "when": 1796290549394,
+      "tag": "0070_staff_window_unread",
+      "breakpoints": true
     }
   ]
 }

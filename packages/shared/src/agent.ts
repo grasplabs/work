@@ -48,6 +48,8 @@ export const agentErrors = defineErrorFamily({
   "agent.wake_invalid":
     "This schedule can't be saved. Choose a time in the future, a person, and what to ask.",
   "agent.wake_unknown": "This schedule no longer exists.",
+  "agent.wake_staff":
+    "A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff.",
   "agent.settings_elsewhere":
     "Change who can use the company's first agent, and what it may do, on its own page under Access.",
   "agent.busy":
@@ -62,8 +64,8 @@ export const agentErrors = defineErrorFamily({
     "This message couldn't be sent. Reload the page and send it again.",
   "agent.invalid_request": "That isn't a valid request for a chat.",
   "agent.invalid_title": "Give the chat a name of 1 to 200 characters.",
-  "agent.too_many_chats":
-    "You've reached the limit of 500 chats. Delete one to start a new chat.",
+  "agent.chats_full":
+    "There's no room for a new chat. Delete chats you no longer need, then try again.",
   "agent.too_many_watches":
     "Too much is open on this page at once. Reload the page.",
   "agent.chat_full":

@@ -256,12 +256,18 @@ const auditRetryMs = 5000;
 const auditRetryMostMs = 15 * 60 * 1000;
 
 /**
- * Most the chat's own storage holds (`databaseSize`: pi's tables, ours and
- * its keys) before it takes no more that grows it: a tenth of the 10 GB at
- * which an object's writes fail, far above any chat seen. Files' bytes are
- * in the bucket and bounded by their own limits, so they don't count.
+ * Most an object's own storage holds (`databaseSize`) before it takes no
+ * more that grows it, far below the 10 GB at which its writes fail and far
+ * above any chat seen: a chat's (pi's tables, ours and its keys; files'
+ * bytes are in the bucket and bounded by their own limits, so they don't
+ * count), and its person's (workspace.ts: their chats' rows and the search
+ * index of what was said in them). One rule for both (`storageFull`).
  */
 export const chatStoredBytesMax = 200 * 1024 * 1024;
+
+/** Whether the storage `sql` belongs to holds its most ({@link chatStoredBytesMax}). */
+export const storageFull = (sql: Pick<SqlStorage, "databaseSize">): boolean =>
+  sql.databaseSize >= chatStoredBytesMax;
 
 /** How many opens in a row failed, or are under way: none once one works. */
 const failedOpensKey = "failedOpens";
@@ -645,7 +651,7 @@ export class AgentConversation {
    * person is told to start a new one.
    */
   requireRoom(): void {
-    if (this.#ctx.storage.sql.databaseSize >= chatStoredBytesMax) {
+    if (storageFull(this.#ctx.storage.sql)) {
       throw agentErrors.create("agent.chat_full");
     }
   }
@@ -765,16 +771,16 @@ export class AgentConversation {
 
   /**
    * Decides held App call `id` once (`ChatHeldCalls.decide`), recorded as
-   * `personId`'s: anything else answers `agent.held_call_not_found`.
+   * `person`'s: anything else answers `agent.held_call_not_found`.
    */
   async decideHeldAppCall(
-    personId: string,
+    person: { userId: string; staff: boolean },
     via: ChatChannel,
     id: string,
     decision: { confirm: true; requestHash: string } | { confirm: false },
     now: number
   ): Promise<HeldAppCallRow> {
-    await this.ownedBy(personId, via);
+    await this.ownedBy(person.userId, via);
     await this.#lapseHeld(now);
     // Never carried out with what an erasure took (`#dropErasedCopies`),
     // nor once its person's object no longer holds the chat.
@@ -784,7 +790,7 @@ export class AgentConversation {
     }
     this.stillHere();
     const decided = this.#ctx.storage.transactionSync(() =>
-      this.#held.decide(personId, id, decision, (entry) => {
+      this.#held.decide(person, id, decision, (entry) => {
         this.#outboxEntry(entry);
       })
     );
@@ -1447,7 +1453,7 @@ export class AgentConversation {
     const readable = this.#readableOf(rows);
     const active = await this.#checked(
       "chat.person_unchecked",
-      async () => await memberRole(this.#env.DB, personId)
+      async () => await memberRole(this.#env, personId)
     );
     // A person no longer a member reads nothing: every run that read
     // anything goes unsent, unchecked, and the turn stops for them

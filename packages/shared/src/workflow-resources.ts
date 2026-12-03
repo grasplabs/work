@@ -1319,18 +1319,18 @@ export interface WorkflowResourcesApi {
   /**
    * The live versions of workflows whose bindings
    * no admin approved, at most 50, each with the targets core can offer;
-   * for the organization's own admins, never Grasp staff.
+   * for the organization's admins.
    */
   pendingBindings: () => Promise<PendingWorkflowBindings[]>;
   /**
    * Its live version, when its bindings no admin approved, with the
    * targets core can offer, of every kind; for the organization's own
-   * admins, never Grasp staff.
+   * admins.
    */
   pendingBindingsOf: (id: string) => Promise<PendingWorkflowBindings[]>;
   /**
    * The workflows App `app` binds, by alias: for the App's builders,
-   * archived or not, never Grasp staff.
+   * archived or not.
    */
   appBindings: (app: string) => Promise<AppWorkflowBinding[]>;
   /** The host catalog's contracts, for builders. */
@@ -1338,7 +1338,7 @@ export interface WorkflowResourcesApi {
   /** Publishes a catalog contract; for the organization's admins. */
   publishContract: (input: unknown) => Promise<CatalogContractEntry>;
   /**
-   * Pauses it, for its builders, never Grasp staff: it starts no runs
+   * Pauses it, for its builders: it starts no runs
    * until resumed; runs already going go on. Pausing a paused workflow
    * changes nothing.
    */

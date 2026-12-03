@@ -86,6 +86,7 @@ export interface StopNotice {
  * that stops it, only while they are a member of the organization.
  */
 export const stopNoticed = (
+  env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   { triggerId, workflowId, personId, recorded }: StopNotice
 ) => {
@@ -93,7 +94,7 @@ export const stopNoticed = (
   return db
     .insert(notifications)
     .select(
-      sql`SELECT ${crypto.randomUUID()}, ${personId}, 'trigger_stopped', NULL, ${workflowId}, NULL, ${now}, ${now}, NULL, ${triggerId}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${recorded} AND ${activeMember(personId)}`
+      sql`SELECT ${crypto.randomUUID()}, ${personId}, 'trigger_stopped', NULL, ${workflowId}, NULL, ${now}, ${now}, NULL, ${triggerId}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${recorded} AND ${activeMember(env, personId)}`
     );
 };
 
@@ -106,12 +107,13 @@ export const stopNoticed = (
  * the last.
  */
 export const triggerWorkflowNoticed = (
+  env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   { triggerId, workflowId, personId, recorded }: StopNotice
 ) => {
   const now = Date.now();
   return db.insert(notifications).select(
-    sql`SELECT ${crypto.randomUUID()}, ${personId}, 'trigger_workflow_changed', NULL, ${workflowId}, NULL, ${now}, ${now}, NULL, ${triggerId}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${recorded} AND ${activeMember(personId)}
+    sql`SELECT ${crypto.randomUUID()}, ${personId}, 'trigger_workflow_changed', NULL, ${workflowId}, NULL, ${now}, ${now}, NULL, ${triggerId}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${recorded} AND ${activeMember(env, personId)}
         AND NOT EXISTS (SELECT 1 FROM ${notifications} WHERE ${notifications.personId} = ${personId}
           AND ${notifications.type} = 'trigger_workflow_changed'
           AND ${notifications.workflowId} = ${workflowId} AND ${notifications.readAt} IS NULL)`
@@ -137,6 +139,7 @@ export interface EventsStopNotice {
  * member of the organization.
  */
 export const eventsStopNoticed = (
+  env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   notice: EventsStopNotice
 ) => {
@@ -144,7 +147,7 @@ export const eventsStopNoticed = (
   return db
     .insert(notifications)
     .select(
-      sql`SELECT ${notice.id}, ${notice.personId}, 'events_stopped', NULL, NULL, NULL, ${at}, ${at}, NULL, NULL, NULL, NULL, NULL, ${notice.connection}, ${notice.type}, ${notice.resource}, ${notice.reason}, NULL, NULL WHERE ${activeMember(notice.personId)}`
+      sql`SELECT ${notice.id}, ${notice.personId}, 'events_stopped', NULL, NULL, NULL, ${at}, ${at}, NULL, NULL, NULL, NULL, NULL, ${notice.connection}, ${notice.type}, ${notice.resource}, ${notice.reason}, NULL, NULL WHERE ${activeMember(env, notice.personId)}`
     )
     .onConflictDoNothing({ target: notifications.id });
 };
@@ -175,6 +178,7 @@ export interface PackageNotice {
  * organization.
  */
 export const packageNoticed = (
+  env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   { type, app, package: found, advisory, personIds, recorded }: PackageNotice
 ) => {
@@ -183,7 +187,7 @@ export const packageNoticed = (
     db
       .insert(notifications)
       .select(
-        sql`SELECT ${crypto.randomUUID()}, ${personId}, ${type}, ${app}, NULL, NULL, ${now}, ${now}, NULL, NULL, ${found.name}, ${found.version}, ${advisory}, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${recorded} AND ${activeMember(personId)}`
+        sql`SELECT ${crypto.randomUUID()}, ${personId}, ${type}, ${app}, NULL, NULL, ${now}, ${now}, NULL, NULL, ${found.name}, ${found.version}, ${advisory}, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${recorded} AND ${activeMember(env, personId)}`
       )
   );
 };

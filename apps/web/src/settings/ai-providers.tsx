@@ -104,8 +104,8 @@ import { useSaveWords } from "./workspace-name.tsx";
 // and its fallbacks, the providers' main models first, and the model for
 // small tasks such as a chat's title: Automatic, the cheapest of the
 // default's provider, or one an admin chose, said with a warning while
-// it can't be used and Automatic's runs instead. The organization's
-// own admins change it; Grasp staff only read it. While nothing is
+// it can't be used and Automatic's runs instead. Its admins change it,
+// Grasp staff among them. While nothing is
 // connected and nothing answers, the Providers card is where the first
 // provider is connected: the library's Connect a service block, the
 // providers as tiles, an OpenAI-compatible endpoint on one quiet line under

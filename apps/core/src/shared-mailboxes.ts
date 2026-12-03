@@ -9,7 +9,7 @@ import type {
   SharedMailboxSetting,
   ToolClassAudience,
 } from "@grasp-os/shared/connect";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { count, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -35,8 +35,8 @@ import {
 // mailboxes' rights only while one is pointed at (connect's
 // provider-rights.ts). The ways it can fail, which the tests start from: a
 // shared mailbox read without a pointer, or by someone it doesn't name; a
-// pointer changed by someone other than the company's own admins (staff
-// included) or without a trace; an address in another case counting as
+// pointer changed by someone other than the company's admins or without
+// a trace; an address in another case counting as
 // another mailbox.
 
 /** Off, for a row that can't be read: never more than the admin chose. */
@@ -60,7 +60,7 @@ export const readSharedMailboxes = async (
 
 /**
  * Points Stephen at `mailbox` for everyone or some teams, or for nobody.
- * Admins only, never Grasp staff; each change audited, and one that
+ * Admins only; each change audited, and one that
  * changes nothing records nothing. Throws `connection.invalid` for an
  * address or audience that isn't one, a team the company doesn't have, or
  * one mailbox more than `sharedMailboxesMax`. Pointing at one asks the
@@ -74,9 +74,6 @@ export const pointSharedMailbox = async (
   audience: unknown
 ): Promise<void> => {
   requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const parsedMailbox = sharedMailboxSchema.safeParse(mailbox);
   const parsedAudience = toolClassAudienceSchema.safeParse(audience);
   if (!(parsedMailbox.success && parsedAudience.success)) {

@@ -181,6 +181,7 @@ const tab = (answers: Answer[]) => {
           asked.push("signInOptions");
           return await Promise.resolve([]);
         },
+        guestSignIn: async () => await Promise.resolve(true),
         onRpcBroken: (onBroken: (error: unknown) => void) => {
           broken = onBroken;
         },

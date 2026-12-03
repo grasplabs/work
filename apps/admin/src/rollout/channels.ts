@@ -65,10 +65,9 @@ import {
   clientDeploys,
   clients,
   clientWorkers,
-  releases,
   rollouts,
 } from "../db/schema.ts";
-import { importedManifest } from "../deploy/release.ts";
+import { importedManifest, isImported } from "../deploy/release.ts";
 import { notifyChange } from "../live.ts";
 import { previousChannel, promotionRefusal } from "./desired.ts";
 import { RolloutError } from "./errors.ts";
@@ -152,31 +151,15 @@ export const channelsOfReleases = async (
   });
 };
 
-/**
- * Release `releaseId` refused unless the admin imported it and has its
- * bundle to deploy. The admin keeps every release's bundle for good; only
- * some never promoted past Edge lost theirs before it did, 14 days on,
- * and are marked so (`bundleDeletedAt`), which nothing writes any more.
- */
-const assertDeployable = async (
+/** Release `releaseId` refused unless the admin imported it. */
+const assertImported = async (
   db: AdminDatabase,
   releaseId: string
 ): Promise<void> => {
-  const release = await db
-    .select({ bundleDeletedAt: releases.bundleDeletedAt })
-    .from(releases)
-    .where(eq(releases.id, releaseId))
-    .get();
-  if (release === undefined) {
+  if (!(await isImported(db, releaseId))) {
     throw new RolloutError(
       "release_not_imported",
       `Release ${releaseId} isn't imported`
-    );
-  }
-  if (release.bundleDeletedAt !== null) {
-    throw new RolloutError(
-      "bundle_deleted",
-      `Release ${releaseId}'s bundle was deleted`
     );
   }
 };
@@ -371,7 +354,7 @@ export const promoteRelease = async (
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
   const { channel, releaseId, fromReleaseId } = input;
-  await assertDeployable(db, releaseId);
+  await assertImported(db, releaseId);
   const pointing = await channelReleases(db);
   const current = pointing[channel];
   // Moved since the page showed it, by someone else: they look again.
@@ -709,7 +692,7 @@ export const pinClient = async (
   const { clientId, releaseId, ...shown } = input;
   const { fromChannel, fromPinnedReleaseId } = shown;
   if (releaseId !== null) {
-    await assertDeployable(db, releaseId);
+    await assertImported(db, releaseId);
   }
   const from = fromPinnedReleaseId;
   const changed =

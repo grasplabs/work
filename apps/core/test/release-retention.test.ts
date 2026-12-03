@@ -637,7 +637,7 @@ describe("revocation", { timeout: 120_000 }, () => {
     ).resolves.toBeTruthy();
   });
 
-  it("is refused to an admin demoted since their session was read, and to staff", async () => {
+  it("is refused to an admin demoted since their session was read", async () => {
     const start = new Date();
     const { app, second } = await twoVersions(start);
     const demoted = await person("admin");
@@ -649,12 +649,6 @@ describe("revocation", { timeout: 120_000 }, () => {
     await expect(
       failure(async () => {
         await revokeRelease(env, demoted, { app, version: 2 }, "Stale");
-      })
-    ).resolves.toBe("role.forbidden");
-    const staff = { ...(await person("admin")), staff: true };
-    await expect(
-      failure(async () => {
-        await revokeRelease(env, staff, { app, version: 2 }, "Staff");
       })
     ).resolves.toBe("role.forbidden");
     await expect(loadedHash(app, 2)).resolves.toBe(second.manifestHash);

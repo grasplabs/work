@@ -18,7 +18,6 @@ import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { workflowResourceParams, workflowResources } from "./db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
-import { requireNotStaff } from "./sharing.ts";
 import { requireWorkflowRole, versionContract } from "./workflow-resources.ts";
 import type { VersionContract } from "./workflow-resources.ts";
 
@@ -55,7 +54,7 @@ import type { VersionContract } from "./workflow-resources.ts";
 //   once; the database refuses updates and deletions of it, but retention
 //   removing a replaced revision's values (workflows/retention.ts).
 // - Who edits: the workflow's builders, as their roles decide on each
-//   call, never Grasp staff: parameters decide whom a run reaches.
+//   call.
 
 /** At most this many parameters are named in an edit's audit event. */
 const maxNamedParams = 20;
@@ -333,7 +332,6 @@ export const setWorkflowParams = async (
   id: unknown,
   input: unknown
 ): Promise<WorkflowParams> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const { expectedRevision, values, reset } = workflowResourceErrors.parse(
     "workflow.params_invalid",

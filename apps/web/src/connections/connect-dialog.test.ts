@@ -31,13 +31,13 @@ const integration = (
   connections: [],
 });
 
-const someone = (role: Identity["role"], staff = false): Identity => ({
+const someone = (role: Identity["role"]): Identity => ({
   userId: "me",
   email: "me@acme.test",
   name: "Me",
   role,
   teams: [],
-  staff,
+  staff: false,
   expiresAt: "2026-10-18T00:00:00.000Z",
 });
 
@@ -99,17 +99,7 @@ describe("connecting from the Connectors page", () => {
     expect([
       canConnect(inside, someone("admin")),
       canConnect(inside, someone("user")),
-      canConnect(inside, someone("admin", true)),
-    ]).toStrictEqual([true, false, false]);
-  });
-
-  it("is never offered to Grasp staff", () => {
-    expect(
-      canConnect(
-        integration("native", "microsoft", "managed"),
-        someone("admin", true)
-      )
-    ).toBeFalsy();
+    ]).toStrictEqual([true, false]);
   });
 });
 

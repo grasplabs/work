@@ -20,12 +20,11 @@ import { randomToken, sha256Hex } from "@grasp-os/shared/encoding";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { roleErrors } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
-import { activeMember } from "../auth/auth.ts";
+import { memberMayAct } from "../auth/membership-sql.ts";
 import { forgetChatApps } from "../channel-threads.ts";
 import { personOf } from "../connections.ts";
 import { channelAccounts, channelLinks } from "../db/core/schema.ts";
@@ -54,8 +53,6 @@ import { stephenReachFor } from "./where.ts";
 //   platform id, so two confirmations can't both win.
 // - Someone removed keeps their chat accounts: removal deletes them
 //   (members.ts), and `personOnChannel` knows active members only.
-// - Grasp staff link an account: they aren't the company's people; every
-//   method refuses them.
 // - The audit log, append-only, keeps the platform's id for an account:
 //   an event names the account by its own id and its platform, never the
 //   platform's id.
@@ -88,7 +85,8 @@ export interface ChannelLinkOffered {
 /**
  * The active member the platform account `platformUserId` on `platform`
  * is linked to, or null: nobody linked it, or the person it was linked to
- * is no longer a member.
+ * is no longer a member. Never one of Grasp's staff (`memberMayAct`): they
+ * have no presence of their own in the company's chat apps.
  */
 export const personOnChannel = async (
   env: Env,
@@ -102,7 +100,7 @@ export const personOnChannel = async (
       and(
         eq(channelAccounts.platform, platform),
         eq(channelAccounts.platformUserId, platformUserId),
-        activeMember(channelAccounts.userId)
+        memberMayAct(channelAccounts.userId)
       )
     )
     .limit(1);
@@ -192,7 +190,19 @@ const notTakenFrom = (userId: string) => sql`NOT EXISTS (
     AND ${channelAccounts.userId} <> ${userId}
 )`;
 
-/** The signed-in person's own chat accounts, over `/rpc`. Never staff's. */
+/**
+ * Refuses Grasp's staff a chat account of their own: they act in the
+ * company as an admin, but have no personal presence in it, and an
+ * account linked to them would answer as an admin for as long as the
+ * company lets staff in, with no session behind it.
+ */
+const refuseStaff = (staff: boolean): void => {
+  if (staff) {
+    throw roleErrors.create("role.forbidden");
+  }
+};
+
+/** The signed-in person's own chat accounts, over `/rpc`. */
 export class ChannelAccountsRpc
   extends CoreRpcTarget
   implements ChannelAccountsApi
@@ -206,18 +216,8 @@ export class ChannelAccountsRpc
     this.#check = check;
   }
 
-  /** Runs `run` as the person behind the session, refusing Grasp staff. */
-  async #asMember<T>(run: (person: Identity) => Promise<T>): Promise<T> {
-    return await withPerson(this.#check, async (person) => {
-      if (person.staff) {
-        throw roleErrors.create("role.forbidden");
-      }
-      return await run(person);
-    });
-  }
-
   async list(): Promise<ChannelAccount[]> {
-    return await this.#asMember(async ({ userId }) => {
+    return await withPerson(this.#check, async ({ userId }) => {
       const rows = await drizzle(this.#env.DB)
         .select()
         .from(channelAccounts)
@@ -228,7 +228,8 @@ export class ChannelAccountsRpc
   }
 
   async forgetConversations(): Promise<number> {
-    return await this.#asMember(
+    return await withPerson(
+      this.#check,
       async (person) =>
         await forgetChatApps(
           this.#env,
@@ -239,13 +240,15 @@ export class ChannelAccountsRpc
   }
 
   async reach(): Promise<ChannelReach[]> {
-    return await this.#asMember(
+    return await withPerson(
+      this.#check,
       async ({ userId }) => await stephenReachFor(this.#env, userId)
     );
   }
 
   async preview(secret: string): Promise<ChannelLinkPreview> {
-    return await this.#asMember(async ({ userId }) => {
+    return await withPerson(this.#check, async ({ userId, staff }) => {
+      refuseStaff(staff);
       const row = await this.#linkOf(secret);
       const refused = await this.#refusalOf(row, userId);
       if (refused !== null || row === undefined) {
@@ -264,7 +267,8 @@ export class ChannelAccountsRpc
   }
 
   async link(secret: string): Promise<ChannelLinkOutcome> {
-    return await this.#asMember(async (person) => {
+    return await withPerson(this.#check, async (person) => {
+      refuseStaff(person.staff);
       const parsed = channelLinkSecretSchema.safeParse(secret);
       if (!parsed.success) {
         return { state: "refused", reason: "not_found" };
@@ -290,7 +294,7 @@ export class ChannelAccountsRpc
               notTakenFrom(person.userId),
               // A removal deletes their accounts; a call on a connection
               // checked just before it mustn't link one back.
-              activeMember(person.userId)
+              memberMayAct(person.userId)
             )
           )
           .returning({
@@ -343,7 +347,7 @@ export class ChannelAccountsRpc
   }
 
   async unlink(id: string): Promise<ChannelUnlinked> {
-    return await this.#asMember(async (person) => {
+    return await withPerson(this.#check, async (person) => {
       // Anything but an identifier names no account, and the audit log takes it.
       const parsed = identifierSchema.safeParse(id);
       if (!parsed.success) {

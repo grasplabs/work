@@ -1675,21 +1675,16 @@ describe("resetting an App's data", { timeout: 120_000 }, () => {
     ).resolves.toBe("ok");
   });
 
-  it("refuses a full reset to the App's builders and to Grasp staff, changing nothing", async () => {
+  it("refuses a full reset to the App's builders, changing nothing", async () => {
     const { owner, app } = await notedApp();
-    const admin = await person("admin");
 
     expect({
       builder: await failure(async () => {
         await resetAppData(env, owner, app, "Notes");
       }),
-      staff: await failure(async () => {
-        await resetAppData(env, { ...admin, staff: true }, app, "Notes");
-      }),
       rows: await valueOf(owner, app, "notes.rows"),
     }).toStrictEqual({
       builder: "role.forbidden",
-      staff: "role.forbidden",
       rows: [{ title: "Launch" }],
     });
   });

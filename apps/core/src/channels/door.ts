@@ -72,9 +72,9 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { activeMember } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
 import { memberFromDirectory } from "../auth/directory-members.ts";
+import { memberMayAct } from "../auth/membership-sql.ts";
 import { audienceMaxMembers } from "../chat-audiences.ts";
 import type { Audience } from "../chat-audiences.ts";
 import { channelConversations } from "../db/core/schema.ts";
@@ -320,7 +320,7 @@ const keepConversation = async (
     .select(
       sql`SELECT ${platform}, ${threadId}, ${userId}, ${now.getTime()},
         ${now.getTime()}, ${locale ?? null}
-        WHERE ${activeMember(userId)}`
+        WHERE ${memberMayAct(userId)}`
     )
     .onConflictDoUpdate({
       target: [channelConversations.platform, channelConversations.threadId],

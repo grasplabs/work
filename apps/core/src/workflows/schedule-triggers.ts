@@ -254,7 +254,7 @@ const recordFailure = async (
               failedStarts,
             })
           ),
-          stopNoticed(db, {
+          stopNoticed(env, db, {
             triggerId: schedule.triggerId,
             workflowId: schedule.workflowId,
             personId: schedule.ownerId,

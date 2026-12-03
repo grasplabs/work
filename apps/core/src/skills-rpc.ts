@@ -29,11 +29,9 @@ import {
 } from "./skill-shares.ts";
 
 // Skills over `/rpc` (`session.skills`), for a member on their own
-// session; like the rest of the workspace it refuses a Grasp staff session
-// (session-check.ts `fullAccess`). Who they are comes from the session,
-// never from what they send; skill-shares.ts holds every rule, admins'
-// included. No agent reaches this: agents only read skills
-// (agent-skills.ts).
+// session. Who they are comes from the session, never from what they
+// send; skill-shares.ts holds every rule, admins' included. No agent
+// reaches this: agents only read skills (agent-skills.ts).
 
 export class SkillsRpc extends CoreRpcTarget implements SkillsApi {
   readonly #env: Env;

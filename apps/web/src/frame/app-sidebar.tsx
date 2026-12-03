@@ -57,8 +57,7 @@ import type { Outside } from "./way-out.tsx";
 // Home | Inbox switch under the head; while a page of an area with a
 // navigation of its own is open (Settings, the Brain, Integrations, one
 // App, one agent), that area's level in their place; the person at the
-// foot. Staff who reach the onboarding alone get no views and none of the
-// sections: Grasp steers the onboarding from its admin.
+// foot.
 //
 // Projects has no row: a project's page is the back step of an App or a
 // workflow started from it (frame/item-shell.tsx), and its crumb leads to
@@ -92,12 +91,10 @@ const isView = (value: string): value is SidebarView =>
 
 /** The product's sections and the recent chats; or, on the Inbox view, what waits. */
 const useGroups = ({
-  identity,
   view,
   waitingItems,
   chats,
 }: {
-  identity: Identity;
   view: SidebarView;
   waitingItems: readonly InboxItem[] | undefined;
   chats: Pick<ReturnType<typeof useRecentChats>, "rows" | "more">;
@@ -106,9 +103,6 @@ const useGroups = ({
   const matchRoute = useMatchRoute();
   const inbox = useInboxGroups(waitingItems);
   const workflowsWaiting = useWorkflowsWaiting();
-  if (identity.onboardingOnly === true) {
-    return [];
-  }
   const at = (
     to: "/" | "/brain" | "/apps" | "/workflows" | "/agents" | "/connectors",
     fuzzy = true
@@ -239,13 +233,11 @@ export const AppSidebar = ({
   const { setOpenMobile } = useSidebar();
   const chatsSearch = useChatsSearch();
   const [view, setView] = useState<SidebarView>("home");
-  const searching = identity.onboardingOnly !== true;
   // What waits on the person: the Inbox view's list, and so the dot.
-  const waitingItems = useWaitingItems(identity, searching);
+  const waitingItems = useWaitingItems(identity);
   const waiting = waitingItems?.length;
-  const chats = useRecentChats({ enabled: searching });
+  const chats = useRecentChats();
   const groups = useGroups({
-    identity,
     view,
     waitingItems,
     chats,
@@ -315,42 +307,38 @@ export const AppSidebar = ({
         }
         // The chats window: the search and its keys open it, and the keys
         // close it again (chat/chat-switcher.tsx).
-        {...(searching ? chatsSearch : {})}
+        {...chatsSearch}
       >
         <FrameLevels section={section}>
-          {searching ? (
-            <AppShellSwitch
-              aria-label={t`Views`}
-              // The switch is the one way in to the Inbox: choosing it opens
-              // the Inbox's page too, so there is something to see even when
-              // nothing waits and the view has no row to press.
-              onValueChange={(next) => {
-                if (!isView(next)) {
-                  return;
-                }
-                setView(next);
-                if (next === "inbox") {
-                  void openInbox();
-                }
-              }}
-              tabs={[
-                { value: "home", label: t`Home`, icon: HouseIcon },
-                {
-                  value: "inbox",
-                  label: t`Inbox`,
-                  icon: BellIcon,
-                  // The red dot on the bell: something waits for the person.
-                  count: waiting ?? 0,
-                  countText: thingsWaiting(waiting ?? 0),
-                },
-              ]}
-              value={view}
-            >
-              {rows}
-            </AppShellSwitch>
-          ) : (
-            rows
-          )}
+          <AppShellSwitch
+            aria-label={t`Views`}
+            // The switch is the one way in to the Inbox: choosing it opens
+            // the Inbox's page too, so there is something to see even when
+            // nothing waits and the view has no row to press.
+            onValueChange={(next) => {
+              if (!isView(next)) {
+                return;
+              }
+              setView(next);
+              if (next === "inbox") {
+                void openInbox();
+              }
+            }}
+            tabs={[
+              { value: "home", label: t`Home`, icon: HouseIcon },
+              {
+                value: "inbox",
+                label: t`Inbox`,
+                icon: BellIcon,
+                // The red dot on the bell: something waits for the person.
+                count: waiting ?? 0,
+                countText: thingsWaiting(waiting ?? 0),
+              },
+            ]}
+            value={view}
+          >
+            {rows}
+          </AppShellSwitch>
         </FrameLevels>
         <PersonMenu core={core} identity={identity} />
       </AppShellSidebar>

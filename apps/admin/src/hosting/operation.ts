@@ -94,6 +94,7 @@ import "@tanstack/react-start/server-only";
 import { operationPhases } from "@grasp-os/shared/deployer/hosting";
 import type { OperationPhase } from "@grasp-os/shared/deployer/hosting";
 import type { ProvisionOperationErrorCode } from "@grasp-os/shared/deployer/stop-codes";
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { errorName, log } from "@grasp-os/shared/log";
 import {
   deploymentPrefix,
@@ -546,6 +547,34 @@ export const provisionOf = async (db: AdminDatabase, clientId: string) =>
     .get();
 
 /**
+ * Refuses release `releaseId` (its `manifest`) unless its core reads
+ * exactly the shape of the config this admin writes
+ * (deployment-config.ts `coreConfigShape`): a core that reads another
+ * couldn't parse its `SIGN_IN`, and nobody could sign in. An older core
+ * waits for a deploy of a current release (`release_older_than_config`);
+ * a newer one, for this admin to be updated to its shape
+ * (`admin_older_than_release`), which happens by itself.
+ */
+const requireConfigShape = (
+  manifest: Pick<ReleaseManifest, "coreConfigShape">,
+  releaseId: string
+): void => {
+  const reads = manifest.coreConfigShape;
+  if (reads < coreConfigShape) {
+    throw new ProvisionOperationError(
+      "release_older_than_config",
+      `Release ${releaseId} reads config shape ${String(reads)}, older than this admin's ${String(coreConfigShape)}`
+    );
+  }
+  if (reads > coreConfigShape) {
+    throw new ProvisionOperationError(
+      "admin_older_than_release",
+      `Release ${releaseId} reads config shape ${String(reads)}, newer than this admin's ${String(coreConfigShape)}`
+    );
+  }
+};
+
+/**
  * Throws unless the client of `operation` may go to `target` (a rollback
  * when `rollback`): both imported, and the move allowed (`canMove`):
  * `target` with every Durable Object migration a script ran, and reading
@@ -576,6 +605,10 @@ const assertCanGo = async (
       `Release ${target} isn't imported`
     );
   }
+  // Settings applied again, a retry, a rollback or a pin onto a release
+  // whose core can't parse the config it would be sent: refused before
+  // anything is uploaded.
+  requireConfigShape(to, target);
   // Without what runs, what the target would go back past is unknown.
   if (from === null) {
     throw new ProvisionOperationError(
@@ -842,7 +875,9 @@ export const startedAs = (started: {
  * it runs isn't imported (`release_not_imported`), past a migration a
  * script ran (`rollback_past_migration`, `release_behind_migration`), to
  * one that can't read the chats the client stores
- * (`rollback_past_chat_storage`, `release_behind_chat_storage`), and when
+ * (`rollback_past_chat_storage`, `release_behind_chat_storage`), to one
+ * whose core can't parse the config it would be sent
+ * (`release_older_than_config`), and when
  * the claim or the operation changed as it started
  * (`operation_running`). `cause` goes in the audit event, as when a
  * failed rollout restores the release before (src/rollout/org-rollout.ts).
@@ -1016,7 +1051,6 @@ interface Loaded {
     generation: number;
     rotationLiveAt: Date | null;
     signIn: string | null;
-    staffWindow: string | null;
     /** The onboarding its company starts with, by name; null for all of it. */
     startingFlow: string | null;
     /** When it was added, where it starts closed; null where it starts open. */
@@ -1539,7 +1573,6 @@ const coreVarsOf = (
   const derived = derivedCoreConfig({
     clientId: loaded.held.clientId,
     signIn: loaded.client.signIn,
-    staffWindow: loaded.client.staffWindow,
     startingFlow: loaded.client.startingFlow,
     closedFrom: loaded.client.closedFrom,
     domain: context.router.domain,
@@ -1621,7 +1654,6 @@ const load = async (
       generation: clients.generation,
       rotationLiveAt: clients.rotationLiveAt,
       signIn: clients.signIn,
-      staffWindow: clients.staffWindow,
       startingFlow: clients.startingFlow,
       closedFrom: clients.closedFrom,
       teamsBot: clients.teamsBot,
@@ -1653,6 +1685,9 @@ const load = async (
       `Release ${operation.releaseId} isn't imported`
     );
   }
+  // Every phase of every operation, however it started (a client's first
+  // provisioning too): never a config its core can't parse.
+  requireConfigShape(manifest, operation.releaseId);
   const placement = await placementOf(db, held.clientId);
   if (placement === undefined) {
     throw new InventoryError("not_placed", `${held.clientId} isn't placed`);

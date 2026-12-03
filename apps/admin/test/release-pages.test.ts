@@ -132,14 +132,12 @@ describe("the release pages", () => {
       runs: html.includes(`href="/organizations/${clientId}/setup"`),
       runner: text.includes("Runnerco"),
       commit: text.includes(record?.commitSha ?? "no commit"),
-      bundle: text.includes("Bundle Kept"),
     }).toStrictEqual({
       holds: true,
       channel: true,
       runs: true,
       runner: true,
       commit: true,
-      bundle: true,
     });
   });
 
@@ -183,26 +181,6 @@ describe("the release pages", () => {
       beforeItself: false,
       short: true,
     });
-  });
-
-  it("mark a release whose bundle was deleted, before every release was kept, on the list and on its page", async () => {
-    const gone = await placedRelease("feat(core): bundle deleted");
-    const at = new Date(Date.UTC(2026, 10, 20, 9, 30));
-    await db
-      .update(releases)
-      .set({ bundleDeletedAt: at })
-      .where(eq(releases.id, gone));
-
-    const row = rowOf(await releasesPage(), gone);
-    const page = textOf((await releasePage(gone)) ?? "");
-
-    expect({
-      listed: row.includes("Bundle deleted"),
-      onItsPage: page.includes(
-        "Bundle Deleted 20 Nov 2026, 09:30 UTC, before every release was kept"
-      ),
-      kept: page.includes("Bundle Kept"),
-    }).toStrictEqual({ listed: true, onItsPage: true, kept: false });
   });
 
   // A release id that isn't one never reaches the Worker: the route

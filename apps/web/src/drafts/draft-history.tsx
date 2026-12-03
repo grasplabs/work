@@ -873,7 +873,7 @@ interface VersionsOf {
   live: number | null;
   /** Whether the reader builds it: previews, restores. */
   builds: boolean;
-  identity: Pick<Identity, "userId" | "role" | "staff">;
+  identity: Pick<Identity, "userId" | "role">;
   /** What its kind says of a version besides, under its line. */
   renderDetails?: ((version: Version) => ReactNode) | undefined;
 }

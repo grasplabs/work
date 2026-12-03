@@ -110,8 +110,6 @@ const areaCodes: [string, string][] = [
     "connection.directory_unchecked": true,
     "connection.already_connected": true,
     "connection.not_own_account": true,
-    // Grasp's staff read it, in English, as they read the admin.
-    "connection.staff_not_allowed": false,
     "connection.not_offered": true,
     "connection.scopes_refused": true,
     "connection.own_auth_required": true,
@@ -274,6 +272,7 @@ const areaCodes: [string, string][] = [
     "interview.withdrawn": true,
     "interview.finished": true,
     "interview.no_address": true,
+    "interview.no_mail": true,
     "interview.voice_elsewhere": true,
     "interview.voice_busy": true,
     "interview.voice_closing": true,
@@ -315,6 +314,7 @@ const settingsCodes: [string, string][] = [
     "member.invite_pending": true,
     "member.guest_email": true,
     "member.guest_refused": true,
+    "member.guest_no_mail": true,
     "member.invitation_not_found": true,
     "member.erase_not_removed": true,
     "member.invalid": false,
@@ -349,6 +349,9 @@ const settingsCodes: [string, string][] = [
   }),
   ...personCodes(orgSettingsErrors, {
     "org_settings.own_agents_invalid": false,
+    "org_settings.staff_access_invalid": false,
+    // Only Grasp's admin is told it, which says it in a line of its own.
+    "org_settings.staff_access_off": false,
     "org_settings.billing_invalid": true,
   }),
   ...personCodes(organizationErrors, {
@@ -431,9 +434,6 @@ const settingsCodes: [string, string][] = [
   }),
   ...personCodes(onboardingErrors, {
     "onboarding.invalid": false,
-    // Grasp's staff read these, in the admin, in core's English; the
-    // admin says `onboarding.staff_only` in a line of its own.
-    "onboarding.staff_only": false,
     "onboarding.no_link": false,
     "onboarding.no_work": false,
     "onboarding.no_address": false,
@@ -453,6 +453,7 @@ const settingsCodes: [string, string][] = [
     "onboarding.no_failed_mail": true,
     "onboarding.nudged_today": true,
     "onboarding.nobody_to_nudge": true,
+    "onboarding.no_mail": true,
     "onboarding.no_difference": true,
   }),
   ...personCodes(speechErrors, {

@@ -1,6 +1,6 @@
 import { connectionErrors } from "@grasp-os/shared/connect";
 import type { ConnectWithKey, StartConnection } from "@grasp-os/shared/connect";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { signInConfig } from "../auth/config.ts";
@@ -12,19 +12,10 @@ import { anyMailboxPointed, classesOn } from "../tool-classes.ts";
 // flow at connect, consents at the provider, and the browser comes back
 // to the step it left, with the new connection's ID in its address
 // (`?connection=`). Every such connection is the organization's (shared),
-// connected by its admin, never by Grasp's staff: what it reads is the
-// client's. The directory is the first (directory.ts), where the
+// connected by its admin: what it reads is the client's. The directory is the first (directory.ts), where the
 // documents live the second (document-places.ts). The HR platform (hr.ts)
 // signs in with API credentials the admin made there instead: no flow,
 // the same rules (`connectOnboardingWithKey`).
-
-/** The client's admin: the client's own accounts are the client's to connect. */
-const requireClientAdmin = (identity: Identity): void => {
-  requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
 
 /**
  * Starts connecting `provider` for the onboarding: where to send the
@@ -48,7 +39,7 @@ export const startOnboardingConnection = async (
     otherTenant?: string;
   }
 ): Promise<{ url: string }> => {
-  requireClientAdmin(identity);
+  requireAdmin(identity);
   const config = signInConfig(env);
   const tenant =
     config === undefined || suite === null
@@ -85,7 +76,7 @@ export const connectOnboardingWithKey = async (
   identity: Identity,
   { provider, key }: Pick<ConnectWithKey, "provider"> & { key: string }
 ): Promise<{ connectionId: string }> => {
-  requireClientAdmin(identity);
+  requireAdmin(identity);
   return await env.CONNECT.connectWithKey({
     person: await personOf(env, identity),
     provider,

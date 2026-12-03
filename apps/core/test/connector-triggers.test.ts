@@ -552,7 +552,6 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const annsMail = await connection({ owner: ann.userId });
     const gone = await connection({ status: "disconnected" });
     const unknown = `connection-${unique()}`;
-    const staff = { ...admin, staff: true };
 
     // What listing `connectionId`'s events and making a trigger on its
     // mail come to, for `by`: the one never offers what the other refuses.
@@ -582,7 +581,6 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       unknown: await both(admin, unknown),
       notTheWorkflowsBuilder: await both(ann, shared),
       aMember: await both(member, shared),
-      staff: await both(staff, shared),
       neverPublished: await both(admin, shared, unpublished.id),
     };
     const listed = await listConnectionEvents(env, admin, workflow.id, shared);
@@ -627,7 +625,6 @@ describe("connector triggers", { timeout: 120_000 }, () => {
           create: "workflow.resource_unavailable",
         },
         aMember: { list: "role.forbidden", create: "role.forbidden" },
-        staff: { list: "role.forbidden", create: "role.forbidden" },
         neverPublished: {
           list: "workflow.version_not_found",
           create: "workflow.version_not_found",
@@ -1243,6 +1240,43 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     expect({ before, whileSuspended, lifted: await listening() }).toStrictEqual(
       { before: true, whileSuspended: false, lifted: true }
     );
+  });
+
+  it("are listened for no more once their person is no member of the organization", async () => {
+    const admin = await person("admin");
+    const workflow = await filing(admin);
+    const shared = await connection();
+    const trigger = await connectorTrigger(admin, workflow.id, shared, {
+      hears: false,
+    });
+    await granted(admin, {
+      subject: {
+        type: "trigger",
+        triggerId: triggerIdSchema.parse(trigger.id),
+      },
+      object: {
+        type: "connection",
+        connectionId: connectionIdSchema.parse(shared),
+      },
+      actions: ["users.messages.list"],
+    });
+    const listening = async () => {
+      const listeners = await listenersOf(env);
+      return listeners.some(
+        (listener) =>
+          listener.connection === shared && listener.owner === admin.userId
+      );
+    };
+    const before = await listening();
+    // No membership, and no removal either: whoever it is, nobody here.
+    await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+      .bind(admin.userId)
+      .run();
+
+    expect({ before, after: await listening() }).toStrictEqual({
+      before: true,
+      after: false,
+    });
   });
 
   it("sweep a backlog of places past their hour larger than one statement deletes, in one clock run", async () => {

@@ -57,7 +57,6 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { requireNotStaff } from "../sharing.ts";
 import { loadWorkflowBuild } from "../workflow-builds.ts";
 import { requireWorkflowRole, versionContract } from "../workflow-resources.ts";
 import { aiWaitsOf } from "./ai-waits.ts";
@@ -2240,9 +2239,9 @@ export const repairResourceTerminations = async (
 
 /**
  * Stops run `runId` of workflow `id` for `by`, a builder of it (an admin
- * builds every workflow) who isn't Grasp staff, audited under `by`. The
- * way to end a run that waits long, or never started, before the workflow
- * can be deleted. `workflow.run_ended` for a run that has ended already.
+ * builds every workflow), audited under `by`. The way to end a run that
+ * waits long, or never started, before the workflow can be deleted.
+ * `workflow.run_ended` for a run that has ended already.
  *
  * A run still starting is core's to end: its row ends cancelled first,
  * and only then is the engine told, so a start sent before the cancel
@@ -2265,7 +2264,6 @@ export const terminateResourceRun = async (
   id: unknown,
   runId: unknown
 ): Promise<WorkflowResourceRun> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const row = typeof runId === "string" ? await runOf(env, runId) : undefined;
   if (row?.workflowResourceId !== workflow.id) {

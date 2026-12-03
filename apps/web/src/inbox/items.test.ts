@@ -270,8 +270,8 @@ const waiting = (ranOut = true) =>
     bindings: { state: "ready", data: [bindingApproval] },
   }) satisfies Waiting;
 
-const admin = { role: "admin", staff: false, name: "Ada Admin" } as const;
-const member = { role: "user", staff: false, name: "Max Member" } as const;
+const admin = { role: "admin", name: "Ada Admin" } as const;
+const member = { role: "user", name: "Max Member" } as const;
 
 describe(inboxItems, () => {
   it("makes an item of everything that waits, each kind from what core lists", () => {
@@ -449,7 +449,7 @@ describe(inboxItems, () => {
     expect(kinds).not.toContain("bindingApproval");
   });
 
-  it("lists everyone's open changes of unknown outcome for the organization's own admin to follow up, by whose they are", () => {
+  it("lists everyone's open changes of unknown outcome for the organization's admin to follow up, by whose they are", () => {
     const listing = (id: string, cursor: string, onBehalfOf: string) => ({
       effectKeyHash: `hash-${id}`,
       id,
@@ -473,8 +473,7 @@ describe(inboxItems, () => {
         },
       },
     } satisfies Waiting;
-    const staff = { ...admin, staff: true } as const;
-    const followed = (viewer: typeof admin | typeof member | typeof staff) =>
+    const followed = (viewer: typeof admin | typeof member) =>
       inboxItems(read, viewer, readAt)
         .filter(({ kind }) => kind === "everyonesOutcome")
         .map(({ id, face, summary, urgent }) => ({
@@ -487,7 +486,6 @@ describe(inboxItems, () => {
     expect({
       admin: followed(admin),
       member: followed(member),
-      staff: followed(staff),
     }).toStrictEqual({
       admin: [
         {
@@ -498,7 +496,6 @@ describe(inboxItems, () => {
         },
       ],
       member: [],
-      staff: [],
     });
   });
 

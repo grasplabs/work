@@ -298,6 +298,12 @@ export const releaseManifestSchema = z.object({
    * named names none.
    */
   modelFiles: z.array(modelFileSchema).default([]),
+  /**
+   * The shape of the config its core parses to let people in
+   * (deployment-config.ts `coreConfigShape`), from the build. A release
+   * from before shapes were named reads shape 0: older than any named one.
+   */
+  coreConfigShape: z.int().nonnegative().default(0),
 });
 
 export type ReleaseManifest = z.infer<typeof releaseManifestSchema>;

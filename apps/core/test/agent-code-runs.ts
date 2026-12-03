@@ -81,7 +81,8 @@ export const withMembershipReads = async <O extends Rpc.DurableObjectBranded>(
         return (query: string) => {
           const statement = target.prepare(query);
           if (
-            !query.startsWith('select "role" from "members"') ||
+            // `memberReads`' first read: the membership's role, or staff's.
+            !query.startsWith("select role, staff from (") ||
             (new Error("A read's caller").stack ?? "").includes(".batch")
           ) {
             return statement;

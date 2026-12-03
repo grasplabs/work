@@ -1,6 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
-import { connectionErrors } from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 
@@ -123,25 +122,4 @@ export const auditRefusal = async (
   } catch (error) {
     log.error("audit.record_failed", errorFields(error));
   }
-};
-
-/**
- * Grasp staff, in a staff window, can't connect anything: accounts belong
- * to the client's people and admins. Recorded as a refused `action`.
- */
-export const refuseStaff = async (
-  env: Env,
-  person: ConnectionPerson,
-  detail: Record<string, AuditDetailValue>,
-  action: Parameters<typeof auditRefusal>[2] = "connection.connect"
-): Promise<void> => {
-  if (!person.staff) {
-    return;
-  }
-  await auditRefusal(env, person, action, {
-    ...detail,
-    outcome: "refused",
-    reason: "connection.staff_not_allowed",
-  });
-  throw connectionErrors.create("connection.staff_not_allowed");
 };

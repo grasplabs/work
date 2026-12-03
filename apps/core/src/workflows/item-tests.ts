@@ -22,7 +22,6 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { requireNotStaff } from "../sharing.ts";
 import { draftText } from "../workflow-editor.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import { candidateRunFor, startCandidateRun } from "./candidate-runs.ts";
@@ -158,7 +157,6 @@ export const itemTestFor = async (
   id: unknown,
   testId: unknown
 ): Promise<WorkflowItemTest> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const db = drizzle(env.DB);
   const rows =
@@ -236,7 +234,6 @@ export const startItemTest = async (
   id: unknown,
   input: unknown
 ): Promise<WorkflowItemTest> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const {
     revision,

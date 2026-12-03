@@ -121,14 +121,6 @@ const ReleasePage = () => {
               value: formatTime(release.importedAt),
             },
             {
-              label: "Bundle",
-              value:
-                release.bundleDeletedAt === null
-                  ? "Kept"
-                  : `Deleted ${formatTime(release.bundleDeletedAt)} UTC, before every release was kept`,
-              attention: release.bundleDeletedAt !== null,
-            },
-            {
               label: "Manifest SHA-256",
               value: release.manifestSha256,
               mono: true,

@@ -64,8 +64,8 @@ const styles = stylex.create({
 
 /**
  * A page for someone outside the product (signing in with a code, a
- * guest, Grasp staff) in the onboarding's frame: one centred column, the
- * mark bottom left and the language bottom right.
+ * guest) in the onboarding's frame: one centred column, the mark bottom
+ * left and the language bottom right.
  */
 export const OnboardingFrame = ({ children }: { children: ReactNode }) => (
   <div {...stylex.props(styles.window)}>

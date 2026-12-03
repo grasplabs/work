@@ -1,6 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
-import { canBuild, roleErrors } from "@grasp-os/shared/roles";
+import { canBuild } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   ShareCandidates,
@@ -13,7 +13,7 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { activeMember, guestNow, mayAct, organizationId } from "./auth/auth.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
-import { memberRole } from "./auth/identity.ts";
+import { nameableRole } from "./auth/identity.ts";
 import { members, projects, teams, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { buildsProjectsOf, requireProjectRole } from "./project-access.ts";
@@ -23,12 +23,11 @@ import { viaProjectSql } from "./project-sql.ts";
 // Sharing a resource with people and teams of the organization, the same
 // for every kind that is shared (Apps, app-members.ts; workflows,
 // workflow-resources.ts): who a member row is, who is still a member, whom a
-// resource can be shared with, that Grasp staff never share, and what the
-// audit log records. Each kind keeps its own table of members, with a
-// `member_type` and a `member_id` column. Apps and workflows may also be
-// shared with everyone in a project (`project`, projects.ts): such a row
-// is `by`'s while they are in the project, read in the statement
-// (project-access.ts).
+// resource can be shared with, and what the audit log records. Each kind
+// keeps its own table of members, with a `member_type` and a `member_id`
+// column. Apps and workflows may also be shared with everyone in a project
+// (`project`, projects.ts): such a row is `by`'s while they are in the
+// project, read in the statement (project-access.ts).
 
 /** A member table's columns that say whom a row shares with. */
 export interface MemberColumns {
@@ -62,9 +61,12 @@ export const rowsOf = (
  * The member rows that still reach someone: a person in the organization
  * now, a team or a project that still exists. The rest reach nothing.
  */
-export const stillMembers = (columns: MemberColumns): SQL =>
+export const stillMembers = (
+  env: Pick<Env, "SIGN_IN">,
+  columns: MemberColumns
+): SQL =>
   or(
-    and(eq(columns.memberType, "person"), activeMember(columns.memberId)),
+    and(eq(columns.memberType, "person"), activeMember(env, columns.memberId)),
     and(
       eq(columns.memberType, "project"),
       sql`EXISTS (SELECT 1 FROM ${projects} WHERE ${projects.id} = ${columns.memberId})`
@@ -95,13 +97,6 @@ export const roleFromMembers = (
     return undefined;
   }
   return roles.includes("builder") ? ceilingOf(by) : "user";
-};
-
-/** Refuses Grasp staff: they never decide whom a client's resource reaches. */
-export const requireNotStaff = (by: Pick<Identity, "staff">): void => {
-  if (by.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
 };
 
 /** What `requireSharable` refuses with, worded for the kind of resource. */
@@ -187,7 +182,13 @@ export const requireSharable = async (
   if (member.id === rules.owner) {
     throw rules.invalid(rules.ownerIssue);
   }
-  const role = await memberRole(env.DB, member.id);
+  const named = await nameableRole(env, member.id);
+  if (named === "staff") {
+    throw rules.invalid(
+      "id: Grasp's staff aren't shared with: they reach it as an admin."
+    );
+  }
+  const role = named;
   if (
     role === undefined &&
     rules.guestIssue !== undefined &&

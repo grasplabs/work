@@ -4,7 +4,6 @@
 
 /** One thing that has to be in place. */
 export type StartItemId =
-  | "window"
   | "closed"
   | "admin"
   | "roster"
@@ -28,8 +27,6 @@ export interface StartItem {
 
 /** What the items are read from: the admin's own record, and the company's Grasp. */
 export interface StartFacts {
-  /** Grasp's staff window: open now, and whether the company's Grasp has it. Null when it couldn't be read. */
-  window: { open: boolean; live: boolean } | null;
   /** The gate: open to the company's people now, and when Grasp gave its go. */
   gate: { open: boolean; openedAt: string | null };
   /** Who the deployment makes its admins when they first sign in. */
@@ -43,34 +40,6 @@ export interface StartFacts {
   /** The interviews are paused: no link goes out until they run again. */
   paused: boolean;
 }
-
-const windowItem = (window: StartFacts["window"]): StartItem => {
-  const title = "Grasp’s staff window is open";
-  if (window === null) {
-    return {
-      id: "window",
-      state: "todo",
-      title,
-      detail: "Not read just now. See it under Setup.",
-    };
-  }
-  if (window.live) {
-    return {
-      id: "window",
-      state: "done",
-      title,
-      detail: "Staff can steer the onboarding from here.",
-    };
-  }
-  return {
-    id: "window",
-    state: "todo",
-    title,
-    detail: window.open
-      ? "Opened here, but not live yet: apply its settings, or nothing below can be changed."
-      : "Without it nothing below can be changed from here. It lasts up to 7 days, and is live once its settings are applied.",
-  };
-};
 
 const closedItem = ({ open, openedAt }: StartFacts["gate"]): StartItem => {
   const title = "Closed for the onboarding";
@@ -134,15 +103,14 @@ const linksDetail = ({
 };
 
 /**
- * What has to be in place, in order: for every company the staff window,
- * the closed gate and an admin who can sign in; where its people are
+ * What has to be in place, in order: for every company the closed gate
+ * and an admin who can sign in; where its people are
  * interviewed, the staff list and the plan from its admin, the
  * agreements from Grasp, and then the links, which go out by themselves.
  */
 export const startItems = (facts: StartFacts): StartItem[] => {
   const { admins } = facts;
   const always: StartItem[] = [
-    windowItem(facts.window),
     closedItem(facts.gate),
     {
       id: "admin",

@@ -73,7 +73,7 @@ export const asPerson = async <T>(
         if (allowed !== undefined && !allowed(permissions)) {
           throw readDenied(action);
         }
-        const person = await memberOf(env.DB, scope.personId);
+        const person = await memberOf(env, scope.personId);
         if (person === undefined) {
           throw permissionErrors.create("permission.person_inactive");
         }

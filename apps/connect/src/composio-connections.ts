@@ -505,9 +505,8 @@ export const retryComposioCleanups = async (env: Env): Promise<void> => {
 const detailOf = (toolkit: string) => ({ provider: toolkit, scope: "shared" });
 
 /**
- * Only admins connect Composio toolkits, and never Grasp staff: each is a
- * shared connection, whose tokens a third party holds. Recorded when
- * refused.
+ * Only admins connect Composio toolkits: each is a shared connection,
+ * whose tokens a third party holds. Recorded when refused.
  */
 const refuseUnlessAdmin = async (
   env: Env,
@@ -517,25 +516,17 @@ const refuseUnlessAdmin = async (
   action: "connection.connect" | "connection.tools" = "connection.connect",
   connectionId?: string
 ): Promise<void> => {
-  let reason: "connection.staff_not_allowed" | "role.forbidden" | undefined;
-  if (person.staff) {
-    reason = "connection.staff_not_allowed";
-  } else if (!isAdmin(person.role)) {
-    reason = "role.forbidden";
-  }
-  if (reason === undefined) {
+  if (isAdmin(person.role)) {
     return;
   }
   await auditRefusal(
     env,
     person,
     action,
-    { ...detailOf(toolkit), outcome: "refused", reason },
+    { ...detailOf(toolkit), outcome: "refused", reason: "role.forbidden" },
     connectionId
   );
-  throw reason === "role.forbidden"
-    ? roleErrors.create("role.forbidden")
-    : connectionErrors.create("connection.staff_not_allowed");
+  throw roleErrors.create("role.forbidden");
 };
 
 /**
@@ -1579,7 +1570,7 @@ export const finishToolkitFlow = async (
 
 /**
  * What an admin types to connect `toolkit` with a key, as Composio
- * describes it now (`keyAuthOf`): admins only, never Grasp staff.
+ * describes it now (`keyAuthOf`): admins only.
  */
 export const toolkitKeyFields = async (
   env: Env,

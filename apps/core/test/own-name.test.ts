@@ -17,8 +17,8 @@ import {
 //
 // - Someone changing a name not theirs: the call names no one, so it can
 //   only be the caller's own; another member's name stays.
-// - Someone who isn't a member changing theirs: Grasp staff, who never
-//   act inside the client's workspace, and a guest, who reaches only what
+// - Someone who isn't a member changing theirs: Grasp staff, who go by the
+//   name Grasp's Workspace gives them, and a guest, who reaches only what
 //   guest-access.ts opens to them.
 // - A name that isn't one: nothing, too long, or one that breaks the line
 //   it is shown on or turns the text around it (controls, separators,

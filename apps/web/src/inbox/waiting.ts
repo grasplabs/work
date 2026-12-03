@@ -1,7 +1,7 @@
 import type { PendingAction, UnknownOutcome } from "@grasp-os/shared/connect";
 import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { HeldStart } from "@grasp-os/shared/held-starts";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   BindingApprovalItem,
@@ -40,13 +40,13 @@ export interface Waiting {
   bindings?: Loaded<BindingApprovalItem[]>;
   /** Asks to share a skill with the company or a team, which an admin decides. Admins only. */
   skillShares?: Loaded<SkillShareItem[]>;
-  /** Everyone's open calls of unknown outcome, to follow up. The organization's own admins, on the inbox's page only. */
+  /** Everyone's open calls of unknown outcome, to follow up. The organization's admins, on the inbox's page only. */
   everyonesOutcomes?: Loaded<Outcomes>;
 }
 
 /** Who counts what waits: what they may act on follows from their role. */
-export type Viewer = Pick<Identity, "role" | "staff">;
+export type Viewer = Pick<Identity, "role">;
 
-/** Whether permission requests wait on this person: admins decide them; staff can't, and don't get them. */
+/** Whether permission requests wait on this person: admins decide them. */
 export const decidesRequests = (viewer: Viewer): boolean =>
-  isMemberAdmin(viewer);
+  isAdmin(viewer.role);

@@ -23,11 +23,8 @@ import {
   auditedDuring,
   callAuth,
   letSessionRecheckPass,
-  openRpc,
   outcome,
-  signedIn,
   signedInApi,
-  staffPerson,
   unique,
 } from "./sign-in.ts";
 
@@ -36,9 +33,8 @@ import {
 // access; someone in a project seeing, or counting, what wasn't shared
 // with them; access outliving taking someone out of a project, an item
 // out of it, or the project itself; a project, or its name, showing to
-// someone not in it; someone sharing with a project they don't build;
-// Grasp staff deciding whom a client's data reaches. And today's chat
-// projects, which this replaces, are gone.
+// someone not in it; someone sharing with a project they don't build.
+// And today's chat projects, which this replaces, are gone.
 
 const idp = mockIdp();
 
@@ -455,10 +451,6 @@ describe("projects", { timeout: 120_000 }, () => {
     });
     const theirs = await workflowOf(member);
     const ownersOnly = await workflowOf(owner);
-    const { core: staffCore } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = staffCore.authenticate();
     const strangersList = await stranger.api.projects.list();
     const strangersOffer =
       await stranger.api.workflowResources.members.candidates(
@@ -532,7 +524,6 @@ describe("projects", { timeout: 120_000 }, () => {
           role: "builder",
         })
       ),
-      staffCreates: await outcome(staff.projects.create({ name: "Staff's" })),
       ownerFiles: await outcome(
         owner.api.projects.file(project, {
           item: { type: "workflow", id: ownersOnly },
@@ -554,7 +545,6 @@ describe("projects", { timeout: 120_000 }, () => {
       ownerFilesUnseen: "workflow.resource_unavailable",
       // A builder of the organization, so a builder of the project is fine.
       ownerAddsBuilder: "ok",
-      staffCreates: "role.forbidden",
       ownerFiles: "ok",
     });
   });

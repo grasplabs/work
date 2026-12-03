@@ -3,6 +3,7 @@
  * them (scripts/release/upload-release.ts): content-addressed blobs first,
  * then `releases/<id>/manifest.json`.
  */
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import {
   assetContentKey,
   assetKey,
@@ -74,6 +75,12 @@ export interface ReleaseSpec {
    * `MODEL_FILES` to `grasp-os-models`, as the real one does.
    */
   modelFiles?: Record<string, string>;
+  /**
+   * The shape of the config its core parses to let people in
+   * (deployment-config.ts `coreConfigShape`): this code's by default;
+   * `unnamed` for a release from before shapes were named.
+   */
+  coreConfigShape?: number | "unnamed";
 }
 
 /** A built release: its manifest and every blob, by R2 key. */
@@ -191,7 +198,9 @@ export const buildRelease = async (
     )
   );
   const commit = randomHex(40);
+  const shape = spec.coreConfigShape ?? coreConfigShape;
   const manifest = releaseManifestSchema.parse({
+    ...(shape === "unnamed" ? {} : { coreConfigShape: shape }),
     manifestVersion: MANIFEST_VERSION,
     releaseId: id,
     commit,

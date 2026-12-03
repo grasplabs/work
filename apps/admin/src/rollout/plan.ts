@@ -47,7 +47,7 @@ import type {
   Rollout,
 } from "@grasp-os/shared/deployer/rollout";
 
-import { failureKind } from "../failure-kind.ts";
+import { failureKind, waitsForAdmin } from "../failure-kind.ts";
 import { stateOf, targetOf } from "./desired.ts";
 import type { ChannelReleases, ClientFacts } from "./desired.ts";
 import { isWindowOpen } from "./windows.ts";
@@ -222,6 +222,7 @@ const failedOn = (organization: Organization, rollout: Rollout): boolean =>
 export const isSetAside = (organization: Organization): boolean =>
   organization.deploy?.status === "failed" &&
   isPlatformFault(organization.deploy.error) &&
+  !waitsForAdmin(organization.deploy.error) &&
   organization.platformFaults + 1 >= rolloutLimits.platformFaultsToSetAside;
 
 /** `rollout`'s organizations, counted. */

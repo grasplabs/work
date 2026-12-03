@@ -32,7 +32,7 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clientDeploys, clientRuns, clients, rollouts } from "../db/schema.ts";
-import { listDeployableReleases } from "../releases/queries.ts";
+import { listEveryRelease } from "../releases/queries.ts";
 import { channelsOfReleases, promotionHistory } from "./channels.ts";
 import { deployLengthOf, measuredDeploys } from "./deploy-length.ts";
 import { promotableReleases, stateOf } from "./desired.ts";
@@ -428,9 +428,8 @@ export const channelsProgress = async (
     length: await lengthOf(db),
     now,
   };
-  // A release whose bundle is gone can't be deployed, so isn't offered.
-  const deployable = await listDeployableReleases(db);
-  const imported = deployable.map(({ id }) => id);
+  const every = await listEveryRelease(db);
+  const imported = every.map(({ id }) => id);
   const named = await db
     .select({ id: clients.id, name: clients.name })
     .from(clients)
@@ -439,7 +438,7 @@ export const channelsProgress = async (
     names: new Map(named.map(({ id, name }) => [id, name])),
     history: await channelsOfReleases(db, imported),
     imported,
-    notes: new Map(deployable.map(({ id, notes }) => [id, notes])),
+    notes: new Map(every.map(({ id, notes }) => [id, notes])),
   };
   return {
     channels: channelIds.map((channel) =>

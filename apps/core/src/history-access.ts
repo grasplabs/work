@@ -511,7 +511,7 @@ const pinnedPeople = async (
     erased
       ? sql`SELECT value AS id FROM json_each(${ids})
           WHERE EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = value)`
-      : sql`SELECT value AS id FROM json_each(${ids}) WHERE ${activeMember(sql`value`)}`
+      : sql`SELECT value AS id FROM json_each(${ids}) WHERE ${activeMember(env, sql`value`)}`
   );
   const kept = new Set(rows.map(({ id }) => id));
   return pins.flatMap(({ source, userId }) =>
@@ -776,7 +776,7 @@ const readableApps = async (
   }
   const [permissions, person] = await Promise.all([
     grantedPermissions(env, chatAuthority(scope)),
-    memberOf(env.DB, scope.personId),
+    memberOf(env, scope.personId),
   ]);
   if (person === undefined) {
     return [];

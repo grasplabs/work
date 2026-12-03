@@ -9,8 +9,6 @@
  * changes anything (`checkDeployedConfig`).
  */
 import "@tanstack/react-start/server-only";
-import { staffWindowSchema } from "@grasp-os/shared/deployer/organizations";
-import type { StaffWindow } from "@grasp-os/shared/deployer/organizations";
 import {
   adminUnreachable,
   clientSignInSchema,
@@ -18,7 +16,6 @@ import {
 import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
 import {
   signInConfigSchema,
-  staffWindowMaxMs,
   unreachableAdmins,
 } from "@grasp-os/shared/deployment-config";
 import type {
@@ -74,59 +71,21 @@ export interface SignInApps {
 
 /**
  * Grasp's own Google Workspace, by its primary domain: its people sign in
- * as Grasp's staff while a client's staff window is open, as core checks
- * the `hd` of their Google ID token against it.
+ * as Grasp's staff wherever the organization lets them (core's
+ * src/staff-access.ts, a setting of its own, not this config), as core
+ * checks the `hd` of their Google ID token against it.
  */
 const graspWorkspace = "joingrasp.com";
 
-/** The longest window staff may open, in days: core closes a longer one. */
-export const staffWindowMaxDays = Math.floor(
-  staffWindowMaxMs / (24 * 60 * 60 * 1000)
-);
-
-/** The staff window `value` (a record's JSON) keeps, or null for none or one that doesn't parse. */
-export const staffWindowOf = (value: string | null): StaffWindow | null => {
-  if (value === null) {
-    return null;
-  }
-  try {
-    const parsed = staffWindowSchema.safeParse(JSON.parse(value));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-};
-
 /**
- * Core's `SIGN_IN.staff` for a client whose record keeps `staffWindow`:
- * while it is open, Grasp's admin may act in its core (its kickoff and
- * commands, signed with the client's key), as admins of what the scope
- * reaches. When the admin has Grasp's Google app, it also names Grasp's
- * Workspace, so its people can sign in to the client's site as staff;
- * without it nobody does. Undefined while no window is kept.
+ * Core's `SIGN_IN.staff`: Grasp's Google app and Workspace, so Grasp's
+ * staff can sign in to the client's site; undefined while the admin has
+ * no Google app, and then nobody does.
  */
-const staffSignInOf = (
-  staffWindow: string | null,
-  apps: SignInApps
-): SignInConfig["staff"] => {
-  const opened = staffWindowOf(staffWindow);
-  if (opened === null) {
-    return undefined;
-  }
-  const window = {
-    role: "admin" as const,
-    scope: opened.scope,
-    opened: opened.opened,
-    until: opened.until,
-  };
-  if (apps.googleClientId === undefined) {
-    return window;
-  }
-  return {
-    google: { hostedDomain: graspWorkspace, clientId: apps.googleClientId },
-    ...window,
-  };
-};
+const staffSignInOf = (apps: SignInApps): SignInConfig["staff"] =>
+  apps.googleClientId === undefined
+    ? undefined
+    : { clientId: apps.googleClientId, hostedDomain: graspWorkspace };
 
 /**
  * Client `clientId`'s `SIGN_IN`, from its record's `signIn` (JSON), at
@@ -141,8 +100,7 @@ const signInOf = (
   signIn: string | null,
   domain: string,
   apps: SignInApps,
-  oauthRelay: Stage | undefined,
-  staffWindow: string | null
+  oauthRelay: Stage | undefined
 ): SignInConfig | undefined => {
   if (signIn === null) {
     return undefined;
@@ -181,7 +139,7 @@ const signInOf = (
       `the OAuth relay serves clients under ${clientDomain(oauthRelay)}, not ${domain}`
     );
   }
-  const staff = staffSignInOf(staffWindow, apps);
+  const staff = staffSignInOf(apps);
   const config = signInConfigSchema.safeParse({
     origin: `https://${clientId}.${domain}`,
     // Relay mode: the client's IdPs send people back through the stage's
@@ -288,8 +246,6 @@ export interface CoreConfigInputs {
   clientId: string;
   /** Its record's sign-in, JSON; null when it has none. */
   signIn: string | null;
-  /** Its record's staff window, JSON (`staffWindowSchema`); null or absent when none was opened. */
-  staffWindow?: string | null;
   /** The domain clients are served under. */
   domain: string;
   apps: SignInApps;
@@ -327,18 +283,10 @@ export const derivedCoreConfig = ({
   domain,
   apps,
   oauthRelay,
-  staffWindow = null,
   startingFlow = null,
   closedFrom = null,
 }: CoreConfigInputs): Record<string, unknown> => {
-  const config = signInOf(
-    clientId,
-    signIn,
-    domain,
-    apps,
-    oauthRelay,
-    staffWindow
-  );
+  const config = signInOf(clientId, signIn, domain, apps, oauthRelay);
   return {
     RUNTIME_PROFILE: clientRuntimeProfile,
     CLIENT_ID: clientId,

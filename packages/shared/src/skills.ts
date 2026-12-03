@@ -149,13 +149,13 @@ export interface SkillsOverview {
   /** Their own asks to share, newest first. */
   shares: OwnSkillShare[];
   /**
-   * For the organization's own admins: every share that waits for a
+   * For the organization's admins: every share that waits for a
    * decision, oldest first, and approved ones still to finish. Null for
    * anyone else.
    */
   requests: SkillShareRequest[] | null;
   /**
-   * For the organization's own admins: every team's skill in use, by its
+   * For the organization's admins: every team's skill in use, by its
    * team and name, whether or not they are in the team, to retire one.
    * Null for anyone else.
    */

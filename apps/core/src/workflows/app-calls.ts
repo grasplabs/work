@@ -188,7 +188,7 @@ export const callApp = async (
     }
   });
   await authorized();
-  const person = await memberOf(env.DB, run.principal);
+  const person = await memberOf(env, run.principal);
   if (person === undefined) {
     throw workflowResourceErrors.create("workflow.call_denied");
   }
@@ -277,7 +277,7 @@ export const candidateAppAnswer = async (
     throw workflowResourceErrors.create("workflow.candidate_unfixtured");
   }
   const app = appIdSchema.safeParse(call.app);
-  const person = await memberOf(env.DB, run.principal);
+  const person = await memberOf(env, run.principal);
   if (!app.success || person === undefined) {
     throw workflowResourceErrors.create("workflow.call_denied");
   }

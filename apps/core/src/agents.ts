@@ -1,6 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { Agent } from "@grasp-os/shared/agents";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -99,7 +99,7 @@ export const readAgent = async (
 };
 
 // Whose an agent is. One of the company's is made and changed by the
-// company's own admins, and read by admins, Grasp's staff among them. A
+// company's own admins, and read by them. A
 // person's own agent (`ownerId`) is theirs alone: only they read, change
 // and ask it, and to anyone else, an admin included, it is an agent the
 // company doesn't have. Every read and change of an agent by a person
@@ -122,21 +122,11 @@ export const agentInstructionFile = ({
     : { scope: "agent", agentId: id, ownerId };
 
 /** Who reads or changes an agent: a signed-in person, or a member as core's records have them. */
-type Person = Pick<Identity, "userId" | "role" | "staff">;
+type Person = Pick<Identity, "userId" | "role">;
 
-/** Whether `agent` is `identity`'s own. Never Grasp staff's: they are no one of the company. */
+/** Whether `agent` is `identity`'s own. */
 export const isOwnAgent = (agent: Agent, identity: Person): boolean =>
-  agent.ownerId !== null &&
-  agent.ownerId === identity.userId &&
-  !identity.staff;
-
-/** Refuses anyone but the company's own admin. */
-const requireCompanysAdmin = (identity: Person): void => {
-  requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
+  agent.ownerId !== null && agent.ownerId === identity.userId;
 
 /**
  * The company's agent `agentId`, for what only a company's agent has: an
@@ -163,28 +153,6 @@ export const companyAgent = async (
  * agent is `agent.unknown` to an admin, as an ID nobody made.
  */
 export const changeableAgent = async (
-  env: Env,
-  identity: Person,
-  agentId: unknown
-): Promise<Agent> => {
-  const agent =
-    typeof agentId === "string" ? await readAgent(env, agentId) : undefined;
-  if (agent !== undefined && isOwnAgent(agent, identity)) {
-    return agent;
-  }
-  requireCompanysAdmin(identity);
-  if (agent === undefined || agent.ownerId !== null) {
-    throw agentErrors.create("agent.unknown");
-  }
-  return agent;
-};
-
-/**
- * The agent `agentId`, for `identity` to read: their own, or one of the
- * company's for an admin, Grasp's staff among them. Refused as
- * {@link changeableAgent} refuses.
- */
-export const readableAgent = async (
   env: Env,
   identity: Person,
   agentId: unknown

@@ -820,8 +820,8 @@ describe(
         signedInWithRole(idp, "user"),
       ]);
       const [owner, person] = await Promise.all([
-        memberOf(env.DB, ownerId),
-        memberOf(env.DB, personId),
+        memberOf(env, ownerId),
+        memberOf(env, personId),
       ]);
       if (owner === undefined || person === undefined) {
         throw new Error("Not members");

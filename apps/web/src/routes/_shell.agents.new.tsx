@@ -1,4 +1,4 @@
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
@@ -21,19 +21,17 @@ import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
 // A new agent: anyone of the company makes one of their own, while the
-// company lets them, and its own admins one for the company. Grasp's staff
-// are sent to the Agents page, as core would refuse them the making, and
-// so is anyone who may make neither kind. It starts by asking
-// which way (agents/new-agent-start.tsx): set up by hand
-// (agents/manual-agent.tsx), or in a chat
-// (agents/new-agent.tsx).
+// company lets them, and its admins one for the company. Anyone who may
+// make neither kind is sent to the Agents page. It starts by asking which
+// way (agents/new-agent-start.tsx): set up by hand
+// (agents/manual-agent.tsx), or in a chat (agents/new-agent.tsx).
 
 const NewAgentPage = () => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
   const { way } = Route.useSearch();
   const page = Route.useLoaderData();
-  const company = isMemberAdmin(identity);
+  const company = isAdmin(identity.role);
   const crumbs = [{ label: t`Agents`, to: "/agents" }, { label: t`New agent` }];
   if (page.state !== "ready") {
     return <PageNotLoaded crumbs={crumbs} page={page} />;
@@ -102,7 +100,7 @@ const NewAgentLoading = () => {
         {crumbs}
         <SetupSkeleton
           question={
-            isMemberAdmin(identity)
+            isAdmin(identity.role)
               ? t`Who can use it?`
               : t`What should we call your agent?`
           }
@@ -133,13 +131,6 @@ export const Route = createFileRoute("/_shell/agents/new")({
   ): { way?: NewAgentWay | undefined } => {
     const way = newAgentWayOf(search.way);
     return way === undefined ? {} : { way };
-  },
-  beforeLoad: ({ context: { identity } }) => {
-    // Grasp's staff are no one of the company: they make neither kind.
-    if (identity.staff) {
-      // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/agents", replace: true });
-    }
   },
   component: NewAgentPage,
   pendingComponent: NewAgentLoading,
@@ -179,7 +170,7 @@ export const Route = createFileRoute("/_shell/agents/new")({
       }
     };
     // An admin makes the company's agents whatever the setting says.
-    const admin = isMemberAdmin(identity);
+    const admin = isAdmin(identity.role);
     if (way === undefined && admin) {
       return {
         state: "ready",

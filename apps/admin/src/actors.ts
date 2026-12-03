@@ -15,8 +15,6 @@ import type { Staff } from "./access-token.ts";
 import { sendTestAlert, switchAlertChannel } from "./alerts/channels.ts";
 import { applySettings } from "./clients/apply.ts";
 import {
-  closeStaffWindow,
-  openStaffWindow,
   setSealedSecret,
   setSignIn,
   setTeamsBot,
@@ -188,15 +186,6 @@ export const actors: {
     }),
   setSignIn: async (env, staff, command) =>
     await settingsChange(async () => await setSignIn(env, staff, command)),
-  openStaffWindow: async (env, staff, command) =>
-    await settingsChange(async () => {
-      await openStaffWindow(env, staff, command);
-      return true;
-    }),
-  closeStaffWindow: async (env, staff, { clientId }) =>
-    await settingsChange(
-      async () => await closeStaffWindow(env, staff, { clientId })
-    ),
   setSealedSecret: async (env, staff, command) =>
     await settingsChange(
       async () => await setSealedSecret(env, staff, command)

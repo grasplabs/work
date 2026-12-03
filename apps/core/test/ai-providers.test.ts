@@ -830,17 +830,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
       const { admin: by } = await admin();
       await added(openaiCase, newKey());
       const member = await signedInApi(idp, "user");
-      const { core } = await openRpc(
-        await signedIn(idp, "grasp-staff", staffPerson())
-      );
-      const staff = core.authenticate();
 
       const refused = {
         byMember: await outcome(
           member.api.aiProviders.setSmallModel(openaiCase.model)
-        ),
-        byStaff: await outcome(
-          staff.aiProviders.setSmallModel(openaiCase.model)
         ),
         notConnected: await outcome(
           by.api.aiProviders.setSmallModel(anthropicCase.model)
@@ -874,7 +867,6 @@ describe("AI providers", { timeout: 60_000 }, () => {
       expect({ refused, small, set: await set() }).toStrictEqual({
         refused: {
           byMember: "role.forbidden",
-          byStaff: "role.forbidden",
           notConnected: "ai_provider.model_unavailable",
           notOffered: "ai_provider.model_unavailable",
           unknown: "ai_provider.invalid",
@@ -963,7 +955,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       expect(everywhere).not.toContain(`…${key.slice(-4)}`);
     });
 
-    it("refuses Grasp staff the providers, and audits each ask, naming nothing they hold", async () => {
+    it("lets Grasp staff read and add providers as an admin, and audits each ask, naming nothing they hold", async () => {
       const key = newKey();
       const { admin: by } = await admin();
       await by.api.aiProviders.add({ provider: "openai", key });
@@ -974,21 +966,24 @@ describe("AI providers", { timeout: 60_000 }, () => {
       const { userId } = await staff.whoami();
 
       const listing = await outcome(staff.aiProviders.list());
+      const staffKey = newKey();
       const adding = await outcome(
-        staff.aiProviders.add({ provider: "anthropic", key: newKey() })
+        staff.aiProviders.add({ provider: "anthropic", key: staffKey })
       );
 
       expect({ listing, adding }).toStrictEqual({
-        listing: "role.forbidden",
-        adding: "role.forbidden",
+        listing: "ok",
+        adding: "ok",
       });
       const audited = await auditedFor(userId, 2);
       const views = audited.filter(({ action }) => action === "staff.accessed");
       expect(views.map(({ detail }) => detail.surface)).toStrictEqual(
         expect.arrayContaining(["aiProviders.list", "aiProviders.add"])
       );
-      expect(JSON.stringify(views)).not.toContain(key);
-      expect(JSON.stringify(views)).not.toContain(`…${key.slice(-4)}`);
+      for (const held of [key, staffKey]) {
+        expect(JSON.stringify(views)).not.toContain(held);
+        expect(JSON.stringify(views)).not.toContain(`…${held.slice(-4)}`);
+      }
     });
   });
 
@@ -1481,8 +1476,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
   //   it has no provider of its own, or its own key stopped working.
   // - Grasp's key used for any model but Grasp's one, or the
   //   organization's own key used in its place once it chose Grasp's AI.
-  // - Someone but one of its own admins choosing it: a member, or Grasp's
-  //   staff, who would be choosing what Grasp is paid for.
+  // - Someone but one of its admins choosing it: a member.
   // - Its use not told apart from Grasp's own features, or missing from
   //   what the organization spent.
   // - An organization spending without bound on Grasp's key: past its
@@ -1677,16 +1671,11 @@ describe("AI providers", { timeout: 60_000 }, () => {
       await expect(placesOf(own)).resolves.toStrictEqual(onlyAt(openaiCase));
     });
 
-    it("is chosen only by the organization's own admins, never a member or Grasp's staff, and on record in the admin's name", async () => {
+    it("is chosen only by the organization's admins, never a member, and on record in the admin's name", async () => {
       const { admin: by } = await admin();
       const member = await signedInApi(idp, "user");
-      const { core } = await openRpc(
-        await signedIn(idp, "grasp-staff", staffPerson())
-      );
-      const staff = core.authenticate();
 
       const byMember = await outcome(member.api.aiProviders.setSource("grasp"));
-      const byStaff = await outcome(staff.aiProviders.setSource("grasp"));
       const unknown = await outcome(
         // What the page's own types would never send.
         by.api.aiProviders.setSource(z.custom<AiSource>().parse("anyone"))
@@ -1699,7 +1688,6 @@ describe("AI providers", { timeout: 60_000 }, () => {
       const audited = await auditedFor(by.userId, 1);
       expect({
         byMember,
-        byStaff,
         unknown,
         kept: kept.source,
         set: audited
@@ -1707,7 +1695,6 @@ describe("AI providers", { timeout: 60_000 }, () => {
           .map(({ detail }) => detail),
       }).toStrictEqual({
         byMember: "role.forbidden",
-        byStaff: "role.forbidden",
         unknown: "ai_provider.invalid",
         kept: "own",
         set: [{ source: "grasp" }],

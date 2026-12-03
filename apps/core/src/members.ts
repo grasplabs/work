@@ -23,6 +23,7 @@ import type {
 import {
   canBuild,
   isAdmin,
+  requireAdmin,
   roleErrors,
   roleSchema,
 } from "@grasp-os/shared/roles";
@@ -98,28 +99,16 @@ import type { SessionCheck } from "./session-check.ts";
 // decision Q10) fail with `permission.person_inactive`, since each call
 // checks the person is still a member.
 //
-// Only the client's own admins offboard: Grasp staff are no members, and
-// who works for the client is the client's decision.
-//
-// The organization always keeps an admin: every change of a membership or
-// a role is one conditional statement here that also requires the admin
-// making it still to be one. Better Auth's member routes are off
+// The organization always keeps an admin of its own: every change of a
+// membership or a role is one conditional statement here that also
+// requires the admin making it still to be one, and that another member
+// stays an admin (Grasp's staff never count as one). Better Auth's member routes are off
 // (`routes.ts`), since they read, then write.
 
 /** Logs a refusal, IDs only, and hands back the error to throw. */
 const refusal = (by: Identity, error: CodedError): CodedError => {
   log.warn("member.refused", { actor: by.userId, reason: error.code });
   return error;
-};
-
-/**
- * Refuses anyone but a member who is an admin: `requireAdmin`
- * (@grasp-os/shared/roles), but also refusing Grasp staff, and logged.
- */
-const requireMemberAdmin = (by: Identity): void => {
-  if (by.staff || !isAdmin(by.role)) {
-    throw refusal(by, roleErrors.create("role.forbidden"));
-  }
 };
 
 /**
@@ -181,12 +170,13 @@ const lowers = (from: string, to: Role): boolean =>
   (isAdmin(from) && !isAdmin(to)) || (canBuild(from) && !canBuild(to));
 
 /** That `userId` is an admin of the organization now, as a SQL condition. */
-const isActiveAdmin = (userId: string): SQL => activeMember(userId, ["admin"]);
+const isActiveAdmin = (env: Pick<Env, "SIGN_IN">, userId: string): SQL =>
+  activeMember(env, userId, ["admin"]);
 
 /** Whether `userId` is an admin of the organization now. */
 const stillAdmin = async (env: Env, userId: string): Promise<boolean> => {
   const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${isActiveAdmin(userId)} AS admin`
+    sql`SELECT ${isActiveAdmin(env, userId)} AS admin`
   );
   return row.admin === 1;
 };
@@ -272,7 +262,7 @@ export const membersOf = async (env: Pick<Env, "DB">): Promise<Member[]> => {
 
 /** The organization's members, by name. For admins. */
 const listMembers = async (env: Env, by: Identity): Promise<Member[]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   return await membersOf(env);
 };
 
@@ -281,7 +271,7 @@ const listTeams = async (
   env: Env,
   by: Identity
 ): ReturnType<MembersApi["teams"]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   return await teamsWithMembers(env);
 };
 
@@ -294,7 +284,7 @@ const listDirectoryReads = async (
   env: Env,
   by: Identity
 ): Promise<DirectoryRead[]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const rows = await drizzle(env.DB)
     .select()
     .from(directoryReads)
@@ -334,7 +324,16 @@ const recordRemoval = async (
   const db = drizzle(env.DB);
   const removed = sql`NOT ${notRemoved(userId)}`;
   // Whether or not they may act now: a suspended member is removed too.
-  const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(by.userId)}`;
+  // An admin only while another member stays one (`activeAdminExists`,
+  // as for a change of role): Grasp's staff are never that admin, so the
+  // company always keeps someone of its own who can keep them out.
+  const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(env, by.userId)}
+    AND (${activeAdminExists(userId)} OR NOT EXISTS (
+      SELECT 1 FROM ${members}
+      WHERE ${members.organizationId} = ${organizationId}
+        AND ${members.userId} = ${userId}
+        AND ${members.role} = 'admin'
+    ))`;
   const [keptForAll, keptForSome, inserted] = await auditedBatch(env, db, [
     // First, under the marker's own condition, while their membership and
     // teams are still there to say what they reached, in the role they
@@ -346,13 +345,13 @@ const recordRemoval = async (
       db,
       undefined,
       [userId],
-      sql`${removing} AND ${isActiveAdmin(userId)}`
+      sql`${removing} AND ${isActiveAdmin(env, userId)}`
     ),
     revocationsOf(
       db,
       appsOwnedOrSharedNow(userId),
       [userId],
-      sql`${removing} AND NOT ${isActiveAdmin(userId)}`
+      sql`${removing} AND NOT ${isActiveAdmin(env, userId)}`
     ),
     db
       .insert(memberRemovals)
@@ -481,7 +480,7 @@ const removeMember = async (
   by: Identity,
   userId: unknown
 ): Promise<{ connectionsDisconnected: number }> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const target = targetOf(by, userId);
   const membership = await membershipOf(env, target);
   if (membership) {
@@ -491,9 +490,13 @@ const removeMember = async (
       target,
       membership.id
     );
-    // Someone else's removal of them may have landed first; otherwise the
-    // admin stopped being one since their session was checked.
+    // Someone else's removal of them may have landed first; otherwise they
+    // are the company's last admin, or the admin stopped being one since
+    // their session was checked.
     if (!(removed || (await isRemoved(env, target)))) {
+      if (await stillAdmin(env, by.userId)) {
+        throw refusal(by, memberErrors.create("member.last_admin"));
+      }
       throw refusal(by, roleErrors.create("role.forbidden"));
     }
     identityChanged(env, [target]);
@@ -520,7 +523,7 @@ const revokeMemberSessions = async (
   by: Identity,
   userId: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const target = targetOf(by, userId);
   const membership = await membershipOf(env, target);
   if (!membership) {
@@ -530,7 +533,7 @@ const revokeMemberSessions = async (
   const [ended] = await auditedBatch(env, db, [
     db
       .delete(sessions)
-      .where(and(eq(sessions.userId, target), isActiveAdmin(by.userId)))
+      .where(and(eq(sessions.userId, target), isActiveAdmin(env, by.userId)))
       .returning({ id: sessions.id }),
     outboxedIfChanged(
       db,
@@ -560,7 +563,7 @@ const releaseTeamPin = async (
   userId: unknown,
   teamId: unknown
 ): Promise<{ released: boolean }> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const person = identifierSchema.safeParse(userId);
   const team = identifierSchema.safeParse(teamId);
   if (!(person.success && team.success)) {
@@ -574,7 +577,7 @@ const releaseTeamPin = async (
         and(
           eq(teamPins.userId, person.data),
           eq(teamPins.teamId, team.data),
-          isActiveAdmin(by.userId)
+          isActiveAdmin(env, by.userId)
         )
       )
       .returning({ userId: teamPins.userId }),
@@ -599,7 +602,7 @@ const directoryPlacement = async (
   env: Env,
   by: Identity
 ): Promise<DirectoryPlacement> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   return await directoryPlacementOf(env);
 };
 
@@ -620,7 +623,7 @@ const setMemberRole = async (
   userId: unknown,
   role: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const target = identifierSchema.safeParse(userId);
   const parsedRole = roleSchema.safeParse(role);
   if (!parsedRole.success) {
@@ -676,7 +679,7 @@ const setMemberRole = async (
           eq(members.userId, target.data),
           notRemoved(target.data),
           eq(members.role, membership.role),
-          isActiveAdmin(by.userId),
+          isActiveAdmin(env, by.userId),
           keepsAnAdmin
         )
       )
@@ -823,9 +826,13 @@ const isRemovedEmail = (email: string): SQL => sql`EXISTS (
 )`;
 
 /** That `email` has an open invitation at `now` (`openInvitationAt`), as SQL. */
-const isInvitedEmail = (email: string, now: Date): SQL => sql`EXISTS (
+const isInvitedEmail = (
+  env: Pick<Env, "SIGN_IN">,
+  email: string,
+  now: Date
+): SQL => sql`EXISTS (
   SELECT 1 FROM ${invitations}
-  WHERE ${invitations.email} = ${email} AND ${openInvitationAt(now.getTime())}
+  WHERE ${invitations.email} = ${email} AND ${openInvitationAt(env, now.getTime())}
 )`;
 
 /** The organization's open invitations, newest first. For admins. */
@@ -833,7 +840,7 @@ const listInvitations = async (
   env: Env,
   by: Identity
 ): Promise<Invitation[]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const rows = await drizzle(env.DB)
     .select({
       id: invitations.id,
@@ -845,7 +852,7 @@ const listInvitations = async (
     })
     .from(invitations)
     .innerJoin(users, eq(users.id, invitations.inviterId))
-    .where(openInvitationAt(Date.now()))
+    .where(openInvitationAt(env, Date.now()))
     .orderBy(desc(invitations.createdAt), asc(invitations.id));
   return rows.flatMap(({ role, invitedAt, expiresAt, ...invitation }) => {
     const parsed = roleSchema.safeParse(role);
@@ -878,7 +885,7 @@ const inviteRefusal = async (
     sql`SELECT ${isMemberEmail(email)} AS member,
       ${isRemovedEmail(email)} AS removed,
       ${erased} AS erased,
-      ${isInvitedEmail(email, now)} AS invited`
+      ${isInvitedEmail(env, email, now)} AS invited`
   );
   if (row.removed === 1 || row.erased === 1) {
     return memberErrors.create("member.invite_removed");
@@ -904,7 +911,7 @@ const inviteMember = async (
   email: unknown,
   role: unknown
 ): Promise<Invitation> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const parsedRole = roleSchema.safeParse(role);
   if (!parsedRole.success) {
     throw refusal(by, memberErrors.create("member.role_invalid"));
@@ -937,8 +944,8 @@ const inviteMember = async (
           WHERE NOT ${isMemberEmail(address.data)}
             AND NOT ${isRemovedEmail(address.data)}
             AND NOT ${erased}
-            AND NOT ${isInvitedEmail(address.data, now)}
-            AND ${isActiveAdmin(by.userId)}`
+            AND NOT ${isInvitedEmail(env, address.data, now)}
+            AND ${isActiveAdmin(env, by.userId)}`
       )
       .returning({ id: invitations.id }),
     outboxedIfChanged(db, {
@@ -974,7 +981,7 @@ const withdrawInvitation = async (
   by: Identity,
   invitationId: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const parsed = identifierSchema.safeParse(invitationId);
   if (!parsed.success) {
     throw refusal(by, memberErrors.create("member.invitation_not_found"));
@@ -1002,7 +1009,7 @@ const withdrawInvitation = async (
           eq(invitations.id, parsed.data),
           eq(invitations.organizationId, organizationId),
           eq(invitations.status, "pending"),
-          isActiveAdmin(by.userId)
+          isActiveAdmin(env, by.userId)
         )
       )
       .returning({ id: invitations.id }),
@@ -1100,7 +1107,7 @@ export class MembersRpc extends CoreRpcTarget implements MembersApi {
 
   async guests(): Promise<Guest[]> {
     return await withPerson(this.#check, async (person) => {
-      requireMemberAdmin(person);
+      requireAdmin(person);
       return await guestsOf(this.#env);
     });
   }

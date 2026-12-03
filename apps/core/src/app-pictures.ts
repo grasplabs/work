@@ -71,9 +71,10 @@ import { routeMember } from "./staff-audit.ts";
 //   header, served as that type with `nosniff` and a policy that runs and
 //   loads nothing; refused past 2 MB, past 4000 pixels a side, animated or
 //   cut short.
-// - Reading it: only a signed-in member who may open the App (`appFor`);
-//   guests and staff are nobody to it (`routeMember`), staff's asking
-//   audited. Removing the App deletes its pictures (app-removal.ts).
+// - Reading it: only someone signed in who may open the App (`appFor`),
+//   Grasp staff as an admin, their asking audited (`routeMember`); guests
+//   are nobody to it. Removing the App deletes its pictures
+//   (app-removal.ts).
 // - Going unrecorded: each set is one audit event in the batch that names
 //   it.
 

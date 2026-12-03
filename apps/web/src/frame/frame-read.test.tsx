@@ -6,7 +6,6 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
-  useLocation,
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -40,13 +39,9 @@ const settled = async (): Promise<void> => {
 
 /**
  * The frame at `/a`, with pages `/a` and `/b`, showing what it read: each
- * read answers its number, at once or, `held`, once let through; shown
- * on every page, or only on `shownOn`.
+ * read answers its number, at once or, `held`, once let through.
  */
-const opened = async ({
-  held = false,
-  shownOn,
-}: { held?: boolean; shownOn?: string } = {}) => {
+const opened = async ({ held = false }: { held?: boolean } = {}) => {
   let reads = 0;
   const holding: (() => void)[] = [];
   const read = async (): Promise<number> => {
@@ -62,11 +57,7 @@ const opened = async ({
     return mine;
   };
   const Frame = () => {
-    const { pathname } = useLocation();
-    const { value, readAgain } = useFrameRead(
-      read,
-      shownOn === undefined || pathname === shownOn
-    );
+    const { value, readAgain } = useFrameRead(read);
     return (
       <>
         <output>{value}</output>
@@ -199,20 +190,6 @@ describe("what the frame reads beside every page", () => {
       reads: 2,
       shown: "2",
     });
-  });
-
-  it("reads nothing on a page that shows none, and reads once shown", async () => {
-    const frame = await opened({ shownOn: "/b" });
-    await settled();
-    const hidden = frame.reads();
-
-    await frame.go("/b");
-
-    expect({
-      hidden,
-      reads: frame.reads(),
-      shown: frame.shown(),
-    }).toStrictEqual({ hidden: 0, reads: 1, shown: "1" });
   });
 
   it("reads again when a page's own read changed what it shows", async () => {

@@ -367,23 +367,6 @@ describe("an App's archive", () => {
     });
   });
 
-  it("is never archived or restored by Grasp staff", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const app = await liveApp(builder);
-    const staff = { ...(await acting("admin")), staff: true };
-
-    const archive = await outcome(setArchived(env, staff, app, true));
-    await builder.api.apps.archive(app);
-    const restore = await outcome(setArchived(env, staff, app, false));
-    const { archived } = await builder.api.apps.get(app);
-
-    expect({ archive, restore, archived }).toStrictEqual({
-      archive: "role.forbidden",
-      restore: "role.forbidden",
-      archived: true,
-    });
-  });
-
   it("cancels only an archived App's runs, and finishes the archive's cancels before it is restored", async () => {
     const holding = await holdingApp();
     const { builder, app } = holding;

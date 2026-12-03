@@ -298,7 +298,12 @@ describe("the session client", { timeout: 120_000 }, () => {
       { streaming: false }
     );
     const frames = await actionInvocation(env, name).open({
-      by: { userId: opened.admin.userId, role: "admin", teams: [] },
+      by: {
+        userId: opened.admin.userId,
+        role: "admin",
+        teams: [],
+        staff: false,
+      },
       access: "the admin's",
       app,
       name,

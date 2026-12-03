@@ -17,6 +17,7 @@ import type {
 import { appDataImportLimits } from "@grasp-os/shared/app-data";
 import type { RecordChangePage } from "@grasp-os/shared/app-data";
 import {
+  actorOf,
   auditActorSchema,
   auditEventSchema,
   auditProvenanceMaxItems,
@@ -3680,29 +3681,35 @@ export class StoreHost {
         .values({ tableId, recordId, jobId })
         .run();
     }
-    this.#cascadeEvent("store.cascade_started", principal, {
-      job: jobId,
-      table: this.#tableName(plan.root.tableId),
-      id: plan.root.recordId,
-      members: plan.members.size,
-      app: resourceId,
-      run: runId,
-    });
+    this.#cascadeEvent(
+      "store.cascade_started",
+      { principal, actor: JSON.stringify(actor) },
+      {
+        job: jobId,
+        table: this.#tableName(plan.root.tableId),
+        id: plan.root.recordId,
+        members: plan.members.size,
+        app: resourceId,
+        run: runId,
+      }
+    );
     return jobId;
   }
 
   /**
-   * Records a cascade job's audit event, `action` by `principal`, in the
-   * transaction the caller runs: handed to core with the store's other
-   * events (`FileHost.flushEvents`). Identifiers and counts only.
+   * Records a cascade job's audit event, `action` by its `principal`, in
+   * the transaction the caller runs: handed to core with the store's other
+   * events (`FileHost.flushEvents`). Identifiers and counts only. One of
+   * Grasp's staff, as the commit's `actor` named them, is named so.
    */
   #cascadeEvent(
     action: string,
-    principal: string,
+    { principal, actor }: { principal: string; actor: string },
     detail: Record<string, string | number | null>,
     provenance: readonly string[] = []
   ): void {
-    this.#keepEvent({ type: "person", userId: principal }, action, {
+    const staff = auditActorSchema.parse(JSON.parse(actor)).type === "staff";
+    this.#keepEvent(actorOf({ userId: principal, staff }), action, {
       target: { type: "store", id: this.#storeId() },
       detail,
       provenance,
@@ -3945,7 +3952,7 @@ export class StoreHost {
         .where(eq(cascadeJobs.jobId, job.jobId))
         .run();
       if (left === undefined) {
-        this.#cascadeEvent("store.cascade_finished", job.principal, {
+        this.#cascadeEvent("store.cascade_finished", job, {
           job: job.jobId,
           deleted: done,
           app: job.resourceId,
@@ -3977,7 +3984,7 @@ export class StoreHost {
         const named = ids.slice(at, at + auditProvenanceMaxItems);
         this.#cascadeEvent(
           "store.cascade_batch",
-          job.principal,
+          job,
           {
             job: job.jobId,
             table,
@@ -4018,7 +4025,7 @@ export class StoreHost {
         .from(cascadeMembers)
         .where(eq(cascadeMembers.jobId, job.jobId))
         .get();
-      this.#cascadeEvent("store.cascade_failed", job.principal, {
+      this.#cascadeEvent("store.cascade_failed", job, {
         job: job.jobId,
         table: this.#tableName(job.rootTableId),
         id: job.rootRecordId,

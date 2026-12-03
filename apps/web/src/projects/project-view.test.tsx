@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import type { AppOverview } from "@grasp-os/shared/apps";
-import type { ChatSummary } from "@grasp-os/shared/chat";
+import type {
+  ChatListOptions,
+  ChatSearchHit,
+  ChatSearchOptions,
+  ChatSummary,
+} from "@grasp-os/shared/chat";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type {
   FileItem,
@@ -26,7 +31,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { OverviewRow } from "../workflows/overview.ts";
 import { ProjectView } from "./project-view.tsx";
@@ -175,15 +180,55 @@ const fakeProjects = (
       return left.shift() ?? { items: [], more: false };
     },
   };
+  // The person's chats as core keeps them: their newest fifty filed in
+  // the project (Accruals among them, the only one of its first page the
+  // tab shows here), and Lunch, older, which isn't.
+  const filedOlder = chatOf("chat-filed-older", "Older forecast");
+  const filedInIt = [
+    accruals,
+    ...Array.from({ length: 48 }, (_, at) =>
+      chatOf(`chat-filed-${at}`, `Filed ${at}`)
+    ),
+    filedOlder,
+  ];
   const chats = {
-    // The person's chats: Lunch, and Accruals, which is in the project.
-    list: async (): Promise<ChatSummary[]> => {
+    list: async ({ notInProject }: ChatListOptions = {}): Promise<
+      ChatSummary[]
+    > => {
       await Promise.resolve();
-      return [chatOf("chat-lunch", "Lunch"), accruals];
+      return notInProject === "project-1"
+        ? [chatOf("chat-lunch", "Lunch")]
+        : filedInIt;
     },
     setProject: async (chatId: string, inProject: string | null) => {
       await Promise.resolve();
       asked.push(["setProject", chatId, inProject]);
+    },
+    // Whatever is asked, as core narrows it (`ChatSearchOptions`): one
+    // found by what was said in it, an archived one, and two in the
+    // project: Accruals, and one past the first page the tab has.
+    search: async (
+      query: string,
+      { archived, notInProject }: ChatSearchOptions = {}
+    ): Promise<ChatSearchHit[]> => {
+      await Promise.resolve();
+      asked.push(["search", query]);
+      return [
+        {
+          chat: chatOf("chat-budget", "Q3 budget"),
+          said: { before: "the ", found: query, after: " for March" },
+        },
+        {
+          chat: { ...chatOf("chat-old", "Old forecast"), archived: true },
+          said: null,
+        },
+        { chat: accruals, said: null },
+        { chat: filedOlder, said: null },
+      ].filter(
+        ({ chat }) =>
+          (archived === undefined || chat.archived === archived) &&
+          (notInProject === undefined || !filedInIt.includes(chat))
+      );
     },
   };
   return { session: { projects, workflowResources, chats }, asked };
@@ -247,7 +292,7 @@ const shown = async (
         chats={chatsInIt}
         connections={connections}
         apps={apps}
-        identity={{ role: "builder", staff: false, userId: "user-ada" }}
+        identity={{ role: "builder", userId: "user-ada" }}
         project={shownProject}
         tab={tab}
         workflows={workflows}
@@ -292,6 +337,12 @@ const button = (name: string) =>
     (each) =>
       each.textContent?.trim() === name ||
       each.getAttribute("aria-label") === name
+  );
+
+/** The rows of the open dialog, by their words. */
+const dialogRows = () =>
+  [...document.querySelectorAll('[role="dialog"] li')].map((row) =>
+    row.textContent?.trim()
   );
 
 /** A button inside the open dialog, by its words. */
@@ -685,7 +736,7 @@ describe("A project's page", () => {
     });
   });
 
-  it("lists only the person's own chats in it, adds one of theirs not in it yet, and takes one out", async () => {
+  it("lists only the person's own chats in it, adds one of theirs not in it yet, older than all those in it, and takes one out", async () => {
     const { session, asked } = fakeProjects();
     await shown(session, project("user"), {
       chatsInIt: [accruals],
@@ -708,6 +759,29 @@ describe("A project's page", () => {
         ["setProject", "chat-accruals", null],
       ],
     });
+  });
+
+  it("finds one of the person's chats to add by what was said in it, never an archived one or one in it already, however far down the project's chats", async () => {
+    const { session, asked } = fakeProjects();
+    await shown(session, project("user"), {
+      chatsInIt: [accruals],
+      tab: "chats",
+    });
+
+    await press(button("Add a chat"));
+    await type(
+      document.querySelector('[role="dialog"] input[type="search"]'),
+      "forecast"
+    );
+    await vi.waitFor(() => {
+      expect(dialogRows()).toStrictEqual(["Q3 budgetAdd"]);
+    });
+    await press(inDialog("Add"));
+
+    expect(asked).toStrictEqual([
+      ["search", "forecast"],
+      ["setProject", "chat-budget", "project-1"],
+    ]);
   });
 
   it("shows three of each part on the overview, each workflow as it stands, with View all opening its tab", async () => {

@@ -708,7 +708,7 @@ describe("Chat's page from Make something", () => {
   it("lets go of a chat whose start core refused for good, and keeps one refused for now to start again", async () => {
     const { path } = await shown(undefined, undefined, {
       creates: [
-        agentErrors.create("agent.too_many_chats"),
+        agentErrors.create("agent.chats_full"),
         agentErrors.create("agent.chat_not_found"),
       ],
     });

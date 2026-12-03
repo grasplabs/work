@@ -427,7 +427,7 @@ describe("entities, as an App reads them", setUpTime, () => {
     const signedIn = await person("builder");
     // In a team of hers, as a request of hers signed in now names it.
     const team = await teamOf(signedIn);
-    const ada = { ...signedIn, teams: await teamsOf(env.DB, signedIn.userId) };
+    const ada = { ...signedIn, teams: await teamsOf(env, signedIn.userId) };
     const app = await appOf(ada, admin, [team]);
     const name = `Teamco ${unique()}`;
     const theTeams = await written(name, { group: `team:${team}` });

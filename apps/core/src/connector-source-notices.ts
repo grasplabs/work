@@ -106,7 +106,7 @@ export const noticeStoppedSources = async (
   );
   const db = drizzle(env.DB);
   const [first, ...rest] = notices.map((notice) =>
-    eventsStopNoticed(db, notice)
+    eventsStopNoticed(env, db, notice)
   );
   if (first !== undefined) {
     await db.batch([first, ...rest]);

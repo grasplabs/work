@@ -8,7 +8,6 @@ import type { StartFacts } from "../src/admin/getting-started.ts";
 
 /** A company just added with the whole onboarding: closed, its admin named, nothing else yet. */
 const added: StartFacts = {
-  window: { open: false, live: false },
   gate: { open: false, openedAt: null },
   admins: ["ada@acme.test"],
   interviews: true,
@@ -28,9 +27,8 @@ const linksOf = (facts: StartFacts) =>
   startItems(facts).find(({ id }) => id === "links")?.detail;
 
 describe("getting a company started", () => {
-  it("leaves Grasp the staff window and the agreements for a company just added, and waits for its admin for the rest", () => {
+  it("leaves Grasp the agreements for a company just added, and waits for its admin for the rest", () => {
     expect(standing(added)).toStrictEqual({
-      window: "todo",
       closed: "done",
       admin: "done",
       roster: "waits",
@@ -38,14 +36,6 @@ describe("getting a company started", () => {
       agreements: "todo",
       links: "waits",
     });
-  });
-
-  it("counts a staff window as open only once the company's Grasp has it", () => {
-    expect([
-      standing({ ...added, window: { open: true, live: false } }).window,
-      standing({ ...added, window: { open: true, live: true } }).window,
-      standing({ ...added, window: null }).window,
-    ]).toStrictEqual(["todo", "done", "todo"]);
   });
 
   it("asks Grasp to close a company that is open and never got its go, and to name an admin where there is none", () => {
@@ -87,18 +77,17 @@ describe("getting a company started", () => {
       told: started({ ...added, told: true }),
       notTold: started({ ...added, roster: true, plan: true, agreed: true }),
       quietItems: Object.keys(standing(quiet)),
-      quietWaiting: started(quiet),
-      quietReady: started({ ...quiet, window: { open: true, live: true } }),
+      quietWaiting: started({ ...quiet, admins: [] }),
+      quietReady: started(quiet),
       // Its flow opened it once its admin finished: nothing asks to close it.
       quietOpened: started({
         ...quiet,
-        window: { open: true, live: true },
         gate: { open: true, openedAt: "2026-11-22T10:00:00.000Z" },
       }),
     }).toStrictEqual({
       told: true,
       notTold: false,
-      quietItems: ["window", "closed", "admin"],
+      quietItems: ["closed", "admin"],
       quietWaiting: false,
       quietReady: true,
       quietOpened: true,

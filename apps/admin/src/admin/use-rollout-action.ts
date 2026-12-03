@@ -5,8 +5,6 @@ import { useAction } from "../use-action.ts";
 /** What staff read when the admin refuses a channel or release action, by its code. */
 const refusals: Readonly<Record<RolloutErrorCode, string>> = {
   release_not_imported: "That release isn't imported.",
-  bundle_deleted:
-    "That release's bundle was deleted before the admin kept every release: build it again from its commit to use it.",
   promotion_not_allowed:
     "A release goes Edge, then Beta, then Stable, and a channel goes back only to a release it had.",
   channel_behind_chat_storage:

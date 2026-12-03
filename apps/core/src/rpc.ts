@@ -16,7 +16,7 @@ import { checkedInCall } from "./call-context.ts";
 import { workspace } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
 import { connectionSession } from "./guest-access.ts";
-import { staffEndsAt } from "./onboarding/gate.ts";
+import { mailSends } from "./mail.ts";
 import { recheckFrameSchema } from "./person-connections.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
@@ -37,11 +37,17 @@ import { followObject } from "./upstream.ts";
 /** What the frontend reaches over `/rpc`, signed in or not. */
 export class CoreRpc extends CoreRpcTarget implements CoreApi {
   readonly #options: SignInOption[];
+  readonly #guestSignIn: boolean;
   readonly #session: SessionRpc | undefined;
 
-  constructor(options: SignInOption[], session?: SessionRpc) {
+  constructor(
+    options: SignInOption[],
+    guestSignIn: boolean,
+    session?: SessionRpc
+  ) {
     super();
     this.#options = options;
+    this.#guestSignIn = guestSignIn;
     this.#session = session;
   }
 
@@ -53,6 +59,10 @@ export class CoreRpc extends CoreRpcTarget implements CoreApi {
 
   signInOptions(): SignInOption[] {
     return this.#options;
+  }
+
+  guestSignIn(): boolean {
+    return this.#guestSignIn;
   }
 
   authenticate(): SessionRpc {
@@ -104,7 +114,7 @@ const maxQueuedRechecks = 4096;
 const signInOptions = (env: Env): SignInOption[] => {
   const config = signInConfig(env);
   return config
-    ? oidcProviders(env, config, Date.now()).map(({ providerId, label }) => ({
+    ? oidcProviders(env, config).map(({ providerId, label }) => ({
         providerId,
         label,
         staff: providerId === providerIds.staff,
@@ -137,22 +147,6 @@ interface ConnectionSession {
   /** When that session ends. */
   expiresAt: Date;
 }
-
-/**
- * When a connection's session ends by itself: the session's end, or a
- * staff session's access ending first (the admin's window, or 7 days after
- * Grasp's go for the onboarding scope, gate.ts `staffEndsAt`).
- */
-const endsAt = async (
-  env: Env,
-  person: Identity,
-  expiresAt: Date
-): Promise<number> => {
-  const staffEnds = person.staff ? await staffEndsAt(env) : undefined;
-  return staffEnds === undefined || Number.isNaN(staffEnds)
-    ? expiresAt.getTime()
-    : Math.min(staffEnds, expiresAt.getTime());
-};
 
 /** The longest a timer waits in one go (2^31 - 1 ms, about 24.8 days). */
 const longestTimerMs = 2_147_483_647;
@@ -187,7 +181,7 @@ const personSocketRetryMs = [1000, 2000, 5000, 15_000, 30_000] as const;
  * call, or by a push about to reach the page, once the latest reading is
  * older than `sessionRecheckMs`, shared by every call and push meanwhile.
  * An idle connection reads nothing. Once the session no longer holds
- * (revoked, expired, removed from the organization, staff window closed),
+ * (revoked, expired, removed from the organization, staff access off),
  * it refuses and closes the connection. What each call may do (its role,
  * its App) is still checked by the call, against the identity this hands
  * it.
@@ -303,18 +297,7 @@ const sessionApi = (
   );
   let closed = false;
   // The session's own end, which nothing tells.
-  let expiry: { stop: () => void } | undefined;
-  void (async () => {
-    try {
-      const at = await endsAt(env, connectedAs, expiresAt);
-      if (!closed) {
-        expiry = atTime(at, close);
-      }
-    } catch (error) {
-      // Its calls and pushes still read the session before they go.
-      log.warn("rpc.end_unknown", errorFields(error));
-    }
-  })();
+  const expiry = atTime(expiresAt.getTime(), close);
   let following: Disposable | undefined;
   /**
    * Opens the socket to the person's object that tells this connection to
@@ -381,7 +364,7 @@ const sessionApi = (
   const ending = new AbortController();
   const end = (): void => {
     closed = true;
-    expiry?.stop();
+    expiry.stop();
     following?.[Symbol.dispose]();
     ending.abort();
   };
@@ -416,7 +399,7 @@ const browserConnection = async (
       )
     : undefined;
   return {
-    api: new CoreRpc(signInOptions(env), session),
+    api: new CoreRpc(signInOptions(env), mailSends(env), session),
     signedIn: session !== undefined,
   };
 };

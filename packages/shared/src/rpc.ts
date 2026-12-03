@@ -57,14 +57,12 @@ export interface Identity {
   role: Role;
   /** The teams they belong to. */
   teams: { id: string; name: string }[];
-  /** Grasp staff, signed in for a limited time; not a member of the organization. */
-  staff: boolean;
   /**
-   * Grasp staff, who reach the onboarding alone, whatever `SIGN_IN`'s
-   * staff scope: every other namespace and route refuses them. Set on
-   * every staff session.
+   * Grasp staff: an admin while the organization lets them in, signed in
+   * for a working day at most, each thing they do in the audit log as
+   * staff; never a member of the organization.
    */
-  onboardingOnly?: true;
+  staff: boolean;
   /**
    * A guest (roles.ts `guestRole`): someone outside the company, who
    * reaches only the Apps shared with them, as their user, and nothing
@@ -212,12 +210,12 @@ export interface SessionApi {
   readonly directoryGroups: DirectoryGroupsApi;
   /**
    * The organization's name, time zone and where its data lives: everyone
-   * reads them, its own admins change them.
+   * reads them, its admins change them.
    */
   readonly organization: OrganizationApi;
   /**
-   * The organization's billing settings: its admins read them,
-   * its own admins (never Grasp staff) change them.
+   * The organization's settings: its admins read and change them, Grasp
+   * staff among them, but for whether Grasp's staff may sign in.
    */
   readonly orgSettings: OrgSettingsApi;
   /**
@@ -234,7 +232,7 @@ export interface SessionApi {
   readonly models: ModelsApi;
   /**
    * The organization's own AI provider keys, sealed in connect, and the
-   * models its calls use. Admins read them; its own admins change them.
+   * models its calls use. Admins read them; its admins change them.
    */
   readonly aiProviders: AiProvidersApi;
   /**
@@ -272,6 +270,11 @@ export interface CoreApi {
   ping: () => "pong";
   /** The ways to sign in here; empty while sign-in isn't set up. */
   signInOptions: () => SignInOption[];
+  /**
+   * Whether a guest can sign in here with a code sent to them by email:
+   * only where the deployment sends mail.
+   */
+  guestSignIn: () => boolean;
   /**
    * The signed-in person's API, for the session the connection was opened
    * with. Throws `auth.unauthenticated` when there is none.
