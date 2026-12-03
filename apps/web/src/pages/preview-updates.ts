@@ -143,7 +143,13 @@ export class PreviewUpdates {
   #wanted: number;
   /** The newest build pushed and not handed yet. */
   #pending: PreviewRefresh | undefined;
-  #handing = false;
+  /** The build the frame is handed now, while it loads it. */
+  #inHand: PreviewRefresh | undefined;
+  /**
+   * What core pushed last of the draft's newest revision, a build or why
+   * it didn't build: what the page says once the builds before it show.
+   */
+  #newest: { revision: number; built: PreviewBuilt } | undefined;
   #closed = false;
   /** The build the frame is trying now, while it is handed one. */
   #trying: PreviewAt | undefined;
@@ -231,11 +237,19 @@ export class PreviewUpdates {
       return;
     }
     this.revise(revision);
+    if (revision >= (this.#newest?.revision ?? revision)) {
+      this.#newest = { revision, built };
+    }
     if ("failed" in built) {
-      if (revision >= this.#wanted && this.#pending === undefined) {
+      if (revision < this.#wanted) {
+        return;
+      }
+      if (fixing(built.failed)) {
+        this.#say("fixing");
+      } else if (this.#pending === undefined) {
         // Anything else (no page left, the App gone) leaves the frame
         // as it is, nothing more on its way.
-        this.#say(fixing(built.failed) ? "fixing" : this.#settled());
+        this.#say(this.#settled());
       }
       return;
     }
@@ -285,22 +299,33 @@ export class PreviewUpdates {
   }
 
   /**
-   * Whether the frame takes `refresh`: of a revision past the one it shows
-   * and past any build waiting, or another build of the one it shows (a
+   * Whether the frame takes `refresh`: of a revision past the newest build
+   * it has, waiting, loading or shown, or another build of that one's (a
    * newer release's, other code or the same on another kit, which the
-   * frame then starts afresh on, `#cannotTake`).
+   * frame then starts afresh on, `#cannotTake`). One it has already, a
+   * replay as the page follows again, it doesn't take twice.
    */
   #takes(refresh: PreviewRefresh): boolean {
-    const waiting = this.#pending;
-    if (waiting !== undefined && refresh.revision < waiting.revision) {
-      return false;
-    }
-    return (
-      refresh.revision > this.#shown ||
-      (refresh.revision === this.#shown &&
-        (refresh.entry !== this.#applied.entry ||
-          refresh.kit.some((module) => !this.#kit.has(module))))
-    );
+    const latest = this.#pending ?? this.#inHand ?? this.#applied;
+    return refresh.revision === latest.revision
+      ? refresh.entry !== latest.entry ||
+          refresh.kit.some((module) => !this.#kit.has(module))
+      : refresh.revision > latest.revision;
+  }
+
+  /**
+   * What the page says once a build shows with no problem of its own: a
+   * problem being fixed while what core pushed of the newest revision,
+   * past the one shown, is that it didn't build (`#newest`), else working.
+   */
+  #shownHealth(): PreviewHealth {
+    const newest = this.#newest;
+    return newest !== undefined &&
+      newest.revision > this.#shown &&
+      "failed" in newest.built &&
+      fixing(newest.built.failed)
+      ? "fixing"
+      : "working";
   }
 
   /** What the page says once nothing more is on its way: what a problem being fixed leaves. */
@@ -348,24 +373,24 @@ export class PreviewUpdates {
   /** Hands the frame the newest build pushed until none is waiting: one at a time. */
   async #run(): Promise<void> {
     if (
-      this.#handing ||
+      this.#inHand !== undefined ||
       this.#toFrame === undefined ||
       this.#pending === undefined
     ) {
       return;
     }
-    this.#handing = true;
     try {
       while (!this.#closed && this.#pending !== undefined) {
         const build = this.#pending;
         this.#pending = undefined;
+        this.#inHand = build;
         // oxlint-disable-next-line no-await-in-loop -- one build at a time
         if (!(await this.#hand(build))) {
           return;
         }
       }
     } finally {
-      this.#handing = false;
+      this.#inHand = undefined;
       // Nothing more on its way: the frame shows what there is to show.
       if (this.#health === "behind" && this.#wanted <= this.#shown) {
         this.#say("working");
@@ -424,10 +449,11 @@ export class PreviewUpdates {
       this.#shown = update.revision;
       this.#host.moved(shownAt(update));
     }
-    // Working once an update shows without a problem of its own: one it
-    // reported as it came in keeps the problem being fixed.
+    // Once an update shows without a problem of its own, what the newest
+    // revision's push says (`#shownHealth`): one it reported as it came in
+    // keeps the problem being fixed.
     if (!this.#troubled) {
-      this.#say("working");
+      this.#say(this.#shownHealth());
     }
     return true;
   }

@@ -227,6 +227,71 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     expect(revisionsOf(seen.handed)).toStrictEqual([2, 5]);
   });
 
+  it("says a problem is being fixed when the newest write didn't build while the frame still loads the build before it, once that one shows", async () => {
+    const rendering = Promise.withResolvers<PreviewApplied>();
+    const { updates, seen, toFrame, pushed, failed } = following(
+      async ({ revision }) =>
+        revision === 2 ? await rendering.promise : "applied"
+    );
+    updates.follow(toFrame);
+    pushed(refreshAt(2));
+    await vi.waitFor(() => {
+      expect(revisionsOf(seen.handed)).toStrictEqual([2]);
+    });
+    // The newest write, past the one loading, doesn't build.
+    failed(3, "page.build_failed");
+    rendering.resolve("applied");
+    await vi.waitFor(() => {
+      expect(seen.moved).toStrictEqual([2]);
+    });
+    expect(updates.health).toBe("fixing");
+  });
+
+  it("says a problem is being fixed when the newest write didn't build while the build before it waits for the frame, once that one shows", async () => {
+    const rendering = Promise.withResolvers<PreviewApplied>();
+    const { updates, seen, toFrame, pushed, failed } = following(
+      async ({ revision }) =>
+        revision === 2 ? await rendering.promise : "applied"
+    );
+    updates.follow(toFrame);
+    pushed(refreshAt(2));
+    await vi.waitFor(() => {
+      expect(revisionsOf(seen.handed)).toStrictEqual([2]);
+    });
+    pushed(refreshAt(3));
+    // The newest write, past the one waiting, doesn't build.
+    failed(4, "page.build_failed");
+    rendering.resolve("applied");
+    await vi.waitFor(() => {
+      expect(seen.moved).toStrictEqual([2, 3]);
+    });
+    expect(updates.health).toBe("fixing");
+  });
+
+  it("hands a build pushed again while the frame still loads it once, counting what it takes once", async () => {
+    const rendering = Promise.withResolvers<PreviewApplied>();
+    const { updates, seen, toFrame, pushed } = following(
+      async ({ revision }) =>
+        revision === 2 ? await rendering.promise : "applied"
+    );
+    updates.follow(toFrame);
+    pushed(refreshAt(2));
+    await vi.waitFor(() => {
+      expect(revisionsOf(seen.handed)).toStrictEqual([2]);
+    });
+    // Following again, the page is told the latest: the build loading.
+    pushed(refreshAt(2));
+    rendering.resolve("applied");
+    await vi.waitFor(() => {
+      expect(seen.moved).toStrictEqual([2]);
+    });
+    pushed(refreshAt(3));
+    await vi.waitFor(() => {
+      expect(seen.moved).toStrictEqual([2, 3]);
+    });
+    expect(revisionsOf(seen.handed)).toStrictEqual([2, 3]);
+  });
+
   it("hands a build pushed twice once, and none it is past, as a page told the latest again on following again", async () => {
     const { updates, seen, toFrame, pushed } = following();
     updates.follow(toFrame);
