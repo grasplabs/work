@@ -23,9 +23,12 @@ import {
   toolEvents,
 } from "./db/chat/schema.ts";
 import { inList } from "./db/d1.ts";
-import { brainMemoryOf, brainMemoryPrefix } from "./history-access.ts";
+import {
+  brainMemoryOf,
+  brainMemoryPrefix,
+  outsideReadOf,
+} from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
-import { outsideReadOf } from "./ungranted-reads.ts";
 
 // A chat's code runs, kept in the chat's own object (chat-session.ts):
 // each run's lease, which its stubs answer to and its writes are admitted

@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import { requestReadMs } from "./app-requests.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
-import type { OutsideText, OutsideTextNote } from "./outside-text.ts";
+import type { OutsideTextNote } from "./outside-text.ts";
 import { browserMessageSize } from "./rpc-target.ts";
 import { holdRunSession } from "./run-sessions.ts";
 import {
@@ -1185,42 +1185,100 @@ export const cutToBytes = (text: string, bytes: number): string => {
 /** The marker where output was cut, saying where. */
 export const cutMarker = `\n… (cut: over ${codeLimits.outputBytes} bytes of output)`;
 
-/** How {@link OutsideText} reads to the model. */
-const outsideTextNames: Record<OutsideText, string> = {
+/** How a connection's own words a run handed over read to the model, beside what it read of it. */
+const outsideTextNames: Record<"tools" | "account", string> = {
   tools: "its tools' names, descriptions and schemas",
   account: "its account's name",
 };
 
 /**
+ * How what reached a run from a connection through something else it
+ * read (an App's answer, the Brain's copy) reads to the model: named by
+ * what carried it, never `connection <id>` first, which names a
+ * connection the run read itself, as the person's "Read from" lists them
+ * (apps/web's step-result.ts). Where the platform can't name the
+ * connection, it still says it came from outside.
+ */
+const carriedNames: Record<"app" | "brain", (from: string) => string> = {
+  app: (from) => `what an App returned, which may hold data from ${from}`,
+  brain: (from) => `what the Brain kept from ${from}`,
+};
+
+/** Where carried data came from, when the platform can't name it. */
+const unplaced = "a source Grasp can't place";
+
+/**
+ * The most connections named for each way data reached a run through
+ * something else (an App granted many people's mailboxes): the rest are
+ * counted, so other people's connections never crowd out what it returned.
+ */
+const carriedNamedMax = 5;
+
+/**
  * An outside system a run read from: a connection, and the action of the
- * grant it read under (`null` for a read with no grant), or what the
- * connection itself says that the run handed over (`told`).
+ * grant it read under (`null` for a read with no grant); or what a
+ * connection gave that the run handed over without calling it, as an API
+ * call noted it (`OutsideTextNote`), or what the Brain kept of it
+ * (`brain`, from the run's pins: history-access.ts `outsideReadOf`), each
+ * with no connection where the platform can't name one.
  */
 export type OutsideRead =
   | { connectionId: string; action: string | null }
-  | OutsideTextNote;
+  | OutsideTextNote
+  | { connectionId: string | null; told: "brain" };
 
 /**
  * The outside systems a run read from, as the model reads them: each
- * connection once, with the actions it was read by and what of its own
- * words the run handed over.
+ * connection it read once, with the actions it was read by and what of
+ * its own words the run handed over; then those that reached it through
+ * something else it read (`carriedNames`): up to `carriedNamedMax` named
+ * for each way, the rest counted, and what the platform can't place.
  */
 const outsideNames = (readFrom: readonly OutsideRead[]): string[] => {
   const actions = new Map<string, Set<string>>();
+  const carried = {
+    app: new Set<string | null>(),
+    brain: new Set<string | null>(),
+  };
   for (const read of readFrom) {
-    const of = actions.get(read.connectionId) ?? new Set();
+    if ("told" in read && (read.told === "app" || read.told === "brain")) {
+      carried[read.told].add(read.connectionId);
+      continue;
+    }
+    const connection = `connection ${read.connectionId}`;
+    const of = actions.get(connection) ?? new Set();
     if ("told" in read) {
       of.add(outsideTextNames[read.told]);
     } else if (read.action !== null) {
       of.add(read.action);
     }
-    actions.set(read.connectionId, of);
+    actions.set(connection, of);
   }
-  return [...actions].map(([connectionId, of]) =>
-    of.size === 0
-      ? `connection ${connectionId}`
-      : `connection ${connectionId} (${[...of].join(", ")})`
-  );
+  const carriedFrom = (["app", "brain"] as const).flatMap((way) => {
+    const connections = [...carried[way]].filter(
+      (id): id is string => id !== null
+    );
+    const more = connections.length - carriedNamedMax;
+    return [
+      ...connections
+        .slice(0, carriedNamedMax)
+        .map((id) => carriedNames[way](`connection ${id}`)),
+      ...(more > 0
+        ? [
+            carriedNames[way](
+              `${more} more ${more === 1 ? "connection" : "connections"}`
+            ),
+          ]
+        : []),
+      ...(carried[way].has(null) ? [carriedNames[way](unplaced)] : []),
+    ];
+  });
+  return [
+    ...[...actions].map(([connection, of]) =>
+      of.size === 0 ? connection : `${connection} (${[...of].join(", ")})`
+    ),
+    ...carriedFrom,
+  ];
 };
 
 /**
