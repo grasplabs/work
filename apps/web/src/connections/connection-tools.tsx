@@ -80,7 +80,8 @@ export interface ConnectionTools {
   onToolsChange:
     | ((changes: readonly { id: string; choice: AppToolChoice }[]) => void)
     | undefined;
-  onBlock: ((id: string, blocked: boolean) => void) | undefined;
+  /** Saves a block: it ends once the block worked, and fails when it didn't. */
+  onBlock: ((id: string, blocked: boolean) => Promise<unknown>) | undefined;
 }
 
 /** How the card names a connection: whose account, and for whom. */
@@ -309,41 +310,38 @@ const useHeldBlocks = (
 };
 
 /**
- * A block asked for, shown on its switch from the click until the list
- * read again after it comes (`blocks` is another list then), whatever
- * core made of it: nothing snaps back meanwhile, and `waiting` keeps the
- * switches still, so no click goes unanswered.
+ * The block list as read last, each block saved since shown on it until
+ * the list is read again: a switch turns once its block worked (its
+ * `onSave`), which may be before the list read after it is in, and its
+ * words turn with it. A list read again starts afresh, so what core has
+ * wins, and a block that failed never shows.
  */
-const useAskedBlock = (
+const useSavedBlocks = (
   blocks: ConnectorToolView[] | undefined
 ): {
   shown: ConnectorToolView[] | undefined;
-  waiting: boolean;
-  ask: (tool: string, blocked: boolean) => void;
+  saved: (tool: string, blocked: boolean) => void;
 } => {
-  const [asked, setAsked] = useState<{
-    against: ConnectorToolView[];
-    tool: string;
-    blocked: boolean;
-  }>();
-  if (asked === undefined || asked.against !== blocks) {
-    return {
-      shown: blocks,
-      waiting: false,
-      ask: (tool, blocked) => {
-        if (blocks !== undefined) {
-          setAsked({ against: blocks, tool, blocked });
-        }
-      },
-    };
+  const [saves, setSaves] = useState<{
+    on: ConnectorToolView[] | undefined;
+    blocked: ReadonlyMap<string, boolean>;
+  }>({ on: blocks, blocked: new Map() });
+  if (saves.on !== blocks) {
+    setSaves({ on: blocks, blocked: new Map() });
   }
   return {
-    shown: asked.against.map((each) =>
-      each.name === asked.tool ? { ...each, blocked: asked.blocked } : each
-    ),
-    waiting: true,
-    ask: () => {
-      // One block at a time: the switches are still until it is read.
+    shown:
+      saves.on === blocks
+        ? blocks?.map((each) => {
+            const blocked = saves.blocked.get(each.name);
+            return blocked === undefined ? each : { ...each, blocked };
+          })
+        : blocks,
+    saved: (tool, blocked) => {
+      setSaves((last) => ({
+        on: last.on,
+        blocked: new Map(last.blocked).set(tool, blocked),
+      }));
     },
   };
 };
@@ -395,7 +393,7 @@ export const useConnectionTools = ({
       (a, b) => Number(a.status !== "active") - Number(b.status !== "active")
     );
   const blocks = useHeldBlocks(blockable, integration.id);
-  const asking = useAskedBlock(blocks);
+  const saving = useSavedBlocks(blocks);
   const current = shownOf(picked, choosable, blocks !== undefined);
   const connection = choosable.find(({ id }) => id === current);
   // Only a connection that works is read: one signed out says so instead.
@@ -454,30 +452,38 @@ export const useConnectionTools = ({
     onToolsChange: undefined,
     onBlock: undefined,
   };
-  if (current === BLOCKS && asking.shown !== undefined) {
+  if (current === BLOCKS && saving.shown !== undefined) {
     return {
       ...shown,
-      tools: blockToolsOf(asking.shown, integration.id, t`No longer offered`),
-      editable: !busy && !asking.waiting,
-      notes: <BlockNotes empty={asking.shown.length === 0} />,
-      onBlock: (tool, blocked) => {
-        if (busy || asking.waiting) {
-          return;
+      tools: blockToolsOf(saving.shown, integration.id, t`No longer offered`),
+      // Each switch holds still while its own block saves; the others stay
+      // where a keyboard left them.
+      editable: true,
+      notes: <BlockNotes empty={saving.shown.length === 0} />,
+      onBlock: async (tool, blocked) => {
+        const done = await change(
+          async (session) => {
+            await (integration.suite === true
+              ? session.connections.blockSuiteTool({
+                  provider: integration.id,
+                  tool,
+                  blocked,
+                })
+              : session.connections.blockConnectorTool({
+                  connector: integration.id,
+                  tool,
+                  blocked,
+                }));
+          },
+          (reason) => {
+            toast.error(reason);
+          }
+        );
+        if (!done) {
+          // Said in the toast already; the switch stays where it was.
+          throw new Error("The block was not saved.");
         }
-        asking.ask(tool, blocked);
-        changed(async (session) => {
-          await (integration.suite === true
-            ? session.connections.blockSuiteTool({
-                provider: integration.id,
-                tool,
-                blocked,
-              })
-            : session.connections.blockConnectorTool({
-                connector: integration.id,
-                tool,
-                blocked,
-              }));
-        });
+        saving.saved(tool, blocked);
       },
     };
   }

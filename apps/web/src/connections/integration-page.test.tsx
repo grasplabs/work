@@ -100,13 +100,26 @@ const linear: OfferedCatalog["entries"][number] = {
   signInHost: "mcp.linear.app",
 };
 
-/** What core was asked of a connector's tools: each block, and how often they were read. */
+/** What core was asked of a connector's tools: each block it made, and how often they were read. */
 const toolAsks: {
   blocks: { connector: string; tool: string; blocked: boolean }[];
   reads: number;
   /** What a read of the tools waits for before it answers: nothing unless a test holds it. */
   held: Promise<unknown>;
-} = { blocks: [], reads: 0, held: Promise.resolve() };
+  /** What a block waits for before core answers it: nothing unless a test holds it. */
+  blocking: Promise<unknown>;
+  /** Why core refuses a block, when a test has it refuse. */
+  refusal: Error | undefined;
+  /** Core can't be reached: a change gives up before anything is sent. */
+  unreachable: boolean;
+} = {
+  blocks: [],
+  reads: 0,
+  held: Promise.resolve(),
+  blocking: Promise.resolve(),
+  refusal: undefined,
+  unreachable: false,
+};
 
 /** Linear's tools as connect lists them, blocked as last asked: one no list holds now, blocked already. */
 const linearTools = (): ConnectorToolView[] => {
@@ -325,8 +338,11 @@ const coreOf = (
         tool: string;
         blocked: boolean;
       }): Promise<void> => {
+        await toolAsks.blocking;
+        if (toolAsks.refusal !== undefined) {
+          throw toolAsks.refusal;
+        }
         toolAsks.blocks.push(request);
-        await Promise.resolve();
       },
       connectionToolChoices: async (
         connectionId: string
@@ -385,7 +401,16 @@ const coreOf = (
   return {
     withSession: async <T,>(
       action: (given: typeof session) => Promise<T>
-    ): Promise<T> => await action(session),
+    ): Promise<T> => {
+      if (toolAsks.unreachable) {
+        // As core's connection gives up waiting: `action` never runs.
+        await Promise.resolve();
+        throw new Error(
+          "Grasp can't be reached right now. Try again in a moment."
+        );
+      }
+      return await action(session);
+    },
   };
 };
 
@@ -485,6 +510,9 @@ const unmounted = (): void => {
   toolAsks.blocks = [];
   toolAsks.reads = 0;
   toolAsks.held = Promise.resolve();
+  toolAsks.blocking = Promise.resolve();
+  toolAsks.refusal = undefined;
+  toolAsks.unreachable = false;
   choiceAsks.sets = [];
   choiceAsks.allows = [];
   choiceAsks.reads = [];
@@ -568,18 +596,33 @@ const toolLines = (): string[] =>
     wordsOf(each)
   );
 
-/** Each switch in the card's block view, by the tool it names: whether it blocks it, and whether it can be pressed now. */
+/**
+ * Each switch in the card's block view, by the tool it names: whether it
+ * blocks it, and whether it is saving, failed to save or can't be pressed.
+ */
 const switches = (): Record<string, string> =>
   Object.fromEntries(
     [...(card()?.querySelectorAll('[role="switch"]') ?? [])].map(
       (each): [string, string] => [
         each.getAttribute("aria-label") ?? "",
-        `${each.getAttribute("aria-checked") === "true" ? "on" : "off"}${
-          each.hasAttribute("disabled") ? ", still" : ""
-        }`,
+        [
+          each.getAttribute("aria-checked") === "true" ? "on" : "off",
+          ...(each.getAttribute("aria-busy") === "true" ? ["saving"] : []),
+          ...(each.getAttribute("aria-invalid") === "true" ? ["failed"] : []),
+          ...(each.hasAttribute("disabled") ? ["still"] : []),
+        ].join(", "),
       ]
     )
   );
+
+/** The block view of Linear's Issues as it stands: its switches, and the words beside them. */
+const blockView = (): {
+  switches: Record<string, string>;
+  lines: string[];
+} => ({
+  switches: switches(),
+  lines: toolLines(),
+});
 
 /** A Linear connection of Ada's or the company's, as `change` says. */
 const linearConnection = (
@@ -1084,28 +1127,102 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("shows a block on its switch from the press until its tools are read again, every switch still meanwhile, so none snaps back and no press goes unanswered", async () => {
+  it("turns a block's switch and the word beside it once core has the block, and not before: still with its spinner while it saves, turned while the tools are read again, and pressed again after", async () => {
     await shown(`/connectors/connector:${linear.id}`, []);
     await openGroup("Issues");
-    const { promise: answered, resolve: answer } =
-      Promise.withResolvers<null>();
-    toolAsks.held = answered;
+    const block = Promise.withResolvers<null>();
+    const read = Promise.withResolvers<null>();
+    toolAsks.blocking = block.promise;
+    toolAsks.held = read.promise;
     await press(control("Block List issues"));
-    const meanwhile = switches();
+    const saving = blockView();
     await act(async () => {
-      answer(null);
-      await answered;
+      block.resolve(null);
+      await block.promise;
     });
     await settled();
+    const reading = blockView();
+    await act(async () => {
+      read.resolve(null);
+      await read.promise;
+    });
+    await settled();
+    const afterRead = blockView();
+    await press(control("Block List issues"));
 
-    expect({ meanwhile, after: switches() }).toStrictEqual({
-      meanwhile: {
-        "Block Create issue": "off, still",
-        "Block List issues": "on, still",
+    expect({
+      saving,
+      reading,
+      read: afterRead,
+      again: blockView(),
+    }).toStrictEqual({
+      saving: {
+        switches: {
+          "Block Create issue": "off",
+          "Block List issues": "off, saving",
+        },
+        lines: ["Create issueNot blocked", "List issuesNot blocked"],
       },
-      after: {
-        "Block Create issue": "off",
-        "Block List issues": "on",
+      reading: {
+        switches: { "Block Create issue": "off", "Block List issues": "on" },
+        lines: ["Create issueNot blocked", "List issuesBlocked"],
+      },
+      read: {
+        switches: { "Block Create issue": "off", "Block List issues": "on" },
+        lines: ["Create issueNot blocked", "List issuesBlocked"],
+      },
+      again: {
+        switches: { "Block Create issue": "off", "Block List issues": "off" },
+        lines: ["Create issueNot blocked", "List issuesNot blocked"],
+      },
+    });
+  });
+
+  it("leaves a block core refuses unturned, its word with it, says the switch failed, and blocks on the next press", async () => {
+    await shown(`/connectors/connector:${linear.id}`, []);
+    await openGroup("Issues");
+    toolAsks.refusal = new Error("This tool can't be blocked right now.");
+    await press(control("Block List issues"));
+    const refused = blockView();
+    toolAsks.refusal = undefined;
+    await press(control("Block List issues"));
+
+    expect({ refused, again: blockView() }).toStrictEqual({
+      refused: {
+        switches: {
+          "Block Create issue": "off",
+          "Block List issues": "off, failed",
+        },
+        lines: ["Create issueNot blocked", "List issuesNot blocked"],
+      },
+      again: {
+        switches: { "Block Create issue": "off", "Block List issues": "on" },
+        lines: ["Create issueNot blocked", "List issuesBlocked"],
+      },
+    });
+  });
+
+  it("leaves a block that never reached core unturned, its word with it, every switch free to press, and blocks once core is back", async () => {
+    await shown(`/connectors/connector:${linear.id}`, []);
+    await openGroup("Issues");
+    toolAsks.unreachable = true;
+    await press(control("Block List issues"));
+    const unsent = { ...blockView(), blocks: [...toolAsks.blocks] };
+    toolAsks.unreachable = false;
+    await press(control("Block List issues"));
+
+    expect({ unsent, again: blockView() }).toStrictEqual({
+      unsent: {
+        switches: {
+          "Block Create issue": "off",
+          "Block List issues": "off, failed",
+        },
+        lines: ["Create issueNot blocked", "List issuesNot blocked"],
+        blocks: [],
+      },
+      again: {
+        switches: { "Block Create issue": "off", "Block List issues": "on" },
+        lines: ["Create issueNot blocked", "List issuesBlocked"],
       },
     });
   });

@@ -4061,7 +4061,7 @@ msgstr "Bloqueada"
 
 #: src/connections/app/words.ts
 msgid "Blocked for your company"
-msgstr "Con bloqueo para tu empresa"
+msgstr "Bloqueo activo para tu empresa"
 
 #: src/brain/brain.ts
 msgid "Blocker"

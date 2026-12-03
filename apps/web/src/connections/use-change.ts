@@ -10,7 +10,10 @@ import { useCoreAction } from "../use-core-action.ts";
  * back with: their notice was about that flow, not about what the page
  * shows now. Other search (the list's filters) stays as it is when the
  * change ends, not as it was when it started: the admin may have searched
- * or filtered while it ran.
+ * or filtered while it ran. It ends in whether the change went through
+ * and the page was read again: a failure is said (`report`) either way,
+ * and a control that turns only once its change worked (a switch's
+ * `onSave`) is told it failed.
  */
 export const useChange = ({
   leave = false,
@@ -24,8 +27,8 @@ export const useChange = ({
     make: (session: Session) => Promise<unknown>,
     /** Where a failure is said, in place of `failure`: a toast, say. */
     report?: (reason: string) => void
-  ): Promise<void> => {
-    await action.run(async (session) => {
+  ): Promise<boolean> => {
+    const done = await action.run(async (session) => {
       await changeThenRefresh(
         async () => await make(session),
         async () => {
@@ -52,7 +55,9 @@ export const useChange = ({
           await router.invalidate({ sync: true });
         }
       );
+      return true;
     }, report);
+    return done === true;
   };
   return { busy: action.busy, failure: action.failure, change };
 };

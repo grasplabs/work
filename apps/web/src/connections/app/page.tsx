@@ -363,10 +363,12 @@ export interface AppPageProps extends AppActions {
   toolsNotes?: ReactNode;
   /**
    * Blocks a tool over every connection, or lets it through again: with it, the card is the admin's
-   * block view, a switch on each tool (on while `AppTool.unavailable` is `blocked`, and changed
-   * only while `editable`) and none on a group. The host keeps it.
+   * block view, a switch on each tool (on while `AppTool.unavailable` is `blocked`, and pressed
+   * only while `editable`) and none on a group. The switch saves through it (its `onSave`): it
+   * holds still while the promise runs and turns once it resolves, so the host shows the tool
+   * blocked by then; a rejection leaves it where it was, marked as failed. The host keeps it.
    */
-  onBlock?: (id: string, blocked: boolean) => void;
+  onBlock?: (id: string, blocked: boolean) => Promise<unknown>;
   /** A change of who may use an account: the host keeps it. Without it, who may use it is shown as words. */
   onForWhomChange?: (
     forWhom: AppConnection["forWhom"],
@@ -414,7 +416,7 @@ const ToolControl = ({
   connected: boolean;
   words: AppIntegrationWords;
   onChange: (choice: AppToolChoice) => void;
-  onBlock: ((blocked: boolean) => void) | undefined;
+  onBlock: ((blocked: boolean) => Promise<unknown>) | undefined;
 }) => {
   if (onBlock !== undefined) {
     // On while it is blocked, and said in words beside it, as Stephen's
@@ -429,7 +431,7 @@ const ToolControl = ({
           aria-label={words.blockTool(tool.name)}
           checked={blocked}
           disabled={!editable}
-          onCheckedChange={onBlock}
+          onSave={onBlock}
         />
       </span>
     );
@@ -463,7 +465,7 @@ const ToolLine = ({
   connected: boolean;
   words: AppIntegrationWords;
   onChange: (choice: AppToolChoice) => void;
-  onBlock: ((blocked: boolean) => void) | undefined;
+  onBlock: ((blocked: boolean) => Promise<unknown>) | undefined;
 }) => {
   const kind = tool.kind === "read" ? words.readsWord : words.changesWord;
   // A choice kept that it can't take now: said under its name, as its
@@ -529,7 +531,7 @@ const GroupLine = ({
   connected: boolean;
   words: AppIntegrationWords;
   onChange: (changes: readonly { id: string; choice: AppToolChoice }[]) => void;
-  onBlock: ((id: string, blocked: boolean) => void) | undefined;
+  onBlock: ((id: string, blocked: boolean) => Promise<unknown>) | undefined;
 }) => {
   const name = group.name ?? words.other;
   const control = editable ? (
@@ -614,9 +616,7 @@ const GroupLine = ({
               onBlock={
                 onBlock === undefined
                   ? undefined
-                  : (blocked) => {
-                      onBlock(tool.id, blocked);
-                    }
+                  : async (blocked) => await onBlock(tool.id, blocked)
               }
             />
           ))}
@@ -643,7 +643,7 @@ export const GroupRows = ({
   words: AppIntegrationWords;
   onChange: (changes: readonly { id: string; choice: AppToolChoice }[]) => void;
   /** The block view's change (`AppPageProps.onBlock`). */
-  onBlock?: (id: string, blocked: boolean) => void;
+  onBlock?: (id: string, blocked: boolean) => Promise<unknown>;
 }) => {
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const searching = query.trim() !== "";
