@@ -19,7 +19,12 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { AccountActions, ConnectionsAccess } from "./connection-list.tsx";
+import { useConnectionAudiences } from "./connection-audience.tsx";
+import {
+  AccountActions,
+  choosesAudience,
+  ConnectionsAccess,
+} from "./connection-list.tsx";
 import type { CatalogConnection, Integration } from "./integrations.ts";
 
 // What an app's page says of each connection besides its account row:
@@ -28,6 +33,27 @@ import type { CatalogConnection, Integration } from "./integrations.ts";
 // (`keepsReads`), and says nothing of the Brain for one that never can.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+/** The access cards, with the audiences read once as the app's page reads them. */
+const Access = ({
+  identity,
+  integration,
+}: {
+  identity: Identity;
+  integration: Integration;
+}) => {
+  const audiences = useConnectionAudiences(
+    integration.connections.some((each) => choosesAudience(each, identity))
+  );
+  return (
+    <ConnectionsAccess
+      audiences={audiences}
+      held={undefined}
+      identity={identity}
+      integration={integration}
+    />
+  );
+};
 
 const person: Identity = {
   userId: "u1",
@@ -89,11 +115,7 @@ const showing = async (
           identity={person}
           integration={integration}
         />
-        <ConnectionsAccess
-          held={undefined}
-          identity={person}
-          integration={integration}
-        />
+        <Access identity={person} integration={integration} />
       </>
     ),
   });
@@ -389,8 +411,7 @@ const asAdmin = async (
   };
   const rootRoute = createRootRoute({
     component: () => (
-      <ConnectionsAccess
-        held={undefined}
+      <Access
         identity={admin}
         integration={integrationOf([shown, ...others])}
       />

@@ -181,6 +181,13 @@ const shown = async (
         identity={identity}
         integration={integration}
         tools={{ state: "ready", data: tools }}
+        blockable={undefined}
+        audiences={{
+          read: { state: "loading" },
+          onChanged: () => {
+            // A Composio connection's page reads no audiences.
+          },
+        }}
         uses={uses}
       />
     ),

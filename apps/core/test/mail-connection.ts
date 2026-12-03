@@ -3,9 +3,13 @@
  * toolkit's, to a mail server of its own (test/mail-server.ts). Its admin
  * allowed `mail.send`, a side effect, and may allow `mail.search` too.
  */
+import { classByRules } from "@grasp-os/runtime/connector";
+import type { ToolChoice } from "@grasp-os/shared/connect";
+import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
+import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
 import { mailControlUrl, mailServerUrl } from "./mail-server.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import { connectDb, testBinding } from "./test-env.ts";
@@ -65,9 +69,57 @@ export const agentMayUse = async (connectionId: string): Promise<void> => {
 };
 
 /**
+ * Stores `choices` for the tools of connection `connectionId` in connect's
+ * registry, as its admin or owner would on its page (GRA-2383): what each
+ * may do in chats.
+ */
+export const toolsChosen = async (
+  connectionId: string,
+  choices: Readonly<Record<string, ToolChoice>>
+): Promise<void> => {
+  const now = Date.now();
+  const statements = Object.entries(choices).map(([tool, choice]) =>
+    connectDb()
+      .prepare(
+        "INSERT OR REPLACE INTO connection_tool_choices (connection_id, tool, choice, chosen_by, chosen_at) VALUES (?, ?, ?, 'test-admin', ?)"
+      )
+      .bind(connectionId, tool, choice, now)
+  );
+  if (statements.length > 0) {
+    await connectDb().batch(statements);
+  }
+};
+
+/** Read for a tool of `toolClass` that only reads, Write otherwise. */
+const asItIs = (toolClass: string): ToolChoice =>
+  toolClass.startsWith("read-") ? "read" : "write";
+
+/**
+ * Every tool of a native suite's connection allowed in chats as what it
+ * is (`asItIs`), by its class in this release.
+ */
+export const suiteToolsChosen = async (
+  connectionId: string,
+  provider: string
+): Promise<void> => {
+  const classes = Object.hasOwn(nativeToolClasses, provider)
+    ? (nativeToolClasses[provider] ?? {})
+    : {};
+  await toolsChosen(
+    connectionId,
+    Object.fromEntries(
+      Object.entries(classes).flatMap(([tool, toolClass]) =>
+        toolClass === "never" ? [] : [[tool, asItIs(toolClass)]]
+      )
+    )
+  );
+};
+
+/**
  * A shared Microsoft 365 connection in connect's registry, as connect's
  * native connector serves it, which the chat's agent may use
- * (`agentMayUse`): its tools are described by the connector's manifest.
+ * (`agentMayUse`), each tool as what it is (`suiteToolsChosen`): its
+ * tools are described by the connector's manifest.
  */
 export const nativeMailConnection = async (): Promise<{ id: string }> => {
   const id = `connection-${crypto.randomUUID()}`;
@@ -79,6 +131,7 @@ export const nativeMailConnection = async (): Promise<{ id: string }> => {
     .bind(id, now, now)
     .run();
   await agentMayUse(id);
+  await suiteToolsChosen(id, "microsoft");
   return { id };
 };
 
@@ -89,7 +142,7 @@ export const nativeMailConnection = async (): Promise<{ id: string }> => {
  * its kept list, which the chat's agent may use (`agentMayUse`).
  */
 export const connectorConnection = async (
-  tools: readonly { name: string; description: string; inputSchema: unknown }[],
+  tools: readonly { name: string; description: string; inputSchema: Json }[],
   owner?: string
 ): Promise<{ id: string }> => {
   const id = `connection-${crypto.randomUUID()}`;
@@ -119,6 +172,22 @@ export const connectorConnection = async (
     ),
   ]);
   await agentMayUse(id);
+  await toolsChosen(
+    id,
+    Object.fromEntries(
+      tools.flatMap((tool) => {
+        const toolClass = classByRules(
+          {
+            name: tool.name,
+            inputSchema: tool.inputSchema,
+            annotations: {},
+          },
+          owner === undefined ? "shared" : "personal"
+        );
+        return toolClass === "never" ? [] : [[tool.name, asItIs(toolClass)]];
+      })
+    )
+  );
   return { id };
 };
 

@@ -3068,24 +3068,6 @@ export const stephenPlaces = sqliteTable("stephen_places", {
 });
 
 /**
- * How an app narrows a class of tools the company turned on
- * (stephen-reach.ts): one row per native app (its provider) and class an
- * admin changed. `asClass`: as the class is. No row: as the class is.
- */
-export const appToolClasses = sqliteTable(
-  "app_tool_classes",
-  {
-    app: text().notNull(),
-    toolClass: text("tool_class").notNull(),
-    who: text({ enum: ["asClass", "nobody", "everyone", "teams"] }).notNull(),
-    teams: text().notNull().default("[]"),
-    changedBy: text("changed_by").notNull(),
-    changedAt: timestamp("changed_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.app, table.toolClass] })]
-);
-
-/**
  * Apps people asked Grasp to add, as the catalog doesn't have them
  * (app-requests.ts): one row each, by its name in lower case, so the
  * same app asked for twice is one request.
