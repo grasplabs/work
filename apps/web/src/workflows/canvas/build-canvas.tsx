@@ -1222,8 +1222,9 @@ const shownSlot = (board: Board, holding: boolean) => {
   return free === null || (!holding && covers(board.cards, free)) ? null : free;
 };
 
-// Where the focus look holds the step that runs, down from the stage's top.
-const CAMERA_Y = 260;
+// Where the focus look holds the step that runs, down from the stage's top:
+// low enough that a board which fits never moves, only a longer one.
+const CAMERA_Y = 420;
 
 /**
  * The pan that holds `card` CAMERA_Y down the stage. The view only moves up
