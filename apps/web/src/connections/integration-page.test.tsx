@@ -1182,13 +1182,30 @@ describe("the Connectors pages, back from a sign-in", () => {
     await shown(`/connectors/connector:${linear.id}`, []);
     await openGroup("Issues");
     toolAsks.refusal = new Error("This tool can't be blocked right now.");
+    // Its tools read again only once looked at: what shows meanwhile is the
+    // view's own, not core's answer.
+    const read = Promise.withResolvers<null>();
+    toolAsks.held = read.promise;
     await press(control("Block List issues"));
     const refused = blockView();
+    await act(async () => {
+      read.resolve(null);
+      await read.promise;
+    });
+    await settled();
+    const refusedRead = blockView();
     toolAsks.refusal = undefined;
     await press(control("Block List issues"));
 
-    expect({ refused, again: blockView() }).toStrictEqual({
+    expect({ refused, refusedRead, again: blockView() }).toStrictEqual({
       refused: {
+        switches: {
+          "Block Create issue": "off",
+          "Block List issues": "off, failed",
+        },
+        lines: ["Create issueNot blocked", "List issuesNot blocked"],
+      },
+      refusedRead: {
         switches: {
           "Block Create issue": "off",
           "Block List issues": "off, failed",
