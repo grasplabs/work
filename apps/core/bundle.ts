@@ -23,8 +23,6 @@
  * make (`<sha1>-<name>`, as Wrangler names them), and each JavaScript
  * module's source map. `vp run dev` and the tests bundle core their own way
  * (Wrangler, the Workers Vitest pool), from the same sources.
- *
- * Usage: node bundle.ts <out dir>
  */
 /* oxlint-disable require-unicode-regexp -- esbuild's filters are Go regular expressions, which take no `u` flag */
 import { createHash } from "node:crypto";
@@ -54,6 +52,13 @@ const wranglerRequire = createRequire(require.resolve("wrangler/package.json"));
 /** The module a Worker's upload names as its main one. */
 export const mainModule = "index.js";
 
+/** How esbuild names a chunk: `chunk-<hash>.js`. */
+const chunkNames = "chunk-[hash]";
+
+/** Whether `file` is one of the bundle's chunks (`chunkNames`). */
+export const isChunk = (file: string): boolean =>
+  /^chunk-[A-Z0-9]+\.js$/u.test(file);
+
 /** What of core's wrangler.jsonc its bundle is built with. */
 const bundling = z.looseObject({
   main: z.string(),
@@ -65,12 +70,17 @@ const bundling = z.looseObject({
   alias: z.record(z.string(), z.string()).default({}),
   rules: z
     .array(
-      z.object({
+      z.strictObject({
         type: z.enum(["Text", "Data", "CompiledWasm"]),
         globs: z.array(z.string()),
+        fallthrough: z.boolean().default(false),
       })
     )
     .default([]),
+  durable_objects: z
+    .object({ bindings: z.array(z.object({ class_name: z.string() })) })
+    .default({ bindings: [] }),
+  workflows: z.array(z.object({ class_name: z.string() })).default([]),
 });
 
 /** Core's bundling settings, from its wrangler.jsonc. */
@@ -79,12 +89,40 @@ export const coreBundling = (): z.infer<typeof bundling> =>
     parseJsonc(readFileSync(path.join(coreDir, "wrangler.jsonc"), "utf-8"))
   );
 
+type Rule = z.infer<typeof bundling>["rules"][number];
+
 /** Wrangler's own module rules, after a Worker's own (its `DEFAULT_MODULE_RULES`). */
-const defaultRules = [
-  { type: "Text", globs: ["**/*.txt", "**/*.html", "**/*.sql"] },
-  { type: "Data", globs: ["**/*.bin"] },
-  { type: "CompiledWasm", globs: ["**/*.wasm", "**/*.wasm?module"] },
-] as const;
+const defaultRules: Rule[] = [
+  {
+    type: "Text",
+    globs: ["**/*.txt", "**/*.html", "**/*.sql"],
+    fallthrough: false,
+  },
+  { type: "Data", globs: ["**/*.bin"], fallthrough: false },
+  {
+    type: "CompiledWasm",
+    globs: ["**/*.wasm", "**/*.wasm?module"],
+    fallthrough: false,
+  },
+];
+
+/**
+ * The rules that apply, in order, as Wrangler's `parseRules` takes them: a
+ * Worker's own, then Wrangler's; a rule without `fallthrough` ends its
+ * type, so no later rule of that type applies.
+ */
+const effectiveRules = (rules: readonly Rule[]): Rule[] => {
+  const ended = new Set<Rule["type"]>();
+  return [...rules, ...defaultRules].filter((rule) => {
+    if (ended.has(rule.type)) {
+      return false;
+    }
+    if (!rule.fallthrough) {
+      ended.add(rule.type);
+    }
+    return true;
+  });
+};
 
 /** A glob as Wrangler matches an import against it (`glob-to-regexp`). */
 const globPattern = (glob: string): RegExp =>
@@ -100,13 +138,10 @@ const globPattern = (glob: string): RegExp =>
  * bundle, named by their contents' SHA-1 and their file's name, as
  * Wrangler's module collector names them, and written into `outDir`.
  */
-const moduleRules = (
-  rules: z.infer<typeof bundling>["rules"],
-  outDir: string
-): Plugin => ({
+const moduleRules = (rules: readonly Rule[], outDir: string): Plugin => ({
   name: "core-module-rules",
   setup(pluginBuild) {
-    for (const { globs } of [...rules, ...defaultRules]) {
+    for (const { globs } of effectiveRules(rules)) {
       for (const glob of globs) {
         pluginBuild.onResolve({ filter: globPattern(glob) }, async (args) => {
           if (args.pluginData === "rule") {
@@ -256,27 +291,36 @@ module.exports = Object.entries(esm)
 /**
  * Bundles core into `outDir` (emptied first): `index.js`, its chunks, the
  * modules core's rules make, and each JavaScript module's source map.
- * `entry` and `alias` stand in for core's own (the bundle tests' stubs).
+ * `entry` and `alias` stand in for core's own, and `minify` for core's
+ * setting (the bundle tests' fixtures and stubs). Core's own entry must
+ * export every Durable Object and Workflow class its config binds, as
+ * Wrangler checks: a build that fails says which, where Cloudflare would
+ * refuse the upload.
  */
 export const bundleCore = async (
   outDir: string,
-  { entry, alias = {} }: { entry?: string; alias?: Record<string, string> } = {}
+  {
+    entry,
+    alias = {},
+    minify,
+  }: { entry?: string; alias?: Record<string, string>; minify?: boolean } = {}
 ): Promise<void> => {
   const config = coreBundling();
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
   const nodeEnv = JSON.stringify("production");
-  await build({
+  const { metafile } = await build({
     absWorkingDir: coreDir,
     entryPoints: { index: path.resolve(coreDir, entry ?? config.main) },
     outdir: outDir,
     bundle: true,
     splitting: true,
     format: "esm",
-    chunkNames: "chunk-[hash]",
-    minify: config.minify,
+    chunkNames,
+    minify: minify ?? config.minify,
     keepNames: config.keep_names,
     sourcemap: true,
+    metafile: true,
     // Wrangler's (`COMMON_ESBUILD_OPTIONS`, `getBuildConditions`).
     target: "es2024",
     supported: { "import-source": true, using: true },
@@ -298,12 +342,20 @@ export const bundleCore = async (
     ],
     logLevel: "error",
   });
-};
-
-if (import.meta.main) {
-  const [outDir] = process.argv.slice(2);
-  if (outDir === undefined) {
-    throw new Error("usage: node bundle.ts <out dir>");
+  if (entry !== undefined) {
+    return;
   }
-  await bundleCore(path.resolve(outDir));
-}
+  const exported = new Set(
+    metafile.outputs[path.relative(coreDir, path.join(outDir, mainModule))]
+      ?.exports
+  );
+  const missing = [
+    ...config.durable_objects.bindings,
+    ...config.workflows,
+  ].flatMap(({ class_name: name }) => (exported.has(name) ? [] : [name]));
+  if (missing.length > 0) {
+    throw new Error(
+      `Core's entry (${config.main}) doesn't export ${missing.join(", ")}, which its wrangler.jsonc binds: export each from it.`
+    );
+  }
+};

@@ -17,6 +17,7 @@ import { parseArgs } from "node:util";
 
 import { moduleKey } from "@grasp-os/shared/release";
 import { parseSync } from "oxc-parser";
+import { z } from "zod";
 
 import { verifyRelease } from "./manifest-lib.ts";
 import type { VerifiedRelease } from "./manifest-lib.ts";
@@ -49,7 +50,9 @@ const staticImportsOf = (name: string, source: string): string[] => {
 
 /**
  * The JavaScript modules `worker` of `release` imports as it starts, each
- * with its size: its main module's static imports, followed through.
+ * with its size: its main module's static imports, followed through. An
+ * import of a module the release doesn't ship fails: Cloudflare would
+ * refuse the upload.
  */
 export const startupModules = (
   { manifest, blobs }: VerifiedRelease,
@@ -59,16 +62,16 @@ export const startupModules = (
   if (entry === undefined) {
     throw new Error(`the release has no ${worker}`);
   }
-  const scripts = new Map(
-    entry.modules
-      .filter(({ type }) => type === "esm")
-      .map((module) => [module.name, module])
-  );
+  const modules = new Map(entry.modules.map((module) => [module.name, module]));
   const reached = new Map<string, number>();
-  const pending = [entry.mainModule];
-  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
-    const module = scripts.get(name);
-    if (module === undefined || reached.has(name)) {
+  const pending = [{ name: entry.mainModule, from: "the release's manifest" }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { name, from } = next;
+    const module = modules.get(name);
+    if (module === undefined) {
+      throw new Error(`${from} imports ${name}, which ${worker} doesn't ship`);
+    }
+    if (module.type !== "esm" || reached.has(name)) {
       continue;
     }
     reached.set(name, module.size);
@@ -77,10 +80,63 @@ export const startupModules = (
       throw new Error(`the release lacks ${worker}'s ${name}`);
     }
     for (const request of staticImportsOf(name, bytes.toString("utf-8"))) {
-      pending.push(path.posix.normalize(request));
+      pending.push({ name: path.posix.normalize(request), from: name });
     }
   }
   return [...reached].map(([name, size]) => ({ name, size }));
+};
+
+const sourceMapSchema = z.object({ sources: z.array(z.string()) });
+
+/** The package or source folder of a source map's `source`. */
+const placeOf = (source: string): string => {
+  // pnpm's folder names the package even where its own source map names
+  // its files oddly (drizzle-orm's `node_modules/src/…`).
+  const installed = /\.pnpm\/(?<name>(?:@[^+/]+\+)?[^@/]+)@/u.exec(source);
+  if (installed?.groups?.name !== undefined) {
+    return installed.groups.name.replace("+", "/");
+  }
+  const at = source.lastIndexOf("node_modules/");
+  if (at !== -1) {
+    const [scope = "", name = ""] = source.slice(at + 13).split("/");
+    return scope.startsWith("@") ? `${scope}/${name}` : scope;
+  }
+  const own =
+    /(?<place>(?:apps|packages)\/[^/]+(?:\/src)?(?:\/[^/.]+(?=\/))?)/u.exec(
+      source
+    );
+  return own?.groups?.place ?? source;
+};
+
+/**
+ * What `module` of `worker` holds, from its source map: the packages and
+ * folders it names the most sources of.
+ */
+const heldBy = (
+  { manifest, blobs }: VerifiedRelease,
+  worker: string,
+  module: string
+): string => {
+  const map = manifest.workers[worker]?.modules.find(
+    ({ name, type }) => name === `${module}.map` && type === "sourcemap"
+  );
+  const bytes =
+    map === undefined ? undefined : blobs.get(moduleKey(map.sha256));
+  if (bytes === undefined) {
+    return "no source map";
+  }
+  const counts = new Map<string, number>();
+  for (const source of sourceMapSchema.parse(
+    JSON.parse(bytes.toString("utf-8"))
+  ).sources) {
+    const place = placeOf(source);
+    counts.set(place, (counts.get(place) ?? 0) + 1);
+  }
+  return [...counts]
+    .toSorted(([, a], [, b]) => b - a)
+    .slice(0, 4)
+    .map(([place, count]) => `${place} (${count} files)`)
+    .join(", ");
 };
 
 if (import.meta.main) {
@@ -99,8 +155,20 @@ if (import.meta.main) {
     `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, in ${atStartup.length} modules, of ${all.toLocaleString("en")} it ships (budget ${startupSizeBudget.toLocaleString("en")}).`
   );
   if (size > startupSizeBudget) {
+    const largest = atStartup
+      .toSorted((a, b) => b.size - a.size)
+      .slice(0, 5)
+      .map(
+        ({ name, size: bytes }) =>
+          `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
+      );
     throw new Error(
-      `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, over its budget of ${startupSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts): import what only some requests need with \`await import()\`.`
+      [
+        `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, over its budget of ${startupSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
+        "The largest modules it imports as it starts:",
+        ...largest,
+        "Move a heavy import that only some requests need behind `await import()` where it's used, so it loads in a chunk of its own when a request needs it.",
+      ].join("\n")
     );
   }
 }

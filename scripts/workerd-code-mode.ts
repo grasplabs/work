@@ -138,9 +138,9 @@ let server: ChildProcess | undefined;
 /** How workerd stopped, once it has: its exit code or its signal. */
 let stopped: string | undefined;
 try {
-  // Bundled as core's own deploy bundles (workerd-smoke.ts): Wrangler's dry
-  // run, from a config of the Worker's own, so the bundle is what Wrangler
-  // would ship and nothing but the frozen install is needed.
+  // Bundled by Wrangler's dry run, from a config of the Worker's own: a
+  // Worker of its own, not core (whose bundle apps/core/bundle.ts makes), so
+  // nothing but the frozen install is needed.
   const config = path.join(out, "wrangler.jsonc");
   writeFileSync(
     config,

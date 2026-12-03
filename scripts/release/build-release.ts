@@ -30,7 +30,10 @@ import { modelFilesOf, shippedModel } from "@grasp-os/embed/model-files";
 import { MAX_RELEASE_COMMITS, shortSubject } from "@grasp-os/shared/release";
 import { z } from "zod";
 
-import { bundleCore, mainModule } from "../../apps/core/bundle.ts";
+import {
+  bundleCore,
+  mainModule as coreMainModule,
+} from "../../apps/core/bundle.ts";
 import { parseJsonc } from "../wrangler-config-rules.ts";
 import { collectAssets, collectModules, collectSqlFiles } from "./hash-lib.ts";
 import type { CollectedFile } from "./hash-lib.ts";
@@ -187,7 +190,9 @@ const buildWorker = async (
     key: app,
     config,
     ...(await collectModules(outDir, {
-      mainModule,
+      // Wrangler names a Worker's bundle after its entry.
+      mainModule:
+        app === "core" ? coreMainModule : `${path.parse(config.main).name}.js`,
       sourceMaps: config.upload_source_maps,
     })),
     d1Migrations: Object.fromEntries(

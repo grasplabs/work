@@ -21,7 +21,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { bundleCore, coreBundling } from "../apps/core/bundle.ts";
+import { bundleCore, coreBundling, isChunk } from "../apps/core/bundle.ts";
 import { coreWranglerConfig } from "./workerd-smoke-config.ts";
 
 const coreDir = path.dirname(coreWranglerConfig);
@@ -38,7 +38,7 @@ const bundling = coreBundling();
  */
 export const bundledModules = (dir: string): string[] =>
   readdirSync(dir).flatMap((file) => {
-    if (/^chunk-[\w-]+\.js$/u.test(file)) {
+    if (isChunk(file)) {
       return [`(name = "${file}", esModule = embed "${file}")`];
     }
     if (/(?:\.sql|SKILL\.md|CHANGELOG\.md)$/u.test(file)) {

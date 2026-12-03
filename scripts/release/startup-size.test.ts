@@ -80,4 +80,38 @@ describe("what core imports as it starts", () => {
       )
     );
   });
+
+  it("fails on a static import of a module the release doesn't ship", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    writeFileSync(
+      path.join(bundle, "index.js"),
+      'import { a } from "./chunk-A.js";\nexport default { a };\n'
+    );
+    writeFileSync(
+      path.join(bundle, "chunk-A.js"),
+      'export { b as a } from "./chunk-GONE.js";\n'
+    );
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    const release = await verifyRelease(out);
+    expect(() => startupModules(release, "core")).toThrow(
+      "chunk-A.js imports chunk-GONE.js, which core doesn't ship"
+    );
+  });
 });
