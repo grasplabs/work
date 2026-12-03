@@ -470,15 +470,15 @@ export interface PlatformCode {
 
 /**
  * The sandbox host's platform code, read once per isolate (`reader`):
- * on-prem, where core runs on plain workerd with no Loader to keep the
- * compiler warm, so every build hands it over.
+ * on-prem, where core hands a program to each sandbox process that keeps
+ * it loaded, on that process's first call of it.
  */
 const platformCodeRead = reader<PlatformCode>(true, platformCodeTurns);
 
 /**
  * The App compiler's code, read from core's static assets once per
- * isolate (`platformCodeRead`): the sandbox host runs one call per process,
- * so nothing there stays warm. The kit goes as its JSON text, which core
+ * isolate (`platformCodeRead`): a sandbox host loads it once per process
+ * it keeps for the compiler. The kit goes as its JSON text, which core
  * never parses.
  */
 export const appCompilerCode = async (assets: Fetcher): Promise<PlatformCode> =>
