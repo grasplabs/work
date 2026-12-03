@@ -2,6 +2,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { MailToQueue } from "../src/mail-outbox.ts";
+import { onboardingStore } from "../src/onboarding/store.ts";
+import { adminCommands } from "./admin-command.ts";
 import {
   captureMail,
   dayLimitMail,
@@ -241,6 +243,76 @@ describe("the mail outbox", () => {
           null,
         ],
         people: 250,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells the admin of a day's limit only while mail waits for the next day, not once a mail it held fails for a while", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: Date.parse("2031-10-07T10:00:00.000Z"),
+    });
+    try {
+      const store = newStore();
+      const mail = await dayLimitMail(store, 1);
+      await store.sendMail(note("note/first"));
+      await store.sendMail(note("note/held"));
+      await store.deliverMail();
+      const { mailHeld: waiting } = await store.view();
+      // At the next day's start the mail it held meets a passing failure.
+      const midnight = Date.parse("2031-10-08T00:00:00.000Z");
+      mail.moveTo(midnight);
+      mail.plan.push("E_INTERNAL_SERVER_ERROR");
+      await store.deliverMail(midnight);
+      const held = await store.mailOf("note/held");
+      const { mailHeld: failing } = await store.view(
+        new Date(midnight + 1000).toISOString()
+      );
+      expect({
+        waiting,
+        held: [held?.state, held?.attempts],
+        failing,
+      }).toStrictEqual({
+        waiting: { kind: "limit", limit: 1 },
+        held: ["queued", 1],
+        failing: null,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends what a day's limit holds at once when staff raise the limit, without waiting for the next day", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: Date.parse("2031-10-07T10:00:00.000Z"),
+    });
+    try {
+      // The deployment's own store, which the admin's command reaches.
+      const store = onboardingStore(env);
+      const mail = await dayLimitMail(store, 100);
+      await releaseRoster(store, 150);
+      const midnight = Date.parse("2031-10-08T00:00:00.000Z");
+      const held = await deliverUntil(store, Date.now(), midnight, mail);
+      const atLimit = mail.sent.length;
+      // Staff raise its limit at noon: the admin tells core.
+      vi.setSystemTime(Date.parse("2031-10-07T12:00:00.000Z"));
+      mail.setLimit(1000);
+      mail.moveTo(Date.now());
+      await adminCommands().deliverMail();
+      const { mailHeld } = await store.view();
+      expect({
+        held,
+        atLimit,
+        afterRaise: mail.sent.length,
+        mailHeld,
+      }).toStrictEqual({
+        held: midnight,
+        atLimit: 100,
+        afterRaise: 150,
+        mailHeld: null,
       });
     } finally {
       vi.useRealTimers();

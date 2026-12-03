@@ -89,6 +89,8 @@ export const captureMail = async (
 export interface LimitedMail extends CapturedMail {
   /** Moves its clock to `at`: in a window of its own, the count starts again. */
   moveTo: (at: number) => void;
+  /** Raises or lowers its limit, as staff do. */
+  setLimit: (limit: number) => void;
 }
 
 /**
@@ -99,7 +101,7 @@ export interface LimitedMail extends CapturedMail {
 const limited = async (
   store: Store,
   {
-    limit,
+    limit: first,
     windowMs,
     code,
     more = {},
@@ -110,6 +112,7 @@ const limited = async (
     more?: Record<string, unknown>;
   }
 ): Promise<LimitedMail> => {
+  let limit = first;
   let used = 0;
   let window: number | null = null;
   const captured: CapturedMail = { tried: [], sent: [], plan: [] };
@@ -138,6 +141,9 @@ const limited = async (
         used = 0;
       }
       window = now;
+    },
+    setLimit: (raised) => {
+      limit = raised;
     },
   };
 };

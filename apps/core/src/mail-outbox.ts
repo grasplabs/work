@@ -30,9 +30,10 @@ import type { OutgoingMail, SendOutcome } from "./mail.ts";
 // - A day's limit, the organization's at the gateway or the mail
 //   service's own, dropping what is over it: the mail it refused, and the
 //   rest, wait for the next day (UTC), not counted as a try and marked as
-//   waiting for it (its reason). So what is over it goes out on the
-//   following days, as many as it takes at the limit a day; the company's
-//   admin is told meanwhile (`mailHeld`).
+//   waiting for it (its reason), or until staff change the limit
+//   (`releaseHeld`). So what is over it goes out on the following days, as
+//   many as it takes at the limit a day; the company's admin is told
+//   meanwhile (`mailHeld`).
 // - A mail going out late, or held back for ever: one queued longer than
 //   `mailMaxAgeMs` ago ends failed (`mail.expired`) instead of going,
 //   whatever held it back, unless a day's limit ever did: that only lets
@@ -245,16 +246,22 @@ export const dropMailAbout = (storage: SqlStorage, about: string): void => {
 };
 
 /**
- * What holds the outbox's mail back, for the company's admin: a day's
- * limit, while a mail waits for it (`limit`), or mail stopped, while a
- * mail that failed so is the last to end, none sent since (`stopped`);
- * null for neither.
+ * What holds the outbox's mail back at `now`, for the company's admin: a
+ * day's limit, while a mail waits for the next day for it (`limit`: held
+ * to a day's start, still to come; one marked so that a later refusal
+ * holds for a while is not), or mail stopped, while a mail that failed so
+ * is the last to end, none sent since (`stopped`); null for neither.
  */
-export const mailHeld = (storage: SqlStorage): "limit" | "stopped" | null => {
+export const mailHeld = (
+  storage: SqlStorage,
+  now: number
+): "limit" | "stopped" | null => {
   const [waiting] = storage
     .exec(
-      "SELECT 1 AS waiting FROM mail_outbox WHERE state = 'queued' AND reason = ? LIMIT 1",
-      dailyLimited
+      "SELECT 1 AS waiting FROM mail_outbox WHERE state = 'queued' AND reason = ? AND next_at > ? AND next_at % ? = 0 LIMIT 1",
+      dailyLimited,
+      now,
+      dayMs
     )
     .toArray();
   if (waiting !== undefined) {
@@ -267,6 +274,20 @@ export const mailHeld = (storage: SqlStorage): "limit" | "stopped" | null => {
     )
     .toArray();
   return last?.reason === mailStopped ? "stopped" : null;
+};
+
+/**
+ * Makes every mail a day's limit holds due at `now`: staff changed the
+ * limit, or started the organization's mail again (the admin's
+ * `onboarding.deliver_mail`). A limit still reached holds them again.
+ */
+export const releaseHeld = (storage: SqlStorage, now: number): void => {
+  storage.exec(
+    "UPDATE mail_outbox SET next_at = ? WHERE state = 'queued' AND reason = ? AND next_at > ?",
+    now,
+    dailyLimited,
+    now
+  );
 };
 
 /** When the next queued mail is due (ms), or null for none. */

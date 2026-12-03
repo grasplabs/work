@@ -110,20 +110,30 @@ export const authBasePath = "/api/auth";
 
 const hour = 60 * 60 * 1000;
 /**
- * Sessions end after this and are never extended: people sign in with their
- * IdP again, which re-checks them there (an offboarded person keeps access
- * for at most this long without a revocation).
+ * How long each kind of session lasts, set as it starts (`startSession`),
+ * and never extended: people sign in again, which checks them again (an
+ * offboarded person keeps access for at most this long without a
+ * revocation). Members, and someone in for their interview alone, sign in
+ * with their IdP; staff end sooner, after a working day; a guest signs in
+ * with a code mailed to them, at most `guestCodesPerDay` a day
+ * (guest-codes.ts).
  */
-const sessionMs = 12 * hour;
-/** Staff sessions end sooner, after a working day. */
-const staffSessionMs = 8 * hour;
+const sessionLifetimeMs = {
+  member: 12 * hour,
+  interview: 12 * hour,
+  staff: 8 * hour,
+  guest: 24 * hour,
+} as const;
+
 /**
- * A guest's session lasts a day: they sign in with a code mailed to them,
- * at most `guestCodesPerDay` a day (guest-codes.ts). The longest session,
- * so Better Auth's own lifetime, which its cookie keeps; every other
- * session is ended sooner as it starts (`startSession`).
+ * Better Auth's own session lifetime, which its cookie keeps: the longest
+ * kind's, so none is cut short by its cookie.
  */
-const guestSessionMs = 24 * hour;
+const longestSessionMs = Math.max(...Object.values(sessionLifetimeMs));
+
+/** When a session of `kind` starting now ends. */
+const endOf = (kind: keyof typeof sessionLifetimeMs): Date =>
+  new Date(Date.now() + sessionLifetimeMs[kind]);
 
 /**
  * Roles as the organization plugin checks them. Admins manage teams (the
@@ -943,7 +953,7 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
             staff: false,
             interview: false,
             guest: true,
-            expiresAt: new Date(Date.now() + guestSessionMs),
+            expiresAt: endOf("guest"),
           },
         }
       : false;
@@ -956,7 +966,7 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
           data: {
             ...session,
             staff: true,
-            expiresAt: new Date(Date.now() + staffSessionMs),
+            expiresAt: endOf("staff"),
           },
         }
       : false;
@@ -996,7 +1006,7 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
         staff: false,
         interview: false,
         activeOrganizationId: organizationId,
-        expiresAt: new Date(Date.now() + sessionMs),
+        expiresAt: endOf("member"),
       },
     };
   }
@@ -1015,7 +1025,7 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
           userId,
           staff: false,
           interview: true,
-          expiresAt: new Date(Date.now() + sessionMs),
+          expiresAt: endOf("interview"),
         },
       }
     : false;
@@ -1269,7 +1279,7 @@ const createAuth = (
     // router, in front of every core.
     rateLimit: { enabled: false },
     session: {
-      expiresIn: guestSessionMs / 1000,
+      expiresIn: longestSessionMs / 1000,
       disableSessionRefresh: true,
       additionalFields: {
         staff: { type: "boolean", defaultValue: false, input: false },

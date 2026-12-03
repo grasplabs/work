@@ -15,6 +15,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
+import type { Staff } from "../access-token.ts";
+import { giveCommand } from "../clients/commands.ts";
 import { setAttioCompany } from "../crm/link.ts";
 import { adminDatabase } from "../db/act.ts";
 import { deployer } from "../deployer.ts";
@@ -194,22 +196,52 @@ export const rotateSecretsFn = createServerFn({ method: "POST" })
       })
   );
 
+/**
+ * Tells client `clientId`'s core to send now the mail its day's limit
+ * holds (`onboarding.deliver_mail`), once staff changed the limit or
+ * started its mail again: otherwise that mail waits for the next day. A
+ * core that doesn't take it (not answering, its staff access off) sends
+ * it then, as before; nothing else depends on it.
+ */
+const deliverHeldMail = async (
+  staff: Pick<Staff, "email">,
+  clientId: string
+): Promise<void> => {
+  const answer = await giveCommand(env, staff, {
+    clientId,
+    id: crypto.randomUUID(),
+    command: { type: "onboarding.deliver_mail", payload: {} },
+  });
+  if (answer.refused !== null) {
+    log.warn("client.mail_not_woken", { clientId, refused: answer.refused });
+  }
+};
+
 export const setMailCapFn = createServerFn({ method: "POST" })
   .validator(actCommandSchemas.setMailCap)
-  .handler(
-    async ({ data, context }) =>
-      await pipelineAct(context.accessToken, { kind: "setMailCap", ...data })
-  );
+  .handler(async ({ data, context }) => {
+    const changed = await pipelineAct(context.accessToken, {
+      kind: "setMailCap",
+      ...data,
+    });
+    if (changed.changed === true) {
+      await deliverHeldMail(context.staff, data.clientId);
+    }
+    return changed;
+  });
 
 export const setMailStoppedFn = createServerFn({ method: "POST" })
   .validator(actCommandSchemas.setMailStopped)
-  .handler(
-    async ({ data, context }) =>
-      await pipelineAct(context.accessToken, {
-        kind: "setMailStopped",
-        ...data,
-      })
-  );
+  .handler(async ({ data, context }) => {
+    const changed = await pipelineAct(context.accessToken, {
+      kind: "setMailStopped",
+      ...data,
+    });
+    if (changed.changed === true && !data.stopped) {
+      await deliverHeldMail(context.staff, data.clientId);
+    }
+    return changed;
+  });
 
 export const promoteReleaseFn = createServerFn({ method: "POST" })
   .validator(actCommandSchemas.promoteRelease)

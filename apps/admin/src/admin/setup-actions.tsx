@@ -777,7 +777,7 @@ export const MailChange = ({
           {mailCapMax.toLocaleString("en")}: its people&apos;s links and
           reminders, its admin&apos;s updates. Its guests&apos; sign-in codes
           count too, and may go {mailCodeReserve} past it. What is over it waits
-          for the next day, also after the limit is raised.
+          for the next day, or goes out when the limit is raised.
         </FieldDescription>
       </Field>
       <Actions>

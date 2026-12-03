@@ -214,6 +214,7 @@ import {
   mailAbout,
   mailHeld,
   mailState,
+  releaseHeld,
   queueAgain,
   queueMail,
 } from "../mail-outbox.ts";
@@ -1680,13 +1681,13 @@ export class Onboarding extends CoreObject {
       waiting: roster === null ? 0 : this.#waiting(roster),
       mailSends: mailSends(this.env),
       mailDomain: mailDomain(this.env),
-      mailHeld: this.#mailHeld(),
+      mailHeld: this.#mailHeld(Date.parse(now)),
     };
   }
 
   /** What holds the outbox's mail back, with the day's limit when it is one. */
-  #mailHeld(): MailHeld | null {
-    const held = mailHeld(this.ctx.storage.sql);
+  #mailHeld(now: number): MailHeld | null {
+    const held = mailHeld(this.ctx.storage.sql, now);
     if (held === "limit") {
       const limit: unknown = this.ctx.storage.kv.get(mailLimitKey);
       return {
@@ -7665,6 +7666,15 @@ export class Onboarding extends CoreObject {
     );
     this.#deliverMailSoon();
     return queued;
+  }
+
+  /**
+   * Sends now the mail a day's limit holds, as the admin asks once staff
+   * changed the organization's limit or started its mail again.
+   */
+  async deliverHeldMail(now: number = Date.now()): Promise<void> {
+    releaseHeld(this.ctx.storage.sql, now);
+    await this.deliverMail(now);
   }
 
   /** What became of the mail `key`; null for none queued. */

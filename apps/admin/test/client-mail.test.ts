@@ -3,8 +3,10 @@
  * day and stopping it, kept by the gateway (a stand-in for it here,
  * test/mail-control-stand-in.ts). Written from how it could go wrong:
  * someone who isn't staff stopping or starting a company's mail, a limit
- * it can't have, one client's change reaching another's, or a change the
- * audit log doesn't record.
+ * it can't have, one client's change reaching another's, a change the
+ * audit log doesn't record, or mail a raised limit would let go still
+ * waiting for the next day (its core is the fake's, which keeps the
+ * commands it is given).
  */
 import { env } from "cloudflare:workers";
 import { asc, eq } from "drizzle-orm";
@@ -15,8 +17,15 @@ import { fetchClientMail } from "../src/admin/deployer-reads.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { auditEvents, clients } from "../src/db/schema.ts";
 import { mockAccess } from "./access.ts";
+import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { callServerFn } from "./pages.ts";
+import { livePlacedClient, placedRelease } from "./placed.ts";
+import { useStoreSecrets } from "./secrets-store.ts";
+import { emptyAdminSnapshot } from "./snapshots.ts";
 
+const token = "test-deployer-token-client-mail-4e81b2";
+const cloudflare = mockCloudflareApi(token);
+// After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
 const db = adminDatabase(env.DB);
@@ -45,6 +54,8 @@ const auditedOf = async (clientId: string) =>
     .orderBy(asc(auditEvents.at));
 
 describe("a client's mail", () => {
+  useStoreSecrets({ deployer: token });
+
   it("is stopped, started again and given a daily limit by staff alone, at once, each change audited once", async () => {
     const acme = await newClient();
     const globex = await newClient();
@@ -150,6 +161,55 @@ describe("a client's mail", () => {
       unknownRead: null,
       limits: { cap: 1000, stopped: false, sentToday: 0 },
       audited: [],
+    });
+  });
+
+  describe("on a client that is live", () => {
+    it("tells its core to send what the day's limit holds once the limit changes or its mail starts again, not when it stops", async () => {
+      const release = await placedRelease("feat(core): its mail");
+      const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
+      const { core } = await livePlacedClient(cloudflare, release, {
+        id: clientId,
+        name: `Noordkade ${clientId}`,
+        signIn: null,
+      });
+      core.admin = emptyAdminSnapshot("Noordkade");
+      const sentAfter = async (work: () => Promise<unknown>) => {
+        await work();
+        return core.commands.map(({ type }) => type);
+      };
+
+      expect({
+        raised: await sentAfter(
+          async () =>
+            await callServerFn(setMailCapFn, { clientId, cap: 2500 }, staff)
+        ),
+        unchanged: await sentAfter(
+          async () =>
+            await callServerFn(setMailCapFn, { clientId, cap: 2500 }, staff)
+        ),
+        stopped: await sentAfter(
+          async () =>
+            await callServerFn(
+              setMailStoppedFn,
+              { clientId, stopped: true },
+              staff
+            )
+        ),
+        started: await sentAfter(
+          async () =>
+            await callServerFn(
+              setMailStoppedFn,
+              { clientId, stopped: false },
+              staff
+            )
+        ),
+      }).toStrictEqual({
+        raised: ["onboarding.deliver_mail"],
+        unchanged: ["onboarding.deliver_mail"],
+        stopped: ["onboarding.deliver_mail"],
+        started: ["onboarding.deliver_mail", "onboarding.deliver_mail"],
+      });
     });
   });
 });
