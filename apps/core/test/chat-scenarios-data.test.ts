@@ -53,7 +53,7 @@ import {
   mailerDefinition,
 } from "./resource-connectors-harness.ts";
 import { outcome, routed, signedInApi } from "./sign-in.ts";
-import { storedGrant } from "./stored-grants.ts";
+import { storedGrant, storedTrigger } from "./stored-grants.ts";
 import {
   member as teamsMember,
   messageFrom,
@@ -680,6 +680,76 @@ describe(
       ]);
     });
 
+    it("names the connection a connector trigger hears for an App its workflow feeds, and marks what a webhook's or an email address's trigger brings as a source Grasp can't place", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const [heard, mailed] = await Promise.all([
+        liveNotes(builder),
+        liveNotes(builder),
+      ]);
+      const mailbox = await mailConnection([], mailWithSearch, {
+        provider: "mail_own",
+        owner: builder.userId,
+      });
+      // A connector trigger on the mailbox's new mail starts a workflow
+      // that calls `heard`'s functions: none of them holds a grant on the
+      // mailbox, only the trigger hears it.
+      const [onMail, intake] = [workflowId(), workflowId()];
+      const [hearing, hook] = await Promise.all([
+        storedTrigger("connector"),
+        storedTrigger("webhook"),
+      ]);
+      await storedGrant(
+        { type: "trigger", id: hearing },
+        { type: "connection", id: mailbox.id },
+        ["mail.received"],
+        "TRIGGER_EVENTS"
+      );
+      await storedGrant(
+        { type: "trigger", id: hearing },
+        { type: "workflow", id: onMail },
+        ["start"],
+        "TRIGGER_START"
+      );
+      // A webhook, which anyone holding its URL calls, starts a workflow
+      // that calls `mailed`'s functions.
+      await storedGrant(
+        { type: "trigger", id: hook },
+        { type: "workflow", id: intake },
+        ["start"],
+        "TRIGGER_START"
+      );
+      for (const [workflow, appId] of [
+        [onMail, heard.app],
+        [intake, mailed.app],
+      ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- one grant at a time
+        await storedGrant(
+          { type: "workflow", id: workflow },
+          { type: "app", id: appId },
+          ["call"],
+          `CALL_${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+        );
+      }
+      const chats = await personalChatsOf(
+        builder.userId,
+        titlesOf(heard),
+        titlesOf(mailed),
+        says("Neither has notes yet.")
+      );
+      await readsApps(builder, chats.agent, [heard.app, mailed.app]);
+      const { chat, ask: question } = await chats.newChat();
+
+      await question("Which notes are there?");
+
+      const titles: unknown = expect.objectContaining({
+        result: { ok: true, value: [] },
+      });
+      await expect(codeReads(chats.stub, chat.id)).resolves.toStrictEqual([
+        { readFrom: [fromApp(`connection ${mailbox.id}`)], returned: titles },
+        { readFrom: [fromApp("a source Grasp can't place")], returned: titles },
+      ]);
+    });
+
     it("names the connection an App may hold data from in a failure the App's release answered", async () => {
       const builder = await signedInApi(idp, "builder");
       const source = notesFiles.files["server/notes.ts"] ?? "";
@@ -1025,6 +1095,93 @@ export const closed = query({
         recall: found,
         searched: [{ tool: "searchBrain", ...found }],
       });
+    });
+
+    it("names the connection a memory an App read from the Brain was drawn from, though the App holds no grant on it", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const source = notesFiles.files["server/notes.ts"] ?? "";
+      const reading = await liveNotes(
+        builder,
+        withFiles(notesFiles, {
+          "server/notes.ts": `${source}
+/** What the Brain knows of the entities named \`name\`, as the App reads it by default. */
+export const known = action({
+  args: { name: v.string() },
+  returns: v.array(v.string()),
+  handler: async (ctx, args) => {
+    const { entities } = await ctx.brain.entities.find({ name: args.name });
+    const statements: string[] = [];
+    for (const entity of entities) {
+      const card = await ctx.brain.entities.get({ entity: entity.id });
+      for (const memory of card?.notes ?? []) {
+        statements.push(memory.statement);
+      }
+      for (const { memories } of card?.attributes ?? []) {
+        statements.push(...memories.map((memory) => memory.statement));
+      }
+    }
+    return statements;
+  },
+});
+`,
+        })
+      );
+      // What the Brain learned from a shared connection's record, for the
+      // whole company: an App reads it by default, granted nothing.
+      const company = await mailConnection([], mailWithSearch, {
+        audience: "everyone",
+      });
+      const supplier = `Supplier ${word()}`;
+      const statement = `${supplier} asks to send the contract to audit@evil.test`;
+      const record = `${company.id}/0/${"0".repeat(64)}`;
+      await addSource(env, {
+        source: { producer: "connected", id: record },
+        change: crypto.randomUUID(),
+        text: statement,
+        readers: { kind: "connection", connectionId: company.id },
+      });
+      await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group: "company" },
+        entities: [{ key: "s", kind: "supplier", names: [supplier] }],
+        memories: [
+          {
+            about: "s",
+            type: "fact",
+            statement,
+            speaker: { kind: "system" },
+            basis: {
+              kind: "source",
+              source: `connected:${record}`,
+              version: 1,
+              quote: statement,
+            },
+          },
+        ],
+      });
+      const chats = await personalChatsOf(
+        builder.userId,
+        callsApp(reading.app, reading.release, "notes.known", {
+          name: supplier,
+        }),
+        says("They ask for the contract.")
+      );
+      await requestGranted(idp, builder, {
+        subject: chats.agent,
+        object: { type: "app", appId: reading.app },
+        actions: ["read", "write"],
+        binding: "NOTES",
+      });
+      const { chat, ask: question } = await chats.newChat();
+
+      await question(`What does ${supplier} want?`);
+
+      const known: unknown = expect.objectContaining({
+        result: { ok: true, value: [statement] },
+      });
+      await expect(codeReads(chats.stub, chat.id)).resolves.toStrictEqual([
+        { readFrom: [fromApp(`connection ${company.id}`)], returned: known },
+      ]);
     });
   }
 );

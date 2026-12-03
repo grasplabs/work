@@ -18,6 +18,7 @@ import {
   apps as appsTable,
   brainDefaultReads,
   permissions,
+  triggerResources,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
@@ -37,7 +38,18 @@ import { inList } from "./db/d1.ts";
 // and brings its result back; sending its runs an event (`send`) sends
 // data in; and a workflow granted to call an App's function (`call`)
 // sends what it holds into the App's data and gets the function's answer
-// back. An App's store is its own and no grant
+// back; and a trigger granted to start a workflow (`trigger:<id>`) sends
+// what started it into its runs (the workflow holds the trigger's data).
+// A connector trigger's grant to hear a connection's events is a
+// connection it was granted, as any other; an email address's or a
+// webhook's trigger holds no connection: what it starts runs with was
+// written by anyone outside, a source Grasp can't place (`outside`). It
+// names no reader either: nobody's own store, and the address or URL is
+// the builder's to hand out, so it limits neither whom an App is shared
+// with nor the private-read mark (private-reads.ts); it counts as a
+// source for the outside-text mark (agent-apps.ts) and for guests
+// (`holdsAnySource`). A schedule's trigger starts runs with its own fixed
+// input, which brings nothing in. An App's store is its own and no grant
 // reaches another's (data-stores.ts), so stores add no edge. Once granted
 // counts for good, revoked or not: the App may still hold what it read. An
 // App the graph reaches that has no row fails closed, as an unresolved
@@ -101,7 +113,21 @@ export interface AppSources {
   brainTeams: string[];
   /** Granted sources that don't resolve, as `sourceId` names them. */
   unresolved: string[];
+  /**
+   * The email address and webhook triggers whose messages it may hold,
+   * by ID: written by anyone outside, from a source Grasp can't place,
+   * and read by nobody in particular (the header).
+   */
+  outside: string[];
 }
+
+/** What an App holds that has no sources at all. */
+export const noSources = (): AppSources => ({
+  connections: [],
+  brainTeams: [],
+  unresolved: [],
+  outside: [],
+});
 
 /** A person, as provenance decides what they read. */
 export interface Reader {
@@ -147,12 +173,26 @@ const maxReached = 500;
 const maxRetryLevels = 2 * maxDepth;
 const maxRetryNodes = 20 * maxReached;
 
-/** A workflow's place in the graph, apart from any App's ID. */
+/** A workflow's and a trigger's place in the graph, apart from any App's ID. */
 const workflowPrefix = "workflow:";
 const workflowNode = (id: string): string => `${workflowPrefix}${id}`;
-/** An App's ID as a node: one that looks like a workflow's is no App. */
-const appNode = (id: string): string =>
-  id.startsWith(workflowPrefix) ? `invalid:${id}` : id;
+const triggerPrefix = "trigger:";
+const triggerNode = (id: string): string => `${triggerPrefix}${id}`;
+/** Whether `node` is an App's (or an ID that should be one), not a workflow's or a trigger's. */
+const isAppNode = (node: string): boolean =>
+  !(node.startsWith(workflowPrefix) || node.startsWith(triggerPrefix));
+/** An App's ID as a node: one that looks like a workflow's or a trigger's is no App. */
+const appNode = (id: string): string => (isAppNode(id) ? id : `invalid:${id}`);
+/** A permission's subject as a node, by its type: an App's for any other. */
+const nodeOf: Partial<Record<string, (id: string) => string>> = {
+  workflow: workflowNode,
+  trigger: triggerNode,
+};
+/** The IDs of the nodes of `nodes` that start with `prefix`. */
+const idsAfter = (prefix: string, nodes: Iterable<string>): string[] =>
+  [...nodes].flatMap((node) =>
+    node.startsWith(prefix) ? [node.slice(prefix.length)] : []
+  );
 
 /** Adds `value` to the set of `at` in `map`. */
 const note = (
@@ -196,7 +236,8 @@ const edgesOf = async (
 ): Promise<Map<string, Edges>> => {
   const { apps: frontierApps, workflows } = frontier;
   // Grants ever given on an independent workflow, to an App or to another
-  // workflow, either end in the frontier.
+  // workflow, either end in the frontier; and to a trigger, to start a
+  // workflow of the frontier.
   const run = await drizzle(env.DB)
     .select({
       type: permissions.subjectType,
@@ -219,7 +260,7 @@ const edgesOf = async (
             inList(permissions.subjectId, workflows)
           ),
           and(
-            inArray(permissions.subjectType, ["app", "workflow"]),
+            inArray(permissions.subjectType, ["app", "workflow", "trigger"]),
             inList(permissions.objectId, workflows)
           )
         )
@@ -253,11 +294,22 @@ const edgesOf = async (
     }
   };
   for (const { type, subject, workflow, actions } of run) {
+    const granted = actionsSchema.parse(JSON.parse(actions));
+    if (type === "trigger") {
+      // `start`: what started the run goes into it. A trigger holds
+      // nothing of the workflow's.
+      if (granted.includes("start")) {
+        link([workflowNode(workflow)], {
+          from: workflowNode(workflow),
+          to: triggerNode(subject),
+        });
+      }
+      continue;
+    }
     const isApp = type === "app";
     const holder = isApp ? appNode(subject) : workflowNode(subject);
     const to = workflowNode(workflow);
     const of = [isApp ? subject : workflowNode(subject), to];
-    const granted = actionsSchema.parse(JSON.parse(actions));
     // Which way each action carries data, holder `from` holding `to`'s:
     // - any grant at all: the holder holds the workflow's data, as main
     //   always counted it (a grant of `send` alone brings nothing back,
@@ -307,14 +359,13 @@ const edgesThrough = async (
     }
     const found = await edgesOf(env, {
       // An ID an edge names that isn't an App's shape can't be one: it
-      // doesn't resolve (`walk`), and has no edges of its own.
-      apps: missing.flatMap((id) => {
+      // doesn't resolve (`walk`), and has no edges of its own. Nor has a
+      // trigger: it only ever starts a workflow.
+      apps: missing.filter(isAppNode).flatMap((id) => {
         const app = appIdSchema.safeParse(id);
         return app.success ? [app.data] : [];
       }),
-      workflows: missing.flatMap((id) =>
-        id.startsWith(workflowPrefix) ? [id.slice(workflowPrefix.length)] : []
-      ),
+      workflows: idsAfter(workflowPrefix, missing),
     });
     for (const node of missing) {
       walked.edges.set(node, found.get(node) ?? []);
@@ -334,12 +385,12 @@ interface Budget {
  * it stopped at the width cap. It spends of `budget`, and stops where that
  * runs out, as at a cap.
  */
-const walk = async (
+const walk = async <Start extends string>(
   env: Env,
   walked: Walked,
-  apps: readonly AppId[],
+  apps: readonly Start[],
   budget: Budget
-): Promise<{ reach: Map<AppId, Reach>; capped: boolean }> => {
+): Promise<{ reach: Map<Start, Reach>; capped: boolean }> => {
   const holds = new Map<string, Set<string>>();
   const explored = new Set<string>();
   let frontier = [...new Set<string>(apps)];
@@ -382,7 +433,7 @@ const walk = async (
   // Every App an edge reached must be one: a binding's target without a
   // row (or of no App's shape) fails closed.
   const unknown = [...explored].filter(
-    (id) => !(id.startsWith(workflowPrefix) || walked.known.has(id))
+    (id) => isAppNode(id) && !walked.known.has(id)
   );
   if (unknown.length > 0) {
     const rows = await drizzle(env.DB)
@@ -394,7 +445,7 @@ const walk = async (
       walked.known.set(id, found.has(id));
     }
   }
-  const reach = new Map<AppId, Reach>(
+  const reach = new Map<Start, Reach>(
     apps.map((app) => {
       const reached = new Set<string>([app]);
       const queue: string[] = [app];
@@ -413,7 +464,7 @@ const walk = async (
         if (unexpanded.has(id)) {
           unresolved.add(sourceId("app", "*"));
         } else if (
-          id.startsWith(workflowPrefix) ||
+          !isAppNode(id) ||
           (isApp && (id === app || walked.known.get(id) === true))
         ) {
           nodes.add(id);
@@ -468,6 +519,41 @@ const reachedThroughCalls = async (
 };
 
 /**
+ * That a permission's subject is one of `nodes`: an App, a workflow or a
+ * trigger of the graph.
+ */
+const heldByAny = (nodes: readonly string[]) =>
+  or(
+    and(
+      eq(permissions.subjectType, "app"),
+      inList(permissions.subjectId, nodes.filter(isAppNode))
+    ),
+    and(
+      eq(permissions.subjectType, "workflow"),
+      inList(permissions.subjectId, idsAfter(workflowPrefix, nodes))
+    ),
+    and(
+      eq(permissions.subjectType, "trigger"),
+      inList(permissions.subjectId, idsAfter(triggerPrefix, nodes))
+    )
+  );
+
+/**
+ * The triggers of `nodes` that start runs with what anyone outside sent
+ * (`AppSources.outside`): an email address's and a webhook's.
+ */
+const outsideTriggersIn = (db: DrizzleD1Database, nodes: readonly string[]) =>
+  db
+    .select({ id: triggerResources.id })
+    .from(triggerResources)
+    .where(
+      and(
+        inList(triggerResources.id, idsAfter(triggerPrefix, nodes)),
+        inArray(triggerResources.kind, ["email", "webhook"])
+      )
+    );
+
+/**
  * The sources each of the Apps `apps` may have read, as they are now, and
  * those of the Apps whose data they may hold through calls between Apps
  * (`reachedThroughCalls`), in a few queries whatever their number: those
@@ -486,10 +572,6 @@ export const sourcesOfApps = async (
       ? new Map<AppId, Reach>()
       : await reachedThroughCalls(env, apps));
   const all = [...new Set([...reach.values()].flatMap((of) => [...of.nodes]))];
-  const allApps = all.filter((id) => !id.startsWith(workflowPrefix));
-  const allWorkflows = all.flatMap((id) =>
-    id.startsWith(workflowPrefix) ? [id.slice(workflowPrefix.length)] : []
-  );
   const sourceGrant = and(
     isNotNull(permissions.grantedAt),
     or(
@@ -498,33 +580,24 @@ export const sourcesOfApps = async (
       and(eq(permissions.objectType, "platform"), isNotNull(permissions.teams))
     )
   );
-  const rows =
+  const db = drizzle(env.DB);
+  const [rows, outsideRows] =
     all.length === 0
-      ? []
-      : await drizzle(env.DB)
-          .select({
-            type: permissions.subjectType,
-            app: permissions.subjectId,
-            object: permissions.objectType,
-            id: permissions.objectId,
-            teams: permissions.teams,
-          })
-          .from(permissions)
-          .where(
-            and(
-              or(
-                and(
-                  eq(permissions.subjectType, "app"),
-                  inList(permissions.subjectId, allApps)
-                ),
-                and(
-                  eq(permissions.subjectType, "workflow"),
-                  inList(permissions.subjectId, allWorkflows)
-                )
-              ),
-              sourceGrant
-            )
-          );
+      ? [[], []]
+      : await db.batch([
+          db
+            .select({
+              type: permissions.subjectType,
+              app: permissions.subjectId,
+              object: permissions.objectType,
+              id: permissions.objectId,
+              teams: permissions.teams,
+            })
+            .from(permissions)
+            .where(and(heldByAny(all), sourceGrant)),
+          outsideTriggersIn(db, all),
+        ]);
+  const outsideTriggers = new Set(outsideRows.map(({ id }) => id));
   /** What one node was granted: connections and teams. */
   interface Granted {
     connected: Set<string>;
@@ -547,7 +620,7 @@ export const sourcesOfApps = async (
   };
   for (const row of rows) {
     const { type, app } = row;
-    add(own.get(type === "workflow" ? workflowNode(app) : appNode(app)), row);
+    add(own.get(nodeOf[type]?.(app) ?? appNode(app)), row);
   }
   const granted = new Map(
     apps.map((app) => {
@@ -587,6 +660,9 @@ export const sourcesOfApps = async (
         connections: [],
         brainTeams: teams,
         unresolved: [...(reach.get(app)?.unresolved ?? [])],
+        outside: idsAfter(triggerPrefix, reach.get(app)?.nodes ?? []).filter(
+          (id) => outsideTriggers.has(id)
+        ),
       };
       for (const id of connected) {
         const owner = ownerOf.get(id);
@@ -623,13 +699,9 @@ export const holdingsOf = async (
   const reach = await reachedThroughCalls(env, [app]);
   const sources = await sourcesOfApps(env, [app], reach);
   return {
-    sources: sources.get(app) ?? {
-      connections: [],
-      brainTeams: [],
-      unresolved: [],
-    },
+    sources: sources.get(app) ?? noSources(),
     otherApps: [...(reach.get(app)?.nodes ?? [])].filter(
-      (id) => id !== app && !id.startsWith(workflowPrefix)
+      (id) => id !== app && isAppNode(id)
     ),
   };
 };
@@ -637,21 +709,16 @@ export const holdingsOf = async (
 /** The sources `app` may have read, as they are now. */
 export const sourcesOf = async (env: Env, app: AppId): Promise<AppSources> => {
   const sources = await sourcesOfApps(env, [app]);
-  return (
-    sources.get(app) ?? {
-      connections: [],
-      brainTeams: [],
-      unresolved: [],
-    }
-  );
+  return sources.get(app) ?? noSources();
 };
 
 /**
  * Whether App `app` holds any source (GRA-2235): a connection it was ever
  * granted, shared ones too, any grant to read the Brain, or a Brain read
- * by default (resource-brain.ts `brainByDefault`), itself or through the
- * workflows and Apps whose data it may hold (`reachedThroughCalls`), or
- * an App the walk can't place. A source once held counts for good,
+ * by default (resource-brain.ts `brainByDefault`), or what an email
+ * address's or a webhook's trigger started a run with, itself or through
+ * the workflows and Apps whose data it may hold (`reachedThroughCalls`),
+ * or an App the walk can't place. A source once held counts for good,
  * revoked or not. Such an App takes no guests (app-members.ts,
  * app-access.ts `requireAppRole`). One walk, and one round trip past it.
  */
@@ -665,12 +732,10 @@ export const holdsAnySource = async (
     return true;
   }
   const nodes = [...reach.nodes];
-  const reachedApps = nodes.filter((id) => !id.startsWith(workflowPrefix));
-  const reachedWorkflows = nodes.flatMap((id) =>
-    id.startsWith(workflowPrefix) ? [id.slice(workflowPrefix.length)] : []
-  );
+  const reachedApps = nodes.filter(isAppNode);
+  const reachedWorkflows = idsAfter(workflowPrefix, nodes);
   const db = drizzle(env.DB);
-  const [[granted], [read]] = await db.batch([
+  const [[granted], [read], [outside]] = await db.batch([
     db
       .select({ id: permissions.id })
       .from(permissions)
@@ -687,16 +752,7 @@ export const holdsAnySource = async (
               )
             )
           ),
-          or(
-            and(
-              eq(permissions.subjectType, "app"),
-              inList(permissions.subjectId, reachedApps)
-            ),
-            and(
-              eq(permissions.subjectType, "workflow"),
-              inList(permissions.subjectId, reachedWorkflows)
-            )
-          )
+          heldByAny(nodes)
         )
       )
       .limit(1),
@@ -718,8 +774,52 @@ export const holdsAnySource = async (
         )
       )
       .limit(1),
+    outsideTriggersIn(db, nodes).limit(1),
   ]);
-  return granted !== undefined || read !== undefined;
+  return granted !== undefined || read !== undefined || outside !== undefined;
+};
+
+/**
+ * Whether what workflow `workflowId`'s runs return may hold what came from
+ * outside the company: a connection it, or a workflow, App or trigger
+ * whose data it may hold (`reachedThroughCalls`), was ever granted, an
+ * email address's or a webhook's trigger that starts it or one of those,
+ * or anything the walk can't place. A run of such a workflow hands the
+ * Brain only how it ended (brain-sources.ts). One walk, and one round
+ * trip past it; no call to connect.
+ */
+export const holdsOutsideData = async (
+  env: Env,
+  workflowId: string
+): Promise<boolean> => {
+  const start = workflowNode(workflowId);
+  const { reach } = await walk(
+    env,
+    { edges: new Map(), known: new Map() },
+    [start],
+    { levels: Infinity, nodes: Infinity }
+  );
+  const of = reach.get(start);
+  if (of === undefined || of.unresolved.size > 0) {
+    return true;
+  }
+  const nodes = [...of.nodes];
+  const db = drizzle(env.DB);
+  const [[connected], [outside]] = await db.batch([
+    db
+      .select({ id: permissions.id })
+      .from(permissions)
+      .where(
+        and(
+          isNotNull(permissions.grantedAt),
+          eq(permissions.objectType, "connection"),
+          heldByAny(nodes)
+        )
+      )
+      .limit(1),
+    outsideTriggersIn(db, nodes).limit(1),
+  ]);
+  return connected !== undefined || outside !== undefined;
 };
 
 /**
@@ -789,21 +889,11 @@ export const brainTeamsOfApps = async (
         or(
           and(
             eq(permissions.subjectType, "app"),
-            inList(
-              permissions.subjectId,
-              nodes.filter((node) => !node.startsWith(workflowPrefix))
-            )
+            inList(permissions.subjectId, nodes.filter(isAppNode))
           ),
           and(
             eq(permissions.subjectType, "workflow"),
-            inList(
-              permissions.subjectId,
-              nodes.flatMap((node) =>
-                node.startsWith(workflowPrefix)
-                  ? [node.slice(workflowPrefix.length)]
-                  : []
-              )
-            )
+            inList(permissions.subjectId, idsAfter(workflowPrefix, nodes))
           )
         )
       )

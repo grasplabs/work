@@ -89,20 +89,23 @@ const byId = (ids: readonly string[]): string[] =>
 
 /**
  * What an App's answer is noted with as outside data (code-mode.ts
- * `describeRun`), each once: the connections the call read (`read`)
- * first, then every other its sources name, and what they can't place,
- * naming no connection; each kind by ID, so the same call notes the same
- * order (its sources come in no order of their own), and the first few
- * the result names are the same each time.
+ * `describeRun`), each once: the connections the call read (`read`:
+ * through connect, then what the Brain kept of one, which its Brain
+ * reads handed it) first, then every other its sources name, and what
+ * they can't place, naming no connection, as what an email address's or
+ * a webhook's trigger started a run with (`outside`); each kind by ID,
+ * so the same call notes the same order (its sources come in no order of
+ * their own), and the first few the result names are the same each time.
  */
 const appNotesOf = (
-  { connections, unresolved }: AppSources,
-  read: readonly string[]
+  { connections, unresolved, outside }: AppSources,
+  read: readonly (string | null)[]
 ): OutsideTextNote[] => {
   const connectionIds = new Set([
-    ...byId(read),
+    ...read,
     ...byId(connections.map(({ id }) => id)),
     ...byId(unresolved).map((source) => unresolvedConnectionOf(source)),
+    ...(outside.length > 0 ? [null] : []),
   ]);
   return [...connectionIds].map((connectionId) => ({
     connectionId,
@@ -291,14 +294,21 @@ export class AppsApi extends RunApi {
                 appRead(action === "read" ? "query" : "write", appId),
               ]);
               // What the App holds of each connection it may have read
-              // (in its store too, from earlier calls) is a third party's
-              // words: the run's result names each as outside data
-              // (code-mode.ts `describeRun`), and what it may hold from a
-              // source the platform can't place too, naming none.
+              // (in its store too, from earlier calls), or that its Brain
+              // reads handed it, is a third party's words: the run's
+              // result names each as outside data (code-mode.ts
+              // `describeRun`), and what it may hold from a source the
+              // platform can't place too, naming none. What the Brain
+              // handed it marks no chat private: an App reads the Brain
+              // as the company, or as its grant's teams (`brainTeams`,
+              // which don't either).
               await noteOutsideText(
                 this.env,
                 scope,
-                appNotesOf(sources, readNow)
+                appNotesOf(sources, [
+                  ...byId(readNow),
+                  ...(answer.provenance?.recalled ?? []),
+                ])
               );
               return answer;
             }

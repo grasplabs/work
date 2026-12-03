@@ -10,9 +10,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { readSourceVersionAs, recallAs, workBrain } from "../src/brain-next.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+import { recallAs } from "../src/brain-next.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import {
   answerCaptureIdOf,
@@ -27,6 +25,7 @@ import { startWorkflow } from "../src/workflow-starts.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
+import { handedOver, keptOf } from "./run-hand-overs.ts";
 import { unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import {
@@ -264,22 +263,6 @@ const captures = async (
   return await capturesOf(connectionId);
 };
 
-/** Hands over what changed, as core's clock does: drain, relay, a tick. */
-const handedOver = async (): Promise<void> => {
-  await drainAuditOutboxes(env);
-  await relayHandOvers(env);
-  await workBrain(env, new Date(Date.now() + 60_000), producersOf(env));
-};
-
-/** What the Brain keeps in `personId`'s own store of run `runId`: its text. */
-const keptOf = async (personId: string, runId: string) => {
-  const kept = await readSourceVersionAs(env, personId, {
-    source: { producer: "run", id: runId },
-    version: 1,
-  });
-  return kept?.text;
-};
-
 /** An event as the tests compare it. */
 const shown = ({ action, actor, detail }: AuditEvent) => ({
   action,
@@ -434,7 +417,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     });
   });
 
-  it("keeps nothing of a run a trigger started, which acts as the workflow itself", async () => {
+  it("keeps nothing of a run a trigger started, which acts as the workflow itself, and hands the Brain only how it ended", async () => {
     const [admin, ada] = await Promise.all([
       person("admin"),
       person("builder"),
@@ -460,6 +443,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     );
     await ended(ada, workflow.id, personRun);
     const events = await captures(mail.id, 1);
+    await handedOver();
     const keyOf = async (query: string) =>
       `capture:${await answerCaptureIdOf(mail.id, ada.userId, "mail.search", {
         query,
@@ -468,15 +452,19 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       triggerEnd: triggerEnd.status,
       runs: events.map(({ detail }) => detail.run),
       ada: await recalled(ada.userId, quote),
+      handedOver: await keptOf(ada.userId, triggerRun),
     }).toStrictEqual({
       triggerEnd: "completed",
       runs: [personRun],
       // Kept under the person's run's call alone, never the trigger's.
       ada: [await keyOf(byPerson)],
+      // What it returned copies Ada's mail, which nothing keyed to her
+      // connection holds: the Brain keeps only how it ended.
+      handedOver: "Workflow run completed.",
     });
   });
 
-  it("keeps nothing of a call that passes a sensitive parameter, its value in no event, and records nothing of one a trigger's run made through a person's own connection", async () => {
+  it("keeps nothing of a call that passes a sensitive parameter, its value in no event, and records nothing of one a trigger's run made through a person's own connection, the Brain handed only how each ended", async () => {
     const [admin, ada] = await Promise.all([
       person("admin"),
       person("builder"),
@@ -505,11 +493,16 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     );
     const end = endOf(await ended(ada, workflow.id, runId));
     const events = await captures(mail.id, 1);
+    await handedOver();
     expect({
       end,
       events: events.map(shown),
       ada: await recalled(ada.userId, marker),
       inEvents: JSON.stringify(await allEvents()).includes(token),
+      handedOver: [
+        await keptOf(ada.userId, triggerRun),
+        await keptOf(ada.userId, runId),
+      ],
     }).toStrictEqual({
       end: { status: "completed", output: { status: `Ada's quote ${marker}` } },
       events: [
@@ -528,6 +521,8 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       ],
       ada: [],
       inEvents: false,
+      // Neither read was kept, yet each result copies Ada's mail.
+      handedOver: ["Workflow run completed.", "Workflow run completed."],
     });
   });
 

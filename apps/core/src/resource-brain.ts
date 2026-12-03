@@ -8,12 +8,14 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { isGuestNow } from "./auth/guest-codes.ts";
 import { appUsersReadBy, appWriteFor } from "./brain-app-writes.ts";
+import { connectionOfSource } from "./brain-next-origins.ts";
 import { entitiesCallFor, recallFor, skillsCallFor } from "./brain-recall.ts";
 import type { RecallCaller } from "./brain-recall.ts";
 import { brainDefaultReads } from "./db/core/schema.ts";
 import type { BoundResource } from "./function-host.ts";
 import type {
   BindingCaller,
+  InvocationSources,
   ResourceAdapter,
   ServedBinding,
 } from "./resource-adapter.ts";
@@ -36,19 +38,54 @@ import { platformGrantOf } from "./resource-platform.ts";
 const brainContract = "grasp.brain@1";
 
 /**
+ * Notes with the invocation (`sources`) each connection whose data the
+ * Brain kept that a read hands it (brain-next-origins.ts
+ * `connectionOfSource`): a passage of a shared connection's record, a
+ * memory drawn from one. The App's answer is then named as outside data
+ * where a chat's code called it (agent-apps.ts), from what the Brain
+ * recorded the read rests on, never from what it says.
+ */
+const noteRecalled = (
+  sources: InvocationSources,
+  restsOn: readonly {
+    readonly source: Parameters<typeof connectionOfSource>[0];
+  }[]
+): void => {
+  for (const { source } of restsOn) {
+    const connectionId = connectionOfSource(source);
+    if (connectionId !== undefined) {
+      sources.noteRecalled(connectionId);
+    }
+  }
+};
+
+/**
  * Brain read `method` with `args` for `caller`: a recall, skills,
  * entities (`appUsers` adds what the App remembered for a person on its
- * page who uses it now). `permission.denied` for anything else.
+ * page who uses it now), each noting what it hands over rests on with
+ * the invocation (`noteRecalled`). `permission.denied` for anything
+ * else.
  */
 const brainRead = async (
   env: Env,
   caller: Omit<RecallCaller, "keep">,
+  sources: InvocationSources,
   method: string,
   args: readonly unknown[],
   appUsers?: () => Promise<AppId | undefined>
 ) => {
   if (method === "recall") {
-    return await recallFor(env, caller, args[0]);
+    return await recallFor(
+      env,
+      {
+        ...caller,
+        keep: async (pack) => {
+          noteRecalled(sources, pack.items);
+          await Promise.resolve();
+        },
+      },
+      args[0]
+    );
   }
   if (method === "skills.select" || method === "skills.read") {
     return await skillsCallFor(env, caller, method, args[0]);
@@ -56,7 +93,14 @@ const brainRead = async (
   if (method === "entities.get" || method === "entities.find") {
     return await entitiesCallFor(
       env,
-      { ...caller, ...(appUsers === undefined ? {} : { appUsers }) },
+      {
+        ...caller,
+        keep: async (restsOn) => {
+          noteRecalled(sources, restsOn.versions);
+          await Promise.resolve();
+        },
+        ...(appUsers === undefined ? {} : { appUsers }),
+      },
       method,
       args[0]
     );
@@ -102,6 +146,7 @@ const served = async (
     return await brainRead(
       env,
       brainCaller,
+      caller.sources,
       method,
       args,
       async () =>
@@ -168,6 +213,7 @@ export const brainByDefault = (
         actor: caller.actor,
         target: { type: "app", id: caller.app },
       },
+      caller.sources,
       method,
       args
     );
