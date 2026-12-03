@@ -300,7 +300,9 @@ const answerOf = (
     cursor,
     hasMore,
     truncated,
-    _meta: { [droppedEventsMetaKey]: events.length - kept.length },
+    // Counted from what was read, never from `events.length` again: a
+    // list whose length changes as it is read can't make the two differ.
+    _meta: { [droppedEventsMetaKey]: occurrences.length - kept.length },
   };
 };
 

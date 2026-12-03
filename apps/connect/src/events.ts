@@ -672,9 +672,10 @@ const keepRead = async (
   const truncated = found.truncated === true;
   const { dropped = 0 } = found;
   if (dropped > 0) {
-    // For Grasp's staff: a connector whose vendor's records don't fit its
-    // event, by its type and how many, never what the records say.
-    log.warn("events.left_out", { type: source.type, count: dropped });
+    // For Grasp's staff, as every lost event is (`events.dropped`): a
+    // connector whose vendor's records don't fit its event, by its type
+    // and how many, never what the records say.
+    log.error("events.left_out", { type: source.type, count: dropped });
   }
   if (events.length === 0) {
     let lost: AuditEntry | undefined;
