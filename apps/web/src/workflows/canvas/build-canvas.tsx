@@ -95,11 +95,10 @@ import {
   RunPill,
   RunSummary,
   fadedOf,
-  lookOf,
+  lineOf,
   runStyleOf,
   useRunClock,
 } from "./run-motion.tsx";
-import type { RunLook } from "./run-motion.tsx";
 import { cardAt, focusAt, scriptOf } from "./run-script.ts";
 import type { CardState } from "./run-script.ts";
 
@@ -307,7 +306,7 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
     overflow: "hidden",
   },
-  // The focus look's view, gliding after the step that runs.
+  // The view, gliding after the step that runs.
   worldFollowing: {
     transitionProperty: "translate, transform",
     transitionDuration: { default: "900ms", [media.reducedMotion]: "0s" },
@@ -845,7 +844,6 @@ const Card = ({
   chosen,
   carried,
   runState,
-  look,
   flaw,
   note,
   room,
@@ -855,9 +853,8 @@ const Card = ({
   step: StageStep;
   chosen: boolean;
   carried: boolean;
-  /** How it stands in a run, while one shows, and the look the run takes. */
+  /** How it stands in a run, while one shows. */
   runState: CardState | null;
-  look: RunLook;
   flaw: Flaw | undefined;
   /** What it does when it fails, when that isn't a line of its own. */
   note: string | undefined;
@@ -911,7 +908,7 @@ const Card = ({
         styles.card,
         place.box(CARD_W, CARD_H),
         flaw === "loose" && styles.cardLoose,
-        runState !== null && runStyleOf(runState, look),
+        runState !== null && runStyleOf(runState),
         chosen && styles.cardChosen,
         carried && styles.cardCarried,
         place.at(card.x, card.y)
@@ -1239,9 +1236,9 @@ const cameraOn = (
   return [pan[0], Math.min(pan[1], line - card.y * zoom)];
 };
 
-/** The run as the canvas shows it: its look (?run=a|b|c), its script and clock, the step it is on, and the toolbar's view of it. */
+/** The run as the canvas shows it: its line treatment (?line=1..5), its script and clock, the step it is on, and the toolbar's view of it. */
 const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
-  const look = lookOf(window.location.search);
+  const treatment = lineOf(window.location.search);
   const script = scriptOf(board);
   const clock = useRunClock(script.end);
   const focus = clock.time === null ? null : focusAt(script, clock.time);
@@ -1252,14 +1249,14 @@ const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
         ? "done"
         : { at: Math.max(0, script.order.indexOf(focus ?? "")) };
   }
-  // The focus look's view follows the step that runs, and once the run is
-  // done goes back to where the person had it, to show the whole path lit.
-  const following = look === "c" && focus !== null;
+  // The view follows the step that runs, and once the run is done goes
+  // back to where the person had it, to show the whole path lit.
+  const following = focus !== null;
   const eye =
     following && run !== "done"
       ? cameraOn(cardOf(board, focus), zoom, pan)
       : pan;
-  return { look, script, clock, run, eye, following };
+  return { treatment, script, clock, run, eye, following };
 };
 
 /** The build canvas: a trigger, the steps a person adds, and the lines between them. */
@@ -1284,7 +1281,7 @@ export const BuildCanvas = () => {
   const [catching, setCatching] = useState(false);
   const [chat, setChat] = useState(false);
   const { drawing, flaws } = treeOf(board);
-  const { look, script, clock, run, eye, following } = useRunView(
+  const { treatment, script, clock, run, eye, following } = useRunView(
     board,
     zoom,
     pan
@@ -1380,11 +1377,9 @@ export const BuildCanvas = () => {
     },
     run,
     handlePlay: () => {
-      // The focus look ends on the whole board above the island, where its
-      // summary has room, so it sets out from there too.
-      if (look === "c") {
-        fitTo(bottom);
-      }
+      // A run ends on the whole board above the island, where its summary
+      // has room, so it sets out from there too.
+      fitTo(bottom);
       clock.start();
     },
     handleStop: () => {
@@ -1677,13 +1672,12 @@ export const BuildCanvas = () => {
             chosen={chosenLine}
             draft={draft}
             drawn={drawn}
-            faded={fadedOf(shown.links, script, clock.time, look)}
+            faded={fadedOf(shown.links, script, clock.time)}
           />
           {clock.time === null ? null : (
             <RunLayer
-              cards={shown.cards}
               drawn={drawn}
-              look={look}
+              line={treatment}
               script={script}
               time={clock.time}
             />
@@ -1718,7 +1712,6 @@ export const BuildCanvas = () => {
               chosen={chosenCard === card.id}
               flaw={flaws.get(card.id)}
               key={card.id}
-              look={look}
               runState={
                 clock.time === null ? null : cardAt(script, card.id, clock.time)
               }
@@ -1767,7 +1760,7 @@ export const BuildCanvas = () => {
           />
         </div>
         {carry === null ? null : <Ghost carry={carry} />}
-        {look === "c" && run === "done" ? <RunSummary script={script} /> : null}
+        {run === "done" ? <RunSummary script={script} /> : null}
         <Corner
           beside={showPalette}
           drawing={drawing}

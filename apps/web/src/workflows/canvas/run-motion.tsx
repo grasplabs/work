@@ -15,37 +15,45 @@ import { useEffect, useState } from "react";
 
 import { motion } from "../../frame/motion.stylex.ts";
 import { TRIGGER } from "./build-graph.ts";
-import type { BoardCard, Link } from "./build-graph.ts";
-import { CARD_H, CARD_W } from "./build-layout.ts";
-import { cardAt, easeOut, lineAt } from "./run-script.ts";
+import type { Link } from "./build-graph.ts";
+import { easeOut, lineAt } from "./run-script.ts";
 import type { CardState, RunScript } from "./run-script.ts";
 
-// How a run looks on the canvas (concept/workflow-canvas only), in three
-// looks to choose from with ?run=a|b|c. Every look shares the cards' pills
-// (Running, the time a step took, Skipped, Failed, Retries) and fades back
-// the lane an If did not take; what moves differs:
-// - a, light: a short beam runs along each line and hands the run to the
-//   next card, whose edge glows once as it takes it;
-// - b, fill: each line fills with the brand's tone from its start to its
-//   end, and each card's edge fills as it runs: no glow, nothing loops;
-// - c, focus: the view follows the step that runs, what the run has not
-//   reached waits dimmed, the path lights up behind it, and a summary
-//   closes the run.
-// Under reduced motion nothing travels: states change in place.
+// How a run looks on the canvas (concept/workflow-canvas only). The view
+// follows the step that runs, what the run has not reached waits dimmed,
+// the lane an If did not take fades back, each card's pill says how it
+// stands (Running, the time it took, Skipped, Failed, Retries), and a
+// summary closes the run. How a line shows the run is still to choose, in
+// five treatments with ?line=1..5:
+// 1, tint: the path turns a calm green, lighter than the cards, drawn in
+//    behind a brighter head;
+// 2, glass: a beam of light runs along the line once, which then settles
+//    to a soft lit glass;
+// 3, dots: a few small dots ride the line once, like data on its way, and
+//    the path they took stays only a little stronger;
+// 4, rail: the line becomes a pale rail that a thin green core fills,
+//    like progress;
+// 5, ports: the line keeps its tone; only the ports at both its ends light
+//    up, and the cards do the talking.
+// Nothing loops. Under reduced motion nothing travels: states change in place.
 
-export type RunLook = "a" | "b" | "c";
+export type RunLine = 1 | 2 | 3 | 4 | 5;
 
-/** The look a run takes, from the page's address (?run=a|b|c), the light beam unless asked. */
-export const lookOf = (search: string): RunLook => {
-  const asked = new URLSearchParams(search).get("run");
-  return asked === "b" || asked === "c" ? asked : "a";
-};
+const LINES: RunLine[] = [1, 2, 3, 4, 5];
 
-// A card's corners, as drawn, for an edge that fills around it.
-const CARD_RADIUS = 24;
-// How long the beam is, as a share of its line.
-const BEAM = 0.16;
-// How long a run's last state stays before the summary, in the focus look.
+/** The line treatment a run takes, from the page's address (?line=1..5), the tint unless asked. */
+export const lineOf = (search: string): RunLine =>
+  LINES.find(
+    (line) => String(line) === new URLSearchParams(search).get("line")
+  ) ?? 1;
+
+// How long a moving head or beam is, as a share of its line.
+const HEAD = 0.08;
+const BEAM = 0.18;
+// The dots that ride a line, and the share of the line between them.
+const DOTS = 3;
+const DOT_GAP = 0.06;
+// How long a run's last state stays before the summary.
 const SETTLE = 400;
 
 /** Whether the person asked for less motion. */
@@ -88,16 +96,9 @@ export const useRunClock = (end: number) => {
   };
 };
 
-const glow = stylex.keyframes({
-  "0%": {
-    boxShadow: `${shadow.md}, 0 0 0 0 color-mix(in oklab, ${colors.mint} 0%, transparent), 0 0 0 0 color-mix(in oklab, ${colors.mint} 0%, transparent)`,
-  },
-  "35%": {
-    boxShadow: `${shadow.md}, 0 0 0 2px color-mix(in oklab, ${colors.mint} 60%, transparent), 0 0 28px 2px color-mix(in oklab, ${colors.mint} 30%, transparent)`,
-  },
-  "100%": {
-    boxShadow: `${shadow.md}, 0 0 0 1.5px color-mix(in oklab, ${colors.mint} 55%, transparent), 0 0 14px 0 color-mix(in oklab, ${colors.mint} 12%, transparent)`,
-  },
+const portOn = stylex.keyframes({
+  from: { opacity: 0, transform: "scale(0.4)" },
+  to: { opacity: 1, transform: "none" },
 });
 
 const pop = stylex.keyframes({
@@ -119,22 +120,8 @@ const styles = stylex.create({
   },
   waitingDim: { opacity: 0.38 },
   skipped: { opacity: 0.32, filter: "saturate(0)" },
-  glowOnce: {
-    // The beam's light, taken up by the card's edge once.
-    animationName: { default: glow, [media.reducedMotion]: "none" },
-    animationDuration: "1100ms",
-    animationTimingFunction: motion.easeOut,
-    animationFillMode: "both",
-    boxShadow: `${shadow.md}, 0 0 0 1.5px color-mix(in oklab, ${colors.mint} 55%, transparent)`,
-  },
-  doneLight: {
-    boxShadow: `${shadow.md}, 0 0 0 1px color-mix(in oklab, ${colors.mint} 45%, transparent)`,
-  },
-  doneSolid: {
-    boxShadow: `${shadow.md}, 0 0 0 1.5px ${colors.primary}`,
-  },
-  focusRunning: {
-    boxShadow: `${shadow.lg}, 0 0 0 1.5px color-mix(in oklab, ${colors.primary} 70%, transparent)`,
+  running: {
+    boxShadow: `${shadow.lg}, 0 0 0 1.5px color-mix(in oklab, ${colors.mintDeep} 55%, transparent)`,
   },
   failed: {
     boxShadow: `${shadow.md}, 0 0 0 1.5px color-mix(in oklab, ${colors.destructive} 60%, transparent)`,
@@ -158,28 +145,65 @@ const styles = stylex.create({
     fill: "none",
     strokeLinecap: "round",
   },
+  // 1: a calm green, a little lighter than the line it covers.
+  tint: {
+    stroke: `color-mix(in oklab, ${colors.mintDeep} 55%, ${colors.mint})`,
+    strokeWidth: 1.5,
+  },
+  tintHead: {
+    stroke: colors.mint,
+    strokeWidth: 2.5,
+    filter: `drop-shadow(0 0 3px color-mix(in oklab, ${colors.mint} 70%, transparent))`,
+  },
+  // 2: glass, a wide faint glow round a fine bright core, and its beam.
+  glassGlow: {
+    stroke: `color-mix(in oklab, ${colors.mint} 20%, transparent)`,
+    strokeWidth: 6,
+  },
+  glassCore: {
+    stroke: `color-mix(in oklab, ${colors.mint} 75%, ${colors.card})`,
+    strokeWidth: 1.25,
+  },
   beam: {
     stroke: colors.mint,
-    strokeWidth: 3,
-    filter: `drop-shadow(0 0 5px ${colors.mint}) drop-shadow(0 0 2px ${colors.mint})`,
-  },
-  trail: {
-    stroke: colors.mint,
-    strokeWidth: 2,
-    opacity: 0.7,
-  },
-  fill: {
-    stroke: colors.primary,
-    strokeWidth: 2,
-  },
-  lit: {
-    stroke: colors.primary,
     strokeWidth: 2.5,
-    filter: `drop-shadow(0 0 3px color-mix(in oklab, ${colors.primary} 45%, transparent))`,
+    filter: `drop-shadow(0 0 4px ${colors.mint})`,
   },
-  edge: {
-    stroke: colors.primary,
-    strokeWidth: 2,
+  // 3: the dots, and the path they leave a little stronger.
+  dots: {
+    stroke: colors.mint,
+    strokeWidth: 5,
+    filter: `drop-shadow(0 0 3px color-mix(in oklab, ${colors.mint} 70%, transparent))`,
+  },
+  dotsPath: {
+    stroke: `color-mix(in oklab, ${colors.mintDeep} 30%, transparent)`,
+    strokeWidth: 1.5,
+  },
+  // 4: a pale rail and the thin core that fills it.
+  rail: {
+    stroke: `color-mix(in oklab, ${colors.mint} 24%, transparent)`,
+    strokeWidth: 6,
+    transitionProperty: "opacity",
+    transitionDuration: { default: "250ms", [media.reducedMotion]: "0s" },
+    transitionTimingFunction: motion.easeOut,
+  },
+  railCore: {
+    stroke: `color-mix(in oklab, ${colors.mintDeep} 45%, ${colors.mint})`,
+    strokeWidth: 1.5,
+  },
+  // 5: a port lit at a line's end.
+  // A halo round the card's own port, which sits over it.
+  port: {
+    fill: `color-mix(in oklab, ${colors.mint} 45%, transparent)`,
+    stroke: colors.mint,
+    strokeWidth: 1,
+    transformBox: "fill-box",
+    transformOrigin: "center",
+    animationName: { default: portOn, [media.reducedMotion]: "none" },
+    animationDuration: "300ms",
+    animationTimingFunction: motion.easeOut,
+    animationFillMode: "both",
+    filter: `drop-shadow(0 0 4px color-mix(in oklab, ${colors.mint} 60%, transparent))`,
   },
   summary: {
     position: "absolute",
@@ -208,19 +232,16 @@ const styles = stylex.create({
   check: { color: colors.success, display: "inline-flex" },
 });
 
-/** A card's styles for how it stands in the run, in `look`. */
-export const runStyleOf = (state: CardState, look: RunLook) => {
+/** A card's styles for how it stands in the run. */
+export const runStyleOf = (state: CardState) => {
   const by = {
-    waiting: [look === "c" && styles.waitingDim],
-    skipped: [styles.skipped],
-    failed: [styles.failed],
-    running: [
-      look === "a" && styles.glowOnce,
-      look === "c" && styles.focusRunning,
-    ],
-    done: [look === "a" && styles.doneLight, look === "b" && styles.doneSolid],
+    waiting: styles.waitingDim,
+    skipped: styles.skipped,
+    failed: styles.failed,
+    running: styles.running,
+    done: null,
   };
-  return [styles.card, ...by[state.kind]];
+  return [styles.card, by[state.kind]];
 };
 
 /** How long a step took, as a person reads it: milliseconds under a second, seconds from there. */
@@ -269,81 +290,166 @@ export const RunPill = ({ state }: { state: CardState }) => {
   );
 };
 
-/** A rounded rectangle round a card, from its top's middle clockwise, for an edge that fills. */
-const edgeOf = (card: BoardCard) => {
-  const left = card.x - CARD_W / 2;
-  const right = card.x + CARD_W / 2;
-  const top = card.y;
-  const bottom = card.y + CARD_H;
-  const r = CARD_RADIUS;
-  return [
-    `M ${String(card.x)} ${String(top)}`,
-    `H ${String(right - r)}`,
-    `Q ${String(right)} ${String(top)} ${String(right)} ${String(top + r)}`,
-    `V ${String(bottom - r)}`,
-    `Q ${String(right)} ${String(bottom)} ${String(right - r)} ${String(bottom)}`,
-    `H ${String(left + r)}`,
-    `Q ${String(left)} ${String(bottom)} ${String(left)} ${String(bottom - r)}`,
-    `V ${String(top + r)}`,
-    `Q ${String(left)} ${String(top)} ${String(left + r)} ${String(top)}`,
-    "Z",
-  ].join(" ");
-};
+/** The share of a line that `share` of its time has drawn, eased out. */
+const drawnTo = (share: number) => easeOut(share);
 
-/** What a line shows of the run in the light look: the beam on its way, then a faint trail. */
-const LightLine = ({ d, share }: { d: string; share: number }) => {
-  if (share >= 1) {
-    return (
-      <path d={d} pathLength={1} {...stylex.props(styles.path, styles.trail)} />
-    );
-  }
-  // The beam runs from just before the line's start to its end, eased out.
-  const at = easeOut(share) * (1 + BEAM);
-  return (
-    <path
-      d={d}
-      pathLength={1}
-      strokeDasharray={`${String(BEAM)} ${String(2)}`}
-      strokeDashoffset={BEAM - at}
-      {...stylex.props(styles.path, styles.beam)}
-    />
-  );
-};
-
-/** What a line shows of the run in the fill and focus looks: the brand's tone, as far as the run has come. */
-const FillLine = ({
+/** A path drawn from its start as far as `to` of its length. */
+const Reveal = ({
   d,
-  share,
-  look,
+  to,
+  style,
 }: {
   d: string;
-  share: number;
-  look: RunLook;
+  to: number;
+  style: stylex.StyleXStyles;
 }) => (
   <path
     d={d}
     pathLength={1}
     strokeDasharray="1 1"
-    strokeDashoffset={1 - easeOut(share)}
-    {...stylex.props(styles.path, look === "c" ? styles.lit : styles.fill)}
+    strokeDashoffset={1 - to}
+    {...stylex.props(styles.path, style)}
   />
 );
 
-/** The run drawn over the lines: what moves along them, and the fill look's card edges. */
+/** A short stretch of a path, ending at `at` of its length: a head or a beam. */
+const Stretch = ({
+  d,
+  at,
+  long,
+  style,
+}: {
+  d: string;
+  at: number;
+  long: number;
+  style: stylex.StyleXStyles;
+}) => (
+  <path
+    d={d}
+    pathLength={1}
+    strokeDasharray={`${String(long)} 3`}
+    strokeDashoffset={long - at}
+    {...stylex.props(styles.path, style)}
+  />
+);
+
+/** 1: the path tints in behind a brighter head. */
+const TintLine = ({ d, share }: { d: string; share: number }) => {
+  const to = drawnTo(share);
+  return (
+    <>
+      <Reveal d={d} style={styles.tint} to={to} />
+      {share < 1 ? (
+        <Stretch
+          at={to}
+          d={d}
+          long={Math.min(HEAD, to)}
+          style={styles.tintHead}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/** 2: a beam runs the line once and leaves it lit, as glass. */
+const GlassLine = ({ d, share }: { d: string; share: number }) => {
+  // The beam runs from just before the line's start to just past its end.
+  const at = drawnTo(share) * (1 + BEAM);
+  const lit = Math.min(1, at);
+  return (
+    <>
+      <Reveal d={d} style={styles.glassGlow} to={lit} />
+      <Reveal d={d} style={styles.glassCore} to={lit} />
+      {share < 1 ? (
+        <Stretch at={at} d={d} long={BEAM} style={styles.beam} />
+      ) : null}
+    </>
+  );
+};
+
+/** 3: a few dots ride the line once and fade as they arrive. */
+const DotsLine = ({ d, share }: { d: string; share: number }) => {
+  const to = drawnTo(share);
+  const pattern = [
+    ...Array.from({ length: DOTS - 1 }, () => `0 ${String(DOT_GAP)}`),
+    "0 3",
+  ].join(" ");
+  const lead = (DOTS - 1) * DOT_GAP;
+  return (
+    <>
+      <Reveal d={d} style={styles.dotsPath} to={to} />
+      {share < 1 ? (
+        <path
+          d={d}
+          opacity={Math.min(1, (1 - share) * 4)}
+          pathLength={1}
+          strokeDasharray={pattern}
+          strokeDashoffset={lead - to}
+          {...stylex.props(styles.path, styles.dots)}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/** 4: a pale rail the line's length, filled by a thin core. */
+const RailLine = ({ d, share }: { d: string; share: number }) => (
+  <>
+    <path d={d} {...stylex.props(styles.path, styles.rail)} />
+    <Reveal d={d} style={styles.railCore} to={drawnTo(share)} />
+  </>
+);
+
+/** A path's two ends, from its first and last points. */
+const endsOf = (d: string): [[number, number], [number, number]] => {
+  const figures = (d.match(/-?\d+(?:\.\d+)?/gu) ?? []).map(Number);
+  const at = (index: number) => figures.at(index) ?? 0;
+  return [
+    [at(0), at(1)],
+    [at(-2), at(-1)],
+  ];
+};
+
+/** 5: the line keeps its tone; the ports at its ends light, the start as the run leaves, the end as it arrives. */
+const PortsLine = ({ d, share }: { d: string; share: number }) => {
+  const [start, end] = endsOf(d);
+  return (
+    <>
+      <circle
+        cx={start[0]}
+        cy={start[1]}
+        r={7}
+        {...stylex.props(styles.port)}
+      />
+      {share >= 1 ? (
+        <circle cx={end[0]} cy={end[1]} r={7} {...stylex.props(styles.port)} />
+      ) : null}
+    </>
+  );
+};
+
+const LINE_PARTS = {
+  1: TintLine,
+  2: GlassLine,
+  3: DotsLine,
+  4: RailLine,
+  5: PortsLine,
+};
+
+/** The run drawn over the lines it has reached, in treatment `line`. */
 export const RunLayer = ({
   drawn,
-  cards,
   script,
   time,
-  look,
+  line,
 }: {
   drawn: { link: Link; d: string }[];
-  cards: BoardCard[];
   script: RunScript;
   time: number;
-  look: RunLook;
+  line: RunLine;
 }) => {
   const reduced = still();
+  const Part = LINE_PARTS[line];
   return (
     <svg aria-hidden="true" {...stylex.props(styles.svg)}>
       {drawn.map(({ link, d }) => {
@@ -351,41 +457,17 @@ export const RunLayer = ({
         if (at === null || at.skipped) {
           return null;
         }
-        const share = reduced ? 1 : at.share;
-        return look === "a" ? (
-          <LightLine d={d} key={link.id} share={share} />
-        ) : (
-          <FillLine d={d} key={link.id} look={look} share={share} />
-        );
+        return <Part d={d} key={link.id} share={reduced ? 1 : at.share} />;
       })}
-      {look === "b"
-        ? cards.map((card) => {
-            const state = cardAt(script, card.id, time);
-            if (state.kind !== "running") {
-              return null;
-            }
-            return (
-              <path
-                d={edgeOf(card)}
-                key={card.id}
-                pathLength={1}
-                strokeDasharray="1 1"
-                strokeDashoffset={1 - (reduced ? 1 : easeOut(state.share))}
-                {...stylex.props(styles.path, styles.edge)}
-              />
-            );
-          })
-        : null}
     </svg>
   );
 };
 
-/** The lines a run fades back: those of a lane it skipped, and in the focus look those it has not reached. */
+/** The lines a run fades back: those it has not reached, and those of a lane it skipped. */
 export const fadedOf = (
   links: Link[],
   script: RunScript | null,
-  time: number | null,
-  look: RunLook
+  time: number | null
 ): Set<string> => {
   const faded = new Set<string>();
   if (script === null || time === null) {
@@ -393,14 +475,14 @@ export const fadedOf = (
   }
   for (const link of links) {
     const at = lineAt(script, link.id, time);
-    if (at?.skipped === true || (look === "c" && at === null)) {
+    if (at === null || at.skipped) {
       faded.add(link.id);
     }
   }
   return faded;
 };
 
-/** The close of a run in the focus look: how long it took, how many steps ran, how many it skipped. */
+/** The close of a run: how long it took, how many steps ran, how many it skipped. */
 export const RunSummary = ({ script }: { script: RunScript }) => {
   const { t, i18n } = useLingui();
   // The trigger starts the run; it is not one of its steps.
