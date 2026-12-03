@@ -514,14 +514,14 @@ const readsBack = async (
           const rows = [
             ...log.querySelectorAll<HTMLElement>("[data-message-id]"),
           ];
-          // What the reader reads, never a row beside it (a day line,
-          // MessageScrollerItem's `aside`), which a page that comes in
-          // under it moves up with what is above.
+          // A message's row (a question or an answer), what the reader
+          // reads: never a day line, which a page of its day that comes in
+          // under it leaves where it is.
           const row =
             asked.id === null
               ? rows.find(
                   (each) =>
-                    each.dataset.aside === undefined &&
+                    each.querySelector("article") !== null &&
                     each.getBoundingClientRect().bottom > top + 40
                 )
               : rows.find((each) => each.dataset.messageId === asked.id);
@@ -591,10 +591,10 @@ const readsBack = async (
     const read = () => {
       const { top } = log.getBoundingClientRect();
       const rows = [...log.querySelectorAll<HTMLElement>("[data-message-id]")];
-      // The first row read in view, never one beside it (above).
+      // The first message's row in view, never a day line's (above).
       const row = rows.find(
         (each) =>
-          each.dataset.aside === undefined &&
+          each.querySelector("article") !== null &&
           each.getBoundingClientRect().top >= top
       );
       return {
@@ -701,33 +701,35 @@ test("a person opens a long chat on its newest messages, and scrolls back to its
   await readsBack(pageOf, user, chatId, turns);
 });
 
-test("a person reads a long chat that started on an earlier day back to its first, across the day it changed, each earlier page coming in with nothing on the screen moving", async ({
-  pageOf,
-}) => {
-  test.setTimeout(150_000);
+/**
+ * A chat of 45 questions (three pages: the one it opens on, the one at its
+ * very top, and one more) of `user`, seeded through the product's storage
+ * (seeded-chats.ts): its first `fromYesterday` minutes after yesterday
+ * began, where the reader is, and one every six minutes on; its last
+ * asked today, so it can be marked read. Read back to its first
+ * (`readsBack`).
+ */
+const readsBackFrom = async (
+  pageOf: (person: Person) => Promise<Page>,
+  fromYesterday: number
+): Promise<void> => {
   const { user } = peopleIn("chat");
-  // Three pages of it: the one it opens on, the one at its very top, and one more.
   const turns = 45;
   const { core, api } = apiOf(user);
   let chatId = "";
   try {
-    // Its first question an hour and a half before the day before
-    // yesterday ended, where the reader is, and one every six minutes on,
-    // over the day it changed; its last today. So a day line stands over
-    // its first message read, another where the day changed, and Today
-    // over its last.
     const page = await pageOf(user);
-    const start = await page.evaluate(() => {
+    const start = await page.evaluate((minutes) => {
       const now = new Date();
       return (
         new Date(
           now.getFullYear(),
           now.getMonth(),
           now.getDate() - 1
-        ).getTime() -
-        90 * 60_000
+        ).getTime() +
+        minutes * 60_000
       );
-    });
+    }, fromYesterday);
     await page.close();
     chatId = await chatFrom(
       api,
@@ -752,6 +754,26 @@ test("a person reads a long chat that started on an earlier day back to its firs
     core[Symbol.dispose]();
   }
   await readsBack(pageOf, user, chatId, turns);
+};
+
+test("a person reads a long chat from yesterday back to its first, each earlier page of that day coming in under its day line with nothing on the screen moving", async ({
+  pageOf,
+}) => {
+  test.setTimeout(150_000);
+  // From 08:00 yesterday, all of it before today on one day: the day line
+  // over the first message loaded stays first as each earlier page of its
+  // day comes in under it.
+  await readsBackFrom(pageOf, 8 * 60);
+});
+
+test("a person reads a long chat that started the day before yesterday back to its first, across the day it changed, each earlier page coming in with nothing on the screen moving", async ({
+  pageOf,
+}) => {
+  test.setTimeout(150_000);
+  // From 22:30 the day before yesterday, over midnight: a page that comes
+  // in brings the earlier day's line with it, above the day line that was
+  // first.
+  await readsBackFrom(pageOf, -90);
 });
 
 test("a person opens a chat begun on an earlier day whose new answer fits the window, lands at its end, and follows the next answer as it comes", async ({
