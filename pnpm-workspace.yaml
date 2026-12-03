@@ -114,6 +114,9 @@ catalog:
   # A mutation's seeded randomness, in its isolate (the SDK's runner):
   # ChaCha20's keystream from the seed its receipt keeps.
   "@noble/ciphers": 2.4.0
+  # The digest a kept Loader isolate's name ends in (shared's
+  # quiet-loader.ts): synchronous, as a Loader's `get` takes its name.
+  "@noble/hashes": 2.4.0
   # The type of each static file the admin uploads for a release: the
   # library Wrangler types its uploads with, so a client's assets are
   # served as `wrangler deploy` would serve them.

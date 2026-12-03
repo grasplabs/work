@@ -1,3 +1,6 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+
 import { appErrorDetailsBytes } from "./apps.ts";
 import {
   capturedModules,
@@ -945,6 +948,46 @@ const quietCode = <Code extends QuietableCode>(
   };
 };
 
+/**
+ * Every source `quietCode` adds to an isolate, made for one fixed main
+ * module: the quiet module in each of its forms, the built-ins module and
+ * the wrapper of each kind. What else varies in them (module names, the
+ * entrypoint, which form) follows from the code and the entrypoint, which
+ * the name already covers.
+ */
+const wrapperSources = (): string[] => {
+  const main = "main.js";
+  const quiet = [false, true].flatMap((nodejsCompat) =>
+    [false, true].map((keepConsole) =>
+      Object.values(
+        quietModules(main, { [main]: "" }, { nodejsCompat, keepConsole })
+      ).join("\0")
+    )
+  );
+  const entries = (["entrypoint", "durableObject"] as const).map((kind) =>
+    entrySource(main, builtinsModule, "Entry", kind)
+  );
+  return [...quiet, builtinsSource, ...entries];
+};
+
+/** The digest of `wrapperSources`, made once an isolate first names one. */
+let wrapperDigest: string | undefined;
+
+/**
+ * The digest a kept isolate's name carries of what `quietLoader` adds to
+ * its code: a Loader keeps serving a warm isolate's old code under an
+ * unchanged name, so a release that changes the wrapper must change every
+ * name, whatever the caller names. Synchronous, as a Loader's `get` takes
+ * its name; text, never a promise, so nothing of one request's I/O is
+ * kept for another.
+ */
+const wrapperDigestOf = (): string => {
+  wrapperDigest ??= bytesToHex(
+    sha256(new TextEncoder().encode(wrapperSources().join("\0\0")))
+  ).slice(0, 16);
+  return wrapperDigest;
+};
+
 /** What `quietLoader` needs of a Loader's stub of an isolate. */
 export interface QuietableStub {
   readonly getEntrypoint: (name?: string, options?: never) => unknown;
@@ -1022,7 +1065,9 @@ export const capturedCode = <Code extends QuietableCode>(code: Code): Code => {
  * entrypoint's thrown errors crossing as values, unless it has a tail (see
  * the header). Core and connect read their `LOADER` through this, so no
  * isolate either loads prints to the deployment's logs. An isolate `get`
- * caches is cached per entrypoint: its wrapper main is that entrypoint's.
+ * caches is cached per entrypoint, as its wrapper main is that
+ * entrypoint's, and under a name that carries the wrapper's digest
+ * (`wrapperDigestOf`): the caller's name covers its own code only.
  *
  * A Durable Object class (an App's server object, the only one core or
  * connect loads) is wrapped as an entrypoint's class is (`entrySource`):
@@ -1045,13 +1090,17 @@ export const quietLoader = <
     quietStub(
       (entrypoint) =>
         loader.get(
-          name === null ? null : `${name}\u0000quiet:${entrypoint}`,
+          name === null
+            ? null
+            : `${name}\u0000quiet-${wrapperDigestOf()}:${entrypoint}`,
           async () => quietCode(await getCode(), entrypoint)
         ),
       (className) =>
         loader
           .get(
-            name === null ? null : `${name}\u0000quiet-class:${className}`,
+            name === null
+              ? null
+              : `${name}\u0000quiet-class-${wrapperDigestOf()}:${className}`,
             async () =>
               quietCode(
                 await getCode(),

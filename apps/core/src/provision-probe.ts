@@ -121,10 +121,13 @@ const registration = async (
  * nothing: no env, no network. Only a call proves the sandbox runs code:
  * a bound `LOADER` can still refuse to (Dynamic Workers off for the
  * account, the sandbox's limits refused), and on-prem the host is a
- * process of its own that may be down. The code never changes within a
- * release and keeps nothing, so the Loader keeps it (`kept`): the admin's
- * probes, a few for every deploy, reach one isolate, billed once a day,
- * not one each.
+ * process of its own that may be down. The code keeps nothing, so the
+ * Loader keeps its isolate (`kept`): the admin's probes, a few for every
+ * deploy, reach one isolate, billed once a day, not one each. Only a cold
+ * start proves that loading works: a probe that reaches the warm isolate
+ * proves the Loader answers and that this code loaded once, under a name
+ * that changes with any of the code it is handed (sandboxed.ts, and
+ * shared's quiet-loader.ts).
  */
 const sandboxProbe = {
   kept: "probe",
