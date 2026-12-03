@@ -302,7 +302,7 @@ describe("changes to Stable, by one staff member", () => {
     await moveStable(first);
     const second = await onBeta("feat(chat): second");
     const third = await onBeta("feat(chat): third");
-    const other = { email: "other@grasp.test", sub: "sub-other" };
+    const other = { email: "other@grasp.test" };
 
     const refusals = await Promise.all([
       refusalOf(

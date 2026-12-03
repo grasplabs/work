@@ -2210,8 +2210,15 @@
     {
       "idx": 315,
       "version": "6",
-      "when": 1796256351748,
-      "tag": "0315_app_tool_classes_dropped",
+      "when": 1796258764977,
+      "tag": "0315_release_leftovers_removed",
+      "breakpoints": true
+    },
+    {
+      "idx": 316,
+      "version": "6",
+      "when": 1796272131221,
+      "tag": "0316_app_tool_classes_dropped",
       "breakpoints": true
     }
   ]

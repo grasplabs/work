@@ -120,10 +120,10 @@ export type StoredFile = [
 
 /**
  * A stored package's index: its package.json; each file of its code; the
- * paths of its other files, its declaration files among them, which a
- * build never reads but names when an import reaches one; and the
- * `sideEffects` of each nested package.json, by its folder (`null` where
- * it has none, or can't be read).
+ * paths of its other files but its declaration files (which only its
+ * types section lists), which a build never reads but names when an
+ * import reaches one; and the `sideEffects` of each nested package.json,
+ * by its folder (`null` where it has none, or can't be read).
  */
 export interface StoredIndex {
   manifest: Record<string, unknown>;
@@ -305,8 +305,9 @@ const nameSearch = (
 /**
  * The declaration files a version stores, held as the tarball gives them
  * until its code is in; once they pass `packageLimits.typesBytes`, none
- * is held (`within` false). Each is among the version's other files in
- * its index either way, as any file a build never reads.
+ * is held (`within` false). None is in the index of its code, which a
+ * build reads: a package's declaration files alone (@mui/icons-material
+ * 9.6.0's, 43,004 of them) would take it past `packageLimits.indexBytes`.
  */
 const declarationsOf = () => {
   const held: [path: string, bytes: Uint8Array][] = [];
@@ -429,11 +430,13 @@ export const storeTarball = async (
     })) {
       const { path } = file;
       const manifestFile = isManifest(path);
+      if (isDeclaration(path)) {
+        await declarations.take(path, file.size, file.body);
+        continue;
+      }
       if (!isCode(path)) {
         index.others.push(path);
-        await (isDeclaration(path)
-          ? declarations.take(path, file.size, file.body)
-          : drained(file.body));
+        await drained(file.body);
         continue;
       }
       holdsCode ||= !manifestFile;

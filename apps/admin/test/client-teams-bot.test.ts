@@ -16,8 +16,8 @@ import { z } from "zod";
 import {
   fetchClientSetup,
   fetchTeamsPackageFn,
-  setTeamsBotFn,
-} from "../src/clients/functions.ts";
+} from "../src/admin/deployer-reads.ts";
+import { setTeamsBotFn } from "../src/clients/functions.ts";
 import { setSealedSecret, setTeamsBot } from "../src/clients/settings.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { auditEvents, clients } from "../src/db/schema.ts";
@@ -42,8 +42,8 @@ const cloudflare = mockCloudflareApi(token);
 mockAccess();
 
 const db = adminDatabase(env.DB);
-const setup = { email: "setup@grasp.test", sub: "sub-setup" };
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const setup = { email: "setup@grasp.test" };
+const staff = { email: "ops@grasp.test" };
 
 /** A bot as Entra shows one: a fresh app id, in a fresh tenant. */
 const newBot = () => ({

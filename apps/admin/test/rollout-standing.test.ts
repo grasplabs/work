@@ -1,17 +1,19 @@
+import type {
+  DeployStep,
+  MaintenanceWindow,
+  Rollout,
+  RolloutProgress,
+} from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it } from "vite-plus/test";
 
 import { clientWords, rolloutWords } from "../src/admin/rollout-words.ts";
 import { deployLengthOf } from "../src/rollout/deploy-length.ts";
 import { currentOf, planPass } from "../src/rollout/plan.ts";
-import type { Rollout } from "../src/rollout/plan.ts";
 import { channelView } from "../src/rollout/progress.ts";
 import type {
-  DeployStep,
-  RolloutProgress,
   StatusOrganization,
   StatusRead,
 } from "../src/rollout/progress.ts";
-import type { MaintenanceWindow } from "../src/rollout/windows.ts";
 
 // Where an organization stands, said three ways: its row's words, the
 // rollout's counts and the line of who it leaves out, and what the pass

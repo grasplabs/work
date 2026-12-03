@@ -1,11 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  deploySecrets,
-  MissingStoreSecretError,
-  usualHostsOf,
-} from "../src/deploy/context.ts";
+import { deploySecrets, usualHostsOf } from "../src/deploy/context.ts";
+import { MissingStoreSecretError } from "../src/secrets-store.ts";
 import {
   emptyStoreSecret,
   setStoreSecret,

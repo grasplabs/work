@@ -1,3 +1,17 @@
+import "@tanstack/react-start/server-only";
+import type {
+  Readiness,
+  ReadinessCheck,
+} from "@grasp-os/shared/deployer/platform";
+import {
+  clientDomain as stageDomain,
+  clientsNamespace,
+  platformAccountId,
+  stageNamed,
+} from "@grasp-os/shared/names";
+import { count, desc } from "drizzle-orm";
+import { z } from "zod";
+
 /**
  * Platform's Readiness: whether this admin can onboard an organization
  * now, one check a line, each with a plain status and what to do next.
@@ -9,61 +23,13 @@
  * Nothing secret leaves here: a secret is named, never its value, and an
  * API failure is its code.
  */
-import {
-  clientDomain as stageDomain,
-  clientsNamespace,
-  platformAccountId,
-  stageNamed,
-} from "@grasp-os/shared/names";
-import { createServerFn } from "@tanstack/react-start";
-import { env } from "cloudflare:workers";
-import { count, desc } from "drizzle-orm";
-import { z } from "zod";
-
+import { clientDomain } from "../client-domain.ts";
 import { adminDatabase } from "../db/act.ts";
 import { releases } from "../db/schema.ts";
-import {
-  clientDomain,
-  deployerApi,
-  ifStored,
-  storeSecret,
-} from "../deploy/context.ts";
-import { errorCode } from "../deploy/errors.ts";
 import { importFailures } from "../releases/queries.ts";
-
-/**
- * How a check stands:
- * - `ready`: nothing to do;
- * - `blocked`: something to fix before an organization can be onboarded
- *   (or, for an optional check, before that feature works);
- * - `waiting`: it can't be checked until a line above it is ready;
- * - `not_configured`: an optional feature that isn't set up.
- */
-export type CheckStatus = "ready" | "blocked" | "waiting" | "not_configured";
-
-/** Where a check's next step is done in the admin, when it's done there. */
-export type CheckLink = "releases" | "organizations";
-
-/** One line of the checklist. */
-export interface ReadinessCheck {
-  id: string;
-  title: string;
-  /** Whether onboarding an organization needs it; an optional one is a feature. */
-  required: boolean;
-  status: CheckStatus;
-  /** What stands, in plain words, then what to do next when there's something to do. */
-  words: string;
-  link?: CheckLink;
-}
-
-/** The checklist, and whether every required line is ready. */
-export interface Readiness {
-  checks: ReadinessCheck[];
-  /** The required lines that aren't ready. */
-  blocking: number;
-  /** Releases that didn't import and are tried again: told on Home's banner too. */
-  importFailures: number;
-}
+import { ifStored, storeSecret } from "../secrets-store.ts";
+import { deployerApi } from "./context.ts";
+import { errorCode } from "./errors.ts";
 
 /** A step that ends at Deploy platform, for a var in apps/admin/wrangler.jsonc. */
 const varStep = (names: string): string =>
@@ -382,7 +348,7 @@ const composioCheck = async (
 };
 
 /** The checklist, as this admin stands now. */
-const readinessOf = async (envOf: Env): Promise<Readiness> => {
+export const readinessOf = async (envOf: Env): Promise<Readiness> => {
   const db = adminDatabase(envOf.DB);
   const [[imported], failed, newestId, missing] = await Promise.all([
     db.select({ n: count() }).from(releases),
@@ -411,8 +377,3 @@ const readinessOf = async (envOf: Env): Promise<Readiness> => {
     importFailures: failed.length,
   };
 };
-
-/** Platform's Readiness, as this admin stands now. */
-export const fetchReadiness = createServerFn({ method: "GET" }).handler(
-  async () => await readinessOf(env)
-);

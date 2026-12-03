@@ -47,6 +47,7 @@ import {
   authCall,
   localD1,
   localObject,
+  localObjectFile,
   sessionOf,
   signInAs,
 } from "./seed/local.ts";
@@ -720,7 +721,8 @@ const seedChats = async (
     await confirmAnsweredBy(api, chat);
     // A chat as a page starts one, here by a file attached under its
     // start (`ChatStart`), which finds the chat's own object to write the
-    // transcript into, and is taken out again.
+    // transcript into before anything opens its pi, and is taken out
+    // again.
     const id = crypto.randomUUID();
     const key = crypto.randomUUID();
     // oxlint-disable-next-line no-await-in-loop -- one chat at a time
@@ -731,12 +733,12 @@ const seedChats = async (
       { key, title: chat.title }
     );
     const start = now - chat.hoursAgo * 3_600_000;
-    const own = localObject("ChatSession", "files", file.id);
-    try {
-      writeTranscript(own, chat, start);
-    } finally {
-      own.close();
-    }
+    // oxlint-disable-next-line no-await-in-loop -- one chat at a time
+    await writeTranscript(
+      localObjectFile("ChatSession", "files", file.id),
+      chat,
+      start
+    );
     // oxlint-disable-next-line no-await-in-loop -- one chat at a time
     await api.chats.removeFile(id, file.id);
     const workspace = localObject("Workspace", "chats", id);

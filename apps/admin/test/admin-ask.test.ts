@@ -21,7 +21,7 @@ import { emptyStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 // outside system, faked here by its Responses API's stream.
 
 const db = adminDatabase(env.DB);
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const staff = { email: "ops@grasp.test" };
 
 /** Where Grasp's key may send a question: OpenAI's EU data residency host. */
 const responsesUrl = "https://eu.api.openai.com/v1/responses";

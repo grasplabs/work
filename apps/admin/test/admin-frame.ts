@@ -24,7 +24,7 @@ export const db = adminDatabase(env.DB);
 export const tags = /<[^>]*>/gu;
 export const spaces = /\s+/gu;
 
-export const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+export const staff = { email: "ops@grasp.test" };
 
 /** A client recorded as `status`, its core on the fake. */
 export const recordClient = async (

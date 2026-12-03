@@ -79,7 +79,7 @@ const wranglerBinary = path.join(
   "../node_modules/.bin/wrangler"
 );
 
-/** The test Worker, bundled as Wrangler bundles core, in a directory of its own. */
+/** The test Worker, bundled by Wrangler's dry run, in a directory of its own. */
 const bundle = (): string => {
   const dir = tempDir();
   const config = path.join(dir, "wrangler.json");

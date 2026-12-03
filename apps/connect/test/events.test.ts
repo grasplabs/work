@@ -1063,7 +1063,7 @@ describe("connector events", () => {
     expect({
       named: new Set(
         reads
-          .filter(({ action }) => action === "connection.events.read")
+          .filter(({ action }) => action.startsWith("connection.events.read"))
           .flatMap(({ provenance }) => provenance)
       ).size,
       events: events.length,

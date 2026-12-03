@@ -235,9 +235,7 @@ describe("a chat outside its Workspace object", () => {
         "run_chat_sources",
       ],
       withoutWorkspace: [],
-      // Moves onto the ref in the release after this one: the release
-      // before upserts on it (chat-audiences.ts `keepAudience`).
-      byIdAlone: ["chat_audiences chat_id"],
+      byIdAlone: [],
     });
     // A chat kept in JSON keeps both halves of its ref, and every read of
     // one matches both (`chatPackageRequests`): an agent's request names

@@ -1,3 +1,4 @@
+import type { Readiness } from "@grasp-os/shared/deployer/platform";
 import { sidebarStateScript } from "@grasp-os/ui/components/sidebar";
 import { I18nProvider } from "@grasp-os/ui/lib/i18n";
 import {
@@ -7,14 +8,13 @@ import {
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { fetchClientGrid, fetchReadiness } from "../admin/deployer-reads.ts";
 import { FrameFailure } from "../admin/failure.tsx";
 import { AdminFrame, FrameLoading, sidebarKey } from "../admin/frame.tsx";
 import { freshMs } from "../admin/org-reads.ts";
 import type { OrgReads } from "../admin/org-reads.ts";
-import { fetchReadiness } from "../admin/readiness.ts";
-import type { Readiness } from "../admin/readiness.ts";
 import { fetchStaff } from "../admin/staff-functions.ts";
-import { fetchClientGrid, fetchClientSummaries } from "../clients/functions.ts";
+import { fetchClientSummaries } from "../clients/org-functions.ts";
 import type { ClientSummary } from "../clients/summary.ts";
 
 import styles from "../styles.css?url";

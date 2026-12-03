@@ -12,10 +12,10 @@ import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 
 import type { Billing } from "../billing/billing.ts";
 import type { ClientAdmin } from "../clients/admin.ts";
-import type { GridRow } from "../clients/grid.ts";
 
 /** One organization: the client as the admin reads it, and its view when its core answered. */
 export interface Organization {

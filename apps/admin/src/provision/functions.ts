@@ -4,24 +4,19 @@
  * member the request comes from, and answers a refusal as its code
  * (`ProvisionErrorCode`), which the page words; anything else fails.
  */
+import type { ProvisionErrorCode } from "@grasp-os/shared/deployer/hosting";
 import { log } from "@grasp-os/shared/log";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
+import { clearOrgLinks } from "../admin/org-links.ts";
+import { setAttioCompany } from "../crm/link.ts";
 import { adminDatabase } from "../db/act.ts";
-import { clientDomain } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { provisionIfReady } from "../hosting/placement.ts";
-import {
-  clientIdAvailability,
-  createClient,
-  provisionInputSchema,
-} from "./control.ts";
+import { createClient, provisionInputSchema } from "./control.ts";
 import { ProvisionError } from "./errors.ts";
-import type { ProvisionErrorCode } from "./errors.ts";
-import { detectSignIn } from "./sign-in-detect.ts";
-import type { DetectedSignIn } from "./sign-in-detect.ts";
 
 /** What adding a client answers: the client, or why it was refused. */
 export type ChangeResult =
@@ -29,45 +24,46 @@ export type ChangeResult =
   | { clientId: null; refused: ProvisionErrorCode };
 
 /**
- * What the create page needs before anything is typed: the domain every
- * organization's web address ends in, `<id>.<domain>`; null while the
- * admin has none.
- */
-export const fetchCreateOptions = createServerFn({ method: "GET" }).handler(
-  () => ({ clientDomain: clientDomain(env) })
-);
-
-/** Whether a web address can be a new organization's: why not, or null. */
-export const checkClientIdFn = createServerFn({ method: "GET" })
-  .validator(z.object({ clientId: z.string().max(100) }))
-  .handler(
-    async ({ data }) =>
-      await clientIdAvailability(adminDatabase(env.DB), data.clientId)
-  );
-
-/** How a company's people sign in, found from its email domain (`detectSignIn`). */
-export const detectSignInFn = createServerFn({ method: "GET" })
-  .validator(z.object({ domain: z.string().max(253) }))
-  .handler(
-    async ({ data }): Promise<DetectedSignIn> => await detectSignIn(data.domain)
-  );
-
-/**
  * Adds a client, then starts its provisioning at once when nothing keeps
  * it (`provisionIfReady`): its Setup then shows it going, or exactly why
  * it hasn't started.
  */
 export const startClient = createServerFn({ method: "POST" })
-  .validator(provisionInputSchema)
+  .validator(
+    provisionInputSchema.extend({
+      /**
+       * Its company in Grasp's Attio, when it starts from a deal won there:
+       * the record's id, linked as Details links one (src/crm/link.ts).
+       */
+      attioCompanyId: z.string().trim().toLowerCase().pipe(z.uuid()).optional(),
+    })
+  )
   .handler(async ({ data, context }): Promise<ChangeResult> => {
+    const { attioCompanyId, ...create } = data;
     let clientId: string;
     try {
-      clientId = await createClient(env, context.staff, data);
+      clientId = await createClient(env, context.staff, create);
     } catch (error) {
       if (error instanceof ProvisionError) {
         return { clientId: null, refused: error.code };
       }
       throw error;
+    }
+    // Before it links anything: it starts with no links.
+    await clearOrgLinks(adminDatabase(env.DB), clientId);
+    if (attioCompanyId !== undefined) {
+      try {
+        await setAttioCompany(env, context.staff, {
+          clientId,
+          recordId: attioCompanyId,
+        });
+      } catch (error) {
+        // Added all the same: its Details link it again.
+        log.error("client.attio_not_linked", {
+          clientId,
+          error: errorCode(error),
+        });
+      }
     }
     try {
       await provisionIfReady(env, context.staff, clientId);

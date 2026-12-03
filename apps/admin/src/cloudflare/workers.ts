@@ -389,16 +389,6 @@ export const uploadTargetAssets = async (
   return completion;
 };
 
-/** One of a Worker's deployments, as Cloudflare names its versions. */
-const deploymentSchema = z.object({
-  id: z.string(),
-  created_on: z.string(),
-  versions: z.array(
-    z.object({ version_id: z.string(), percentage: z.number() })
-  ),
-});
-export type WorkerDeployment = z.infer<typeof deploymentSchema>;
-
 /** A Worker secret. */
 export interface Secret {
   name: string;

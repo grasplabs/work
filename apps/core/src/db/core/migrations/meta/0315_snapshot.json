@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8a45452a-7906-461c-9f10-87f112debda6",
+  "id": "6923c447-520e-4d6e-a628-fd4e0953b7f0",
   "prevId": "1a6c8588-2b94-4393-96b3-850cf22d7b82",
   "tables": {
     "access_revocations": {
@@ -1965,6 +1965,67 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "app_tool_classes": {
+      "name": "app_tool_classes",
+      "columns": {
+        "app": {
+          "name": "app",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tool_class": {
+          "name": "tool_class",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "who": {
+          "name": "who",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "teams": {
+          "name": "teams",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "changed_by": {
+          "name": "changed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "app_tool_classes_app_tool_class_pk": {
+          "columns": [
+            "app",
+            "tool_class"
+          ],
+          "name": "app_tool_classes_app_tool_class_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
@@ -4484,15 +4545,15 @@
     "chat_audiences": {
       "name": "chat_audiences",
       "columns": {
-        "chat_id": {
-          "name": "chat_id",
+        "workspace_id": {
+          "name": "workspace_id",
           "type": "text",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "workspace_id": {
-          "name": "workspace_id",
+        "chat_id": {
+          "name": "chat_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -4520,18 +4581,17 @@
           "autoincrement": false
         }
       },
-      "indexes": {
-        "chat_audiences_chat_ref_idx": {
-          "name": "chat_audiences_chat_ref_idx",
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "chat_audiences_workspace_id_chat_id_pk": {
           "columns": [
             "workspace_id",
             "chat_id"
           ],
-          "isUnique": true
+          "name": "chat_audiences_workspace_id_chat_id_pk"
         }
       },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
@@ -11009,13 +11069,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "run_kind": {
-          "name": "run_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
         "step_hash": {
           "name": "step_hash",
           "type": "text",
@@ -11155,16 +11208,6 @@
         }
       },
       "indexes": {
-        "workflow_binding_approvals_active_idx": {
-          "name": "workflow_binding_approvals_active_idx",
-          "columns": [
-            "workflow_resource_id",
-            "reviewed_version",
-            "alias"
-          ],
-          "isUnique": true,
-          "where": "\"workflow_binding_approvals\".\"status\" = 'active'"
-        },
         "workflow_binding_approvals_binding_idx": {
           "name": "workflow_binding_approvals_binding_idx",
           "columns": [

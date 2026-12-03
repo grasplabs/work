@@ -1,4 +1,5 @@
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vite-plus/test";
 
@@ -20,7 +21,6 @@ import {
   toldSnapshot,
 } from "../../test/snapshots.ts";
 import type { ClientAdmin } from "../clients/admin.ts";
-import type { GridRow } from "../clients/grid.ts";
 import type { ClientSummary } from "../clients/summary.ts";
 import type { PlatformSpend } from "./platform-spend-sums.ts";
 

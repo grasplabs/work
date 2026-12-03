@@ -494,7 +494,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // what it was taken over loses one (the store's `#forgetOpinionsOf`).
   "onboarding.opinion_inputs": { erased: "interview" },
   "onboarding.opinion_people": { erased: "interview" },
-  "onboarding.interview_settings": { erased: "interview" },
   // An interview's (`link:<person>`) go with it; an admin's
   // (`admin:<user>`), hashes of what the voice said for them, go with
   // the interview area too (person-erasure.ts).
@@ -895,7 +894,6 @@ export const reviewedPersonColumns: Readonly<
   "onboarding.opinion_backers": ["person"],
   "onboarding.opinion_people": ["person"],
   "onboarding.counted": ["person"],
-  "onboarding.interview_settings": ["person"],
   "onboarding.interview_states": ["person"],
   "onboarding.interviews": ["person"],
   "onboarding.link_codes": ["person"],

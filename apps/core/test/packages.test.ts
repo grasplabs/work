@@ -2039,6 +2039,41 @@ describe("building approved packages", () => {
     });
   });
 
+  it("stores and builds a package whose declaration files alone would pass what a build reads of its file list", async () => {
+    // Declaration files whose names together are past what a build reads
+    // of one package's list of files, each empty, beside one module.
+    const name = named("declared");
+    const entries: Entries = [
+      manifestEntry(name, { type: "module", main: "index.js" }),
+      { path: "package/index.js", content: "export const answer = 42;" },
+    ];
+    for (
+      let at = 0, left = packageLimits.indexBytes + 100_000;
+      left > 0;
+      at += 1
+    ) {
+      const length = Math.min(left, 3_000_000);
+      entries.push(
+        {
+          path: "package/PaxHeader",
+          type: "x",
+          pax: { path: `package/${String(at).padEnd(length - 8, "d")}.d.ts` },
+        },
+        { path: "package/name.d.ts", content: "" }
+      );
+      left -= length;
+    }
+    await publish({ name, version: "1.0.0", entries });
+
+    const { modules, refused } = await builtWhole(name, [name]);
+
+    expect({
+      built: Object.keys(modules),
+      refused,
+      answer: modules[name]?.includes("42"),
+    }).toStrictEqual({ built: [name], refused: {}, answer: true });
+  });
+
   it("refuses every entry once the package indexes a build reads pass what it holds, saying the packages are too large together, never that a build loads too much", async () => {
     // Three packages, each listing one file whose name makes its index
     // nearly 3 MB: within what a version stores, past what one build

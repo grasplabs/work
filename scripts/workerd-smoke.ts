@@ -28,6 +28,7 @@ import { PassThrough } from "node:stream";
 
 import { z } from "zod";
 
+import { bundleCore } from "../apps/core/bundle.ts";
 import { brotliTwinPath } from "../packages/compiler/src/brotli.ts";
 import { compilerAssets, kitFilePath } from "../packages/compiler/src/kit.ts";
 import {
@@ -68,12 +69,10 @@ const knownGaps: KnownGap[] = [];
 const core = path.join(import.meta.dirname, "../apps/core");
 const out = mkdtempSync(path.join(tmpdir(), "grasp-os-workerd-"));
 
-// The same build core's deploy runs, so the bundle below is what ships.
+// The same build and bundle core's release runs, so what's served below
+// is what ships.
 execFileSync("vp", ["run", "build"], { cwd: core, stdio: "inherit" });
-execFileSync("wrangler", ["deploy", "--dry-run", "--outdir", out], {
-  cwd: core,
-  stdio: "inherit",
-});
+await bundleCore(out);
 
 // A port nothing listens on now, picked by the OS and closed again for
 // workerd to take, so no other server answers the health check.
@@ -90,13 +89,13 @@ const freePort = async (): Promise<number> => {
 };
 const PORT = await freePort();
 
-// Durable Object migrations, the Grasp skills and oxc-parse.wasm are
-// bundled next to index.js (`bundledModules`).
+// Core's chunks, its Durable Object migrations, the Grasp skills and
+// oxc-parse.wasm are bundled next to index.js (`bundledModules`).
 const modules = [
   `(name = "index.js", esModule = embed "index.js")`,
   ...bundledModules(out),
 ];
-checkMinified(out);
+await checkMinified(out);
 
 // The on-prem profile's D1 service, and core's D1 migrations for it.
 writeD1Service(out, d1DatabasesOf(coreWranglerConfig));

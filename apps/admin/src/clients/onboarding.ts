@@ -17,7 +17,7 @@ import {
 import type { OnboardingSummary } from "@grasp-os/shared/onboarding-summary";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 
-import type { CoreAddress } from "./core-address.ts";
+import type { CoreAddress } from "../core-address.ts";
 
 const encoder = new TextEncoder();
 
