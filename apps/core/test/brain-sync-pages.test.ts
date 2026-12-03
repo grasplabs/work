@@ -659,7 +659,7 @@ describe("native sync", () => {
   );
 
   it(
-    "logs the reason Google refuses a read for, and nothing of one that isn't a code",
+    "logs the reason Google refuses a read for, a service switched off for Grasp as such, and nothing of a reason that isn't a code",
     setUpTime,
     async () => {
       const [named, worded] = await Promise.all([
@@ -669,7 +669,7 @@ describe("native sync", () => {
       const disabled = await connectDrive(named);
       const hostile = await connectDrive(worded);
       // What Google answers when the client's project hasn't turned on
-      // the API.
+      // the API: no connection fixes that, so it isn't `sync.inactive`.
       await driveHolds(disabled.subject, {
         ...drive(disabled.email, markerOf()),
         refused: {
@@ -709,7 +709,7 @@ describe("native sync", () => {
         warned.flatMap((line) => {
           const read = logLine.safeParse(line).data;
           return read?.connectionId === connectionId &&
-            read.code === "sync.inactive"
+            (read.code === "sync.inactive" || read.code === "sync.service_off")
             ? [{ event: read.event, code: read.code, reason: read.reason }]
             : [];
         });
@@ -724,7 +724,7 @@ describe("native sync", () => {
         named: [
           {
             event: "brain.sync.read_failed",
-            code: "sync.inactive",
+            code: "sync.service_off",
             reason: "accessNotConfigured",
           },
         ],

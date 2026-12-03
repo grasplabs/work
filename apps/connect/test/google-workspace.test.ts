@@ -2178,7 +2178,7 @@ const refusalOf = (output: unknown) => {
     .parse(output);
   return {
     code: error.code,
-    reason: /\((?<reason>\w+)\)$/u.exec(error.message)?.groups?.reason,
+    reason: /\((?<reason>\w+)\)/u.exec(error.message)?.groups?.reason,
   };
 };
 
@@ -2188,7 +2188,7 @@ const refusedFor = (reason: string) => ({
 });
 
 describe("the Google Workspace connector, refused by Google", () => {
-  it("answers a refusal its grant can't explain as Google's, with Google's reason, and stays connected", async () => {
+  it("answers a refusal its grant can't explain as Google's, with Google's reason, a service switched off for Grasp as such, and stays connected", async () => {
     // Change own off: the grant holds no right of it, and needs none.
     const person = someone();
     const id = await connectAccount(
@@ -2208,7 +2208,9 @@ describe("the Google Workspace connector, refused by Google", () => {
         { resource: invoices, idempotencyKey: "run-8:send" }
       )
     );
-    // A read Google refuses because its API is off for Grasp's project.
+    // A read Google refuses because its API is off for Grasp's project:
+    // as Gmail says it, and as the newer APIs do, in the `ErrorInfo` alone.
+    // No connection fixes that, so nobody is told to connect again.
     google.failNext(403, refusedFor("accessNotConfigured"));
     const read = await toolError(
       call(connection, "gmail.users.messages.list", {
@@ -2216,10 +2218,28 @@ describe("the Google Workspace connector, refused by Google", () => {
         maxResults: 2,
       })
     );
+    google.failNext(403, {
+      error: {
+        code: 403,
+        message: "Gmail API has not been used in project 123.",
+        status: "PERMISSION_DENIED",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            reason: "SERVICE_DISABLED",
+            domain: "googleapis.com",
+          },
+        ],
+      },
+    });
+    const listed = await toolError(
+      call(connection, "gmail.users.labels.list", { userId: invoices })
+    );
     const events = await audit.events();
     expect({
       sent: refusalOf(sent),
       read: refusalOf(read),
+      listed: refusalOf(listed),
       status: await statusOf(connection),
       ...(await keptOf(connection)),
       marked: events.filter(
@@ -2227,7 +2247,8 @@ describe("the Google Workspace connector, refused by Google", () => {
       ),
     }).toStrictEqual({
       sent: { code: "access_denied", reason: "forbidden" },
-      read: { code: "access_denied", reason: "accessNotConfigured" },
+      read: { code: "service_off", reason: "accessNotConfigured" },
+      listed: { code: "service_off", reason: "SERVICE_DISABLED" },
       status: "active",
       tokens: 1,
       owed: [],
