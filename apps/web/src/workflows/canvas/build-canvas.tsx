@@ -1208,6 +1208,8 @@ export const BuildCanvas = () => {
     if (card !== null && mode === "select") {
       const id = card.dataset.buildCard ?? "";
       setChoice({ card: id });
+      // A chosen step's settings need the room the Steps panel takes.
+      setPaletteOpen(false);
       if (id !== "trigger") {
         press.current = { id, x: event.clientX, y: event.clientY };
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -1349,6 +1351,8 @@ export const BuildCanvas = () => {
                 note={noteOf(card)}
                 onChoose={() => {
                   setChoice({ card: card.id });
+                  // A chosen step's settings need the room the Steps panel takes.
+                  setPaletteOpen(false);
                 }}
                 onHover={setHovered}
                 step={viewOf(card)}
