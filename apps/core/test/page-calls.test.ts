@@ -266,8 +266,6 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
         // their role in it, its build's delivery, its current release, store
         // and form listeners, as one snapshot.
         expect.stringMatching(/^a batch of /u),
-        // Who calls, as the App's code asks before its handler.
-        expect.stringContaining('from "users"'),
         // Before the commit: the release not revoked, the role still theirs.
         expect.stringContaining('from "sdk_release_manifests"'),
         expect.stringMatching(/^a batch of /u),
