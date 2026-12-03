@@ -23,8 +23,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { sendTestAlertFn, switchAlertChannelFn } from "../alerts/functions.ts";
 import { notThroughWords } from "../use-action.ts";
+import { sendTestAlertFn, switchAlertChannelFn } from "./deployer-acts.ts";
 import { PagePart } from "./page-part.tsx";
 import { addSecretStep } from "./words.ts";
 

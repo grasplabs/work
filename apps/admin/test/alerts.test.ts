@@ -3,14 +3,14 @@ import { env } from "cloudflare:workers";
 import { DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  sendTestAlertFn,
+  switchAlertChannelFn,
+} from "../src/admin/deployer-acts.ts";
 import { fetchAlertChannelsFn } from "../src/admin/deployer-reads.ts";
 import { alert, deliverAlerts, MAX_ATTEMPTS } from "../src/alerts/alert.ts";
 import { sendTestAlert } from "../src/alerts/channels.ts";
 import type { DiscordEmbed } from "../src/alerts/discord.ts";
-import {
-  sendTestAlertFn,
-  switchAlertChannelFn,
-} from "../src/alerts/functions.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import {
   alertChannels,

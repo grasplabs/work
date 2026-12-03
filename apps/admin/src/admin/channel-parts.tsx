@@ -58,9 +58,9 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { promoteReleaseFn, resumeRolloutFn } from "../rollout/functions.ts";
 import { thenRefresh } from "../use-action.ts";
 import { ChangeDialog } from "./change-dialog.tsx";
+import { promoteReleaseFn, resumeRolloutFn } from "./deployer-acts.ts";
 import { fetchChannels } from "./deployer-reads.ts";
 import { formatTime } from "./format.ts";
 import { useLive } from "./live.tsx";

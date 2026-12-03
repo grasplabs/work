@@ -3,11 +3,12 @@
  * Cloudflare. Written from how it could let the wrong reader in: a read
  * for a token another team signed, one for another Access application,
  * one expired, one naming no person, or none at all, answered anyway, or
- * reading an account before it is refused; and the token-free directory
+ * reading an account before it is refused; an act for such a token done
+ * anyway, or one done as someone else; and the token-free directory
  * changing something, or telling more than who the organizations are.
  */
 import { env } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { adminDatabase } from "../src/db/act.ts";
@@ -30,6 +31,27 @@ const liveClient = async () =>
     cloudflare,
     await placedRelease("feat(core): read through the interface")
   );
+
+/** A client just added, never placed: one an act may discard. */
+const addedClient = async (): Promise<string> => {
+  const id = `added-${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date();
+  await db
+    .insert(clients)
+    .values({ id, name: id, createdAt: now, updatedAt: now });
+  return id;
+};
+
+/** Who client `clientId`'s audited `action`s were done by. */
+const actorsOf = async (clientId: string, action: string) => {
+  const events = await db
+    .select({ actor: auditEvents.actor })
+    .from(auditEvents)
+    .where(
+      and(eq(auditEvents.clientId, clientId), eq(auditEvents.action, action))
+    );
+  return events.map(({ actor }) => actor);
+};
 
 /** How many audit events the admin holds. */
 const eventCount = async (): Promise<number> => {
@@ -87,6 +109,62 @@ describe("the deployer's interface", () => {
       outcomes: tokens.map(() => ({ refused: "unverified_token" })),
       asked: 0,
       dispatched: 0,
+    });
+  });
+
+  it("acts as the staff member the token names, and answers a refusal as a value", async () => {
+    const added = await addedClient();
+    const token = await accessJwt(email);
+
+    const discarded = await deployer(env).act(token, {
+      kind: "discard",
+      clientId: added,
+    });
+    const unknown = await deployer(env).act(token, {
+      kind: "discard",
+      clientId: "nobody-here",
+    });
+
+    expect({
+      discarded,
+      unknown,
+      discardedBy: await actorsOf(added, "client.discard"),
+    }).toStrictEqual({
+      discarded: { answer: { refused: null } },
+      unknown: { answer: { refused: "client_unknown" } },
+      discardedBy: [email],
+    });
+  });
+
+  it("refuses an act for a token another team signed, for another application, expired, naming no person, or none, changing nothing", async () => {
+    const added = await addedClient();
+    const tokens = [
+      await accessJwt(email, { stranger: true }),
+      await accessJwt(email, { claims: { aud: ["another-access-app"] } }),
+      await accessJwt(email, { expiresIn: -60 }),
+      await accessJwt(email, { claims: { email: "" } }),
+      "",
+    ];
+    const before = await eventCount();
+
+    const outcomes = await Promise.all(
+      tokens.map(
+        async (token) =>
+          await deployer(env).act(token, { kind: "discard", clientId: added })
+      )
+    );
+
+    expect({
+      outcomes,
+      kept: await db
+        .select({ id: clients.id })
+        .from(clients)
+        .where(eq(clients.id, added)),
+      events: (await eventCount()) - before,
+    }).toStrictEqual({
+      outcomes: tokens.map(() => ({ refused: "unverified_token" })),
+      kept: [{ id: added }],
+      events: 0,
     });
   });
 

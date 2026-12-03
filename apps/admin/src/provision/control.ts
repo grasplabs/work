@@ -6,12 +6,9 @@
  */
 import "@tanstack/react-start/server-only";
 import { clientIdProblem } from "@grasp-os/shared/deployer/client-id";
-import { hostingKinds, jurisdictions } from "@grasp-os/shared/deployer/hosting";
-import { clientSignInSchema } from "@grasp-os/shared/deployer/sign-in";
-import { flowPresetNames } from "@grasp-os/shared/onboarding-flow";
-import { newClientIdSchema } from "@grasp-os/shared/router";
+import { provisionInputSchema } from "@grasp-os/shared/deployer/organizations";
+import type { ProvisionInput } from "@grasp-os/shared/deployer/organizations";
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 
 import type { Staff } from "../access-token.ts";
 import { clientDomain } from "../client-domain.ts";
@@ -21,28 +18,6 @@ import { clients } from "../db/schema.ts";
 import { signInApps } from "../deploy/context.ts";
 import { missingSignInApp } from "../deploy/core-config.ts";
 import { ProvisionError } from "./errors.ts";
-
-/** What staff fill in to add a client. */
-export const provisionInputSchema = z.object({
-  clientId: newClientIdSchema,
-  name: z.string().trim().min(1).max(100),
-  /** How its people sign in: every deploy makes core's `SIGN_IN` from it. */
-  signIn: clientSignInSchema,
-  /**
-   * Where it runs (src/hosting/organization.ts): Grasp Cloud unless staff
-   * choose its own premises, and for Grasp Cloud, its data in the EU
-   * unless staff untick it. Both fixed once it is provisioned.
-   */
-  /**
-   * The onboarding its company starts with: one of the flows staff start
-   * from, all of it unless they choose another. In place before anyone
-   * signs in, and changed on its Flow page since.
-   */
-  onboarding: z.enum(flowPresetNames).default("full"),
-  hosting: z.enum(hostingKinds).default("grasp_cloud"),
-  jurisdiction: z.enum(jurisdictions).default("eu"),
-});
-export type ProvisionInput = z.input<typeof provisionInputSchema>;
 
 /**
  * Why `clientId` can't be a new organization's web address, in words, or

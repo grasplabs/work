@@ -1,21 +1,21 @@
+import { provisionInputSchema } from "@grasp-os/shared/deployer/organizations";
+import type { ProvisionInput } from "@grasp-os/shared/deployer/organizations";
 import { notStartedWords } from "@grasp-os/shared/deployer/stop-words";
 import { env } from "cloudflare:workers";
 import { asc, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  placeAndProvisionFn,
+  startClient,
+} from "../src/admin/deployer-acts.ts";
+import {
   auditEvents,
   clientProvisions,
   clients,
   orgLinks,
 } from "../src/db/schema.ts";
-import { placeAndProvisionFn } from "../src/hosting/functions.ts";
-import {
-  createClient,
-  provisionInputSchema,
-} from "../src/provision/control.ts";
-import type { ProvisionInput } from "../src/provision/control.ts";
-import { startClient } from "../src/provision/functions.ts";
+import { createClient } from "../src/provision/control.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";

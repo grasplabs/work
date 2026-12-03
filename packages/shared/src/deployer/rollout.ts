@@ -5,9 +5,11 @@
  */
 import { z } from "zod";
 
+import { releaseIdSchema } from "../release-id.ts";
 import { isTimeZone } from "../workflows.ts";
 import type { Change } from "./change.ts";
 import type { Channel } from "./channel-ids.ts";
+import { channelIds } from "./channel-ids.ts";
 import { operationPhases } from "./hosting.ts";
 import type { WorkerDeployment } from "./hosting.ts";
 import type { ReleaseChanges } from "./releases.ts";
@@ -365,3 +367,78 @@ export const rolloutErrorCodes = [
 ] as const;
 
 export type RolloutErrorCode = (typeof rolloutErrorCodes)[number];
+
+/**
+ * What the page showed of a client when staff chose a change to it: its
+ * channel and pin. The change is made only while they're still so; one
+ * that changed in between is refused (`client_changed`), to look again.
+ */
+export const shownSchema = {
+  fromChannel: z.enum(channelIds),
+  fromPinnedReleaseId: releaseIdSchema.nullable(),
+  /**
+   * The release it ran, when the confirmation showed what the change does
+   * compared with it (src/admin/change-dialog.tsx); left out where nothing
+   * was shown of it.
+   */
+  fromRunningReleaseId: releaseIdSchema.nullable().optional(),
+};
+
+/** Promoting a release to a channel, or setting it back, as staff choose it. */
+export const promoteSchema = z.object({
+  channel: z.enum(channelIds),
+  releaseId: releaseIdSchema,
+  /**
+   * The release the channel had when staff chose this, as the page showed
+   * it (null for none yet): the move is made only from that release.
+   */
+  fromReleaseId: releaseIdSchema.nullable(),
+});
+
+export type PromoteInput = z.infer<typeof promoteSchema>;
+
+/** Resuming a channel's halted rollout. */
+export const resumeSchema = z.object({ channel: z.enum(channelIds) });
+
+/** Retrying one client's failed deploy. */
+export const retryClientSchema = z.object({ clientId: z.string().min(1) });
+
+/** Pinning a client: to a release, or to none (unpinned), from the channel and pin the page showed. */
+export const pinSchema = z.object({
+  clientId: z.string().min(1),
+  releaseId: releaseIdSchema.nullable(),
+  ...shownSchema,
+});
+
+export type PinInput = z.infer<typeof pinSchema>;
+
+/** Moving a client to a channel, from the channel and pin the page showed. */
+export const channelSchema = z.object({
+  clientId: z.string().min(1),
+  channel: z.enum(channelIds),
+  ...shownSchema,
+});
+
+export type ChannelInput = z.infer<typeof channelSchema>;
+
+/** Setting a client's maintenance window, or taking it away (`null`). */
+export const windowSchema = z.object({
+  clientId: z.string().min(1),
+  window: maintenanceWindowSchema.nullable(),
+});
+
+export type WindowInput = z.infer<typeof windowSchema>;
+
+/**
+ * Letting a client's release deploy outside its maintenance window: the
+ * release the staff member confirmed.
+ */
+export const outsideWindowSchema = z.object({
+  clientId: z.string().min(1),
+  releaseId: releaseIdSchema,
+});
+
+/** What a change to a rollout answers: done, or why it was refused. */
+export type RolloutChange =
+  | { done: true; refused: null }
+  | { done: false; refused: RolloutErrorCode };

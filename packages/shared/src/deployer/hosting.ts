@@ -339,3 +339,37 @@ export const operationPhases = [
 ] as const;
 
 export type OperationPhase = (typeof operationPhases)[number];
+
+/** What staff ask: provision `clientId`, on the release it should run, in its stage's destination. */
+export const placeInputSchema = z.object({
+  clientId: z.string().min(1),
+});
+
+export type PlaceInput = z.infer<typeof placeInputSchema>;
+
+/** What adding an organization answers: the organization, or why it was refused. */
+export type CreateResult =
+  | { clientId: string; refused: null }
+  | { clientId: null; refused: ProvisionErrorCode };
+
+/** What placing and provisioning answers: the attempt it started, or why it was refused. */
+export type PlaceResult =
+  | { runId: string; refused: null }
+  | { runId: null; refused: PlaceRefusal };
+
+/** What a deletion did: resources deleted, and buckets still emptying. */
+export interface Deletion {
+  deleted: number;
+  /** Buckets that held objects: each now expires them, and a later run deletes it. */
+  emptying: string[];
+}
+
+/** What offboarding or deleting answers: what it did, or why it was refused. */
+export type OffboardResult =
+  | { refused: null; deletion: Deletion | null }
+  | { refused: OffboardingErrorCode; deletion: null };
+
+/** What discarding answers: done, or why it was refused. */
+export interface DiscardResult {
+  refused: DiscardErrorCode | null;
+}

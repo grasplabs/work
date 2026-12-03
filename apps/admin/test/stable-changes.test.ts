@@ -3,8 +3,8 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { switchAlertChannelFn } from "../src/admin/deployer-acts.ts";
 import { deliverAlerts } from "../src/alerts/alert.ts";
-import { switchAlertChannelFn } from "../src/alerts/functions.ts";
 import {
   alertChannels,
   alerts,

@@ -2,23 +2,27 @@
  * The deployer, as the admin reaches it (`@grasp-os/shared/deployer`):
  * the one way in to the deploy pipeline from the admin's screens, chat
  * and MCP, in this Worker for now, the shape it keeps as its own. Each
- * read verifies the staff member's forwarded Access token here, where the
- * reading happens (src/access-token.ts `staffOfToken`), and refuses one
- * that doesn't verify, as a value. `directory` takes no token and only reads.
+ * read and act verifies the staff member's forwarded Access token here,
+ * where it happens (src/access-token.ts `staffOfToken`), and refuses one
+ * that doesn't verify, as a value; an act is done as the staff member it
+ * names (src/actors.ts). `directory` takes no token and only reads.
  */
 import "@tanstack/react-start/server-only";
 import type {
+  ActAnswer,
+  ActCommand,
   Deployer,
   DirectoryEntry,
   ReadAnswer,
   ReadAnswers,
   ReadQuery,
-  ReadRefused,
+  TokenRefused,
 } from "@grasp-os/shared/deployer";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { and, eq } from "drizzle-orm";
 
 import { staffOfToken } from "./access-token.ts";
+import { actors } from "./actors.ts";
 import { alertChannelStates } from "./alerts/channels.ts";
 import { clientGrid, deployedLive } from "./clients/grid.ts";
 import { getClientSetup } from "./clients/setup.ts";
@@ -169,7 +173,7 @@ export const deployer = (env: Env): Deployer => ({
   read: async <Query extends ReadQuery>(
     token: string,
     query: Query
-  ): Promise<{ answer: ReadAnswer<Query> } | ReadRefused> => {
+  ): Promise<{ answer: ReadAnswer<Query> } | TokenRefused> => {
     if ((await staffOfToken(token, env)) === null) {
       return { refused: "unverified_token" };
     }
@@ -181,6 +185,23 @@ export const deployer = (env: Env): Deployer => ({
     // SAFETY: the reader of the query's own kind answers that kind's answer.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return { answer: answer as ReadAnswer<Query> };
+  },
+  act: async <Command extends ActCommand>(
+    token: string,
+    command: Command
+  ): Promise<{ answer: ActAnswer<Command> } | TokenRefused> => {
+    const staff = await staffOfToken(token, env);
+    if (staff === null) {
+      return { refused: "unverified_token" };
+    }
+    const actor = actors[command.kind];
+    // SAFETY: as for `readers` above: `actors` has an actor for each kind,
+    // taking a command of that kind.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const answer: unknown = await actor(env, staff, command as never);
+    // SAFETY: the actor of the command's own kind answers that kind's answer.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    return { answer: answer as ActAnswer<Command> };
   },
   directory: async (): Promise<DirectoryEntry[]> => {
     const rows = await adminDatabase(env.DB)

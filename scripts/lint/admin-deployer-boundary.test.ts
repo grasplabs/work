@@ -51,6 +51,18 @@ tester.run("grasp/admin-deployer-boundary", rule, {
       errors: [{ messageId: "crossed" }, { messageId: "crossed" }],
     },
     {
+      name: "a screen importing a pipeline act",
+      code: 'import { pinClient } from "../rollout/channels.ts";',
+      filename: admin("admin/setup-actions.tsx"),
+      errors: [{ messageId: "crossed" }],
+    },
+    {
+      name: "the pipeline doing the admin's part of an act",
+      code: 'import { setAttioCompany } from "../crm/link.ts";',
+      filename: admin("hosting/discard.ts"),
+      errors: [{ messageId: "crossedBack" }],
+    },
+    {
       name: "the pipeline importing a type of the admin's",
       code: 'import type { Staff } from "../access.ts";',
       filename: admin("rollout/channels.ts"),
@@ -62,11 +74,6 @@ tester.run("grasp/admin-deployer-boundary", rule, {
       name: "the interface, and the contract's types",
       code: 'import { deployer } from "../deployer.ts";\nimport type { GridRow } from "@grasp-os/shared/deployer/organizations";',
       filename: admin("admin/organization.tsx"),
-    },
-    {
-      name: "an act server function, until the interface takes acts",
-      code: 'import { pinClientFn } from "../rollout/functions.ts";',
-      filename: admin("admin/setup-actions.tsx"),
     },
     {
       name: "what both sides use",
@@ -82,11 +89,6 @@ tester.run("grasp/admin-deployer-boundary", rule, {
       name: "the pipeline importing what both sides use",
       code: 'import type { Staff } from "../access-token.ts";\nimport type { CoreAddress } from "../core-address.ts";',
       filename: admin("rollout/drift.ts"),
-    },
-    {
-      name: "an act server function doing the admin's part of an act, until the interface takes acts",
-      code: 'import { setAttioCompany } from "../crm/link.ts";',
-      filename: admin("provision/functions.ts"),
     },
     {
       name: "a file both sides use",

@@ -6,8 +6,8 @@
  */
 import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
 
+import { startClient } from "../src/admin/deployer-acts.ts";
 import { stageDestinationId } from "../src/hosting/placement.ts";
-import { startClient } from "../src/provision/functions.ts";
 import type { fakeCloudflareApi } from "./cloudflare-api.ts";
 import { onChannel, staff } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";

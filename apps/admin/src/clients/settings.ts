@@ -13,7 +13,14 @@
  */
 import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { teamsBotSchema } from "@grasp-os/shared/deployer/organizations";
+import {
+  clientIdSchema,
+  sealedSecretInputSchema,
+  signInInputSchema,
+  staffWindowInputSchema,
+  teamsBotInputSchema,
+  teamsBotSchema,
+} from "@grasp-os/shared/deployer/organizations";
 import type {
   SettingsErrorCode,
   StaffWindow,
@@ -49,17 +56,6 @@ export class SettingsError extends Error {
     this.code = code;
   }
 }
-
-const clientIdSchema = z.string().min(1);
-
-/**
- * A sign-in as the page sends it, checked here rather than by the server
- * function's validator, so a refusal comes back as its code.
- */
-export const signInInputSchema = z.object({
-  clientId: clientIdSchema,
-  signIn: z.unknown(),
-});
 
 /** Throws `unknown_client` unless the admin has client `clientId`. */
 const assertClient = async (
@@ -202,17 +198,6 @@ export const setSignIn = async (
 };
 
 /**
- * A secret to seal as the page sends it: its value checked here rather
- * than by the server function's validator, so a refusal comes back as its
- * code and never carries the value back with it.
- */
-export const sealedSecretInputSchema = z.object({
-  clientId: clientIdSchema,
-  name: z.enum(clientSealedSecrets.name.enumValues),
-  value: z.unknown(),
-});
-
-/**
  * A secret's value: printable ASCII without spaces, as Entra's client
  * secrets are, so a value pasted with a space in it is refused rather
  * than sealed as a secret that never works.
@@ -350,16 +335,6 @@ export const setSealedSecret = async (
 };
 
 /**
- * A Teams bot as the page sends it, checked here rather than by the
- * server function's validator, so a refusal comes back as its code. Null
- * takes the bot away.
- */
-export const teamsBotInputSchema = z.object({
-  clientId: clientIdSchema,
-  bot: z.unknown(),
-});
-
-/**
  * Sets client `clientId`'s Teams bot (src/clients/teams-bot.ts), or takes
  * it away with null, as `staff`: audited (`client.teams_bot`, with the
  * bot's app id, tenant and secret's expiry, none of them secret) and
@@ -418,17 +393,6 @@ export const setTeamsBot = async (
     }
   );
 };
-
-/**
- * A staff window as the page asks for it: how many days from now, at most
- * seven, and what it lets Grasp's staff reach (the onboarding alone,
- * unless staff ask for everything).
- */
-export const staffWindowInputSchema = z.object({
-  clientId: clientIdSchema,
-  days: z.unknown(),
-  scope: z.unknown().optional(),
-});
 
 const staffWindowAskSchema = z.object({
   days: z.int().min(1).max(staffWindowMaxDays),

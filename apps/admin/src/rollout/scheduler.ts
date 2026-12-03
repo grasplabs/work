@@ -4,7 +4,7 @@
  * as each channel's rollout orders it (src/rollout/plan.ts). Nothing else
  * deploys a release. It runs on the admin's cron every minute
  * (src/server.ts), after an import, and after each staff change
- * (src/rollout/functions.ts). `runRolloutPass` is also the hook an
+ * (src/actors.ts). `runRolloutPass` is also the hook an
  * organization's run calls as it ends, to refill the slot it frees at
  * once (src/rollout/org-rollout.ts). The cron is then a safety net: each
  * minute it settles runs that ended without saying so, and starts what

@@ -6,7 +6,10 @@
  * Which release it runs once live is its channel's or its pin's, which the
  * reconciler deploys (src/rollout/scheduler.ts): nothing here changes it.
  */
-import type { ClientHostingView } from "@grasp-os/shared/deployer/hosting";
+import type {
+  ClientHostingView,
+  OffboardResult,
+} from "@grasp-os/shared/deployer/hosting";
 import {
   notStartedWords,
   operationErrorWords,
@@ -18,13 +21,12 @@ import { Text } from "@grasp-os/ui/components/text";
 import { rootRouteId, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { thenRefresh, useAction } from "../use-action.ts";
 import {
   discardClientFn,
   offboardPlacedClientFn,
   retryProvisioningFn,
-} from "../hosting/functions.ts";
-import type { OffboardResult } from "../hosting/functions.ts";
-import { thenRefresh, useAction } from "../use-action.ts";
+} from "./deployer-acts.ts";
 import { formatTime } from "./format.ts";
 import {
   discardRefusals,

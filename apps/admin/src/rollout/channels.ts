@@ -28,13 +28,24 @@
 import "@tanstack/react-start/server-only";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
-import { maintenanceWindowSchema } from "@grasp-os/shared/deployer/rollout";
+import {
+  channelSchema,
+  outsideWindowSchema,
+  pinSchema,
+  promoteSchema,
+  resumeSchema,
+  retryClientSchema,
+  windowSchema,
+} from "@grasp-os/shared/deployer/rollout";
 import type {
+  ChannelInput,
+  PinInput,
+  PromoteInput,
+  WindowInput,
   Promotion,
   PromotionEvent,
 } from "@grasp-os/shared/deployer/rollout";
 import { canMove } from "@grasp-os/shared/release-apply";
-import { releaseIdSchema } from "@grasp-os/shared/release-id";
 import {
   and,
   desc,
@@ -345,18 +356,6 @@ const assertPreviousGoing = async (
   }
 };
 
-/** Promoting a release to a channel, or setting it back, as staff choose it. */
-export const promoteSchema = z.object({
-  channel: z.enum(channelIds),
-  releaseId: releaseIdSchema,
-  /**
-   * The release the channel had when staff chose this, as the page showed
-   * it (null for none yet): the move is made only from that release.
-   */
-  fromReleaseId: releaseIdSchema.nullable(),
-});
-export type PromoteInput = z.infer<typeof promoteSchema>;
-
 /**
  * Sets `input.channel` to release `input.releaseId`, as `staff`: a
  * promotion from the channel before it (Edge to Beta, Beta to Stable), or
@@ -489,9 +488,6 @@ export const toEdge = (
   ];
 };
 
-/** Resuming a channel's halted rollout. */
-export const resumeSchema = z.object({ channel: z.enum(channelIds) });
-
 /**
  * Sets `input.channel`'s halted rollout going again, as `staff`, audited
  * (`rollout.resume`, with how many failed organizations it cleared), in
@@ -543,9 +539,6 @@ export const resumeRollout = async (
   }
   notifyChange();
 };
-
-/** Retrying one client's failed deploy. */
-export const retryClientSchema = z.object({ clientId: z.string().min(1) });
 
 /**
  * Clears client `input.clientId`'s failed deploy, as `staff`, audited
@@ -625,30 +618,6 @@ const changeClient = async (
         ];
   return await actIfChanged(db, staff, change, event, alerted);
 };
-
-/**
- * What the page showed of a client when staff chose a change to it: its
- * channel and pin. The change is made only while they're still so; one
- * that changed in between is refused (`client_changed`), to look again.
- */
-const shownSchema = {
-  fromChannel: z.enum(channelIds),
-  fromPinnedReleaseId: releaseIdSchema.nullable(),
-  /**
-   * The release it ran, when the confirmation showed what the change does
-   * compared with it (src/admin/change-dialog.tsx); left out where nothing
-   * was shown of it.
-   */
-  fromRunningReleaseId: releaseIdSchema.nullable().optional(),
-};
-
-/** Moving a client to a channel, from the channel and pin the page showed. */
-export const channelSchema = z.object({
-  clientId: z.string().min(1),
-  channel: z.enum(channelIds),
-  ...shownSchema,
-});
-export type ChannelInput = z.infer<typeof channelSchema>;
 
 /** Whether client `clientId` is still as the page showed it: `shown`'s channel and pin. */
 const asShown = (
@@ -731,14 +700,6 @@ export const setClientChannel = async (
   }
 };
 
-/** Pinning a client: to a release, or to none (unpinned), from the channel and pin the page showed. */
-export const pinSchema = z.object({
-  clientId: z.string().min(1),
-  releaseId: releaseIdSchema.nullable(),
-  ...shownSchema,
-});
-export type PinInput = z.infer<typeof pinSchema>;
-
 /**
  * Pins client `input.clientId` to release `input.releaseId`, as `staff`,
  * or unpins it (`null`), audited with the pin it had, only while it's
@@ -793,13 +754,6 @@ export const pinClient = async (
   }
 };
 
-/** Setting a client's maintenance window, or taking it away (`null`). */
-export const windowSchema = z.object({
-  clientId: z.string().min(1),
-  window: maintenanceWindowSchema.nullable(),
-});
-export type WindowInput = z.infer<typeof windowSchema>;
-
 /**
  * Sets client `input.clientId`'s maintenance window, as `staff`, audited
  * (`client.maintenance_window`, with the window, or `cleared`): from the
@@ -851,15 +805,6 @@ export const setMaintenanceWindow = async (
     }
   );
 };
-
-/**
- * Letting a client's release deploy outside its maintenance window: the
- * release the staff member confirmed.
- */
-export const outsideWindowSchema = z.object({
-  clientId: z.string().min(1),
-  releaseId: releaseIdSchema,
-});
 
 /**
  * Lets client `input.clientId` take release `input.releaseId`, the one it

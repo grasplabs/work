@@ -10,6 +10,7 @@
  */
 import "@tanstack/react-start/server-only";
 import type {
+  PlaceInput,
   ClientHostingView,
   NotStarted,
   OrganizationHosting,
@@ -23,7 +24,6 @@ import {
 } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
@@ -202,13 +202,6 @@ export class PlacementError extends Error {
     this.code = code;
   }
 }
-
-/** What staff ask: provision `clientId`, on the release it should run, in its stage's destination. */
-export const placeInputSchema = z.object({
-  clientId: z.string().min(1),
-});
-
-export type PlaceInput = z.infer<typeof placeInputSchema>;
 
 /**
  * Places client `input.clientId`, as `staff`, unless it's placed already,

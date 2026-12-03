@@ -11,10 +11,8 @@
  * pipeline moves out, which each Worker then gets its own of
  * (`neutralPaths`). Every other file is the admin's. The rule refuses an
  * import across, static, dynamic or re-exported, either way: the admin's
- * of a pipeline file, but for the interface itself and the act server
- * functions (`actFunctions`), which staff's changes still call until the
- * interface takes acts too; and the pipeline's of an admin file, but for
- * those act server functions, which still do the admin's part of an act.
+ * of a pipeline file, but for the interface itself, and the pipeline's of
+ * any admin file.
  */
 
 interface Node {
@@ -33,6 +31,7 @@ const adminSource = "apps/admin/src/";
 
 /** The deploy pipeline's folders and files, from apps/admin/src. */
 const pipelinePaths: readonly string[] = [
+  "actors.ts",
   "alerts/",
   "cloudflare/",
   "deploy/",
@@ -41,7 +40,6 @@ const pipelinePaths: readonly string[] = [
   "releases/",
   "rollout/",
   "clients/apply.ts",
-  "clients/functions.ts",
   "clients/grid.ts",
   "clients/queries.ts",
   "clients/settings.ts",
@@ -76,21 +74,8 @@ const neutralPaths: readonly string[] = [
   "server.ts",
 ];
 
-/**
- * The act server functions, which the admin's pages still import until
- * the deployer's interface takes acts too: then they're the interface's
- * calls, on the admin's side, and this list goes.
- */
-const actFunctions: readonly string[] = [
-  "alerts/functions.ts",
-  "clients/functions.ts",
-  "hosting/functions.ts",
-  "provision/functions.ts",
-  "rollout/functions.ts",
-];
-
-/** The pipeline's files the admin's may import: its interface, and its acts for now. */
-const allowed: ReadonlySet<string> = new Set(["deployer.ts", ...actFunctions]);
+/** The one pipeline file the admin's may import: its interface. */
+const theInterface = "deployer.ts";
 
 /** Whether `file` (from apps/admin/src) is one of `paths`: a folder's, or itself. */
 const isIn = (file: string, paths: readonly string[]): boolean =>
@@ -137,7 +122,7 @@ export const adminDeployerBoundary = {
     },
     messages: {
       crossed:
-        "The admin's side doesn't import the deploy pipeline's modules: read through `deployer(env)` (src/deployer.ts), and take its answers' types from `@grasp-os/shared/deployer`.",
+        "The admin's side doesn't import the deploy pipeline's modules: read and act through `deployer(env)` (src/deployer.ts), and take its commands' and answers' types from `@grasp-os/shared/deployer`.",
       crossedBack:
         "The deploy pipeline doesn't import the admin's modules: what both use belongs in a file both may (`neutralPaths`), or in `@grasp-os/shared/deployer`.",
     },
@@ -162,15 +147,11 @@ export const adminDeployerBoundary = {
       if (
         side === "admin" &&
         sideOf(target) === "pipeline" &&
-        !allowed.has(target)
+        target !== theInterface
       ) {
         context.report({ node, messageId: "crossed" });
       }
-      if (
-        side === "pipeline" &&
-        sideOf(target) === "admin" &&
-        !actFunctions.includes(file)
-      ) {
+      if (side === "pipeline" && sideOf(target) === "admin") {
         context.report({ node, messageId: "crossedBack" });
       }
     };

@@ -4,6 +4,13 @@ import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  deletePlacedClientFn,
+  discardClientFn,
+  offboardPlacedClientFn,
+  placeAndProvisionFn,
+  pinClientFn,
+} from "../src/admin/deployer-acts.ts";
+import {
   fetchClientGrid,
   fetchClientHosting,
   fetchOffboardedClients,
@@ -17,20 +24,14 @@ import {
   clients,
   clientRuns,
   clientSealedSecrets,
+  orgLinks,
 } from "../src/db/schema.ts";
 import { DiscardError, discardClient } from "../src/hosting/discard.ts";
-import {
-  deletePlacedClientFn,
-  discardClientFn,
-  offboardPlacedClientFn,
-  placeAndProvisionFn,
-} from "../src/hosting/functions.ts";
 import {
   allocateClientResources,
   placeClient,
 } from "../src/hosting/inventory.ts";
 import { getClientHosting } from "../src/hosting/placement.ts";
-import { pinClientFn } from "../src/rollout/functions.ts";
 import { claimRun } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";
@@ -484,6 +485,11 @@ describe("placing a client and provisioning it, through the admin's entry", () =
       { action: "client.provision_placed", clientId: busy },
       { kind: "provision_placed", runId: `${busy}-p1` }
     );
+    // Each linked to Stripe: the admin's own record of it.
+    await db.insert(orgLinks).values([
+      { clientId: mistaken, stripeCustomerId: "cus_mistaken" },
+      { clientId: placed, stripeCustomerId: "cus_placed" },
+    ]);
     const discard = async (clientId: string) =>
       await callServerFn(discardClientFn, { clientId }, { email: caller });
 
@@ -497,6 +503,10 @@ describe("placing a client and provisioning it, through the admin's entry", () =
         .select({ clientId: clientSealedSecrets.clientId })
         .from(clientSealedSecrets)
         .where(eq(clientSealedSecrets.clientId, mistaken)),
+      links: await db
+        .select({ clientId: orgLinks.clientId })
+        .from(orgLinks)
+        .where(eq(orgLinks.clientId, mistaken)),
     };
 
     expect({
@@ -507,14 +517,19 @@ describe("placing a client and provisioning it, through the admin's entry", () =
       unknown: await discard("nobody-here"),
       busy: await discard(busy),
       kept: await placementOf(placed),
+      keptLink: await db
+        .select({ customerId: orgLinks.stripeCustomerId })
+        .from(orgLinks)
+        .where(eq(orgLinks.clientId, placed)),
     }).toStrictEqual({
       discarded: { refused: null },
-      left: { client: [], sealedSecrets: [] },
+      left: { client: [], sealedSecrets: [], links: [] },
       discardedBy: [caller],
       placed: { refused: "placed" },
       unknown: { refused: "client_unknown" },
       busy: { refused: "client_busy" },
       kept: { destinationId: shared },
+      keptLink: [{ customerId: "cus_placed" }],
     });
 
     // Its id is free for the next client.

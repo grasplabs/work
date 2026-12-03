@@ -1,26 +1,57 @@
 /**
  * The deployer as the admin reaches it: the one way the admin's screens
- * and chat read the deploy pipeline, the shape it will have as its own
- * Worker's interface. Each read takes the staff member's Access token,
- * which the deployer verifies itself; `directory` takes none and only
- * reads. Every answer is plain data: a read that finds nothing says so as
- * null, and one refused says so as a value, never as an error.
+ * and chat read and change the deploy pipeline, the shape it will have as
+ * its own Worker's interface. Each read and act takes the staff member's
+ * Access token, which the deployer verifies itself, and acts as the staff
+ * member it names; `directory` takes none and only reads. Every answer is
+ * plain data: a read that finds nothing says so as null, and anything
+ * refused says so as a value, never as an error.
  */
+import { z } from "zod";
+
 import type { TrailEntry } from "../admin/trail.ts";
 import type { Change } from "./change.ts";
 import type { Channel } from "./channel-ids.ts";
+import { placeInputSchema } from "./hosting.ts";
 import type {
   ClientHostingView,
+  CreateResult,
+  DiscardResult,
   OffboardedClient,
+  OffboardResult,
+  PlaceResult,
   ProvisioningProgress,
 } from "./hosting.ts";
+import {
+  provisionInputSchema,
+  sealedSecretInputSchema,
+  signInInputSchema,
+  staffWindowInputSchema,
+  teamsBotInputSchema,
+} from "./organizations.ts";
 import type {
   ClientSetup,
   GridRow,
+  SettingsChange,
   TeamsPackageDownload,
 } from "./organizations.ts";
-import type { AlertChannelState, PlatformData, Readiness } from "./platform.ts";
+import { alertChannelIds } from "./platform.ts";
+import type {
+  AlertChannelState,
+  PlatformData,
+  Readiness,
+  TestOutcome,
+} from "./platform.ts";
 import type { ImportFailure, ReleaseSummary, ReleaseView } from "./releases.ts";
+import {
+  channelSchema,
+  outsideWindowSchema,
+  pinSchema,
+  promoteSchema,
+  resumeSchema,
+  retryClientSchema,
+  windowSchema,
+} from "./rollout.ts";
 import type {
   ChangePreview,
   ChannelProgress,
@@ -29,6 +60,7 @@ import type {
   PromotionEvent,
   RevocationCheck,
   RevocationRefusal,
+  RolloutChange,
 } from "./rollout.ts";
 
 /** What its account shows of an active client now, as the deployer reads it. */
@@ -122,8 +154,91 @@ export interface DirectoryEntry {
   generation: number;
 }
 
-/** A read the deployer refused: Access vouches for no staff member by its token. */
-export interface ReadRefused {
+/** An organization a change names, by its id. */
+const organizationCommand = z.object({ clientId: z.string().min(1) });
+
+/** An alert channel a change names. */
+const alertCommand = z.object({ channel: z.enum(alertChannelIds) });
+
+/**
+ * What staff change in the deploy pipeline, by kind: each command as the
+ * page sends it. Where a field is checked by the act rather than here, a
+ * refusal of it comes back as its code.
+ */
+export const actCommandSchemas = {
+  /** Adds an organization, and starts its provisioning when nothing keeps it. */
+  createOrganization: provisionInputSchema,
+  placeAndProvision: placeInputSchema,
+  /** Resumes its provisioning at once, its automatic retries counting again. */
+  retryProvisioning: organizationCommand,
+  /** Unroutes a placed organization at once, deleting nothing. */
+  offboard: organizationCommand,
+  /** Deletes an offboarded organization's resources, once its retention is over. */
+  deleteResources: organizationCommand.extend({ exportConfirmed: z.boolean() }),
+  /** Discards an organization that was never placed and has nothing anywhere: its id is free. */
+  discard: organizationCommand,
+  /** Applies its settings now: a deploy of the release it runs, live at once. */
+  applySettings: organizationCommand,
+  setSignIn: signInInputSchema,
+  /** Opens Grasp's staff window on it for 1 to 7 days, once applied. */
+  openStaffWindow: staffWindowInputSchema,
+  /** Closes Grasp's staff window on it, once applied. */
+  closeStaffWindow: organizationCommand,
+  /** Seals a secret of its own, replacing the one it had; nothing reads one back. */
+  setSealedSecret: sealedSecretInputSchema,
+  /** Sets its Teams bot, or takes it away with null, from its next deploy. */
+  setTeamsBot: teamsBotInputSchema,
+  /** Rotates its derived secrets; changed false while the last rotation isn't live, or went live too recently. */
+  rotateSecrets: organizationCommand,
+  promoteRelease: promoteSchema,
+  resumeRollout: resumeSchema,
+  retryClient: retryClientSchema,
+  pinClient: pinSchema,
+  setChannel: channelSchema,
+  setWindow: windowSchema,
+  deployOutsideWindow: outsideWindowSchema,
+  switchAlertChannel: alertCommand.extend({ on: z.boolean() }),
+  sendTestAlert: alertCommand,
+} as const;
+
+type ActSchemas = typeof actCommandSchemas;
+
+/** What staff change in the deploy pipeline: a command of one kind. */
+export type ActCommand = {
+  [Kind in keyof ActSchemas]: { kind: Kind } & z.output<ActSchemas[Kind]>;
+}[keyof ActSchemas];
+
+/** What each kind of act answers: what it did, or why it was refused. */
+export interface ActAnswers {
+  createOrganization: CreateResult;
+  placeAndProvision: PlaceResult;
+  retryProvisioning: PlaceResult;
+  offboard: OffboardResult;
+  deleteResources: OffboardResult;
+  discard: DiscardResult;
+  applySettings: SettingsChange;
+  setSignIn: SettingsChange;
+  openStaffWindow: SettingsChange;
+  closeStaffWindow: SettingsChange;
+  setSealedSecret: SettingsChange;
+  setTeamsBot: SettingsChange;
+  rotateSecrets: SettingsChange;
+  promoteRelease: RolloutChange;
+  resumeRollout: RolloutChange;
+  retryClient: RolloutChange;
+  pinClient: RolloutChange;
+  setChannel: RolloutChange;
+  setWindow: RolloutChange;
+  deployOutsideWindow: RolloutChange;
+  switchAlertChannel: null;
+  sendTestAlert: TestOutcome;
+}
+
+/** What an act of `Command` answers. */
+export type ActAnswer<Command extends ActCommand> = ActAnswers[Command["kind"]];
+
+/** A read or act the deployer refused: Access vouches for no staff member by its token. */
+export interface TokenRefused {
   refused: "unverified_token";
 }
 
@@ -133,7 +248,12 @@ export interface Deployer {
   read: <Query extends ReadQuery>(
     token: string,
     query: Query
-  ) => Promise<{ answer: ReadAnswer<Query> } | ReadRefused>;
+  ) => Promise<{ answer: ReadAnswer<Query> } | TokenRefused>;
+  /** Does `command`, as the staff member Access token `token` names; refused for a token that doesn't verify. */
+  act: <Command extends ActCommand>(
+    token: string,
+    command: Command
+  ) => Promise<{ answer: ActAnswer<Command> } | TokenRefused>;
   /** Every organization, as everyone may know it. */
   directory: () => Promise<DirectoryEntry[]>;
 }
