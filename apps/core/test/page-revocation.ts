@@ -471,6 +471,61 @@ export const lettingGoEarly = async (opened: Opened) => {
 };
 
 /**
+ * Has the opened App's host stay away: its followers' sockets closed, as
+ * its reset closes them, and every new one refused as unreachable, its
+ * tellings of revocations lost too if `losesTellings`. Answers how to
+ * undo it.
+ */
+export const hostAway = async (opened: Opened, losesTellings = false) => {
+  let undo = nothingToUndo;
+  await runInDurableObject(appHost(env, opened.app), (instance) => {
+    // SAFETY: an App's object's prototype holds its methods.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const methods = Object.getPrototypeOf(instance) as Record<
+      string,
+      (...args: unknown[]) => unknown
+    >;
+    const { fetch: original, accessRevoked: tells } = methods;
+    if (original === undefined || tells === undefined) {
+      throw new Error("An App's object takes followers and tells them");
+    }
+    /** Whether `self` is the opened App's host: others answer as ever. */
+    const isAway = (self: unknown): boolean =>
+      // SAFETY: an App's object holds its state as `ctx`.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      (self as { ctx: DurableObjectState }).ctx.id.name === opened.app;
+    methods.fetch = function fetch(this: unknown, ...args) {
+      if (isAway(this)) {
+        throw new Error("The App's host can't be reached.");
+      }
+      return original.apply(this, args);
+    };
+    if (losesTellings) {
+      methods.accessRevoked = function accessRevoked(this: unknown, ...args) {
+        return isAway(this) ? 0 : tells.apply(this, args);
+      };
+    }
+    undo = () => {
+      methods.fetch = original;
+      methods.accessRevoked = tells;
+    };
+  });
+  return {
+    undo: () => {
+      undo();
+    },
+    /** Closes the host's followers' sockets, as its reset does. */
+    reset: async () => {
+      await runInDurableObject(appHost(env, opened.app), (_app, state) => {
+        for (const socket of state.getWebSockets()) {
+          socket.close(1012, "Restarted");
+        }
+      });
+    },
+  };
+};
+
+/**
  * Counts the opened App's store's reads of a page of `pageSize` records
  * from now on, holding the first until `release`.
  */

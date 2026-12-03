@@ -6,7 +6,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction } from "../src/app-functions.ts";
@@ -17,6 +17,7 @@ import { decisionOutcome, openDecision } from "../src/decisions/decisions.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
+import { reopenJitter } from "../src/upstream.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { terminateResourceRun } from "../src/workflows/resource-runs.ts";
@@ -328,6 +329,13 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
   });
 
   it("reads them again once its connection follows the App again, so a run change made in between isn't missed", async () => {
+    // The pause before core opens the socket again (upstream.ts), its
+    // jitter's draw fixed at none: the test waits on no draw.
+    const { draw } = reopenJitter;
+    reopenJitter.draw = () => 0;
+    onTestFinished(() => {
+      reopenJitter.draw = draw;
+    });
     // The host takes the connection on as usual, then lets go of it (as a
     // restart does), and holds its following again until the test lets
     // it: the run changes in between, with no connection to tell.

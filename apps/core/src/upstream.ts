@@ -18,7 +18,8 @@ import { watchEnds } from "./socket-watchers.ts";
 //   Each pause has full jitter, so the watches a deploy closed together
 //   don't all open again in the same instant.
 //   An answer that isn't a socket counts the same, but a 400 or 404,
-//   which says the object has no such watch (`watchEnds.gone`). An
+//   which says the object has no such watch (`watchEnds.gone`), and a 429,
+//   which says it takes no more now (`watchEnds.refused`). An
 //   object that can't be reached (anything opening throws but core's own
 //   refusals), even on the first open: the watch is made, and opened once
 //   the object can, after the same growing pauses.
@@ -333,6 +334,12 @@ export const followObject = async <T>(
         if (refused.status === 400 || refused.status === 404) {
           // The object has no such watch any more.
           end(watchEnds.gone);
+          return;
+        }
+        if (refused.status === 429) {
+          // The object takes no more watches now: the owner lets go, and
+          // follows again later.
+          end(watchEnds.refused);
           return;
         }
         throw new NoSocketError(refused.status);

@@ -357,7 +357,18 @@ const maxQueuedTellings = 64 * 1024;
 interface Following {
   socket: Disposable | undefined;
   ready: Promise<unknown>;
+  /** Whether its socket is open now: a read of the App starts only then. */
+  open: boolean;
 }
+
+/**
+ * How long a connection waits for its socket to an App's host to open
+ * (again) before it gives up and lets go of the App's queries and
+ * callbacks, which their pages follow again later: as long as the longest
+ * pause between two tries to open it (upstream.ts), so a host that is
+ * away for good never leaves a page waiting on it.
+ */
+export const appFollowWaitMs = 15_000;
 
 /**
  * The most a connection holds of an App host's tellings waiting to be
@@ -828,11 +839,31 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       const next = this.#queue.shift();
       if (next !== undefined) {
         next.queued = false;
-        if (!next.closed) {
-          void this.#evaluate(next);
+        if (next.closed) {
+          continue;
         }
+        if (this.#following.get(next.app)?.open === false) {
+          // Waits for the App's host outside the reads under way, so one
+          // App's wait never holds up another's.
+          this.#whenFollowed(next);
+          continue;
+        }
+        void this.#evaluate(next);
       }
     }
+  }
+
+  /**
+   * Queues `evaluation` again once the connection follows its App, or
+   * can't (its queries then let go of, which closes it).
+   */
+  #whenFollowed(evaluation: Evaluation): void {
+    evaluation.queued = true;
+    void (async () => {
+      await this.#followed(evaluation.app);
+      evaluation.queued = false;
+      this.#enqueue(evaluation, evaluation.charged);
+    })();
   }
 
   /** Reads `evaluation`'s query, keeps it watched and pushes the result. */
@@ -1470,21 +1501,30 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * with the host (app-followers.ts), when `userId`'s role in it may have
    * dropped, another of its versions was made current, or its runs or
    * their decisions changed, until the connection follows no query of it
-   * (`#unfollow`). Each time the socket opens, the first time or again
-   * after the host reset, it looks at every kind once: whatever changed
-   * before it followed, or while it was down, is seen then. When the host
-   * won't take it (past the person's bound) or ends it, the App's queries
-   * stop, as when a store can't be watched, and the pages follow again
-   * later.
+   * (`#unfollow`). As the socket first opens it looks at the person's
+   * access once, so whatever changed before it followed is seen; as it
+   * closes (the host reset) it looks again at once, for a revocation whose
+   * telling the reset lost, and reads nothing more of the App until it
+   * opens again, when it looks at every kind of change once. When the host
+   * won't take it (past the person's bound), ends it, or it hasn't opened
+   * within `appFollowWaitMs`, the App's queries stop, as when a store
+   * can't be watched, and the pages follow again later.
    */
   #follow(userId: string, app: AppId): void {
     let opened = Promise.withResolvers<null>();
-    const following: Following = { socket: undefined, ready: opened.promise };
+    const following: Following = {
+      socket: undefined,
+      ready: opened.promise,
+      open: false,
+    };
     this.#following.set(app, following);
     const current = (): boolean => this.#following.get(app) === following;
+    let waiting: ReturnType<typeof setTimeout> | undefined;
     /** It can't follow: the App's callbacks and queries are let go of. */
     const cannot = (): void => {
+      clearTimeout(waiting);
       opened.resolve(null);
+      following.socket?.[Symbol.dispose]();
       if (!current()) {
         return;
       }
@@ -1499,6 +1539,18 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         }
       }
     };
+    /** Gives up if the socket hasn't opened within `appFollowWaitMs`. */
+    const wait = (): void => {
+      clearTimeout(waiting);
+      waiting = setTimeout(() => {
+        if (current() && !following.open) {
+          log.warn("query.follow_access_failed", { reason: "unopened" });
+          cannot();
+        }
+      }, appFollowWaitMs);
+    };
+    wait();
+    let first = true;
     void (async () => {
       try {
         const socket = await followObject({
@@ -1517,18 +1569,37 @@ export class QuerySubscriptions<By extends Reader = Identity> {
             if (!current()) {
               return;
             }
-            this.#told(app, {
-              revoked: true,
-              runsChanged: true,
-              versionChanged: true,
-              decisionsChanged: true,
-            });
+            clearTimeout(waiting);
+            following.open = true;
+            // Whatever changed before it first followed is seen by one
+            // look at the person's access; a telling of any kind missed
+            // while a socket was down is made up for as it opens again.
+            this.#told(
+              app,
+              first
+                ? { revoked: true }
+                : {
+                    revoked: true,
+                    runsChanged: true,
+                    versionChanged: true,
+                    decisionsChanged: true,
+                  }
+            );
+            first = false;
             opened.resolve(null);
           },
           closed: () => {
-            // Nothing more of the App is read until it follows again.
+            if (!current()) {
+              return;
+            }
+            // Nothing more of the App is read until it follows again, and
+            // a revocation whose telling the host's reset lost is looked
+            // for now.
+            following.open = false;
             opened = Promise.withResolvers<null>();
             following.ready = opened.promise;
+            wait();
+            this.#revoked(app);
           },
           ended: cannot,
           logged: { purpose: "app_follow" },

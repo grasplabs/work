@@ -92,9 +92,13 @@ export const tellAppFollowers = (
   told: AppTold,
   personIds: readonly string[] | null
 ): number => {
+  // Every follower carries only its person, which telling everyone needs
+  // not read back.
   const sockets =
     personIds === null
-      ? watchersOf(ctx, personWatcherSchema).map(({ socket }) => socket)
+      ? ctx
+          .getWebSockets()
+          .filter((socket) => socket.readyState === WebSocket.OPEN)
       : personIds.flatMap((personId) =>
           watchersOf(ctx, personWatcherSchema, personTag(personId)).map(
             ({ socket }) => socket

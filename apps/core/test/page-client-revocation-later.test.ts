@@ -1,7 +1,9 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { appHost } from "../src/durable-objects.ts";
+import { appFollowWaitMs } from "../src/query-subscriptions.ts";
+import { reopenJitter } from "../src/upstream.ts";
 import { newTeam } from "./admin-teams.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { apiOf, referenceTo } from "./notes-client-app.ts";
@@ -16,6 +18,7 @@ import {
   requestOf,
   pageFollower,
   memberOf,
+  titlesOf,
   withSecrets,
 } from "./page-client.ts";
 import {
@@ -26,6 +29,7 @@ import {
   followDelayMs,
   followedList,
   holdPageReads,
+  hostAway,
   lettingGoEarly,
   manyApps,
   promotedBeforeTheChange,
@@ -122,6 +126,13 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const { lease } = await demoted.api.pages.open(opened.app);
     const { core } = await openRpc(demoted.session);
     const tab = core.authenticate().pages;
+    // The pause before core opens the socket again (upstream.ts), its
+    // jitter's draw fixed at none: the test waits on no draw.
+    const { draw } = reopenJitter;
+    reopenJitter.draw = () => 0;
+    onTestFinished(() => {
+      reopenJitter.draw = draw;
+    });
     // The host closes the connection's first socket at once, as a reset
     // would, and takes the next one on only `followDelayMs` later.
     const undo = await lettingGoEarly(opened);
@@ -151,6 +162,94 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       ).toStrictEqual([false]);
     } finally {
       undo();
+    }
+  });
+
+  it("lets go of an App's queries once its host stays away past the wait, while another App on the same connection keeps updating", async () => {
+    const opened = await openedApp();
+    const other = await openedApp();
+    const { them, lease, member, client } = await memberOf(opened);
+    await other.builder.api.apps.members.add(other.app, {
+      ...them,
+      role: "user",
+    });
+    const { lease: otherLease } = await member.api.pages.open(other.app);
+    // The member's own client of the other App: each sees their own notes.
+    const { client: otherClient } = clientFor(
+      {
+        ...other,
+        lease: otherLease,
+        cookie: member.session,
+        userId: member.userId,
+      },
+      member.api.pages
+    );
+    const away = pageFollower();
+    const elsewhere = pageFollower();
+    await member.api.pages
+      .frame(opened.app, lease)
+      .watchQuery(
+        requestOf(apiOf(opened.release).list, { pagination: {} }),
+        away.callback
+      );
+    await member.api.pages
+      .frame(other.app, otherLease)
+      .watchQuery(
+        requestOf(apiOf(other.release).list, { pagination: {} }),
+        elsewhere.callback
+      );
+    await vi.waitFor(() => {
+      expect([away.received.length, elsewhere.received.length]).toStrictEqual([
+        1, 1,
+      ]);
+    }, deliveryWait);
+    const host = await hostAway(opened);
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    try {
+      await host.reset();
+      // A write to the App the connection waits on, and one to the other.
+      await client.mutation(apiOf(opened.release).create, { title: "Unseen" });
+      await otherClient.mutation(apiOf(other.release).create, {
+        title: "Elsewhere",
+      });
+      await vi.waitFor(() => {
+        expect(titlesOf(elsewhere.received.at(-1))).toStrictEqual([
+          "Elsewhere",
+        ]);
+      }, deliveryWait);
+
+      await vi.advanceTimersByTimeAsync(appFollowWaitMs);
+
+      await vi.waitFor(() => {
+        expect(away.state.released).toBeTruthy();
+      }, deliveryWait);
+      expect({
+        away: away.received.map(({ result }) => result.ok),
+        elsewhere: elsewhere.state.released,
+      }).toStrictEqual({ away: [true], elsewhere: false });
+    } finally {
+      vi.useRealTimers();
+      host.undo();
+    }
+  });
+
+  it("clears a page of a demotion whose telling the host's reset lost, without waiting for the host to come back", async () => {
+    const opened = await openedApp();
+    const admin = await personApi("admin");
+    const demoted = await personApi("admin");
+    const { lease } = await demoted.api.pages.open(opened.app);
+    const follower = await followedList(opened, demoted.api.pages, lease);
+    const host = await hostAway(opened, true);
+    try {
+      await admin.api.members.setRole(demoted.userId, "user");
+      await host.reset();
+
+      await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
+    } finally {
+      host.undo();
     }
   });
 
