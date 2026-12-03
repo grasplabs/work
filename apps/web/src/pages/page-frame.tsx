@@ -1,6 +1,5 @@
 import { linkErrors } from "@grasp-os/shared/app-links";
 import { decisionErrors } from "@grasp-os/shared/decisions";
-import type { DraftTold } from "@grasp-os/shared/drafts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,6 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
+import type { DraftHeard } from "../drafts/use-draft.ts";
 import { inWords } from "../error-words.ts";
 import { DecisionConfirmDialog } from "../inbox/decision-confirmation.tsx";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
@@ -331,12 +331,12 @@ const startAsking = (
 
 interface FrameProps extends FrameSource {
   /**
-   * With `preview`: the App's draft's newest revision as told, with its
-   * preview's build once core pushed it, which the preview open in the
-   * frame takes as it changes, without starting again (page-host.ts
-   * `runPreview`).
+   * With `preview`: what the page heard of the App's draft, its newest
+   * revision and its preview's newest build (`DraftHeard`), which the
+   * preview open in the frame takes as it changes, without starting
+   * again (page-host.ts `runPreview`).
    */
-  told?: DraftTold | undefined;
+  told?: DraftHeard | undefined;
   title: string;
   onState: (state: PageState) => void;
   onOpened: (appName: string) => void;
@@ -374,16 +374,19 @@ const Frame = ({
   // frame's whole life, which each newer telling is passed on through.
   const tellings = useRef<DraftTellings>({
     latest: told?.revision,
-    built: told?.preview === undefined ? undefined : told,
+    built: told?.built,
     listener: undefined,
   });
   useEffect(() => {
-    if (told !== undefined) {
-      tellings.current.latest = told.revision;
-      if (told.preview !== undefined) {
-        tellings.current.built = told;
-      }
-      tellings.current.listener?.(told);
+    if (told === undefined) {
+      return;
+    }
+    const heard = tellings.current;
+    heard.latest = told.revision;
+    heard.listener?.({ revision: told.revision });
+    if (told.built !== undefined && told.built !== heard.built) {
+      heard.built = told.built;
+      heard.listener?.(told.built);
     }
   }, [told]);
   useEffect(
@@ -571,8 +574,8 @@ const FramedPage = ({
   onPublish,
 }: {
   source: FrameSource;
-  /** The App's preview's: the draft's newest revision as told (`FrameProps`). */
-  told?: DraftTold | undefined;
+  /** The App's preview's: what the page heard of its draft (`FrameProps`). */
+  told?: DraftHeard | undefined;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -911,7 +914,7 @@ export const PageFrame = ({
  * what goes wrong goes to the agent. With `point`, of that checkpoint of
  * the draft, or with `version`, of that version of the App, read-only.
  * `onEnded` is told once it failed (`FrameProps`). Without either, each
- * newer revision of the draft as told (`told`) says a write is on its
+ * newer revision of the draft the page heard (`told`) says a write is on its
  * way, and its build, once core pushed it, comes into the open frame: each write
  * shows without starting it again, at the route it shows. In the workspace,
  * with no bar of its own (`bare`), what it is doing told to the
@@ -937,7 +940,7 @@ export const PreviewFrame = ({
   app: string;
   point?: number | undefined;
   version?: number | undefined;
-  told?: DraftTold | undefined;
+  told?: DraftHeard | undefined;
   at?: string | undefined;
   onMoved?: (href: string, push: boolean) => void;
   ownPath?: (pathname: string) => boolean;

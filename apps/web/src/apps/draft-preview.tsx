@@ -1,6 +1,6 @@
-import type { DraftTold } from "@grasp-os/shared/drafts";
 import { useLingui } from "@lingui/react/macro";
 
+import type { DraftHeard } from "../drafts/use-draft.ts";
 import { FrameLoading } from "../pages/frame-cover.tsx";
 import { PreviewFrame } from "../pages/page-frame.tsx";
 import type { FrameFix, FrameStatus, PageEnded } from "../pages/page-frame.tsx";
@@ -59,8 +59,8 @@ export const DraftPreview = ({
   at?: string | undefined;
   /** How wide it is drawn. */
   width?: PreviewWidth;
-  /** The draft's newest revision as told, with its preview's build (`useDraft`). */
-  told: DraftTold | undefined;
+  /** What the page heard of the draft: its newest revision and build (`useDraft`). */
+  told: DraftHeard | undefined;
   name: string;
   shown: ReadOnlyShown | undefined;
   /** Told once the frame failed (`PreviewFrame`). */

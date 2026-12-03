@@ -163,6 +163,17 @@ interface Revision {
   revision: number;
 }
 
+/**
+ * What the page heard of an App's draft, for its preview's frame: the
+ * newest revision it knows, and the newest build of its preview core
+ * pushed (`DraftTold.preview`), whatever its revision, which the frame
+ * orders itself (web's preview-updates.ts).
+ */
+export interface DraftHeard {
+  revision: number;
+  built?: DraftTold;
+}
+
 /** A build of one App's draft's preview core pushed, with the revision it was told at. */
 interface Built {
   kind: string;
@@ -172,11 +183,11 @@ interface Built {
 
 /**
  * The subject's draft as read last, the newest revision of it the page
- * knows (`revision`: the watch's, ahead of the read of it), and that
- * revision as told (`told`), with its preview's build when core pushed
- * one of it to a page that hosts the preview's frame (`builds`); each
- * undefined until the first lands, and for no subject (`undefined`: one
- * the person doesn't build), which reads nothing.
+ * knows (`revision`: the watch's, ahead of the read of it), and what it
+ * heard of it (`told`): that revision, with the newest build of its
+ * preview core pushed to a page that hosts the preview's frame
+ * (`builds`); each undefined until the first lands, and for no subject
+ * (`undefined`: one the person doesn't build), which reads nothing.
  */
 export const useDraft = (
   subject: Subject | undefined,
@@ -186,7 +197,7 @@ export const useDraft = (
 ): {
   draft: Draft | undefined;
   revision: number | undefined;
-  told: DraftTold | undefined;
+  told: DraftHeard | undefined;
   reread: () => void;
 } => {
   const core = useCore();
@@ -249,17 +260,20 @@ export const useDraft = (
     built !== undefined && built.kind === kind && built.id === id
       ? built.told
       : undefined;
-  const newest = useMemo(
-    (): DraftTold | undefined =>
-      revision === undefined || ofSubject?.revision === revision
-        ? ofSubject
-        : { revision },
+  const heardOf = useMemo(
+    (): DraftHeard | undefined =>
+      revision === undefined
+        ? undefined
+        : {
+            revision,
+            ...(ofSubject === undefined ? {} : { built: ofSubject }),
+          },
     [revision, ofSubject]
   );
   return {
     draft,
     revision,
-    told: newest,
+    told: heardOf,
     reread: () => {
       reader.current?.read();
     },

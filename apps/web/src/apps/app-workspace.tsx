@@ -1,6 +1,6 @@
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type { ChatWork } from "@grasp-os/shared/chat";
-import type { Draft, DraftTold } from "@grasp-os/shared/drafts";
+import type { Draft } from "@grasp-os/shared/drafts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import {
@@ -59,6 +59,7 @@ import {
 import { memberNames, useMembersRead } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
 import { hasChanges, useDraft } from "../drafts/use-draft.ts";
+import type { DraftHeard } from "../drafts/use-draft.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
@@ -702,9 +703,9 @@ const PreviewArea = ({
   draft: Draft | undefined;
   /**
    * The draft's newest revision, as its watch told it ahead of a read,
-   * with its preview's build once pushed (`useDraft`).
+   * and its preview's newest build pushed (`useDraft`).
    */
-  told: DraftTold | undefined;
+  told: DraftHeard | undefined;
   shown: ReadOnlyShown | undefined;
   running: boolean;
   /** Where a new App's first version stands: the preview shows once ready. */

@@ -1067,6 +1067,29 @@ describe("a preview on the tab's connection", () => {
     tab.leave();
     expect(tab.asked).toStrictEqual(["open on 1"]);
   });
+
+  it("shows the newest build pushed when it comes once the page knows a newer revision, which then doesn't build", async () => {
+    const tab = answeringOpens();
+    const tellings: DraftTellings = {
+      latest: 1,
+      built: undefined,
+      listener: undefined,
+    };
+    const preview = await previewFollowing(tab.link, tellings);
+    // The page knows of revision 3 before revision 2's build comes; then
+    // revision 3 doesn't build.
+    tellings.listener?.({ revision: 3 });
+    tellings.listener?.(builtAt(2));
+    tellings.listener?.({
+      revision: 3,
+      preview: { failed: "page.build_failed" },
+    });
+    await vi.waitFor(() => {
+      expect(preview.handed).toStrictEqual(["desk-2"]);
+    });
+    preview.close();
+    tab.leave();
+  });
 });
 
 // A preview's frame stopped while it follows its live queries again: the

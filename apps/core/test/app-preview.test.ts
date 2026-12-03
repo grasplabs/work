@@ -3657,10 +3657,39 @@ export const Route = createFileRoute("/")({ component: Desk });
 
     expect({
       pushed: failedWith(pushed),
-      // The write's build and three more, at least, as it was told: a check
-      // that joined the pass builds once more after it.
-      built: builds >= 4,
-    }).toStrictEqual({ pushed: "page.build_slow", built: true });
+      // The write's build, and three more.
+      builds,
+    }).toStrictEqual({ pushed: "page.build_slow", builds: 4 });
+  });
+
+  it("answers a write whose build stopped at a limit once that build ended, never waiting out the pauses before it is built again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const following = await followBuilds(builder, app);
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
+    const { stopped, builtBefore } = await withPageCompilesStopped(async () => {
+      const at = await writeDraftNow(builder, app, {
+        "src/routes/index.tsx": deskSaying("Stopped"),
+      });
+      return {
+        stopped: at,
+        builtBefore: linesOf(logged, {
+          event: "preview.prepare",
+          appId: app,
+        }),
+      };
+    });
+    // Its pass builds it again once the pause is over, the compiler back.
+    const pushed = refreshed(await following.at(stopped));
+    await following.release();
+
+    expect({ builtBefore, pushed: pushed.revision }).toStrictEqual({
+      builtBefore: 1,
+      pushed: stopped,
+    });
   });
 
   it("pushes a newer write's build while the write before it waits to be built again, and nothing of that one after", async () => {

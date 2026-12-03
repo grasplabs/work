@@ -1645,7 +1645,8 @@ export class AppPreview extends CoreObject {
    * What the gate of the draft at `revision` under way answers, unless
    * what decides it changed as it ran (the App's approved packages,
    * `prepare`), which makes its answer one of what no longer holds; or
-   * else the next build's, which that change asked for.
+   * else the next build's, which that change asked for; unchecked at once
+   * while its pass pauses to build it again.
    */
   async #buildOf(revision: number): Promise<GateAnswer | undefined> {
     const building = this.#building;
@@ -1654,6 +1655,18 @@ export class AppPreview extends CoreObject {
       if (this.#results.holds(building.generation)) {
         return answer;
       }
+    }
+    // Its build stopped at a bound, and its pass pauses to build it again
+    // (`#buildsAgain`): answered at once, never held through the pauses.
+    if (
+      this.#landed !== undefined &&
+      this.#results.failure(revision)?.own === false
+    ) {
+      return {
+        revision,
+        outcome: "unchecked",
+        builds: unchecked("The draft couldn't be built now: check again."),
+      };
     }
     const prepared = await this.prepare();
     return prepared?.answer;
