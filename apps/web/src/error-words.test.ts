@@ -111,6 +111,7 @@ const areaCodes: [string, string][] = [
     "connection.already_connected": true,
     "connection.not_own_account": true,
     "connection.not_offered": true,
+    "connection.consent_partial": true,
     "connection.scopes_refused": true,
     "connection.own_auth_required": true,
     "connection.key_rejected": true,

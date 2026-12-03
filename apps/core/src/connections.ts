@@ -45,6 +45,7 @@ import type {
   ConnectionScope,
   CatalogTool,
   ComposioToolRule,
+  CompanyToolClass,
   ConnectionOwner,
   ConnectionPerson,
   ConnectionSummary,
@@ -1605,6 +1606,32 @@ export const clientMetadataResponse = (
   });
 };
 
+/**
+ * Asks connect to hold its connections to what was turned on since core
+ * read `asked` for a consent coming back: a class an admin turned on, or a
+ * shared mailbox pointed at, while connect checked the grant and stored
+ * the connection. Turning it on asks the same of the connections connect
+ * holds by then (tool-classes.ts, shared-mailboxes.ts), which may be
+ * before this one was stored: read again after it was, one of the two
+ * finds it.
+ */
+const requireTurnedOnSince = async (
+  env: Env,
+  asked: { classes: readonly CompanyToolClass[]; sharedMailbox: boolean }
+): Promise<void> => {
+  const classes = await classesOn(env);
+  const sharedMailbox = await anyMailboxPointed(env);
+  const mailboxSince = sharedMailbox && !asked.sharedMailbox;
+  // A shared mailbox's rights to send from it come with Reach others.
+  const since = classes.filter(
+    (each) =>
+      !asked.classes.includes(each) || (mailboxSince && each === "reach-others")
+  );
+  if (since.length > 0 || mailboxSince) {
+    await env.CONNECT.requireClassRights({ classes: since, sharedMailbox });
+  }
+};
+
 /** What a failed flow's redirect names for support, as its query has it. */
 const supportParams = (env: Env, error: unknown): [string, string][] => {
   const { reason, version, release } = supportOf(env, error);
@@ -1687,6 +1714,12 @@ export const handleConnectionCallback = async (
   let finished: { connectionId: string; returnTo: string };
   try {
     const person = await personOf(env, identity);
+    // What a suite's grant must hold to be kept: the classes on now, as
+    // the consent comes back, not as it started.
+    const asked = {
+      classes: await classesOn(env),
+      sharedMailbox: await anyMailboxPointed(env),
+    };
     // Read before finishing, which spends the flow: where to go back to if it fails.
     startedFrom = await env.CONNECT.flowReturn({ person, state });
     finished = await env.CONNECT.finishConnection({
@@ -1706,11 +1739,9 @@ export const handleConnectionCallback = async (
         params.get("connected_account_id"),
         identifierMaxLength
       ),
-      // What a suite's grant must hold to be kept: the classes on now, as
-      // the consent comes back, not as it started.
-      classes: await classesOn(env),
-      sharedMailbox: await anyMailboxPointed(env),
+      ...asked,
     });
+    await requireTurnedOnSince(env, asked);
     // The accounts it proves are theirs, for the reader lists the Brain
     // copies (GRA-1761): failed, the flow fails, and connecting again in
     // place claims them.

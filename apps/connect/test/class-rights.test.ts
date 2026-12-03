@@ -703,7 +703,7 @@ const connectionsOf = async (person: ConnectionPerson): Promise<number> => {
  * (Microsoft revokes none).
  */
 const refused = (provider: "google" | "microsoft") => ({
-  ended: "connection.scopes_refused",
+  ended: "connection.consent_partial",
   connections: 0,
   grantLive: provider === "microsoft",
 });
@@ -834,7 +834,7 @@ describe("a consent coming back", () => {
           code: providers.authorize(url.href, account),
         })
       )
-    ).resolves.toBe("connection.scopes_refused");
+    ).resolves.toBe("connection.consent_partial");
     expect({
       connections: await connectionsOf(person),
       grantLive: providers.grantHolds(account),
@@ -871,7 +871,7 @@ describe("a consent coming back", () => {
       now: await stored(anna.connectionId),
       connections: await connectionsOf(anna.person),
     }).toStrictEqual({
-      short: "connection.scopes_refused",
+      short: "connection.consent_partial",
       waiting: askedAgain,
       whole: "ok",
       now: active,
@@ -887,7 +887,7 @@ describe("a consent coming back", () => {
     };
     await expect(
       outcome(connectAccount(providers, anna.person, account))
-    ).resolves.toBe("connection.scopes_refused");
+    ).resolves.toBe("connection.consent_partial");
     // At Google, revoking any token of the account would end its grant.
     expect({
       annas: await stored(anna.connectionId),

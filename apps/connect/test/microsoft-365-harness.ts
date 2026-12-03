@@ -11,6 +11,7 @@ import {
   agentFor,
   auditEvents,
   callAs,
+  classesNow,
   connectAccount,
   outcome,
   ownAccount,
@@ -56,6 +57,19 @@ export const connected = async (
     ownAccount(person),
     classes === undefined ? {} : { classes }
   );
+  return { id, person };
+};
+
+/**
+ * Someone's Microsoft 365 connection, consented with a shared mailbox's
+ * rights as well, as with one pointed at.
+ */
+export const connectedForSharedMailboxes = async (): Promise<Connection> => {
+  const person = someone();
+  const id = await connectAccount(providers, person, ownAccount(person), {
+    ...classesNow,
+    sharedMailbox: true,
+  });
   return { id, person };
 };
 

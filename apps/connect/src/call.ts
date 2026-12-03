@@ -57,7 +57,7 @@ import {
   scopeOf,
 } from "./idempotency.ts";
 import type { Repeat, Row, StoredAnswer } from "./idempotency.ts";
-import { requirePointedMailbox } from "./mailboxes.ts";
+import { onOtherMailbox, requirePointedMailbox } from "./mailboxes.ts";
 import { connectorAction } from "./mcp-connectors.ts";
 import { McpError } from "./mcp.ts";
 import type {
@@ -176,14 +176,19 @@ const refusedForRights = async (
   env: Env,
   connection: Connection,
   tool: McpTool,
+  input: Input,
   result: McpToolResult
-): Promise<boolean> =>
-  isAccessDenied(connection, result) &&
-  (await markIfGrantLacks(
-    env,
-    connection.id,
-    toolClassOf(nativeAction(connection, tool.name).declared)
-  ));
+): Promise<boolean> => {
+  if (!isAccessDenied(connection, result)) {
+    return false;
+  }
+  const action = nativeAction(connection, tool.name);
+  return await markIfGrantLacks(env, connection.id, {
+    toolClass: toolClassOf(action.declared),
+    readOnly: action.declared.readOnly,
+    sharedMailbox: onOtherMailbox(connection, action.tool, input),
+  });
+};
 
 /** Most characters of a tool's error text connect logs. */
 const maxLoggedErrorChars = 500;
@@ -740,7 +745,7 @@ const readOnce = async (
   }
   // Refused for a right its grant lacks: answered as on any connection
   // that needs connecting again, once marked so.
-  if (await refusedForRights(env, connection, tool, read)) {
+  if (await refusedForRights(env, connection, tool, input, read)) {
     throw connectErrors.create("connect.connection_inactive");
   }
   const keep = keepOf(connection, answered);
@@ -877,7 +882,7 @@ const sendClaimed = async (
   // native connector's refusal comes before it acts (policy.ts
   // `uncertainFailure`), so the key is freed, as for a call that did
   // nothing: the same call goes through once they have reconnected.
-  if (await refusedForRights(env, connection, tool, done)) {
+  if (await refusedForRights(env, connection, tool, input, done)) {
     await (recovering ? store.spend() : store.release());
     throw connectErrors.create("connect.connection_inactive");
   }

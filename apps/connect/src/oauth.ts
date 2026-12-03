@@ -86,12 +86,11 @@ import { exchangeCode, maxAccountField } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
-import { rightsFor } from "./provider-rights.ts";
+import { holdsClassRights, rightsFor } from "./provider-rights.ts";
 import { atHosts, grantedAsAsked, renewedAsGranted } from "./providers.ts";
 import type {
   ApiKeyProviderConfig,
   ConnectorServer,
-  ConsentAsked,
   LoginProviderConfig,
   OAuthClientCredentials,
   OAuthProviderConfig,
@@ -856,6 +855,7 @@ type Refuse = (
 ) => Promise<void>;
 
 type RefusalReason =
+  | "connection.consent_partial"
   | "connection.scopes_refused"
   | "connection.wrong_account"
   | "connection.not_own_account"
@@ -888,7 +888,7 @@ const heldRefusal = async (
     provider.kind === "oauth" &&
     "accessToken" in kept &&
     renewedAsGranted(provider, kept, await grantedScopesOf(env, held.id));
-  return asHeld ? undefined : "connection.scopes_refused";
+  return asHeld ? undefined : "connection.consent_partial";
 };
 
 /**
@@ -990,12 +990,16 @@ const keepAccount = async (
   }
 };
 
+/** What a consent's grant must hold: the classes on as it comes back. */
+type ConsentAsked = Pick<FinishConnection, "classes" | "sharedMailbox">;
+
 /**
  * Keeps the tokens a flow came back with, once they are known to be for an
  * account the person may connect: for a suite, in the organization's
  * tenant; for an app, one the app's lookup names; granted what `asked`
- * needs (`grantedAsAsked`); and as `keepAccount` says. Tokens that aren't
- * kept are dropped (`dropMint`).
+ * needs where it is asked by class (`holdsClassRights`), and what it asks
+ * where it must hold exactly that (`grantedAsAsked`); and as `keepAccount`
+ * says. Tokens that aren't kept are dropped (`dropMint`).
  */
 const keepTokens = async (
   env: Env,
@@ -1044,8 +1048,22 @@ const keepTokens = async (
         : "connection.provider_refused"
     );
   }
-  if (!grantedAsAsked(provider, tokens, asked)) {
+  if (!grantedAsAsked(provider, tokens)) {
     return await refusal("connection.scopes_refused");
+  }
+  // Every right the classes on need, in any order, case or prefix, with
+  // more besides: a person may leave a right unticked on Google's consent
+  // screen, and an organization's policy may grant less, and such a grant
+  // would fail at the provider's first call.
+  if (
+    !holdsClassRights(
+      provider.id,
+      tokens.scope ?? null,
+      asked.classes,
+      asked.sharedMailbox
+    )
+  ) {
+    return await refusal("connection.consent_partial");
   }
   const { refreshToken } = tokens;
   if (refreshToken === undefined) {

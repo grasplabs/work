@@ -3144,11 +3144,20 @@ export const connectionErrors = defineErrorFamily({
   "connection.not_offered":
     "Your company doesn't offer this connection. An admin can offer it.",
   /**
-   * The access granted wasn't what the connection needs (providers.ts
-   * `grantedAsAsked`): for Microsoft 365, Google Workspace and a connector
-   * whose sign-in lists its rights by class, less than the classes on as
-   * the consent came back need, or no list of it; for the directory's and
-   * the documents' connections, anything but exactly what they ask for.
+   * The consent granted less than the connection needs (connect's
+   * oauth.ts): for Microsoft 365, Google Workspace and a connector whose
+   * sign-in lists its rights by class, less than the classes on as the
+   * consent came back need, or no list of it; and for a connection
+   * connected again in place, less than it held. Mostly a right left
+   * unticked on the provider's consent screen, which the person can fix
+   * themselves by consenting again.
+   */
+  "connection.consent_partial":
+    "Some of the access Grasp asked for wasn't allowed, so nothing was connected. Connect again and allow all of it.",
+  /**
+   * The access granted wasn't exactly what the directory's or the
+   * documents' connection asks for (providers.ts `grantedAsAsked`): an
+   * admin consenting for the whole company fixes it.
    */
   "connection.scopes_refused":
     "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again.",

@@ -35,6 +35,7 @@ import {
 } from "./fixtures/graph.ts";
 import {
   connected,
+  connectedForSharedMailboxes,
   connectedOwn,
   draftReply,
   driveInputs,
@@ -50,6 +51,7 @@ import {
   requests,
   shownEmail,
   siteInputs,
+  statusOf,
   workbookInputs,
   writes,
   writesOf,
@@ -62,7 +64,7 @@ import {
   resultOf,
   toolError,
 } from "./tool-calls.ts";
-import type { Input } from "./tool-calls.ts";
+import type { Connection, Input } from "./tool-calls.ts";
 
 // The Microsoft 365 connector against Graph's recorded answers, through
 // connect's real call path: capability, policy, a fresh isolate, the
@@ -255,6 +257,21 @@ describe("the Microsoft 365 connector's scoping", () => {
     expect(graph.sent).toStrictEqual([]);
   });
 });
+
+/** Moves an email in the shared mailbox Invoices, as `connection`. */
+const sharedMove = async (connection: Connection) =>
+  await outcome(
+    call(
+      connection,
+      "users.messages.move",
+      {
+        mailbox: invoices,
+        message: messageId(invoices, 1),
+        destinationId: "archive",
+      },
+      { resource: invoices, idempotencyKey: crypto.randomUUID() }
+    )
+  );
 
 describe("the Microsoft 365 connector's mail tools", () => {
   it("list a mailbox's messages, newest first, with the IDs they came from", async () => {
@@ -762,6 +779,30 @@ describe("the Microsoft 365 connector's mail tools", () => {
       )
     ).resolves.toMatchObject({ error: { code: "access_denied" } });
     expect(writesOf("POST")).toStrictEqual([]);
+  });
+
+  it("asks for reconnecting at a refusal on a shared mailbox only when its grant lacks a shared mailbox's rights", async () => {
+    graph.refuseFolder("msgfolderroot");
+    // Its grant holds the rights of a move's class, Change own, but not
+    // Mail.ReadWrite.Shared: it can't reach the shared mailbox.
+    const ownRightsOnly = await connected();
+    const sharedToo = await connectedForSharedMailboxes();
+    const refused = {
+      ownRightsOnly: await sharedMove(ownRightsOnly),
+      sharedToo: await sharedMove(sharedToo),
+    };
+    expect({
+      refused,
+      ownRightsOnly: await statusOf(ownRightsOnly),
+      sharedToo: await statusOf(sharedToo),
+    }).toStrictEqual({
+      refused: {
+        ownRightsOnly: "connect.connection_inactive",
+        sharedToo: "connect.action_failed",
+      },
+      ownRightsOnly: "needs_reauth",
+      sharedToo: "active",
+    });
   });
 
   it("move an email to a folder nested in the mail folders, or one named by its well-known name", async () => {

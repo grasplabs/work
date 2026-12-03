@@ -377,28 +377,39 @@ const markDead = async (
   );
 };
 
+/** A refused call of a native tool, as `markIfGrantLacks` weighs it. */
+export interface RefusedCall {
+  /** The tool's class (`toolClassOf` of its declaration). */
+  toolClass: CompanyToolClass;
+  /** Whether the tool only reads. */
+  readOnly: boolean;
+  /** Whether it was on a mailbox other than the account's own. */
+  sharedMailbox: boolean;
+}
+
 /**
- * Marks the connection for reconnecting when its provider refused a call
- * of a tool of class `toolClass` and its tokens weren't granted the rights
- * that class needs: a connection whose grant lacks them (one made before
- * its connector asked for a right, or renewed with less) can't get them
- * without the person consenting again, and reconnecting keeps its ID and
- * its permissions (oauth.ts `reconnect`). Where its provider asks by
- * class, that class's rights only (`holdsClassRights`), not those of
- * classes the company may have off: a grant holding them was refused for
- * another reason (an item the person may not open, a service switched
- * off), which is the provider's answer to give, and the connection stays
- * as it is. A shared mailbox's rights aren't counted: turning one on asks
- * for them (class-rights.ts). A provider not asked by class is held to
- * every scope it asks for (`scopesLacking`). One whose grant connect
- * doesn't know (tokens stored before it kept them) stays too, until a
- * refresh tells it. Whether it is marked now: by this call, or by another
- * refused while this one was on its way, which took its tokens with it.
+ * Marks the connection for reconnecting when its provider refused `call`
+ * and its tokens weren't granted the rights the call needs: a connection
+ * whose grant lacks them (one made before its connector asked for a
+ * right, or renewed with less) can't get them without the person
+ * consenting again, and reconnecting keeps its ID and its permissions
+ * (oauth.ts `reconnect`). Where its provider asks by class, the rights of
+ * the call's own class only, and a shared mailbox's for a call on one
+ * (`holdsClassRights`), not those of classes the company may have off: a
+ * grant holding them was refused for another reason (an item the person
+ * may not open, a service switched off), which is the provider's answer
+ * to give, and the connection stays as it is. A provider not asked by
+ * class is held to every scope it asks for (`scopesLacking`), on a write
+ * only: what a read is refused says nothing of its grant there. One whose
+ * grant connect doesn't know (tokens stored before it kept them) stays
+ * too, until a refresh tells it. Whether it is marked now: by this call,
+ * or by another refused while this one was on its way, which took its
+ * tokens with it.
  */
 export const markIfGrantLacks = async (
   env: Env,
   connectionId: string,
-  toolClass: CompanyToolClass
+  { toolClass, readOnly, sharedMailbox }: RefusedCall
 ): Promise<boolean> => {
   const connection = await drizzle(env.DB)
     .select({ provider: connections.provider, status: connections.status })
@@ -414,10 +425,18 @@ export const markIfGrantLacks = async (
   if (provider?.kind !== "oauth" || row.grantedScopes === null) {
     return false;
   }
-  const lacks =
-    rightsFor(provider.id, [toolClass]) === undefined
-      ? scopesLacking(provider, row.grantedScopes).length > 0
-      : !holdsClassRights(provider.id, row.grantedScopes, [toolClass]);
+  const byClass = rightsFor(provider.id, [toolClass]) !== undefined;
+  if (!byClass && readOnly) {
+    return false;
+  }
+  const lacks = byClass
+    ? !holdsClassRights(
+        provider.id,
+        row.grantedScopes,
+        [toolClass],
+        sharedMailbox
+      )
+    : scopesLacking(provider, row.grantedScopes).length > 0;
   return lacks && (await markDead(env, provider.id, row, "scopes_missing"));
 };
 

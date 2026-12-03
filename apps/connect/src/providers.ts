@@ -7,7 +7,6 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { AccountLookup, IdTokenCheck } from "@grasp-os/runtime/connector";
 import { appProviderSchema } from "@grasp-os/shared/connect";
-import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { directoryProviderSchema } from "@grasp-os/shared/directory";
 import type { DirectoryProvider } from "@grasp-os/shared/directory";
 import { placesProviderSchema } from "@grasp-os/shared/document-places";
@@ -32,7 +31,6 @@ import {
 import type { TokenSet } from "./oauth-client.ts";
 import {
   classesOnByDefault,
-  holdsClassRights,
   rightKey,
   rightsFor,
   rightsHeld,
@@ -1043,34 +1041,20 @@ export const renewalHolds = (
   );
 };
 
-/** What a consent's grant must hold: the classes on as it comes back. */
-export interface ConsentAsked {
-  classes: readonly CompanyToolClass[];
-  sharedMailbox: boolean;
-}
-
 /**
- * Whether `tokens` were granted the access `provider` asks for. Where it
- * asks by class, every right `asked`'s classes need, in any order, case
- * or prefix, with more besides (`holdsClassRights`): a person may leave a
- * right unticked on Google's consent screen, and an organization's policy
- * may grant less, and such a grant would fail at the provider's first
- * call. Where it must hold no more (`granted`), every scope the
- * provider's answer lists among those allowed, and every one required
- * among them. An answer that lists none is refused there, and where the
- * grant must be listed (`grantListed`): nobody can tell what it holds.
+ * Whether `tokens` were granted exactly the access `provider` asks for,
+ * where it must hold no more (`granted`): every scope the provider's
+ * answer lists among those allowed, and every one required among them.
+ * An answer that lists none is refused there, and where the grant must be
+ * listed (`grantListed`): nobody can tell what it holds.
  */
 export const grantedAsAsked = (
   provider: OAuthProviderConfig,
-  { scope }: TokenSet,
-  { classes, sharedMailbox }: ConsentAsked
+  { scope }: TokenSet
 ): boolean => {
   const { granted, grantListed = false } = provider;
   if (scope === undefined) {
     return granted === undefined && !grantListed;
-  }
-  if (!holdsClassRights(provider.id, scope, classes, sharedMailbox)) {
-    return false;
   }
   if (granted === undefined) {
     return true;

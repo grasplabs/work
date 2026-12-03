@@ -590,9 +590,16 @@ describe("threat model", () => {
     }
     expect(connected).toStrictEqual({
       prefixed: "ok",
-      inside: "connection.scopes_refused",
-      inherited: "connection.scopes_refused",
+      inside: "connection.consent_partial",
+      inherited: "connection.consent_partial",
     });
+    // The same reading holds a grant to the classes turned on later.
+    expect({
+      inside: holdsClassRights("sample-tenant", grants.inside, ["read-own"]),
+      inherited: holdsClassRights("sample-tenant", grants.inherited, [
+        "read-own",
+      ]),
+    }).toStrictEqual({ inside: false, inherited: false });
     // A class whose rights it was never granted asks it again.
     await exports.default.requireClassRights({ classes: ["read-own"] });
     await expect(statusOf(ids.prefixed ?? "")).resolves.toBe("active");
@@ -651,12 +658,12 @@ describe("threat model", () => {
     // A comma alone lists none.
     const none = await answered(",");
     expect({
-      asAsked: grantedAsAsked(provider, joined, classesNow),
+      asAsked: grantedAsAsked(provider, joined),
       holds: holdsClassRights("sample-tenant", joined.scope ?? null, [
         "read-own",
         "change-own",
       ]),
-      none: grantedAsAsked(provider, none, classesNow),
+      none: grantedAsAsked(provider, none),
     }).toStrictEqual({ asAsked: true, holds: true, none: false });
   });
 
