@@ -6,9 +6,9 @@ import { messageId } from "./fixtures/graph.ts";
 import { connectedOwn } from "./microsoft-365-harness.ts";
 import { callTool as call, resultOf } from "./tool-calls.ts";
 
-// The Microsoft 365 connector's isolate serves every person's calls of it
+// The Microsoft 365 connector runs in an isolate per person
 // (src/connector-isolate.ts): a read of one person's mailbox, made right
-// after another's in the same isolate, answers with nothing of the first.
+// after another's, answers with nothing of the first.
 
 /** The read of `own`'s messages, through `connection`. */
 const ownMessages = async ({

@@ -8,10 +8,9 @@ import { fakeProviders } from "./oauth-provider.ts";
 import { callTool as call, resultOf } from "./tool-calls.ts";
 import type { Connection } from "./tool-calls.ts";
 
-// The Google Workspace connector's isolate serves every person's calls of
-// the connector (src/connector-isolate.ts): a read of one person's
-// mailbox, made right after another's in the same isolate, answers with
-// nothing of the first.
+// The Google Workspace connector runs in an isolate per person
+// (src/connector-isolate.ts): a read of one person's mailbox, made right
+// after another's, answers with nothing of the first.
 
 const providers = fakeProviders();
 fakeGoogle((token) => providers.state.holders.get(token)?.email);

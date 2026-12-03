@@ -442,8 +442,8 @@ export default defineConfig({
         rules: { "grasp/no-shared-io": "error" },
       },
       {
-        // What runs in a native connector's isolate, which every person's
-        // calls of the connector share (apps/connect/src/connector-isolate.ts):
+        // What runs in a native connector's isolate, which a person's calls
+        // of the connector share (apps/connect/src/connector-isolate.ts):
         // the connectors, their runtime and kit, and what they import, so
         // nothing one call leaves in module scope reaches another's. The
         // built bundles' scan (apps/connect/connector-state.test.ts) reads

@@ -12,7 +12,11 @@ import { exports } from "cloudflare:workers";
 import { nativeConnector } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
-import { connectorIsolate, loadConnector } from "./connector-isolate.ts";
+import {
+  connectorIsolate,
+  isolateOwnerOf,
+  loadConnector,
+} from "./connector-isolate.ts";
 import type { EgressProps } from "./egress.ts";
 import { callTimeoutMs, mcpServer } from "./mcp.ts";
 import type { McpServer, McpTool, NativeMcpServer } from "./mcp.ts";
@@ -27,9 +31,10 @@ import { connectorCredentialFor } from "./tokens.ts";
 // token stays in connect: the connector's code never sees it (threat model
 // R1, R9, EG1).
 //
-// One isolate serves every call of a connector, as the egress travels
-// with each call rather than in the isolate's `globalOutbound`: a call
-// never reaches another call's token, routes or expiry. Calls share its
+// One isolate of a connector serves a person's calls of it (a shared
+// connection's, that connection's), as the egress travels with each call
+// rather than in the isolate's `globalOutbound`: a call never reaches
+// another call's token, routes or expiry. A person's calls share its
 // memory, which connector code keeps nothing in (EG5: connector-isolate.ts).
 //
 // Whatever a connector logs stays in its isolate: connector-isolate.ts
@@ -145,22 +150,20 @@ export const nativeAction = (
 };
 
 /**
- * A native connector's server for one call, in the connector's isolate,
- * each request handed the call's egress with `props`, read up to
- * `maxBytes` an answer within `timeoutMs` in all.
+ * A native connector's server for one call, in the isolate kept for
+ * `owner` (`isolateOwnerOf`), or a fresh one for `null`, each request
+ * handed the call's egress with `props`, read up to `maxBytes` an answer
+ * within `timeoutMs` in all.
  */
 const serverWith = (
   env: Env,
   connector: NativeConnector,
+  owner: string | null,
   props: EgressProps,
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
 ): NativeMcpServer => {
-  const serve = connectorIsolate(
-    env.LOADER,
-    connector,
-    props.connectionId ?? props.callId
-  );
+  const serve = connectorIsolate(env.LOADER, connector, owner);
   const egress = exports.ConnectorEgress({ props });
   return mcpServer(
     connectorEndpoint,
@@ -171,7 +174,7 @@ const serverWith = (
 };
 
 /**
- * A native connector's server in its isolate, its egress held to
+ * A native connector's server in its person's isolate, its egress held to
  * `routes`, read up to `maxBytes` an answer within `timeoutMs` in
  * all.
  */
@@ -186,6 +189,7 @@ const isolateServer = async (
   serverWith(
     env,
     connector,
+    isolateOwnerOf(connection),
     {
       connector: connector.manifest.name,
       connectionId: connection.id,
@@ -215,7 +219,7 @@ const addressesTimeoutMs = 10_000;
 
 /**
  * The server that reads the addresses of the account a sign-in just
- * signed in, with its new `credential`, in the isolate of
+ * signed in, with its new `credential`, in a fresh isolate of
  * `connector`: its egress lets through only the reads its sign-in
  * declares for them (`addresses` in its manifest), each answer small,
  * within `addressesTimeoutMs`. It is on no connection: a rate limit the
@@ -232,6 +236,7 @@ export const addressesServer = (
   serverWith(
     env,
     connector,
+    null,
     {
       connector: connector.manifest.name,
       connectionId: null,

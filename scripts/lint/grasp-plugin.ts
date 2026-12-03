@@ -86,8 +86,8 @@
  * isolate shares (no-shared-io.ts).
  *
  * no-module-state: code that runs in a native connector's isolate, which
- * every person's calls of the connector share, keeps nothing in module
- * scope once it has loaded (no-module-state.ts).
+ * a person's calls of the connector share, keeps nothing in module scope
+ * once it has loaded (no-module-state.ts).
  */
 import shadcnLint from "@shadcn/lint";
 

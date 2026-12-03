@@ -1,11 +1,12 @@
 /**
- * no-module-state (connector code): a native connector's isolate serves
- * every call of that connector in an organization, every person's
- * (apps/connect/src/connector-isolate.ts). What one call leaves in module
- * scope, the next call reads, whoever makes it: a cache of one person's
- * mailbox page served to another. So code that runs in that isolate keeps
- * nothing in module scope once it has loaded: a stricter variant of
- * no-shared-io, which keeps out only what is bound to a request.
+ * no-module-state (connector code): a native connector's isolate is kept
+ * for a person and serves all their calls of it, from every account and
+ * place they reach through it (apps/connect/src/connector-isolate.ts).
+ * What one call leaves in module scope, the next call reads: one account's
+ * mailbox page served for another, a call's input to a later call. So code
+ * that runs in that isolate keeps nothing in module scope once it has
+ * loaded: a stricter variant of no-shared-io, which keeps out only what
+ * is bound to a request.
  *
  * It refuses:
  *
@@ -137,15 +138,15 @@ export const noModuleState = {
     type: "problem",
     docs: {
       description:
-        "Connector code keeps nothing in module scope: its isolate serves every person's calls.",
+        "Connector code keeps nothing in module scope: its isolate serves many calls.",
     },
     messages: {
       changingBinding:
-        "A connector's isolate serves every person's calls of it, so module scope holds only what the module builds as it loads: no `let` or `var` there. Keep what a call needs in the call.",
+        "A connector's isolate serves many calls, so module scope holds only what the module builds as it loads: no `let` or `var` there. Keep what a call needs in the call.",
       moduleWrite:
-        "This changes `{{name}}`, in module scope, from inside a function: a connector's isolate serves every person's calls, so the next call, whoever's, reads it. Keep what a call needs in the call.",
+        "This changes `{{name}}`, in module scope, from inside a function: a connector's isolate serves many calls, so the next one reads it. Keep what a call needs in the call.",
       globalWrite:
-        "This writes to `globalThis`, which every call of a connector's isolate shares, whoever's. Keep what a call needs in the call.",
+        "This writes to `globalThis`, which every call of a connector's isolate shares. Keep what a call needs in the call.",
     },
     schema: [],
   },

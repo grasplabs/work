@@ -10,9 +10,9 @@ import { z } from "zod";
 
 import { buildConnectors, connectorEntries } from "./build.ts";
 
-// A native connector's isolate serves every person's calls of it in an
-// organization (src/connector-isolate.ts), so what one call leaves in the
-// isolate's memory, the next reads, whoever makes it. grasp/no-module-state
+// A native connector's isolate is kept for a person and serves all their
+// calls of it (src/connector-isolate.ts), so what one call leaves in the
+// isolate's memory, the next reads. grasp/no-module-state
 // holds our own source to keeping nothing there; this reads what connect
 // actually ships, the release's built connectors, libraries and all, for
 // state a call could change: a module-scope binding (or one of a function
