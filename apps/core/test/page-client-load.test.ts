@@ -1,3 +1,4 @@
+import { GraspClient } from "@grasp-os/runtime/host";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import { querySubscriptionLimits } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
@@ -19,6 +20,8 @@ import {
   pageFollower,
   titlesOf,
   silentlyRetitle,
+  countingTransport,
+  pageTransport,
 } from "./page-client.ts";
 import {
   closeOldestSocket,
@@ -128,13 +131,18 @@ describe("live queries under load", { timeout: 180_000 }, () => {
       );
       held.push(...theirs);
     }
-    const { client } = clientFor(opened);
-    const list = reading(client, api.list, { pagination: {} });
-    // Its read is shown as the store is asked for its watch, which, full,
-    // refuses it: the page keeps what it shows and follows again.
-    await eventually(() => {
-      expect(shown(list.now())).toStrictEqual([]);
+    const counted = countingTransport(pageTransport(opened, opened.pages));
+    const list = reading(new GraspClient(counted.transport), api.list, {
+      pagination: {},
     });
+    // The store, full, refuses its watch: let go of, the page follows
+    // again later.
+    await vi.waitFor(
+      () => {
+        expect(counted.follows()).toBeGreaterThan(1);
+      },
+      { timeout: 30_000, interval: 100 }
+    );
 
     // Some of the others stop following: this page gets its turn.
     for (const watch of held.slice(0, 10)) {

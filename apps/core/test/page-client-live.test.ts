@@ -1,5 +1,4 @@
 import { GraspClient } from "@grasp-os/runtime/host";
-import type { ClientTransport } from "@grasp-os/runtime/host";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -32,9 +31,12 @@ import {
   silentlyRetitle,
   memberOf,
   withSecrets,
+  countingTransport,
+  until,
 } from "./page-client.ts";
 import { holdNextSocket, holdPageReads } from "./page-revocation.ts";
 import { openRpc, outcome } from "./sign-in.ts";
+import { watchStore } from "./store-watch-sockets.ts";
 
 // Live queries (spec 11): what a page's `useQuery` does through the same
 // client, over core's real connection, function route and store. A query
@@ -44,52 +46,6 @@ import { openRpc, outcome } from "./sign-in.ts";
 // pile up no further than one replacement each.
 
 mockSessionIdp();
-
-/**
- * A transport that counts what it follows and holds the answers of
- * calls while `held` is set, to deliver them late.
- */
-const countingTransport = (transport: ClientTransport) => {
-  let follows = 0;
-  let gate: Promise<unknown> | undefined;
-  return {
-    transport: {
-      call: async (request: string) => {
-        const answer = await transport.call(request);
-        await gate;
-        return answer;
-      },
-      watch: async (...args: Parameters<ClientTransport["watch"]>) => {
-        follows += 1;
-        return await transport.watch(...args);
-      },
-    } satisfies ClientTransport,
-    follows: () => follows,
-    /** Holds every answer until the function it answers is called. */
-    hold: () => {
-      const { promise, resolve } = Promise.withResolvers<null>();
-      gate = promise;
-      return () => {
-        gate = undefined;
-        resolve(null);
-      };
-    },
-  };
-};
-
-/**
- * Waits until `done` holds, on the runtime's own clock, which a test's
- * fake timers leave running: `vi.waitFor` would move the fake clock on.
- */
-const until = async (done: () => boolean): Promise<void> => {
-  for (let look = 0; !done(); look += 1) {
-    if (look > 1000) {
-      throw new Error("It never came");
-    }
-    // oxlint-disable-next-line no-await-in-loop -- one look after the other
-    await scheduler.wait(10);
-  }
-};
 
 describe("live queries", { timeout: 120_000 }, () => {
   it("follows a query once for every reader, and shows a change saved in another tab without asking", async () => {
@@ -341,7 +297,7 @@ describe("live queries", { timeout: 120_000 }, () => {
     );
   });
 
-  it("follows again after the store restarts right after a change it showed, and shows the next", async () => {
+  it("follows again after the store restarts, and shows a change saved just before", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const { client } = clientFor(opened);
@@ -352,15 +308,15 @@ describe("live queries", { timeout: 120_000 }, () => {
 
     const other = clientFor(opened).client;
     await other.mutation(api.create, { title: "Before the restart" });
-    await eventually(() => {
-      expect(shown(list.now())).toStrictEqual(["Before the restart"]);
-    });
-    // Restarted, as a deploy restarts it, right after: what it held of the
-    // page's watch is gone with it.
+    // Restarted, as a deploy restarts it, right after the commit: what
+    // it held of the page's watch is gone with it.
     await runInDurableObject(storeObjectOf(opened), (_store, state) => {
       state.abort("Restarted by the test");
     }).catch(() => {
       // Aborting fails the call that aborted: that is the restart.
+    });
+    await eventually(() => {
+      expect(shown(list.now())).toStrictEqual(["Before the restart"]);
     });
     await other.mutation(api.create, { title: "After the restart" });
 
@@ -370,6 +326,40 @@ describe("live queries", { timeout: 120_000 }, () => {
         "Before the restart",
       ]);
     });
+  });
+
+  it("shows a change whose read the store restarted under, and never an error", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const pageSize = 6;
+    const list = reading(clientFor(opened).client, api.list, {
+      pagination: { pageSize },
+    });
+    await eventually(() => {
+      expect(shown(list.now())).toStrictEqual([]);
+    });
+    const reads = await holdPageReads(opened, pageSize);
+    try {
+      await clientFor(opened).client.mutation(api.create, {
+        title: "Read through the restart",
+      });
+      // The read the write started, under way in the store.
+      await eventually(() => {
+        expect(reads.count()).toBe(1);
+      });
+      await runInDurableObject(storeObjectOf(opened), (_store, state) => {
+        state.abort("Restarted by the test");
+      }).catch(() => {
+        // Aborting fails the call that aborted: that is the restart.
+      });
+
+      await eventually(() => {
+        expect(shown(list.now())).toStrictEqual(["Read through the restart"]);
+      });
+      expect(list.failures()).toStrictEqual([]);
+    } finally {
+      reads.restore();
+    }
   });
 
   it("keeps one replacement for a page that doesn't take its pushes, and sends the latest once it does", async () => {
@@ -1259,7 +1249,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     }
   });
 
-  it("reads ten writes in quick succession at most twice, and ends on the newest", async () => {
+  it("reads ten writes in quick succession once, when they land before its read reaches the store, and ends on the newest", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const pageSize = 12;
@@ -1269,6 +1259,8 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     await eventually(() => {
       expect(shown(list.now())).toStrictEqual([]);
     });
+    const store = storeObjectOf(opened);
+    const storeId = storeIdSchema.parse(opened.release.store?.storeId);
     const reads = await holdPageReads(opened, pageSize);
     try {
       const { client } = clientFor(opened);
@@ -1276,24 +1268,38 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
         { length: 10 },
         (_, note) => `Note ${note}`
       );
-      // The first write's read starts, and is held while the rest land.
+      // The first write's read starts, and is held on its way into the
+      // store while the rest land: it reads them all as it gets there.
       await client.mutation(api.create, { title: first ?? "" });
       await eventually(() => {
         expect(reads.count()).toBe(1);
+      });
+      // A watch of the test's own, told of the same writes as the page's,
+      // at once as it opens (it read nothing yet), then of each write.
+      const told = await watchStore(store, storeId, opened.userId, {
+        notes: 0,
       });
       for (const title of rest) {
         // oxlint-disable-next-line no-await-in-loop -- one write after the other
         await client.mutation(api.create, { title });
       }
-      // Every write is told while that read is held.
-      await scheduler.wait(500);
+      await eventually(() => {
+        expect(told.told).toHaveLength(1 + rest.length);
+      });
       reads.release();
 
       await eventually(() => {
         expect(shown(list.now())).toStrictEqual([first, ...rest].toReversed());
       });
-      // Anything still to read is read by now.
-      await scheduler.wait(1000);
+      // One more write, once that is over: read a second time, and never
+      // in between.
+      await client.mutation(api.create, { title: "After them" });
+      await eventually(() => {
+        expect(shown(list.now())).toStrictEqual([
+          "After them",
+          ...[first, ...rest].toReversed(),
+        ]);
+      });
       expect(reads.count()).toBe(2);
     } finally {
       reads.restore();
@@ -1326,6 +1332,36 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
         expect(shown(list.now())).toStrictEqual(["Before the watch"]);
       });
       expect(counted.follows()).toBe(1);
+    } finally {
+      watching.undo();
+    }
+  });
+
+  it("answers a second follower of a query whose read waits on its watch, with no write to set it off", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const storeId = storeIdSchema.parse(opened.release.store?.storeId);
+    const watching = await holdNextSocket(storeObjectOf(opened), storeId);
+    try {
+      const frame = opened.pages.frame(opened.app, opened.lease);
+      const request = requestOf(api.list, { pagination: {} });
+      const first = pageFollower();
+      await frame.watchQuery(request, first.callback);
+      await eventually(() => {
+        expect(watching.held()).toBeTruthy();
+      });
+      await eventually(() => {
+        expect(titlesOf(first.received.at(-1))).toStrictEqual([]);
+      });
+
+      // The same query on the same connection, while the store still
+      // hasn't taken the first one's watch.
+      const second = pageFollower();
+      await frame.watchQuery(request, second.callback);
+      await eventually(() => {
+        expect(titlesOf(second.received.at(-1))).toStrictEqual([]);
+      });
+      watching.release();
     } finally {
       watching.undo();
     }

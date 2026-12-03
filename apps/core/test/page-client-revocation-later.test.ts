@@ -22,6 +22,7 @@ import {
   memberOf,
   titlesOf,
   withSecrets,
+  until,
 } from "./page-client.ts";
 import {
   appLookup,
@@ -56,20 +57,6 @@ import { openRpc, outcome } from "./sign-in.ts";
 // database is away, and a person who becomes only a user. The rest is
 // in page-client-revocation.test.ts and
 // page-client-revocation-every-app.test.ts.
-
-/**
- * Once `done` holds: looked at without moving the test's clock on, which
- * `vi.waitFor` would (it advances a fake clock).
- */
-const until = async (done: () => boolean): Promise<void> => {
-  for (let look = 0; !done(); look += 1) {
-    if (look > 1000) {
-      throw new Error("It never came");
-    }
-    // oxlint-disable-next-line no-await-in-loop -- one look after the other
-    await scheduler.wait(10);
-  }
-};
 
 mockSessionIdp();
 

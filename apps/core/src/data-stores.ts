@@ -28,7 +28,7 @@ import { mayReadBrainTeamsOf } from "./app-provenance.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { appDefaultStores, apps, businessStores } from "./db/core/schema.ts";
-import { inJurisdiction } from "./durable-objects.ts";
+import { callObject, inJurisdiction } from "./durable-objects.ts";
 import type { FileReader } from "./file-host.ts";
 import { recordStoreDeleted, storeClosingMs } from "./store-deletion.ts";
 import type { StoreDeletionMark } from "./store-deletion.ts";
@@ -583,12 +583,19 @@ export const deleteStore = async (
   await recordStoreDeleted(env, store, mark);
 };
 
-/** Store `storeId`'s object, as core calls it, its ID bound to every call. */
+/**
+ * Store `storeId`'s object, as core calls it, its ID bound to every call.
+ * Its reads, which are safe to make twice, are made again on a stub of
+ * their own when the object reset under them (`callObject`: a deploy, a
+ * restart), so a read under way as the store restarts answers rather
+ * than fails the query, or a live query's page.
+ */
 const storeClient = (
   env: Pick<Env, "DATA_STORES" | "DURABLE_OBJECT_JURISDICTION">,
   storeId: StoreId
 ): OpenStore => {
-  const stub = inJurisdiction(env, env.DATA_STORES).getByName(storeId);
+  const stubOf = () => inJurisdiction(env, env.DATA_STORES).getByName(storeId);
+  const stub = stubOf();
   return {
     id: storeId,
     applySchema: async (change) => await stub.applySchema(storeId, change),
@@ -598,15 +605,23 @@ const storeClient = (
     stageMigration: async (batch) => {
       await stub.stageMigration(storeId, JSON.stringify(batch));
     },
-    get: async (table, recordId) => await stub.get(storeId, table, recordId),
+    get: async (table, recordId) =>
+      await callObject(
+        async () => await stubOf().get(storeId, table, recordId)
+      ),
     claim: async (claim) => claimedOf(await stub.claim({ ...claim, storeId })),
     commit: async (commit) =>
       committedSchema.parse(
         JSON.parse(await stub.commit({ ...commit, storeId }))
       ),
     read: async (scope, request, staged) =>
-      readResultOf(await stub.read(storeId, scope, request, staged)),
-    generations: async (names) => await stub.generations(storeId, names),
+      readResultOf(
+        await callObject(
+          async () => await stubOf().read(storeId, scope, request, staged)
+        )
+      ),
+    generations: async (names) =>
+      await callObject(async () => await stubOf().generations(storeId, names)),
     history: async (scope, table, recordId, before) =>
       historyOf(await stub.history(storeId, scope, table, recordId, before)),
     stageImport: async (batch) => {

@@ -124,9 +124,8 @@ import { followObject } from "./upstream.ts";
 //   again whenever it closes (a reset, a deploy: upstream.ts), from what
 //   the query last read, so a write made meanwhile is told as it opens.
 //   When the store won't take the watch (discarded, at its bound) nothing
-//   more is pushed after the read it opened for, and core lets go of the
-//   page's callbacks, which tells the page to follow again, from a fresh
-//   read, later.
+//   more is pushed, and core lets go of the page's callbacks, which tells
+//   the page to follow again, from a fresh read, later.
 // - Ordering and staleness after a reconnect: a new subscription starts
 //   from a fresh read; the page orders pushes by subscription and
 //   revision, so an older connection's late push is dropped.
@@ -161,10 +160,10 @@ const accessCacheMs = 1000;
  * How many reads of a live query in a row may find their reads torn by
  * writes landing while they read (`query.concurrent_change`) before core
  * lets go of it. Each is read again after a wait that doubles with every
- * torn read (`tornReadWaitMs`), so a writer making one write after another, each
- * landing while the last read was under way, is waited out rather than
- * dropped; only writes that keep landing past that let go of the query,
- * which the page then follows again.
+ * torn read (`tornReadWaitMs`), so a writer making one write after
+ * another, each landing while the last read was under way, is waited out
+ * rather than dropped; only writes that keep landing past that let go of
+ * the query, which the page then follows again.
  */
 export const maxTornReads = 5;
 
@@ -302,6 +301,16 @@ interface Evaluation {
   running: boolean;
   /** Changed again while it was queued or read. */
   dirty: boolean;
+  /**
+   * The generation of each table the read under way saw, once it has read
+   * (`#storeTold`).
+   */
+  seen: Readonly<Record<string, number>> | undefined;
+  /**
+   * What the store told of while the read under way had not read yet: the
+   * newest generation of each table, `Infinity` for one it named none of.
+   */
+  readonly toldMeanwhile: Map<string, number>;
   /** Its next read is one a write caused, charged to the person's budget. */
   charged: boolean;
   /**
@@ -781,6 +790,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       queued: false,
       running: false,
       dirty: false,
+      seen: undefined,
+      toldMeanwhile: new Map(),
       charged: false,
       followsRuns: callsWorkflowQuery(request),
       followsDecisions: callsDecisionQuery(request),
@@ -823,6 +834,61 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       },
       querySubscriptionLimits.tornReadWaitMs * 2 ** (evaluation.torn - 1)
     );
+  }
+
+  /**
+   * The store told of writes to tables `evaluation` read. A read under
+   * way that reached them after those writes saw them, as a write landing
+   * while the read was still at its gate does: it is not read again for
+   * them. Any other is read again (`#changed`).
+   */
+  #storeTold(
+    evaluation: Evaluation,
+    told: { tables: string[]; generations: Record<string, number> }
+  ): void {
+    if (evaluation.running) {
+      const { seen } = evaluation;
+      if (seen === undefined) {
+        for (const table of told.tables) {
+          evaluation.toldMeanwhile.set(
+            table,
+            Math.max(
+              evaluation.toldMeanwhile.get(table) ?? 0,
+              told.generations[table] ?? Number.POSITIVE_INFINITY
+            )
+          );
+        }
+        return;
+      }
+      if (
+        told.tables.every(
+          (table) =>
+            (seen[table] ?? -1) >=
+            (told.generations[table] ?? Number.POSITIVE_INFINITY)
+        )
+      ) {
+        return;
+      }
+    }
+    this.#changed(evaluation);
+  }
+
+  /**
+   * Records what the read under way of `evaluation` saw (`readSet`): a
+   * write it was told of before then that the read didn't see reads it
+   * again once it ends.
+   */
+  static #sawWhatWasTold(
+    evaluation: Evaluation,
+    readSet: Readonly<Record<string, number>>
+  ): void {
+    evaluation.seen = readSet;
+    for (const [table, generation] of evaluation.toldMeanwhile) {
+      if ((readSet[table] ?? -1) < generation) {
+        evaluation.dirty = true;
+      }
+    }
+    evaluation.toldMeanwhile.clear();
   }
 
   /** Queues a read of `evaluation`, charged when a write caused it. */
@@ -876,6 +942,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   async #evaluate(evaluation: Evaluation): Promise<void> {
     evaluation.running = true;
     evaluation.dirty = false;
+    evaluation.seen = undefined;
+    evaluation.toldMeanwhile.clear();
     this.#running += 1;
     try {
       await this.#readAndPush(evaluation);
@@ -885,6 +953,13 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     } finally {
       evaluation.running = false;
       this.#running -= 1;
+      // Told of a write while it read, and ended before it could say
+      // whether it saw it: read again.
+      if (evaluation.seen === undefined && evaluation.toldMeanwhile.size > 0) {
+        evaluation.dirty = true;
+      }
+      evaluation.toldMeanwhile.clear();
+      QuerySubscriptions.#forgetDelivered(evaluation);
       if (evaluation.dirty && !evaluation.closed) {
         this.#changed(evaluation);
       }
@@ -959,8 +1034,11 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     // Watched from what this read saw, its result pushed while the watch
     // opens: the store compares the read's generations with its own as it
     // takes the watch (store-watches.ts), so a write that lands in between
-    // is told then, while this read still runs, and read again after it.
+    // is told as it takes it, and the query read again (`#changed`).
     const { reads } = evaluated;
+    if (reads !== undefined) {
+      QuerySubscriptions.#sawWhatWasTold(evaluation, reads.readSet);
+    }
     let watching = Promise.resolve(true);
     if (reads === undefined) {
       // Nothing read that could be watched.
@@ -984,7 +1062,9 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       this.#publish(evaluation, result, await digestOf(result), before.roles);
     }
     // A store that won't take the watch now lets go of the query, which
-    // the page follows again, from a fresh read, later.
+    // the page follows again, from a fresh read, later. The result pushed
+    // meanwhile may reach the page first, or not: one whose send is still
+    // at its gate is dropped (`#send`).
     if (!(await watching)) {
       this.#lose(evaluation);
     }
@@ -1176,9 +1256,9 @@ export class QuerySubscriptions<By extends Reader = Identity> {
             { headers: { Upgrade: "websocket" } }
           ),
         parse: (frame) => storeToldSchema.parse(frame),
-        deliver: () => {
+        deliver: (told) => {
           if (current()) {
-            this.#changed(evaluation);
+            this.#storeTold(evaluation, told);
           }
         },
         maxQueued: maxQueuedTellings,
@@ -1269,9 +1349,18 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     QuerySubscriptions.#forgetDelivered(evaluation);
   }
 
-  /** Drops `evaluation`'s latest result once every subscription has it. */
+  /**
+   * Drops `evaluation`'s latest result once every subscription has it,
+   * but not while it is read: a subscription made then, which no read
+   * will answer, is offered the result that read pushed (`subscribe`,
+   * `#catchUp`), and it is dropped once the read ends (`#evaluate`).
+   */
   static #forgetDelivered(evaluation: Evaluation): void {
-    if (evaluation.latest !== undefined && allHaveLatest(evaluation)) {
+    if (
+      !evaluation.running &&
+      evaluation.latest !== undefined &&
+      allHaveLatest(evaluation)
+    ) {
       evaluation.latest = undefined;
     }
   }
