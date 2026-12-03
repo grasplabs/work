@@ -96,8 +96,6 @@ const whyWords: Record<
   unconfigured: "the admin can’t sign or route a request for it",
   not_served: "its release is older than the admin",
   staff_access_off: "the organization has turned Grasp staff access off",
-  older_release:
-    "it runs an older release, which lets Grasp’s staff in only in a staff window",
   refused: "it refused the admin’s request",
   core_error: "it answered with an error",
   invalid_answer: "what it answered can’t be read",
@@ -122,9 +120,6 @@ export const unreadWhy = (
   }
   if (admin.error === "staff_access_off") {
     return "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.";
-  }
-  if (admin.error === "older_release") {
-    return "This organization runs an older release, which lets Grasp’s staff in only while a staff window is open. Deploy a current release to it first.";
   }
   return `Its Grasp can’t be read now: ${whyWords[admin.error]}.`;
 };

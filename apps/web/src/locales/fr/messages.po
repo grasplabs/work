@@ -3724,7 +3724,7 @@ msgstr "Interroger plus de personnes"
 #: src/error-words.ts
 #: src/workflows/workflow-triggers.tsx
 msgid "Ask one of this organization's own admins to add the trigger: it runs as the person who adds it."
-msgstr "Demandez à l’un des administrateurs de cette organisation d’ajouter le déclencheur : il s’exécute au nom de la personne qui l’ajoute."
+msgstr "Demandez à l’un des administrateurs propres à cette organisation d’ajouter le déclencheur : il s’exécute au nom de la personne qui l’ajoute."
 
 #: src/brain/brain.ts
 #: src/settings/stephen-card.tsx

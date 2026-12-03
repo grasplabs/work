@@ -618,16 +618,6 @@ const answerAdmin = async (
   if (!asked.success) {
     return new Response("Forbidden", { status: 403 });
   }
-  if (core.admin === "window_closed") {
-    // As a core of a release before the switch answers, its window closed.
-    return Response.json(
-      {
-        code: "onboarding.staff_only",
-        message: "Only Grasp's staff do that.",
-      },
-      { status: 403, headers: { [requestIdHeader]: "request-window-closed" } }
-    );
-  }
   if (core.admin === "staff_off") {
     // As core answers while the company keeps Grasp's staff out.
     return Response.json(

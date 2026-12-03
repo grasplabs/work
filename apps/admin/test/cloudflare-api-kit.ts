@@ -212,11 +212,9 @@ export interface CoreState {
    * unless set; `absent` for a core from before the snapshot, which
    * answers 404; `staff_off` for one whose company turned Grasp staff
    * access off, which refuses it (403, `org_settings.staff_access_off`);
-   * `window_closed` for one of a release before the switch whose staff
-   * window is closed (403, `onboarding.staff_only`); `garbled` for one
-   * that answers something that isn't a snapshot.
+   * `garbled` for one that answers something that isn't a snapshot.
    */
-  admin?: AdminSnapshot | "absent" | "staff_off" | "window_closed" | "garbled";
+  admin?: AdminSnapshot | "absent" | "staff_off" | "garbled";
   /** True for a core that answers the AI status request with a redirect elsewhere. */
   aiRedirect?: boolean;
   /**

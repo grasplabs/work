@@ -300,6 +300,36 @@ describe("Grasp's staff as admins", () => {
     });
   });
 
+  it("never answer for an App nor are whom one is made for, while someone of the company's own is", async () => {
+    const admin = await signedInPerson("admin");
+    const { id: app } = await admin.api.apps.create({ name: "Answered" });
+    const { userId: staff } = await staffOn().then(
+      async ({ api }) => await api.whoami()
+    );
+    const member = await signedInPerson("admin");
+    const named = async (person: string) => ({
+      responsible: await outcome(
+        admin.api.apps.update(app, { responsible: person })
+      ),
+      audience: await outcome(
+        admin.api.apps.update(app, {
+          audience: { type: "person", id: person },
+        })
+      ),
+    });
+
+    expect({
+      staff: await named(staff),
+      member: await named(member.userId),
+    }).toStrictEqual({
+      staff: {
+        responsible: "app.responsible_invalid",
+        audience: "app.audience_invalid",
+      },
+      member: { responsible: "ok", audience: "ok" },
+    });
+  });
+
   it("add no trigger of any kind, whose runs would act for them long after, while an admin of the company's own does", async () => {
     const admin = await signedInPerson("admin");
     const { workflow } = await sharedWorkflow(admin.userId);

@@ -141,7 +141,10 @@ export const adminSummarySchema = z.object({
    * and its snapshot, kickoff, commands and deck are refused. A core of a
    * release before the switch sends none: not reported, as the admin and
    * each core are a release apart during every rollout, and for a pinned
-   * organization for as long as it stays pinned.
+   * organization for as long as it stays pinned. Release skew alone: it is
+   * required again, and "Not reported" goes from the admin's home and
+   * overview, once no organization can run a release older than the
+   * staff-access switch.
    */
   staffAccess: z.enum(["on", "off"]).optional(),
   /** How many apps the company asked Grasp to add; null while `staffAccess` is off. */
