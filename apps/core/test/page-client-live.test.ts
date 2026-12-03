@@ -34,7 +34,11 @@ import {
   countingTransport,
   until,
 } from "./page-client.ts";
-import { holdNextSocket, holdPageReads } from "./page-revocation.ts";
+import {
+  holdNextGenerations,
+  holdNextSocket,
+  holdPageReads,
+} from "./page-revocation.ts";
 import { openRpc, outcome } from "./sign-in.ts";
 import { watchStore } from "./store-watch-sockets.ts";
 
@@ -1275,7 +1279,11 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
         expect(reads.count()).toBe(1);
       });
       // A watch of the test's own, told of the same writes as the page's,
-      // at once as it opens (it read nothing yet), then of each write.
+      // at once as it opens (it read nothing yet), then of each write. The
+      // store tells every watch of a write in the one pass, as the write's
+      // transaction ends (store-watches.ts `tellStoreWatches`), so once
+      // this one has every telling, the page's watch was sent them too;
+      // core's own socket is out of the test's reach.
       const told = await watchStore(store, storeId, opened.userId, {
         notes: 0,
       });
@@ -1302,6 +1310,40 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
       });
       expect(reads.count()).toBe(2);
     } finally {
+      reads.restore();
+    }
+  });
+
+  it("reads again for a write that landed after its read was found current", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const pageSize = 5;
+    const list = reading(clientFor(opened).client, api.list, {
+      pagination: { pageSize },
+    });
+    await eventually(() => {
+      expect(shown(list.now())).toStrictEqual([]);
+    });
+    const reads = await holdPageReads(opened, pageSize, false);
+    const current = await holdNextGenerations(opened);
+    try {
+      const { client } = clientFor(opened);
+      // The write's read reads the store and is found current; its answer
+      // is held there.
+      await client.mutation(api.create, { title: "Seen" });
+      await eventually(() => {
+        expect(current.held()).toBeTruthy();
+      });
+      // Told while that read is under way, past what it read.
+      await client.mutation(api.create, { title: "Missed" });
+      current.release();
+
+      await eventually(() => {
+        expect(shown(list.now())).toStrictEqual(["Missed", "Seen"]);
+      });
+      expect(reads.count()).toBe(2);
+    } finally {
+      current.undo();
       reads.restore();
     }
   });
@@ -1346,7 +1388,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
       const frame = opened.pages.frame(opened.app, opened.lease);
       const request = requestOf(api.list, { pagination: {} });
       const first = pageFollower();
-      await frame.watchQuery(request, first.callback);
+      const firstFollowed = await frame.watchQuery(request, first.callback);
       await eventually(() => {
         expect(watching.held()).toBeTruthy();
       });
@@ -1357,11 +1399,12 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
       // The same query on the same connection, while the store still
       // hasn't taken the first one's watch.
       const second = pageFollower();
-      await frame.watchQuery(request, second.callback);
+      const secondFollowed = await frame.watchQuery(request, second.callback);
       await eventually(() => {
         expect(titlesOf(second.received.at(-1))).toStrictEqual([]);
       });
       watching.release();
+      await Promise.all([firstFollowed.release(), secondFollowed.release()]);
     } finally {
       watching.undo();
     }

@@ -303,12 +303,12 @@ interface Evaluation {
   dirty: boolean;
   /**
    * The generation of each table the read under way saw, once it has read
-   * (`#storeTold`).
+   * (`#missedWhatWasTold`).
    */
   seen: Readonly<Record<string, number>> | undefined;
   /**
-   * What the store told of while the read under way had not read yet: the
-   * newest generation of each table, `Infinity` for one it named none of.
+   * What the store told of while it was read: the newest generation of
+   * each table, `Infinity` for one it named none of.
    */
   readonly toldMeanwhile: Map<string, number>;
   /** Its next read is one a write caused, charged to the person's budget. */
@@ -837,58 +837,42 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   }
 
   /**
-   * The store told of writes to tables `evaluation` read. A read under
-   * way that reached them after those writes saw them, as a write landing
-   * while the read was still at its gate does: it is not read again for
-   * them. Any other is read again (`#changed`).
+   * The store told of writes to tables `evaluation` read: read it again
+   * (`#changed`), or, while it is read, kept for when that read ends
+   * (`#missedWhatWasTold`).
    */
   #storeTold(
     evaluation: Evaluation,
     told: { tables: string[]; generations: Record<string, number> }
   ): void {
-    if (evaluation.running) {
-      const { seen } = evaluation;
-      if (seen === undefined) {
-        for (const table of told.tables) {
-          evaluation.toldMeanwhile.set(
-            table,
-            Math.max(
-              evaluation.toldMeanwhile.get(table) ?? 0,
-              told.generations[table] ?? Number.POSITIVE_INFINITY
-            )
-          );
-        }
-        return;
-      }
-      if (
-        told.tables.every(
-          (table) =>
-            (seen[table] ?? -1) >=
-            (told.generations[table] ?? Number.POSITIVE_INFINITY)
-        )
-      ) {
-        return;
-      }
+    if (!evaluation.running) {
+      this.#changed(evaluation);
+      return;
     }
-    this.#changed(evaluation);
+    for (const table of told.tables) {
+      evaluation.toldMeanwhile.set(
+        table,
+        Math.max(
+          evaluation.toldMeanwhile.get(table) ?? 0,
+          told.generations[table] ?? Number.POSITIVE_INFINITY
+        )
+      );
+    }
   }
 
   /**
-   * Records what the read under way of `evaluation` saw (`readSet`): a
-   * write it was told of before then that the read didn't see reads it
-   * again once it ends.
+   * Whether the read of `evaluation` that just ended missed a write the
+   * store told of while it ran: one it never read the tables of, or one
+   * whose generation is past what it read. A write that landed after the
+   * read began but before it reached the store (most of a burst: a read
+   * spends most of its time on its checks) was seen, and isn't read again.
    */
-  static #sawWhatWasTold(
-    evaluation: Evaluation,
-    readSet: Readonly<Record<string, number>>
-  ): void {
-    evaluation.seen = readSet;
-    for (const [table, generation] of evaluation.toldMeanwhile) {
-      if ((readSet[table] ?? -1) < generation) {
-        evaluation.dirty = true;
-      }
-    }
-    evaluation.toldMeanwhile.clear();
+  static #missedWhatWasTold(evaluation: Evaluation): boolean {
+    const { seen } = evaluation;
+    return [...evaluation.toldMeanwhile].some(
+      ([table, generation]) =>
+        seen === undefined || (seen[table] ?? -1) < generation
+    );
   }
 
   /** Queues a read of `evaluation`, charged when a write caused it. */
@@ -943,7 +927,6 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     evaluation.running = true;
     evaluation.dirty = false;
     evaluation.seen = undefined;
-    evaluation.toldMeanwhile.clear();
     this.#running += 1;
     try {
       await this.#readAndPush(evaluation);
@@ -953,9 +936,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     } finally {
       evaluation.running = false;
       this.#running -= 1;
-      // Told of a write while it read, and ended before it could say
-      // whether it saw it: read again.
-      if (evaluation.seen === undefined && evaluation.toldMeanwhile.size > 0) {
+      if (QuerySubscriptions.#missedWhatWasTold(evaluation)) {
         evaluation.dirty = true;
       }
       evaluation.toldMeanwhile.clear();
@@ -1036,9 +1017,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     // takes the watch (store-watches.ts), so a write that lands in between
     // is told as it takes it, and the query read again (`#changed`).
     const { reads } = evaluated;
-    if (reads !== undefined) {
-      QuerySubscriptions.#sawWhatWasTold(evaluation, reads.readSet);
-    }
+    evaluation.seen = reads?.readSet;
     let watching = Promise.resolve(true);
     if (reads === undefined) {
       // Nothing read that could be watched.

@@ -95,7 +95,8 @@ const storeWatcherSchema = personWatcherSchema.extend({
  */
 export const storeToldSchema = z.object({
   tables: z.array(z.string()),
-  generations: z.record(z.string(), z.number()),
+  // None from a store on the release before (deploy, rollback): read again.
+  generations: z.record(z.string(), z.number()).default({}),
 });
 
 /** The address core opens a watch of `storeId` at, for `principal`'s query that read `readSet`. */

@@ -586,9 +586,11 @@ export const deleteStore = async (
 /**
  * Store `storeId`'s object, as core calls it, its ID bound to every call.
  * Its reads, which are safe to make twice, are made again on a stub of
- * their own when the object reset under them (`callObject`: a deploy, a
- * restart), so a read under way as the store restarts answers rather
- * than fails the query, or a live query's page.
+ * their own when the call broke on its way (`callObject`: the object
+ * reset by a deploy or a restart, or anything else the platform marks
+ * retryable; at most 3 attempts, 100 then 200 ms apart), so a read under
+ * way as the store restarts answers rather than fails the query, or a
+ * live query's page.
  */
 const storeClient = (
   env: Pick<Env, "DATA_STORES" | "DURABLE_OBJECT_JURISDICTION">,
