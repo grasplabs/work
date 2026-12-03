@@ -281,15 +281,22 @@ describe("Grasp's own programs on the on-prem sandbox", () => {
       rmSync(hold);
       await calls;
 
+      // The other let go once the first was kept: logged as held.
+      await vi.waitFor(
+        () => {
+          expect(
+            saw(own.logged, "sandbox.program_replaced", {
+              program: key,
+              why: "held",
+            })
+          ).toBeTruthy();
+        },
+        { timeout: 10_000 }
+      );
+
       const next = await own.served("a", key);
 
-      expect({
-        served: next.served,
-        otherWent: saw(own.logged, "sandbox.program_replaced", {
-          program: key,
-          why: "held",
-        }),
-      }).toStrictEqual({ served: 2, otherWent: true });
+      expect(next.served).toBe(2);
     } finally {
       await own.supervisor.stop();
     }

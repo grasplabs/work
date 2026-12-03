@@ -557,8 +557,12 @@ const hexOf = (bytes: ArrayBuffer): string =>
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 
-/** Each program's code hash, by the code core read for it (kept for the isolate's life). */
-const codeHashes = new WeakMap<PlatformCode, Promise<string>>();
+/**
+ * Each program's code hash, by the code core read for it (kept for the
+ * isolate's life): the hash itself, never a pending one, which every
+ * request and object of the isolate would share (`grasp(no-shared-io)`).
+ */
+const codeHashes = new WeakMap<PlatformCode, string>();
 
 /**
  * The start of a SHA-256 over each of `code`'s modules' name, type and the
@@ -566,28 +570,27 @@ const codeHashes = new WeakMap<PlatformCode, Promise<string>>();
  * copy of 30 MB of code in core's isolate), so a sandbox host keeps a
  * program loaded under a name that says what loads (a test's stand-in in
  * a program's place, a release's code). Made on its program's first call
- * in this isolate, then kept with its code.
+ * in this isolate, then kept with its code; first calls at once each make
+ * it (about 10 ms each), and they make the same.
  */
 const hashOfCode = async (code: PlatformCode): Promise<string> => {
   const known = codeHashes.get(code);
   if (known !== undefined) {
-    return await known;
+    return known;
   }
-  const made = (async () => {
-    const parts = await Promise.all(
-      Object.entries(code.modules).map(
-        async ([name, { type, bytes }]) =>
-          `${JSON.stringify(name)} ${type} ${hexOf(await crypto.subtle.digest("SHA-256", bytes))}`
-      )
-    );
-    const digest = await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(parts.join("\n"))
-    );
-    return hexOf(digest).slice(0, 24);
-  })();
+  const parts = await Promise.all(
+    Object.entries(code.modules).map(
+      async ([name, { type, bytes }]) =>
+        `${JSON.stringify(name)} ${type} ${hexOf(await crypto.subtle.digest("SHA-256", bytes))}`
+    )
+  );
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(parts.join("\n"))
+  );
+  const made = hexOf(digest).slice(0, 24);
   codeHashes.set(code, made);
-  return await made;
+  return made;
 };
 
 /**
