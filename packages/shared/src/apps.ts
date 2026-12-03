@@ -773,7 +773,7 @@ export const appErrors = defineErrorFamily({
   "app.guest_sources":
     "This App reads company data, from a connection or the Brain, so it can't be shared with a guest.",
   "app.guest_outside":
-    "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest.",
+    "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company.",
   "app.unreadable":
     "This App uses data you aren't allowed to see, so you can't open it. Ask the person who shared it.",
   "app.blueprint_not_found": "This blueprint no longer exists.",

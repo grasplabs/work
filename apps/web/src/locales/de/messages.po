@@ -19537,8 +19537,8 @@ msgid "This App can't take this file."
 msgstr "Diese App kann diese Datei nicht annehmen."
 
 #: src/error-words.ts
-msgid "This App can't write to the Brain: it holds data that not everyone in the company may see, or that people outside the company sent it. Ask the person who built it."
-msgstr "{'de': 'Diese App kann nicht ins Brain schreiben: Sie enthält Daten, die nicht alle im Unternehmen sehen dürfen, oder die ihr Personen außerhalb des Unternehmens geschickt haben. Wenden Sie sich an die Person, die sie gebaut hat.', 'nl': 'Deze app kan niet naar het Brain schrijven: hij bevat gegevens die niet iedereen in het bedrijf mag zien, of die mensen buiten het bedrijf hem hebben gestuurd. Vraag het aan wie de app heeft gebouwd.', 'es': 'Esta aplicación no puede escribir en el Brain: guarda datos que no todos en la empresa pueden ver, o que le enviaron personas de fuera de la empresa. Pregunta a quien la creó.', 'fr': 'Cette application ne peut pas écrire dans le Brain : elle contient des données que tout le monde dans l’entreprise n’est pas autorisé à voir, ou que des personnes extérieures à l’entreprise lui ont envoyées. Adressez-vous à la personne qui l’a créée.'}"
+msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain."
+msgstr "Diese App kann nicht ins Brain schreiben: Sie kann Daten enthalten, die nicht alle im Unternehmen sehen dürfen oder die von Personen außerhalb des Unternehmens stammen, und alle im Unternehmen lesen das Brain."
 
 #: src/error-words.ts
 msgid "This App changed since you opened it. Reload the page."
@@ -19600,8 +19600,8 @@ msgid "This App isn't allowed to open links to this site."
 msgstr "Diese App darf keine Links zu dieser Website öffnen."
 
 #: src/error-words.ts
-msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest."
-msgstr "{'de': 'Diese App behält, was ihr Personen außerhalb des Unternehmens über eine E-Mail-Adresse oder einen Webhook schicken, daher kann sie nicht mit einem Gast geteilt werden.', 'nl': 'Deze app bewaart wat mensen buiten het bedrijf hem via een e-mailadres of een webhook sturen, dus hij kan niet met een gast gedeeld worden.', 'es': 'Esta aplicación guarda lo que le envían personas de fuera de la empresa a través de una dirección de correo o un webhook, así que no se puede compartir con un invitado.', 'fr': 'Cette application conserve ce que des personnes extérieures à l’entreprise lui envoient via une adresse e-mail ou un webhook : elle ne peut donc pas être partagée avec un invité.'}"
+msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
+msgstr "Diese App behält, was ihr Personen außerhalb des Unternehmens über eine E-Mail-Adresse oder einen Webhook schicken, daher kann sie nicht mit einem Gast geteilt werden. Mit Personen im Unternehmen kann sie weiterhin geteilt werden."
 
 #: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
@@ -19625,7 +19625,7 @@ msgstr "Diese App hatte ein Problem. Versuchen Sie es erneut, und wenn es wieder
 
 #: src/error-words.ts
 msgid "This App reads company data, from a connection or the Brain, so it can't be shared with a guest."
-msgstr "{'de': 'Diese App liest Unternehmensdaten aus einer Verbindung oder dem Brain, daher kann sie nicht mit einem Gast geteilt werden.', 'nl': 'Deze app leest bedrijfsgegevens uit een verbinding of het Brain, dus hij kan niet met een gast gedeeld worden.', 'es': 'Esta aplicación lee datos de la empresa, de una conexión o del Brain, así que no se puede compartir con un invitado.', 'fr': 'Cette application lit des données de l’entreprise, depuis une connexion ou le Brain : elle ne peut donc pas être partagée avec un invité.'}"
+msgstr "Diese App liest Unternehmensdaten aus einer Verbindung oder dem Brain, daher kann sie nicht mit einem Gast geteilt werden."
 
 #: src/error-words.ts
 msgid "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again."
