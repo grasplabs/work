@@ -27,10 +27,10 @@ import { connectorCredentialFor } from "./tokens.ts";
 // token stays in connect: the connector's code never sees it (threat model
 // R1, R9, EG1).
 //
-// The isolate is kept per connection, as the egress travels with each
-// call rather than in the isolate's `globalOutbound`: a call never reaches
-// another call's token, routes or expiry. Calls of one connection share
-// its memory (EG5, per connection: connector-isolate.ts).
+// One isolate serves every call of a connector, as the egress travels
+// with each call rather than in the isolate's `globalOutbound`: a call
+// never reaches another call's token, routes or expiry. Calls share its
+// memory, which connector code keeps nothing in (EG5: connector-isolate.ts).
 //
 // Whatever a connector logs stays in its isolate: connector-isolate.ts
 // loads it silenced (GRA-940).
@@ -145,10 +145,9 @@ export const nativeAction = (
 };
 
 /**
- * A native connector's server for one call, in the isolate of the
- * connection its egress `props` name (a fresh one for none), each request
- * handed the call's egress, read up to `maxBytes` an answer within
- * `timeoutMs` in all.
+ * A native connector's server for one call, in the connector's isolate,
+ * each request handed the call's egress with `props`, read up to
+ * `maxBytes` an answer within `timeoutMs` in all.
  */
 const serverWith = (
   env: Env,
@@ -157,7 +156,7 @@ const serverWith = (
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
 ): NativeMcpServer => {
-  const serve = connectorIsolate(env.LOADER, connector, props.connectionId);
+  const serve = connectorIsolate(env.LOADER, connector);
   const egress = exports.ConnectorEgress({ props });
   return mcpServer(
     connectorEndpoint,
@@ -168,8 +167,8 @@ const serverWith = (
 };
 
 /**
- * A native connector's server in the connection's isolate, its egress
- * held to `routes`, read up to `maxBytes` an answer within `timeoutMs` in
+ * A native connector's server in its isolate, its egress held to
+ * `routes`, read up to `maxBytes` an answer within `timeoutMs` in
  * all.
  */
 const isolateServer = async (
@@ -212,7 +211,7 @@ const addressesTimeoutMs = 10_000;
 
 /**
  * The server that reads the addresses of the account a sign-in just
- * signed in, with its new `credential`, in a fresh isolate of
+ * signed in, with its new `credential`, in the isolate of
  * `connector`: its egress lets through only the reads its sign-in
  * declares for them (`addresses` in its manifest), each answer small,
  * within `addressesTimeoutMs`. It is on no connection: a rate limit the
@@ -247,8 +246,8 @@ export const addressesServer = (
   );
 
 /**
- * The MCP server for one call of a native action, in the connection's
- * isolate of its connector. Only now is the connection's token read:
+ * The MCP server for one call of a native action, in its connector's
+ * isolate. Only now is the connection's token read:
  * every policy check that can refuse the call has passed by then. The
  * egress lets through only the action's routes, with a path segment named
  * after its resource property bound to the resource the capability names.
@@ -271,7 +270,7 @@ export const nativeServer = async (
 
 /**
  * The server for one poll of an event `action` carries
- * (declared-events.ts), in the connection's isolate of `connector`, as
+ * (declared-events.ts), in the isolate of `connector`, as
  * `nativeServer` opens one for a call of the action: the egress lets
  * through only the action's routes, with its resource's path segment
  * bound to `resource`, and adds the connection's credential only where a
@@ -304,8 +303,8 @@ export const eventServer = async (
   );
 
 /**
- * The server for one sync page of `connector` (sync.ts), in the
- * connection's isolate: the egress lets through only the sync's routes,
+ * The server for one sync page of `connector` (sync.ts), in its
+ * isolate: the egress lets through only the sync's routes,
  * with a `{place}` path segment bound to `place`.
  */
 export const syncServer = async (

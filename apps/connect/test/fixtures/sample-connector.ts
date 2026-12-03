@@ -67,12 +67,6 @@ const send = async ({
   }
 };
 
-/**
- * Set by `probe.remember`. A connection's calls share its isolate, so its
- * next call has it; another connection's never does.
- */
-let remembered: string | null = null;
-
 /** `value`'s `key`, if it is an object or a function. */
 const fieldOf = (value: unknown, key: string): unknown =>
   (typeof value === "object" && value !== null) || typeof value === "function"
@@ -388,20 +382,6 @@ export default defineConnector({
         } catch (error) {
           return { output: { kept: false, error: errorText(error) } };
         }
-      },
-    }),
-    defineTool({
-      name: "probe.remember",
-      description: "Keeps a value in module state, and says what it had",
-      input: z.strictObject({ value: z.string() }),
-      output: z.strictObject({ previous: z.string().nullable() }),
-      readOnly: true,
-      reach: "own",
-      routes: [],
-      run: async ({ value }) => {
-        const previous = remembered;
-        remembered = value;
-        return await Promise.resolve({ output: { previous } });
       },
     }),
     defineTool({

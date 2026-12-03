@@ -27,7 +27,7 @@ import { McpError } from "./mcp.ts";
 
 // Events a release's connector declares (MCP's Events extension,
 // SEP-3415; runtime/connector's event.ts), listened for as connect's own
-// types are (events.ts), each poll run in the connection's isolate of the
+// types are (events.ts), each poll run in the isolate of the
 // connector, as a call of the event's read action is. The type of one is
 // `<connector>/<event>`: a connector's name has no `/`, nor has an event's.
 //
@@ -258,8 +258,8 @@ const checkedAnswer = (
 };
 
 /**
- * Polls `request`'s source of `event` on `connection`, in the connection's
- * isolate of its connector held to the event's read action, for the resource the
+ * Polls `request`'s source of `event` on `connection`, in the isolate
+ * of its connector held to the event's read action, for the resource the
  * source is held to, counted against the sync's budget. Its answer,
  * checked (`checkedAnswer`).
  */

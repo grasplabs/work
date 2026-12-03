@@ -39,8 +39,8 @@ import { callTool as call, claimedAgo, retryable } from "./tool-calls.ts";
 // method or path its action doesn't declare; reading the token, connect's
 // env or anything else of connect's; sending another connection's token;
 // following a redirect elsewhere; setting its own credentials; reading a
-// response too large to hold. What one connection's calls keep from
-// another's is connector-isolates.test.ts's.
+// response too large to hold. What one call can reach of another's in
+// the isolate they share is connector-isolates.test.ts's.
 // The sample connector's `probe.*` tools make each attempt from inside the
 // isolate, as connector code gone wrong would.
 
