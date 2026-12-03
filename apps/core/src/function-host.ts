@@ -2986,8 +2986,9 @@ const runHandler = async (
       // for the invocation, nested calls' included. Each directory read is
       // admitted first, as a resource request is (`admit`): a person
       // removed, a release revoked or an agent's permission withdrawn
-      // while the call runs reads nothing more. Only who calls is kept
-      // from the call's start.
+      // while the call runs reads nothing more. Who calls is not admitted
+      // again: it is the call's own person, read once for the invocation
+      // when App code first asks (app-people.ts).
       ...(people === undefined
         ? {}
         : {
