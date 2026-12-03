@@ -1231,7 +1231,8 @@ export const Route = createFileRoute("/")({ component: Requests });
         JSON.stringify({
           reference: { name: path, kind: "mutation" },
           args: input,
-        })
+        }),
+        "workflow"
       );
       if (!answer.result.ok) {
         throw new Error(`${path} failed: ${answer.result.error.code}`);

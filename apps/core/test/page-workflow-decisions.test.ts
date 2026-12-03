@@ -558,7 +558,8 @@ const decisionInbox = async (looped = false) => {
       JSON.stringify({
         reference: queryReference(release, "review", name),
         args: input,
-      })
+      }),
+      "workflow"
     );
     return answerOf(result);
   };

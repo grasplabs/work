@@ -575,7 +575,8 @@ describe("revocation", { timeout: 120_000 }, () => {
       JSON.stringify({
         reference: { name: "notes.label", kind: "query" },
         args: {},
-      })
+      }),
+      "workflow"
     );
     expect(answer.result).toMatchObject({
       ok: false,

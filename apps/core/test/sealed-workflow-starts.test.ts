@@ -86,7 +86,8 @@ describe("a sealed App's functions", { timeout: 120_000 }, () => {
         JSON.stringify({
           reference: { name: path, kind: fn?.kind },
           args: input,
-        })
+        }),
+        "workflow"
       );
       return result;
     };
@@ -170,7 +171,8 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
         JSON.stringify({
           reference: { name: "requests.kickOff", kind: "action" },
           args: { who: "Someone" },
-        })
+        }),
+        "workflow"
       );
       if (!result.ok) {
         throw new Error(result.error.code);
@@ -209,7 +211,8 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
         env,
         who,
         app,
-        JSON.stringify({ reference, args: input })
+        JSON.stringify({ reference, args: input }),
+        "workflow"
       );
       return result;
     };
@@ -310,6 +313,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
       bob,
       app,
       JSON.stringify({ reference: references.runs, args: { pagination: {} } }),
+      "workflow",
       Date.now() + 30_000,
       async () => {
         await Promise.reject(roleErrors.create("role.forbidden"));
@@ -349,7 +353,8 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
         env,
         bob,
         app,
-        JSON.stringify({ reference: runs, args: input })
+        JSON.stringify({ reference: runs, args: input }),
+        "workflow"
       );
       return result;
     };
@@ -401,7 +406,8 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
         env,
         bob,
         first.app,
-        JSON.stringify({ reference: runs, args: input })
+        JSON.stringify({ reference: runs, args: input }),
+        "workflow"
       );
       return result;
     };
@@ -413,7 +419,8 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
         JSON.stringify({
           reference: queryReference(second.release, "followUp", "runs"),
           args: { pagination: {} },
-        })
+        }),
+        "workflow"
       );
       return answer.result;
     };
@@ -482,6 +489,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
       bob,
       first.app,
       JSON.stringify({ reference: runs, args: { pagination: {} } }),
+      "workflow",
       Date.now() - 1
     );
     expect(codeOf(lateAnswer.result)).toBe("function.deadline_exceeded");
@@ -499,6 +507,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
               : queryReference(second.release, "followUp", "runs"),
           args: { pagination: {} },
         }),
+        "workflow",
         Date.now() + 30_000,
         async () => {
           await change();

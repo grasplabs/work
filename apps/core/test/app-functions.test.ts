@@ -7,7 +7,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
@@ -24,6 +24,7 @@ import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { deepFiles, fieldDepth } from "./deep-records.ts";
+import { functionRuns } from "./function-runs.ts";
 import { makeLive } from "./live-version.ts";
 import {
   appWith,
@@ -341,7 +342,8 @@ const call = async (
     JSON.stringify({
       reference: { ...referenceTo(release, path), ...reference },
       args: input,
-    })
+    }),
+    "workflow"
   );
 
 /** Shares the fixture's App with `by`, in `role`. */
@@ -387,46 +389,50 @@ const titlesOn = (page: Json): (Json | undefined)[] => {
 };
 
 describe("an App's functions", { timeout: 120_000 }, () => {
-  it("log each run with where it came from and its kind, and nothing of the App or the person", async () => {
+  it("log each run with where it came from, its kind and depth, and nothing of the App or the person", async () => {
     const notes = await sealedNotes();
-    const request = JSON.stringify({
-      reference: referenceTo(notes.release, "notes.list"),
-      args: { pagination: {} },
+    const requestOf = (path: string, args: Json) =>
+      JSON.stringify({ reference: referenceTo(notes.release, path), args });
+    const deadline = Date.now() + 30_000;
+
+    const ran = await functionRuns(async () => {
+      await callPageFunction(
+        env,
+        notes.owner,
+        notes.app,
+        requestOf("notes.list", { pagination: {} }),
+        deadline
+      );
+      await callAppFunction(
+        env,
+        notes.owner,
+        notes.app,
+        requestOf("notes.list", { pagination: {} }),
+        "agent",
+        deadline,
+        undefined,
+        undefined,
+        {
+          agentId: "agent-stand-in",
+          workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
+          chatId: chatIdSchema.parse(crypto.randomUUID()),
+        }
+      );
+      // An action that runs a query of the App's: nested in it.
+      await callPageFunction(
+        env,
+        notes.owner,
+        notes.app,
+        requestOf("notes.tally", {}),
+        deadline
+      );
     });
-    const info = vi.spyOn(console, "info");
-    await callPageFunction(
-      env,
-      notes.owner,
-      notes.app,
-      request,
-      Date.now() + 30_000
-    );
-    await callAppFunction(
-      env,
-      notes.owner,
-      notes.app,
-      request,
-      undefined,
-      undefined,
-      undefined,
-      {
-        agentId: "agent-stand-in",
-        workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
-        chatId: chatIdSchema.parse(crypto.randomUUID()),
-      }
-    );
-    const ran = info.mock.calls
-      .map(([line]: unknown[]) => line)
-      .filter(
-        (line): line is Record<string, unknown> =>
-          isRecord(line) && line.event === "function.ran"
-      )
-      .map(({ requestId: _requestId, ...fields }) => fields);
-    info.mockRestore();
 
     expect(ran).toStrictEqual([
-      { event: "function.ran", origin: "page", kind: "query", depth: 0 },
-      { event: "function.ran", origin: "agent", kind: "query", depth: 0 },
+      { origin: "page", kind: "query", depth: 0 },
+      { origin: "agent", kind: "query", depth: 0 },
+      { origin: "page", kind: "action", depth: 0 },
+      { origin: "page", kind: "query", depth: 1 },
     ]);
   });
 
@@ -618,7 +624,8 @@ describe("another App's store", { timeout: 120_000 }, () => {
         reference: referenceTo(first.release, "notes.get"),
         args: { id: "0" },
         store: first.store,
-      })
+      }),
+      "workflow"
     );
     expect(codeOf(answer)).toBe("contract.invalid_request");
   });
@@ -665,7 +672,8 @@ describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
                 ...forged,
               },
               args: { id: 1 },
-            })
+            }),
+            "workflow"
           )
         )
       ).toBe(code);
@@ -709,7 +717,8 @@ describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
         env,
         notes.owner,
         notes.app,
-        JSON.stringify({ reference: { name, kind: "query" }, args: {} })
+        JSON.stringify({ reference: { name, kind: "query" }, args: {} }),
+        "workflow"
       );
       codes.set(name, codeOf(answer));
     }
@@ -761,7 +770,8 @@ describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
           reference: { name: "notes.create", kind: "mutation" },
           args: { title: "Kept" },
           idempotencyKey: "save-once",
-        })
+        }),
+        "workflow"
       );
       return answered.result.ok ? answered.result.value : codeOf(answered);
     };
@@ -1276,7 +1286,8 @@ describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
           reference: { name: "dice.roll", kind: "mutation" },
           args: {},
           idempotencyKey: key,
-        })
+        }),
+        "workflow"
       );
       if (answered.result.ok) {
         throw new Error("Expected the roll to fail");
@@ -1478,6 +1489,7 @@ describe("a call past its deadline", { timeout: 120_000 }, () => {
         reference: referenceTo(notes.release, "notes.lateWrite"),
         args: {},
       }),
+      "workflow",
       started + 1000
     );
     const took = Date.now() - started;
@@ -1680,12 +1692,22 @@ describe("a request", { timeout: 120_000 }, () => {
     // Not even JSON: it is refused for its size before it is parsed.
     const oversized = "x".repeat(functionRequestMaxBytes + 1);
     expect(
-      codeOf(await callAppFunction(env, notes.owner, notes.app, oversized))
+      codeOf(
+        await callAppFunction(
+          env,
+          notes.owner,
+          notes.app,
+          oversized,
+          "workflow"
+        )
+      )
     ).toBe("contract.input_too_large");
     // Multi-byte characters count as their bytes.
     const wide = "é".repeat(Math.ceil(functionRequestMaxBytes / 2) + 1);
     expect(
-      codeOf(await callAppFunction(env, notes.owner, notes.app, wide))
+      codeOf(
+        await callAppFunction(env, notes.owner, notes.app, wide, "workflow")
+      )
     ).toBe("contract.input_too_large");
   });
 
@@ -1700,7 +1722,9 @@ describe("a request", { timeout: 120_000 }, () => {
   ])("is refused when it %s", async (_case, request) => {
     const notes = await sealedNotes();
     expect(
-      codeOf(await callAppFunction(env, notes.owner, notes.app, request))
+      codeOf(
+        await callAppFunction(env, notes.owner, notes.app, request, "workflow")
+      )
     ).toBe("contract.invalid_request");
   });
 
@@ -1712,7 +1736,9 @@ describe("a request", { timeout: 120_000 }, () => {
       frameGeneration: "1",
     });
     expect(
-      codeOf(await callAppFunction(env, notes.owner, notes.app, request))
+      codeOf(
+        await callAppFunction(env, notes.owner, notes.app, request, "workflow")
+      )
     ).toBe("contract.invalid_request");
   });
 

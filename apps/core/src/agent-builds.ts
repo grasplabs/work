@@ -1742,6 +1742,7 @@ export class BuildApi extends RunApi {
           }),
           {
             deadline: Date.now() + platformLimits.serverInvocationWallMs,
+            origin: "agent",
             thrown: (message) => {
               thrown = message;
             },

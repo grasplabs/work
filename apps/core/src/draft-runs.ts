@@ -627,6 +627,8 @@ export interface DraftCallOptions {
    * hears how the call went itself.
    */
   readonly thrown?: (message: string) => void;
+  /** Where the call comes from: the person's preview page, or the agent. */
+  readonly origin: "page" | "agent";
 }
 
 /** The answer to `request` once it ran, or why it was refused. */
@@ -760,8 +762,6 @@ export const callDraft = async (
       await draftFunctionCall(env, by, run, store, call, {
         ...options,
         requestId,
-        // The chat's agent's own call tells `thrown` (`DraftCallOptions`).
-        origin: told === undefined ? "page" : "agent",
         draftFailure: (message) => {
           thrown = message;
         },

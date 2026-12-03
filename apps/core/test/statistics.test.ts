@@ -217,7 +217,8 @@ const callAs = async (
     JSON.stringify({
       reference: { name: path, kind: fn.kind },
       args: input,
-    })
+    }),
+    "workflow"
   );
   const { result } = answered;
   if (result.ok && typeof result.value === "string") {
