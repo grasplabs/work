@@ -1332,13 +1332,17 @@ describe("who calls, as the runner asks the host", () => {
     ]);
   });
 
-  test("a host that can't tell who calls fails only the function that asks, with its reason", async () => {
+  test("a host that can't tell who calls fails only the function that asks, with its reason, and only that call", async () => {
     const registered = notes({}, { notes: { list, twice } });
     const inactive = Object.assign(new Error("No longer a member."), {
       code: "permission.person_inactive",
     });
+    const answers = [
+      async () => await Promise.reject(inactive),
+      async () => await Promise.resolve(someone),
+    ];
     const { asked, channel } = askedHost(
-      async () => await Promise.reject(inactive)
+      async () => await (answers.shift() ?? nothing)()
     );
     await expect(
       runFunction(registered, "notes.list", {}, channel)
@@ -1347,5 +1351,10 @@ describe("who calls, as the runner asks the host", () => {
       runFunction(registered, "notes.twice", {}, channel)
     ).rejects.toBe(inactive);
     expect(asked).toStrictEqual([["user", {}]]);
+    // The refusal is that call's alone: the next call asks again.
+    await expect(
+      runFunction(registered, "notes.twice", {}, channel)
+    ).resolves.toStrictEqual(["Ada", "Ada", "Ada"]);
+    expect(asked).toHaveLength(2);
   });
 });

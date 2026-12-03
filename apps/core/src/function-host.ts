@@ -373,7 +373,7 @@ export interface Invocation {
    * read (app-people.ts): App code's `ctx.auth.getUser()` and `ctx.people`, read
    * through the channel. Resolved by core with the rest of the
    * invocation, never from App code. Without it, App code is told nothing
-   * of either, and a function fails as it starts.
+   * of either: a function that asks is refused (`function.not_found`).
    */
   readonly people?: PeopleAccess;
   /**
