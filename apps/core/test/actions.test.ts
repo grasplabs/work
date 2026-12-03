@@ -34,7 +34,6 @@ import { invocationFor } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { admitCall } from "../src/call-admission.ts";
 import { callMaxNested } from "../src/call-limits.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
@@ -54,6 +53,7 @@ import type {
   UseRefusal,
 } from "../src/function-host.ts";
 import { hostedRelease } from "../src/release-runner.ts";
+import { admittedRelease } from "./admitted-release.ts";
 import { testApp } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { allEvents } from "./audit-events.ts";
@@ -2544,7 +2544,7 @@ export const stamp = mutation({
         invocationFor(env, release, {
           by: fixture.owner,
           origin: "page",
-          admitted: await admitCall(env, fixture.owner, fixture.app),
+          admitted: await admittedRelease(env, fixture.owner, release),
           requestId,
           deadline: Date.now() + 30_000,
         }),
@@ -2742,7 +2742,7 @@ export const both = action({
         invocationFor(env, release, {
           by,
           origin: "page",
-          admitted: await admitCall(env, by, fixture.app),
+          admitted: await admittedRelease(env, by, release),
           requestId,
           deadline: Date.now() + 30_000,
         }),
@@ -2875,7 +2875,7 @@ export const probe = action({ args: {}, returns: v.null(), handler: async () => 
       invocationFor(env, release, {
         by: fixture.owner,
         origin: "page",
-        admitted: await admitCall(env, fixture.owner, fixture.app),
+        admitted: await admittedRelease(env, fixture.owner, release),
         requestId: personRequest,
         deadline: Date.now() + 30_000,
       }),

@@ -38,7 +38,6 @@ import { z } from "zod";
 import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
-import { admitCall } from "../src/call-admission.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
@@ -61,6 +60,7 @@ import {
   resourceRunFor,
   terminateResourceRun,
 } from "../src/workflows/resource-runs.ts";
+import { admittedRelease } from "./admitted-release.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { standInBinding, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -461,7 +461,7 @@ const call = async (
   const invocation = invocationFor(env, fx.release, {
     by,
     origin: "page",
-    admitted: await admitCall(env, by, fx.release.manifest.resourceId),
+    admitted: await admittedRelease(env, by, fx.release),
     requestId: crypto.randomUUID(),
     deadline: Date.now() + 30_000,
   });

@@ -43,7 +43,6 @@ import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { cancelArchivedRuns, setArchived } from "../src/app-status.ts";
 import { appFor } from "../src/apps.ts";
-import { admitCall } from "../src/call-admission.ts";
 import { personOf } from "../src/connections.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
@@ -75,6 +74,7 @@ import {
   resourceRunFor,
   stopRetryMs,
 } from "../src/workflows/resource-runs.ts";
+import { admittedRelease } from "./admitted-release.ts";
 import { chatObjectOf } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import {
@@ -545,11 +545,7 @@ const call = async (
   const invocation = invocationFor(options.runEnv ?? env, fx.release, {
     by,
     origin: "page",
-    admitted: await admitCall(
-      options.runEnv ?? env,
-      by,
-      fx.release.manifest.resourceId
-    ),
+    admitted: await admittedRelease(options.runEnv ?? env, by, fx.release),
     requestId: crypto.randomUUID(),
     deadline: Date.now() + 30_000,
     ...(options.agent === undefined ? {} : { agent: options.agent }),
@@ -970,7 +966,10 @@ describe("an action starting a workflow", () => {
   it("starts nothing without the App's own grant, its binding, or the caller's use of the App, and says only that it can't", async () => {
     const fx = await fixture();
     const eve = await person("user");
-    const outsider = await call(fx, eve, "requests.kickOff", { who: "Eve" });
+    // Eve may not use the App at all: her call is never admitted.
+    await expect(admittedRelease(env, eve, fx.release)).rejects.toMatchObject({
+      code: "app.not_found",
+    });
     await revokePermission(env, fx.admin, fx.permissionId);
     const ungranted = await call(fx, fx.bob, "requests.kickOff", {
       who: "Bob",
@@ -996,13 +995,10 @@ describe("an action starting a workflow", () => {
       .run();
     const unbound = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
     expect({
-      outsider: answerOf(outsider),
       ungranted: answerOf(ungranted),
       unbound: answerOf(unbound),
       receipts: await receiptsOf(fx.app),
     }).toStrictEqual({
-      // Eve may not use the App at all.
-      outsider: "app.not_found",
       ungranted: "permission.unavailable",
       unbound: "permission.unavailable",
       receipts: [],
