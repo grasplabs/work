@@ -7519,11 +7519,6 @@ msgstr "Déposez les fichiers ici"
 msgid "Drop files here, or"
 msgstr "Déposez des fichiers ici, ou"
 
-#: src/workflows/canvas/build-canvas.tsx
-msgctxt "a place on the workflow canvas a carried step lands"
-msgid "Drop here"
-msgstr "Déposer ici"
-
 #: src/frame/ui-words.tsx
 msgid "Drop to add"
 msgstr "Déposez pour ajouter"

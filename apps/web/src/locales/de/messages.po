@@ -7519,11 +7519,6 @@ msgstr "Dateien hier ablegen"
 msgid "Drop files here, or"
 msgstr "Dateien hier ablegen, oder"
 
-#: src/workflows/canvas/build-canvas.tsx
-msgctxt "a place on the workflow canvas a carried step lands"
-msgid "Drop here"
-msgstr "Hier ablegen"
-
 #: src/frame/ui-words.tsx
 msgid "Drop to add"
 msgstr "Zum Hinzufügen loslassen"

@@ -7519,11 +7519,6 @@ msgstr "Zet bestanden hier neer"
 msgid "Drop files here, or"
 msgstr "Zet bestanden hier neer, of"
 
-#: src/workflows/canvas/build-canvas.tsx
-msgctxt "a place on the workflow canvas a carried step lands"
-msgid "Drop here"
-msgstr "Hier neerzetten"
-
 #: src/frame/ui-words.tsx
 msgid "Drop to add"
 msgstr "Loslaten om toe te voegen"

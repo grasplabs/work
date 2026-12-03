@@ -99,6 +99,11 @@ import { NodesPanel, useStepGroups } from "./nodes-panel.tsx";
 const STORE = "grasp.concept.canvas-build.v1";
 // Between a chosen card and its settings.
 const SETTINGS_GAP = 16;
+// The settings panel's width and height at most, to find the side with room.
+const SETTINGS_W = 200;
+const SETTINGS_H = 220;
+// What the open Steps panel covers of the stage's start: its width and inset.
+const PALETTE_ROOM = 288;
 // How near a carried card or a line's end must come to snap.
 const PULL = 64;
 // How far a press must move before it carries the card.
@@ -141,6 +146,9 @@ const styles = stylex.create({
     top: 0,
     left: "50%",
     transformOrigin: "50% 0",
+    transitionProperty: "translate",
+    transitionDuration: motion.drawer,
+    transitionTimingFunction: motion.easeDrawer,
   },
   svg: {
     position: "absolute",
@@ -267,6 +275,7 @@ const styles = stylex.create({
   settings: {
     position: "absolute",
     zIndex: 6,
+    width: SETTINGS_W,
     display: "flex",
     flexDirection: "column",
     gap: space["3"],
@@ -341,6 +350,10 @@ const place = stylex.create({
     marginInlineStart: -AXIS_X,
     height,
     transform: `translate(${String(x)}px, ${String(y)}px) scale(${String(zoom)})`,
+  }),
+  // The drawing moves aside, half the Steps panel's room, while the panel is open.
+  aside: (open: boolean) => ({
+    translate: `${String(open ? PALETTE_ROOM / 2 : 0)}px 0`,
   }),
 });
 
@@ -786,14 +799,32 @@ const settingsOf = (
   return card === undefined || node === null ? null : { card, node };
 };
 
+/** Where the settings panel's start stands: right of the card, or left when a card or slot is there. */
+const sideOf = (layout: Layout, card: Placed): number => {
+  const right = card.x + CARD_W / 2 + SETTINGS_GAP;
+  const left = card.x - CARD_W / 2 - SETTINGS_GAP - SETTINGS_W;
+  const taken = (start: number) =>
+    [...layout.cards, ...layout.slots].some(
+      (each) =>
+        each !== card &&
+        each.x + CARD_W / 2 > start &&
+        each.x - CARD_W / 2 < start + SETTINGS_W &&
+        each.y + CARD_H > card.y &&
+        each.y < card.y + SETTINGS_H
+    );
+  return taken(right) && !taken(left) ? left : right;
+};
+
 /** A chosen step's settings beside its card: a Wait's kind, and what a step does when it fails. */
 const Settings = ({
   card,
+  layout,
   node,
   onWait,
   onFails,
 }: {
   card: Placed;
+  layout: Layout;
   node: BuildNode;
   onWait: (wait: WaitKind) => void;
   onFails: (fails: Fails | undefined) => void;
@@ -807,10 +838,7 @@ const Settings = ({
   return (
     <div
       data-build-settings=""
-      {...stylex.props(
-        styles.settings,
-        place.at(card.x + CARD_W / 2 + SETTINGS_GAP, card.y)
-      )}
+      {...stylex.props(styles.settings, place.at(sideOf(layout, card), card.y))}
     >
       {waits ? (
         <div {...stylex.props(styles.setting)}>
@@ -819,6 +847,7 @@ const Settings = ({
             onValueChange={(value) => {
               onWait(value[0] === "event" ? "event" : "time");
             }}
+            orientation="vertical"
             size="sm"
             value={[node.wait ?? "time"]}
           >
@@ -841,6 +870,7 @@ const Settings = ({
                   : undefined
               );
             }}
+            orientation="vertical"
             size="sm"
             value={[node.fails ?? "stop"]}
           >
@@ -1251,7 +1281,8 @@ export const BuildCanvas = () => {
           ref={world}
           {...stylex.props(
             styles.world,
-            place.world(zoom, pan[0], pan[1], Math.max(layout.height, 1600))
+            place.world(zoom, pan[0], pan[1], Math.max(layout.height, 1600)),
+            place.aside(showPalette)
           )}
         >
           <Lines chosen={chosenLine} draft={draft} layout={layout} />
@@ -1305,13 +1336,7 @@ export const BuildCanvas = () => {
                     place.box(CARD_W, CARD_H),
                     place.at(card.x, card.y)
                   )}
-                >
-                  {t({
-                    message: "Drop here",
-                    context:
-                      "a place on the workflow canvas a carried step lands",
-                  })}
-                </span>
+                />
               );
             }
             return (
@@ -1333,6 +1358,7 @@ export const BuildCanvas = () => {
           {settingsFor === null ? null : (
             <Settings
               card={settingsFor.card}
+              layout={layout}
               node={settingsFor.node}
               onFails={(fails) => {
                 commit(setFails(drawing, settingsFor.node.id, fails));
