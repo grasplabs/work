@@ -534,6 +534,66 @@ export const forgetStored = async (
     .where(inList(storedPackages.integrity, integrities));
 };
 
+/**
+ * The stored versions of `lock`, for a build that reads one package's at
+ * a time (`of`): the rows read once for every version, and a version not
+ * stored yet (or of another format) stored for `whose` as the build first
+ * reaches it, so a graph's first build stores only what it builds, each
+ * package built as soon as it is stored, one tarball held at a time.
+ * `forget` drops versions read back other than stored, to store again. A
+ * version that can't be stored is a `StoreRefusedError`.
+ */
+export const storedVersions = (
+  env: StoredEnv,
+  whose: string,
+  lock: GraspLock
+): {
+  of: (key: string) => Promise<Stored>;
+  forget: (corrupt: readonly string[]) => Promise<void>;
+} => {
+  const locked = new Map(
+    lockedOf(lock.packages).map((version) => [version.key, version])
+  );
+  let rows: Promise<Map<string, Stored>> | undefined;
+  let runner: PlatformRunner | undefined;
+  return {
+    of: async (key) => {
+      const version = locked.get(key);
+      if (version === undefined) {
+        throw new Error(`${key} isn't a version of the lock.`);
+      }
+      rows ??= storedOf(
+        env,
+        [...locked.values()].map(({ integrity }) => integrity)
+      );
+      const known = await rows;
+      const stored = known.get(version.integrity);
+      if (stored !== undefined) {
+        return stored;
+      }
+      runner ??= platformRunner(env, whose);
+      await storePackage(
+        env,
+        runner,
+        version,
+        await tarballOf(env, version),
+        true
+      );
+      const again = await storedOf(env, [version.integrity]);
+      const fresh = again.get(version.integrity);
+      if (fresh === undefined) {
+        throw new Error(`${key} wasn't stored.`);
+      }
+      known.set(version.integrity, fresh);
+      return fresh;
+    },
+    forget: async (corrupt) => {
+      rows = undefined;
+      await forgetStored(env, lock.packages, corrupt);
+    },
+  };
+};
+
 /** How many storage reads one build has waiting at once: core's request may have six. */
 export const readsAtOnce = 6;
 

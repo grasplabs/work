@@ -427,7 +427,15 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
         );
       }
       builder ??= startPackageBuilder(quietLoader(env.LOADER), env.ASSETS);
-      return await loaderCall(await builder, method, args);
+      try {
+        return await loaderCall(await builder, method, args);
+      } catch (error) {
+        // A builder stopped on one call is gone: the next starts afresh.
+        if (error instanceof PlatformBoundError) {
+          builder = undefined;
+        }
+        throw error;
+      }
     },
     // No wall-clock bound in core: the runtime bounds each call's CPU.
     // Two calls at most (a call tried again). The compiler's, the type

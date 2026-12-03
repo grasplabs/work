@@ -15,10 +15,13 @@ import {
   packageTypesBlobSchema,
   packageTypesLockSchema,
   packageTypesSchema,
+  isTooLargeSentence,
   tooLargeSentence,
+  tooLargeThroughSentence,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
+  PackageBuildAnswer,
   PackageImports,
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
@@ -59,6 +62,7 @@ import {
   storedPackagesOf,
   storedReader,
   storedTypesOnlyOf,
+  storedVersions,
 } from "./stored.ts";
 import type { RangeReads, Stored, StoredEnv, Upload } from "./stored.ts";
 
@@ -192,6 +196,13 @@ interface Bundled {
   refused: Record<string, string[]>;
 }
 
+/** `Bundled`, as the build cache keeps it. */
+const bundledSchema = z.object({
+  modules: z.record(z.string(), z.string()),
+  chunks: z.record(z.string(), z.string()),
+  refused: z.record(z.string(), z.array(z.string())),
+});
+
 /** One package version's build, as the builder answers it (`packageBuildAnswerSchema`). */
 const builtSchema = z.object({
   modules: z.record(z.string(), z.string()),
@@ -295,40 +306,56 @@ const refusedAs = async <Answer>(
   }
 };
 
+/** The stored versions of a graph's lock as its build reaches them (`storedVersions`), a refusal to store one said as `refusedAs` says it. */
+const storedOnce = (
+  env: PackageBuildEnv,
+  whose: string,
+  lock: GraspLock
+): ReturnType<typeof storedVersions> => {
+  const asked = Object.keys(lock.direct);
+  const versions = storedVersions(env, whose, lock);
+  return {
+    of: async (key) =>
+      await refusedAs(lock, asked, async () => await versions.of(key)),
+    forget: versions.forget,
+  };
+};
+
+/** One package version's build, and whether the build cache may keep it: not a refusal of what stopped the builder. */
+interface Kept {
+  built: Built;
+  cache: boolean;
+}
+
 /**
  * Package version `key` of `lock`, built for `target` from its packages
- * as stored, each entry down to what is taken of it (`taken`; `app`, what
- * the App's own code takes), in the package builder's isolate for
- * `subject`. A builder stopped on it (memory or time) is
- * `dependency.too_large`, naming the package of `lock`'s own that brings
- * it. A stored package read back other than it was stored is stored
- * again from its tarball, and the build run again, once.
+ * as stored (`stored`), each entry down to what is taken of it (`taken`;
+ * `app`, what the App's own code takes), in the package builder's
+ * isolate (`runner`). A builder stopped on it (memory or time) refuses
+ * each of its entries as too large to use, never kept in the build
+ * cache: the App's other packages build all the same. A stored package
+ * read back other than it was stored is stored again from its tarball,
+ * and the build run again, once.
  */
 const buildOne = async (
   env: PackageBuildEnv,
-  subject: DependencySubject,
+  stored: ReturnType<typeof storedVersions>,
   runner: PlatformRunner,
   lock: GraspLock,
   target: PackageTarget,
   key: string,
   taken: PackageImports,
   app: PackageImports
-): Promise<Built> => {
-  const whose = `${subject.type}:${subject.id}`;
-  const asked = Object.keys(lock.direct);
-  const build = async () => {
-    const stored = await refusedAs(
-      lock,
-      asked,
-      async () => await storedPackagesOf(env, whose, lock)
-    );
+): Promise<Kept> => {
+  const build = async (): Promise<PackageBuildAnswer | undefined> => {
+    const versions = new Map([[key, await stored.of(key)]]);
     let answer: unknown;
     try {
       answer = await runBuilder(
         env,
         runner,
         lock,
-        stored,
+        versions,
         target,
         key,
         taken,
@@ -339,11 +366,11 @@ const buildOne = async (
         throw error;
       }
       if (error.own) {
-        throw tooLargeFor(lock, asked)(
-          "build",
-          "The package builder stopped on it: it took more memory or time than it has.",
-          key
-        );
+        log.warn("packages.build_stopped", {
+          package: key,
+          verdict: error.verdict,
+        });
+        return undefined;
       }
       throw sandboxStopped(error);
     }
@@ -354,15 +381,29 @@ const buildOne = async (
     return built.data;
   };
   let built = await build();
-  if (!built.ok) {
+  if (built?.ok === false) {
     log.warn("packages.stored_corrupt", { packages: built.corrupt.join(" ") });
-    await forgetStored(env, lock.packages, built.corrupt);
+    await stored.forget(built.corrupt);
     built = await build();
-    if (!built.ok) {
+    if (built?.ok === false) {
       throw new Error(
         `Stored packages read back other than stored: ${built.corrupt.join(", ")}`
       );
     }
+  }
+  if (built === undefined) {
+    const name = lock.packages[key]?.name ?? key;
+    return {
+      built: {
+        modules: {},
+        chunks: {},
+        refused: Object.fromEntries(
+          Object.keys(taken).map((entry) => [entry, [tooLargeSentence(name)]])
+        ),
+        imports: {},
+      },
+      cache: false,
+    };
   }
   const { ok: _, ...answer } = built;
   if (
@@ -375,46 +416,59 @@ const buildOne = async (
   ) {
     throw new Error("The package builder left out an entry.");
   }
-  return answer;
+  return { built: answer, cache: true };
 };
 
 /**
  * `buildOne`, its answer kept in the build cache under what decides it:
  * the package version and its integrity, its dependencies in the lock
- * (which its module imports by file), `target`, and what is taken of
- * each entry: the same package taken the same way makes the same files,
- * whichever App asked first, and a name taken anew builds that package
- * alone again.
+ * (whose entries' files its files import), `target`, what is taken of
+ * each entry, and what of that the App's own code takes (which entries
+ * get a module of the App's, and whether a name an entry lacks is the
+ * App's to be refused for or a package's): the same package taken the
+ * same way makes the same files, whichever App asked first, and a name
+ * taken anew builds that package alone again.
  */
 const buildOneCached = async (
   env: PackageBuildEnv,
-  subject: DependencySubject,
+  stored: ReturnType<typeof storedVersions>,
   runner: PlatformRunner,
   lock: GraspLock,
   target: PackageTarget,
   key: string,
   taken: PackageImports,
   app: PackageImports
-): Promise<Built> => {
+): Promise<Kept> => {
   const locked = lock.packages[key];
+  let cache = true;
   const { text } = await throughCache(
     env,
     await cacheKeyOf("package-build", [
       key,
       locked?.integrity,
-      locked?.dependencies,
+      Object.entries(locked?.dependencies ?? {}).toSorted(([a], [b]) =>
+        a < b ? -1 : 1
+      ),
       target,
       taken,
       app,
     ]),
-    async () => ({
-      text: JSON.stringify(
-        await buildOne(env, subject, runner, lock, target, key, taken, app)
-      ),
-      cache: true,
-    })
+    async () => {
+      const made = await buildOne(
+        env,
+        stored,
+        runner,
+        lock,
+        target,
+        key,
+        taken,
+        app
+      );
+      ({ cache } = made);
+      return { text: JSON.stringify(made.built), cache };
+    }
   );
-  return builtSchema.parse(JSON.parse(text));
+  return { built: builtSchema.parse(JSON.parse(text)), cache };
 };
 
 /** The most times one package is built again in one graph's build, as what other packages take of it grows. */
@@ -503,27 +557,45 @@ const rankOf = (
 };
 
 /**
- * Which packages built (`answers`) can't load, and why: one that imports
- * an entry whose build was refused, then each that imports one that
- * can't, until none is added.
+ * Why a package built can't load: the entry of another package it
+ * imports whose build was refused (`entry`), and why that was (`why`),
+ * as that package said, or as the one it couldn't load without said.
+ */
+interface Failing {
+  entry: string;
+  why: string[];
+}
+
+/**
+ * Which packages built (`answers`) can't load, and why (`Failing`): one
+ * that imports an entry whose build was refused, then each that imports
+ * one that can't, until none is added.
  */
 const failingOf = (
   answers: ReadonlyMap<string, Built>
-): Map<string, string[]> => {
-  const failing = new Map<string, string[]>();
-  const whyOf = (its: Built["imports"]): string[] =>
-    Object.entries(its).flatMap(([dependency, entries]) => {
+): Map<string, Failing> => {
+  const failing = new Map<string, Failing>();
+  const whyOf = (its: Built["imports"]): Failing | undefined => {
+    for (const [dependency, entries] of Object.entries(its)) {
+      const through = failing.get(dependency);
+      if (through !== undefined) {
+        return through;
+      }
       const refused = answers.get(dependency)?.refused ?? {};
-      return (
-        failing.get(dependency) ??
-        Object.keys(entries).flatMap((entry) => refused[entry] ?? [])
-      );
-    });
+      for (const entry of Object.keys(entries)) {
+        const why = refused[entry];
+        if (why !== undefined && why.length > 0) {
+          return { entry, why };
+        }
+      }
+    }
+    return undefined;
+  };
   for (let added = true; added;) {
     added = false;
     for (const [key, { imports: its }] of answers) {
-      const why = failing.has(key) ? [] : whyOf(its);
-      if (why.length > 0) {
+      const why = failing.has(key) ? undefined : whyOf(its);
+      if (why !== undefined) {
         failing.set(key, why);
         added = true;
       }
@@ -531,6 +603,23 @@ const failingOf = (
   }
   return failing;
 };
+
+/**
+ * Why the App's import of `entry` is refused where its package can't
+ * load without another package's entry (`Failing`): said of the entry
+ * the App imports, and what it can do, as the agent reads it. Too large:
+ * import fewer names from it, or a lighter package
+ * (`tooLargeThroughSentence`). Anything else, what that package said.
+ */
+const failingWhy = (
+  entry: string,
+  { entry: needed, why }: Failing
+): string[] =>
+  why.every((reason) => isTooLargeSentence(reason))
+    ? [tooLargeThroughSentence(entryPackage(needed), entry)]
+    : why.map(
+        (reason) => `${entry} needs ${needed}, which can't be built: ${reason}`
+      );
 
 /** `record`'s entries sorted by key. */
 const sortedRecord = <Value>(
@@ -548,13 +637,14 @@ const sortedRecord = <Value>(
  * lock's order, those that import a package before it, so each is built
  * once what all its importers take is known; one whose names grow later
  * (packages that import each other) is built again, at most
- * `maxRebuilds` times.
+ * `maxRebuilds` times, then refused (`unsettled`).
  *
  * An entry the App imports is refused where its own build refused it,
  * or where its package, or one it reaches, imports an entry whose build
- * was refused: it couldn't load (`failingOf`). Every file of every
- * package built is answered, each package's files named for it, so files
- * never meet.
+ * was refused: it couldn't load (`failingOf`, `failingWhy`). Every file
+ * of every package built is answered, each package's files named for it,
+ * so files never meet. And whether the build cache may keep it all: not
+ * where a package's build may not be (`Kept`).
  */
 const builtPackages = async (
   lock: GraspLock,
@@ -563,8 +653,8 @@ const builtPackages = async (
     key: string,
     taken: PackageImports,
     app: PackageImports
-  ) => Promise<Built>
-): Promise<Bundled> => {
+  ) => Promise<Kept>
+): Promise<{ bundled: Bundled; cache: boolean }> => {
   const app = appTakenOf(lock, imports);
   const rank = rankOf(lock, app.keys());
   const taken = new Map<string, Map<string, Set<string>>>();
@@ -577,6 +667,7 @@ const builtPackages = async (
   const answers = new Map<string, Built>();
   const builds = new Map<string, number>();
   const pending = new Set(app.keys());
+  let cache = true;
   const firstPending = (): string | undefined => {
     const [first] = [...pending].toSorted(
       (a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0)
@@ -588,18 +679,22 @@ const builtPackages = async (
     const times = (builds.get(key) ?? 0) + 1;
     builds.set(key, times);
     const wanted = sortedImports(taken.get(key));
-    const answer: Built =
-      times > maxRebuilds
-        ? {
-            modules: {},
-            chunks: {},
-            refused: Object.fromEntries(
-              Object.keys(wanted).map((entry) => [entry, [unsettled(key)]])
-            ),
-            imports: {},
-          }
-        : // oxlint-disable-next-line no-await-in-loop -- one package after another: each says what the next takes
-          await build(key, wanted, sortedImports(app.get(key)));
+    let answer: Built;
+    if (times > maxRebuilds) {
+      answer = {
+        modules: {},
+        chunks: {},
+        refused: Object.fromEntries(
+          Object.keys(wanted).map((entry) => [entry, [unsettled(key)]])
+        ),
+        imports: {},
+      };
+    } else {
+      // oxlint-disable-next-line no-await-in-loop -- one package after another: each says what the next takes
+      const kept = await build(key, wanted, sortedImports(app.get(key)));
+      answer = kept.built;
+      cache &&= kept.cache;
+    }
     answers.set(key, answer);
     for (const grown of takenWith(taken, answer.imports)) {
       pending.add(grown);
@@ -619,14 +714,17 @@ const builtPackages = async (
       if (why === undefined) {
         bundled.modules[entry] = module;
       } else {
-        bundled.refused[entry] = why;
+        bundled.refused[entry] = failingWhy(entry, why);
       }
     }
   }
   return {
-    modules: sortedRecord(bundled.modules),
-    chunks: sortedRecord(bundled.chunks),
-    refused: sortedRecord(bundled.refused),
+    bundled: {
+      modules: sortedRecord(bundled.modules),
+      chunks: sortedRecord(bundled.chunks),
+      refused: sortedRecord(bundled.refused),
+    },
+    cache,
   };
 };
 
@@ -709,23 +807,49 @@ export const buildPackages = async (
     throw packageErrors.create("package.scan_overdue");
   }
   const imports = taken(lock.entries);
-  // One builder for the graph's packages, each built in it in turn.
-  const runner = platformRunner(env, `${subject.type}:${subject.id}`);
-  const { modules, chunks, refused } = await builtPackages(
-    lock,
-    imports,
-    async (key, wanted, app) =>
-      await (cached ? buildOneCached : buildOne)(
-        env,
-        subject,
-        runner,
-        lock,
-        target,
-        key,
-        wanted,
-        app
+  const whose = `${subject.type}:${subject.id}`;
+  const built = async (): Promise<{ bundled: Bundled; cache: boolean }> => {
+    // One builder for the graph's packages, each built in it in turn,
+    // the lock's stored versions read once for all of them.
+    const runner = platformRunner(env, whose);
+    const stored = storedOnce(env, whose, lock);
+    return await builtPackages(
+      lock,
+      imports,
+      async (key, wanted, app) =>
+        await (cached ? buildOneCached : buildOne)(
+          env,
+          stored,
+          runner,
+          lock,
+          target,
+          key,
+          wanted,
+          app
+        )
+    );
+  };
+  // Cached, the whole graph's build is one read: each package's beneath
+  // it, so a name taken anew builds that package alone again.
+  const graphKey = await cacheKeyOf("package-graph", [
+    graphHash,
+    target,
+    sortedImports(
+      new Map(
+        Object.entries(imports).map(([entry, names]) => [entry, new Set(names)])
       )
-  );
+    ),
+  ]);
+  const made = cached
+    ? await throughCache(env, graphKey, async () => {
+        const fresh = await built();
+        return { text: JSON.stringify(fresh.bundled), cache: fresh.cache };
+      })
+    : undefined;
+  const { modules, chunks, refused } =
+    made === undefined
+      ? await built().then(({ bundled }) => bundled)
+      : bundledSchema.parse(JSON.parse(made.text));
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     outboxed(db, {
