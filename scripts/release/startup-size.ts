@@ -24,12 +24,16 @@ import type { VerifiedRelease } from "./manifest-lib.ts";
 
 /**
  * The most JavaScript core may import as it starts, in bytes: its startup
- * imports took 6,836,011 bytes of the 10,871,095 it shipped once postal-mime
- * (about 93 KB, which a budget of 7,100,000 let in) left startup again
- * (December 2026). Just above that, so a change that moves a feature's
- * code into startup fails. Change it here, saying why in the pull request.
+ * imports took 6,838,778 bytes of the 10,873,862 it shipped once postal-mime
+ * (93 KB, which a budget of 7,100,000 let in) left startup again (December
+ * 2026). About 86 KB above that: room for the few kilobytes an ordinary
+ * change adds to startup, so unrelated merges don't trip it for a long
+ * while, yet under 93 KB, so a heavy package slipping into startup as
+ * postal-mime did still fails. A budget with more room than the slip it
+ * should catch would let that slip through. Change it here, saying why in
+ * the pull request.
  */
-export const startupSizeBudget = 6_900_000;
+export const startupSizeBudget = 6_925_000;
 
 /** The relative modules `source` imports or re-exports statically. */
 const staticImportsOf = (name: string, source: string): string[] => {
