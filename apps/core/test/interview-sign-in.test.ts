@@ -1,6 +1,6 @@
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { adoptDirectoryMember } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
@@ -182,6 +182,29 @@ describe("signing in for an interview while the gate is closed", () => {
       rpc: "auth.unauthenticated",
       organization: false,
       memberships: 0,
+    });
+  });
+
+  it("ends an interview's session twelve hours after it starts", async () => {
+    const { address } = await invited();
+    // Held, the sign-in's start is one instant (sessions.test.ts).
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    try {
+      await signedInAs(address);
+    } finally {
+      vi.useRealTimers();
+    }
+    const session = await env.DB.prepare(
+      "SELECT sessions.created_at AS createdAt, sessions.expires_at AS expiresAt, sessions.interview AS interview FROM sessions JOIN users ON users.id = sessions.user_id WHERE users.email = ?"
+    )
+      .bind(address)
+      .first<{ createdAt: number; expiresAt: number; interview: number }>();
+
+    expect(session).toStrictEqual({
+      createdAt: start,
+      expiresAt: start + 12 * 60 * 60 * 1000,
+      interview: 1,
     });
   });
 

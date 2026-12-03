@@ -1,6 +1,7 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 
 import {
+  fetchClientMail,
   fetchClientSetup,
   fetchClientHosting,
   fetchProvisioningProgress,
@@ -11,7 +12,7 @@ import { fetchClientAiStatus } from "../../../clients/org-functions.ts";
 
 const Setup = () => {
   const { clientId } = Route.useParams();
-  const { setup, hosting, progress, aiStatus } = Route.useLoaderData();
+  const { setup, hosting, progress, mail, aiStatus } = Route.useLoaderData();
   const { tab = "status" } = Route.useSearch();
   // Shown whether or not its core answered: being set up, it has none yet.
   return (
@@ -21,6 +22,7 @@ const Setup = () => {
       hosting={hosting}
       // Another company's Setup starts anew, its AI read for itself.
       key={clientId}
+      mail={mail}
       progress={progress}
       setup={setup}
       tab={tab}
@@ -60,13 +62,14 @@ export const Route = createFileRoute("/organizations/$clientId/setup")({
     })();
     // Each on its own: one that fails says so in its place, and the rest
     // of the Setup shows (src/admin/setup.tsx).
-    const [setup, hosting, progress] = await Promise.allSettled([
+    const [setup, hosting, progress, mail] = await Promise.allSettled([
       fetchClientSetup({ data }),
       fetchClientHosting({ data }),
       fetchProvisioningProgress({ data }),
+      fetchClientMail({ data }),
     ]);
     if (setup.status === "rejected") {
-      return { setup, hosting, progress, aiStatus };
+      return { setup, hosting, progress, mail, aiStatus };
     }
     if (setup.value === null) {
       throw notFound();
@@ -75,6 +78,7 @@ export const Route = createFileRoute("/organizations/$clientId/setup")({
       setup: { status: "fulfilled" as const, value: setup.value },
       hosting,
       progress,
+      mail,
       aiStatus,
     };
   },

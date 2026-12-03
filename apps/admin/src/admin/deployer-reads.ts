@@ -51,6 +51,17 @@ export const fetchClientSetup = createServerFn({ method: "GET" })
       })
   );
 
+/** Client `clientId`'s mail: its daily limit, whether it is stopped, today's count. */
+export const fetchClientMail = createServerFn({ method: "GET" })
+  .validator(organizationSchema)
+  .handler(
+    async ({ data, context }) =>
+      await pipelineRead(env, context.accessToken, {
+        kind: "mail",
+        clientId: data.clientId,
+      })
+  );
+
 /** Client `clientId`'s Teams app package, to download. */
 export const fetchTeamsPackageFn = createServerFn({ method: "GET" })
   .validator(organizationSchema)

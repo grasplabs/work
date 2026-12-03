@@ -363,6 +363,7 @@ describe("Grasp's go", () => {
       waiting: 0,
       mailSends: true,
       mailDomain: null,
+      mailHeld: null,
       progress: {
         teams: [],
         // Both leads talked; half of the others did.
@@ -420,6 +421,7 @@ describe("Grasp's go", () => {
       waiting: 0,
       mailSends: true,
       mailDomain: null,
+      mailHeld: null,
       progress: {
         teams: [],
         leadsTalked: 1,

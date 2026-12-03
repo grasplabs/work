@@ -15,7 +15,11 @@ export default defineProject({
       miniflare: {
         compatibilityDate: "2026-09-15",
         compatibilityFlags: [],
-        bindings: { STAGE: "staging" },
+        // workerd has no jurisdictions (src/mail-quota.ts).
+        bindings: { STAGE: "staging", DURABLE_OBJECT_JURISDICTION: "none" },
+        durableObjects: {
+          MAIL_QUOTA: { className: "MailQuota", useSQLite: true },
+        },
         // A connect the gateway reaches over real RPC
         // (test/connect-stand-in.ts), behind the tests' stand-in namespace.
         serviceBindings: { CONNECT_STAND_IN: "connect-stand-in" },

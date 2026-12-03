@@ -131,6 +131,14 @@ describe("an organization's Setup", () => {
       settings: textOf(sectionOf(settings.html, "secrets")).includes(
         "Generation1Last rotatedNeverLiveYes"
       ),
+      // Its mail as the gateway keeps it, and what staff do to it.
+      mail: [
+        "Sent today0 of 1,000",
+        "StatusSending",
+        "Daily limit",
+        "Set limit",
+        "Stop its mail",
+      ].map((text) => textOf(sectionOf(settings.html, "mail")).includes(text)),
     }).toStrictEqual({
       header: [true, true, true, true, true, true],
       activity: true,
@@ -150,6 +158,7 @@ describe("an organization's Setup", () => {
         allReleases: true,
       },
       settings: true,
+      mail: [true, true, true, true, true],
     });
   });
 

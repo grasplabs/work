@@ -146,6 +146,7 @@ const view = (more: Partial<OnboardingView> = {}): OnboardingView => ({
   waiting: 0,
   mailSends: true,
   mailDomain: null,
+  mailHeld: null,
   ...more,
 });
 

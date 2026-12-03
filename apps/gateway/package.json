@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@grasp-os/mail": "workspace:*",
-    "@grasp-os/shared": "workspace:*"
+    "@grasp-os/shared": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "catalog:",

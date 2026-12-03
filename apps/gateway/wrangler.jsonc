@@ -58,6 +58,14 @@
       "simple": { "limit": 200, "period": 60 },
     },
   ],
+  // Each organization's mail quota (src/mail-quota.ts): its count today,
+  // its daily limit and whether staff stopped it, one object each, in the
+  // EU. Staging repeats the binding, as wrangler inherits no
+  // `durable_objects`.
+  "durable_objects": {
+    "bindings": [{ "name": "MAIL_QUOTA", "class_name": "MailQuota" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MailQuota"] }],
   // Staging (`--stage staging`): grasp-connect-gateway-staging, reaching
   // only staging's clients' namespace.
   "env": {
@@ -79,6 +87,9 @@
           "allowed_sender_addresses": ["onboarding@mail.staging.joingrasp.app"],
         },
       ],
+      "durable_objects": {
+        "bindings": [{ "name": "MAIL_QUOTA", "class_name": "MailQuota" }],
+      },
       "ratelimits": [
         {
           "name": "MAIL_LIMIT",
