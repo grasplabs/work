@@ -376,10 +376,11 @@ export default defineConfig({
         },
       },
       {
-        // Connect reaches the runtime through its connector entry alone,
-        // which carries no React, TanStack or App code
-        // (scripts/check-runtime-boundary.ts), and nothing of the SDK,
-        // which is App code's. Its sample connectors are connectors.
+        // Connect reaches the runtime through its connector entry and that
+        // entry's reader of mail addresses alone, which carry no React,
+        // TanStack or App code (scripts/check-runtime-boundary.ts), and
+        // nothing of the SDK, which is App code's. Its sample connectors
+        // are connectors.
         files: ["apps/connect/**"],
         excludeFiles: [
           "apps/connect/test/fixtures/*-connector.ts",
@@ -396,11 +397,12 @@ export default defineConfig({
                     "@grasp-os/runtime",
                     "@grasp-os/runtime/**",
                     "!@grasp-os/runtime/connector",
+                    "!@grasp-os/runtime/connector/mail-addresses",
                     "@grasp-os/sdk",
                     "@grasp-os/sdk/**",
                   ],
                   message:
-                    "Connect imports @grasp-os/runtime/connector of the runtime, and nothing of the SDK.",
+                    "Connect imports @grasp-os/runtime/connector and @grasp-os/runtime/connector/mail-addresses of the runtime, and nothing of the SDK.",
                 },
               ],
             },

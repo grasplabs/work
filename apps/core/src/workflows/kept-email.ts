@@ -1,5 +1,4 @@
 import { log } from "@grasp-os/shared/log";
-import type { Email } from "postal-mime";
 
 // What of the mail an email trigger received (inbound-email.ts) waits in
 // R2 (`FILES`, in the EU): an attachment a delivery's start copies into
@@ -41,19 +40,6 @@ export const stagedAttachmentKey = (
 
 /** The most kept messages one clock run deletes: one R2 list and delete. */
 const maxDeletedPerRun = 1000;
-
-/** postal-mime, loaded at the first message, not as core starts (GRA-1349). */
-const postalMime = async () => await import("postal-mime");
-
-/** `raw` parsed, or undefined for a message that doesn't parse. */
-export const parsedOf = async (raw: Uint8Array): Promise<Email | undefined> => {
-  const { default: PostalMime } = await postalMime();
-  try {
-    return await PostalMime.parse(raw);
-  } catch {
-    return undefined;
-  }
-};
 
 /**
  * Deletes kept messages once their days are over: up to

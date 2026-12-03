@@ -1,4 +1,5 @@
-import { addressesOf, stampHeader } from "@grasp-os/runtime/connector";
+import { stampHeader } from "@grasp-os/runtime/connector";
+import { addressesOf } from "@grasp-os/runtime/connector/mail-addresses";
 import { z } from "zod";
 
 import {
