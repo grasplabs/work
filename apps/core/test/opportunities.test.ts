@@ -1,12 +1,19 @@
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { recordEvents } from "../src/brain-next.ts";
 import { eraseOwedOnboardingSources } from "../src/onboarding/new-brain.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
 import { proposerOf } from "../src/opportunities.ts";
 import { consentCode } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -273,6 +280,19 @@ const eachTook = (
     },
     { key: crypto.randomUUID(), personId, ...then, item: null, at: new Date() },
   ]);
+
+/**
+ * Holds the store's alarm for a test that restarts the store: on the
+ * class, as the restart makes a new object, which the hold on the object
+ * (`aloneInTheStore`) doesn't reach. Its own alarm would otherwise run in
+ * the restarted object amid the test, and its calls past it.
+ */
+const holdAlarmAcrossRestarts = (): void => {
+  const alarm = vi.spyOn(Onboarding.prototype, "alarm").mockResolvedValue();
+  onTestFinished(() => {
+    alarm.mockRestore();
+  });
+};
 
 /** Past the claim on a proposal being asked (five minutes). */
 const proposeClaimPastMs = 5 * 60_000 + 1000;
@@ -542,6 +562,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
   });
 
   it("neither ask a proposal twice at once nor lose it when the store stops mid-call", async () => {
+    holdAlarmAcrossRestarts();
     const { ids } = await drawnTeam();
     const { api } = await signedInApi(idp, "admin");
     const store = onboardingStore(env);
@@ -708,6 +729,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
   });
 
   it("erase a proposal written for a drawing that fell while the model answered, though the store stopped right after the write", async () => {
+    holdAlarmAcrossRestarts();
     const { ids } = await drawnTeam();
     const store = onboardingStore(env);
     const standing = await store.standingDrawings();

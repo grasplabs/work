@@ -9,6 +9,7 @@ import { generateModules } from "@grasp-os/runtime/host";
 import type { AppManifest } from "@grasp-os/runtime/host";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -706,7 +707,7 @@ describe(
         })
         .parse(
           await callStub(
-            startAppCompiler(env.LOADER, env.ASSETS, app),
+            startAppCompiler(quietLoader(env.LOADER), env.ASSETS, app),
             "build",
             ["pages", files]
           )

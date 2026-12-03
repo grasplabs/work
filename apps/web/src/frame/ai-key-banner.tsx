@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 import { readWithin } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { formatSince } from "../format.ts";
+import { useTabShown } from "../use-tab-shown.ts";
 
 // What the organization's admins see over every page while one of its
 // AI providers fails its calls, worded by what was seen, by HTTP class
@@ -34,6 +35,10 @@ import { formatSince } from "../format.ts";
 
 /** How often the banner asks again how the providers fare, in ms. */
 const refreshMs = 60_000;
+
+const noTimer = () => {
+  // Nothing to stop.
+};
 
 /** A connected provider whose calls fail, as the banner names it. */
 export interface FailingProvider {
@@ -181,7 +186,7 @@ export const AiKeyBanner = ({
    * the banner then comes with the page, and never pushes it down under
    * the person's pointer as it arrives. Without it, read once mounted.
    * Only what it had as it mounted counts: after that it reads again
-   * itself, every minute.
+   * itself, every minute while the tab is shown, and as it is shown again.
    */
   failing?: FailingProvider[];
 }) => {
@@ -189,12 +194,20 @@ export const AiKeyBanner = ({
   const shown = isAdmin(identity.role);
   // As it was mounted: the shell hands it over once, as it is entered.
   const readAtMount = useRef(readBefore !== undefined);
+  // A hidden tab asks nothing on a timer, as the connection makes no
+  // reconnect for it: it reads again at once as it is shown.
+  const tabShown = useTabShown();
+  const wasHidden = useRef(false);
   useEffect(() => {
+    if (!shown) {
+      return noTimer;
+    }
+    if (!tabShown) {
+      wasHidden.current = true;
+      return noTimer;
+    }
     let live = true;
     const read = async () => {
-      if (!shown) {
-        return;
-      }
       try {
         const listing = await providers();
         if (live) {
@@ -204,19 +217,18 @@ export const AiKeyBanner = ({
         // Not read just now: the banner stays as it was until the next read.
       }
     };
-    if (!readAtMount.current) {
+    if (!readAtMount.current || wasHidden.current) {
       void read();
     }
-    const timer = shown
-      ? setInterval(() => {
-          void read();
-        }, refreshMs)
-      : undefined;
+    wasHidden.current = false;
+    const timer = setInterval(() => {
+      void read();
+    }, refreshMs);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [providers, shown]);
+  }, [providers, shown, tabShown]);
   if (!shown || failing.length === 0) {
     return null;
   }

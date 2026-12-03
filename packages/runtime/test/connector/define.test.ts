@@ -1288,18 +1288,33 @@ describe("a connector's definition", () => {
     }).toStrictEqual({ tools: true, hosts: true, scopes: true, syncs: true });
   });
 
-  it("takes how the catalog shows a connector of its own tools, and none for one serving its vendor's MCP server", () => {
-    const catalog = { group: "CRM", products: ["Stock"] };
+  it("takes how the catalog shows a connector of the release, its own tools or its vendor's MCP server, and none for one made from a URL", () => {
+    const catalog = { group: "CRM" as const, products: ["Stock"] };
+    const madeFromUrl = `mcp_${"0".repeat(32)}`;
+    const shown = { group: "CRM", categories: [], products: ["Stock"] };
     expect({
       own: connectorManifestSchema.parse({ ...stock.manifest, catalog })
         .catalog,
-      mcp: connectorManifestSchema.safeParse({
-        ...tracker("tracker").manifest,
+      mcp: defineConnector({
+        name: "tracker",
+        title: "Tracker",
         catalog,
-      }).success,
+        mcp: { url: "https://mcp.tracker.test/mcp", registration: "dcr" },
+      }).manifest.catalog,
+      madeFromUrl: connectorManifestSchema
+        .safeParse({
+          ...tracker("tracker").manifest,
+          name: madeFromUrl,
+          provider: madeFromUrl,
+          catalog,
+        })
+        .error?.issues.map(({ message }) => message),
     }).toStrictEqual({
-      own: { group: "CRM", categories: [], products: ["Stock"] },
-      mcp: false,
+      own: shown,
+      mcp: shown,
+      madeFromUrl: [
+        "A connector made from a URL has no catalog entry of its own",
+      ],
     });
   });
 

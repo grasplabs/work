@@ -112,6 +112,9 @@ catalogs:
     '@noble/ciphers':
       specifier: 2.4.0
       version: 2.4.0
+    '@noble/hashes':
+      specifier: 2.4.0
+      version: 2.4.0
     '@orama/orama':
       specifier: 3.1.18
       version: 3.1.18
@@ -316,6 +319,9 @@ catalogs:
     modern-tar:
       specifier: 0.8.6
       version: 0.8.6
+    oauth4webapi:
+      specifier: 3.8.9
+      version: 3.8.9
     oxfmt:
       specifier: 0.68.0
       version: 0.68.0
@@ -527,6 +533,9 @@ importers:
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.12
       lightningcss:
         specifier: 'catalog:'
         version: 1.33.0
@@ -981,6 +990,15 @@ importers:
       '@grasp-os/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.12
+      oauth4webapi:
+        specifier: 'catalog:'
+        version: 3.8.9
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: 'catalog:'
@@ -1553,6 +1571,9 @@ importers:
 
   packages/shared:
     dependencies:
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 2.4.0
       capnweb:
         specifier: 'catalog:'
         version: 0.12.0
@@ -9332,6 +9353,9 @@ packages:
     resolution: {integrity: sha512-W72Hrj1petq+b3Hk2aAC+9zswetlIFTnDW4s5djseZh2nYqBbyQLOtj472HwcbcWykPBUW1WpWpjOd4nK6gMRw==}
     engines: {node: '>=18'}
     hasBin: true
+
+  oauth4webapi@3.8.9:
+    resolution: {integrity: sha512-gyn4jpaxyYFm1epl3mwqc1sFShLjT9eq/63JW+Nvk286Lz6FC72pVv/SyhJHxo+sQiHEcjIHs4TtFKX/+Md07A==}
 
   object-assign@4.1.1:
     resolution: {integrity: sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==}
@@ -18982,6 +19006,8 @@ snapshots:
       citty: 0.2.2
       pathe: 2.0.3
       tinyexec: 1.3.1
+
+  oauth4webapi@3.8.9: {}
 
   object-assign@4.1.1: {}
 

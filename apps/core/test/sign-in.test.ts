@@ -1,4 +1,5 @@
 import { authErrors } from "@grasp-os/shared/errors";
+import { microsoftOrigin } from "@grasp-os/shared/identity-providers";
 import {
   readRelayRequest,
   relayStateValid,
@@ -12,7 +13,7 @@ import { z } from "zod";
 
 import worker from "../src/index.ts";
 import { neverAnswered } from "./app-files.ts";
-import { createIdp, microsoftOrigin } from "./fake-idp.ts";
+import { createIdp } from "./fake-idp.ts";
 import { mockIdp } from "./idp.ts";
 import type { Claims } from "./idp.ts";
 import {

@@ -9,6 +9,10 @@
  * tenants, spoofed emails). No test runner imports here: it also runs as a
  * Worker of its own.
  */
+import {
+  googleEndpoints,
+  microsoftOrigin,
+} from "@grasp-os/shared/identity-providers";
 import { calculateJwkThumbprint } from "jose";
 
 import { entraClient, googleClient } from "./sign-in-config.ts";
@@ -21,6 +25,8 @@ interface Grant {
   redirectUri: string;
   codeChallenge: string;
   issuer: string;
+  /** The authorization request's `nonce`, which the ID token carries back. */
+  nonce: string | null;
 }
 
 const encoder = new TextEncoder();
@@ -96,29 +102,15 @@ const signIdToken = async (
   return `${header}.${payload}.${base64url(signature)}`;
 };
 
-const secrets = new Map([
+/** The OAuth apps the IdPs know, by client id: their secrets. */
+const testApps: ReadonlyMap<string, string> = new Map([
   [entraClient.id, entraClient.secret],
   [googleClient.id, googleClient.secret],
 ]);
 
-/** Where Microsoft Entra ID answers, unless the IdP stands in elsewhere. */
-export const microsoftOrigin = "https://login.microsoftonline.com";
-
 /** Entra's endpoints under its origin, by tenant. */
 const entraPath =
   /^\/(?<tenant>[^/]+)\/(?<endpoint>oauth2\/v2\.0\/(?:authorize|token)|discovery\/v2\.0\/keys)$/u;
-
-/** Google's endpoints, at Google's own URLs or under a local stand-in's `/google`. */
-const googleAt = (local: string | undefined) => {
-  const base = local === undefined ? undefined : `${local}/google`;
-  const issuer = base ?? "https://accounts.google.com";
-  return {
-    issuer,
-    authorize: `${issuer}/o/oauth2/v2/auth`,
-    token: `${base ?? "https://oauth2.googleapis.com"}/token`,
-    keys: `${base ?? "https://www.googleapis.com"}/oauth2/v3/certs`,
-  };
-};
 
 /** Cloudflare's DNS resolver, which workerd's `node:dns` asks over HTTPS. */
 const dnsResolver = "https://cloudflare-dns.com/dns-query";
@@ -133,14 +125,19 @@ const oauthError = (error: string): Response =>
  * An IdP with Entra and Google at their own URLs, unless it stands in for
  * both at the local address `localOrigin`: Entra under the tenant's path,
  * Google under `/google`, as core's config.ts points a local stack there.
+ * It knows the OAuth apps `apps` (client id to secret): the tests' own
+ * unless told otherwise.
  */
-export const createIdp = (localOrigin?: string) => {
+export const createIdp = (
+  localOrigin?: string,
+  apps: ReadonlyMap<string, string> = testApps
+) => {
   const grants = new Map<string, Grant>();
   /** The key it signs with, and the keys it publishes at its key endpoint. */
   let signing = firstKey;
   let published = [firstKey];
   const entraOrigin = localOrigin ?? microsoftOrigin;
-  const google = googleAt(localOrigin);
+  const google = googleEndpoints(localOrigin);
 
   /** The tenant and endpoint of an Entra URL at this IdP's origin. */
   const entraEndpoint = (url: URL) =>
@@ -155,21 +152,22 @@ export const createIdp = (localOrigin?: string) => {
       return `${entraOrigin}/${tenant}/v2.0`;
     }
     const endpoint = `${url.origin}${url.pathname}`;
-    return endpoint === google.token || endpoint === google.authorize
+    return endpoint === google.tokenEndpoint ||
+      endpoint === google.authorizationEndpoint
       ? google.issuer
       : undefined;
   };
 
   const isTokenEndpoint = (url: URL): boolean =>
-    `${url.origin}${url.pathname}` === google.token ||
+    `${url.origin}${url.pathname}` === google.tokenEndpoint ||
     entraEndpoint(url)?.endpoint === "oauth2/v2.0/token";
 
   /** The names the IdPs' endpoints are at. */
   const hosts = new Set([
     new URL(entraOrigin).hostname,
-    new URL(google.authorize).hostname,
-    new URL(google.token).hostname,
-    new URL(google.keys).hostname,
+    new URL(google.authorizationEndpoint).hostname,
+    new URL(google.tokenEndpoint).hostname,
+    new URL(google.jwksEndpoint).hostname,
   ]);
 
   /**
@@ -192,7 +190,7 @@ export const createIdp = (localOrigin?: string) => {
   };
 
   const isKeysEndpoint = (url: URL): boolean =>
-    `${url.origin}${url.pathname}` === google.keys ||
+    `${url.origin}${url.pathname}` === google.jwksEndpoint ||
     entraEndpoint(url)?.endpoint === "discovery/v2.0/keys";
 
   const token = async (request: Request, issuer: string) => {
@@ -216,7 +214,7 @@ export const createIdp = (localOrigin?: string) => {
       grant.issuer !== issuer ||
       field("grant_type") !== "authorization_code" ||
       field("client_id") !== grant.clientId ||
-      field("client_secret") !== secrets.get(grant.clientId) ||
+      field("client_secret") !== apps.get(grant.clientId) ||
       field("redirect_uri") !== grant.redirectUri ||
       challenge !== grant.codeChallenge
     ) {
@@ -229,6 +227,7 @@ export const createIdp = (localOrigin?: string) => {
       iat: now,
       nbf: now,
       exp: now + 3600,
+      ...(grant.nonce === null ? {} : { nonce: grant.nonce }),
       ...grant.claims,
     });
     return Response.json({
@@ -261,6 +260,7 @@ export const createIdp = (localOrigin?: string) => {
         redirectUri,
         clientId: searchParams.get("client_id") ?? "",
         codeChallenge: searchParams.get("code_challenge") ?? "",
+        nonce: searchParams.get("nonce"),
       });
       const callback = new URL(redirectUri);
       callback.searchParams.set("code", code);

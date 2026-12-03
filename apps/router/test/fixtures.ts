@@ -12,19 +12,26 @@ interface SecretsStoreAdmin {
 }
 
 /**
- * The local Secrets Store's admin API for the router's key: how a test puts
- * the key in the store, or takes it out, as an operator would.
+ * The local Secrets Store's admin API for `secret`, one of the router's
+ * store bindings: how a test puts its value in the store, or takes it
+ * out, as an operator would.
  */
-export const routerKeyAdmin = async (): Promise<SecretsStoreAdmin> => {
+export const secretAdmin = async (
+  secret: SecretsStoreSecret
+): Promise<SecretsStoreAdmin> => {
   // SAFETY: Miniflare's local Secrets Store binding answers this method with
   // its admin API, whose `create` and `delete` have these signatures.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const admin = Reflect.get(
-    env.ROUTER_KEY,
+    secret,
     "SecretsStoreSecret::admin_api"
   ) as () => Promise<SecretsStoreAdmin>;
   return await admin();
 };
+
+/** The local Secrets Store's admin API for the router's key. */
+export const routerKeyAdmin = async (): Promise<SecretsStoreAdmin> =>
+  await secretAdmin(env.ROUTER_KEY);
 
 /** Puts `entry` in the hostname map, as the admin does. */
 export const mapHost = async (

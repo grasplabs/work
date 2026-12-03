@@ -1472,13 +1472,15 @@ export interface CatalogEntry {
   /**
    * What it is for, in its provider's words: the first sentence of its
    * description ({@link firstSentence}), or `null` when it has none. Always
-   * `null` for a native one: the web words Grasp's own connectors in each
-   * of its languages, by their ids.
+   * `null` for a connector of the release, native or serving its vendor's
+   * MCP server: the web words those in each of its languages, by their
+   * source and id.
    */
   description: string | null;
   /**
-   * The products a native one reaches, by their own names, which are never
-   * translated: a routine naming one of them is in it. A Composio toolkit
+   * The products a connector of the release reaches, as its manifest names
+   * them, by their own names, which are never translated: a routine naming
+   * one of them is in it. A Composio toolkit or a connector made from a URL
    * has none; its name is all it is known by.
    */
   products?: string[];

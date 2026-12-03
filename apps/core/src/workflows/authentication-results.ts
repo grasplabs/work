@@ -510,8 +510,10 @@ const spfResultOf = (spfs: readonly ResultInfo[]): ResultInfo | undefined =>
 
 /**
  * Whether `checked`, the `smtp.mailfrom` of an SPF result, is the
- * envelope sender `envelopeFrom`: the same address, its domain in any
- * case. A bare domain never is: Email Routing writes the whole address,
+ * envelope sender `envelopeFrom`: the same address, in any case. SPF
+ * vouches for the domain alone, so the local part's case says nothing,
+ * and a sender's capitals (`Ops@corp.test`) mustn't cost honest mail its
+ * sender or its run's lineage. A bare domain never is: Email Routing writes the whole address,
  * and a result whose property is only a domain may be one a sender wrote
  * into Email Routing's comment by its envelope sender's quoted local part
  * (`"x) ; spf=pass … (y"@bank.test`), closing the comment and taking the
@@ -528,8 +530,8 @@ const isEnvelopeSender = (
     at > 0 &&
     domain !== null &&
     domainOf(checked) === domain &&
-    checked.slice(0, at) ===
-      envelopeFrom.slice(0, envelopeFrom.lastIndexOf("@"))
+    checked.slice(0, at).toLowerCase() ===
+      envelopeFrom.slice(0, envelopeFrom.lastIndexOf("@")).toLowerCase()
   );
 };
 

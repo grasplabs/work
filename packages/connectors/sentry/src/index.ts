@@ -6,5 +6,6 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export default defineConnector({
   name: "sentry",
   title: "Sentry",
+  catalog: { group: "Developer tools", categories: ["Error monitoring"] },
   mcp: { url: "https://mcp.sentry.dev/mcp", registration: "dcr" },
 });
