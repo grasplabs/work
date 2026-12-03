@@ -259,7 +259,8 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       { kind: "app", id: app },
       (telling: DraftTold) => {
         resolve(telling);
-      }
+      },
+      { builds: true }
     );
     const archived = await told;
     await following.release();

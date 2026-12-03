@@ -8,7 +8,11 @@ import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { AppVersionPush } from "@grasp-os/shared/pages";
-import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -625,42 +629,44 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     });
   });
 
-  it("tells the builders' pages when a version goes live under a draft that changes nothing, so they show the App live", async () => {
+  it("pushes the builders' pages the build of a version that goes live under a draft that changes nothing, so they show the App live", async () => {
     const builder = await signedInApi(idp, "builder");
     const { id } = await builder.api.apps.create({ name: "Desk" });
     const app = appIdSchema.parse(id);
-    await commitApp(builder.api, app, deskFiles());
+    const { version: madeWith } = await commitApp(
+      builder.api,
+      app,
+      deskFiles()
+    );
     const { version } = await commitApp(builder.api, app, deskFiles("Later"));
-    const heard: number[] = [];
-    await builder.api.drafts.watch(
-      { kind: "app", id: app },
-      revisionsInto(heard)
-    );
-    // Nothing was told of the draft yet, so the page heard nothing as it
-    // followed: whatever it hears is the version going live.
-    const toldBefore = await runInDurableObject(
-      appPreview(env, app),
-      (_instance, state) => state.storage.kv.get("told")
-    );
     const before = await builder.api.drafts.get({ kind: "app", id: app });
+    // A page follows it: it is pushed the build of the version the draft,
+    // never written, is over, the one the App was made with.
+    const following = await followBuilds(builder, app);
+    const first = refreshed(await following.at(before.revision));
 
-    // The later one: the draft, never written and over the first (the
-    // version the App was made with), changing nothing, is over it then.
+    // The later one: the draft, changing nothing, is over it then.
     await makeLive(env, await builder.api.whoami(), app, version);
     const after = await builder.api.drafts.get({ kind: "app", id: app });
-    // The build of the preview it starts, waited for.
-    await previewOf(app).prepare();
+    await vi.waitFor(
+      () => {
+        const latest = following.told.at(-1)?.preview;
+        expect(
+          latest !== undefined && "refresh" in latest
+            ? latest.refresh.appVersion
+            : undefined
+        ).toBe(version);
+      },
+      { timeout: 60_000, interval: 20 }
+    );
+    await following.release();
 
-    await vi.waitFor(() => {
-      expect({
-        toldBefore,
-        told: heard.length > 0,
-        draft: { changed: before.changed, base: after.base },
-      }).toStrictEqual({
-        told: true,
-        toldBefore: undefined,
-        draft: { changed: [], base: version },
-      });
+    expect({
+      first: first.appVersion,
+      draft: { changed: before.changed, base: after.base },
+    }).toStrictEqual({
+      first: madeWith,
+      draft: { changed: [], base: version },
     });
   });
 
@@ -2231,10 +2237,13 @@ export const Route = createFileRoute("/")({ component: Desk });
     const refused = await writeDraft(builder, app, {
       "src/routes/index.tsx": "export default function Desk( {",
     });
+    // Restarted, with what it told before gone too: what the page hears
+    // is what the object started again builds.
     await runInDurableObject(previewOf(app), (_instance, state) => {
       state.storage.sql.exec("DELETE FROM gate_results");
+      state.storage.kv.delete("told");
     });
-    await evictDurableObject(previewOf(app));
+    await evictDurableObject(previewOf(app), { webSockets: "close" });
 
     expect(failedWith(await pushedBuild(builder, app, refused))).toBe(
       "page.build_failed"
@@ -2415,7 +2424,12 @@ export const Route = createFileRoute("/")({ component: Desk });
     await passedByTheReleaseBefore(app, refused);
     // This release's gate runs as the draft is checked, and refuses it.
     await previewOf(app).checked(refused);
-    await evictDurableObject(previewOf(app));
+    // Restarted, with what it told before gone too: what the page hears
+    // is what the object started again finds.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.storage.kv.delete("told");
+    });
+    await evictDurableObject(previewOf(app), { webSockets: "close" });
 
     expect(failedWith(await pushedBuild(builder, app, refused))).toBe(
       "page.build_failed"
@@ -3484,6 +3498,111 @@ export const Route = createFileRoute("/")({ component: Desk });
         opened: { revision: first, behind: undefined },
       },
     });
+  });
+
+  it("builds again a write whose build a restart lost, once a page follows the draft again, and pushes it there", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const written = await withSandbox(
+      { hold: "inspection" },
+      async (sandbox) => {
+        // The write's build, held at the inspection of its server code.
+        const at = await writeDraftWhileHeld(builder, app, {
+          "src/routes/index.tsx": deskSaying("Lost"),
+          "server/notes.ts": resealedNotes(),
+        });
+        await sandbox.reached();
+        // Restarted with it under way: what the object told last is the
+        // write's revision alone.
+        await runInDurableObject(previewOf(app), (_instance, state) => {
+          state.abort("Restarted by the test");
+        }).catch(() => {
+          // Aborting fails the call that aborted: that is the restart.
+        });
+        sandbox.release();
+        return at;
+      }
+    );
+
+    // The page follows again, as it does once its socket went.
+    const pushed = refreshed(await pushedBuild(builder, app, written));
+    expect(pushed.revision).toBe(written);
+  });
+
+  it("builds again a build stopped at a limit that a restart lost the retry of, with the page still following, and pushes it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const following = await followBuilds(builder, app);
+    const stopped = await withPageCompilesStopped(async () => {
+      const at = await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskSaying("Stopped"),
+      });
+      // Its retry is due in a moment; restarted before it, the page's
+      // socket kept: the object's alarm wakes the one after.
+      await evictDurableObject(previewOf(app));
+      return at;
+    });
+
+    const pushed = refreshed(await following.at(stopped));
+    await following.release();
+    expect(pushed.revision).toBe(stopped);
+  });
+
+  it("tells the page a build keeps stopping at a limit only once it was built again a few times, each after a longer pause", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const following = await followBuilds(builder, app);
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
+    const pushed = await withPageCompilesStopped(async () => {
+      const stopped = await writeDraftNow(builder, app, {
+        "src/routes/index.tsx": deskSaying("Stopped"),
+      });
+      return await following.at(stopped);
+    });
+    await following.release();
+
+    expect({
+      pushed: failedWith(pushed),
+      // The write's build, and three more.
+      builds: linesOf(logged, {
+        event: "preview.prepare",
+        outcome: "unchecked",
+      }),
+    }).toStrictEqual({ pushed: "page.build_slow", builds: 4 });
+  });
+
+  it("pushes a newer write's build while the write before it waits to be built again, and nothing of that one after", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const following = await followBuilds(builder, app);
+    const stopped = await withPageCompilesStopped(
+      async () =>
+        await writeDraft(builder, app, {
+          "src/routes/index.tsx": deskSaying("Stopped"),
+        })
+    );
+    const newer = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Newer"),
+    });
+    const pushed = refreshed(await following.at(newer));
+    // Whatever the alarm runs now, and the pass after it, settled.
+    await runDurableObjectAlarm(previewOf(app));
+    await previewOf(app).prepare();
+    await previewOf(app).reports(0, 0);
+    await following.release();
+
+    expect({
+      pushed: pushed.revision,
+      since: following.told
+        .filter(({ revision }) => revision >= stopped)
+        .map(({ revision, preview }) => [
+          revision,
+          "failed" in preview ? preview.failed : preview.refresh.revision,
+        ]),
+    }).toStrictEqual({ pushed: newer, since: [[newer, newer]] });
   });
 
   it("is removed with its App without waiting long for a build under way, which keeps nothing and leaves none of its code staged once the clock tried again", async () => {

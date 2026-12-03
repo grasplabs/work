@@ -25,7 +25,9 @@ const DraftPage = () => {
   const draft = `/apps/${app}/draft`;
   const address = useAppAddress({ root: draft, sub: draft });
   // Each write of the draft comes into the frame, as in the workspace.
-  const { revision, built } = useDraft({ kind: "app", id: app }, noChatWork);
+  const { revision, built } = useDraft({ kind: "app", id: app }, noChatWork, {
+    builds: true,
+  });
   return (
     <main aria-label={t`Your version of the App`} {...stylex.props(page.main)}>
       <PreviewFrame

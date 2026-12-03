@@ -508,13 +508,16 @@ export class AppPreview extends CoreObject {
 
   /**
    * What is live changed (a publish that just landed): the draft follows
-   * it (draft-store.ts), and is built for it, so a preview showing the
-   * App's version it is over takes the new one (`#tellBuilt`), a draft
-   * never written too, which moves on no revision.
+   * it (draft-store.ts), and, while a page follows it, is built for it,
+   * so a preview showing the App's version it is over takes the new one
+   * (`#tellBuilt`), a draft never written too, which moves on no revision.
+   * With nobody following, the next open builds it.
    */
   async activated(live: Live): Promise<void> {
     await this.#store().activated(live);
-    this.ctx.waitUntil(this.prepare());
+    if (this.#followers.followed()) {
+      this.ctx.waitUntil(this.prepare());
+    }
   }
 
   async claim(
@@ -527,13 +530,20 @@ export class AppPreview extends CoreObject {
 
   /**
    * Hands what the draft audited to the log, while any is left; builds the
-   * draft again once a build that stopped at a bound is due (`#tellBuilt`).
+   * draft again once a build that stopped at a bound is due (`#tellBuilt`),
+   * and, in an object just started with pages still following, picks up
+   * whatever the one before was building or retrying (`#resume`).
    */
   override async alarm(): Promise<void> {
     const retry = this.#slowRetry;
-    if (retry?.at !== undefined && retry.at <= Date.now()) {
+    const due = retry?.at !== undefined && retry.at <= Date.now();
+    if (due) {
       delete retry.at;
+    }
+    if (due) {
       this.ctx.waitUntil(this.prepare());
+    } else if (this.#restarted() && this.#followers.followed()) {
+      this.ctx.waitUntil(this.#resume());
     }
     await this.#store().drainAudit(loneNotesPerDrain);
   }
@@ -541,10 +551,58 @@ export class AppPreview extends CoreObject {
   /**
    * A page of the person the request names follows the App's draft
    * (draft-followers.ts): core's Worker's socket, once core checked they
-   * build the App (drafts-rpc.ts).
+   * build the App (drafts-rpc.ts). In an object just started, what the
+   * one before was building is picked up again (`#resume`).
    */
   override fetch(request: Request): Response {
-    return this.#followers.follow(request);
+    const followed = this.#followers.follow(request);
+    if (this.#restarted()) {
+      this.ctx.waitUntil(this.#resume());
+    }
+    return followed;
+  }
+
+  /**
+   * Picks up, in an object just started (`#restarted`), what the one
+   * before was building as it went (a deploy, an eviction): its pages
+   * would otherwise hear only the draft's revision. The build kept, when it
+   * is the draft as it is now and this release didn't refuse it, is told
+   * them once more, built again by nobody, a release's build too
+   * (`opened`); anything else is built.
+   */
+  async #resume(): Promise<void> {
+    if (this.#results.discarded || draftErased(this.ctx.storage)) {
+      return;
+    }
+    try {
+      await this.#refusalRestored();
+      const { revision } = this.#stored();
+      const kept = await this.#kept();
+      if (
+        this.#results.failure(revision)?.own !== true &&
+        kept !== undefined &&
+        (await this.#builtFor(kept, revision))
+      ) {
+        await this.#tellBuilt();
+        return;
+      }
+    } catch (error) {
+      log.warn("preview.unresumed", {
+        appId: this.#app,
+        ...errorFields(error),
+      });
+      return;
+    }
+    await this.prepare();
+  }
+
+  /**
+   * Whether this object has told its pages nothing of a build since it
+   * started, nor is retrying one: a restart (a deploy, an eviction) loses
+   * a build under way and a retry's turn with it.
+   */
+  #restarted(): boolean {
+    return this.#toldBuilt === undefined && this.#slowRetry === undefined;
   }
 
   // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
@@ -1204,10 +1262,10 @@ export class AppPreview extends CoreObject {
    * again a few times while a page follows (`slowRetryMs`), its pages told
    * only once those are spent. Told once per build or failure, so a pass
    * that settled nothing new tells nothing; a restart may tell the same
-   * again, which a page takes once (web's preview-updates.ts). A page told
-   * a build has the preview open, for the reports a check waits for
-   * (preview-reports.ts). Never throws: a telling lost is told by the next
-   * pass, or read as the page follows again.
+   * again, which a page takes once (web's preview-updates.ts). What a
+   * write landed while it looked is that write's pass's to tell. Never
+   * throws: a telling lost is told by the next pass, or read as the page
+   * follows again.
    */
   async #tellBuilt(): Promise<void> {
     if (this.#results.discarded || draftErased(this.ctx.storage)) {
@@ -1239,12 +1297,19 @@ export class AppPreview extends CoreObject {
           preview: { failed: code },
         };
       }
-      if (told === undefined || told.key === this.#toldBuilt) {
+      // A newer write landed as it looked: never told over that one's.
+      if (
+        told === undefined ||
+        told.key === this.#toldBuilt ||
+        this.#stored().revision !== revision
+      ) {
         return;
       }
       this.#toldBuilt = told.key;
-      if (this.#followers.followed()) {
-        this.#reports.opened();
+      // Whatever was retried is settled now: a build, or why there is none.
+      if (this.#slowRetry !== undefined) {
+        this.#slowRetry = undefined;
+        this.#wake();
       }
       this.#followers.tell(revision, told.preview);
     } catch (error) {

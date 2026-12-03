@@ -18,9 +18,10 @@ import { useCore } from "../use-core.ts";
 // preview knows a write is on its way without waiting for the draft to be
 // read again, and a revision the page has read already reads nothing. A
 // telling past what a fresh read finds reads once and is dropped: it
-// can't make the page read again and again. Of an App's draft it tells
-// each build of its preview too, handed on as it comes (`built`), which
-// an open preview takes without asking core for it.
+// can't make the page read again and again. A page that hosts an App's
+// preview frame (`builds`) is told each build of its preview too, handed
+// on as it comes (`built`), which the frame takes without asking core
+// for it; any other is told revisions alone.
 
 /**
  * Whether the draft has changes only its builders see: files, or an
@@ -40,6 +41,7 @@ export const hasChanges = (draft: Draft | undefined): boolean =>
 const followDraft = (
   core: CoreConnection,
   subject: Subject,
+  builds: boolean,
   onTold: (told: DraftTold) => void,
   onDropped: () => void
 ): (() => void) =>
@@ -53,7 +55,8 @@ const followDraft = (
             onTold(told);
           },
           { [Symbol.dispose]: ended }
-        )
+        ),
+        builds ? { builds } : {}
       ),
     () => {
       // Refused or out of reach: the chat's writes and the page's own
@@ -170,14 +173,16 @@ interface Built {
 /**
  * The subject's draft as read last, the newest revision of it the page
  * knows (`revision`: the watch's, ahead of the read of it), and the newest
- * build of an App's preview core pushed (`built`); each undefined until
- * the first lands, and for no subject (`undefined`: one the person
- * doesn't build), which reads nothing.
+ * build of an App's preview core pushed (`built`), for a page that hosts
+ * its frame (`builds`); each undefined until the first lands, and for no
+ * subject (`undefined`: one the person doesn't build), which reads
+ * nothing.
  */
 export const useDraft = (
   subject: Subject | undefined,
   /** What the chat beside it worked on (`ChatUpdate.worked`): a change reads again. */
-  worked: readonly ChatWork[]
+  worked: readonly ChatWork[],
+  { builds = false }: { builds?: boolean } = {}
 ): {
   draft: Draft | undefined;
   revision: number | undefined;
@@ -205,6 +210,7 @@ export const useDraft = (
     const stopFollowing = followDraft(
       core,
       { kind, id },
+      builds,
       ({ revision, preview }) => {
         reading.told(revision);
         if (preview !== undefined) {
@@ -220,7 +226,7 @@ export const useDraft = (
         reader.current = null;
       }
     };
-  }, [core, kind, id]);
+  }, [core, kind, id, builds]);
   const seenWorked = useRef(worked);
   useEffect(() => {
     if (seenWorked.current !== worked) {

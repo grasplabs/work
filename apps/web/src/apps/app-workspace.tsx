@@ -1186,12 +1186,14 @@ const Building = ({
     app.name,
     app.currentVersion === null
   );
+  // Its preview's frame stays in the page whatever view shows: it takes
+  // each build.
   const {
     draft,
     revision,
     built: previewBuilt,
     reread,
-  } = useDraft({ kind: "app", id: app.id }, worked);
+  } = useDraft({ kind: "app", id: app.id }, worked, { builds: true });
   const changing = hasChanges(draft);
   // Each reset of the test data in Data starts the preview afresh on it,
   // without the alert that it didn't fit.

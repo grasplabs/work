@@ -239,9 +239,12 @@ export class PreviewUpdates {
       }
       return;
     }
-    this.#token = built.moduleToken;
     const { refresh } = built;
-    // Another version of the App is the one to show: the frame starts
+    if (this.#older(refresh)) {
+      return;
+    }
+    this.#token = built.moduleToken;
+    // A newer version of the App is the one to show: the frame starts
     // afresh on it, as a published App's page does on a new version. One
     // showing the draft's own changes takes a version swapped in.
     if (
@@ -260,6 +263,25 @@ export class PreviewUpdates {
     }
     this.#pending = refresh;
     void this.#run();
+  }
+
+  /**
+   * Whether `refresh` is older than what the frame shows, a push replayed
+   * as the frame opened or one it is past: of an earlier revision, or, at
+   * the same revision, of an earlier version of the App. A draft never
+   * written stays at its first revision as versions go live under it, and
+   * a version is numbered past every one before, a version restored too,
+   * so at one revision the higher version is the newer build.
+   */
+  #older(refresh: PreviewRefresh): boolean {
+    const shown = this.#applied;
+    return (
+      refresh.revision < shown.revision ||
+      (refresh.revision === shown.revision &&
+        refresh.appVersion !== undefined &&
+        shown.appVersion !== undefined &&
+        refresh.appVersion < shown.appVersion)
+    );
   }
 
   /**

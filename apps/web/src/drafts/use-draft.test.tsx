@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import type { ChatWork } from "@grasp-os/shared/chat";
-import type { Draft, DraftTold } from "@grasp-os/shared/drafts";
+import type {
+  Draft,
+  DraftTold,
+  DraftWatchOptions,
+} from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Subject } from "@grasp-os/shared/subject";
 import {
@@ -48,6 +52,8 @@ const fakeDrafts = (revision: number) => {
   let held: PromiseWithResolvers<boolean> | undefined;
   let refusing = false;
   let tell: ((told: DraftTold) => void) | undefined;
+  // Whether the watch asked for the builds of the preview.
+  let builds = false;
   const asked: number[] = [];
   const session = {
     drafts: {
@@ -60,8 +66,13 @@ const fakeDrafts = (revision: number) => {
         }
         return draftAt(found);
       },
-      watch: async (_subject: Subject, onTold: (told: DraftTold) => void) => {
+      watch: async (
+        _subject: Subject,
+        onTold: (told: DraftTold) => void,
+        options: DraftWatchOptions = {}
+      ) => {
         tell = onTold;
+        builds = options.builds === true;
         await Promise.resolve();
         return {
           release: async () => {
@@ -100,8 +111,16 @@ const fakeDrafts = (revision: number) => {
       now += 1;
       tell?.({ revision: now });
     },
-    /** Tells the watch the build of the preview at the revision now, its entry `entry`. */
+    /**
+     * Tells the watch the build of the preview at the revision now, its
+     * entry `entry`, as core does a watch that asked for builds; one that
+     * didn't, the revision alone.
+     */
     built: (entry: string) => {
+      if (!builds) {
+        tell?.({ revision: now });
+        return;
+      }
       tell?.({
         revision: now,
         preview: {
@@ -141,10 +160,13 @@ const number = (value: string | undefined): number | undefined =>
  * hands on, the revision of the draft it read, and a way to say the chat's
  * agent wrote.
  */
-const followed = async (fake: ReturnType<typeof fakeDrafts>) => {
+const followed = async (
+  fake: ReturnType<typeof fakeDrafts>,
+  options: { builds?: boolean } = {}
+) => {
   const Page = () => {
     const [worked, setWorked] = useState<readonly ChatWork[]>(noChatWork);
-    const { draft, revision, built } = useDraft(subject, worked);
+    const { draft, revision, built } = useDraft(subject, worked, options);
     const entry =
       built !== undefined && "refresh" in built.preview
         ? built.preview.refresh.entry
@@ -262,28 +284,46 @@ describe(useDraft, () => {
     });
   });
 
-  it("hands each build of the preview on as the watch pushes it, reading nothing more for it", async () => {
-    const fake = fakeDrafts(3);
-    const { seen, built } = await followed(fake);
-    const before = built();
-
+  it("hands each build of the preview on as the watch pushes it to a page that hosts its frame, reading nothing more for it, and none to a page that hosts none", async () => {
+    const hosting = fakeDrafts(3);
+    const frame = await followed(hosting, { builds: true });
+    const before = frame.built();
     await act(async () => {
-      fake.write();
-      fake.built("desk-4");
+      hosting.write();
+      hosting.built("desk-4");
+      await Promise.resolve();
+    });
+    await settled();
+    const took = {
+      before,
+      built: frame.built(),
+      seen: frame.seen(),
+      asked: hosting.asked,
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const other = fakeDrafts(3);
+    const code = await followed(other);
+    await act(async () => {
+      other.write();
+      other.built("desk-4");
       await Promise.resolve();
     });
     await settled();
 
     expect({
-      before,
-      built: built(),
-      seen: seen(),
-      asked: fake.asked,
+      took,
+      none: { built: code.built(), seen: code.seen() },
     }).toStrictEqual({
-      before: undefined,
-      built: "desk-4",
-      seen: { revision: 4, read: 4 },
-      asked: [3, 4],
+      took: {
+        before: undefined,
+        built: "desk-4",
+        seen: { revision: 4, read: 4 },
+        asked: [3, 4],
+      },
+      none: { built: undefined, seen: { revision: 4, read: 4 } },
     });
   });
 

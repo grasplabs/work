@@ -16,6 +16,7 @@ import {
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
@@ -243,49 +244,48 @@ export const outcome = (answer: unknown): unknown => {
 };
 
 /**
- * A page of `person`'s following App `app`'s draft, as an open preview
- * does: `at` answers what its preview pushed of the draft at a revision,
- * or a later one, once it settled (`DraftTold.preview`), waiting for it.
- * Told the latest at once as it follows, so a build pushed before it
- * followed is heard too.
+ * How long a test waits for a build to be pushed before it fails, saying
+ * what was pushed: a build of the test's App takes a few seconds at most.
+ */
+const pushLanding = { timeout: 60_000, interval: 20 };
+
+/**
+ * A page of `person`'s following App `app`'s draft as one that hosts its
+ * preview's frame does (`builds`): `told` is every build pushed to it, and
+ * `at` answers the first of the draft at a revision, or a later one, once
+ * it settled (`DraftTold.preview`), failing the test, with what was told,
+ * when none comes. Told the latest at once as it follows, so a build
+ * pushed before it followed is heard too.
  */
 export const followBuilds = async (
   person: Pick<Person, "api">,
   app: string
 ): Promise<{
+  told: Required<DraftTold>[];
   at: (revision: number) => Promise<PreviewBuilt>;
   release: () => Promise<void>;
 }> => {
   const told: Required<DraftTold>[] = [];
-  const waiting = new Set<() => void>();
   const following = await person.api.drafts.watch(
     { kind: "app", id: app },
     ({ revision, preview }: DraftTold) => {
       if (preview !== undefined) {
         told.push({ revision, preview });
-        for (const wake of waiting) {
-          wake();
-        }
-      }
-    }
-  );
-  return {
-    at: async (revision) => {
-      for (;;) {
-        const found = told.find((each) => each.revision >= revision);
-        if (found !== undefined) {
-          return found.preview;
-        }
-        const { promise, resolve } = Promise.withResolvers<null>();
-        const wake = (): void => {
-          resolve(null);
-        };
-        waiting.add(wake);
-        // oxlint-disable-next-line no-await-in-loop -- until the push comes
-        await promise;
-        waiting.delete(wake);
       }
     },
+    { builds: true }
+  );
+  return {
+    told,
+    at: async (revision) =>
+      await vi.waitFor(() => {
+        const found = told.find((each) => each.revision >= revision);
+        expect(
+          found,
+          `A build of revision ${String(revision)} pushed; told: ${JSON.stringify(told.map((each) => each.revision))}`
+        ).toBeDefined();
+        return found?.preview ?? { failed: "none" };
+      }, pushLanding),
     release: async () => {
       await following.release();
     },

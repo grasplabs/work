@@ -175,6 +175,15 @@ export interface DraftTold {
 }
 
 /**
+ * How a page follows a draft (`DraftsApi.watch`): `builds` by a page that
+ * hosts an App's preview frame, which takes them; a page that shows none
+ * is told revisions alone.
+ */
+export interface DraftWatchOptions {
+  builds?: true;
+}
+
+/**
  * The drafts of Apps and workflows, for their builders (`drafts`): read
  * one, step back to a checkpoint, discard it, follow it and publish it.
  * Writing one is the subject's own (an App's files and definition, a
@@ -227,14 +236,15 @@ export interface DraftsApi {
   discard: (subject: Subject, revision: number) => Promise<void>;
   /**
    * Follows the draft: `onTold` hears its revision after each write,
-   * whoever made it, and, of an App's, each build of its preview once
-   * built (`DraftTold`), until the hold is released or the person no
-   * longer builds the subject. It is told the latest at once as it
-   * follows.
+   * whoever made it, and, of an App's with `builds`, each build of its
+   * preview once built (`DraftTold`), until the hold is released or the
+   * person no longer builds the subject. It is told the latest at once as
+   * it follows.
    */
   watch: (
     subject: Subject,
-    onTold: (told: DraftTold) => void
+    onTold: (told: DraftTold) => void,
+    options?: DraftWatchOptions
   ) => Promise<SubscriptionApi>;
   /**
    * Checks the draft as publishing checks it: an App's builds, types,

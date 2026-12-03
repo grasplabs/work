@@ -87,7 +87,8 @@ const previewOn = async (on: Person, app: string) => {
           followed.released = true;
         },
       }
-    )
+    ),
+    { builds: true }
   );
   const live = livePushes();
   await on.api.pages
@@ -141,6 +142,40 @@ describe(
         revision,
         revision,
       ]);
+    });
+
+    it("tells a page that hosts no preview frame the draft's revisions, never its builds", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const app = await notesApp(builder);
+      const { revision, write } = await chatWithDraft(builder, app, {
+        "server/notes.ts": notesServer("drafted"),
+      });
+      // The page that hosts the frame, and one beside it that shows the
+      // draft's code alone.
+      const preview = await previewOn(builder, app);
+      const code: DraftTold[] = [];
+      await builder.api.drafts.watch(
+        { kind: "app", id: app },
+        (told: DraftTold) => {
+          code.push(told);
+        }
+      );
+
+      const written = await write(
+        { "server/notes.ts": notesServer("again") },
+        revision
+      );
+      // Told as the frame's page was: the write's telling, and its build's.
+      await vi.waitFor(() => {
+        expect({
+          built: preview.built.at(-1)?.revision,
+          heard: code.filter(({ revision: at }) => at === written).length,
+        }).toStrictEqual({ built: written, heard: 2 });
+      });
+
+      expect(
+        code.filter(({ preview: built }) => built !== undefined)
+      ).toStrictEqual([]);
     });
 
     it("hears no more of the draft, is pushed no build and reads no test data once its person no longer builds the App", async () => {

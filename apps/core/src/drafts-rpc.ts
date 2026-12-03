@@ -7,6 +7,7 @@ import type {
   DraftCheckpoint,
   DraftsApi,
   DraftTold,
+  DraftWatchOptions,
   LiveVersion,
 } from "@grasp-os/shared/drafts";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -78,6 +79,14 @@ const refusals = {
 
 /** A draft revision as the page sends it: a count of writes. */
 const revisionSchema = z.int().min(0);
+
+/**
+ * How a page follows a draft (`watch`): with the builds of an App's
+ * preview (`builds`) only when it hosts the preview's frame.
+ */
+const watchOptionsSchema = z.strictObject({
+  builds: z.literal(true).optional(),
+});
 
 /** A checkpoint's number as the page sends it, to list those before it. */
 const checkpointSchema = z.int().min(1);
@@ -221,18 +230,24 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
 
   /**
    * Follows the draft for one page: `onTold` hears its revision after
-   * each write, whoever made it, and each build of an App's preview
-   * (draft-followers.ts), over a socket to the draft's object that
-   * hibernates with it (upstream.ts). Only while the person builds the
-   * subject, checked before each push reaches the page (`#toldOf` for a
-   * build); counts as one of the connection's watches.
+   * each write, whoever made it, and, with `builds`, each build of an
+   * App's preview (draft-followers.ts), over a socket to the draft's
+   * object that hibernates with it (upstream.ts). Only while the person
+   * builds the subject, checked before each push reaches the page
+   * (`#previewOf` for a build); counts as one of the connection's watches.
    */
   async watch(
     subject: Subject,
-    onTold: (told: DraftTold) => void
+    onTold: (told: DraftTold) => void,
+    options: DraftWatchOptions = {}
   ): Promise<Subscription> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
+      const { builds = false } = draftErrors.parse(
+        "draft.invalid",
+        watchOptionsSchema,
+        options
+      );
       const found = {
         kind,
         id: await kinds[kind].readable(this.#env, by, id),
@@ -254,7 +269,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
       /** Why core let go of it by itself, once it did. */
       const ended: { by: "displaced" | null } = { by: null };
       try {
-        following = await this.#follow(by, found, page, ended);
+        following = await this.#follow(by, found, page, ended, builds);
       } catch (error) {
         page[Symbol.dispose]();
         throw error;
@@ -282,7 +297,9 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     found: Subject,
     page: ((told: unknown) => Promise<void>) & Disposable,
     /** Told why core let go of the follow by itself (`Subscription.endedBy`). */
-    ended: { by: "displaced" | null }
+    ended: { by: "displaced" | null },
+    /** Whether the page takes the builds of an App's preview. */
+    builds: boolean
   ): Promise<Disposable> {
     /** The last telling the page took (draft-followers.ts): where a socket opened again starts. */
     let after = 0;
@@ -295,7 +312,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
       parse: (frame) => draftToldSchema.parse(frame),
       deliver: async ({ seq, revision, preview }) => {
         await page(
-          preview === undefined
+          preview === undefined || !builds
             ? { revision }
             : { revision, ...(await this.#previewOf(by, found, preview)) }
         );

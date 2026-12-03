@@ -468,6 +468,41 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     });
   });
 
+  it("never starts afresh on a build older than the one it shows, replayed as it opened: of an earlier revision, or of an earlier version of the App at the same one", async () => {
+    // Opened on version 2 of an App whose draft was never written, so its
+    // revision stays at 0 as versions go live: the push of version 1's
+    // build, from before, replayed.
+    const replayed = following(undefined, {
+      opened: refreshAt(0, { desk: "desk-v2", appVersion: 2 }),
+    });
+    replayed.updates.follow(replayed.toFrame);
+    replayed.pushed(refreshAt(0, { desk: "desk-v1", appVersion: 1 }));
+    // Opened on the draft's revision 3, showing version 2: a push of
+    // version 1 at revision 2.
+    const past = following(undefined, {
+      opened: refreshAt(3, { appVersion: 2 }),
+    });
+    past.updates.follow(past.toFrame);
+    past.pushed(refreshAt(2, { desk: "desk-old", appVersion: 1 }));
+    // Version 3 going live under it then: the frame starts afresh on it.
+    replayed.pushed(refreshAt(0, { desk: "desk-v3", appVersion: 3 }));
+    await vi.waitFor(() => {
+      expect(replayed.seen.resets).toBe(1);
+    });
+
+    expect({
+      replayed: { handed: replayed.seen.handed, why: replayed.seen.why },
+      past: {
+        handed: past.seen.handed,
+        resets: past.seen.resets,
+        health: past.seen.health,
+      },
+    }).toStrictEqual({
+      replayed: { handed: [], why: ["changed"] },
+      past: { handed: [], resets: 0, health: [] },
+    });
+  });
+
   it("files what the frame reports while it tries a build under that build's revision, and the rest under the one it shows", async () => {
     const reportedAt: PreviewAt[] = [];
     const held: { updates?: PreviewUpdates } = {};
