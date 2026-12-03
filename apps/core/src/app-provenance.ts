@@ -13,12 +13,10 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { union } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
-import { guestNow } from "./auth/membership-sql.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
 import { audienceOf, audiencesRead } from "./connection-audiences.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import {
-  appMembers,
   apps as appsTable,
   brainDefaultReads,
   permissions,
@@ -58,11 +56,11 @@ import { inList } from "./db/d1.ts";
 // the builder's to hand out, so it limits neither whom an App is shared
 // with nor the private-read mark (private-reads.ts); it counts as a
 // source for the outside-text mark (agent-apps.ts) and for guests
-// (`guestRefusalOf`). So does a guest an App the graph reaches is shared
-// with now (`guestsIn`): someone outside the company, who writes to its
-// store through its pages; but not for guests, whom it doesn't keep from
-// one another. Nothing stored outlives a share's end (unsharing deletes
-// its row), so a share that ended counts no more. A schedule's trigger starts runs with its own fixed
+// (`guestRefusalOf`). So does an App the graph reaches that was ever
+// shared with a guest (`guestsIn`, a fact the share writes and nothing
+// clears): someone outside the company wrote to its store through its
+// pages, which it keeps once the share ends; but not for guests, whom it
+// doesn't keep from one another. A schedule's trigger starts runs with its own fixed
 // input, which brings nothing in. An App's store is its own and no grant
 // reaches another's (data-stores.ts), so stores add no edge. Once granted
 // counts for good, revoked or not: the App may still hold what it read. An
@@ -130,8 +128,8 @@ export interface AppSources {
   /**
    * What lets anyone outside write what it may hold, by ID: email address
    * and webhook triggers, and event bindings that take events from
-   * outside (`outsideIn`), and the guests an App it reaches is shared
-   * with now, by user ID (`guestsIn`). From a source Grasp can't place,
+   * outside (`outsideIn`), and each App it reaches that was ever shared
+   * with a guest, by App ID (`guestsIn`). From a source Grasp can't place,
    * and read by nobody in particular (the header).
    */
   outside: string[];
@@ -606,19 +604,19 @@ const outsideIn = (db: DrizzleD1Database, nodes: readonly string[]) =>
   );
 
 /**
- * The guests each App of `nodes` is shared with now, by user ID with the
- * App: someone outside the company, who writes to its store through its
- * pages (`AppSources.outside`).
+ * Each App of `nodes` that was ever shared with a guest
+ * (`apps.guest_shared_at`), by its ID: someone outside the company wrote
+ * to its store through its pages, which it still holds once the share
+ * ended (`AppSources.outside`).
  */
 const guestsIn = (db: DrizzleD1Database, nodes: readonly string[]) =>
   db
-    .select({ id: appMembers.memberId, node: appMembers.appId })
-    .from(appMembers)
+    .select({ id: appsTable.id, node: appsTable.id })
+    .from(appsTable)
     .where(
       and(
-        inList(appMembers.appId, nodes.filter(isAppNode)),
-        eq(appMembers.memberType, "person"),
-        guestNow(appMembers.memberId)
+        inList(appsTable.id, nodes.filter(isAppNode)),
+        isNotNull(appsTable.guestSharedAt)
       )
     );
 
@@ -795,15 +793,14 @@ export interface Held {
   brain: boolean;
   /** What lets anyone outside write what it holds (`outsideIn`). */
   outside: boolean;
-  /** A guest it is shared with now (`guestsIn`). */
+  /** A guest it was ever shared with (`guestsIn`). */
   guest: boolean;
 }
 
 /**
  * What App `app` holds, itself or through the workflows, triggers and
  * Apps whose data it may hold (`reachedThroughCalls`): a source once
- * held counts for good, revoked or not, but a guest only while shared
- * with. Decides which guests it takes (`guestRefusalOf`), and whether a
+ * held counts for good, revoked or not, a guest share once ended too. Decides which guests it takes (`guestRefusalOf`), and whether a
  * run that takes what it answers took in what came from outside the
  * company (`outsideHeld`). One walk, and one round trip past it; no call
  * to connect.

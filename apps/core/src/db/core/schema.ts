@@ -1116,6 +1116,13 @@ export const apps = sqliteTable(
     draftErasedAt: timestamp("draft_erased_at"),
     /** When the clock last tried and failed to erase it: the others go first. */
     draftEraseTriedAt: timestamp("draft_erase_tried_at"),
+    /**
+     * When it was first shared with a guest (app-members.ts `addMember`),
+     * in the share's own batch; never cleared. What a guest wrote stays in
+     * its store after the share ends, so it counts for good as data from
+     * outside the company (app-provenance.ts `guestsIn`).
+     */
+    guestSharedAt: timestamp("guest_shared_at"),
   },
   (table) => [uniqueIndex("apps_link").on(table.link)]
 );

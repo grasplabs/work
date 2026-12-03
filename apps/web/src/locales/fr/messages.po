@@ -19537,8 +19537,8 @@ msgid "This App can't take this file."
 msgstr "Cette application ne peut pas accepter ce fichier."
 
 #: src/error-words.ts
-msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain."
-msgstr "Cette application ne peut pas écrire dans le Brain : elle peut contenir des données que tout le monde dans l’entreprise n’est pas autorisé à voir, ou qui viennent de personnes extérieures à l’entreprise, et tout le monde dans l’entreprise lit le Brain."
+msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
+msgstr "Cette application ne peut pas écrire dans le Brain : elle peut contenir des données que tout le monde dans l’entreprise n’est pas autorisé à voir, ou qui viennent de personnes extérieures à l’entreprise, et tout le monde dans l’entreprise lit le Brain. Pour écrire dans le Brain, utilisez une application qui ne contient ni l’un ni l’autre."
 
 #: src/error-words.ts
 msgid "This App changed since you opened it. Reload the page."

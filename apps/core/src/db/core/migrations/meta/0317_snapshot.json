@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2e168bd1-8ed0-47ac-b9d8-967343078372",
+  "id": "dde2858e-3a74-49ff-b8ad-dee5cff644f2",
   "prevId": "eee2fd7f-6fa1-4d31-b4fb-35a5a2b1bad4",
   "tables": {
     "access_revocations": {
@@ -2720,6 +2720,13 @@
         },
         "draft_erase_tried_at": {
           "name": "draft_erase_tried_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "guest_shared_at": {
+          "name": "guest_shared_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

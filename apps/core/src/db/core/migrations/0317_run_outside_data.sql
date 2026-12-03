@@ -1,1 +1,0 @@
-ALTER TABLE `workflow_resource_runs` ADD `outside_data_at` integer;

@@ -853,7 +853,7 @@ describe(
       ]);
     });
 
-    it("marks what an App returns as from a source Grasp can't place while it is shared with a guest, who wrote it through its page", async () => {
+    it("marks what an App returns as from a source Grasp can't place once a guest wrote it through its page, their share ended since", async () => {
       const builder = await signedInApi(idp, "builder");
       const shared = await liveNotes(builder);
       // Someone outside the company, the App shared with them as its user.
@@ -874,6 +874,11 @@ describe(
         shared.app,
         callOf(shared.release, "notes.create", { title })
       );
+      // The engagement over: what they wrote stays in the App's store.
+      await builder.api.apps.members.remove(shared.app, {
+        type: "person",
+        id: guest.userId,
+      });
       const chats = await personalChatsOf(
         builder.userId,
         titlesOf(shared),

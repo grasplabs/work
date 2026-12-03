@@ -58,7 +58,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "permission.undeclared": msg`The current version of this App no longer asks for this. Reload the page.`,
   "permission.model_too_small": msg`This AI model can't write answers as long as this App needs. Choose another model.`,
   "permission.target_invalid": msg`This can't be used for this App. Choose one of the options in the list.`,
-  "permission.brain_write_reach": msg`This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain.`,
+  "permission.brain_write_reach": msg`This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither.`,
   "app_data.no_table": msg`This table is no longer in the App. Reload the page.`,
   "app_data.export_too_large": msg`This table has too many records to export. One export holds up to ${exportMax} records.`,
   "app_data.access_changed": msg`Your access changed while this was running. Try again.`,

@@ -383,7 +383,7 @@ describe("a workflow calling an App's functions", () => {
     }).toStrictEqual({ before: true, after: "Workflow run completed." });
   });
 
-  it("hands the Brain only how a schedule's run ended once it read an App a guest wrote to through its page", async () => {
+  it("hands the Brain only how a schedule's run ended once it read an App a guest wrote to through its page, their share ended since", async () => {
     const { builder, acting, app, workflow, create, titles } = await setUp();
     await publishDefinition(
       env,
@@ -414,6 +414,11 @@ describe("a workflow calling an App's functions", () => {
         args: { title: written },
       })
     );
+    // The engagement over: what they wrote stays in the App's store.
+    await builder.api.apps.members.remove(app, {
+      type: "person",
+      id: guest.userId,
+    });
     // A schedule starts its runs with its own input: nothing from outside.
     const trigger = await createTriggerResource(env, acting, {
       kind: "schedule",

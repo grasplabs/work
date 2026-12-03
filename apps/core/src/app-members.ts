@@ -474,6 +474,24 @@ export const addMember = async (
       peopleOf(member),
       member.role === "user" ? storedEvent(event.id) : sql`0`
     ),
+    // Shared with a guest: the App holds what they write from now on,
+    // for good (app-provenance.ts `guestsIn`). Read in this batch, once
+    // the share is written: a guest stays a guest (members.ts).
+    ...(member.type === "person"
+      ? [
+          db
+            .update(apps)
+            .set({ guestSharedAt: row.addedAt })
+            .where(
+              and(
+                eq(apps.id, found.id),
+                isNull(apps.guestSharedAt),
+                guestNow(member.id),
+                sql`EXISTS (SELECT 1 FROM ${appMembers} WHERE ${rowOf(found, member)})`
+              )
+            ),
+        ]
+      : []),
   ]);
   await tellKept(env, results[2]);
   // Archived before the batch ran: it wrote nothing (`ifNotArchived`).
