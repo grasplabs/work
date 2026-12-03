@@ -27,7 +27,6 @@ import { personOf } from "../src/connections.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
-import { maxChatsPerPerson } from "../src/workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   codeResults,
@@ -381,11 +380,31 @@ describe("chats", () => {
       // A malformed ID is a project nobody is in, wherever it is given.
       outcome(ann.chats.setProject(kept.id, "not-a-project")),
       outcome(ann.chats.list({ project: "not-a-project" })),
+      // Nor list, or search, what could be added to it.
+      outcome(cy.chats.list({ notInProject: project })),
+      outcome(cy.chats.search("Elsewhere", { notInProject: project })),
     ]);
     const listed = {
       ann: await ann.chats.list({ project }),
       ben: await ben.chats.list({ project }),
       annAll: await ann.chats.list(),
+    };
+    // What she could add to it, as the picker asks core: those not in it,
+    // and of those found, none archived, so a page or a search's most is
+    // never spent on what can't be added.
+    const archivedOne = await startedChat(ann, "Lunch archived");
+    await ann.chats.archive(archivedOne.id);
+    const notIn = await ann.chats.list({ notInProject: project });
+    const foundAddable = await ann.chats.search("Lunch", {
+      notInProject: project,
+      archived: false,
+    });
+    const foundAll = await ann.chats.search("Lunch");
+    const addable = {
+      listed: notIn.map(({ id }) => id),
+      found: foundAddable.map(({ chat }) => chat.id),
+      foundFiled: await ann.chats.search("Accruals", { notInProject: project }),
+      foundAll: foundAll.map(({ chat }) => chat.id),
     };
     await ann.chats.setProject(filed.id, null);
     const after = await ann.chats.list({ project });
@@ -405,6 +424,7 @@ describe("chats", () => {
 
     expect({
       refused,
+      addable,
       ann: listed.ann.map(({ id }) => id),
       ben: listed.ben.map(({ id }) => id),
       annAll: listed.annAll.map(({ id }) => id),
@@ -418,7 +438,15 @@ describe("chats", () => {
         "project.not_found",
         "project.not_found",
         "project.not_found",
+        "project.not_found",
+        "project.not_found",
       ],
+      addable: {
+        listed: [kept.id],
+        found: [kept.id],
+        foundFiled: [],
+        foundAll: [archivedOne.id, kept.id],
+      },
       ann: [filed.id],
       ben: [],
       annAll: [kept.id, filed.id],
@@ -2126,26 +2154,6 @@ describe("chats", () => {
     for (const { core } of connections) {
       core[Symbol.dispose]();
     }
-  });
-
-  it("are kept to 500 a person", async () => {
-    const ann = await person();
-    const kept = objectOf(ann);
-    for (let batch = 0; batch < maxChatsPerPerson / 50; batch += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- a batch at a time
-      await Promise.all(
-        Array.from(
-          { length: 50 },
-          async () => await kept.createChat("Old", ann.userId)
-        )
-      );
-    }
-    await expect(outcome(startedChat(ann, "One more"))).resolves.toBe(
-      "agent.too_many_chats"
-    );
-    // Another person makes theirs as ever.
-    const ben = await person();
-    await expect(outcome(startedChat(ben, "Mine"))).resolves.toBe("ok");
   });
 
   it("aren't deleted while a question is being taken, and take none while being deleted", async () => {

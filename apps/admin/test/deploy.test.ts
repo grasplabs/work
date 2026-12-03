@@ -1,9 +1,17 @@
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
+import {
+  manifestKey,
+  releaseManifestSchema,
+  sha256OfBytes,
+} from "@grasp-os/shared/release";
 import { env } from "cloudflare:workers";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, like } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import {
+  alerts,
+  apiBudget,
   auditEvents,
   channels,
   clientDeploys,
@@ -11,8 +19,10 @@ import {
   clientRuns,
   clients,
   clientWorkers,
+  releases,
 } from "../src/db/schema.ts";
 import { retryClient } from "../src/rollout/channels.ts";
+import { rolloutLimits } from "../src/rollout/plan.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { checkRevocation } from "../src/rollout/shared-secrets.ts";
 import { deliveredShared } from "../src/rollout/targets.ts";
@@ -156,6 +166,26 @@ const deployOf = async (clientId: string) =>
     .where(eq(clientDeploys.clientId, clientId))
     .get()) ?? null;
 
+/**
+ * Release `releaseId` as one built at this admin's config shape: its
+ * manifest rewritten so, as an admin updated to the shape it was built at
+ * would read it.
+ */
+const atAdminShape = async (releaseId: string): Promise<void> => {
+  const stored = await env.RELEASES.get(manifestKey(releaseId));
+  const manifest = releaseManifestSchema.parse(
+    JSON.parse((await stored?.text()) ?? "{}")
+  );
+  const text = JSON.stringify({ ...manifest, coreConfigShape });
+  await env.RELEASES.put(manifestKey(releaseId), text);
+  await db
+    .update(releases)
+    .set({
+      manifestSha256: await sha256OfBytes(new TextEncoder().encode(text)),
+    })
+    .where(eq(releases.id, releaseId));
+};
+
 /** The runner client `clientId` has, if any. */
 const runnerOf = async (clientId: string) => {
   const [row] = await db
@@ -292,6 +322,120 @@ describe("a client's deploy", () => {
       runs: on(before),
       runner: null,
     });
+  });
+
+  it("holds a release whose core reads a newer config than the admin writes, setting nobody aside and telling nobody, and takes it out once the admin reaches its shape", async () => {
+    const before = await placedRelease("feat(core): before");
+    await releaseToEdge(env, [before]);
+    const client = await live(before);
+    const newer = await placedRelease("feat(core): a newer shape", {
+      coreConfigShape: coreConfigShape + 1,
+    });
+    await using runs = followRuns();
+
+    await releaseToEdge(env, [newer]);
+    // More passes than set an organization aside after faults in a row.
+    for (
+      let pass = 0;
+      pass < rolloutLimits.platformFaultsToSetAside + 2;
+      pass += 1
+    ) {
+      // oxlint-disable-next-line no-await-in-loop -- one pass at a time
+      await runs.converge();
+    }
+    const held = {
+      deploy: await deployOf(client.clientId),
+      runs: await releasesOf(client.clientId),
+      alerts: await db
+        .select({ key: alerts.key })
+        .from(alerts)
+        .where(like(alerts.key, `%${client.clientId}%`)),
+    };
+    // The admin reaches the release's shape: the release reads exactly
+    // what it writes now.
+    await atAdminShape(newer);
+    await runs.converge();
+
+    expect({
+      held,
+      after: await releasesOf(client.clientId),
+    }).toStrictEqual({
+      held: { deploy: null, runs: on(before), alerts: [] },
+      after: on(newer),
+    });
+  });
+
+  it("takes the one free slot to a release that's ready when the first in line waits for the admin", async () => {
+    const before = await placedRelease("feat(core): before");
+    await releaseToEdge(env, [before]);
+    const waiting = await live(before);
+    const pinned = await live(before);
+    const newer = await placedRelease("feat(core): a newer shape", {
+      coreConfigShape: coreConfigShape + 1,
+    });
+    const ready = await placedRelease("feat(core): ready");
+    await db
+      .update(clients)
+      .set({ pinnedReleaseId: ready })
+      .where(eq(clients.id, pinned.clientId));
+    // Room for one run: the budget left in the deployer token's window.
+    await db
+      .insert(apiBudget)
+      .values({
+        token: "DEPLOYER_API_TOKEN",
+        remaining: 230,
+        resetAt: new Date(Date.now() + 60 * 60 * 1000),
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: apiBudget.token,
+        set: { remaining: 230, resetAt: new Date(Date.now() + 60 * 60 * 1000) },
+      });
+    await using runs = followRuns();
+    try {
+      // Edge's rollout comes first in line, and waits for the admin.
+      await releaseToEdge(env, [newer]);
+      await runs.tick();
+      await runs.settle();
+
+      expect({
+        waiting: await releasesOf(waiting.clientId),
+        pinned: await releasesOf(pinned.clientId),
+      }).toStrictEqual({ waiting: on(before), pinned: on(ready) });
+    } finally {
+      await db.delete(apiBudget);
+    }
+  });
+
+  it("goes on with every other deploy when one release's manifest can't be read", async () => {
+    const before = await placedRelease("feat(core): before");
+    await releaseToEdge(env, [before]);
+    const broken = await live(before);
+    const fine = await live(before);
+    const unreadable = await placedRelease("feat(core): its manifest gone");
+    const ready = await placedRelease("feat(core): ready");
+    await env.RELEASES.delete(manifestKey(unreadable));
+    await db
+      .update(clients)
+      .set({ pinnedReleaseId: unreadable })
+      .where(eq(clients.id, broken.clientId));
+    await db
+      .update(clients)
+      .set({ pinnedReleaseId: ready })
+      .where(eq(clients.id, fine.clientId));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using runs = followRuns();
+    try {
+      await runs.tick();
+      await runs.settle();
+
+      expect({
+        fine: await releasesOf(fine.clientId),
+        broken: await releasesOf(broken.clientId),
+      }).toStrictEqual({ fine: on(ready), broken: on(before) });
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it("leaves a release that fails its probe once live on the client when the release before can't read the chats it stores, and records why", async () => {

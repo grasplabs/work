@@ -12,11 +12,6 @@ export interface ReleaseSummary {
   notes: string;
   builtAt: Date;
   importedAt: Date;
-  /**
-   * When its bundle files were deleted, before the admin kept every
-   * release's; null for every other release. Its record stays for good.
-   */
-  bundleDeletedAt: Date | null;
 }
 
 /** One Worker of a release, as its page shows it: what deploying it changes. */

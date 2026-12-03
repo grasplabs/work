@@ -16,7 +16,7 @@ const messages: Readonly<Record<SignInErrorCode, MessageDescriptor>> = {
   domain_not_allowed: msg`This account's email address isn't one of your company's. Sign in with your work account.`,
   email_unverified: msg`That account's email address isn't verified.`,
   staff_window_closed: msg`Staff access to this organization isn't open.`,
-  not_open_yet: msg`Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, the link is in your email.`,
+  not_open_yet: msg`Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, open the link you were sent.`,
   "account not linked": msg`This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin.`,
   state_mismatch: msg`Sign-in took too long or was started in another browser. Sign in again.`,
   state_not_found: msg`Sign-in took too long or was started in another browser. Sign in again.`,

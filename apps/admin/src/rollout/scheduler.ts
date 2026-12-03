@@ -4,7 +4,7 @@
  * as each channel's rollout orders it (src/rollout/plan.ts). Nothing else
  * deploys a release. It runs on the admin's cron every minute
  * (src/server.ts), after an import, and after each staff change
- * (src/rollout/functions.ts). `runRolloutPass` is also the hook an
+ * (src/actors.ts). `runRolloutPass` is also the hook an
  * organization's run calls as it ends, to refill the slot it frees at
  * once (src/rollout/org-rollout.ts). The cron is then a safety net: each
  * minute it settles runs that ended without saying so, and starts what
@@ -32,6 +32,7 @@ import "@tanstack/react-start/server-only";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import type { Rollout } from "@grasp-os/shared/deployer/rollout";
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { log } from "@grasp-os/shared/log";
 import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -53,7 +54,12 @@ import {
   rollouts,
 } from "../db/schema.ts";
 import { errorCode } from "../deploy/errors.ts";
-import { platformCodes, rateLimitedPrefix } from "../failure-kind.ts";
+import { importedManifest } from "../deploy/release.ts";
+import {
+  platformCodes,
+  rateLimitedPrefix,
+  waitsForAdmin,
+} from "../failure-kind.ts";
 import { notifyChange } from "../live.ts";
 import { currentRun, hasEnded, instanceStatus } from "../runners.ts";
 import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
@@ -341,7 +347,8 @@ const claim = async (
     last?.status === "failed" &&
     last.releaseId === releaseId &&
     last.rolloutId === rolloutId &&
-    isPlatformFault(last.error)
+    isPlatformFault(last.error) &&
+    !waitsForAdmin(last.error)
       ? row.platformFaults + 1
       : 0;
   const deploy =
@@ -705,6 +712,42 @@ const recordBlocked = async (db: AdminDatabase, until: Date): Promise<void> => {
 };
 
 /**
+ * Whether a release's core reads a newer shape of the config than this
+ * admin writes (deployment-config.ts `coreConfigShape`), which no
+ * operation of this admin's may take anywhere (`admin_older_than_release`,
+ * src/hosting/operation.ts): its organizations' runs are held back, not
+ * started, so none fails, counts toward being set aside or alerts, and
+ * none takes a slot from a release that's ready. The rollout waits, and
+ * goes on by itself in the first pass after the admin is updated to that
+ * shape. Each release's manifest is read once a pass; one that can't be
+ * read holds nothing back: its run starts, and fails on it as any
+ * unreadable release does, for that organization alone.
+ */
+const aheadOfAdmin = (env: Env, db: AdminDatabase) => {
+  const shapes = new Map<string, Promise<boolean>>();
+  return async (releaseId: string): Promise<boolean> => {
+    const known = shapes.get(releaseId);
+    if (known !== undefined) {
+      return await known;
+    }
+    const reading = (async () => {
+      try {
+        const manifest = await importedManifest(db, env.RELEASES, releaseId);
+        return manifest !== null && manifest.coreConfigShape > coreConfigShape;
+      } catch (error) {
+        log.warn("rollout.manifest_unread", {
+          releaseId,
+          error: errorCode(error),
+        });
+        return false;
+      }
+    })();
+    shapes.set(releaseId, reading);
+    return await reading;
+  };
+};
+
+/**
  * Starts what `facts`' plan admits (`first`), then plans again with what
  * changed, until it admits no one or the pass lost its lease: a client
  * that didn't start (another runner has it, its claim lost) leaves its
@@ -722,6 +765,7 @@ const admitAll = async (
   const rows = new Map(facts.organizations.map((row) => [row.id, row]));
   const skip = new Set<string>();
   let { inFlight } = facts;
+  const isAhead = aheadOfAdmin(env, db);
   let admit = first;
   // Each round only while the pass still holds its lease, held longer: one
   // that outlived it starts nothing beside the pass that took it over.
@@ -737,6 +781,15 @@ const admitAll = async (
           return false;
         }
         try {
+          // Held for the admin: never started, and its slot goes to the
+          // next one the plan finds, the pass planning again without it.
+          if (await isAhead(admission.releaseId)) {
+            log.info("rollout.waits_for_admin", {
+              clientId: row.id,
+              releaseId: admission.releaseId,
+            });
+            return false;
+          }
           return await startOrganisationRun(env, db, row, admission);
         } catch (error) {
           log.error("rollout.start_failed", {

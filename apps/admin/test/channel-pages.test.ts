@@ -4,6 +4,10 @@ import { and, eq, ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  promoteReleaseFn,
+  resumeRolloutFn,
+} from "../src/admin/deployer-acts.ts";
+import {
   auditEvents,
   channels,
   clientDeploys,
@@ -11,7 +15,6 @@ import {
   rollouts,
 } from "../src/db/schema.ts";
 import { RELEASE_LIST_LIMIT } from "../src/releases/queries.ts";
-import { promoteReleaseFn, resumeRolloutFn } from "../src/rollout/functions.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { promote, releaseToEdge } from "./edge.ts";
@@ -69,13 +72,12 @@ const live = async (channel: Channel, releaseId: string): Promise<string> => {
 
 /**
  * A full release list's worth of releases newer than any placed one, on no
- * channel and their bundles gone: the releases the list shows instead of
- * the older ones.
+ * channel: the releases the list shows instead of the older ones.
  */
 const crowdTheList = async (): Promise<void> => {
   const at = Date.now() + 60_000;
   await env.DB.prepare(
-    "INSERT INTO releases (id, commit_sha, notes, manifest_sha256, built_at, imported_at, bundle_deleted_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2) SELECT 'dev-crowd-' || i, 'crowd', '', 'crowd', ?1 + i, ?1 + i, ?1 FROM n"
+    "INSERT INTO releases (id, commit_sha, notes, manifest_sha256, built_at, imported_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2) SELECT 'dev-crowd-' || i, 'crowd', '', 'crowd', ?1 + i, ?1 + i FROM n"
   )
     .bind(at, RELEASE_LIST_LIMIT)
     .run();

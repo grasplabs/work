@@ -228,9 +228,10 @@ type CachedAnswer = Awaited<ReturnType<typeof throughCache>>;
  * The builds running now in this isolate, by whose build and its cache
  * key: a build asked for while the same one runs waits for it rather
  * than start the compiler again, so views of one App's page take one
- * place in the sandbox, not one each. A build whose request was cancelled
- * never settles, so it is waited for only as long as a build may take
- * (`sharedRun`).
+ * place in the sandbox, not one each. A build runs on past the request
+ * that started it, so a page that navigated away doesn't take it with
+ * it: the next to ask gets its answer. One that dies without settling is
+ * waited for only as long as a build may take (`sharedRun`).
  */
 const buildsRunning = new Map<string, SharedRun<CachedAnswer>>();
 

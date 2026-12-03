@@ -84,9 +84,13 @@ export const chats = sqliteTable(
     lastMessageId: integer("last_message_id"),
     lastAnswerId: integer("last_answer_id"),
   },
-  // A person's list, most recently active first.
+  // A person's list in its order, most recently active first, then by ID
+  // (`listOrder`): a page of it reads its own rows alone.
   (table) => [
-    index("chats_person").on(table.personId, table.lastAt),
+    index("chats_person").on(table.personId, table.lastAt, table.id),
+    // How many they archived, read with every change to their list: its
+    // archived rows alone.
+    index("chats_archived").on(table.personId, table.archivedAt),
     index("chats_project").on(table.personId, table.projectId),
   ]
 );

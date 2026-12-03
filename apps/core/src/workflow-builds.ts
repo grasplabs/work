@@ -83,8 +83,9 @@ import {
 //   the SDK: closed by the generator (literals only, expressions printed
 //   from their checked syntax tree) and the compiler (generated code may
 //   import `@grasp-os/sdk/workflow` alone); see generate.ts.
-// - A load whose request is cancelled mid-read (workerd never settles it)
-//   holds every later load of that version in the isolate, or a load that
+// - A load that dies mid-read without settling (an object reset; not a
+//   cancelled request, which `sharedRun` keeps it past) holds every later
+//   load of that version in the isolate, or a load that
 //   failed or ran on past its time is served as verified: loads of one
 //   build share one only for as long as a load may take (`sharedRun`), and
 //   only a load that verified every byte keeps its build (`verified`); a
@@ -514,10 +515,11 @@ export const reviewedTasksOf = async (
 
 /**
  * The loads running now in this isolate, by manifest hash: loads of a
- * build asked for while one runs share it. A load whose request was
- * cancelled while it read never settles, so it is waited for only as long
- * as a load may take (`sharedRun`, `buildReadMs`), never until the build
- * is evicted.
+ * build asked for while one runs share it. A load runs on past the
+ * request that started it, so a cancelled request leaves it to finish for
+ * the next; one that dies without settling (an object reset) is waited
+ * for only as long as a load may take (`sharedRun`, `buildReadMs`), never
+ * until the build is evicted.
  */
 const verifying = new Map<string, SharedRun<LoadedBuild>>();
 

@@ -6,14 +6,18 @@
 import { z } from "zod";
 
 import { staffWindowMaxMs } from "../deployment-config.ts";
+import { flowPresetNames } from "../onboarding-flow.ts";
+import { newClientIdSchema } from "../router.ts";
 import type { Channel } from "./channel-ids.ts";
+import { organizationSchema } from "./client-id.ts";
 import type {
   AttentionReason,
   NotStarted,
   ProvisioningView,
 } from "./hosting.ts";
+import { hostingKinds, jurisdictions } from "./hosting.ts";
 import type { ClientProgress, MaintenanceWindow } from "./rollout.ts";
-import { adminUnreachable } from "./sign-in.ts";
+import { adminUnreachable, clientSignInSchema } from "./sign-in.ts";
 import type { ClientSignInRecord } from "./sign-in.ts";
 
 /** The secrets staff may seal for a client: each the Worker secret it becomes. */
@@ -183,6 +187,13 @@ export const settingsErrorCodes = [
   "nothing_deployed",
   /** Another runner (provisioning, a deploy) has the client. */
   "client_busy",
+  /**
+   * The release it runs reads an older shape of the config than the admin
+   * writes (deployment-config.ts `coreConfigShape`): it couldn't parse it.
+   */
+  "release_older_than_config",
+  /** The release it runs reads a newer shape of the config than the admin writes. */
+  "admin_older_than_release",
   /** Secrets Store has no `CLIENT_KEY` to fingerprint a sign-in's admins, or seal a secret, with. */
   "store_secret_missing",
   /** A secret to seal isn't one: empty, with spaces in it, or too long. */
@@ -240,8 +251,8 @@ export interface ClientSetup {
     builtAt: Date;
   }[];
   /**
-   * The imported releases it can be pinned to, newest first: those whose
-   * bundle is kept, read with `releases` from the same list.
+   * The imported releases it can be pinned to, newest first: the same
+   * list `releases` is read from, before the limit.
    */
   pinChoices: { id: string; notes: string }[];
   /** The newest release of all, whether or not it is listed. */
@@ -300,3 +311,76 @@ export interface ClientSetup {
    */
   history: HistoryEntry[];
 }
+
+/**
+ * A sign-in as the page sends it, checked here rather than by the server
+ * function's validator, so a refusal comes back as its code.
+ */
+export const signInInputSchema = organizationSchema.extend({
+  signIn: z.unknown(),
+});
+
+export type SignInInput = z.infer<typeof signInInputSchema>;
+
+/**
+ * A staff window as the page asks for it: how many days from now, at most
+ * seven, and what it lets Grasp's staff reach (the onboarding alone,
+ * unless staff ask for everything).
+ */
+export const staffWindowInputSchema = organizationSchema.extend({
+  days: z.unknown(),
+  scope: z.unknown().optional(),
+});
+
+export type StaffWindowInput = z.infer<typeof staffWindowInputSchema>;
+
+/**
+ * A secret to seal as the page sends it: its value checked here rather
+ * than by the server function's validator, so a refusal comes back as its
+ * code and never carries the value back with it.
+ */
+export const sealedSecretInputSchema = organizationSchema.extend({
+  name: z.enum(sealedSecretNames),
+  value: z.unknown(),
+});
+
+export type SealedSecretInput = z.infer<typeof sealedSecretInputSchema>;
+
+/**
+ * A Teams bot as the page sends it, checked here rather than by the
+ * server function's validator, so a refusal comes back as its code. Null
+ * takes the bot away.
+ */
+export const teamsBotInputSchema = organizationSchema.extend({
+  bot: z.unknown(),
+});
+
+export type TeamsBotInput = z.infer<typeof teamsBotInputSchema>;
+
+/** What staff fill in to add a client. */
+export const provisionInputSchema = z.object({
+  clientId: newClientIdSchema,
+  name: z.string().trim().min(1).max(100),
+  /** How its people sign in: every deploy makes core's `SIGN_IN` from it. */
+  signIn: clientSignInSchema,
+  /**
+   * The onboarding its company starts with: one of the flows staff start
+   * from, all of it unless they choose another. In place before anyone
+   * signs in, and changed on its Flow page since.
+   */
+  onboarding: z.enum(flowPresetNames).default("full"),
+  /**
+   * Where it runs (src/hosting/organization.ts): Grasp Cloud unless staff
+   * choose its own premises, and for Grasp Cloud, its data in the EU
+   * unless staff untick it. Both fixed once it is provisioned.
+   */
+  hosting: z.enum(hostingKinds).default("grasp_cloud"),
+  jurisdiction: z.enum(jurisdictions).default("eu"),
+});
+
+export type ProvisionInput = z.output<typeof provisionInputSchema>;
+
+/** What a change to an organization's settings answers: whether it changed anything, or why it was refused. */
+export type SettingsChange =
+  | { changed: boolean; refused: null }
+  | { changed: null; refused: SettingsErrorCode };

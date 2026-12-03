@@ -5741,6 +5741,10 @@ msgstr "Couldn't erase"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "Couldn't erase an upload from the Brain"
 
+#: src/chat/more-chats.tsx
+msgid "Couldn't load more. Try again"
+msgstr "Couldn't load more. Try again"
+
 #: src/agents/new-agent.tsx
 msgid "Couldn't make it"
 msgstr "Couldn't make it"
@@ -7050,6 +7054,14 @@ msgstr "Email me a code"
 #: src/routes/_shell.settings.billing.tsx
 msgid "Email payment receipts"
 msgstr "Email payment receipts"
+
+#: src/settings/interview-links.tsx
+msgid "Email the link to {name}"
+msgstr "Email the link to {name}"
+
+#: src/settings/interview-links.tsx
+msgid "Email their link"
+msgstr "Email their link"
 
 #: src/workflows/trigger-description.ts
 msgid "Email trigger"
@@ -8725,6 +8737,10 @@ msgstr "Grasp doesn't use these"
 msgid "Grasp emails everyone their own link. Here is what still needs you."
 msgstr "Grasp emails everyone their own link. Here is what still needs you."
 
+#: src/settings/interview-links.tsx
+msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
+msgstr "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
+
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"
 msgstr "Grasp is building"
@@ -8763,8 +8779,8 @@ msgid "Grasp is writing your export. It takes a minute or two; it shows here as 
 msgstr "Grasp is writing your export. It takes a minute or two; it shows here as soon as it is ready, and you can leave this page meanwhile."
 
 #: src/sign-in-errors.ts
-msgid "Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, the link is in your email."
-msgstr "Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, the link is in your email."
+msgid "Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, open the link you were sent."
+msgstr "Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, open the link you were sent."
 
 #: src/guest-sign-in.tsx
 msgid "Grasp isn't open yet. Try again later."
@@ -8830,6 +8846,10 @@ msgstr "Grasp puts it on the staff list and emails their link once it goes out."
 msgid "Grasp puts it on the staff list and emails their link to it."
 msgstr "Grasp puts it on the staff list and emails their link to it."
 
+#: src/settings/interview-links.tsx
+msgid "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
+msgstr "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
+
 #: src/connections/connected-dialog.tsx
 msgid "Grasp reaches it at {address}, inside your network."
 msgstr "Grasp reaches it at {address}, inside your network."
@@ -8858,6 +8878,18 @@ msgstr "Grasp records your word that it took effect and never sends it again; a 
 #: src/settings/interview-links.tsx
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
 msgstr "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
+
+#: src/error-words.ts
+msgid "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
+msgstr "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
+
+#: src/error-words.ts
+msgid "Grasp sends no email here, so it can't send this reminder."
+msgstr "Grasp sends no email here, so it can't send this reminder."
+
+#: src/settings/interview-teams.tsx
+msgid "Grasp sends no email here, so you send any reminder yourself."
+msgstr "Grasp sends no email here, so you send any reminder yourself."
 
 #: src/settings/invitations.tsx
 msgid "Grasp sends no email, so let them know."
@@ -8995,6 +9027,10 @@ msgstr "Guest"
 #: src/sign-in-errors.ts
 msgid "Guest accounts can't sign in here. Sign in with your work account."
 msgstr "Guest accounts can't sign in here. Sign in with your work account."
+
+#: src/error-words.ts
+msgid "Guests sign in with a code sent by email, and Grasp sends no email here, so nobody can be invited as a guest."
+msgstr "Guests sign in with a code sent by email, and Grasp sends no email here, so nobody can be invited as a guest."
 
 #: src/activity/audit-words.ts
 msgid "Had the Brain forget a record"
@@ -10859,6 +10895,10 @@ msgstr "Loading earlier messages…"
 msgid "Loading more {many}"
 msgstr "Loading more {many}"
 
+#: src/chat/more-chats.tsx
+msgid "Loading more chats"
+msgstr "Loading more chats"
+
 #: src/connections/integrations-skeleton.tsx
 #: src/pages/page-frame.tsx
 msgid "Loading the app"
@@ -11972,11 +12012,8 @@ msgstr "No business process"
 msgid "No changes are kept for this record."
 msgstr "No changes are kept for this record."
 
-#: src/projects/project-chats.tsx
-msgid "No chat by that name."
-msgstr "No chat by that name."
-
 #: src/chat/chat-window.tsx
+#: src/projects/project-chats.tsx
 msgid "No chat has that."
 msgstr "No chat has that."
 
@@ -16418,6 +16455,7 @@ msgstr "Select every team a reminder can go to"
 
 #: src/chat/draft-card.tsx
 #: src/interview/rating.tsx
+#: src/settings/interview-links.tsx
 msgid "Send"
 msgstr "Send"
 
@@ -19327,6 +19365,10 @@ msgstr "There is nobody in this list."
 #: src/error-words.ts
 msgid "There's no more room for files here. Delete files you no longer need."
 msgstr "There's no more room for files here. Delete files you no longer need."
+
+#: src/error-words.ts
+msgid "There's no room for a new chat. Delete chats you no longer need, then try again."
+msgstr "There's no room for a new chat. Delete chats you no longer need, then try again."
 
 #: src/error-words.ts
 msgid "There's no text in this to save."
@@ -23356,10 +23398,6 @@ msgid "You've reached the limit of {agentsMax} agents. Delete one to create anot
 msgstr "You've reached the limit of {agentsMax} agents. Delete one to create another."
 
 #: src/error-words.ts
-msgid "You've reached the limit of 500 chats. Delete one to start a new chat."
-msgstr "You've reached the limit of 500 chats. Delete one to start a new chat."
-
-#: src/error-words.ts
 msgid "You've reached the most active triggers you can have. Delete one first."
 msgstr "You've reached the most active triggers you can have. Delete one first."
 
@@ -23593,8 +23631,8 @@ msgid "Your interview is already open in another window. Close it there, then tr
 msgstr "Your interview is already open in another window. Close it there, then try again."
 
 #: src/error-words.ts
-msgid "Your interview isn't open yet. You'll get an email when it is."
-msgstr "Your interview isn't open yet. You'll get an email when it is."
+msgid "Your interview isn't open yet. Come back to this link once it is."
+msgstr "Your interview isn't open yet. Come back to this link once it is."
 
 #: src/onboarding/language-cards.tsx
 msgid "Your language"

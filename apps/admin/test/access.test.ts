@@ -2,8 +2,8 @@ import { env, exports } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { setChannelFn } from "../src/admin/deployer-acts.ts";
 import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
-import { setChannelFn } from "../src/rollout/functions.ts";
 import worker from "../src/server.ts";
 import { accessTeam } from "./access-config.ts";
 import { accessJwt, mockAccess } from "./access.ts";

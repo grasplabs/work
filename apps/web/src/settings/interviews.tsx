@@ -436,14 +436,19 @@ const Activity = ({
               value: formatDay(campaign.closes),
             },
             { id: "links", label: t`Links`, value: linksGo },
-            {
-              id: "reminder",
-              label: t`Grasp’s reminder`,
-              value: plural(wait, {
-                one: "Once, after # working day",
-                other: "Once, after # working days",
-              }),
-            },
+            // An email, so none where Grasp sends none.
+            ...(view.mailSends
+              ? [
+                  {
+                    id: "reminder",
+                    label: t`Grasp’s reminder`,
+                    value: plural(wait, {
+                      one: "Once, after # working day",
+                      other: "Once, after # working days",
+                    }),
+                  },
+                ]
+              : []),
           ]}
           orientation="horizontal"
         />
@@ -464,7 +469,7 @@ const Interviews = ({
   links: LinkToSend[];
   onChanged: () => Promise<void>;
 }) => {
-  const rows = linkRows(campaign, links, view.mailSends);
+  const rows = linkRows(campaign, links);
   // The links start on what needs the admin, when anything does.
   const [filter, setFilter] = useState<LinksFilter>(() =>
     rows.some(needsAdmin) ? "attention" : "all"

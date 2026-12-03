@@ -172,7 +172,7 @@ export const rpcParamNames: ParamNames = {
     "remove": ["chatId"],
     "removeFile": ["chatId","fileId"],
     "rename": ["chatId","title"],
-    "search": ["query"],
+    "search": ["query","options"],
     "send": ["chatId","question"],
     "sendNow": ["chatId"],
     "setProject": ["chatId","project"],
@@ -247,6 +247,7 @@ export const rpcParamNames: ParamNames = {
   },
   "CoreRpc": {
     "authenticate": [],
+    "guestSignIn": [],
     "ping": [],
     "signInOptions": [],
   },

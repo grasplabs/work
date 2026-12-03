@@ -136,6 +136,7 @@ const nudgeRefusals = {
   not_now: "onboarding.not_now",
   nudged_today: "onboarding.nudged_today",
   nobody: "onboarding.nobody_to_nudge",
+  no_mail: "onboarding.no_mail",
 } as const;
 
 /** Why someone's address isn't corrected, as the admin is told. */

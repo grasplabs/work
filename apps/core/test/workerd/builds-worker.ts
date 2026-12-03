@@ -332,10 +332,13 @@ const assetsServing = (
 
 /**
  * Core's static assets as every request of this isolate shares them, as
- * core's own `ASSETS` binding is: each read `slowMs` long, and the reads
- * of the builder's module counted.
+ * core's own `ASSETS` binding is: the reads of the builder's module
+ * counted, and every read held while `open` is false, as a read of 15 MB
+ * may take its time. A read notes that it started (`readStarted`). Each
+ * request reads the flags on a timer of its own: a promise settled from
+ * another request would run its continuations there.
  */
-const shared = { reads: 0, slowMs: 0 };
+const shared = { reads: 0, open: true, readStarted: false };
 let sharedAssets: Fetcher | undefined;
 const sharedAssetsOf = (env: StandInEnv): Fetcher => {
   sharedAssets ??= {
@@ -343,8 +346,11 @@ const sharedAssetsOf = (env: StandInEnv): Fetcher => {
       if (new Request(input, init).url.endsWith("/package-builder.js")) {
         shared.reads += 1;
       }
-      // A read that takes its time, as one of 15 MB may.
-      await scheduler.wait(shared.slowMs);
+      shared.readStarted = true;
+      while (!shared.open) {
+        // oxlint-disable-next-line no-await-in-loop -- held until opened
+        await scheduler.wait(5);
+      }
       return await assetsServing(env.PACKAGE_BUILDER, env.ESBUILD_WASM, {
         builder: 0,
       }).fetch(input, init);
@@ -423,6 +429,10 @@ export default {
     }
     if (pathname === "/code") {
       // The builder's code, read from the shared assets once per isolate.
+      // With `opens`, the reads held until now go on as this one asks.
+      if (searchParams.has("opens")) {
+        shared.open = true;
+      }
       return Response.json(
         await outcomeOf(async () => {
           await packageBuilderCode(sharedAssetsOf(env));
@@ -452,23 +462,27 @@ export default {
       return new Response(next.body, next);
     }
     if (pathname === "/cancelled-code") {
-      // A request starts reading the builder's code, slowly, and its
-      // caller gives up on it: then another asks for the code.
-      shared.slowMs = 2000;
+      // A request starts reading the builder's code, held, and its caller
+      // gives up on it: then another asks for the code, which lets the
+      // read go on once it has asked.
+      shared.open = false;
+      shared.readStarted = false;
       const caller = new AbortController();
       const first = env.SELF.fetch("http://core/code", {
         method: "POST",
         signal: caller.signal,
       });
-      await scheduler.wait(300);
+      while (!shared.readStarted) {
+        // oxlint-disable-next-line no-await-in-loop -- until the read started
+        await scheduler.wait(5);
+      }
       caller.abort();
       try {
         await first;
       } catch {
         // Given up on, as meant.
       }
-      shared.slowMs = 0;
-      const second = await env.SELF.fetch("http://core/code", {
+      const second = await env.SELF.fetch("http://core/code?opens", {
         method: "POST",
       });
       return new Response(second.body, second);

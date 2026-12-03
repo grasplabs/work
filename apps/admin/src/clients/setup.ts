@@ -260,9 +260,7 @@ export const getClientSetup = async (
     releases: listed.releases
       .slice(0, setupReleaseLimit)
       .map(({ id, notes, builtAt }) => ({ id, notes, builtAt })),
-    pinChoices: listed.releases
-      .filter(({ bundleDeletedAt }) => bundleDeletedAt === null)
-      .map(({ id, notes }) => ({ id, notes })),
+    pinChoices: listed.releases.map(({ id, notes }) => ({ id, notes })),
     newestReleaseId: listed.releases[0]?.id ?? null,
     moreReleases:
       listed.releases.length > setupReleaseLimit || listed.older !== null,

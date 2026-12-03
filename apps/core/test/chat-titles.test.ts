@@ -51,7 +51,7 @@ const followList = async ({ api }: Person) => {
   /** The title each chat was first listed with. */
   const first = new Map<string, string>();
   await api.chats.watchList((update) => {
-    if (update.full) {
+    if (update.kind === "first") {
       rows.clear();
     }
     for (const row of update.chats) {

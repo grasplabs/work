@@ -61,6 +61,12 @@ const fixedKinds = {
   release_behind_migration: "release",
   rollback_past_chat_storage: "person",
   release_behind_chat_storage: "release",
+  // Needs a deploy of a current release: a channel's next rollout gives one
+  // to an organization that follows it; a pinned one needs a person.
+  release_older_than_config: "person",
+  // Passes once the admin is updated to the release's shape, by itself:
+  // the platform's own, never the release's doing.
+  admin_older_than_release: "platform",
   restore_refused: "person",
   restore_failed: "person",
   attempt_lost: "transient",
@@ -171,6 +177,14 @@ export const failureKind = (code: string): FailureKind => {
     ? "transient"
     : "person";
 };
+
+/**
+ * Whether a failure recorded as `code` only waits for this admin to be
+ * updated (`admin_older_than_release`): never the release's or the
+ * organization's doing, so it never counts toward setting one aside.
+ */
+export const waitsForAdmin = (code: string | null): boolean =>
+  code === "admin_older_than_release";
 
 /** Whether a failure recorded as `code` passes: the platform's, or transient. */
 export const passes = (code: string): boolean => {

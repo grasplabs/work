@@ -13,11 +13,11 @@ import { strFromU8, unzipSync } from "fflate";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { setTeamsBotFn } from "../src/admin/deployer-acts.ts";
 import {
   fetchClientSetup,
   fetchTeamsPackageFn,
 } from "../src/admin/deployer-reads.ts";
-import { setTeamsBotFn } from "../src/clients/functions.ts";
 import { setSealedSecret, setTeamsBot } from "../src/clients/settings.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { auditEvents, clients } from "../src/db/schema.ts";

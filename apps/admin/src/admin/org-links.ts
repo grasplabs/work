@@ -65,8 +65,9 @@ export const setOrgLink = async (
 
 /**
  * Takes away every link organization `clientId` has, as it starts: one
- * saved for a discarded organization with its id while that was being
- * discarded is not its link.
+ * an earlier organization with its id had, discarded since, is not its
+ * link. Until then such a link shows nowhere, as only organizations the
+ * directory has are shown with theirs.
  */
 export const clearOrgLinks = async (
   db: AdminDatabase,

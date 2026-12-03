@@ -14,6 +14,7 @@ import {
 import { askInNewChat, emptyChat } from "./new-chats.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
+import { heldCalls } from "./seeded-calls.ts";
 import { e2eModel } from "./stack.ts";
 
 // The Chat page: a person asks in a new chat, which opens Grasp's chat full
@@ -509,6 +510,9 @@ test("a person opens a long chat on its newest messages, and scrolls back to its
     core[Symbol.dispose]();
   }
   const page = await pageOf(user);
+  // Core's answer to each read of an earlier page, held until the test
+  // lets it in (below).
+  const earlier = await heldCalls(page, ["chats", "history"]);
   await page.goto(`/chats/${chatId}`);
   const messages = page.getByRole("log", { name: "Messages" });
   const questions = messages.locator('[data-slot="bubble"]');
@@ -523,46 +527,99 @@ test("a person opens a long chat on its newest messages, and scrolls back to its
   expect(opened).toBeLessThan(turns);
 
   // Back to the first question, as a reader scrolls: each page comes in
-  // over the rows there, which stay where they are on the screen.
+  // over the rows there, which stay where they are on the screen. Core's
+  // answer to the read a scroll starts is let in only once that scroll
+  // has stood still, so what the rows on the screen do then is the page
+  // coming in alone. Measured across a wheel step instead, the page that
+  // came in while the log stood at its top, where the wheel moves
+  // nothing, read as 290 px moved: how far the wheel had got by then
+  // depended on how fast core answered.
   const box = await messages.boundingBox();
   await page.mouse.move(
     (box?.x ?? 0) + (box?.width ?? 0) / 2,
     (box?.y ?? 0) + (box?.height ?? 0) / 2
   );
+  /**
+   * The first row the reader sees (or row `id`) and where it stands,
+   * once the log stands still from one frame to the next: having scrolled
+   * from `from` first, unless that was its top, as a wheel's scroll is
+   * drawn a frame or more after it is sent.
+   */
+  const still = async ({ from, id }: { from?: number; id?: string } = {}) =>
+    await messages.evaluate(
+      async (log, asked) => {
+        const read = () => {
+          const { top } = log.getBoundingClientRect();
+          const rows = [
+            ...log.querySelectorAll<HTMLElement>("[data-message-id]"),
+          ];
+          const row =
+            asked.id === null
+              ? rows.find(
+                  (each) => each.getBoundingClientRect().bottom > top + 40
+                )
+              : rows.find((each) => each.dataset.messageId === asked.id);
+          return {
+            id: row?.dataset.messageId ?? "",
+            y: row?.getBoundingClientRect().top ?? 0,
+            rows: rows.length,
+            top: log.scrollTop,
+          };
+        };
+        let last = read();
+        for (;;) {
+          const drawn = Promise.withResolvers<number>();
+          requestAnimationFrame(drawn.resolve);
+          // oxlint-disable-next-line no-await-in-loop -- a frame at a time, until nothing moves
+          await drawn.promise;
+          const now = read();
+          const scrolled =
+            asked.from === null || asked.from === 0 || now.top !== asked.from;
+          if (
+            scrolled &&
+            now.id === last.id &&
+            now.y === last.y &&
+            now.rows === last.rows &&
+            now.top === last.top
+          ) {
+            return now;
+          }
+          last = now;
+        }
+      },
+      { from: from ?? null, id: id ?? null }
+    );
+  const reading = messages.locator('[aria-busy="true"]');
+  const shownRows = messages.locator("[data-message-id]");
   const first = messages.getByText(modelScripts.answersEveryQuestion.opener);
   let moved = 0;
+  let pages = 0;
+  let at = await still();
   // oxlint-disable-next-line no-await-in-loop -- until the first question shows, a step at a time
   for (let step = 0; step < 200 && !(await first.isVisible()); step += 1) {
     // oxlint-disable-next-line no-await-in-loop -- a wheel step at a time, as a reader scrolls
-    const before = await messages.evaluate((log) => {
-      const { top } = log.getBoundingClientRect();
-      const row = [
-        ...log.querySelectorAll<HTMLElement>("[data-message-id]"),
-      ].find((each) => each.getBoundingClientRect().bottom > top + 40);
-      return {
-        id: row?.dataset.messageId ?? "",
-        y: row?.getBoundingClientRect().top ?? 0,
-        rows: log.querySelectorAll("[data-message-id]").length,
-      };
-    });
-    // oxlint-disable-next-line no-await-in-loop -- see above
     await page.mouse.wheel(0, -300);
     // oxlint-disable-next-line no-await-in-loop -- see above
-    await page.waitForTimeout(50);
+    const before = await still({ from: at.top });
     // oxlint-disable-next-line no-await-in-loop -- see above
-    const after = await messages.evaluate(
-      (log, id) => ({
-        y:
-          log
-            .querySelector(`[data-message-id="${CSS.escape(id)}"]`)
-            ?.getBoundingClientRect().top ?? 0,
-        rows: log.querySelectorAll("[data-message-id]").length,
-      }),
-      before.id
-    );
-    if (after.rows > before.rows) {
-      // Moved by the wheel alone, never by the rows that came in above.
-      moved = Math.max(moved, Math.abs(after.y - before.y - 300));
+    if ((await reading.count()) > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await expect
+        .poll(() => earlier.held(), { timeout: 30_000 })
+        .toBeGreaterThan(0);
+    }
+    at = before;
+    if (earlier.held() > 0) {
+      earlier.release();
+      // In: the next read may start at once, its answer held in turn.
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await expect(shownRows).not.toHaveCount(before.rows);
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      const after = await still({ id: before.id });
+      pages += 1;
+      moved = Math.max(moved, Math.abs(after.y - before.y));
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      at = await still();
     }
   }
   await expect(first).toBeVisible();
@@ -570,6 +627,7 @@ test("a person opens a long chat on its newest messages, and scrolls back to its
     messages.getByRole("button", { name: "Earlier messages" })
   ).toHaveCount(0);
   expect(await questions.count()).toBe(turns);
+  expect(pages).toBeGreaterThan(0);
   expect(moved).toBeLessThan(2);
 });
 

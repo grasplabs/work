@@ -1,4 +1,5 @@
 import type { SettingsErrorCode } from "@grasp-os/shared/deployer/organizations";
+import { operationWords } from "@grasp-os/shared/deployer/stop-words";
 
 import { useAction } from "../use-action.ts";
 
@@ -17,6 +18,9 @@ const refusals: Readonly<Record<SettingsErrorCode, string>> = {
     "Its Workers don't run one release the admin made live: roll a release out to it instead.",
   client_busy:
     "Something else is deploying to this client right now: try again once it's done.",
+  // As its operation would stop with them (@grasp-os/shared/deployer/stop-words).
+  release_older_than_config: operationWords.release_older_than_config,
+  admin_older_than_release: operationWords.admin_older_than_release,
   store_secret_missing:
     "Secrets Store has no CLIENT_KEY, which the admin needs to record or seal the change: have Deploy platform copy it in, then try again.",
   secret_invalid:

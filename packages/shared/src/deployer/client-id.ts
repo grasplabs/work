@@ -3,7 +3,15 @@
  * plain words, checked with the same rule the server applies
  * (`newClientIdSchema`), so the form says so as it is typed.
  */
+import { z } from "zod";
+
 import { newClientIdSchema, reservedClientIds } from "../router.ts";
+
+/** An organization's id, as a change or read of the deployer's names it. */
+export const clientIdSchema = z.string().min(1);
+
+/** A change or read of the deployer's naming one organization. */
+export const organizationSchema = z.object({ clientId: clientIdSchema });
 
 /** The longest an organization's web address may be. */
 export const maxClientIdLength = 50;

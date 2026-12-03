@@ -31,6 +31,7 @@
  */
 import "@tanstack/react-start/server-only";
 import type {
+  Deletion,
   EmptyingBucket,
   OffboardedClient,
   OffboardingErrorCode,
@@ -260,13 +261,6 @@ export const offboardPlacedClient = async (
     await releaseRun(db, clientId, runId);
   }
 };
-
-/** What a deletion did: resources deleted, and buckets still emptying. */
-export interface Deletion {
-  deleted: number;
-  /** Buckets that held objects: each now expires them, and a later run deletes it. */
-  emptying: string[];
-}
 
 /** The order resources go in: scripts (and their objects) first, then databases, then buckets. */
 const kindOrder: Readonly<Record<ClientResource["kind"], number>> = {

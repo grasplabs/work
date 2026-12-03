@@ -20,6 +20,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import {
   assetKey,
   bindingNameSchema as bindingName,
@@ -448,6 +449,8 @@ export const generateManifest = (
       ...file,
       r2Key: modelBlobKey(file.sha256),
     })),
+    // The config its core parses to let people in, as this build's code has it.
+    coreConfigShape,
   });
 };
 

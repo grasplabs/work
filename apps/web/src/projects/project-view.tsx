@@ -1,4 +1,5 @@
 import type { AppOverview } from "@grasp-os/shared/apps";
+import { chatListPage } from "@grasp-os/shared/chat";
 import type { ChatSummary } from "@grasp-os/shared/chat";
 import type {
   Project,
@@ -935,7 +936,8 @@ const Overview = ({
         {...stylex.props(styles.section)}
       >
         <SectionHead
-          count={chats.length}
+          // How many only while all of them came: a full page has more.
+          {...(chats.length < chatListPage ? { count: chats.length } : {})}
           end={
             chats.length === 0 ? null : (
               <ViewAll project={project} tab="chats" />
@@ -946,7 +948,7 @@ const Overview = ({
         />
         {chats.length === 0 ? (
           <EmptyLine
-            action={<AddChat filed={chats} project={project} />}
+            action={<AddChat project={project} />}
             icon={MessageCircleIcon}
           >
             {t`None of your chats are in this project yet.`}
@@ -1046,7 +1048,7 @@ const TabView = ({
     return (
       <section aria-labelledby="project-tab" {...stylex.props(styles.section)}>
         <SectionHead
-          end={<AddChat filed={chats} project={project} />}
+          end={<AddChat project={project} />}
           id="project-tab"
           title={t`Your chats`}
         />
@@ -1055,7 +1057,7 @@ const TabView = ({
             {t`None of your chats are in this project yet.`}
           </EmptyLine>
         ) : (
-          <ProjectChatList chats={chats} />
+          <ProjectChatList chats={chats} project={project} />
         )}
       </section>
     );

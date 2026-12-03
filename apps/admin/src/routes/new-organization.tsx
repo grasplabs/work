@@ -35,6 +35,7 @@ import {
   detectSignInFn,
   fetchCreateOptions,
 } from "../admin/create-functions.ts";
+import { startClient } from "../admin/deployer-acts.ts";
 import { checkClientIdFn } from "../admin/deployer-reads.ts";
 import { PageLoading } from "../admin/failure.tsx";
 import { HostingChoice } from "../admin/hosting-choice.tsx";
@@ -43,7 +44,6 @@ import { OnboardingChoice } from "../admin/onboarding-choice.tsx";
 import { AdminPage } from "../admin/page.tsx";
 import type { DetectedSignIn } from "../admin/sign-in-detect.ts";
 import { useProvisionAction } from "../admin/use-provision-action.ts";
-import { startClient } from "../provision/functions.ts";
 import { InvalidFieldError } from "../use-action.ts";
 
 const styles = stylex.create({
@@ -345,6 +345,9 @@ const NewOrganization = () => {
           filter: (match) => match.routeId === rootRouteId,
           sync: true,
         });
+      }
+      // Added in part, it stays here to say what to check.
+      if (result.refused === null) {
         await navigate({
           to: "/organizations/$clientId/setup",
           params: { clientId: result.clientId },

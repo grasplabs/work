@@ -119,15 +119,16 @@ describe("the package builder on the on-prem sandbox", () => {
     });
   }, 60_000);
 
-  it("reads the builder's code again once the request reading it was cancelled, rather than wait on that read for good", async () => {
-    // workerd cancels a cancelled request's read, which then never ends:
-    // the next request takes it for abandoned once a read may take no
-    // longer (10 s), and reads the code itself.
+  it("reads the builder's code once when the request reading it was cancelled, the next request getting that read", async () => {
+    // workerd cancels a cancelled request's work, but a shared read runs
+    // on past it (@grasp-os/shared/shared-runs): the next request shares
+    // it rather than read the code again.
     const outcome = await call("", "/cancelled-code");
 
-    expect(outcome.status).toBe("ok");
-    expect(outcome.value).toBe(2);
-    expect(outcome.ms).toBeLessThan(15_000);
+    expect({ status: outcome.status, reads: outcome.value }).toStrictEqual({
+      status: "ok",
+      reads: 1,
+    });
   }, 60_000);
 
   it("builds an approved lock on the sandbox host and puts back each module it wrote, whole and in order", async () => {
