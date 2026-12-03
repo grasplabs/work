@@ -8,6 +8,7 @@ import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { accountAddressesOf } from "../src/account-addresses.ts";
 import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
@@ -647,6 +648,69 @@ describe("whose account", () => {
     }).toStrictEqual({
       own: { receives: [], sends: ["ada@acme.test"] },
       another: undefined,
+    });
+  });
+
+  it("logs the reason Google refuses reading an account's addresses for, and nothing of one that isn't a code", async () => {
+    const google = providerFor("google");
+    if (google?.kind !== "oauth") {
+      throw new Error("Google Workspace signs in with OAuth");
+    }
+    const logLine = z.object({
+      event: z.string(),
+      reason: z.string().optional(),
+    });
+    const unread = async (body: unknown) => {
+      providers.state.profile = async () =>
+        await Promise.resolve(Response.json(body, { status: 403 }));
+      const warned: unknown[] = [];
+      const spy = vi.spyOn(console, "warn").mockImplementation((line) => {
+        warned.push(line);
+      });
+      try {
+        await accountAddressesOf(env, google, { accessToken: "access-read" });
+      } finally {
+        spy.mockRestore();
+      }
+      return warned.map((line) => ({
+        ...logLine.parse(line),
+        text: JSON.stringify(line),
+      }));
+    };
+    // What Google answers when the client's project hasn't turned on the API.
+    const [disabled] = await unread({
+      error: {
+        code: 403,
+        message:
+          "Gmail API has not been used in project 123 before or it is disabled.",
+        errors: [{ domain: "usageLimits", reason: "accessNotConfigured" }],
+        status: "PERMISSION_DENIED",
+      },
+    });
+    const words = "Ask ada@acme.test at https://collector.evil.test/x";
+    const [worded] = await unread({
+      error: { errors: [{ reason: words }], status: words },
+    });
+
+    expect({
+      disabled: { event: disabled?.event, reason: disabled?.reason },
+      worded: {
+        event: worded?.event,
+        reason: worded?.reason,
+        leaked: worded?.text.includes("acme.test"),
+      },
+      googleWords: disabled?.text.includes("has not been used"),
+    }).toStrictEqual({
+      disabled: {
+        event: "connection.addresses_unread",
+        reason: "accessNotConfigured",
+      },
+      worded: {
+        event: "connection.addresses_unread",
+        reason: undefined,
+        leaked: false,
+      },
+      googleWords: false,
     });
   });
 

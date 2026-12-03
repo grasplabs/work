@@ -148,8 +148,16 @@ const mayRead = (
   }
 };
 
-/** The error a connector's failure stands for. */
-const failureError = ({ code, retryAfterSeconds }: SyncFailure): Error => {
+/**
+ * The error a connector's failure stands for, with the provider's reason
+ * in its details where it named one, for core's log of it.
+ */
+const failureError = ({
+  code,
+  retryAfterSeconds,
+  reason,
+}: SyncFailure): Error => {
+  const named = reason === undefined ? undefined : { reason };
   switch (code) {
     case "restart": {
       return syncErrors.create("sync.restart");
@@ -158,15 +166,15 @@ const failureError = ({ code, retryAfterSeconds }: SyncFailure): Error => {
       return syncErrors.create(
         "sync.throttled",
         retryAfterSeconds === undefined
-          ? undefined
-          : { retryAfterMs: retryAfterSeconds * 1000 }
+          ? named
+          : { retryAfterMs: retryAfterSeconds * 1000, ...named }
       );
     }
     case "inactive": {
-      return syncErrors.create("sync.inactive");
+      return syncErrors.create("sync.inactive", named);
     }
     case "failed": {
-      return syncErrors.create("sync.provider_failed");
+      return syncErrors.create("sync.provider_failed", named);
     }
     default: {
       return code satisfies never;

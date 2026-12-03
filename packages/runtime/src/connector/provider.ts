@@ -88,8 +88,27 @@ export const retryAfterOf = (response: Response): number | undefined => {
     : Math.min(Math.max(seconds, 0), maxRetryAfterSeconds);
 };
 
-/** Providers' error codes and reasons are identifiers, such as `notFound`. */
-const providerErrorCode = /^[A-Za-z][\w.]{0,63}$/u;
+/**
+ * Providers' error codes and reasons are identifiers, such as `notFound`
+ * or `accessNotConfigured`: never their words, which can repeat what was
+ * sent. No Zod here: it would load in every connector's isolate.
+ */
+export const providerReason = /^[A-Za-z][\w.]{0,63}$/u;
+
+/** `value` if it is a provider's code or reason (`providerReason`). */
+const reasonOr = (value: unknown): string | undefined =>
+  typeof value === "string" && providerReason.test(value) ? value : undefined;
+
+/**
+ * The provider's reason `holder` carries as its `reason` (an error's
+ * details, a refusal's data), if it is one: for a log of the failure.
+ */
+export const providerReasonIn = (holder: unknown): string | undefined =>
+  reasonOr(
+    typeof holder === "object" && holder !== null
+      ? Reflect.get(holder, "reason")
+      : undefined
+  );
 
 /**
  * The error connect's egress's own answer stands for. A refused request
@@ -145,11 +164,8 @@ const failureOf = async (
   const retryAfterSeconds = retryAfterOf(response);
   let code: string | undefined;
   try {
-    code = errorCodeOf(await response.json());
+    code = reasonOr(errorCodeOf(await response.json()));
   } catch {
-    code = undefined;
-  }
-  if (code !== undefined && !providerErrorCode.test(code)) {
     code = undefined;
   }
   const named = code === undefined ? "" : ` (${code})`;
@@ -167,6 +183,7 @@ const failureOf = async (
         code: "throttled",
         retryAfterSeconds: retryAfterSeconds ?? defaultRetryAfterSeconds,
         notPerformed: true,
+        reason: code,
       }
     );
   }
@@ -176,26 +193,31 @@ const failureOf = async (
       ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
       notPerformed: !isWrite(method),
       outcomeUnknown: isWrite(method),
+      reason: code,
     });
   }
   if (status === 401 || status === 403) {
     return new ToolError(`${name} refused access${named}`, {
       code: "access_denied",
+      reason: code,
     });
   }
   if (status === 404) {
     return new ToolError(`${name} has no such item${named}`, {
       code: "not_found",
+      reason: code,
     });
   }
   if (invalidStatuses.includes(status)) {
     return new ToolError(`${name} refused the request${named}`, {
       code: invalidCode,
+      reason: code,
     });
   }
   return new ToolError(`${name} answered ${status}${named}`, {
     code: "failed",
     outcomeUnknown: status >= 500 && isWrite(method),
+    reason: code,
   });
 };
 

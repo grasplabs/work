@@ -116,11 +116,16 @@ export const invalidCode: ToolErrorCode = "invalid";
  * sets it for each of those answers to a write. Connect then never sends
  * the call again under its key, and never passes the error off as the
  * action's failure. An error can't say both.
+ *
+ * `reason` is the provider's own code for refusing (`accessNotConfigured`),
+ * as `providerFetch` read it (`providerReason`): for connect's and
+ * core's logs of a failed sync or address read, never a caller's details.
  */
 export class ToolError extends Error {
   readonly details: ToolErrorDetails | undefined;
   readonly notPerformed: boolean;
   readonly outcomeUnknown: boolean;
+  readonly reason: string | undefined;
 
   constructor(
     message: string,
@@ -129,9 +134,11 @@ export class ToolError extends Error {
       outcomeUnknown = false,
       code,
       retryAfterSeconds,
+      reason,
     }: Partial<ToolErrorDetails> & {
       notPerformed?: boolean;
       outcomeUnknown?: boolean;
+      reason?: string | undefined;
     } = {}
   ) {
     super(message);
@@ -143,6 +150,7 @@ export class ToolError extends Error {
     this.name = "ToolError";
     this.notPerformed = notPerformed;
     this.outcomeUnknown = outcomeUnknown;
+    this.reason = reason;
     this.details =
       code === undefined
         ? undefined
@@ -606,9 +614,17 @@ export const serveConnector = (
     }
     try {
       return answer(id, await addresses.read());
-    } catch {
-      // Never what the vendor said: its answer may name addresses.
-      return refusal(id, internalError, "The addresses couldn't be read");
+    } catch (error) {
+      // Never what the vendor said: its answer may name addresses. Only
+      // its reason, a code, for connect's log of the failure.
+      return refusal(
+        id,
+        internalError,
+        "The addresses couldn't be read",
+        error instanceof ToolError && error.reason !== undefined
+          ? { reason: error.reason }
+          : undefined
+      );
     }
   };
 

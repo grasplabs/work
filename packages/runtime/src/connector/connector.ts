@@ -212,7 +212,13 @@ export type {
   TenantKind,
 } from "./sign-in.ts";
 export { jsonSchemaOf } from "../common/json-schema.ts";
-export { jsonBody, providerFetch, retryAfterOf, segment } from "./provider.ts";
+export {
+  jsonBody,
+  providerFetch,
+  providerReasonIn,
+  retryAfterOf,
+  segment,
+} from "./provider.ts";
 export {
   classByRules,
   isJsonArray,
