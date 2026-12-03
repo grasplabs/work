@@ -423,6 +423,23 @@ export default defineConfig({
         rules: { "grasp/object-own-env": "error" },
       },
       {
+        // Module scope is shared by every request and Durable Object of an
+        // isolate: it holds plain data only, never what one request or
+        // object made and another could await or use.
+        files: [
+          "apps/core/src/**",
+          "apps/connect/src/**",
+          "apps/gateway/src/**",
+          "apps/router/src/**",
+          "packages/brain-next/src/**",
+          "packages/chat/src/**",
+          "packages/embed/src/**",
+          "packages/shared/src/**",
+          "packages/workerflow/src/**",
+        ],
+        rules: { "grasp/no-shared-io": "error" },
+      },
+      {
         // The admin's side reaches the deploy pipeline only through its
         // interface (apps/admin/src/deployer.ts) and the contract
         // (@grasp-os/shared/deployer), so the pipeline can move out whole.

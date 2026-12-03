@@ -14,7 +14,7 @@ import {
 // What the gateway recorded after each response (src/model-usage.ts), read
 // from core's D1 as the spend overview reads it. The gateway records in
 // the background, after the answer: a test that reads what a call it just
-// made recorded waits for it (`recordedUsage`).
+// made recorded waits for it (`recordedUsage`, `answersRecorded`).
 
 /** Whose usage a sum counts: whose key, and for whom. */
 export interface UsageFilter {
@@ -75,6 +75,35 @@ export const recordedUsage = async (
     },
     { timeout: 5000, interval: 20 }
   );
+
+/** How many usage rows core holds, every credential's, of every month. */
+export const usageRowCount = async (): Promise<number> => {
+  const [row] = await drizzle(env.DB)
+    .select({ count: sql<number>`count(*)` })
+    .from(modelUsage);
+  return row?.count ?? 0;
+};
+
+/**
+ * Once the gateway recorded every answer `provider` gave
+ * (model-provider.ts): one usage row each, in the background after the
+ * answer, on top of those core held as the provider started.
+ */
+export const answersRecorded = async (provider: {
+  readonly answered: () => number;
+  readonly usageBefore: number;
+}): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      const count = await usageRowCount();
+      const expected = provider.usageBefore + provider.answered();
+      if (count < expected) {
+        throw new Error(`${String(count)} of ${String(expected)} recorded`);
+      }
+    },
+    { timeout: 5000, interval: 20 }
+  );
+};
 
 /** How each provider's requests fared last, by whose key. */
 export const providerHealthRows = async () =>

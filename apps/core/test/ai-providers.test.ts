@@ -44,7 +44,6 @@ import { z } from "zod";
 import { usableModels } from "../src/ai-model-choice.ts";
 import { modelUsage } from "../src/db/core/schema.ts";
 import { graspAiMonth, monthSpend, spendMonth } from "../src/model-spend.ts";
-import { usageRecorded } from "../src/model-usage.ts";
 import { modelFailureOf, models, modelSettings } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
@@ -60,7 +59,7 @@ import { mockIdp } from "./idp.ts";
 import { holdAlarm } from "./interview-link.ts";
 import { teamsMade } from "./members-teams.ts";
 import type { Answer } from "./model-provider.ts";
-import { recordedUsage, usageRows } from "./model-usage.ts";
+import { recordedUsage } from "./model-usage.ts";
 import { agree, fact, mapped, team } from "./onboarding-team.ts";
 import { streamParts, streamText } from "./provider-streams.ts";
 import {
@@ -1892,10 +1891,8 @@ describe("AI providers", { timeout: 60_000 }, () => {
 
       const answer = await call.promise;
       const [event] = await auditedFor(trigger.userId, 1);
-      // Written in the background after its audit event: once it is, all
-      // there is.
-      await usageRecorded();
-      const rows = await usageRows(spendMonth(env), {
+      // Written in the background after its audit event.
+      const rows = await recordedUsage(spendMonth(env), 1, {
         personId: trigger.userId,
       });
       expect({

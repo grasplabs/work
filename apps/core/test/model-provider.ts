@@ -20,6 +20,7 @@ import { orgSettings } from "../src/db/core/schema.ts";
 import { bridgeUrl, compatibleHost } from "./ai-providers-fake.ts";
 import type { BridgeCommand, BridgedRequest } from "./ai-providers-fake.ts";
 import { relabelled } from "./drawing-labels.ts";
+import { usageRowCount } from "./model-usage.ts";
 import { eventsFor, sse } from "./provider-streams.ts";
 import type { ProviderReply } from "./provider-streams.ts";
 import { testBinding } from "./test-env.ts";
@@ -63,15 +64,18 @@ const command = async (
   await response.body?.cancel();
 };
 
-/** Answers the bridged request `id`, which asked at `path`, with `reply`. */
-const answerWith = async (
+/**
+ * Answers the bridged request `id`, which asked at `path`, with `reply`:
+ * whether that was an answer, rather than a refusal or none.
+ */
+const answerOrNot = async (
   id: string,
   path: string,
   reply: ProviderReply
-): Promise<void> => {
+): Promise<boolean> => {
   if ("hang" in reply) {
     // No answer: the request waits until its caller goes away.
-    return;
+    return false;
   }
   if ("status" in reply) {
     // As Anthropic words it; pi quotes OpenAI's inner `error` the same way.
@@ -88,12 +92,12 @@ const answerWith = async (
         },
       },
     ]);
-    return;
+    return false;
   }
   const events = eventsFor(path, reply);
   if (events === undefined) {
     await command(id, [{ status: 404, body: { error: "No such route" } }]);
-    return;
+    return false;
   }
   const decoder = new TextDecoder();
   let pending: BridgeCommand[] = [{ open: {} }];
@@ -122,6 +126,7 @@ const answerWith = async (
   pending.push(...(text === "" ? [] : [{ write: text }]), { end: true });
   text = "";
   await flush();
+  return true;
 };
 
 /** What a look at the bridge finds: new requests, and those gone. */
@@ -144,6 +149,12 @@ const pollMs = 10;
 
 /** The bridges still looking, stopped when the next starts or the file ends. */
 const running = new Set<() => void>();
+
+/** The provider started last (`answeringProvider`): the one answering now, if any. */
+let latest: FakeProvider | undefined;
+
+/** The provider started last, which answers until another starts. */
+export const latestProvider = (): FakeProvider | undefined => latest;
 
 /**
  * Stops every bridge still looking: when a provider starts
@@ -346,6 +357,14 @@ export interface FakeProvider {
   titleReplies: ProviderReply[];
   /** Every request for a chat's title that reached it, oldest first. */
   titles: SentRequest[];
+  /**
+   * How many of the requests that reached it it answered, rather than
+   * refused: the gateway records each as one usage row, in the background
+   * after the answer (model-usage.ts, `answersRecorded`).
+   */
+  answered: () => number;
+  /** How many usage rows core held as it started. */
+  usageBefore: number;
 }
 
 /**
@@ -408,6 +427,17 @@ export const answeringProvider = async (
     state.stopped = true;
   };
   running.add(stop);
+  const usageBefore = await usageRowCount();
+  let answered = 0;
+  const answerWith = async (
+    id: string,
+    path: string,
+    reply: ProviderReply
+  ): Promise<void> => {
+    if (await answerOrNot(id, path, reply)) {
+      answered += 1;
+    }
+  };
   const answer = async (taken: BridgedRequest): Promise<void> => {
     let body: unknown = undefined;
     try {
@@ -524,7 +554,7 @@ export const answeringProvider = async (
   for (const each of [key, ...platformKeys]) {
     void look(each);
   }
-  return {
+  latest = {
     key,
     models,
     requests,
@@ -532,7 +562,10 @@ export const answeringProvider = async (
     analyses,
     titleReplies,
     titles,
+    answered: () => answered,
+    usageBefore,
   };
+  return latest;
 };
 
 /**

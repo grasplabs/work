@@ -10,7 +10,6 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { z } from "zod";
 
-import { usageRecorded } from "../src/model-usage.ts";
 import { searchedSections, transcriptOf } from "./brain-stub-model.ts";
 import type { StubTurn, TranscriptPart } from "./brain-stub-model.ts";
 import {
@@ -28,8 +27,9 @@ import type {
 } from "./fixtures/brain-corpus.ts";
 import { brainAdmissionProbes, brainTasks } from "./fixtures/brain-tasks.ts";
 import type { BrainSplit, BrainTask } from "./fixtures/brain-tasks.ts";
+import { latestProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
-import { spentMicros } from "./model-usage.ts";
+import { answersRecorded, spentMicros } from "./model-usage.ts";
 
 /** The most characters of sources the full-context arm hands the model. */
 const fullContextChars = 60_000;
@@ -123,12 +123,15 @@ export const sealedDigest = async (): Promise<string> => {
 export const brainBudgetMonth = "2400-01";
 
 /**
- * What the run's model calls cost, in micros, once the gateway's records
- * of them, written in the background after each answer
- * (src/model-usage.ts, `usageRecorded`), are written.
+ * What the run's model calls cost, in micros, once the gateway recorded
+ * every answer of the provider answering now (model-usage.ts,
+ * `answersRecorded`): it writes each in the background after the answer.
  */
 export const charged = async (): Promise<number> => {
-  await usageRecorded();
+  const provider = latestProvider();
+  if (provider !== undefined) {
+    await answersRecorded(provider);
+  }
   return await spentMicros(brainBudgetMonth);
 };
 
