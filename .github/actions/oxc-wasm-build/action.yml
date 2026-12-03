@@ -37,11 +37,10 @@ runs:
   using: composite
   steps:
     # Node.js alone, for glue.ts: nothing is installed.
-    - uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version-file: .node-version
-        cache: false
-        run-install: false
+        package-manager-cache: false
     # The release pin.json names, once its glue is this tree's.
     - id: pin
       shell: bash
