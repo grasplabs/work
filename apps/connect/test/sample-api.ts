@@ -152,11 +152,12 @@ export const fakeSampleApi = () => {
   };
   /**
    * The held reads, in the order they arrived: a test answers one by
-   * setting its status and headers. Plain values, which the request's
-   * context looks for, since neither a response nor a promise's resolver
-   * made in a test can be used in another request's context.
+   * setting its status and headers, and its body if it gives one. Plain
+   * values, which the request's context looks for, since neither a
+   * response nor a promise's resolver made in a test can be used in
+   * another request's context.
    */
-  const held: { answer?: ResponseInit }[] = [];
+  const held: { answer?: ResponseInit; body?: string }[] = [];
   beforeEach(() => {
     counters.rateLimited = 0;
     counters.written = 0;
@@ -169,13 +170,13 @@ export const fakeSampleApi = () => {
     const isWrite = method === "POST" && isItems;
     if (method === "GET" && isItems && counters.holdingReads > 0) {
       counters.holdingReads -= 1;
-      const read: { answer?: ResponseInit } = {};
+      const read: { answer?: ResponseInit; body?: string } = {};
       held.push(read);
       while (read.answer === undefined) {
         // oxlint-disable-next-line no-await-in-loop -- waits for the test
         await scheduler.wait(heldPollMs);
       }
-      return new Response(null, read.answer);
+      return new Response(read.body ?? null, read.answer);
     }
     if (isWrite && counters.rateLimited > 0) {
       counters.rateLimited -= 1;

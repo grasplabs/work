@@ -10,58 +10,53 @@ import type { NativeConnector } from "./bundled-connectors.ts";
 // (connectors.ts). Each loaded isolate has an empty env, limits the
 // runtime enforces per call, and no network of its own.
 //
-// One isolate per person per connector build, kept by the Worker Loader:
-// every call a person makes of a connector, through any of their accounts
-// of it, runs in that person's isolate, and no one else's does. A shared
-// connection, which no one person owns, has an isolate of its own. A sign-
-// in's read, on no connection yet, gets a fresh one. A fresh isolate for
-// every call cost a billed Dynamic Worker each: one per sync page, and
-// every source is read every couple of minutes. The Loader bills a kept
-// isolate once a day for its name: one a day for each person (and shared
-// connection) using a connector that day. The name is `quietLoader`'s
-// `kept`: the connector and its owner (`isolateOwnerOf`), the content hash
-// of every module (the connector's code and the wrapper below), and a
-// digest of the settings. A warm isolate keeps serving the code it started
-// with under an unchanged name, so the name covers everything the Loader
-// is handed. Loader names are private to the calling script, and each
-// organization has its own connect, so nothing is shared across
-// organizations.
+// One isolate per connector build for the organization, kept by the
+// Worker Loader and shared by every call of that connector: every person,
+// every connection, every sync page, tool call, event poll and sign-in
+// read. A fresh isolate for every call cost a billed Dynamic Worker each:
+// one per sync page, and every source is read every couple of minutes.
+// The Loader bills a kept isolate once a day for its name, so this is one
+// a day for each connector build in use. The name is `quietLoader`'s
+// `kept`: the connector, the content hash of every module (the connector's
+// code and the wrapper below), and a digest of the settings and the quiet
+// wrapper. A warm isolate keeps serving the code it started with under an
+// unchanged name, so a new build or new settings never reach old code.
+// Loader names are private to the calling script, and each organization
+// has its own connect, so nothing is shared across organizations.
 //
-// Threat model of the kept isolate:
+// Threat model of the shared isolate:
 //
-// - People are kept apart by the isolate itself: no two people's calls
-//   share one, so nothing of one person's call can reach another's,
-//   whatever the connector's code does, and one person's call that takes
-//   its isolate down (its CPU or memory limit) fails only that person's
-//   calls beside it.
-// - The token never enters it. The isolate has no `globalOutbound`
-//   (`null`), so the runtime refuses its own `fetch` and sockets: a socket
-//   is refused by the runtime with no log line of connect's. Each call
-//   hands it the call's egress handler as an argument (`serve`), whose
-//   props in connect carry the call's token, routes and expiry. The
-//   isolate's `fetch` goes to the egress of the call whose code runs
-//   (`AsyncLocalStorage`), and nowhere outside a call, so calls running
-//   side by side each reach their own.
+// - Nothing person-specific lives in it. Its env is empty, its name holds
+//   no person or connection, and it has no network of its own
+//   (`globalOutbound: null`): the runtime refuses its own `fetch` and
+//   sockets, a socket with no log line of connect's. A call's token,
+//   routes, expiry, person and connection reach it only with that call:
+//   connect hands each call its egress handler as an argument (`serve`),
+//   whose props, in connect, hold them, and the call's request carries its
+//   input. The isolate's `fetch` goes to the egress of the call whose code
+//   runs (`AsyncLocalStorage`), and nowhere outside a call, so calls of
+//   different people running side by side each reach their own, and the
+//   egress adds the token outside the isolate.
 // - Nothing of a call outlives it. An egress kept past its call is dead:
 //   the runtime refuses I/O for another request ("Cannot perform I/O on
 //   behalf of a different request", measured on Cloudflare), and its props
 //   expire with the call. A call's async context can't be entered from
 //   another call either ("Cannot call this AsyncLocalStorage bound
 //   function outside of the request in which it was created").
-// - What is given up is fresh memory per call: one person's calls share
-//   the isolate's module state, across their accounts of the connector
-//   too. What one call could leave there is that person's own data, which
-//   they can read anyway; that it stays out is held by two tools: lint
-//   rule grasp/no-module-state over our connector code, its runtime, kit
-//   and what they import, and a scan of the built bundles, libraries
-//   included (apps/connect/connector-state.test.ts), whose list names the
-//   state found and why it holds nothing of a call's. The intrinsic
-//   prototypes are frozen before any connector code runs (`egressSource`),
-//   so a call can't change a built-in for the next; all but
-//   `Error.prototype`, whose `name` both our `ToolError` and zod set on
-//   their own instances, which a frozen one refuses. A connector someone
-//   else wrote gets an isolate per connection instead (GRA-1378, not built
-//   yet), its egress handed in per call the same way.
+// - What is given up is fresh memory per call: every call of a connector
+//   in the organization, every person's, shares the isolate's module
+//   state. That is safe only while the code that runs here keeps nothing
+//   of a call there, which is held by construction, not by review: lint
+//   rule grasp/no-module-state refuses module-scope state in our connector
+//   code, its runtime, kit and what they import, and a scan of the built
+//   bundles, libraries included (apps/connect/connector-state.test.ts),
+//   fails on any state but what its list names with why it holds nothing
+//   of a call's. The intrinsic prototypes are frozen before any connector
+//   code runs (`egressSource`), so a call can't change a built-in for the
+//   next; all but `Error.prototype`, whose `name` both our `ToolError` and
+//   zod set on their own instances, which a frozen one refuses. Only our
+//   own connectors run here: no code a person or an agent wrote is kept or
+//   run as a connector (mcp-connectors.ts, GRA-2325).
 // - Limits stay per call. That rests on measurements on Cloudflare:
 //   `cpuMs` and `subRequests` apply per invocation, and each `serve` is
 //   one; requests through the egress argument count as the call's
@@ -69,19 +64,17 @@ import type { NativeConnector } from "./bundled-connectors.ts";
 //   the next call had three again). Each response's size is the egress's
 //   to cap, per request, and each answer's connect's MCP client's, per
 //   call. Off Cloudflare the Loader enforces neither limit, as before.
-// - A stuck call holds only its person's calls. A call waiting on I/O
+// - Calls share the isolate's thread and memory. A call waiting on I/O
 //   holds nothing: connect gives up on it at its deadline
 //   (`callTimeoutMs`) and its egress closes with the call. A call spinning
-//   on the CPU holds the isolate's one thread, so that person's other
-//   calls of the connector wait, for at most its CPU limit (`cpuMs`, ten
-//   seconds).
-// - A call stopped by its CPU or memory limit takes its isolate down, and
-//   the same person's calls running beside it can fail with it.
-//   (Measured on Cloudflare at a CPU kill: the next call started a fresh
-//   isolate, and calls waiting on I/O then finished; nothing promises
-//   that, and a memory kill wasn't measured.) A call that throws leaves
-//   the isolate as it was, and the `fetch` the wrapper puts in place can't
-//   be replaced.
+//   on the CPU holds the thread, so the connector's other calls wait, for
+//   at most its CPU limit (`cpuMs`, ten seconds).
+// - A call stopped by its CPU or memory limit takes the isolate down, and
+//   the calls running beside it, anyone's, can fail with it. (Measured on
+//   Cloudflare at a CPU kill: the next call started a fresh isolate, and
+//   calls waiting on I/O then finished; nothing promises that, and a
+//   memory kill wasn't measured.) A call that throws leaves the isolate as
+//   it was, and the `fetch` the wrapper puts in place can't be replaced.
 //
 // Whatever the connector logs stays in it (GRA-940): it is loaded through
 // `quietLoader`, whose quiet module silences its console before any of its
@@ -234,52 +227,25 @@ const isServing = (entry: unknown): entry is ServingEntrypoint =>
 /** One MCP request of a connector, answered with the call's egress. */
 type ConnectorServe = (request: Request, egress: Fetcher) => Promise<Response>;
 
-/** What `isolateOwnerOf` reads of a connection. */
-interface OwnedConnection {
-  id: string;
-  scope: "personal" | "shared";
-  ownerUserId: string | null;
-}
-
-/**
- * Whose isolate a connection's calls run in: its person's, for a personal
- * connection (all their accounts of the connector), or the connection's
- * own, for a shared one, which no one person owns.
- */
-export const isolateOwnerOf = ({
-  id,
-  scope,
-  ownerUserId,
-}: OwnedConnection): string =>
-  scope === "personal" && ownerUserId !== null
-    ? `person:${ownerUserId}`
-    : `connection:${id}`;
-
 /**
  * The MCP requests of one call of `connector`, each answered with the
- * egress it is handed as the call's one way out: in the isolate kept for
- * `owner` (`isolateOwnerOf`), or in a fresh one of the call's own with
- * `null` (a sign-in's read, on no connection yet). A connector someone
- * else wrote would be kept per connection instead.
+ * egress it is handed as the call's one way out, in the connector's
+ * isolate: one for the organization, which every call of it shares.
  */
 export const connectorIsolate = (
   loader: WorkerLoader,
-  connector: NativeConnector,
-  owner: string | null
+  connector: NativeConnector
 ): ConnectorServe => {
   let entry: ServingEntrypoint | undefined;
   const entryOf = async (): Promise<ServingEntrypoint> => {
-    const quiet = quietLoader(loader);
-    const stub =
-      owner === null
-        ? quiet.get(null, () => ({ ...serving, ...modulesOf(connector) }))
-        : quiet.kept(
-            `connector:${connector.manifest.name}:${owner}`,
-            await contentHashOf(connector),
-            serving,
-            async () => await Promise.resolve(modulesOf(connector))
-          );
-    const found: unknown = stub.getEntrypoint();
+    const found: unknown = quietLoader(loader)
+      .kept(
+        `connector:${connector.manifest.name}`,
+        await contentHashOf(connector),
+        serving,
+        async () => await Promise.resolve(modulesOf(connector))
+      )
+      .getEntrypoint();
     if (!isServing(found)) {
       throw new TypeError("A connector's isolate serves no calls.");
     }
