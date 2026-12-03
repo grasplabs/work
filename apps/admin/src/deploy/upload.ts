@@ -161,21 +161,43 @@ export const durableObjectCodeUpdate = {
 } as const;
 
 /**
- * The subrequests one invocation of a client's Worker may make. A tab's
- * connection to core (`/rpc`) is one invocation for as long as the tab is
- * open, and every D1 query and object call its calls and pushes make
- * counts towards it. Cloudflare's default is 10,000: a tab in steady use
- * (a call every 2 s at about 5 subrequests each, and a session reading of
- * 4 queries every 5 s while it is in use, about 3.3 a second) reaches it
- * in under an hour, after which every call it makes fails. At 1,000,000 a
- * tab in that use lasts about 84 hours of it, more than a working week;
- * Workers Paid allows up to 10,000,000. One limit for every Worker of the
- * client: an invocation of connect's never comes near it.
+ * What one invocation of each of a client's Workers may use.
+ *
+ * Subrequests: a tab's connection to core (`/rpc`) is one invocation for
+ * as long as the tab is open, and every D1 query and object call its calls
+ * and pushes make counts towards it. Cloudflare's default is 10,000: a tab
+ * in steady use (a call every 2 s at about 5 subrequests each, and a
+ * session reading of 4 queries every 5 s while it is in use, about 3.3 a
+ * second) reaches it in under an hour, after which every call it makes
+ * fails. At 1,000,000 a tab in that use lasts about 84 hours of it, more
+ * than a working week; Workers Paid allows up to 10,000,000. Connect's
+ * invocations never come near it.
+ *
+ * CPU, core's alone: that one invocation's CPU adds up over the tab's
+ * whole life, its every message's, towards the cap (Cloudflare resets it
+ * per message only for a Durable Object; measured on a throwaway Workers
+ * for Platforms Worker in December 2026, a socket died at the cap it was
+ * given, 30, 60 or 90 s). A tab on staging used 131 ms of CPU per 153 s
+ * of connection, so the default 30 s ends its connection after about ten
+ * hours of being open; 90 s gives about 29, a whole day's tab with a fifth
+ * to spare. Past it the page connects again by itself (apps/web
+ * core-connection.ts), as after any dropped connection. The cap is the
+ * Worker's, for every invocation of core and every event of its Durable
+ * Objects: what one runaway or hostile request can burn goes from 30 s to
+ * 90 s of CPU, $0.0018 at $0.02 a million CPU ms. What a person can make
+ * core run is bounded far below it where it runs: App code, builds and
+ * code runs in isolates of their own with their own CPU limits
+ * (`platformLimits`), and an App's page requests by their rate
+ * (`pageLimits.requests`). Connect keeps
+ * Cloudflare's default 30 s: none of its invocations lives long.
  */
-export const workerLimits = { subrequests: 1_000_000 } as const;
+export const workerLimits = {
+  core: { subrequests: 1_000_000, cpu_ms: 90_000 },
+  connect: { subrequests: 1_000_000 },
+} as const;
 
 /**
- * What `worker` of `manifest` is uploaded as, `bindings` rendered already:
+ * What `worker` of `manifest`, the client's `app`, is uploaded as, `bindings` rendered already:
  * a placed client's, mapped onto its inventory (src/hosting/inventory.ts),
  * its mail locked (`lockMailSender`). Its metadata on the release's
  * compatibility date and flags, `vars` added as JSON bindings, `secrets`
@@ -190,6 +212,7 @@ export const workerLimits = { subrequests: 1_000_000 } as const;
 export const renderedWorkerUpload = (
   store: ReleaseStore,
   manifest: ReleaseManifest,
+  app: keyof typeof workerLimits,
   worker: WorkerEntry,
   bindings: readonly Record<string, unknown>[],
   vars: Readonly<Record<string, unknown>>,
@@ -220,7 +243,7 @@ export const renderedWorkerUpload = (
     ],
     observability: worker.observability,
     code_update_strategy: durableObjectCodeUpdate,
-    limits: workerLimits,
+    limits: workerLimits[app],
     ...(worker.assets === undefined
       ? {}
       : { assets: { config: worker.assets.config } }),

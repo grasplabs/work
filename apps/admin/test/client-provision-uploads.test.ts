@@ -1424,7 +1424,7 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("lets a deploy's busy Durable Objects finish on their code, and a long-lived connection make its subrequests, in every upload of core and connect, a rotation's again too", async () => {
+  it("lets a deploy's busy Durable Objects finish on their code, a long-lived connection make its subrequests, and core's last a day of CPU, in every upload, a rotation's again too", async () => {
     const manifest = await importRelease();
     const { account, clientId, held } = await setUp(manifest);
     await expect(failing(held, unbound)).resolves.toMatchObject({
@@ -1447,16 +1447,18 @@ describe("provisioning a placed client", () => {
         })
       );
 
-    const deferred = {
-      codeUpdate: { mode: "deferred", max_delay: 900 },
-      limits: { subrequests: 1_000_000 },
+    const codeUpdate = { mode: "deferred", max_delay: 900 };
+    const ofCore = {
+      codeUpdate,
+      limits: { subrequests: 1_000_000, cpu_ms: 90_000 },
     };
+    const ofConnect = { codeUpdate, limits: { subrequests: 1_000_000 } };
     expect({
       core: strategiesOf(core),
       connect: strategiesOf(connect),
     }).toStrictEqual({
-      core: [deferred, deferred],
-      connect: [deferred, deferred],
+      core: [ofCore, ofCore],
+      connect: [ofConnect, ofConnect],
     });
   });
 

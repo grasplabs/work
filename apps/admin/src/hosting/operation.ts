@@ -2625,6 +2625,7 @@ const upload = async (
   const prepared = renderedWorkerUpload(
     store,
     manifest,
+    app,
     worker,
     rendered.bindings,
     vars,
