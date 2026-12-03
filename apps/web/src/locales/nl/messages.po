@@ -10938,8 +10938,8 @@ msgid "Look for overdue invoices and say which."
 msgstr "Zoek achterstallige facturen en zeg welke."
 
 #: src/connections/descriptions.ts
-msgid "Look into the errors your apps report to Sentry."
-msgstr "Bekijk de fouten die je apps aan Sentry melden."
+msgid "Look into the errors your software reports to Sentry."
+msgstr "Bekijk de fouten die je software aan Sentry meldt."
 
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"

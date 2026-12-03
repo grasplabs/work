@@ -87,9 +87,9 @@ const shownAs = (
  * The release's suites (`suiteRecords`), as their connectors declare them:
  * by title, as their manifests show them (`shownAs`), and the host of
  * their sign-in's authorization endpoint. They carry no description: the
- * web words them in each of its languages, by their ids. The suite that reaches the most comes first (the most
- * tools, then by provider), so the order is the connectors' to say and
- * not the release's file order.
+ * web words them in each of its languages, by their ids. The suite that
+ * reaches the most comes first (the most tools, then by provider), so the
+ * order is the connectors' to say and not the release's file order.
  */
 const nativeEntries = (): CatalogEntry[] =>
   suiteRecords()

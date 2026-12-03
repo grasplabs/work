@@ -48,8 +48,8 @@ const ownDescriptions: Readonly<
       english: "Search, read and write pages and databases in Notion.",
     },
     sentry: {
-      words: msg`Look into the errors your apps report to Sentry.`,
-      english: "Look into the errors your apps report to Sentry.",
+      words: msg`Look into the errors your software reports to Sentry.`,
+      english: "Look into the errors your software reports to Sentry.",
     },
   },
 };

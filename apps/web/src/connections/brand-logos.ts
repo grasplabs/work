@@ -74,13 +74,13 @@ export const MicrosoftLogo: IconData = brandMark(
 );
 
 // The built-ins that serve their vendor's MCP server. Linear's and
-// Sentry's from Simple Icons (CC0), each on its own 24 grid: Linear in its
-// published colour, Sentry's dark purple following the ink, as it would
-// vanish on a dark ground. Notion's from public/logos/notion.svg (the
-// gilbarbara/logos set, CC0, as the sources step draws it), its 256 by 268
-// grid centred: its white page and black ink, as Notion draws itself on
-// any ground.
+// Sentry's each on its own 24 grid: Linear in its published colour,
+// Sentry's dark purple following the ink, as it would vanish on a dark
+// ground. Notion's two-colour mark is the one the sources step draws, its
+// 256 by 268 grid centred: its white page and black ink, as Notion draws
+// itself on any ground.
 
+// Source: Simple Icons 16.36.0, linear.svg (CC0); in its published colour.
 /** Linear. */
 export const LinearLogo: IconData = brandMark("scale(1)", [
   {
@@ -89,6 +89,7 @@ export const LinearLogo: IconData = brandMark("scale(1)", [
   },
 ]);
 
+// Source: Simple Icons 16.36.0, sentry.svg (CC0); follows the ink.
 /** Sentry. */
 export const SentryLogo: IconData = brandMark("scale(1)", [
   {
@@ -97,6 +98,8 @@ export const SentryLogo: IconData = brandMark("scale(1)", [
   },
 ]);
 
+// Source: apps/web/public/logos/notion.svg (the gilbarbara/logos set, CC0),
+// as the sources step draws it; its own two colours.
 /** Notion. */
 export const NotionLogo: IconData = brandMark(
   "translate(1.02 0.5) scale(0.0858)",

@@ -7966,7 +7966,7 @@ msgstr "Busca lo último que se acordó con ellos y lo que sigue pendiente."
 
 #: src/connections/descriptions.ts
 msgid "Find, create and update issues and projects in Linear."
-msgstr "Busca, crea y actualiza issues y proyectos en Linear."
+msgstr "Busca, crea y actualiza incidencias y proyectos en Linear."
 
 #: src/agents/agent-templates.ts
 msgid "Finds overdue invoices and drafts friendly reminders."
@@ -10938,8 +10938,8 @@ msgid "Look for overdue invoices and say which."
 msgstr "Busca facturas vencidas y di cuáles."
 
 #: src/connections/descriptions.ts
-msgid "Look into the errors your apps report to Sentry."
-msgstr "Revisa los errores que tus apps envían a Sentry."
+msgid "Look into the errors your software reports to Sentry."
+msgstr "Revisa los errores que tu software envía a Sentry."
 
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
