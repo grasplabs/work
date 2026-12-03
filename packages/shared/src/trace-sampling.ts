@@ -19,12 +19,16 @@
  * request), so every error and exception a Worker logs is kept.
  *
  * Staging traces every request: it is where Grasp debugs. Production
- * traces one in a hundred.
+ * traces one in ten: before launch, traces are how a failure gets
+ * diagnosed, and a failure seen ten times then has about a 65% chance
+ * (1 - 0.9^10) that one of them is traced, against about 10% at one in a
+ * hundred, while still cutting traces by 90%. Lower it once production's
+ * volume makes the bill matter.
  */
 import type { Stage } from "./names.ts";
 
 const rates: Readonly<Record<Stage, number>> = {
-  production: 0.01,
+  production: 0.1,
   staging: 1,
 };
 

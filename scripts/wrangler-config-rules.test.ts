@@ -206,7 +206,7 @@ const router = (overrides: { production?: object; staging?: object } = {}) =>
   JSON.stringify({
     name: "grasp-router",
     vars: { STAGE: "production" },
-    observability: tracing(0.01),
+    observability: tracing(0.1),
     routes: productionRoutes,
     ratelimits: [{ name: "A", namespace_id: "1001" }],
     dispatch_namespaces: [
@@ -241,7 +241,7 @@ const gateway = (routing?: object) =>
   JSON.stringify({
     name: "grasp-connect-gateway",
     vars: { STAGE: "production" },
-    observability: tracing(0.01),
+    observability: tracing(0.1),
     ...routing,
     env: {
       staging: {
@@ -284,7 +284,7 @@ describe("platform names", () => {
         JSON.stringify({
           name: "grasp-router",
           vars: { STAGE: "production" },
-          observability: tracing(0.01),
+          observability: tracing(0.1),
           routes: productionRoutes,
         })
       ),
@@ -314,7 +314,7 @@ describe("platform names", () => {
       ),
     }).toStrictEqual({
       production: [
-        `${routerFile}: observability.traces.head_sampling_rate is 1, not 0.01.`,
+        `${routerFile}: observability.traces.head_sampling_rate is 1, not 0.1.`,
       ],
       inherited: [
         `${routerFile} (env staging): observability.traces.head_sampling_rate is undefined, not 1.`,

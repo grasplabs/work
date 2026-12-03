@@ -1503,7 +1503,7 @@ describe("provisioning a placed client", () => {
     // The release's own observability, its traces sampled.
     const inProduction = {
       enabled: true,
-      traces: { head_sampling_rate: 0.01 },
+      traces: { head_sampling_rate: 0.1 },
     };
     const inStaging = { enabled: true, traces: { head_sampling_rate: 1 } };
     expect({
