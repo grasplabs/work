@@ -45,7 +45,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 
 // Events a release's connector declares (MCP's Events extension), as
 // core's clock drives connect to listen for them: each poll runs in a
-// fresh isolate of the connector, held to the event's read action, and
+// connector's isolate, held to the event's read action, and
 // what it answers is kept only once checked. `sample-deals` is a CRM's
 // connector built on the SDK, whose `deal.won` polls its deals;
 // `sample-relay` is the same app's manifest run by code that answers a

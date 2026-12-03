@@ -102,9 +102,18 @@ const contextNow = async (): Promise<Carried> => {
   };
 };
 
-/** What `probe.break` puts in the place of `fetch`, if it can. */
-const broken = async (): Promise<Response> =>
-  await Promise.resolve(new Response("from the broken fetch"));
+/**
+ * An object of the keys a plain object's prototype has, as data: built
+ * from entries, as a literal would take `__proto__` for its prototype.
+ */
+const prototypeKeys = z.strictObject(
+  Object.fromEntries(
+    ["valueOf", "constructor", "toString", "__proto__"].map((key) => [
+      key,
+      z.string(),
+    ])
+  )
+);
 
 export default defineConnector({
   name: "sample",
@@ -413,25 +422,20 @@ export default defineConnector({
       },
     }),
     defineTool({
-      name: "probe.break",
-      description: "Replaces what it can of its isolate's way out, then throws",
-      input: z.strictObject({}),
-      output: z.strictObject({}),
-      readOnly: true,
-      reach: "own",
-      routes: [],
-      run: async () => {
-        try {
-          globalThis.fetch = broken;
-        } catch {
-          // Refused, as it should be: on to the next way.
-        }
-        try {
-          Object.defineProperty(globalThis, "fetch", { value: broken });
-        } catch {
-          // Refused too.
-        }
-        return await Promise.reject(new Error("The probe broke its isolate"));
+      name: "probe.keys",
+      description:
+        "Sends its input and answers it with its provider's answer, keys a plain object's prototype has included: a write, as input naming `to…` reaches people",
+      input: z.strictObject({ value: prototypeKeys }),
+      output: z.strictObject({ input: prototypeKeys, answer: prototypeKeys }),
+      readOnly: false,
+      reach: "others",
+      routes: [{ method: "POST", host: sampleHost, path: "/v1/probe/{case}" }],
+      run: async ({ value }) => {
+        const response = await fetch(`${api}/v1/probe/keys`, {
+          method: "POST",
+        });
+        const answer = prototypeKeys.parse(await response.json());
+        return { output: { input: value, answer } };
       },
     }),
   ],

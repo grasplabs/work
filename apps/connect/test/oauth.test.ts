@@ -638,10 +638,11 @@ describe("whose account", () => {
       );
     const tokens = { accessToken: "access-read" };
     expect({
-      own: await accountAddressesOf(env, google, tokens),
+      own: await accountAddressesOf(env, "user-ada", google, tokens),
       // A config that spreads the suite's, server and all, under its own id.
       another: await accountAddressesOf(
         env,
+        "user-ada",
         { ...google, id: "google-directory" },
         tokens
       ),
@@ -668,7 +669,9 @@ describe("whose account", () => {
         warned.push(line);
       });
       try {
-        await accountAddressesOf(env, google, { accessToken: "access-read" });
+        await accountAddressesOf(env, "user-ada", google, {
+          accessToken: "access-read",
+        });
       } finally {
         spy.mockRestore();
       }

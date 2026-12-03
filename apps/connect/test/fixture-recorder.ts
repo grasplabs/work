@@ -1,7 +1,7 @@
 /**
  * Records a connector's fixtures (GRA-2328) through connect's whole call
  * path: a connection holding a credential, each case of the connector's
- * `fixtures.json` called as a workflow calls it (policy, a fresh isolate,
+ * `fixtures.json` called as a workflow calls it (policy, the person's connector isolate,
  * the egress that adds the credential), and every request that leaves
  * connect captured where it leaves, with the vendor's answer. A live run
  * (fixtures.live.test.ts) lets them through to the vendor itself; its own

@@ -932,7 +932,7 @@ const keepAccount = async (
   // from them as the account's (account-addresses.ts).
   const addresses =
     provider.kind === "oauth" && "accessToken" in kept
-      ? await accountAddressesOf(env, provider, kept)
+      ? await accountAddressesOf(env, person.userId, provider, kept)
       : undefined;
   try {
     // Stored as new when there is nothing to reconnect, or no longer:

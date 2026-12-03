@@ -8,7 +8,7 @@ import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // The Microsoft 365 connector's OneDrive sync (onedrive-sync.ts), through
-// connect's real read (src/sync.ts): a fresh isolate, the egress that adds
+// connect's real read (src/sync.ts): the person's connector isolate, the egress that adds
 // the token and follows a download's redirect without it, and Graph mocked
 // at its host. The ways it can fail come first: a link taken as a reader,
 // readers taken from an earlier read, a shortcut to someone else's file

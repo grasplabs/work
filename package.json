@@ -68,7 +68,6 @@
     "@types/semver": "catalog:",
     "aws4fetch": "catalog:",
     "capnweb": "catalog:",
-    "eslint-scope": "catalog:",
     "fflate": "catalog:",
     "jose": "catalog:",
     "lightningcss": "catalog:",

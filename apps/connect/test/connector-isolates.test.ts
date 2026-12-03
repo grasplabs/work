@@ -1,11 +1,15 @@
 import { manifestMethod } from "@grasp-os/runtime/connector";
+import type { SyncPageRequest } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import type { NativeConnector } from "../src/bundled-connectors.ts";
 import { connectorIsolate } from "../src/connector-isolate.ts";
+import { connections } from "../src/db/schema.ts";
 import { mcpServer } from "../src/mcp.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import { agentFor, callAs, connectWith, outcome } from "./connect.ts";
@@ -13,33 +17,42 @@ import type { Call } from "./connect.ts";
 import { api, connectionTo, egressProps } from "./connectors-harness.ts";
 import { sampleHost } from "./fixtures/sample-connector.ts";
 
-// A native connector runs in one isolate kept by the Worker Loader for
-// every call of it in the organization, every person's
-// (connector-isolate.ts), with each call's egress handed in per call. The
-// ways that could fail come first: every call starting an isolate of its
-// own (a billed Dynamic Worker each); a changed connector build reaching
-// the warm isolate of the old one; one person's call seeing another's
-// token, data or answer, after it or at the same time; a call reaching
-// another call's egress; a call that broke the isolate breaking the next
-// one. The isolates are counted through a stand-in for the Loader, which
-// asks for an isolate's code only when it starts one, and which names the
-// isolate each call reached.
+// The release's connectors run in one isolate per person, kept by the
+// Worker Loader (connector-isolate.ts), with each call's egress handed in
+// per call. The ways that could fail come first: every call starting an
+// isolate of its own (a billed Dynamic Worker each); two people's calls
+// sharing one; one person's calls of two connectors starting two; a new
+// release reaching the warm isolate of the old one; a call reaching
+// another call's egress or token; one person's heavy or stuck call
+// holding another's; a person's heavy calls together holding more memory
+// than an isolate has; data that names a plain object's own keys lost on
+// the way. The isolates are counted through a stand-in for the Loader,
+// which asks for an isolate's code only when it starts one, and which
+// names the isolate each call reached.
 
 /**
- * `env.LOADER`, counting the isolates it starts and naming the isolate
- * each call reached last (the name the Loader was asked for).
+ * `env.LOADER`, counting the isolates it starts (it asks for an isolate's
+ * code only when it starts one) and naming the isolates calls reached
+ * (the names it was asked for: one name, one isolate). A person's isolate
+ * may have started before: their sign-in reads their account's addresses
+ * there.
  */
 const countingStarts = (): {
   loader: WorkerLoader;
   started: () => number;
   reached: () => string | null;
+  isolates: () => number;
 } => {
   let starts = 0;
   let last: string | null = null;
+  const names = new Set<string>();
   return {
     loader: {
       get: (name, getCode) => {
         last = name;
+        if (name !== null) {
+          names.add(name);
+        }
         return env.LOADER.get(name, async () => {
           starts += 1;
           return await getCode();
@@ -53,6 +66,7 @@ const countingStarts = (): {
     },
     started: () => starts,
     reached: () => last,
+    isolates: () => names.size,
   };
 };
 
@@ -101,12 +115,22 @@ const readsHeld = async (count: number, signal: AbortSignal): Promise<void> => {
   }
 };
 
-/** The manifest `connector` answers in its isolate. */
+/** The manifest the sample connector answers in `owner`'s isolate of `connectors`. */
 const manifestFrom = async (
   loader: WorkerLoader,
-  connector: NativeConnector
+  connectors: readonly NativeConnector[],
+  owner: string
 ): Promise<unknown> => {
-  const serve = connectorIsolate(loader, connector);
+  const [connector] = connectors;
+  if (connector === undefined) {
+    throw new Error("No connector to call");
+  }
+  const serve = connectorIsolate(loader, connectors, {
+    connector,
+    owner,
+    heavy: false,
+    timeoutMs: 30_000,
+  });
   const egress = exports.ConnectorEgress({ props: egressProps() });
   return await mcpServer(
     "https://connector.internal/mcp",
@@ -123,67 +147,107 @@ const sampleBuilt = (note: string): NativeConnector => {
   return { ...sample, code: `${sample.code}\n// ${note}\n` };
 };
 
-/** An answer of the sample provider to a read: one item, of `owner`'s. */
-const itemsOf = (owner: string) =>
-  JSON.stringify({ items: [{ id: `${owner}-secret`, subject: owner }] });
+/** Makes `connection` a connection to the connector `server`. */
+const serving = async (connection: Connection, server: string) => {
+  await drizzle(env.DB)
+    .update(connections)
+    .set({ server })
+    .where(eq(connections.id, connection.id));
+};
+
+/** A read of `connection`'s sample-sync file feed, through connect with `loader`. */
+const syncPageWith = async (loader: WorkerLoader, connection: Connection) => {
+  const request: SyncPageRequest = {
+    connectionId: connection.id,
+    feed: "files",
+    place: "own",
+    cursor: null,
+  };
+  return await connectWith({ LOADER: loader }).readSyncPage(request);
+};
+
+/** JSON naming the keys a plain object's prototype has, as data. */
+const keysText =
+  '{"valueOf":"v","constructor":"c","toString":"t","__proto__":"p"}';
+
+/** `value`'s own keys and what each holds, in order. */
+const keysOf = (value: unknown): [string, unknown][] =>
+  typeof value === "object" && value !== null
+    ? Object.entries(Object.getOwnPropertyDescriptors(value)).map(
+        ([key, { value: held }]): [string, unknown] => [key, held]
+      )
+    : [];
 
 /** What a read through connect answered, as data. */
 const answerOf = (result: { output: string }): unknown =>
   z.unknown().parse(JSON.parse(result.output));
 
-describe("a native connector's isolate", { timeout: 60_000 }, () => {
-  it("is one for every person's calls, each read answered with its own data and sent with its own token", async () => {
-    const counting = countingStarts();
-    const people = await Promise.all(
-      ["anna", "ben", "cleo"].map(async () => await connectionTo("sample"))
-    );
-    const mailboxes = ["anna@acme.test", "ben@acme.test", "cleo@acme.test"];
+/** A page of the sample provider's file feed, as JSON text. */
+const feedPage = JSON.stringify({ changes: [], next: "2", more: false });
 
-    // One after the other, so each could find what the one before left.
-    const answers: unknown[] = [];
-    const isolates = new Set<string | null>();
-    for (const [index, connection] of people.entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- one after the other
-      const result = await readWith(
-        counting.loader,
-        connection,
-        mailboxes[index] ?? ""
-      );
-      answers.push(answerOf(result));
-      isolates.add(counting.reached());
-    }
+describe("a person's connector isolate", { timeout: 60_000 }, () => {
+  it("is one for each person: two people's calls reach two, each call sent with its own token", async () => {
+    const counting = countingStarts();
+    const [anna, ben] = await Promise.all([
+      connectionTo("sample"),
+      connectionTo("sample"),
+    ]);
+
+    await readWith(counting.loader, anna, "anna@acme.test");
+    await readWith(counting.loader, anna, "anna@acme.test");
+    const annas = {
+      isolates: counting.isolates(),
+      isolate: counting.reached(),
+    };
+    await readWith(counting.loader, ben, "ben@acme.test");
 
     const tokens = await Promise.all(
-      people.map(async ({ id }) => await accessTokenFor(env, id))
+      [anna, ben].map(async ({ id }) => await accessTokenFor(env, id))
     );
-    // The Loader keeps the connector's isolate for every test that calls
-    // it: at most one is started here.
-    expect(counting.started()).toBeLessThanOrEqual(1);
     expect({
-      isolates: isolates.size,
-      answers,
-      sent: mailboxes.map((mailbox) => credentialsFor(mailbox)),
+      afterAnna: annas.isolates,
+      afterBen: counting.isolates(),
+      apart: annas.isolate !== counting.reached(),
+      anna: credentialsFor("anna@acme.test"),
+      ben: credentialsFor("ben@acme.test"),
     }).toStrictEqual({
-      isolates: 1,
-      answers: mailboxes.map((mailbox) => ({
-        items: [{ id: `${mailbox}/item-1`, subject: "Invoice" }],
-      })),
-      sent: tokens.map((token) => [`Bearer ${token}`]),
+      afterAnna: 1,
+      afterBen: 2,
+      apart: true,
+      anna: [`Bearer ${tokens[0]}`, `Bearer ${tokens[0]}`],
+      ben: [`Bearer ${tokens[1]}`],
     });
   });
 
-  it("is started once for a connector build, and again once the build changed", async () => {
+  it("serves one person's calls of two connectors in one isolate", async () => {
+    const counting = countingStarts();
+    const anna = await connectionTo("sample");
+
+    await readWith(counting.loader, anna, "anna@acme.test");
+    const first = counting.reached();
+    await serving(anna, "sample-sync");
+    const page = await syncPageWith(counting.loader, anna);
+
+    expect({
+      cursor: page.cursor,
+      isolates: counting.isolates(),
+      same: counting.reached() === first,
+    }).toStrictEqual({ cursor: "1", isolates: 1, same: true });
+  });
+
+  it("is started again for a new release", async () => {
     const { loader, started } = countingStarts();
     const note = crypto.randomUUID();
-    const built = sampleBuilt(note);
-    const changed = sampleBuilt(`${note} changed`);
+    const owner = `person:release-${note}`;
 
     const answers = [
-      await manifestFrom(loader, built),
-      await manifestFrom(loader, built),
+      await manifestFrom(loader, [sampleBuilt(note)], owner),
+      await manifestFrom(loader, [sampleBuilt(note)], owner),
     ];
     const unchanged = started();
-    answers.push(await manifestFrom(loader, changed));
+    answers.push(
+      await manifestFrom(loader, [sampleBuilt(`${note} changed`)], owner)
+    );
 
     expect({
       unchanged,
@@ -194,54 +258,7 @@ describe("a native connector's isolate", { timeout: 60_000 }, () => {
     }).toStrictEqual({ unchanged: 1, changed: 2, same: true });
   });
 
-  it("answers two people's calls awaiting in it at once each with its own data, whichever answers first", async ({
-    signal,
-  }) => {
-    const counting = countingStarts();
-    const [anna, ben] = await Promise.all([
-      connectionTo("sample"),
-      connectionTo("sample"),
-    ]);
-    const [annaToken, benToken] = await Promise.all(
-      [anna, ben].map(async ({ id }) => await accessTokenFor(env, id))
-    );
-
-    // Both reads wait at the provider at once, in the one isolate. Ben's,
-    // which went second, is answered first, while Anna's still waits.
-    api.holdingReads = 2;
-    const annas = readWith(counting.loader, anna, "anna@acme.test");
-    await readsHeld(1, signal);
-    const annasIsolate = counting.reached();
-    const bens = readWith(counting.loader, ben, "ben@acme.test");
-    await readsHeld(2, signal);
-    const [annasRead, bensRead] = api.held;
-    if (annasRead === undefined || bensRead === undefined) {
-      throw new Error("Both reads are held");
-    }
-    bensRead.body = itemsOf("ben");
-    bensRead.answer = { status: 200 };
-    const bensAnswer = answerOf(await bens);
-    annasRead.body = itemsOf("anna");
-    annasRead.answer = { status: 200 };
-    const annasAnswer = answerOf(await annas);
-
-    expect({
-      same: counting.reached() === annasIsolate,
-      anna: annasAnswer,
-      ben: bensAnswer,
-      sent: {
-        anna: credentialsFor("anna@acme.test"),
-        ben: credentialsFor("ben@acme.test"),
-      },
-    }).toStrictEqual({
-      same: true,
-      anna: { items: [{ id: "anna-secret", subject: "anna" }] },
-      ben: { items: [{ id: "ben-secret", subject: "ben" }] },
-      sent: { anna: [`Bearer ${annaToken}`], ben: [`Bearer ${benToken}`] },
-    });
-  });
-
-  it("never lets one person's call reach another's egress, nor any token", async () => {
+  it("never lets a call reach another call's egress, nor any token", async () => {
     const counting = countingStarts();
     const [anna, ben] = await Promise.all([
       connectionTo("sample"),
@@ -260,11 +277,12 @@ describe("a native connector's isolate", { timeout: 60_000 }, () => {
       return attemptSchema.parse(JSON.parse(output));
     };
 
-    // Anna's call leaves its async context, which held her egress, in the
-    // isolate's memory; Ben's, in the same isolate, sends its request in it.
+    // Anna's call leaves its async context, which held her egress, in her
+    // isolate's memory. Ben's isolate never has it; Anna's next call sends
+    // its request in it.
     await carry(anna);
-    const annasIsolate = counting.reached();
     const bens = await carry(ben);
+    const annasNext = await carry(anna);
     const { output: seen } = await callWith(
       counting.loader,
       ben,
@@ -272,39 +290,125 @@ describe("a native connector's isolate", { timeout: 60_000 }, () => {
       {}
     );
 
-    expect(counting.reached()).toBe(annasIsolate);
+    expect(bens).toStrictEqual({ status: null, error: "none carried" });
     // Refused by the runtime: the context, and the egress in it, are the
     // first call's alone.
-    expect(bens.status).toBeNull();
-    expect(bens.error).toMatch(/request/u);
+    expect(annasNext.status).toBeNull();
+    expect(annasNext.error).toMatch(/request/u);
     expect(api.sent).toStrictEqual([]);
     for (const token of tokens) {
       expect(seen).not.toContain(token);
     }
   });
 
-  it("serves another person's call after one broke what it could and threw", async () => {
+  // A call stopped by its CPU or memory limit takes only its own isolate
+  // down; Cloudflare stops it, and plain workerd enforces neither limit, so
+  // what is shown here is where a person's call runs: never in another
+  // person's isolate, which goes on serving meanwhile.
+  it("keeps one person's heavy call, stuck in their isolate, from holding another person's call", async ({
+    signal,
+  }) => {
     const counting = countingStarts();
     const [anna, ben] = await Promise.all([
-      connectionTo("sample"),
+      connectionTo("sample-sync"),
       connectionTo("sample"),
     ]);
-    const token = await accessTokenFor(env, ben.id);
 
-    const broken = await outcome(
-      callWith(counting.loader, anna, "probe.break", {})
-    );
+    api.holdingReads = 1;
+    const annas = outcome(syncPageWith(counting.loader, anna));
+    await readsHeld(1, signal);
     const annasIsolate = counting.reached();
-    await readWith(counting.loader, ben, "ben@acme.test");
+    const bens = await readWith(counting.loader, ben, "ben@acme.test");
+    const bensIsolate = counting.reached();
+    const [held] = api.held;
+    if (held !== undefined) {
+      held.body = feedPage;
+      held.answer = { status: 200 };
+    }
 
     expect({
-      broken,
-      same: counting.reached() === annasIsolate,
-      sent: credentialsFor("ben@acme.test"),
+      apart: annasIsolate !== bensIsolate,
+      ben: answerOf(bens),
+      anna: await annas,
     }).toStrictEqual({
-      broken: "connect.action_failed",
-      same: true,
-      sent: [`Bearer ${token}`],
+      apart: true,
+      ben: { items: [{ id: "ben@acme.test/item-1", subject: "Invoice" }] },
+      anna: "ok",
     });
+  });
+
+  it("runs a person's heavy calls one at a time, so they fit the isolate's memory together", async ({
+    signal,
+  }) => {
+    const counting = countingStarts();
+    const [anna, ben] = await Promise.all([
+      connectionTo("sample-sync"),
+      connectionTo("sample"),
+    ]);
+
+    // Two of Anna's sync pages at once: the first waits at the provider.
+    api.holdingReads = 2;
+    const first = outcome(syncPageWith(counting.loader, anna));
+    await readsHeld(1, signal);
+    const second = outcome(syncPageWith(counting.loader, anna));
+    // Another person's call, from start to end, while the second waits:
+    // one the provider doesn't hold.
+    await callWith(counting.loader, ben, "probe.fetch", {
+      url: `https://${sampleHost}/v1/probe/ok`,
+    });
+    const heldMeanwhile = api.held.length;
+    const [firstRead] = api.held;
+    if (firstRead === undefined) {
+      throw new Error("The first page's read is held");
+    }
+    firstRead.body = feedPage;
+    firstRead.answer = { status: 200 };
+    const firstOutcome = await first;
+    // Only now does the second page's read reach the provider.
+    await readsHeld(2, signal);
+    const [, secondRead] = api.held;
+    if (secondRead !== undefined) {
+      secondRead.body = feedPage;
+      secondRead.answer = { status: 200 };
+    }
+
+    expect({
+      heldMeanwhile,
+      first: firstOutcome,
+      second: await second,
+    }).toStrictEqual({ heldMeanwhile: 1, first: "ok", second: "ok" });
+  });
+
+  it("passes data naming a plain object's prototype's keys through a tool's input and answer", async () => {
+    const counting = countingStarts();
+    const anna = await connectionTo("sample");
+    const input = z.record(z.string(), z.string()).parse(JSON.parse(keysText));
+
+    const { output } = await callAs(
+      agentFor(anna.person.userId),
+      {
+        connectionId: anna.id,
+        action: "probe.keys",
+        input: { value: input },
+        idempotencyKey: `keys:${crypto.randomUUID()}`,
+      } satisfies Call,
+      {},
+      connectWith({ LOADER: counting.loader })
+    );
+
+    const echoed = z
+      .object({ input: z.unknown(), answer: z.unknown() })
+      .parse(JSON.parse(output));
+    // `__proto__` is left out by zod's own parse of an object, as it is
+    // in any Worker or in Node: not a matter of the isolate.
+    const keys = [
+      ["valueOf", "v"],
+      ["constructor", "c"],
+      ["toString", "t"],
+    ];
+    expect({
+      input: keysOf(echoed.input),
+      answer: keysOf(echoed.answer),
+    }).toStrictEqual({ input: keys, answer: keys });
   });
 });

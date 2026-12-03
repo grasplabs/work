@@ -40,7 +40,7 @@ import { ToolError } from "./server.ts";
 // page of what changed from a cursor, as neutral items. A sync isn't a
 // tool: no agent, App or workflow can call it. Connect alone asks for a
 // page, by its own method on the connector's server (`syncMethod`), and
-// runs it like a tool's call, in a fresh isolate whose only way out is the
+// runs it like a tool's call, in the person's connector isolate, whose only way out is the
 // egress, which adds the token and lets through only the sync's routes.
 // A route's `{place}` path parameter is bound to the place asked for.
 

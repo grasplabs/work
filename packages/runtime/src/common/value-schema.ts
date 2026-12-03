@@ -208,7 +208,6 @@ export const schemaOf = (descriptor: ValueDescriptor): AnySchema => {
       return changed(descriptor, { presence: "optional" });
     },
   });
-  // oxlint-disable-next-line grasp/no-module-state -- keyed by a descriptor the code defined: its schema, never a call's data
   schemas.set(descriptor, schema);
   return schema;
 };

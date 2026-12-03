@@ -10,7 +10,7 @@ import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // The Google Workspace connector's Drive sync (drive-sync.ts), through
-// connect's real read (src/sync.ts): a fresh isolate, the egress that adds
+// connect's real read (src/sync.ts): the person's connector isolate, the egress that adds
 // the token, and Google mocked at its host. The ways it can fail come
 // first: a file shared with the person synced by their connection (only
 // its owner sees its whole reader list), a shared drive read through a

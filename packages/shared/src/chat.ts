@@ -662,7 +662,6 @@ const notInAskLine = new RegExp(`[${unseenClass}\\p{Zl}\\p{Zp}]`, "u");
  * as this module loads. Where it can't be built, it is `null` and no emoji
  * is taken out: an ask line holding one is refused, the stricter rule.
  */
-// oxlint-disable-next-line grasp/no-module-state -- one pattern built once from a constant, never from a call's data
 let standardEmoji: RegExp | null | undefined;
 
 /** `line` with every standard emoji taken out, where the runtime can find them. */
@@ -670,12 +669,10 @@ const withoutStandardEmoji = (line: string): string => {
   if (standardEmoji === undefined) {
     try {
       // From a string: the `v` flag is newer than the language level the
-      // App compiler type-checks this file at. Built once, from a constant,
-      // never from a call's data.
-      // oxlint-disable-next-line prefer-regex-literals, grasp/no-module-state -- see above
+      // App compiler type-checks this file at.
+      // oxlint-disable-next-line prefer-regex-literals -- see above
       standardEmoji = new RegExp(String.raw`\p{RGI_Emoji}`, "gv");
     } catch {
-      // oxlint-disable-next-line grasp/no-module-state -- one pattern built once from a constant, never from a call's data
       standardEmoji = null;
     }
   }

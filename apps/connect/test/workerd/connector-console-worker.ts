@@ -90,8 +90,7 @@ const answerOf = async (route: string, env: ConnectEnv): Promise<unknown> => {
   if (route === "/connector") {
     const response = await loadConnector(
       env.LOADER,
-      connectorOf(values.connector),
-      env.EGRESS
+      connectorOf(values.connector)
     )
       .getEntrypoint()
       .fetch("https://connector.internal/mcp");
@@ -103,7 +102,7 @@ const answerOf = async (route: string, env: ConnectEnv): Promise<unknown> => {
     const code = pathConnectorOf(path.name, value);
     const stub =
       path.loud === undefined
-        ? loadConnector(env.LOADER, code, env.EGRESS)
+        ? loadConnector(env.LOADER, code)
         : env.LOADER.load({
             ...isolateBase,
             mainModule: "connector.js",
@@ -128,8 +127,7 @@ const answerOf = async (route: string, env: ConnectEnv): Promise<unknown> => {
     // under: still its Response, without that header.
     const response = await loadConnector(
       env.LOADER,
-      'export default { fetch: () => new Response("own", { headers: { "x-grasp-thrown": "1" } }) };\n',
-      env.EGRESS
+      'export default { fetch: () => new Response("own", { headers: { "x-grasp-thrown": "1" } }) };\n'
     )
       .getEntrypoint()
       .fetch("https://connector.internal/mcp");
@@ -140,8 +138,7 @@ const answerOf = async (route: string, env: ConnectEnv): Promise<unknown> => {
     // `process`, no `node:timers`.
     const globals = await loadConnector(
       env.LOADER,
-      'export default { fetch: () => new Response([typeof setImmediate, typeof process].join(",")) };\n',
-      env.EGRESS
+      'export default { fetch: () => new Response([typeof setImmediate, typeof process].join(",")) };\n'
     )
       .getEntrypoint()
       .fetch("https://connector.internal/mcp");
@@ -149,8 +146,7 @@ const answerOf = async (route: string, env: ConnectEnv): Promise<unknown> => {
     try {
       await loadConnector(
         env.LOADER,
-        'import { setTimeout } from "node:timers";\nexport default { fetch: () => new Response(typeof setTimeout) };\n',
-        env.EGRESS
+        'import { setTimeout } from "node:timers";\nexport default { fetch: () => new Response(typeof setTimeout) };\n'
       )
         .getEntrypoint()
         .fetch("https://connector.internal/mcp");

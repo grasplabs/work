@@ -8,7 +8,7 @@ import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // The Google Workspace connector's Gmail sync (gmail-sync.ts), through
-// connect's real read (src/sync.ts): a fresh isolate, the egress that adds
+// connect's real read (src/sync.ts): the person's connector isolate, the egress that adds
 // the token, and Gmail mocked at its host. The ways it can fail come
 // first: a message that arrived during the first listing missed; one
 // deleted for good, binned or marked as spam still answering; one taken

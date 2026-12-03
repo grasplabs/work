@@ -1,7 +1,7 @@
 /**
  * The Microsoft 365 connector against a real test tenant: skipped unless
  * the environment names one. It runs connect's whole call path (policy, a
- * fresh isolate, the egress with its allowlist and SharePoint download
+ * person's connector isolate, the egress with its allowlist and SharePoint download
  * redirect) against Graph itself, with a token taken as is.
  *
  * To run it, get a delegated Graph access token for a test tenant's user,

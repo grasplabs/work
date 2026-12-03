@@ -40,7 +40,7 @@ export const nativeToolsOf = (file: string): typeof tools => {
  */
 export const everyNativeTool = (file: string): void => {
   const checked = nativeToolsOf(file);
-  // Each tool makes several calls at once, each in a fresh isolate: on a
+  // Each tool makes several calls at once, each into an isolate: on a
   // loaded CI runner the slowest took a third of Vitest's default five
   // seconds. The calls go out together and nothing polls or sleeps, so
   // sixty seconds is room for a slow runner, as in connectors.test.ts.

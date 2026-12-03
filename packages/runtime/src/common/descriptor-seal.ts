@@ -195,7 +195,6 @@ export const seal = (draft: DescriptorDraft): ValueDescriptor => {
       "The schema nests too deep or declares too much."
     );
   }
-  // oxlint-disable-next-line grasp/no-module-state -- keyed by a descriptor the code defined: its own measure, never a call's data
   sealed.set(descriptor, { depth: reach, descriptor, weight });
   return descriptor;
 };

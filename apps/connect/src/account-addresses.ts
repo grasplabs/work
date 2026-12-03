@@ -68,14 +68,16 @@ const addressesIn = (listed: readonly string[]): string[] => {
 };
 
 /**
- * The addresses of the account `tokens` were just issued for, as the
- * reader `provider`'s connector declares reads them: those it receives
+ * The addresses of the account `tokens` were just issued for, read in the
+ * isolate of the person `userId` who signed in, as the reader
+ * `provider`'s connector declares reads them: those it receives
  * mail at and those it sends as. Undefined where it declares none, and
  * when the read fails, so a reconnect keeps what was read before and a
  * new connection records that nothing was read.
  */
 export const accountAddressesOf = async (
   env: Env,
+  userId: string,
   provider: OAuthProviderConfig,
   { accessToken, hosts = {} }: Pick<TokenSet, "accessToken" | "hosts">
 ): Promise<AccountAddresses | undefined> => {
@@ -98,6 +100,7 @@ export const accountAddressesOf = async (
   try {
     const server = addressesServer(
       env,
+      userId,
       connector,
       routes,
       { ...bearer(accessToken), secret: accessToken },

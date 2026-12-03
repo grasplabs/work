@@ -9,17 +9,22 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { exports } from "cloudflare:workers";
 
-import { nativeConnector } from "./bundled-connectors.ts";
+import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
-import { connectorIsolate, loadConnector } from "./connector-isolate.ts";
+import {
+  connectorIsolate,
+  isolateOwnerOf,
+  loadConnector,
+  personIsolateOwner,
+} from "./connector-isolate.ts";
 import type { EgressProps } from "./egress.ts";
 import { callTimeoutMs, mcpServer } from "./mcp.ts";
 import type { McpServer, McpTool, NativeMcpServer } from "./mcp.ts";
 import { connectorCredentialFor } from "./tokens.ts";
 
 // Native connectors: our own MCP servers (packages/connectors), shipped in
-// connect's release (build.ts) and run in isolates of their own through
+// connect's release (build.ts) and run in an isolate per person through
 // the Worker Loader (connector-isolate.ts). The isolate has an empty env,
 // can't import connect's, and has no network of its own: each call hands
 // it the egress handler (egress.ts), whose props carry this call's token
@@ -27,11 +32,11 @@ import { connectorCredentialFor } from "./tokens.ts";
 // token stays in connect: the connector's code never sees it (threat model
 // R1, R9, EG1).
 //
-// One isolate of a connector serves every call of it in the organization,
+// One isolate per person holds all the release's connectors and serves all
+// that person's calls of them (a shared connection's, that connection's),
 // as the egress travels with each call rather than in the isolate's
 // `globalOutbound`: a call never reaches another call's token, routes or
-// expiry. Calls share its memory, which connector code keeps nothing in
-// (EG5: connector-isolate.ts).
+// expiry. A person's calls share its memory (EG5: connector-isolate.ts).
 //
 // Whatever a connector logs stays in its isolate: connector-isolate.ts
 // loads it silenced (GRA-940).
@@ -94,7 +99,7 @@ export const manifestIn = async (
   code: string
 ): Promise<unknown> => {
   try {
-    const entrypoint = loadConnector(loader, code, null).getEntrypoint();
+    const entrypoint = loadConnector(loader, code).getEntrypoint();
     return await mcpServer(
       connectorEndpoint,
       async (request) => await entrypoint.fetch(request)
@@ -146,18 +151,25 @@ export const nativeAction = (
 };
 
 /**
- * A native connector's server for one call, in the connector's isolate,
- * each request handed the call's egress with `props`, read up to
+ * A native connector's server for one call, in the isolate of `owner`
+ * (`isolateOwnerOf`), after that owner's heavy call before it when
+ * `heavy`, each request handed the call's egress with `props`, read up to
  * `maxBytes` an answer within `timeoutMs` in all.
  */
 const serverWith = (
   env: Env,
   connector: NativeConnector,
+  { owner, heavy }: { owner: string; heavy: boolean },
   props: EgressProps,
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
 ): NativeMcpServer => {
-  const serve = connectorIsolate(env.LOADER, connector);
+  const serve = connectorIsolate(env.LOADER, nativeConnectors(), {
+    connector,
+    owner,
+    heavy,
+    timeoutMs,
+  });
   const egress = exports.ConnectorEgress({ props });
   return mcpServer(
     connectorEndpoint,
@@ -168,13 +180,24 @@ const serverWith = (
 };
 
 /**
- * A native connector's server in its isolate, its egress held to
- * `routes`, read up to `maxBytes` an answer within `timeoutMs` in all.
+ * Whether a call of `action` can hold much memory (connector-isolate.ts):
+ * it reads a file's content, attaches files, or follows a download.
+ */
+const isHeavy = (action: ActionManifest): boolean =>
+  action.answersFile === true ||
+  action.takesFiles === true ||
+  action.routes.some(({ redirects }) => redirects !== undefined);
+
+/**
+ * A native connector's server in its connection's isolate, its egress
+ * held to `routes`, read up to `maxBytes` an answer within `timeoutMs` in
+ * all, after the owner's heavy call before it when `heavy`.
  */
 const isolateServer = async (
   env: Env,
   connection: Connection,
   connector: NativeConnector,
+  heavy: boolean,
   egress: Pick<EgressProps, "callId" | "routes" | "values">,
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
@@ -182,6 +205,7 @@ const isolateServer = async (
   serverWith(
     env,
     connector,
+    { owner: isolateOwnerOf(connection), heavy },
     {
       connector: connector.manifest.name,
       connectionId: connection.id,
@@ -211,8 +235,8 @@ const addressesTimeoutMs = 10_000;
 
 /**
  * The server that reads the addresses of the account a sign-in just
- * signed in, with its new `credential`, in the isolate of
- * `connector`: its egress lets through only the reads its sign-in
+ * signed in, with its new `credential`, in the isolate of the person
+ * `userId` who signed in, as a call of `connector`: its egress lets through only the reads its sign-in
  * declares for them (`addresses` in its manifest), each answer small,
  * within `addressesTimeoutMs`. It is on no connection: a rate limit the
  * reads meet pauses none, the account's own either, as a sign-in's
@@ -220,6 +244,7 @@ const addressesTimeoutMs = 10_000;
  */
 export const addressesServer = (
   env: Env,
+  userId: string,
   connector: NativeConnector,
   routes: readonly Route[],
   credential: EgressProps["credential"],
@@ -228,6 +253,7 @@ export const addressesServer = (
   serverWith(
     env,
     connector,
+    { owner: personIsolateOwner(userId), heavy: false },
     {
       connector: connector.manifest.name,
       connectionId: null,
@@ -259,7 +285,7 @@ export const nativeServer = async (
   claims: Pick<CapabilityClaims, "jti" | "resource">,
   routes: ActionManifest["routes"] = declared.routes
 ): Promise<McpServer> =>
-  await isolateServer(env, connection, connector, {
+  await isolateServer(env, connection, connector, isHeavy(declared), {
     callId: claims.jti,
     routes,
     values:
@@ -290,6 +316,7 @@ export const eventServer = async (
     env,
     connection,
     connector,
+    false,
     {
       callId: `event-${crypto.randomUUID()}`,
       routes: action.routes,
@@ -314,7 +341,8 @@ export const syncServer = async (
   routes: SyncManifest["routes"],
   place: string
 ): Promise<NativeMcpServer> =>
-  await isolateServer(env, connection, connector, {
+  // A page can carry its items' content: a heavy call.
+  await isolateServer(env, connection, connector, true, {
     callId: `sync-${crypto.randomUUID()}`,
     routes: [...routes],
     values: { place },

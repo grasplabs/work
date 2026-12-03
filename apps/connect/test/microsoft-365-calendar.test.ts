@@ -43,7 +43,7 @@ import {
 import type { Input } from "./tool-calls.ts";
 
 // The Microsoft 365 connector against Graph's recorded answers, through
-// connect's real call path: capability, policy, a fresh isolate, the
+// connect's real call path: capability, policy, the person's connector isolate, the
 // egress (which adds the token and holds each call to its routes), and
 // back. Scoping comes first: a call for one mailbox or drive reaches only
 // that one, by construction.

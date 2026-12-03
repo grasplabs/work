@@ -66,7 +66,7 @@ import {
 import type { Connection, Input } from "./tool-calls.ts";
 
 // The Google Workspace connector against Google's recorded answers,
-// through connect's real call path: capability, policy, a fresh isolate,
+// through connect's real call path: capability, policy, the person's connector isolate,
 // the egress (which adds the token and holds each call to its routes),
 // and back. Scoping comes first: a call for one mailbox, calendar or
 // shared drive reaches only that one.

@@ -112,6 +112,18 @@ const answer = (method: string, url: URL): Response => {
     case "/v1/probe/ok": {
       return new Response("ok");
     }
+    // Keys a plain object's prototype has, as data: written as JSON text,
+    // since an object literal would take `__proto__` for its prototype.
+    case "/v1/probe/keys": {
+      return new Response(
+        '{"valueOf":"v","constructor":"c","toString":"t","__proto__":"p"}',
+        { headers: { "content-type": "application/json" } }
+      );
+    }
+    // sample-sync's file feed: nothing changed.
+    case "/v1/me/changes": {
+      return Response.json({ changes: [], next: "1", more: false });
+    }
     case "/v1/probe/redirect": {
       return Response.redirect("https://evil.test/steal", 302);
     }
@@ -147,7 +159,10 @@ export const fakeSampleApi = () => {
     written: 0,
     /** How many of the next item reads it answers 503. */
     failingReads: 0,
-    /** How many of the next item reads it holds for the test to answer. */
+    /**
+     * How many of the next item reads, or file feed reads, it holds for
+     * the test to answer.
+     */
     holdingReads: 0,
   };
   /**
@@ -168,7 +183,8 @@ export const fakeSampleApi = () => {
   const answerItems = async (method: string, url: URL): Promise<Response> => {
     const isItems = itemsPath.test(url.pathname);
     const isWrite = method === "POST" && isItems;
-    if (method === "GET" && isItems && counters.holdingReads > 0) {
+    const holdable = isItems || url.pathname === "/v1/me/changes";
+    if (method === "GET" && holdable && counters.holdingReads > 0) {
       counters.holdingReads -= 1;
       const read: { answer?: ResponseInit; body?: string } = {};
       held.push(read);

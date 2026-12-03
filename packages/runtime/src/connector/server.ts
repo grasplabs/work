@@ -47,8 +47,9 @@ import type { Sync } from "./sync.ts";
 // way out is connect's egress handler, which adds the connection's token
 // and lets through only the requests the called tool declares: the token
 // is never in the isolate, and nothing else is reachable (threat model R9).
-// A fresh isolate serves each call, but code must still keep nothing in
-// module state: it would be a bug the day that changes.
+// One isolate serves all of a person's calls of every connector
+// (connect's connector-isolate.ts): code keeps nothing of a call in module
+// state, which the next call, of another account or connector, would read.
 
 /** What a tool returns: its output, and the IDs of what it read. */
 export interface ToolResult<Output> {

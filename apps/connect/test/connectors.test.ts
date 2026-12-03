@@ -32,7 +32,7 @@ import { sampleHost, storageHost } from "./fixtures/sample-connector.ts";
 import { nativeToolsOf } from "./native-tool-checks.ts";
 import { callTool as call, claimedAgo, retryable } from "./tool-calls.ts";
 
-// Native connectors run in isolates of their own, and reach their provider
+// Native connectors run in an isolate per person, and reach their provider
 // only through connect's egress handler, which adds the connection's token.
 // The ways that could fail come first (threat model R1, R9, Q11, EG1 to
 // EG7): connector code reaching a host its manifest doesn't list, or a
@@ -645,8 +645,8 @@ const tokenFor = (mailbox: string) =>
     .filter(({ path }) => path.includes(encodeURIComponent(mailbox)))
     .map(({ headers }) => headers.authorization);
 
-// Each call loads the connector into a fresh isolate, so a test's cost
-// grows with its calls: on a loaded CI runner a call took up to ten times
+// Each call goes through connect's MCP client into the connector's
+// isolate, so a test's cost grows with its calls: on a loaded CI runner a call took up to ten times
 // as long as locally, and the method and path test, with its 25 calls made
 // one after another, timed out at Vitest's default five seconds. Attempts
 // that don't depend on each other now go out together, so no test makes

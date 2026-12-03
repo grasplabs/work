@@ -37,7 +37,7 @@ import type {
 
 // An event a connector declares (MCP's Events extension, SEP-3415): what
 // a workflow can start on, read by polling. Connect polls it as it calls
-// a tool, in a fresh isolate of the connector whose only way out is the
+// a tool, in the person's connector isolate, whose only way out is the
 // egress, holding the poll to the routes of the event's read action and
 // adding the connection's credential only where that action's calls get
 // it. A poll is stateless: everything it needs is in its cursor, which

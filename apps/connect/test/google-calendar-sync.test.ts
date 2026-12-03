@@ -8,7 +8,7 @@ import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // The Google Workspace connector's Calendar sync (calendar-sync.ts),
-// through connect's real read (src/sync.ts): a fresh isolate, the egress
+// through connect's real read (src/sync.ts): the person's connector isolate, the egress
 // that adds the token, and Calendar mocked at its host. The ways it can
 // fail come first: attendees taken for readers, a cancelled event still
 // answering, a later read bringing everything again instead of what

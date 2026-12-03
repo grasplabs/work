@@ -14,7 +14,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 
 // The Microsoft 365 connector's sync of a shared connection's picked
 // SharePoint document libraries (library-sync.ts), through connect's real
-// read (src/sync.ts): a fresh isolate, the egress that adds the token and
+// read (src/sync.ts): the person's connector isolate, the egress that adds the token and
 // follows a download's redirect without it, and Graph mocked at its host.
 // The mocked Graph follows the reference pages: each call answers only the
 // query options its page lists, and a `$select` only of the resource's

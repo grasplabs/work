@@ -61,9 +61,7 @@ export const expectedMessageOf = (code: string): string | undefined =>
 /** Adds a family's codes and messages to the expected errors. */
 const expect = (messages: Readonly<Record<string, string>>): void => {
   for (const [code, message] of Object.entries(messages)) {
-    // oxlint-disable-next-line grasp/no-module-state -- filled as each family is defined, at load, from code alone
     expectedCodes.add(code);
-    // oxlint-disable-next-line grasp/no-module-state -- filled as each family is defined, at load, from code alone
     expectedMessages.set(code, message);
   }
 };
