@@ -21,7 +21,6 @@
  * page's live reads find none of the companies; the page says so.
  */
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -30,6 +29,11 @@ import {
   releaseManifestSchema,
 } from "@grasp-os/shared/release";
 import { z } from "zod";
+
+import {
+  appliedMigrationsQuery,
+  pendingMigrations,
+} from "./d1-local-migrations.ts";
 
 const adminDir = path.join(import.meta.dirname, "../apps/admin");
 
@@ -400,19 +404,21 @@ interface LocalAdmin {
   bucket: string;
 }
 
-/** The admin's dev server at `origin`, if it is the one answering there. */
+/**
+ * The admin's dev server at `origin`, if it is the one answering there:
+ * its explorer's list of local Workers names the admin's own. Anything
+ * else (`vp run dev`'s frontend answers every path with its page) is not.
+ */
 const adminAt = async (origin: string): Promise<LocalAdmin | undefined> => {
   const explorer = `${origin}${explorerPath}`;
-  let response: Response;
+  let workers: unknown;
   try {
-    response = await fetch(`${explorer}/local/workers`);
+    const response = await fetch(`${explorer}/local/workers`);
+    workers = response.ok ? await response.json() : undefined;
   } catch {
     return undefined;
   }
-  if (!response.ok) {
-    return undefined;
-  }
-  const parsed = localWorkersSchema.safeParse(await response.json());
+  const parsed = localWorkersSchema.safeParse(workers);
   const self = parsed.data?.result.find(
     ({ isSelf, name }) => isSelf && name === adminWorker
   );
@@ -476,37 +482,37 @@ const query = async (
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ sql }),
   });
-  const answer = rawSchema.parse(await response.json());
-  if (!answer.success) {
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = undefined;
+  }
+  const answer = rawSchema.safeParse(body);
+  if (!response.ok || !answer.success || !answer.data.success) {
+    const errors = answer.data?.errors.map(({ message }) => message) ?? [];
+    const said = errors.length > 0 ? errors.join("; ") : text.slice(0, 500);
     throw new Error(
-      `The admin's local database refused the seed's SQL: ${answer.errors.map(({ message }) => message).join("; ")}`
+      `The admin's local database refused the seed's SQL (${response.status}): ${said}`
     );
   }
-  return answer.result.at(-1)?.results.rows ?? [];
+  return answer.data.result.at(-1)?.results.rows ?? [];
 };
 
 /**
- * Applies the admin's migrations the local database hasn't had, in
- * order, each recorded right after it as Wrangler and the admin record
- * them (`d1_migrations`).
+ * Applies the admin's migrations the local database hasn't had, as
+ * `vp run dev` applies core's (scripts/d1-local-migrations.ts): in order,
+ * each recorded right after it in Wrangler's `d1_migrations`.
  */
 const migrate = async (admin: LocalAdmin): Promise<void> => {
-  const recorded = await query(
-    admin,
-    "CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL); SELECT name FROM d1_migrations"
+  const recorded = await query(admin, appliedMigrationsQuery);
+  const { query: pending } = pendingMigrations(
+    path.join(adminDir, "src/db/migrations"),
+    new Set(recorded.map(([name]) => String(name)))
   );
-  const applied = new Set(recorded.map(([name]) => String(name)));
-  const dir = path.join(adminDir, "src/db/migrations");
-  for (const name of readdirSync(dir)
-    .filter((file) => file.endsWith(".sql"))
-    .toSorted()) {
-    if (!applied.has(name)) {
-      // oxlint-disable-next-line no-await-in-loop -- in order, each after the last
-      await query(
-        admin,
-        `${readFileSync(path.join(dir, name), "utf-8")}\nINSERT INTO d1_migrations (name) VALUES (${sqlString(name)});`
-      );
-    }
+  if (pending !== undefined) {
+    await query(admin, pending);
   }
 };
 
