@@ -1,9 +1,10 @@
 import { definitionText } from "@grasp-os/runtime/definition";
 import type {
   PreviewAt,
+  PreviewBuilt,
   PreviewRefresh,
-  PreviewUpdate,
 } from "@grasp-os/shared/chat";
+import type { DraftTold } from "@grasp-os/shared/drafts";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -241,13 +242,101 @@ export const outcome = (answer: unknown): unknown => {
   return result.ok ? result.value : result.error.code;
 };
 
-/** The build `update` hands the open frame: any other answer fails the test. */
-export const refreshed = (update: PreviewUpdate): PreviewRefresh => {
-  if (!("refresh" in update)) {
-    throw new Error(`The update handed no build: ${JSON.stringify(update)}`);
-  }
-  return update.refresh;
+/**
+ * A page of `person`'s following App `app`'s draft, as an open preview
+ * does: `at` answers what its preview pushed of the draft at a revision,
+ * or a later one, once it settled (`DraftTold.preview`), waiting for it.
+ * Told the latest at once as it follows, so a build pushed before it
+ * followed is heard too.
+ */
+export const followBuilds = async (
+  person: Pick<Person, "api">,
+  app: string
+): Promise<{
+  at: (revision: number) => Promise<PreviewBuilt>;
+  release: () => Promise<void>;
+}> => {
+  const told: Required<DraftTold>[] = [];
+  const waiting = new Set<() => void>();
+  const following = await person.api.drafts.watch(
+    { kind: "app", id: app },
+    ({ revision, preview }: DraftTold) => {
+      if (preview !== undefined) {
+        told.push({ revision, preview });
+        for (const wake of waiting) {
+          wake();
+        }
+      }
+    }
+  );
+  return {
+    at: async (revision) => {
+      for (;;) {
+        const found = told.find((each) => each.revision >= revision);
+        if (found !== undefined) {
+          return found.preview;
+        }
+        const { promise, resolve } = Promise.withResolvers<null>();
+        const wake = (): void => {
+          resolve(null);
+        };
+        waiting.add(wake);
+        // oxlint-disable-next-line no-await-in-loop -- until the push comes
+        await promise;
+        waiting.delete(wake);
+      }
+    },
+    release: async () => {
+      await following.release();
+    },
+  };
 };
+
+/**
+ * What App `app`'s preview pushed `person`'s pages of its draft at
+ * `revision`, or a later one, once it settled, on a follow opened for it
+ * (`followBuilds`).
+ */
+export const pushedBuild = async (
+  person: Pick<Person, "api">,
+  app: string,
+  revision: number
+): Promise<PreviewBuilt> => {
+  const following = await followBuilds(person, app);
+  try {
+    return await following.at(revision);
+  } finally {
+    await following.release();
+  }
+};
+
+/** The build a push hands the open frame (`pushedBuild`): a failure fails the test. */
+export const refreshed = (built: PreviewBuilt): PreviewRefresh => {
+  if (!("refresh" in built)) {
+    throw new Error(`The push handed no build: ${JSON.stringify(built)}`);
+  }
+  return built.refresh;
+};
+
+/** Why a push said the build failed (`pushedBuild`): a build fails the test. */
+export const failedWith = (built: PreviewBuilt): string => {
+  if (!("failed" in built)) {
+    throw new Error(`The push handed a build: ${built.refresh.entry}`);
+  }
+  return built.failed;
+};
+
+/**
+ * Hears each revision a follow of the draft is told into `heard`, once:
+ * a write's telling and its build's name the same one.
+ */
+export const revisionsInto =
+  (heard: number[]) =>
+  ({ revision }: DraftTold): void => {
+    if (heard.at(-1) !== revision) {
+      heard.push(revision);
+    }
+  };
 
 /** The test stores App `app`'s preview named, oldest first. */
 export const previewStores = async (app: AppId): Promise<string[]> =>

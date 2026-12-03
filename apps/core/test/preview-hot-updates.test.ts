@@ -1,4 +1,5 @@
 import { kitModuleName, kitPreviewFiles } from "@grasp-os/compiler";
+import type { DraftTold } from "@grasp-os/shared/drafts";
 import { fromHex, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
@@ -25,16 +26,19 @@ import type { LoadedFrame } from "./page-frames.ts";
 import { notesFiles, previewDraftsOf } from "./preview-drafts.ts";
 import {
   chatWithDraft,
+  failedWith,
   outcome,
   previewCall,
   previewStores,
+  pushedBuild,
   requestFor,
   refreshed,
 } from "./previews.ts";
-import { outcome as refusalOf, signedInApi } from "./sign-in.ts";
+import { signedInApi } from "./sign-in.ts";
 
 // A person's preview taking each write of an App's draft in the frame
-// they have open (apps.preview.update, spec 19.2.1): the page as one module for
+// they have open, its build pushed on the draft's watch (spec 19.2.1,
+// drafts-rpc.ts): the page as one module for
 // React Fast Refresh, built without staging a frame or sealing anything
 // when only pages changed. The ways it can fail, from the threat model
 // in core's page-frame.ts: the frame handed another App's module, or
@@ -43,7 +47,7 @@ import { outcome as refusalOf, signedInApi } from "./sign-in.ts";
 // updates; a write of a page throwing away what the preview's store
 // holds, or sealing the draft again; a frame kept on the last version
 // that worked losing its server calls and live data; a preview opened
-// by someone who doesn't build the App; builds started for every ask; and a write
+// by someone who doesn't build the App; builds started for every page; and a write
 // the seal does read taken for one it doesn't; a frame's live data lost,
 // or told the App is gone, as the draft's server code changes; and a
 // frame stuck while the draft's server code doesn't build.
@@ -112,7 +116,7 @@ const scripts = (frame: LoadedFrame | null): string[] =>
   frame?.policy.get("script-src") ?? [];
 
 describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
-  it("answers the page of the draft now by its module's address, staging only the modules the write changed where the open frame loads them, within the kit it loaded", async () => {
+  it("pushes the page of the draft now by its module's address, staging only the modules the write changed where the open frame loads them, within the kit it loaded", async () => {
     const { builder, app, revision, write } = await setUp();
     const { apps } = builder.api;
     const opened = await apps.preview.open(app);
@@ -121,26 +125,16 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       { "src/routes/index.tsx": deskSaying("Hot") },
       revision
     );
-    // Warm, as the person's next write finds it: measured each time.
-    const started = performance.now();
-    const updated = await apps.preview.update(app, next, {});
-    const updateMs = performance.now() - started;
+    const refresh = refreshed(await pushedBuild(builder, app, next));
     const again = await write(
       { "src/routes/index.tsx": deskSaying("Again") },
       next
     );
-    const secondStarted = performance.now();
-    const second = await apps.preview.update(app, again, {});
-    const secondMs = performance.now() - secondStarted;
-    console.info(
-      `preview update after a page write: ${Math.round(updateMs)} ms, then ${Math.round(secondMs)} ms`
-    );
-    const refresh = refreshed(updated);
+    const second = await pushedBuild(builder, app, again);
     const before = Object.keys(opened.refresh?.modules ?? {});
     const entry = await servedAll(frame, refresh);
     const secondEntry = await servedAll(frame, refreshed(second));
     expect({
-      app: updated.app,
       revision: refresh.revision,
       says: /["`]Hot ["`]/u.test(entry.code),
       served: entry.status,
@@ -161,7 +155,6 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
         says: /["`]Again ["`]/u.test(secondEntry.code),
       },
     }).toStrictEqual({
-      app,
       revision: next,
       says: true,
       served: 200,
@@ -196,9 +189,7 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       { "src/routes/index.tsx": countingPage(true) },
       revision
     );
-    const refresh = refreshed(
-      await builder.api.apps.preview.update(app, next, {})
-    );
+    const refresh = refreshed(await pushedBuild(builder, app, next));
     const { files } = await kitPreviewFiles(env.ASSETS);
     const chartName = kitModuleName("@grasp-os/app-kit/components/chart");
     const chart = frame.addresses[chartName] ?? "";
@@ -242,51 +233,53 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("answers the App's draft, and a token for its modules, to every builder of it, and to nobody else: not to one removed while the preview is open, nor once the App is archived", async () => {
+  it("pushes the App's draft's build, and a token for its modules, to every builder of it, and to nobody else: not to one removed while the preview is open, nor once the App is archived", async () => {
     const { builder, app, revision } = await setUp();
     // Another builder of the organization, who doesn't build this App yet.
     const colleague = await signedInApi(idp, "builder");
-    const outside = await codeOf(
-      colleague.api.apps.preview.update(app, revision, {})
-    );
+    const outside = await codeOf(pushedBuild(colleague, app, revision));
     await builder.api.apps.members.add(app, {
       type: "person",
       id: colleague.userId,
       role: "builder",
     });
-    // Each opens the preview, and is handed a token for its modules.
+    // Each opens the preview, and is pushed a token for its modules.
     await colleague.api.apps.preview.open(app);
-    const shared = await colleague.api.apps.preview.update(app, revision, {});
+    const shared = await pushedBuild(colleague, app, revision);
     await builder.api.apps.members.remove(app, {
       type: "person",
       id: colleague.userId,
     });
-    const removed = await codeOf(
-      colleague.api.apps.preview.update(app, revision, {})
-    );
+    const removed = await codeOf(pushedBuild(colleague, app, revision));
     await builder.api.apps.preview.open(app);
     await builder.api.apps.archive(app);
-    const archived = await codeOf(
-      builder.api.apps.preview.update(app, revision, {})
+    // Followed once archived: told the latest, nothing of its build.
+    const { promise: told, resolve } = Promise.withResolvers<DraftTold>();
+    const following = await builder.api.drafts.watch(
+      { kind: "app", id: app },
+      (telling: DraftTold) => {
+        resolve(telling);
+      }
     );
+    const archived = await told;
+    await following.release();
     expect({
       outside,
       shared: refreshed(shared).revision,
       token: "moduleToken" in shared && shared.moduleToken !== "",
       removed,
-      archived,
+      archived: archived.preview,
     }).toStrictEqual({
       outside: "app.not_found",
       shared: revision,
       token: true,
       removed: "app.not_found",
-      archived: "app.archived",
+      archived: undefined,
     });
   });
 
   it("keeps what the preview's store holds across writes of its pages and its server code, while its schema stays", async () => {
     const { builder, app, revision, write } = await setUp();
-    const { apps } = builder.api;
     const call = async (at: number, path: string, input: unknown = {}) =>
       outcome(
         await previewCall(
@@ -301,7 +294,7 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       { "src/routes/index.tsx": deskSaying("Changed") },
       revision
     );
-    await apps.preview.update(app, next, {});
+    await pushedBuild(builder, app, next);
     const kept = await call(next, "notes.titles");
     const server = await write(
       {
@@ -349,9 +342,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       { "src/routes/index.tsx": page.replace("Desk<", "Written<") },
       revision
     );
-    const { entry } = refreshed(
-      await builder.api.apps.preview.update(app, next, {})
-    );
+    const { entry } = refreshed(await pushedBuild(builder, app, next));
     const written = new URL(`${entry}.js`, preview?.page.entry).href;
     /** Whether `frame`'s policy runs the module the write staged. */
     const takesUpdates = (frame: LoadedFrame | null): boolean =>
@@ -423,9 +414,8 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ sameBuild: true, status: 200 });
   });
 
-  it("refuses the draft's update while its server code doesn't build, even of a page that calls none of it, and takes the fix", async () => {
+  it("pushes why the draft didn't build while its server code doesn't, even of a page that calls none of it, and the fix's build", async () => {
     const { builder, app, revision, write } = await setUp();
-    const { apps } = builder.api;
     const broken = await write(
       {
         "server/notes.ts": titlesUnbuilt,
@@ -438,12 +428,12 @@ export const Route = createFileRoute("/")({ component: Desk });
       },
       revision
     );
-    const update = await refusalOf(apps.preview.update(app, broken, {}));
+    const update = failedWith(await pushedBuild(builder, app, broken));
     const fixed = await write(
       { "server/notes.ts": titlesSaying("fixed") },
       broken
     );
-    const afterFix = refreshed(await apps.preview.update(app, fixed, {}));
+    const afterFix = refreshed(await pushedBuild(builder, app, fixed));
     expect({ broken: update, fixed: afterFix.revision }).toStrictEqual({
       broken: "page.build_failed",
       fixed,

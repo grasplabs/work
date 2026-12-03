@@ -6,6 +6,7 @@ import type {
   DraftCheck,
   DraftCheckpoint,
   DraftsApi,
+  DraftTold,
   LiveVersion,
 } from "@grasp-os/shared/drafts";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -17,6 +18,7 @@ import { z } from "zod";
 
 import { writeAppDraft } from "./app-review.ts";
 import { draftToldSchema } from "./draft-followers.ts";
+import type { PreviewTold } from "./draft-followers.ts";
 import { draftFollowed } from "./durable-objects.ts";
 import {
   checkpointsOfObject,
@@ -27,6 +29,7 @@ import {
 } from "./object-drafts.ts";
 import { callbackFor, isStub, stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
+import { previewModuleToken } from "./page-frame.ts";
 import {
   check as checkDraft,
   kinds,
@@ -47,8 +50,9 @@ import { followObject } from "./upstream.ts";
 // checked at every call; each write lands only over the revision the
 // person read (`draft.conflict` once another write landed), and is
 // audited as theirs. Every change tells every page that follows the
-// draft (`watch`), from the object that holds it (draft-followers.ts).
-// Publishing it is publish.ts's.
+// draft (`watch`), from the object that holds it (draft-followers.ts), and
+// so does each build of an App's preview, with what an open frame takes
+// of it. Publishing it is publish.ts's.
 
 /**
  * Most drafts one connection follows at once, as a connection follows at
@@ -57,10 +61,14 @@ import { followObject } from "./upstream.ts";
 const maxWatches = 10;
 
 /**
- * The most tellings a slow page's follow holds for it, as JSON: a few
- * hundred, each a few dozen characters. Past it the follow catches up.
+ * The most tellings a slow page's follow holds for it, as JSON. Most are a
+ * few dozen characters; one of a preview's build names its modules'
+ * addresses and sizes and its kit's files, and carries its page's CSS,
+ * the most of it: 66 kB for a small App, 63 of them CSS (December 2026).
+ * As a chat's follow holds (chats-rpc.ts), so no build's telling is past
+ * it. Past it the follow catches up.
  */
-const maxQueuedTellings = 16 * 1024;
+const maxQueuedTellings = 8 * 1024 * 1024;
 
 /** How a push to a page that follows a draft is refused. */
 const refusals = {
@@ -212,15 +220,16 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   }
 
   /**
-   * Follows the draft for one page: `onRevision` hears its revision
-   * after each write, whoever made it (draft-followers.ts), over a socket
-   * to the draft's object that hibernates with it (upstream.ts). Only while
-   * the person builds the subject, checked before each push reaches the
-   * page; counts as one of the connection's watches.
+   * Follows the draft for one page: `onTold` hears its revision after
+   * each write, whoever made it, and each build of an App's preview
+   * (draft-followers.ts), over a socket to the draft's object that
+   * hibernates with it (upstream.ts). Only while the person builds the
+   * subject, checked before each push reaches the page (`#toldOf` for a
+   * build); counts as one of the connection's watches.
    */
   async watch(
     subject: Subject,
-    onRevision: (revision: number) => void
+    onTold: (told: DraftTold) => void
   ): Promise<Subscription> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
@@ -228,7 +237,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
         kind,
         id: await kinds[kind].readable(this.#env, by, id),
       };
-      if (!isStub(onRevision)) {
+      if (!isStub(onTold)) {
         throw pageErrors.create("page.invalid");
       }
       if (this.#watches.size >= maxWatches) {
@@ -237,7 +246,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
       const stillBuilds = async (): Promise<boolean> =>
         (await this.#stillOpen()) && (await this.#buildsNow(by, found));
       let following: Disposable | undefined;
-      const page = callbackFor(onRevision, stillBuilds, refusals, () => {
+      const page = callbackFor(onTold, stillBuilds, refusals, () => {
         this.#watches.delete(page);
         following?.[Symbol.dispose]();
       });
@@ -271,7 +280,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   async #follow(
     by: Identity,
     found: Subject,
-    page: ((revision: unknown) => Promise<void>) & Disposable,
+    page: ((told: unknown) => Promise<void>) & Disposable,
     /** Told why core let go of the follow by itself (`Subscription.endedBy`). */
     ended: { by: "displaced" | null }
   ): Promise<Disposable> {
@@ -284,9 +293,13 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
           { headers: { Upgrade: "websocket" } }
         ),
       parse: (frame) => draftToldSchema.parse(frame),
-      deliver: async (told) => {
-        await page(told.revision);
-        after = told.seq;
+      deliver: async ({ seq, revision, preview }) => {
+        await page(
+          preview === undefined
+            ? { revision }
+            : { revision, ...(await this.#previewOf(by, found, preview)) }
+        );
+        after = seq;
       },
       maxQueued: maxQueuedTellings,
       ended: (code) => {
@@ -298,6 +311,44 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
       },
       logged: { ...found },
     });
+  }
+
+  /**
+   * What the page is told of `preview`, a build of App `found`'s preview
+   * (`DraftTold.preview`): only while `by` may still preview it, as they
+   * may open it (a builder, the App not archived), and, for a build to
+   * take, with a token for its modules made then, as the page's frame
+   * imports them under it. Nothing of it otherwise.
+   */
+  async #previewOf(
+    by: Identity,
+    found: Subject,
+    preview: PreviewTold
+  ): Promise<Pick<DraftTold, "preview">> {
+    if (found.kind !== "app" || !(await this.#previewsNow(by, found))) {
+      return {};
+    }
+    return "failed" in preview
+      ? { preview }
+      : {
+          preview: {
+            refresh: preview.refresh,
+            moduleToken: await previewModuleToken(this.#env, found.id),
+          },
+        };
+  }
+
+  /** Whether `by` may preview App `found` now: they may edit it (`kinds.app.editable`). */
+  async #previewsNow(by: Identity, found: Subject): Promise<boolean> {
+    try {
+      await kinds[found.kind].editable(this.#env, by, found.id);
+      return true;
+    } catch (error) {
+      if (isExpectedError(error)) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   /** The draft checked as publishing checks it (publish.ts, `check`). */

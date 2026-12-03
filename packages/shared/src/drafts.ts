@@ -1,4 +1,5 @@
 import type { AppVersion, FileChanges, FileDiff } from "./apps.ts";
+import type { PreviewBuilt } from "./chat.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { SubscriptionApi } from "./pages.ts";
 import type { Subject } from "./subject.ts";
@@ -163,6 +164,17 @@ export interface LiveVersion {
 }
 
 /**
+ * What a page that follows a draft is told (`DraftsApi.watch`): the
+ * draft's revision, and, of an App's, what its preview built of that
+ * revision once it did (`preview`), so an open preview takes it without
+ * asking.
+ */
+export interface DraftTold {
+  revision: number;
+  preview?: PreviewBuilt;
+}
+
+/**
  * The drafts of Apps and workflows, for their builders (`drafts`): read
  * one, step back to a checkpoint, discard it, follow it and publish it.
  * Writing one is the subject's own (an App's files and definition, a
@@ -214,13 +226,15 @@ export interface DraftsApi {
    */
   discard: (subject: Subject, revision: number) => Promise<void>;
   /**
-   * Follows the draft: `onRevision` hears its revision after each write,
-   * whoever made it, until the hold is released or the person no longer
-   * builds the subject.
+   * Follows the draft: `onTold` hears its revision after each write,
+   * whoever made it, and, of an App's, each build of its preview once
+   * built (`DraftTold`), until the hold is released or the person no
+   * longer builds the subject. It is told the latest at once as it
+   * follows.
    */
   watch: (
     subject: Subject,
-    onRevision: (revision: number) => void
+    onTold: (told: DraftTold) => void
   ) => Promise<SubscriptionApi>;
   /**
    * Checks the draft as publishing checks it: an App's builds, types,

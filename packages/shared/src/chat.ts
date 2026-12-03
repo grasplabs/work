@@ -4,7 +4,6 @@ import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
 import type { HeldStart } from "./held-starts.ts";
-import type { AppId } from "./ids.ts";
 import type {
   ModelEffort,
   ModelEfforts,
@@ -386,15 +385,14 @@ interface PreviewOpened extends Omit<PageBundle, "version" | "lease"> {
 /** An open of the draft as it is now, which follows its writes (`PreviewBundle`). */
 interface PreviewFollowing {
   /**
-   * The pages' modules, as the frame opened them: what later updates
-   * are measured against (`PreviewUpdate`).
+   * The pages' modules, as the frame opened them: what later builds
+   * are measured against (`PreviewBuilt`).
    */
   refresh: PreviewRefresh;
   /**
    * The token its frame's document names its modules with (core's
-   * page-frame.ts `previewModuleToken`): what the frame imports an update
-   * under until core hands it a fresh one with an update
-   * (`PreviewUpdate`).
+   * page-frame.ts `previewModuleToken`): what the frame imports a build
+   * under until core hands it a fresh one with a build (`PreviewBuilt`).
    */
   moduleToken: string;
 }
@@ -438,32 +436,19 @@ export interface PreviewRefresh {
 }
 
 /**
- * What an open frame of a draft's preview shows as it asks for an update
- * (`apps.preview.update`): the App's version it shows, when it shows
- * one rather than the draft's changes.
+ * What a draft's watch pushes of its preview (`DraftTold.preview`) once a
+ * build of its revision settled: the build of its pages for an open
+ * frame to swap in (`refresh`: addresses and sizes, never code), with a
+ * token for its modules the frame imports it under (`moduleToken`,
+ * short-lived, fresh as its window turns, so a frame open past its first
+ * token's life takes it in place all the same); or why it didn't build
+ * (`failed`, an error's code), the frame keeping what it shows. Whether
+ * a frame takes the build, swaps in another version of the App, or keeps
+ * what it shows is the page's to decide, by what it shows.
  */
-export const previewShownSchema = z.strictObject({
-  appVersion: z.int().positive().optional(),
-});
-
-/** What an open frame of a draft's preview shows (`previewShownSchema`). */
-export type PreviewShown = z.infer<typeof previewShownSchema>;
-
-/**
- * What `apps.preview.update` answers an open frame: a build of its
- * pages to swap in (`refresh`), with a token for its modules the frame
- * imports it under (`moduleToken`, short-lived, fresh as its window
- * turns: a frame open past its first token's life takes it in place
- * all the same); that the build it shows is still the
- * one to show (`unchanged`); or that the one to show is one it can't swap
- * in, another version of the App (`restart`), which it opens afresh on,
- * at the route it showed, as a published App's page does on a new
- * version.
- */
-export type PreviewUpdate =
-  | { app: AppId; refresh: PreviewRefresh; moduleToken: string }
-  | { app: AppId; unchanged: true }
-  | { app: AppId; restart: true };
+export type PreviewBuilt =
+  | { refresh: PreviewRefresh; moduleToken: string }
+  | { failed: string };
 
 /**
  * A problem a preview of a draft reported (`apps.preview.report`), or
