@@ -78,7 +78,7 @@ export const workflowMembers = async (
     .where(
       and(
         eq(workflowResourceMembers.workflowResourceId, workflow.id),
-        stillMembers(workflowResourceMembers)
+        stillMembers(env, workflowResourceMembers)
       )
     )
     .orderBy(
@@ -143,7 +143,7 @@ export const shareWorkflowResource = async (
   // A share with a project: the project, while `by` still builds it.
   const toProject =
     member.type === "project"
-      ? projectStillBuiltSql(member.id, by.userId)
+      ? projectStillBuiltSql(env, member.id, by.userId)
       : undefined;
   const addedAt = new Date();
   const db = drizzle(env.DB);

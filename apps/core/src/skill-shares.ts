@@ -129,12 +129,16 @@ const reconcileAttempts = 3;
  * statement runs: what writes on their behalf check, as other writes for a
  * person do (app-webhook-queue.ts).
  */
-const stillHere = (personId: string) => sql`${activeMember(personId)}
+const stillHere = (
+  env: Pick<Env, "SIGN_IN">,
+  personId: string
+) => sql`${activeMember(env, personId)}
   AND NOT EXISTS (SELECT 1 FROM ${personErasures}
     WHERE ${personErasures.userId} = ${personId})`;
 
 /** That `by` is one of the organization's admins as the statement runs. */
-const deciding = (by: Identity) => activeMember(by.userId, ["admin"]);
+const deciding = (env: Pick<Env, "SIGN_IN">, by: Identity) =>
+  activeMember(env, by.userId, ["admin"]);
 
 /** The company, as an audience is stored (`audienceKeyOf`). */
 const companyKey = audienceKeyOf({ kind: "company" });
@@ -646,7 +650,9 @@ export const removeOwnSkill = async (
     // removed and erased leaves nothing of theirs behind.
     db
       .insert(skillDeletions)
-      .select(sql`SELECT ${by.userId}, ${named} WHERE ${stillHere(by.userId)}`)
+      .select(
+        sql`SELECT ${by.userId}, ${named} WHERE ${stillHere(env, by.userId)}`
+      )
       .onConflictDoNothing(),
     db
       .delete(skillShares)
@@ -699,7 +705,7 @@ export const shareOwnSkill = async (
   const deleted = sql`EXISTS (SELECT 1 FROM ${skillDeletions}
     WHERE ${skillDeletions.personId} = ${by.userId}
       AND ${skillDeletions.name} = ${read.name})`;
-  const askable = sql`${stillHere(by.userId)} AND NOT ${deleted}
+  const askable = sql`${stillHere(env, by.userId)} AND NOT ${deleted}
     AND ${inAudience(by.userId, key)}`;
   // One decision for both: the share that waited goes only when the new
   // one is written, under the same conditions in the same batch, so a
@@ -729,7 +735,7 @@ export const shareOwnSkill = async (
   }
   // Why not, read after: the write itself checked it all at once.
   const [why] = await db.all<{ here: number; deleted: number }>(
-    sql`SELECT ${stillHere(by.userId)} AS here, ${deleted} AS deleted`
+    sql`SELECT ${stillHere(env, by.userId)} AS here, ${deleted} AS deleted`
   );
   if (why?.deleted === 1) {
     throw skillErrors.create("skills.not_found");
@@ -983,7 +989,7 @@ export const approveShare = async (
         FROM ${skillShares}
         WHERE ${skillShares.id} = ${shareId}
           AND ${decidable()}
-          AND ${deciding(by)}`
+          AND ${deciding(env, by)}`
     ),
     db
       .update(skillShares)
@@ -1036,7 +1042,7 @@ export const declineShare = async (
         decidedAt: new Date(),
         text: null,
       })
-      .where(and(eq(skillShares.id, shareId), decidable(), deciding(by))),
+      .where(and(eq(skillShares.id, shareId), decidable(), deciding(env, by))),
     outboxedIfChanged(db, shareEntry(actorOf(by), "declined", shareId)),
   ]);
   const decided = await shareById(env, shareId);
@@ -1077,7 +1083,7 @@ export const retireSkill = async (
           AND ${skillDecisions.name} = ${named}
           AND ${skillDecisions.seq} = ${latest}
           AND ${skillDecisions.shareId} IS NOT NULL
-          AND ${deciding(by)}`
+          AND ${deciding(env, by)}`
     ),
     outboxedIfChanged(
       db,

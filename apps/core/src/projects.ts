@@ -447,7 +447,7 @@ const membersPage = async (
         or(
           and(
             eq(projectMembers.memberType, "person"),
-            activeMember(projectMembers.memberId)
+            activeMember(env, projectMembers.memberId)
           ),
           and(eq(projectMembers.memberType, "team"), isNotNull(teams.id))
         ),
@@ -667,6 +667,7 @@ const guarded = async <T>(
  * their call was under way changes nothing. It changes no row's data.
  */
 const stillBuilds = (
+  env: Pick<Env, "SIGN_IN">,
   db: ReturnType<typeof drizzle>,
   id: string,
   by: Identity
@@ -674,7 +675,7 @@ const stillBuilds = (
   db
     .update(projects)
     .set({
-      name: sql`CASE WHEN ${projectBuiltBySql(id, by.userId)} THEN ${projects.name} ELSE NULL END`,
+      name: sql`CASE WHEN ${projectBuiltBySql(env, id, by.userId)} THEN ${projects.name} ELSE NULL END`,
     })
     .where(eq(projects.id, id));
 
@@ -697,7 +698,7 @@ export const updateProject = async (
   const db = drizzle(env.DB);
   await guarded(env, project.id, by, async () => {
     await auditedBatch(env, db, [
-      stillBuilds(db, project.id, by),
+      stillBuilds(env, db, project.id, by),
       db.update(projects).set(set).where(eq(projects.id, project.id)),
       outboxedIfChanged(
         db,
@@ -754,7 +755,7 @@ export const removeProject = async (
     by,
     async () =>
       await auditedBatch(env, db, [
-        stillBuilds(db, project.id, by),
+        stillBuilds(env, db, project.id, by),
         // Read before the shares go: the Apps whose pages look again.
         revocationsOf(db, appsSharedWithProject(project.id), null, sql`1 = 1`),
         nextGenerationWhere(db, workflowsSharedWithProject(project.id)),
@@ -828,7 +829,7 @@ export const addProjectMember = async (
         // Only while the project is there and still theirs to build:
         // otherwise NULL, which fails the batch, so an add racing a
         // deletion or a demotion writes nothing.
-        projectId: projectStillBuiltSql(project.id, by.userId),
+        projectId: projectStillBuiltSql(env, project.id, by.userId),
         memberType: member.type,
         memberId: member.id,
         role: member.role,
@@ -899,7 +900,7 @@ export const removeProjectMember = async (
     by,
     async () =>
       await auditedBatch(env, db, [
-        stillBuilds(db, project.id, by),
+        stillBuilds(env, db, project.id, by),
         db.delete(projectMembers).where(memberRowOf(project.id, member)),
         outboxedEventWhere(db, event, sql`changes() > 0`),
         revocationsOf(
@@ -1079,7 +1080,7 @@ export const fileItem = async (
       .values({
         // Only while the project is there and still theirs to build:
         // otherwise NULL, which fails the batch.
-        projectId: projectStillBuiltSql(project.id, by.userId),
+        projectId: projectStillBuiltSql(env, project.id, by.userId),
         itemType: ref.type,
         // Only while the item is still there: one removed or deleted
         // since it was opened, after its cleanup ran, would otherwise
@@ -1192,7 +1193,7 @@ export const unfileItem = async (
     if (before === undefined) {
       await guarded(env, project.id, by, async () => {
         await auditedBatch(env, db, [
-          stillBuilds(db, project.id, by),
+          stillBuilds(env, db, project.id, by),
           unfiled,
           unfiledEntry,
         ]);
@@ -1210,7 +1211,7 @@ export const unfileItem = async (
     );
     await guarded(env, project.id, by, async () => {
       await auditedBatch(env, db, [
-        stillBuilds(db, project.id, by),
+        stillBuilds(env, db, project.id, by),
         unfiled,
         unfiledEntry,
         db.delete(workflowResourceMembers).where(ofProject),
@@ -1233,7 +1234,7 @@ export const unfileItem = async (
   if (before === undefined) {
     await guarded(env, project.id, by, async () => {
       await auditedBatch(env, db, [
-        stillBuilds(db, project.id, by),
+        stillBuilds(env, db, project.id, by),
         unfiled,
         unfiledEntry,
       ]);
@@ -1255,7 +1256,7 @@ export const unfileItem = async (
     by,
     async () =>
       await auditedBatch(env, db, [
-        stillBuilds(db, project.id, by),
+        stillBuilds(env, db, project.id, by),
         unfiled,
         unfiledEntry,
         db.delete(appMembers).where(ofProject),

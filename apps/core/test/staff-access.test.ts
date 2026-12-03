@@ -26,6 +26,7 @@ import {
   staffPerson,
   unique,
   whoami,
+  withSignIn,
 } from "./sign-in.ts";
 
 // Grasp's staff on a client's deployment (Nick, 2 December 2026: "staff
@@ -220,14 +221,9 @@ describe("Grasp's staff as admins", () => {
 
   it("are out at their next request once the deployment names another staff Workspace, or none", async () => {
     const session = await signedIn(idp, "grasp-staff", staffPerson());
-    const was = env.SIGN_IN;
-    onTestFinished(() => {
-      Reflect.set(env, "SIGN_IN", was);
-    });
-    const outWith = async (staff?: unknown): Promise<string> => {
-      Reflect.set(env, "SIGN_IN", { ...signInConfig, staff });
-      return await outcome(whoami(session));
-    };
+    // The deployment's sign-in as the request finds it: no global changed.
+    const outWith = async (staff?: unknown): Promise<string> =>
+      await outcome(whoami(session, withSignIn({ staff })));
 
     expect({
       another: await outWith({

@@ -260,7 +260,7 @@ export const placeHold = async (
             pinnedAt: sql<Date>`${Date.now()}`.as("pinned_at"),
           })
           .from(sdkReleaseManifests)
-          .where(and(releaseIs(key), stillAdminSql(by)))
+          .where(and(releaseIs(key), stillAdminSql(env, by)))
       )
       .onConflictDoNothing()
       .returning({ appId: sdkReleasePins.appId }),
@@ -297,7 +297,7 @@ export const releaseHold = async (
           eq(sdkReleasePins.version, key.version),
           eq(sdkReleasePins.holderKind, "hold"),
           eq(sdkReleasePins.holderId, hold),
-          stillAdminSql(by)
+          stillAdminSql(env, by)
         )
       )
       .returning({ appId: sdkReleasePins.appId }),
@@ -371,7 +371,7 @@ export const revokeRelease = async (
     db
       .update(sdkReleaseManifests)
       .set({ revokedAt: at })
-      .where(and(unrevoked, stillAdminSql(by)))
+      .where(and(unrevoked, stillAdminSql(env, by)))
       .returning({
         version: sdkReleaseManifests.version,
         hash: sdkReleaseManifests.manifestHash,

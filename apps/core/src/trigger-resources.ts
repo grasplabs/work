@@ -690,7 +690,7 @@ export const triggersFollowing = async (
       );
     }),
     ...[...told].map(([owner, triggerId]) =>
-      triggerWorkflowNoticed(db, {
+      triggerWorkflowNoticed(env, db, {
         triggerId,
         workflowId,
         personId: owner,

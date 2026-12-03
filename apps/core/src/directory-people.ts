@@ -407,7 +407,14 @@ const apply = async (
     },
     "core"
   );
-  const placing = placementStatements(db, kind, placement, sql`1`, claimed);
+  const placing = placementStatements(
+    env,
+    db,
+    kind,
+    placement,
+    sql`1`,
+    claimed
+  );
   const now = startedAt.getTime();
   // Someone a placement names (`placement.made`, as `value`) whom no
   // account names yet: none of someone who signed in, was made already or

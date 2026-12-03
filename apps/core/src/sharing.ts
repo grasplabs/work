@@ -61,9 +61,12 @@ export const rowsOf = (
  * The member rows that still reach someone: a person in the organization
  * now, a team or a project that still exists. The rest reach nothing.
  */
-export const stillMembers = (columns: MemberColumns): SQL =>
+export const stillMembers = (
+  env: Pick<Env, "SIGN_IN">,
+  columns: MemberColumns
+): SQL =>
   or(
-    and(eq(columns.memberType, "person"), activeMember(columns.memberId)),
+    and(eq(columns.memberType, "person"), activeMember(env, columns.memberId)),
     and(
       eq(columns.memberType, "project"),
       sql`EXISTS (SELECT 1 FROM ${projects} WHERE ${projects.id} = ${columns.memberId})`
@@ -179,7 +182,7 @@ export const requireSharable = async (
   if (member.id === rules.owner) {
     throw rules.invalid(rules.ownerIssue);
   }
-  const role = await memberRole(env.DB, member.id);
+  const role = await memberRole(env, member.id);
   if (
     role === undefined &&
     rules.guestIssue !== undefined &&

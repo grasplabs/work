@@ -245,7 +245,7 @@ const ownersOf = async (env: Env, owner: string): Promise<string[]> => {
       and(
         // Every email as one bound parameter: D1 binds at most 100.
         sql`lower(${users.email}) IN (SELECT value FROM json_each(${JSON.stringify(emails)}))`,
-        activeMember(users.id)
+        activeMember(env, users.id)
       )
     )
     .orderBy(asc(users.name), asc(users.id))
@@ -283,7 +283,7 @@ export const askAboutGap = async (
   const db = drizzle(env.DB);
   const now = Date.now();
   const anyOwner = sql.join(
-    owners.map((owner) => activeMember(owner)),
+    owners.map((owner) => activeMember(env, owner)),
     sql` OR `
   );
   const event = createAuditEvent(
@@ -306,7 +306,7 @@ export const askAboutGap = async (
     db
       .insert(notifications)
       .select(
-        sql`SELECT ${crypto.randomUUID()}, ${owner}, 'gap_asked', NULL, NULL, ${gap.id}, ${now}, ${now}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${storedEvent(event.id)} AND ${activeMember(owner)}`
+        sql`SELECT ${crypto.randomUUID()}, ${owner}, 'gap_asked', NULL, NULL, ${gap.id}, ${now}, ${now}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${storedEvent(event.id)} AND ${activeMember(env, owner)}`
       )
       .onConflictDoUpdate({
         target: [notifications.personId, notifications.gapId],

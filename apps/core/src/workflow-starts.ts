@@ -401,7 +401,8 @@ const notLive = (invoker: StartInvoker): Error => {
 const contractArgsSchema = z.object({ args: z.json() });
 
 /** That `person` is an active member of the organization, as SQL. */
-const activeSql = (person: string): SQL => activeMember(person);
+const activeSql = (env: Pick<Env, "SIGN_IN">, person: string): SQL =>
+  activeMember(env, person);
 
 /**
  * That App `app` lets `person` in now, as SQL, beside their role
@@ -409,13 +410,17 @@ const activeSql = (person: string): SQL => activeMember(person);
  * archived App, and one not live yet only for its builders, in a role
  * that builds.
  */
-const appStatusAdmitsSql = (person: string, app: string): SQL => sql`(
+const appStatusAdmitsSql = (
+  env: Pick<Env, "SIGN_IN">,
+  person: string,
+  app: string
+): SQL => sql`(
   EXISTS (SELECT 1 FROM apps AS lived
     WHERE lived.id = ${app} AND lived.archived_at IS NULL)
   AND (EXISTS (SELECT 1 FROM apps AS out
       WHERE out.id = ${app} AND out.current_version IS NOT NULL)
-    OR (${activeMember(person, ["admin", "builder"])}
-      AND (${activeMember(person, ["admin"])}
+    OR (${activeMember(env, person, ["admin", "builder"])}
+      AND (${activeMember(env, person, ["admin"])}
         OR EXISTS (SELECT 1 FROM apps AS owned
           WHERE owned.id = ${app} AND owned.owner_id = ${person})
         OR EXISTS (SELECT 1 FROM app_members AS shared
@@ -439,10 +444,11 @@ const appStatusAdmitsSql = (person: string, app: string): SQL => sql`(
  * (`appStatusAdmitsSql`). Only while they are an active member.
  */
 const appRoleSql = (
+  env: Pick<Env, "SIGN_IN">,
   person: string,
   app: string
-): SQL => sql`(${activeSql(person)}
-  AND (${activeMember(person, ["admin"])}
+): SQL => sql`(${activeSql(env, person)}
+  AND (${activeMember(env, person, ["admin"])}
     OR EXISTS (SELECT 1 FROM apps AS owned
       WHERE owned.id = ${app} AND owned.owner_id = ${person})
     OR EXISTS (SELECT 1 FROM app_members AS shared
@@ -457,7 +463,7 @@ const appRoleSql = (
     OR EXISTS (SELECT 1 FROM app_members AS shared
       WHERE shared.app_id = ${app}
         AND ${viaProjectSql(sql.raw("shared.member_type"), sql.raw("shared.member_id"), person)}))
-  AND ${appStatusAdmitsSql(person, app)})`;
+  AND ${appStatusAdmitsSql(env, person, app)})`;
 
 /** That a permission allowing `start` on `id` for the invoker holds, as SQL. */
 const grantSql = (allowing: SQL): SQL =>
@@ -468,12 +474,13 @@ const grantSql = (allowing: SQL): SQL =>
  * workflow `workflow` for `person` now, as SQL (`appStartHoldsSql`).
  */
 const appGrantHoldsSql = (
+  env: Pick<Env, "SIGN_IN">,
   app: AppId,
   appVersion: number,
   person: string,
   workflow: WorkflowResourceId,
   action: "start" | "send"
-): SQL => sql`(${appRoleSql(person, app)}
+): SQL => sql`(${appRoleSql(env, person, app)}
   AND EXISTS (SELECT 1 FROM app_versions AS code
     WHERE code.app_id = ${app} AND code.version = ${appVersion})
   AND NOT EXISTS (SELECT 1 FROM sdk_release_manifests AS sealed
@@ -496,11 +503,12 @@ const appGrantHoldsSql = (
  * so the two never differ.
  */
 export const appStartHoldsSql = (
+  env: Pick<Env, "SIGN_IN">,
   app: AppId,
   appVersion: number,
   person: string,
   workflow: WorkflowResourceId
-): SQL => appGrantHoldsSql(app, appVersion, person, workflow, "start");
+): SQL => appGrantHoldsSql(env, app, appVersion, person, workflow, "start");
 
 /**
  * That App `app`, at `appVersion`, may send events to `person`'s runs of
@@ -508,11 +516,12 @@ export const appStartHoldsSql = (
  * `send` grant, which its `start` grant doesn't imply (spec 10.4.6).
  */
 export const appSendHoldsSql = (
+  env: Pick<Env, "SIGN_IN">,
   app: AppId,
   appVersion: number,
   person: string,
   workflow: WorkflowResourceId
-): SQL => appGrantHoldsSql(app, appVersion, person, workflow, "send");
+): SQL => appGrantHoldsSql(env, app, appVersion, person, workflow, "send");
 
 /**
  * The live workflow `id` at `version`, its policy generation and the
@@ -723,7 +732,7 @@ const ruleOf = async (
         originAppVersion: null,
         principal: person,
         actor: invoker.person.actor ?? actorOf(invoker.person),
-        holds: workflowRoleSql(person, id),
+        holds: workflowRoleSql(env, person, id),
       };
     }
     case "app": {
@@ -737,6 +746,7 @@ const ruleOf = async (
         principal: onBehalfOf,
         actor: delegateActorOf(invoker.authority),
         holds: appStartHoldsSql(
+          env,
           subject.appId,
           appVersion,
           onBehalfOf,
@@ -754,7 +764,7 @@ const ruleOf = async (
         originAppVersion: null,
         principal: onBehalfOf,
         actor: delegateActorOf(invoker.authority),
-        holds: sql`(${workflowRoleSql(onBehalfOf, id)} AND ${grantSql(
+        holds: sql`(${workflowRoleSql(env, onBehalfOf, id)} AND ${grantSql(
           allowingPermissionSql(subject, object, "start", {
             context: invoker.context,
             onBehalfOf,
@@ -778,7 +788,7 @@ const ruleOf = async (
         actor: { type: "system" },
         // Its principal must still have a role in the workflow: a trigger
         // never acts for someone the workflow is no longer shared with.
-        holds: sql`(${workflowRoleSql(trigger.principal, id)}
+        holds: sql`(${workflowRoleSql(env, trigger.principal, id)}
           AND EXISTS (SELECT 1 FROM trigger_resources AS live
             WHERE live.id = ${invoker.triggerId} AND live.deleted_at IS NULL
               AND live.enabled = 1

@@ -350,7 +350,7 @@ export const approveResourceBinding = async (
   // Written only while `by` is still an admin and the reviewed version
   // still current, both read by the statements themselves.
   const stillReviewed = sql`(SELECT ${apps.currentVersion} FROM ${apps} WHERE ${apps.id} = ${found.id}) IS ${reviewed.version}`;
-  const allowed = and(stillAdminSql(by), stillReviewed);
+  const allowed = and(stillAdminSql(env, by), stillReviewed);
   const db = drizzle(env.DB);
   // The alias's binding until now, if it had one, is revoked in the same
   // batch; without one, the update names no row and its event isn't kept.
@@ -448,7 +448,7 @@ export const revokeResourceBinding = async (
         and(
           eq(appResourceBindings.id, found.id),
           eq(appResourceBindings.status, "active"),
-          stillAdminSql(by)
+          stillAdminSql(env, by)
         )
       )
       .returning(),

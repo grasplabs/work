@@ -1,5 +1,4 @@
 import { guestRole } from "@grasp-os/shared/roles";
-import { env } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -91,7 +90,10 @@ const memberWhile = (
  * a Workspace is a lowercase domain (`domainSchema`), nothing a literal's
  * quotes could hold.
  */
-export const staffNow = (userId: string | SQLiteColumn | SQL): SQL => {
+export const staffNow = (
+  env: Pick<Env, "SIGN_IN">,
+  userId: string | SQLiteColumn | SQL
+): SQL => {
   const workspace = signInConfig(env)?.staff?.hostedDomain;
   if (workspace === undefined) {
     return sql`0`;
@@ -122,6 +124,7 @@ export const memberMayAct = (
  * the organization lets them in (`staffNow`), who act as an admin.
  */
 export const activeMember = (
+  env: Pick<Env, "SIGN_IN">,
   userId: string | SQLiteColumn | SQL,
   withRoles?: readonly string[]
 ): SQL => {
@@ -129,13 +132,13 @@ export const activeMember = (
     return memberMayAct(userId, withRoles);
   }
   if (typeof userId !== "string") {
-    return sql`(${memberMayAct(userId, withRoles)} OR ${staffNow(userId)})`;
+    return sql`(${memberMayAct(userId, withRoles)} OR ${staffNow(env, userId)})`;
   }
   // The ID bound once for both: a statement that checks many people
   // stays within D1's 100 bound values.
   const acting = sql.raw("acting.user_id");
   return sql`EXISTS (SELECT 1 FROM (SELECT ${userId} AS user_id) AS acting
-    WHERE ${memberMayAct(acting, withRoles)} OR ${staffNow(acting)})`;
+    WHERE ${memberMayAct(acting, withRoles)} OR ${staffNow(env, acting)})`;
 };
 
 /**

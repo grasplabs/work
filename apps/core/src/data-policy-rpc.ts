@@ -47,8 +47,13 @@ export const readPolicy = async (
 };
 
 /** The condition a classification's write carries: still an admin, and nothing changed since it was read. */
-const reviewedUnder = (by: Identity, app: AppId, generation: number): SQL =>
-  sql`${stillAdminSql(by)} AND ${generationSql(app)} = ${generation}`;
+const reviewedUnder = (
+  env: Pick<Env, "SIGN_IN">,
+  by: Identity,
+  app: AppId,
+  generation: number
+): SQL =>
+  sql`${stillAdminSql(env, by)} AND ${generationSql(app)} = ${generation}`;
 
 /**
  * Says what the App's data is to code Grasp didn't serve: `ordinary` is
@@ -95,7 +100,7 @@ export const classifyOutput = async (
       .insert(pagePolicies)
       // The table's columns, in its order.
       .select(
-        sql`SELECT ${found.id}, ${output}, 1 WHERE ${reviewedUnder(by, found.id, generation)}`
+        sql`SELECT ${found.id}, ${output}, 1 WHERE ${reviewedUnder(env, by, found.id, generation)}`
       )
       .onConflictDoUpdate({
         target: pagePolicies.appId,

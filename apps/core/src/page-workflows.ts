@@ -323,6 +323,7 @@ export const boundWorkflowOf = (resolved: Resolved): string => {
  * `alias` now, as SQL: an App's start's own rule, and the binding in force.
  */
 const mayStartSql = (
+  env: Pick<Env, "SIGN_IN">,
   asking: Asking,
   alias: string,
   workflowId: string
@@ -332,6 +333,7 @@ const mayStartSql = (
     return sql`0`;
   }
   return sql`(${appStartHoldsSql(
+    env,
     asking.app,
     asking.version,
     asking.by.userId,
@@ -344,12 +346,18 @@ const mayStartSql = (
  * the App's binding of `alias` now, as SQL: the App's `send` grant, by
  * `mayStartSql`'s rule otherwise.
  */
-const maySendSql = (asking: Asking, alias: string, workflowId: string): SQL => {
+const maySendSql = (
+  env: Pick<Env, "SIGN_IN">,
+  asking: Asking,
+  alias: string,
+  workflowId: string
+): SQL => {
   const workflow = workflowResourceIdSchema.safeParse(workflowId);
   if (!workflow.success) {
     return sql`0`;
   }
   return sql`(${appSendHoldsSql(
+    env,
     asking.app,
     asking.version,
     asking.by.userId,
@@ -769,7 +777,7 @@ const snapshotWaits = async (
     !isEnded(row.status) &&
     (await holds(
       env,
-      maySendSql(asking, resolved.alias, boundWorkflowOf(resolved))
+      maySendSql(env, asking, resolved.alias, boundWorkflowOf(resolved))
     ));
   const waits = await withRespond(
     env,
@@ -892,7 +900,7 @@ const runSnapshot = async (
   }
   const mayStart = await holds(
     env,
-    mayStartSql(asking, resolved.alias, workflowId)
+    mayStartSql(env, asking, resolved.alias, workflowId)
   );
   const returned =
     row.status === "completed" ||
@@ -1387,7 +1395,7 @@ const controlled = async (
     command.runId
   );
   const { kind } = command;
-  const may = mayStartSql(asking, resolved.alias, workflowId);
+  const may = mayStartSql(env, asking, resolved.alias, workflowId);
   let receipt: ResourceControlRow | undefined;
   // A cancel that lost its write to a control admitted at once is decided
   // again, once, against the run as it is then: a cancel always wins.
@@ -1514,7 +1522,7 @@ const sent = async (
   try {
     admitted = (await holds(
       env,
-      maySendSql(asking, resolved.alias, workflowId)
+      maySendSql(env, asking, resolved.alias, workflowId)
     ))
       ? await admitRunEvent(env, delivery, true)
       : await refuse(workflowResourceErrors.create("workflow.event_denied"));
@@ -1762,7 +1770,7 @@ export const mayStartNow = async (
     workflowId !== undefined &&
     (await holds(
       env,
-      mayStartSql(askingFor(caller, release), alias, workflowId)
+      mayStartSql(env, askingFor(caller, release), alias, workflowId)
     ))
   );
 };

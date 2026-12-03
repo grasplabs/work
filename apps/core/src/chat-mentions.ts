@@ -51,7 +51,7 @@ const mentionedMember = async (
   if (!isAdmin(by.role)) {
     return mention;
   }
-  const teams = await teamsOf(env.DB, userId);
+  const teams = await teamsOf(env, userId);
   return { ...mention, role: role.data, teams: teams.map(({ name }) => name) };
 };
 

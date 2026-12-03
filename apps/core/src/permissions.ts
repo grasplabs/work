@@ -379,8 +379,8 @@ export const changeEntry = (
  * the very update that grants or revokes, so an admin demoted or removed
  * after their session was checked changes nothing.
  */
-export const stillAdminSql = (by: Identity): SQL =>
-  activeMember(by.userId, ["admin"]);
+export const stillAdminSql = (env: Pick<Env, "SIGN_IN">, by: Identity): SQL =>
+  activeMember(env, by.userId, ["admin"]);
 
 /**
  * After a grant or revoke changed nothing: refuses with `role.forbidden`
@@ -391,7 +391,7 @@ export const requireStillAdmin = async (
   by: Identity
 ): Promise<void> => {
   const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${stillAdminSql(by)} AS admin`
+    sql`SELECT ${stillAdminSql(env, by)} AS admin`
   );
   if (row.admin === 0) {
     throw roleErrors.create("role.forbidden");
@@ -1335,7 +1335,7 @@ export const grantPermission = async (
         and(
           eq(permissions.id, found.id),
           eq(permissions.status, "requested"),
-          stillAdminSql(by),
+          stillAdminSql(env, by),
           stillReviewed,
           noBindingClash
         )
@@ -1459,7 +1459,7 @@ const endPermission = async (
         and(
           eq(permissions.id, found.id),
           inArray(permissions.status, from),
-          stillAdminSql(by)
+          stillAdminSql(env, by)
         )
       )
       .returning(),
@@ -1597,7 +1597,7 @@ export const requireActivePerson = async (
   env: Env,
   authority: Authority
 ): Promise<void> => {
-  if ((await memberRole(env.DB, authority.onBehalfOf)) === undefined) {
+  if ((await memberRole(env, authority.onBehalfOf)) === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
 };

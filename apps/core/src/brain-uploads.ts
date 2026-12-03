@@ -136,7 +136,7 @@ const uploadIdSchema = z.uuid();
 
 /** The member `person` is now: refused once they are none. */
 const memberNow = async (env: Env, person: Identity): Promise<Member> => {
-  const member = await memberOf(env.DB, person.userId);
+  const member = await memberOf(env, person.userId);
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
@@ -1246,7 +1246,7 @@ export const uploadersOf = async (
                 inUploadsTeam(brainUploads.uploadedBy)
               )
         ),
-        activeMember(brainUploads.uploadedBy)
+        activeMember(env, brainUploads.uploadedBy)
       )
     );
 };

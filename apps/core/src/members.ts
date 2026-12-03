@@ -170,12 +170,13 @@ const lowers = (from: string, to: Role): boolean =>
   (isAdmin(from) && !isAdmin(to)) || (canBuild(from) && !canBuild(to));
 
 /** That `userId` is an admin of the organization now, as a SQL condition. */
-const isActiveAdmin = (userId: string): SQL => activeMember(userId, ["admin"]);
+const isActiveAdmin = (env: Pick<Env, "SIGN_IN">, userId: string): SQL =>
+  activeMember(env, userId, ["admin"]);
 
 /** Whether `userId` is an admin of the organization now. */
 const stillAdmin = async (env: Env, userId: string): Promise<boolean> => {
   const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${isActiveAdmin(userId)} AS admin`
+    sql`SELECT ${isActiveAdmin(env, userId)} AS admin`
   );
   return row.admin === 1;
 };
@@ -326,7 +327,7 @@ const recordRemoval = async (
   // An admin only while another member stays one (`activeAdminExists`,
   // as for a change of role): Grasp's staff are never that admin, so the
   // company always keeps someone of its own who can keep them out.
-  const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(by.userId)}
+  const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(env, by.userId)}
     AND (${activeAdminExists(userId)} OR NOT EXISTS (
       SELECT 1 FROM ${members}
       WHERE ${members.organizationId} = ${organizationId}
@@ -344,13 +345,13 @@ const recordRemoval = async (
       db,
       undefined,
       [userId],
-      sql`${removing} AND ${isActiveAdmin(userId)}`
+      sql`${removing} AND ${isActiveAdmin(env, userId)}`
     ),
     revocationsOf(
       db,
       appsOwnedOrSharedNow(userId),
       [userId],
-      sql`${removing} AND NOT ${isActiveAdmin(userId)}`
+      sql`${removing} AND NOT ${isActiveAdmin(env, userId)}`
     ),
     db
       .insert(memberRemovals)
@@ -532,7 +533,7 @@ const revokeMemberSessions = async (
   const [ended] = await auditedBatch(env, db, [
     db
       .delete(sessions)
-      .where(and(eq(sessions.userId, target), isActiveAdmin(by.userId)))
+      .where(and(eq(sessions.userId, target), isActiveAdmin(env, by.userId)))
       .returning({ id: sessions.id }),
     outboxedIfChanged(
       db,
@@ -576,7 +577,7 @@ const releaseTeamPin = async (
         and(
           eq(teamPins.userId, person.data),
           eq(teamPins.teamId, team.data),
-          isActiveAdmin(by.userId)
+          isActiveAdmin(env, by.userId)
         )
       )
       .returning({ userId: teamPins.userId }),
@@ -678,7 +679,7 @@ const setMemberRole = async (
           eq(members.userId, target.data),
           notRemoved(target.data),
           eq(members.role, membership.role),
-          isActiveAdmin(by.userId),
+          isActiveAdmin(env, by.userId),
           keepsAnAdmin
         )
       )
@@ -825,9 +826,13 @@ const isRemovedEmail = (email: string): SQL => sql`EXISTS (
 )`;
 
 /** That `email` has an open invitation at `now` (`openInvitationAt`), as SQL. */
-const isInvitedEmail = (email: string, now: Date): SQL => sql`EXISTS (
+const isInvitedEmail = (
+  env: Pick<Env, "SIGN_IN">,
+  email: string,
+  now: Date
+): SQL => sql`EXISTS (
   SELECT 1 FROM ${invitations}
-  WHERE ${invitations.email} = ${email} AND ${openInvitationAt(now.getTime())}
+  WHERE ${invitations.email} = ${email} AND ${openInvitationAt(env, now.getTime())}
 )`;
 
 /** The organization's open invitations, newest first. For admins. */
@@ -847,7 +852,7 @@ const listInvitations = async (
     })
     .from(invitations)
     .innerJoin(users, eq(users.id, invitations.inviterId))
-    .where(openInvitationAt(Date.now()))
+    .where(openInvitationAt(env, Date.now()))
     .orderBy(desc(invitations.createdAt), asc(invitations.id));
   return rows.flatMap(({ role, invitedAt, expiresAt, ...invitation }) => {
     const parsed = roleSchema.safeParse(role);
@@ -880,7 +885,7 @@ const inviteRefusal = async (
     sql`SELECT ${isMemberEmail(email)} AS member,
       ${isRemovedEmail(email)} AS removed,
       ${erased} AS erased,
-      ${isInvitedEmail(email, now)} AS invited`
+      ${isInvitedEmail(env, email, now)} AS invited`
   );
   if (row.removed === 1 || row.erased === 1) {
     return memberErrors.create("member.invite_removed");
@@ -939,8 +944,8 @@ const inviteMember = async (
           WHERE NOT ${isMemberEmail(address.data)}
             AND NOT ${isRemovedEmail(address.data)}
             AND NOT ${erased}
-            AND NOT ${isInvitedEmail(address.data, now)}
-            AND ${isActiveAdmin(by.userId)}`
+            AND NOT ${isInvitedEmail(env, address.data, now)}
+            AND ${isActiveAdmin(env, by.userId)}`
       )
       .returning({ id: invitations.id }),
     outboxedIfChanged(db, {
@@ -1004,7 +1009,7 @@ const withdrawInvitation = async (
           eq(invitations.id, parsed.data),
           eq(invitations.organizationId, organizationId),
           eq(invitations.status, "pending"),
-          isActiveAdmin(by.userId)
+          isActiveAdmin(env, by.userId)
         )
       )
       .returning({ id: invitations.id }),

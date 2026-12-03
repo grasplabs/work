@@ -158,7 +158,7 @@ const saveSetting = async <T extends object>(
       updatedAt: sql<Date>`${now}`.as("updated_at"),
     })
     .from(sql`(SELECT 1)`)
-    .where(activeMember(by.userId, ["admin"]));
+    .where(activeMember(env, by.userId, ["admin"]));
   const [written] = await auditedBatch(env, db, [
     db
       .insert(orgSettings)
@@ -179,7 +179,7 @@ const saveSetting = async <T extends object>(
     // Nothing written: it already was so, or they stopped being an admin
     // since their session was checked.
     const still = await db.get<{ admin: number }>(
-      sql`SELECT ${activeMember(by.userId, ["admin"])} AS admin`
+      sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
     );
     if (still.admin !== 1) {
       throw roleErrors.create("role.forbidden");

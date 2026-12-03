@@ -57,8 +57,12 @@ const inTeam = alias(teamMembers, "open_to_team");
  * `appsFoundBy` decides it; what the App read (app-provenance.ts) can't be
  * decided in SQL, and isn't part of it.
  */
-export const openTo = (userId: string | SQLiteColumn, app: string): SQL => sql`(
-  ${activeMember(userId, ["admin"])}
+export const openTo = (
+  env: Pick<Env, "SIGN_IN">,
+  userId: string | SQLiteColumn,
+  app: string
+): SQL => sql`(
+  ${activeMember(env, userId, ["admin"])}
   OR EXISTS (SELECT 1 FROM ${apps} AS ${ownedApp} WHERE ${ownedApp.id} = ${app} AND ${ownedApp.ownerId} = ${userId})
   OR EXISTS (
     SELECT 1 FROM ${appMembers} AS ${sharedWith}
@@ -72,10 +76,13 @@ export const openTo = (userId: string | SQLiteColumn, app: string): SQL => sql`(
 )`;
 
 /** That `audience` is a member or a team of the organization now, as SQL. */
-const ofOrganization = (audience: AppAudience): SQL =>
+const ofOrganization = (
+  env: Pick<Env, "SIGN_IN">,
+  audience: AppAudience
+): SQL =>
   audience.type === "team"
     ? sql`EXISTS (SELECT 1 FROM ${teams} WHERE ${teams.id} = ${audience.id} AND ${teams.organizationId} = ${organizationId})`
-    : activeMember(audience.id);
+    : activeMember(env, audience.id);
 
 /** `app.audience_invalid` unless `audience` is of the organization now. */
 const requireAudience = async (
@@ -83,7 +90,7 @@ const requireAudience = async (
   audience: AppAudience
 ): Promise<void> => {
   const found = await drizzle(env.DB).get<{ ok: number } | undefined>(
-    sql`SELECT 1 AS ok WHERE ${ofOrganization(audience)}`
+    sql`SELECT 1 AS ok WHERE ${ofOrganization(env, audience)}`
   );
   if (found === undefined) {
     throw appErrors.create("app.audience_invalid");
@@ -99,12 +106,16 @@ const requireAudience = async (
  * it or with whom it is shared as a builder, as a person, through a
  * team or through a project.
  */
-const mayAnswer = (userId: string | SQLiteColumn, app: string): SQL => sql`(
-  ${activeMember(userId)} AND ${openTo(userId, app)}
+const mayAnswer = (
+  env: Pick<Env, "SIGN_IN">,
+  userId: string | SQLiteColumn,
+  app: string
+): SQL => sql`(
+  ${activeMember(env, userId)} AND ${openTo(env, userId, app)}
   AND (
     EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${app} AND ${openToUsersSql})
-    OR ${activeMember(userId, ["admin"])}
-    OR (${activeMember(userId, ["builder"])} AND (
+    OR ${activeMember(env, userId, ["admin"])}
+    OR (${activeMember(env, userId, ["builder"])} AND (
       EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${app} AND ${apps.ownerId} = ${userId})
       OR EXISTS (
         SELECT 1 FROM ${appMembers}
@@ -140,7 +151,7 @@ export const appAnswerers = async (
     .where(
       and(
         eq(candidate.organizationId, organizationId),
-        mayAnswer(candidate.userId, found.id),
+        mayAnswer(env, candidate.userId, found.id),
         sql`NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${candidate.userId})`
       )
     )
@@ -158,7 +169,7 @@ const requireResponsible = async (
   userId: string
 ): Promise<void> => {
   const found = await drizzle(env.DB).get<{ ok: number } | undefined>(
-    sql`SELECT 1 AS ok WHERE ${mayAnswer(userId, app)}`
+    sql`SELECT 1 AS ok WHERE ${mayAnswer(env, userId, app)}`
   );
   if (found === undefined) {
     throw appErrors.create("app.responsible_invalid");
@@ -209,7 +220,7 @@ const planResponsible = async (
     return;
   }
   await requireResponsible(env, row.id, responsible);
-  plan.guards.push(mayAnswer(responsible, row.id));
+  plan.guards.push(mayAnswer(env, responsible, row.id));
   plan.set.responsibleId = responsibleId;
   plan.guards.push(holds(apps.responsibleId, row.responsibleId));
   plan.detail.responsible = responsible;
@@ -232,7 +243,7 @@ const planAudience = async (
   }
   if (audience !== null) {
     await requireAudience(env, audience);
-    plan.guards.push(ofOrganization(audience));
+    plan.guards.push(ofOrganization(env, audience));
   }
   plan.set.audienceType = audience?.type ?? null;
   plan.set.audienceId = audience?.id ?? null;

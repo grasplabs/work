@@ -178,7 +178,7 @@ const requireDeciders = async (
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- as above
-    if ((await memberRole(env.DB, id)) === undefined) {
+    if ((await memberRole(env, id)) === undefined) {
       throw invalid("deciders: There's no such member of the organization.");
     }
   }
@@ -465,7 +465,7 @@ export const approveWorkflowBinding = async (
   // Only while `by` is still an admin and the workflow is live, read in
   // the batch. Versions never change, so every version declaring the
   // binding so declares what was reviewed.
-  const holds = sql`${stillAdminSql(by)} AND EXISTS (SELECT 1 FROM workflow_resources
+  const holds = sql`${stillAdminSql(env, by)} AND EXISTS (SELECT 1 FROM workflow_resources
     WHERE id = ${workflow.id} AND deleted_at IS NULL)`;
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
@@ -558,7 +558,7 @@ export const revokeWorkflowBinding = async (
           eq(workflowBindingApprovals.id, parsed.data),
           eq(workflowBindingApprovals.workflowResourceId, workflow.id),
           eq(workflowBindingApprovals.status, "active"),
-          stillAdminSql(by)
+          stillAdminSql(env, by)
         )
       ),
     outboxedIfChanged(db, {

@@ -152,7 +152,7 @@ const namedMembers = async (
         or(
           and(
             eq(appMembers.memberType, "person"),
-            activeMember(appMembers.memberId)
+            activeMember(env, appMembers.memberId)
           ),
           guestRow,
           and(eq(appMembers.memberType, "team"), isNotNull(teams.id)),
@@ -448,7 +448,7 @@ export const addMember = async (
         // it, read in this statement: a builder taken out meanwhile shares
         // nothing.
         member.type === "project"
-          ? sql`${projectStillBuiltSql(member.id, by.userId)} IS NOT NULL`
+          ? sql`${projectStillBuiltSql(env, member.id, by.userId)} IS NOT NULL`
           : undefined
       )
     );

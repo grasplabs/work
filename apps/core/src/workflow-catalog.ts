@@ -360,7 +360,7 @@ export const publishCatalogContract = async (
     await auditedBatch(env, db, [
       db.insert(workflowCatalogContracts).select(
         sql`SELECT ${key}, ${kind}, ${text}, ${fingerprint}, ${by.userId}, ${publishedAt.getTime()}
-          WHERE ${stillAdminSql(by)}`
+          WHERE ${stillAdminSql(env, by)}`
       ),
       outboxedIfChanged(db, {
         actor: actorOf(by),

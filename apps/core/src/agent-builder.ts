@@ -349,7 +349,7 @@ export const makeOwnAgent = async (
   // Still one of the company as the row lands: a person is removed before
   // they are erased, so a making that was under way when they were is
   // never kept past the erasure that dropped their agents.
-  const member = activeMember(ownerId);
+  const member = activeMember(env, ownerId);
   await auditedBatch(env, db, [
     db.insert(agents).select(
       sql`SELECT ${id}, ${made.name}, NULL, ${made.face}, ${made.job},

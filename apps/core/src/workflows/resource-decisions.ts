@@ -213,7 +213,7 @@ const covers = async (
   if (kind !== "person") {
     return deciders.includes(recipient);
   }
-  const role = await memberRole(env.DB, id);
+  const role = await memberRole(env, id);
   if (role === undefined) {
     return false;
   }

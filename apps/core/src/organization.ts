@@ -163,7 +163,7 @@ const updateOrganization = async (
   requireAdmin(by);
   const { name, timeZone } = parseChanges(changes);
   const db = drizzle(env.DB);
-  const admin = activeMember(by.userId, ["admin"]);
+  const admin = activeMember(env, by.userId, ["admin"]);
   const ofOrganization = eq(organizations.id, organizationId);
   const target = { type: "organization", id: organizationId };
   const renames =

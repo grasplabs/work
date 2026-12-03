@@ -18,6 +18,7 @@ import type {
   KnownPart,
 } from "@grasp-os/shared/onboarding-gate";
 import { and, eq, inArray, isNotNull, isNull, not, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -56,7 +57,7 @@ import { onboardingStore } from "./store.ts";
 const gateRow = "gate";
 
 /** The env the gate reads: its row, and how the deployment starts. */
-type GateEnv = Pick<Env, "DB" | "ONBOARDING_CLOSED_FROM">;
+type GateEnv = Pick<Env, "DB" | "ONBOARDING_CLOSED_FROM" | "SIGN_IN">;
 
 /** When a deployment that starts closed was made; null for one that starts open. */
 const startsClosedAt = (env: GateEnv): Date | null => {
@@ -121,7 +122,8 @@ export const gateOpen = async (env: Pick<Env, "DB">): Promise<boolean> => {
  * role and may act, whether the deployment's config names them or another
  * admin made them one. As SQL on `users`.
  */
-const isAdminMember = activeMember(users.id, ["admin"]);
+const isAdminMember = (env: Pick<Env, "SIGN_IN">): SQL =>
+  activeMember(env, users.id, ["admin"]);
 
 /**
  * Whether `email` may sign in through the company's IdP now: anyone while
@@ -148,7 +150,7 @@ export const mayComeIn = async (
   const [admin] = await drizzle(env.DB)
     .select({ id: users.id })
     .from(users)
-    .where(and(eq(sql`lower(${users.email})`, address), isAdminMember))
+    .where(and(eq(sql`lower(${users.email})`, address), isAdminMember(env)))
     .limit(1);
   return admin !== undefined;
 };
@@ -161,14 +163,14 @@ export const mayComeIn = async (
  * they were about to be, and joined as less, is not let in after all.
  */
 export const memberMayBeIn = async (
-  env: Pick<Env, "DB">,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   config: SignInConfig,
   userId: string
 ): Promise<boolean> => {
   const [user] = await drizzle(env.DB)
     .select({
       email: users.email,
-      admin: sql<number>`${isAdminMember}`,
+      admin: sql<number>`${isAdminMember(env)}`,
     })
     .from(users)
     .where(eq(users.id, userId));
@@ -285,8 +287,11 @@ export const closeGate = async (
     .from(users)
     .where(
       config.admins.length === 0
-        ? isAdminMember
-        : or(inArray(sql`lower(${users.email})`, config.admins), isAdminMember)
+        ? isAdminMember(env)
+        : or(
+            inArray(sql`lower(${users.email})`, config.admins),
+            isAdminMember(env)
+          )
     );
   const results = await auditedBatch(env, db, [
     db

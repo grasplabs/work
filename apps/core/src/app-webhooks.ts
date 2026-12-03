@@ -283,7 +283,7 @@ export const approveWebhook = async (
         and(
           eq(appWebhooks.id, row.id),
           isNull(appWebhooks.approvedAt),
-          stillAdminSql(by)
+          stillAdminSql(env, by)
         )
       )
       .returning(),

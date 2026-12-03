@@ -519,7 +519,7 @@ export const decideDependency = async (
           eq(dependencyRequests.graphHash, graphHash),
           // Still a builder, read here: the malware check above can take a
           // while, and a role taken away meanwhile decides nothing.
-          buildsNowSql(subject, by)
+          buildsNowSql(env, subject, by)
         )
       )
       .returning(),

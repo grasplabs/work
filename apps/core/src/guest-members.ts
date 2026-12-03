@@ -186,9 +186,9 @@ export const inviteGuest = async (
             AND NOT EXISTS (
               SELECT 1 FROM ${invitations}
               WHERE ${invitations.email} = ${address.data}
-                AND ${openInvitationAt(now)}
+                AND ${openInvitationAt(env, now)}
             )
-            AND ${activeMember(by.userId, ["admin", "builder"])}`
+            AND ${activeMember(env, by.userId, ["admin", "builder"])}`
       )
       .onConflictDoNothing(),
     db

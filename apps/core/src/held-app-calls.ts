@@ -213,7 +213,7 @@ const memberNow = async (
   env: Env,
   identity: Pick<Identity, "userId">
 ): Promise<Member> => {
-  const member = await memberOf(env.DB, identity.userId);
+  const member = await memberOf(env, identity.userId);
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }

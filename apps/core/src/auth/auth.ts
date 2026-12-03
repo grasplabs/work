@@ -252,18 +252,22 @@ const restoreAdmin = async (env: Env, userId: string): Promise<void> => {
  * read it (`members.ts`), and joining checks it again in the statements
  * that act on it.
  */
-export const openInvitationAt = (now: number): SQL =>
+export const openInvitationAt = (env: Pick<Env, "SIGN_IN">, now: number): SQL =>
   and(
     eq(invitations.organizationId, organizationId),
     eq(invitations.status, "pending"),
     sql`${invitations.expiresAt} > ${now}`,
-    activeMember(invitations.inviterId, ["admin"])
+    activeMember(env, invitations.inviterId, ["admin"])
   ) ?? sql`0`;
 
 /** That invitation `id` is open at `now`, as SQL on its own. */
-const isOpenInvitation = (id: string, now: number): SQL => sql`EXISTS (
+const isOpenInvitation = (
+  env: Pick<Env, "SIGN_IN">,
+  id: string,
+  now: number
+): SQL => sql`EXISTS (
   SELECT 1 FROM ${invitations}
-  WHERE ${invitations.id} = ${id} AND ${openInvitationAt(now)}
+  WHERE ${invitations.id} = ${id} AND ${openInvitationAt(env, now)}
 )`;
 
 /** The open invitation of `email`, if any: the newest. */
@@ -275,7 +279,7 @@ const openInvitation = async (
   const [invitation] = await drizzle(env.DB)
     .select({ id: invitations.id, role: invitations.role })
     .from(invitations)
-    .where(and(eq(invitations.email, email), openInvitationAt(now)))
+    .where(and(eq(invitations.email, email), openInvitationAt(env, now)))
     .orderBy(desc(invitations.createdAt))
     .limit(1);
   const role = roleSchema.safeParse(invitation?.role);
@@ -320,7 +324,7 @@ const joiningOf = async (
     ? { configuredAdmin, role: sql`'user'`, invitation: undefined }
     : {
         configuredAdmin,
-        role: sql`CASE WHEN ${isOpenInvitation(invitation.id, now)} THEN ${invitation.role} ELSE 'user' END`,
+        role: sql`CASE WHEN ${isOpenInvitation(env, invitation.id, now)} THEN ${invitation.role} ELSE 'user' END`,
         invitation: { id: invitation.id, taken: invitation.role },
       };
 };
@@ -332,6 +336,7 @@ const joiningOf = async (
  * is whether they did, as SQL for the batch's later statements.
  */
 const takingUp = (
+  env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   invitation: { id: string; taken: string },
   userId: string,
@@ -353,7 +358,11 @@ const takingUp = (
         .update(invitations)
         .set({ status: "accepted" })
         .where(
-          and(eq(invitations.id, invitation.id), openInvitationAt(now), joined)
+          and(
+            eq(invitations.id, invitation.id),
+            openInvitationAt(env, now),
+            joined
+          )
         ),
       outboxedEventWhere(db, accepted, sql`changes() > 0`),
     ],
@@ -446,6 +455,7 @@ const ensureMember = async (
     : auditedBatch(env, db, [
         join,
         ...takingUp(
+          env,
           db,
           invitation,
           userId,
@@ -508,7 +518,7 @@ const directoryAdmin = async (
       and(
         eq(accounts.providerId, directoryProviderId),
         sql`lower(${accounts.oid}) = lower(${oid})`,
-        activeMember(accounts.userId, ["admin"])
+        activeMember(env, accounts.userId, ["admin"])
       )
     )
     .limit(1);
@@ -576,6 +586,7 @@ const interviewInvites = async (
  * after `moved` (the account moved to them there).
  */
 const joinedAs = (
+  env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   joining: Awaited<ReturnType<typeof joiningOf>>,
   memberId: string,
@@ -603,6 +614,7 @@ const joinedAs = (
     joining.invitation === undefined
       ? undefined
       : takingUp(
+          env,
           db,
           joining.invitation,
           memberId,
@@ -750,6 +762,7 @@ export const adoptDirectoryMember = async (
     }
   };
   const joiningStatements = joinedAs(
+    env,
     db,
     joining,
     memberId,

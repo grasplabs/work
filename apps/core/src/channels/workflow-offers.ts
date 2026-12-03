@@ -285,7 +285,7 @@ export const pressOffer = async (
     return { line: pressed ? "alreadyAnswered" : "startGone" };
   }
   const workflow = offer.workflowName;
-  const person = await memberOf(env.DB, offer.userId);
+  const person = await memberOf(env, offer.userId);
   if (person === undefined) {
     return { line: "startRefused", workflow };
   }

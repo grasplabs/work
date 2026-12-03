@@ -676,7 +676,7 @@ export const triggerListeners = async (
         // stops reading for a suspended or departed person's triggers,
         // whose runs would be refused, and reads again once it lifts
         // (GRA-2143).
-        activeMember(triggerResources.principalBinding),
+        activeMember(env, triggerResources.principalBinding),
         sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = ${triggerResources.eventAction})`
       )
     )

@@ -16,7 +16,7 @@ export const stillAdmin = async (
   userId: string
 ): Promise<boolean> => {
   const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${activeMember(userId, ["admin"])} AS admin`
+    sql`SELECT ${activeMember(env, userId, ["admin"])} AS admin`
   );
   return row.admin === 1;
 };

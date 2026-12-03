@@ -216,7 +216,7 @@ const scopePerson = async (
   scope: Pick<AgentScope, "personId">
 ): Promise<ConnectionPerson> => {
   const [member, user] = await Promise.all([
-    memberOf(env.DB, scope.personId),
+    memberOf(env, scope.personId),
     drizzle(env.DB)
       .select({ email: users.email })
       .from(users)
@@ -660,7 +660,7 @@ const decide = async (
           eq(permissions.status, "requested"),
           ofChat(permissions, chat),
           eq(permissions.requestedBy, by.userId),
-          activeMember(by.userId),
+          activeMember(env, by.userId),
           granting ? noBindingClash : undefined
         )
       )

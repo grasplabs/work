@@ -155,7 +155,7 @@ export const setOrganizationLogo = async (
           and(
             eq(organizations.id, organizationId),
             or(isNull(organizations.logo), ne(organizations.logo, hash)),
-            activeMember(by.userId, ["admin"])
+            activeMember(env, by.userId, ["admin"])
           )
         )
         .returning({ id: organizations.id }),
@@ -200,7 +200,7 @@ export const removeOrganizationLogo = async (
         and(
           eq(organizations.id, organizationId),
           isNotNull(organizations.logo),
-          activeMember(by.userId, ["admin"])
+          activeMember(env, by.userId, ["admin"])
         )
       )
       .returning({ id: organizations.id }),

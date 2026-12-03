@@ -160,7 +160,7 @@ export const makeAgentWake = async (
   const db = drizzle(env.DB);
   const [{ schedule, nextAt }, person] = await Promise.all([
     wakeScheduleOf(env, parsed.data, now),
-    memberOf(env.DB, parsed.data.personId),
+    memberOf(env, parsed.data.personId),
   ]);
   if (person === undefined) {
     throw agentErrors.create("agent.wake_invalid");

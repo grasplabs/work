@@ -68,7 +68,7 @@ export const appStartFiles = (
         throw fileErrors.create("file.not_found");
       }
       // Who they are now: a person removed since the call reads nothing.
-      const member = await memberOf(env.DB, principal);
+      const member = await memberOf(env, principal);
       if (member === undefined) {
         throw fileErrors.create("file.not_found");
       }

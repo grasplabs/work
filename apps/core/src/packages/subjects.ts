@@ -56,11 +56,15 @@ export const builtSubject = async (
  * or a project), as `builtSubject` decides it. What a decision's write
  * requires, so a role taken away while it waited decides nothing.
  */
-export const buildsNowSql = (subject: DependencySubject, by: Acting): SQL => {
+export const buildsNowSql = (
+  env: Pick<Env, "SIGN_IN">,
+  subject: DependencySubject,
+  by: Acting
+): SQL => {
   const owned = sql`EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${subject.id} AND ${apps.ownerId} = ${by.userId} AND ${apps.removedAt} IS NULL)`;
   const shared = sql`EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${subject.id} AND ${appMembers.role} = 'builder' AND ${rowsOf(appMembers, by)})`;
-  return sql`(${activeMember(by.userId, ["admin"])}
-    OR (${activeMember(by.userId, ["builder", "admin"])} AND (${owned} OR ${shared})))`;
+  return sql`(${activeMember(env, by.userId, ["admin"])}
+    OR (${activeMember(env, by.userId, ["builder", "admin"])} AND (${owned} OR ${shared})))`;
 };
 
 /**

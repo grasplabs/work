@@ -24,14 +24,18 @@ import { staffNow } from "./membership-sql.ts";
  * so what else is read is of the same snapshot of the database (core's
  * Brain module reads the shared connections' audiences so).
  */
-export const memberReads = (db: DrizzleD1Database, userId: string) =>
+export const memberReads = (
+  env: Pick<Env, "SIGN_IN">,
+  db: DrizzleD1Database,
+  userId: string
+) =>
   [
     // Their membership's role, or an admin's for one of Grasp's staff
     // while the organization lets them in (membership-sql.ts `staffNow`).
     db.select({ role: sql<string>`role`, staff: sql<number>`staff` }).from(
       sql`(SELECT ${members.role} AS role, 0 AS staff FROM ${members}
           WHERE ${currentMembership(userId)}
-          UNION ALL SELECT 'admin', 1 WHERE ${staffNow(userId)}
+          UNION ALL SELECT 'admin', 1 WHERE ${staffNow(env, userId)}
           ORDER BY staff LIMIT 1)`
     ),
     db
@@ -53,10 +57,10 @@ export const memberReads = (db: DrizzleD1Database, userId: string) =>
  * no access.
  */
 export const memberRole = async (
-  database: D1Database,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   userId: string
 ): Promise<Role | undefined> => {
-  const [read] = memberReads(drizzle(database), userId);
+  const [read] = memberReads(env, drizzle(env.DB), userId);
   const [membership] = await read;
   const role = roleSchema.safeParse(membership?.role);
   return role.success ? role.data : undefined;
@@ -100,10 +104,10 @@ export const accountNameOf = async (
 
 /** The teams of the organization a person is in, read now, by name. */
 export const teamsOf = async (
-  database: D1Database,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   userId: string
 ): Promise<Identity["teams"]> => {
-  const [, read] = memberReads(drizzle(database), userId);
+  const [, read] = memberReads(env, drizzle(env.DB), userId);
   return await read;
 };
 
@@ -145,12 +149,14 @@ export const memberFrom = (
  * whoever acts on a member's behalf without their session (an agent).
  */
 export const memberOf = async (
-  database: D1Database,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   userId: string
 ): Promise<Member | undefined> => {
   // In one round trip, of one snapshot.
-  const db = drizzle(database);
-  const [membership, memberTeams] = await db.batch(memberReads(db, userId));
+  const db = drizzle(env.DB);
+  const [membership, memberTeams] = await db.batch(
+    memberReads(env, db, userId)
+  );
   return memberFrom(userId, membership, memberTeams);
 };
 
@@ -162,14 +168,14 @@ export const memberOf = async (
  * `functionRoles`' to decide, as for their call itself.
  */
 export const appUserOf = async (
-  database: D1Database,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   userId: string
 ): Promise<(Member & Pick<Identity, "guest">) | undefined> => {
-  const member = await memberOf(database, userId);
+  const member = await memberOf(env, userId);
   if (member !== undefined) {
     return member;
   }
-  return (await isGuestNow({ DB: database }, userId))
+  return (await isGuestNow(env, userId))
     ? { userId, role: "user", teams: [], staff: false, guest: true }
     : undefined;
 };
@@ -206,7 +212,7 @@ export const sessionIdentity = async (
   if (session.interview) {
     return undefined;
   }
-  const member = await memberOf(env.DB, session.userId);
+  const member = await memberOf(env, session.userId);
   if (member === undefined || member.staff !== session.staff) {
     return undefined;
   }

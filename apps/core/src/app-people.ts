@@ -377,11 +377,14 @@ const personUser = async (
         name: users.name,
         email: users.email,
         // Grasp's staff too, as the admin they are here.
-        member: sql<number>`${activeMember(userId)}`,
+        member: sql<number>`${activeMember(env, userId)}`,
       })
       .from(users)
       .where(
-        and(eq(users.id, userId), or(activeMember(userId), guestNow(userId)))
+        and(
+          eq(users.id, userId),
+          or(activeMember(env, userId), guestNow(userId))
+        )
       )
       .get(),
     roles(),

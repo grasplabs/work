@@ -1181,7 +1181,7 @@ export const erasePerson = async (
   const db = drizzle(env.DB);
   const now = new Date();
   const emailHash = await emailHashOf(env, person.email);
-  const asked = sql`${activeMember(by.userId, ["admin"])}
+  const asked = sql`${activeMember(env, by.userId, ["admin"])}
     AND NOT ${notRemoved(target)}
     AND NOT EXISTS (
       SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${target}
@@ -1271,7 +1271,9 @@ const releaseOnTheList = async (
     db
       .select({ userId: users.id })
       .from(users)
-      .where(and(eq(users.id, by.userId), activeMember(by.userId, ["admin"]))),
+      .where(
+        and(eq(users.id, by.userId), activeMember(env, by.userId, ["admin"]))
+      ),
     db
       .select({ userId: personErasureAreas.userId })
       .from(personErasureAreas)
@@ -1332,7 +1334,7 @@ export const releaseAddress = async (
         and(
           eq(personErasures.userId, erased.userId),
           erasedAddress(hash),
-          activeMember(by.userId, ["admin"]),
+          activeMember(env, by.userId, ["admin"]),
           stepDone
         )
       )

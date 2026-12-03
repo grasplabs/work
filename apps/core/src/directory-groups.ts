@@ -64,12 +64,13 @@ const requireAdmin = (by: Identity): void => {
 };
 
 /** That `userId` is an admin of the organization now, as SQL. */
-const isActiveAdmin = (userId: string): SQL => activeMember(userId, ["admin"]);
+const isActiveAdmin = (env: Pick<Env, "SIGN_IN">, userId: string): SQL =>
+  activeMember(env, userId, ["admin"]);
 
 /** Whether `userId` is an admin of the organization now. */
 const stillAdmin = async (env: Env, userId: string): Promise<boolean> => {
   const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${isActiveAdmin(userId)} AS admin`
+    sql`SELECT ${isActiveAdmin(env, userId)} AS admin`
   );
   return row.admin === 1;
 };
@@ -265,7 +266,7 @@ const map = async (
   const ofGroup = sql`${directoryGroupTeams.provider} = ${provider} AND ${directoryGroupTeams.groupId} = ${id}`;
   // Written only while the admin is one and the team exists, and only
   // when it changes the group's team: what the event records too.
-  const changes = sql`${isActiveAdmin(by.userId)}
+  const changes = sql`${isActiveAdmin(env, by.userId)}
     AND EXISTS (
       SELECT 1 FROM ${teams}
       WHERE ${teams.id} = ${team.data} AND ${teams.organizationId} = ${organizationId}
@@ -342,7 +343,7 @@ const unmap = async (
     eq(directoryGroupTeams.provider, provider),
     eq(directoryGroupTeams.groupId, id),
     eq(directoryGroupTeams.teamId, before.teamId),
-    isActiveAdmin(by.userId)
+    isActiveAdmin(env, by.userId)
   );
   const [deleted] = await auditedBatch(env, db, [
     db

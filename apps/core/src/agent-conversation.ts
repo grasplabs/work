@@ -1453,7 +1453,7 @@ export class AgentConversation {
     const readable = this.#readableOf(rows);
     const active = await this.#checked(
       "chat.person_unchecked",
-      async () => await memberRole(this.#env.DB, personId)
+      async () => await memberRole(this.#env, personId)
     );
     // A person no longer a member reads nothing: every run that read
     // anything goes unsent, unchecked, and the turn stops for them

@@ -125,7 +125,7 @@ const requireOwnAdmin = (by: Identity): void => {
 const requireOwnAdminNow = async (env: Env, by: Identity): Promise<void> => {
   requireOwnAdmin(by);
   const still = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${activeMember(by.userId, ["admin"])} AS admin`
+    sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
   );
   if (still.admin !== 1) {
     log.warn("ai_provider.refused", { actor: by.userId });
@@ -413,7 +413,7 @@ const writeSetting = async (
       updatedAt: sql<Date>`${now}`.as("updated_at"),
     })
     .from(sql`(SELECT 1)`)
-    .where(activeMember(by.userId, ["admin"]));
+    .where(activeMember(env, by.userId, ["admin"]));
   const [written] = await auditedBatch(env, db, [
     db
       .insert(orgSettings)
@@ -433,7 +433,7 @@ const writeSetting = async (
     return true;
   }
   const still = await db.get<{ admin: number }>(
-    sql`SELECT ${activeMember(by.userId, ["admin"])} AS admin`
+    sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
   );
   if (still.admin !== 1) {
     throw roleErrors.create("role.forbidden");
@@ -492,7 +492,7 @@ const pruneChoice = async (env: Env, by: Identity): Promise<void> => {
           and(
             eq(orgSettings.kind, aiModelsKind),
             eq(orgSettings.value, stored.value),
-            activeMember(by.userId, ["admin"])
+            activeMember(env, by.userId, ["admin"])
           )
         ),
       outboxedIfChanged(db, {

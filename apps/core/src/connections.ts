@@ -314,7 +314,7 @@ export const memberOf = async (
   userId: string
 ): Promise<{ identity: Identity; person: ConnectionPerson } | null> => {
   const [member, [user]] = await Promise.all([
-    memberOfUser(env.DB, userId),
+    memberOfUser(env, userId),
     drizzle(env.DB)
       .select({ email: users.email, name: users.name })
       .from(users)

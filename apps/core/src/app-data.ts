@@ -134,7 +134,7 @@ const opened = async (
   // The teams they are in now, from core's records: what a table's `team`
   // row rules match (store-rules.ts), for the browser, an export and an
   // import alike.
-  const teams = await teamsOf(env.DB, by.userId);
+  const teams = await teamsOf(env, by.userId);
   return {
     app,
     store: {
