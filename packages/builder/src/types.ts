@@ -21,6 +21,7 @@ import {
   definitelyTyped,
   entryPackage,
   kitTyped,
+  megabytes,
   packageLimits,
 } from "@grasp-os/shared/packages";
 import type {
@@ -29,6 +30,7 @@ import type {
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
 
+import { StoreError } from "./store.ts";
 import type { Store } from "./store.ts";
 
 const encoder = new TextEncoder();
@@ -113,25 +115,17 @@ const fitting = (
 export const packageTypes = async (
   store: Store,
   lock: GraspLock,
-  types: PackageTypesLock
+  types: PackageTypesLock,
+  limit: number
 ): Promise<Uint8Array<ArrayBuffer>> => {
   const direct = { ...lock.direct, ...types.direct };
   const packages = { ...types.packages, ...lock.packages };
-  // Every version fetched first; a types-only one that can't be counts as missing.
-  const stored = new Set<string>();
-  for (const [key, locked] of Object.entries(packages).toSorted(([a], [b]) =>
-    byCode(a, b)
-  )) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- one version after another
-      await store.fetched(locked);
-      stored.add(key);
-    } catch (error) {
-      if (Object.hasOwn(lock.packages, key)) {
-        throw error;
-      }
-    }
-  }
+  // Each version the store holds: one a types-only part's couldn't be fetched counts as missing.
+  const stored = new Set(
+    Object.entries(packages).flatMap(([key, locked]) =>
+      store.holds(locked) ? [key] : []
+    )
+  );
   const rootsOf = (name: string): [string, string][] =>
     [name, definitelyTyped(name)].flatMap((root): [string, string][] => {
       const version = direct[root];
@@ -212,5 +206,12 @@ export const packageTypes = async (
   );
   const length = new Uint8Array(4);
   new DataView(length.buffer).setUint32(0, list.byteLength, true);
-  return new Uint8Array(Buffer.concat([length, list, ...parts]));
+  const blob = new Uint8Array(Buffer.concat([length, list, ...parts]));
+  if (blob.byteLength > limit) {
+    throw new StoreError(
+      `The App's packages' types are more than ${megabytes(limit)}, more than a check is handed.`,
+      "refused"
+    );
+  }
+  return blob;
 };

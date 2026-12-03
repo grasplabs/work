@@ -1,11 +1,17 @@
 /**
- * One Rolldown build, in a process of its own (build.ts starts it, bounds
- * its time and memory, and reads what it wrote): the entries an App takes
- * of a lock's packages, laid out by the store, each built down to the
- * names the App takes of it, the code they share split into chunks,
- * written to `outDir`. Prints one line of JSON: what it built, the names
- * an entry turned out not to export (to build again without), or why it
- * can't build.
+ * A process of a build (run.ts starts it, as the user its task is for,
+ * and bounds its time and memory), doing its task (task.ts) and printing
+ * one line of JSON: what it did, or why it can't, a refusal or, for what
+ * may pass (the disk, the registry), unavailable.
+ *
+ * - `store`: the lock's versions fetched and unpacked, and the lock laid
+ *   out (store.ts), as the store's user.
+ * - `bundle`: one Rolldown build, as the build's user, of the entries an
+ *   App takes of a lock laid out by the store, each built down to the
+ *   names the App takes of it, the code they share split into chunks,
+ *   written to `outDir`; or the names an entry turned out not to export,
+ *   to build again without.
+ * - `types`: the lock's types object (types.ts), written to `outFile`.
  *
  * Each entry starts from a module standing in for it that imports it and
  * re-exports the names the App takes (`entryModuleOf`), so Rolldown's own
@@ -13,7 +19,9 @@
  * or for a CommonJS one, its namespace as `"*"`.
  */
 import { existsSync, readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { text as textFrom } from "node:stream/consumers";
 
 import {
   entryLoads,
@@ -28,8 +36,10 @@ import { parseSync } from "rolldown/utils";
 
 import { graspPlugin } from "./plugin.ts";
 import { conditionsOf } from "./settings.ts";
+import { isSystemError, StoreError, storeAt } from "./store.ts";
 import { childTaskSchema } from "./task.ts";
 import type { ChildAnswer, ChildTask } from "./task.ts";
+import { packageTypes } from "./types.ts";
 
 /** The id of the module standing in for entry `entry`. */
 const entryPrefix = "\0grasp-entry:";
@@ -71,11 +81,11 @@ const field = (value: unknown, key: string): unknown =>
  * statements. A JSON file is an ES module's default export.
  */
 const isCommonJs = (file: string): boolean => {
-  if (/\.[cm]?ts$|\.json$/u.test(file) || file.endsWith(".mjs")) {
-    return false;
-  }
-  if (file.endsWith(".cjs")) {
+  if (/\.(?:cjs|cts)$/u.test(file)) {
     return true;
+  }
+  if (/\.(?:mjs|mts|json)$/u.test(file)) {
+    return false;
   }
   for (
     let dir = path.dirname(file);
@@ -105,7 +115,9 @@ const plain = (text: string): string =>
   // oxlint-disable-next-line no-control-regex -- the escape that starts each colour
   text.replaceAll(/\u001B\[[0-9;]*m/gu, "");
 
-const run = async (task: ChildTask): Promise<ChildAnswer> => {
+const bundle = async (
+  task: Extract<ChildTask, { mode: "bundle" }>
+): Promise<ChildAnswer> => {
   const refusals: string[] = [];
   const commonJs = new Set<string>();
   const taken = new Map(task.entries);
@@ -157,6 +169,8 @@ const run = async (task: ChildTask): Promise<ChildAnswer> => {
       ),
       cwd: task.appDir,
       platform: "browser",
+      // A package's own tsconfig.json says nothing of how it is bundled here.
+      tsconfig: false,
       resolve: { conditionNames: conditionsOf[task.target] },
       transform: { define: { "process.env.NODE_ENV": '"production"' } },
       plugins: [
@@ -189,6 +203,9 @@ const run = async (task: ChildTask): Promise<ChildAnswer> => {
     });
     return { ok: true, commonJs: [...commonJs].toSorted() };
   } catch (error) {
+    if (isSystemError(error)) {
+      return { ok: false, unavailable: String(field(error, "code")) };
+    }
     const listed = field(error, "errors");
     const logs: unknown[] = Array.isArray(listed) ? listed : [error];
     const missing = logs.flatMap((log): [string, string][] => {
@@ -219,7 +236,46 @@ const run = async (task: ChildTask): Promise<ChildAnswer> => {
   }
 };
 
-const task = childTaskSchema.parse(
-  JSON.parse(readFileSync(process.argv[2] ?? "", "utf-8"))
-);
+/** `task` done, its failures answered as a refusal (the package's, or a limit's) or as unavailable (anything else: the disk, the registry, a bug). */
+const run = async (task: ChildTask): Promise<ChildAnswer> => {
+  try {
+    if (task.mode === "bundle") {
+      return await bundle(task);
+    }
+    const store = storeAt(
+      task.storeDir,
+      "packagesUrl" in task ? task.packagesUrl : "",
+      task.limits
+    );
+    if (task.mode === "store") {
+      if (!task.layout) {
+        await store.fetchedAll(task.lock, new Set(task.optional));
+        return { ok: true, appDir: "" };
+      }
+      return { ok: true, appDir: await store.laidOut(task.lock) };
+    }
+    const types = await packageTypes(
+      store,
+      task.lock,
+      task.types,
+      task.limits.typesBytes
+    );
+    await writeFile(task.outFile, types);
+    return { ok: true, typesBytes: types.byteLength };
+  } catch (error) {
+    if (error instanceof StoreError) {
+      return error.kind === "refused"
+        ? { ok: false, refusal: error.message }
+        : { ok: false, unavailable: error.message };
+    }
+    return {
+      ok: false,
+      unavailable:
+        error instanceof Error ? error.message : "The build stopped.",
+    };
+  }
+};
+
+// The task comes on standard input: no file of the server's to read.
+const task = childTaskSchema.parse(JSON.parse(await textFrom(process.stdin)));
 process.stdout.write(`${JSON.stringify(await run(task))}\n`);

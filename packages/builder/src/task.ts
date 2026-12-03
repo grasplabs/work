@@ -1,26 +1,81 @@
+import {
+  graspLockSchema,
+  packageTypesLockSchema,
+} from "@grasp-os/shared/packages";
 /**
- * What a build hands the process it runs in (child.ts), and what that
- * process answers (build.ts reads it): checked both ways, as each side is
- * a program of its own.
+ * What the server hands each process a build runs in (child.ts) and what
+ * that process answers (run.ts reads it): checked both ways, as each side
+ * is a program of its own, run as another user.
+ *
+ * - `store`, as the store's user: the lock's versions fetched, checked and
+ *   unpacked, and the lock laid out (store.ts); answers where its App is.
+ * - `bundle`, as the build's user, reading the store and writing only its
+ *   own folder: one Rolldown build of the App's entries.
+ * - `types`, as the build's user: the lock's types object, written to a
+ *   file (types.ts).
  */
 import { z } from "zod";
 
-/** The process's task, as a JSON file: where the lock's App is laid out, where to write, the target, and each entry with the names taken of it, sorted. */
-export const childTaskSchema = z.strictObject({
-  appDir: z.string(),
-  outDir: z.string(),
-  target: z.enum(["browser", "worker"]),
-  entries: z.array(z.tuple([z.string(), z.array(z.string())])),
+const limitsSchema = z.strictObject({
+  tarballBytes: z.number(),
+  unpackedBytes: z.number(),
+  unpackedFiles: z.number(),
+  fetchesAtOnce: z.number(),
+  typesBytes: z.number(),
 });
+
+export const childTaskSchema = z.discriminatedUnion("mode", [
+  z.strictObject({
+    mode: z.literal("store"),
+    storeDir: z.string(),
+    packagesUrl: z.string(),
+    lock: graspLockSchema,
+    /** Versions (`name@version`) that may be refused without failing the rest: a types lock's own. */
+    optional: z.array(z.string()),
+    /** Whether to lay the lock out for a build, or only fetch it (for its types). */
+    layout: z.boolean(),
+    limits: limitsSchema,
+  }),
+  z.strictObject({
+    mode: z.literal("bundle"),
+    appDir: z.string(),
+    outDir: z.string(),
+    target: z.enum(["browser", "worker"]),
+    /** Each entry and the names taken of it, sorted by entry. */
+    entries: z.array(z.tuple([z.string(), z.array(z.string())])),
+  }),
+  z.strictObject({
+    mode: z.literal("types"),
+    storeDir: z.string(),
+    outFile: z.string(),
+    lock: graspLockSchema,
+    types: packageTypesLockSchema,
+    limits: limitsSchema,
+  }),
+]);
 export type ChildTask = z.infer<typeof childTaskSchema>;
 
-/** The process's answer, its one line: built, the names an entry turned out not to export, or why it can't build. */
+/** Why it couldn't answer now, which may pass (a full disk, too many open files): asked again later, never kept as a refusal. */
+const unavailableSchema = z.strictObject({
+  ok: z.literal(false),
+  unavailable: z.string(),
+});
+
+/** Why it can't, the same every time: kept as a refusal. */
+const refusalSchema = z.strictObject({
+  ok: z.literal(false),
+  refusal: z.string(),
+});
+
 export const childAnswerSchema = z.union([
+  z.strictObject({ ok: z.literal(true), appDir: z.string() }),
   z.strictObject({ ok: z.literal(true), commonJs: z.array(z.string()) }),
+  z.strictObject({ ok: z.literal(true), typesBytes: z.number() }),
   z.strictObject({
     ok: z.literal(false),
     missing: z.array(z.tuple([z.string(), z.string()])),
   }),
-  z.strictObject({ ok: z.literal(false), refusal: z.string() }),
+  refusalSchema,
+  unavailableSchema,
 ]);
 export type ChildAnswer = z.infer<typeof childAnswerSchema>;

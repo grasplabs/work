@@ -1,21 +1,20 @@
 /**
- * One build of the entries an App takes of its lock (`buildPackages`):
- * the lock laid out (store.ts), then Rolldown in a fresh process of its
- * own (child.ts), held to the builder's limits (settings.ts): past its
- * time or memory it is killed, and its files past their size are refused,
- * every entry with the sentence that says so. A build that fails is told
- * apart entry by entry, each alone, so only the entries that can't build
- * are refused and the rest build together; a name an entry turns out not
- * to export is left out and the build made again, for the App's own
- * check to refuse the import that takes it.
+ * One build of the entries an App takes of its lock (`buildPackages`),
+ * held to the builder's limits from the moment its turn comes: the lock
+ * fetched, unpacked and laid out by a process of the store's user, then
+ * Rolldown in a process of the build's user, which reads the store and
+ * writes only its own folder (run.ts, child.ts). Past its time or memory
+ * a process is killed and every entry refused with the sentence that says
+ * so; files past their size are refused the same way. A build that fails
+ * is told apart entry by entry, each alone, so only the entries that
+ * can't build are refused and the rest build together; a name an entry
+ * turns out not to export is left out and the build made again, for the
+ * App's own check to refuse the import that takes it. What may pass (a
+ * full disk, a process stopped by anything but a limit, the registry) is
+ * `BuildUnavailableError`, never a refusal.
  */
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
-import { readFileSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { chown, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   entryPackage,
@@ -29,58 +28,127 @@ import type {
   PackageImports,
 } from "@grasp-os/shared/packages";
 
-import { builderLimits } from "./settings.ts";
-import type { BuildTarget } from "./settings.ts";
-import type { Store } from "./store.ts";
-import { childAnswerSchema } from "./task.ts";
-import type { ChildAnswer, ChildTask } from "./task.ts";
+import { runChild } from "./run.ts";
+import type { ChildUser, Ran } from "./run.ts";
+import type { BuilderLimits, BuildTarget } from "./settings.ts";
 
-/** The process a build runs in: child.ts beside this module, or child.js in the image's bundle. */
-const childFile = fileURLToPath(
-  new URL(
-    import.meta.url.endsWith(".ts") ? "./child.ts" : "./child.js",
-    import.meta.url
-  )
-);
+/**
+ * Why a whole build can't be done: `refused`, the same every time
+ * (answered 422), or `unavailable`, which may pass (answered 503).
+ */
+export class BuildError extends Error {
+  override name = "BuildError";
+  readonly kind: "refused" | "unavailable";
+
+  constructor(message: string, kind: "refused" | "unavailable") {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+/** Where and as whom a build's processes run. */
+export interface BuildPlace {
+  storeDir: string;
+  packagesUrl: string;
+  /** Where each build's own folder is made. */
+  workDir: string;
+  limits: BuilderLimits;
+  storeUser?: ChildUser;
+  buildUser?: ChildUser;
+}
+
+/** The limits a process of the store or types is handed. */
+export const childLimitsOf = ({
+  tarballBytes,
+  unpackedBytes,
+  unpackedFiles,
+  fetchesAtOnce,
+  typesBytes,
+}: BuilderLimits) => ({
+  tarballBytes,
+  unpackedBytes,
+  unpackedFiles,
+  fetchesAtOnce,
+  typesBytes,
+});
 
 /** A limit a build was stopped at. */
 type Limit = "time" | "memory" | "output";
 
-/** What one run of the child came to. */
-type Ran =
-  | Exclude<ChildAnswer, { ok: true }>
-  | { ok: false; limit: Limit }
-  | { ok: true; files: Map<string, string>; commonJs: string[] };
-
-/** Process `pid`'s resident memory in bytes, or 0 once it is gone: Linux's own count, or `ps` elsewhere. */
-const residentBytes = (pid: number): number => {
-  try {
-    const status = readFileSync(`/proc/${pid}/status`, "utf-8");
-    return (
-      Number(/^VmRSS:\s+(?<kb>\d+) kB/mu.exec(status)?.groups?.kb ?? 0) * 1024
-    );
-  } catch {
-    // Not Linux: below.
-  }
-  try {
-    const rss = execFileSync("ps", ["-o", "rss=", "-p", String(pid)], {
-      encoding: "utf-8",
-    });
-    return Number(rss.trim()) * 1024 || 0;
-  } catch {
-    return 0;
-  }
-};
-
 /** The sentence a limit refuses each entry with. */
-const limitRefusal = (limit: Limit, entry: string, alone: boolean): string =>
+const limitRefusal = (
+  limit: Limit,
+  entry: string,
+  alone: boolean,
+  limits: BuilderLimits
+): string =>
   limit === "time"
-    ? `The App's packages took longer than ${builderLimits.buildMs / 1000} seconds to build.`
+    ? `The App's packages took longer than ${limits.buildMs / 1000} seconds to build.`
     : tooLargeSentence(entryPackage(entry), alone);
 
-/** The `.js` files the child wrote, by name, or the limit their size passes. */
+/** A folder of the build's own under `workDir`, which only `user` may use. */
+export const ownFolder = async (
+  place: BuildPlace,
+  user: ChildUser | undefined
+): Promise<string> => {
+  const folder = await mkdtemp(path.join(place.workDir, "build-"));
+  if (user !== undefined) {
+    await chown(folder, user.uid, user.gid);
+  }
+  return folder;
+};
+
+/** The store's process run on `lock`: laid out (where its App is), or only fetched. */
+export const storeStep = async (
+  place: BuildPlace,
+  lock: GraspLock,
+  deadline: number,
+  { layout, optional }: { layout: boolean; optional: readonly string[] }
+): Promise<{ appDir: string } | { limit: Limit }> => {
+  const ran = await runChild(
+    {
+      mode: "store",
+      storeDir: place.storeDir,
+      packagesUrl: place.packagesUrl,
+      lock,
+      optional: [...optional],
+      layout,
+      limits: childLimitsOf(place.limits),
+    },
+    { deadline, rssBytes: place.limits.rssBytes, user: place.storeUser }
+  );
+  if (ran.kind !== "answer" || !ran.answer.ok) {
+    // What a stopped process left half-made, gone before the next; a
+    // store that can't be cleared now answers below, as unavailable.
+    try {
+      await rm(path.join(place.storeDir, "work"), {
+        recursive: true,
+        force: true,
+      });
+    } catch {
+      // Answered below.
+    }
+  }
+  if (ran.kind === "limit") {
+    return { limit: ran.limit };
+  }
+  if (ran.kind === "unavailable") {
+    throw new BuildError(ran.reason, "unavailable");
+  }
+  const { answer } = ran;
+  if ("refusal" in answer) {
+    throw new BuildError(answer.refusal, "refused");
+  }
+  if ("unavailable" in answer) {
+    throw new BuildError(answer.unavailable, "unavailable");
+  }
+  return { appDir: "appDir" in answer ? answer.appDir : "" };
+};
+
+/** The `.js` files a bundle wrote, by name, or the limit their size passes. */
 const filesOf = async (
-  outDir: string
+  outDir: string,
+  limits: BuilderLimits
 ): Promise<Map<string, string> | Limit> => {
   const files = new Map<string, string>();
   let total = 0;
@@ -91,8 +159,8 @@ const filesOf = async (
       const text = await readFile(path.join(outDir, name), "utf-8");
       total += Buffer.byteLength(text);
       if (
-        Buffer.byteLength(text) > builderLimits.moduleBytes ||
-        total > builderLimits.outputBytes
+        Buffer.byteLength(text) > limits.moduleBytes ||
+        total > limits.outputBytes
       ) {
         return "output";
       }
@@ -102,56 +170,55 @@ const filesOf = async (
   return files;
 };
 
-/** The child run once on `task`, until `deadline` (a time in ms). */
-const runChild = async (task: ChildTask, deadline: number): Promise<Ran> => {
-  const taskFile = path.join(path.dirname(task.outDir), "task.json");
-  await writeFile(taskFile, JSON.stringify(task));
-  const child = spawn(process.execPath, [childFile, taskFile], {
-    stdio: ["ignore", "pipe", "ignore"],
-    // Nothing of the server's environment: no address, key or setting
-    // reaches the process that reads the packages.
-    env: { PATH: process.env.PATH ?? "" },
-  });
-  let out = "";
-  child.stdout.setEncoding("utf-8");
-  child.stdout.on("data", (text: string) => {
-    out += text;
-  });
-  let limit: Limit | undefined;
-  const watch = setInterval(() => {
-    if (Date.now() > deadline) {
-      limit = "time";
-    } else if (
-      child.pid !== undefined &&
-      residentBytes(child.pid) > builderLimits.rssBytes
-    ) {
-      limit = "memory";
+/** What one bundle came to. */
+type Bundled =
+  | { ok: true; files: Map<string, string>; commonJs: string[] }
+  | { ok: false; limit: Limit }
+  | { ok: false; missing: [string, string][] }
+  | { ok: false; refusal: string };
+
+/** One bundle of `entries`, in the build's own folder. */
+const bundleOnce = async (
+  place: BuildPlace,
+  appDir: string,
+  target: BuildTarget,
+  entries: [string, string[]][],
+  deadline: number
+): Promise<Bundled> => {
+  const folder = await ownFolder(place, place.buildUser);
+  try {
+    const outDir = path.join(folder, "out");
+    const ran: Ran = await runChild(
+      { mode: "bundle", appDir, outDir, target, entries },
+      { deadline, rssBytes: place.limits.rssBytes, user: place.buildUser }
+    );
+    if (ran.kind === "limit") {
+      return { ok: false, limit: ran.limit };
     }
-    if (limit !== undefined) {
-      child.kill("SIGKILL");
+    if (ran.kind === "unavailable") {
+      throw new BuildError(ran.reason, "unavailable");
     }
-  }, 100);
-  const closed: unknown[] = await once(child, "close");
-  const [code] = closed;
-  clearInterval(watch);
-  if (limit !== undefined) {
-    return { ok: false, limit };
+    const { answer } = ran;
+    if ("unavailable" in answer) {
+      throw new BuildError(answer.unavailable, "unavailable");
+    }
+    if ("refusal" in answer || "missing" in answer) {
+      return answer;
+    }
+    const files = await filesOf(outDir, place.limits);
+    return typeof files === "string"
+      ? { ok: false, limit: files }
+      : {
+          ok: true,
+          files,
+          commonJs: "commonJs" in answer ? answer.commonJs : [],
+        };
+  } finally {
+    await rm(folder, { recursive: true, force: true });
   }
-  if (code !== 0) {
-    // Killed from outside (the host's own memory limit) or crashed.
-    return { ok: false, limit: "memory" };
-  }
-  const answer = childAnswerSchema.parse(JSON.parse(out));
-  if (!answer.ok) {
-    return answer;
-  }
-  const files = await filesOf(task.outDir);
-  return typeof files === "string"
-    ? { ok: false, limit: files }
-    : { ok: true, files, commonJs: answer.commonJs };
 };
 
-/** The answer for the built `todo`, from the files the child wrote. */
+/** The answer for the built `todo`, from the files the bundle wrote. */
 const answered = (
   todo: readonly string[],
   files: ReadonlyMap<string, string>,
@@ -172,55 +239,9 @@ const answered = (
   return { ok: true, modules, chunks, refused, commonJs };
 };
 
-/**
- * What is left to build after `task` failed as `ran` says: nothing past a
- * limit, every entry refused; the same entries without the names they
- * don't export; or, of several, those that build alone, the others
- * refused each with its own reason (all of them, with the build's, where
- * each builds alone and not all together).
- */
-const afterFailure = async (
-  buildAlone: (
-    entry: string,
-    names: readonly string[]
-  ) => Promise<PackageBuildAnswer>,
-  task: ChildTask,
-  ran: Exclude<Ran, { ok: true }>,
-  refused: Record<string, string[]>,
-  namesOf: ReadonlyMap<string, Set<string>>
-): Promise<string[]> => {
-  const todo = task.entries.map(([entry]) => entry);
-  if ("limit" in ran) {
-    for (const entry of todo) {
-      refused[entry] = [limitRefusal(ran.limit, entry, todo.length === 1)];
-    }
-    return [];
-  }
-  if ("missing" in ran) {
-    for (const [entry, name] of ran.missing) {
-      namesOf.get(entry)?.delete(name);
-    }
-    return todo;
-  }
-  const failing = new Map<string, string[]>();
-  if (todo.length > 1) {
-    for (const [entry, names] of task.entries) {
-      // oxlint-disable-next-line no-await-in-loop -- one entry at a time
-      const alone = await buildAlone(entry, names);
-      const reasons = alone.ok ? alone.refused[entry] : undefined;
-      if (reasons !== undefined) {
-        failing.set(entry, reasons);
-      }
-    }
-  }
-  for (const entry of failing.size === 0 ? todo : failing.keys()) {
-    refused[entry] = failing.get(entry) ?? [ran.refusal];
-  }
-  return failing.size === 0 ? [] : todo.filter((entry) => !failing.has(entry));
-};
-
-/** Builds `entries` (each with the names taken of it) of the lock laid out at `appDir`, until `deadline`. */
+/** `entries` built, each with the names taken of it, until `deadline`. */
 const built = async (
+  place: BuildPlace,
   appDir: string,
   target: BuildTarget,
   entries: readonly (readonly [string, readonly string[]])[],
@@ -232,53 +253,85 @@ const built = async (
   );
   let todo = entries.map(([entry]) => entry);
   while (todo.length > 0) {
+    const taken = todo.map((entry): [string, string[]] => [
+      entry,
+      [...(namesOf.get(entry) ?? [])],
+    ]);
     // oxlint-disable-next-line no-await-in-loop -- built again only after the last build says why
-    const work = await mkdtemp(path.join(os.tmpdir(), "grasp-build-"));
-    const task: ChildTask = {
-      appDir,
-      outDir: path.join(work, "out"),
-      target,
-      entries: todo.map((entry) => [entry, [...(namesOf.get(entry) ?? [])]]),
-    };
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const ran = await runChild(task, deadline);
-      if (ran.ok) {
-        return answered(todo, ran.files, ran.commonJs, refused);
-      }
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      todo = await afterFailure(
-        async (entry, names) =>
-          await built(appDir, target, [[entry, names]], deadline),
-        task,
-        ran,
-        refused,
-        namesOf
-      );
-    } finally {
-      // oxlint-disable-next-line no-await-in-loop -- each build's own folder, gone before the next
-      await rm(work, { recursive: true, force: true });
+    const ran = await bundleOnce(place, appDir, target, taken, deadline);
+    if (ran.ok) {
+      return answered(todo, ran.files, ran.commonJs, refused);
     }
+    if ("limit" in ran) {
+      for (const entry of todo) {
+        refused[entry] = [
+          limitRefusal(ran.limit, entry, todo.length === 1, place.limits),
+        ];
+      }
+      return { ok: true, modules: {}, chunks: {}, refused, commonJs: [] };
+    }
+    if ("missing" in ran) {
+      for (const [entry, name] of ran.missing) {
+        namesOf.get(entry)?.delete(name);
+      }
+      continue;
+    }
+    const failing = new Map<string, string[]>();
+    if (todo.length > 1) {
+      for (const [entry, names] of taken) {
+        // oxlint-disable-next-line no-await-in-loop -- one entry at a time
+        const alone = await built(
+          place,
+          appDir,
+          target,
+          [[entry, names]],
+          deadline
+        );
+        const reasons = alone.ok ? alone.refused[entry] : undefined;
+        if (reasons !== undefined) {
+          failing.set(entry, reasons);
+        }
+      }
+    }
+    // Each builds alone and not all together: refused together.
+    for (const entry of failing.size === 0 ? todo : failing.keys()) {
+      refused[entry] = failing.get(entry) ?? [ran.refusal];
+    }
+    todo =
+      failing.size === 0 ? [] : todo.filter((entry) => !failing.has(entry));
   }
   return { ok: true, modules: {}, chunks: {}, refused, commonJs: [] };
 };
 
 /**
- * The entries `imports` names of `lock`, built for `target` from `store`:
- * each entry's module (by entry), the chunks they share, why each one
- * that can't build doesn't, and which stand in for a CommonJS module.
+ * The entries `imports` names of `lock`, built for `target`, from the
+ * moment its turn came (`started`): each entry's module (by entry), the
+ * chunks they share, why each one that can't build doesn't, and which
+ * stand in for a CommonJS module.
  */
 export const buildPackages = async (
-  store: Store,
+  place: BuildPlace,
   lock: GraspLock,
   imports: PackageImports,
   target: BuildTarget,
-  started = Date.now()
+  started: number
 ): Promise<PackageBuildAnswer> => {
-  const deadline = started + builderLimits.buildMs;
-  const appDir = await store.laidOut(lock);
+  const deadline = started + place.limits.buildMs;
   const entries = Object.entries(imports)
     .filter(([entry]) => lock.entries.includes(entry))
     .toSorted(([a], [b]) => (a < b ? -1 : 1));
-  return await built(appDir, target, entries, deadline);
+  const stored = await storeStep(place, lock, deadline, {
+    layout: true,
+    optional: [],
+  });
+  if ("limit" in stored) {
+    const refused = Object.fromEntries(
+      entries.map(([entry]) => [
+        entry,
+        [limitRefusal(stored.limit, entry, entries.length === 1, place.limits)],
+      ])
+    );
+    return { ok: true, modules: {}, chunks: {}, refused, commonJs: [] };
+  }
+  return await built(place, stored.appDir, target, entries, deadline);
 };

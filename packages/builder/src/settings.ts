@@ -3,25 +3,53 @@
  * container on Cloudflare, as a process on-prem): the same numbers in
  * both, so a build that passes in one passes in the other.
  */
-export const builderLimits = {
-  /** One build's wall time, fetching and unpacking its packages included: combo, 298 packages, takes 12–15 s cold. */
-  buildMs: 60_000,
-  /** One Rolldown process's resident memory, killed past it: the heaviest graph measured peaks at about 1 GB on one vCPU. */
-  rssBytes: 1536 * 1024 * 1024,
+import { packageLimits, registryLimits } from "@grasp-os/shared/packages";
+
+/** The builder's limits: `builderLimits` in use, smaller ones in its tests. */
+export interface BuilderLimits {
+  /** One build's wall time from its turn, fetching and unpacking its packages included: combo, 298 packages, takes 12–15 s cold. */
+  buildMs: number;
+  /** One process's resident memory, killed past it: the heaviest graph measured peaks at about 1 GB on one vCPU. */
+  rssBytes: number;
   /** All of one build's files together: combo's come to about 6 MB. */
-  outputBytes: 32 * 1024 * 1024,
+  outputBytes: number;
   /** One file of a build, as core keeps it (core's packages/build.ts `maxModuleBytes`). */
-  moduleBytes: 8 * 1024 * 1024,
-  /** One request's body: a lock and what the App imports of it. */
-  requestBytes: 4 * 1024 * 1024,
-  /** Builds waiting behind the one running, and of those, one owner's (an App's). */
-  waiting: 32,
-  waitingPerOwner: 2,
+  moduleBytes: number;
+  /** One lock's types object: what one check is handed, with room for the package.json files. */
+  typesBytes: number;
+  /** One request's body: a lock and what an App imports of it. */
+  requestBytes: number;
+  /** One tarball, as the registry serves it. */
+  tarballBytes: number;
+  /** One version unpacked: its files' bytes and how many there are. */
+  unpackedBytes: number;
+  unpackedFiles: number;
+  /** Builds waiting behind the one running, and of those, one organization's. */
+  waiting: number;
+  waitingPerOrganization: number;
   /** How long a build waits for its turn before it is answered busy, to be asked again. */
-  waitMs: 30_000,
+  waitMs: number;
   /** Packages fetched and unpacked at once. */
+  fetchesAtOnce: number;
+}
+
+export const builderLimits: BuilderLimits = {
+  buildMs: 60_000,
+  rssBytes: 1536 * 1024 * 1024,
+  outputBytes: 32 * 1024 * 1024,
+  moduleBytes: 8 * 1024 * 1024,
+  typesBytes: 32 * 1024 * 1024,
+  requestBytes: 4 * 1024 * 1024,
+  tarballBytes: registryLimits.archiveBytes,
+  unpackedBytes: packageLimits.unpackedBytes,
+  // @mui/icons-material, among the largest real packages, unpacks to
+  // about 17,000 files.
+  unpackedFiles: 30_000,
+  waiting: 32,
+  waitingPerOrganization: 2,
+  waitMs: 30_000,
   fetchesAtOnce: 8,
-} as const;
+};
 
 /** What a build is for: a page, or an App's server (and its tests). */
 export type BuildTarget = "browser" | "worker";

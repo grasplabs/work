@@ -377,7 +377,11 @@ const smallerPackage = "Choose a smaller package, or one that does less.";
 export const tooLargeSentence = (name: string, alone: boolean): string =>
   `${alone ? `${name} is too large to use in an App.` : `${name} can't be added: the App's packages are too large together.`} ${smallerPackage}`;
 
-/** The modules Node.js has built in, which no page or App server has. */
+/**
+ * Node.js's own modules (`builtinModules` of `node:module`, Node 24), by
+ * their bare names: what a package imports of Node rather than of npm,
+ * which no page or App server has.
+ */
 const nodeModules = new Set([
   "assert",
   "async_hooks",
@@ -576,6 +580,17 @@ export const graspLockSchema = z
     packages: z.record(z.string(), lockedPackageSchema),
   })
   .superRefine(({ direct, packages }, context) => {
+    // Each version under its own key alone: one listed twice would be two
+    // copies of it, which a build fetches and unpacks once.
+    for (const [key, entry] of Object.entries(packages)) {
+      if (key !== `${entry.name}@${entry.version}`) {
+        context.addIssue({
+          code: "custom",
+          path: ["packages", key],
+          message: `${key} names ${entry.name}@${entry.version}`,
+        });
+      }
+    }
     // Closed: every edge leads to a package of the lock, so a build never
     // reaches one nobody approved.
     const edges = [
@@ -617,8 +632,11 @@ export const packageTypesLockSchema = z.strictObject({
   direct: z.record(packageNameSchema, exactVersionSchema),
   packages: z
     .record(z.string(), lockedPackageSchema)
-    .refine(
-      (packages) => Object.keys(packages).length <= dependencyMaxPackages
+    .refine((packages) => Object.keys(packages).length <= dependencyMaxPackages)
+    .refine((packages) =>
+      Object.entries(packages).every(
+        ([key, entry]) => key === `${entry.name}@${entry.version}`
+      )
     ),
 });
 export type PackageTypesLock = z.infer<typeof packageTypesLockSchema>;

@@ -3,17 +3,22 @@
  * gateway's Durable Object reaches it on in its container) serving
  * server.ts, its packages in `STORE_DIR`, fetched from `PACKAGES_URL`
  * (in the container, the gateway's package store behind the one outbound
- * route it has). Refuses to start where a `node_modules` above the store
- * could reach into a build.
+ * route it has), each build's own folder in `WORK_DIR`. Where it runs as
+ * root (the builder's image), its processes run as `BUILDER_STORE_USER`
+ * and `BUILDER_BUILD_USER` (`uid:gid`): the store's, which alone writes
+ * the store, and the build's, which reads it. Refuses to start where a
+ * `node_modules` above the store could reach into a build; clears what a
+ * stopped run left half-made.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import os from "node:os";
 import path from "node:path";
 
+import type { ChildUser } from "./run.ts";
 import { builderServer } from "./server.ts";
 import { builderLimits } from "./settings.ts";
-import { storeAt } from "./store.ts";
 
 const required = (name: string): string => {
   const value = process.env[name];
@@ -35,7 +40,33 @@ for (let dir = path.dirname(storeDir); ; dir = path.dirname(dir)) {
   }
 }
 
-const handle = builderServer(storeAt(storeDir, required("PACKAGES_URL")));
+/** The user `name`'s variable names (`uid:gid`), if it names one. */
+const userOf = (name: string): ChildUser | undefined => {
+  const [uid, gid] = (process.env[name] ?? "").split(":").map(Number);
+  return uid === undefined ||
+    gid === undefined ||
+    Number.isNaN(uid) ||
+    Number.isNaN(gid)
+    ? undefined
+    : { uid, gid };
+};
+
+const workDir = path.resolve(process.env.WORK_DIR ?? os.tmpdir());
+rmSync(path.join(storeDir, "work"), { recursive: true, force: true });
+for (const name of readdirSync(workDir)) {
+  if (name.startsWith("build-")) {
+    rmSync(path.join(workDir, name), { recursive: true, force: true });
+  }
+}
+
+const handle = builderServer({
+  storeDir,
+  packagesUrl: required("PACKAGES_URL"),
+  workDir,
+  limits: builderLimits,
+  storeUser: userOf("BUILDER_STORE_USER"),
+  buildUser: userOf("BUILDER_BUILD_USER"),
+});
 
 /** One request, its body read whole, answered by the handler. */
 const answer = async (

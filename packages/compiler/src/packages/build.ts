@@ -115,10 +115,6 @@ const candidates = (path: string): string[] => [
   ),
 ];
 
-/**
- * Node.js's own modules (`builtinModules` of `node:module`, Node 24), by
- * their bare names: what a package imports of Node rather than of npm.
- */
 /** A URL rather than a path: anything with a scheme, or protocol-relative. */
 const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
 

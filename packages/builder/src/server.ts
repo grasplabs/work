@@ -1,34 +1,44 @@
+/**
+ * The builder's one way in, as a fetch handler: the same in its container
+ * on Cloudflare (main.ts behind the gateway's `Builder` entrypoint) and
+ * wherever else it runs. It reads requests and starts processes: no
+ * package is read here (build.ts, child.ts).
+ *
+ * - `POST /build` `{ lock, target, imports }`: the entries `imports` takes
+ *   of the lock, built, as `packageBuildAnswerSchema` says.
+ * - `POST /types` `{ lock, types }`: the lock's types for the App's type
+ *   check, as one object, at most `typesBytes`.
+ * - `GET /health`: 200 once it serves.
+ *
+ * Anything else is 404. A whole request that can't be done answers 422
+ * with why, the same every time (a tarball that doesn't match the lock,
+ * say); 503 when it may pass later (`busy`: its turn didn't come in time;
+ * `unavailable`: the disk, the registry, a stopped process), to be asked
+ * again. One build runs at a time, its limits counted from its turn; up
+ * to `waiting` wait, at most `waitingPerOrganization` of one organization
+ * (the `x-grasp-organization` header the gateway sets), so one
+ * organization's builds can't hold the others out.
+ */
+import { createReadStream } from "node:fs";
+import { rm, stat } from "node:fs/promises";
+import path from "node:path";
+
 import {
   graspLockSchema,
   packageEntrySchema,
   packageTypesLockSchema,
 } from "@grasp-os/shared/packages";
-/**
- * The builder's one way in, as a fetch handler: the same in its container
- * on Cloudflare (main.ts behind the gateway's `Builder` entrypoint) and
- * wherever else it runs.
- *
- * - `POST /build` `{ lock, target, imports }`: the entries `imports` takes
- *   of the lock, built (build.ts), as `packageBuildAnswerSchema` says.
- * - `POST /types` `{ lock, types }`: the lock's types for the App's type
- *   check, as one object (types.ts).
- * - `GET /health`: 200 once it serves.
- *
- * Anything else is 404. A request that can't be done answers 422 with
- * why, the same every time (a tarball that doesn't match the lock, say);
- * 503 when it may pass later (its turn didn't come in time, or a package
- * couldn't be fetched now), to be asked again. One build runs at a time;
- * up to `builderLimits.waiting` wait their turn, at most
- * `waitingPerOwner` of one owner (the `x-grasp-owner` header, an App), so
- * one owner's builds can't hold everyone else's out.
- */
 import { z } from "zod";
 
-import { buildPackages } from "./build.ts";
-import { builderLimits } from "./settings.ts";
-import { StoreError } from "./store.ts";
-import type { Store } from "./store.ts";
-import { packageTypes } from "./types.ts";
+import {
+  BuildError,
+  buildPackages,
+  childLimitsOf,
+  ownFolder,
+  storeStep,
+} from "./build.ts";
+import type { BuildPlace } from "./build.ts";
+import { runChild } from "./run.ts";
 
 const buildRequestSchema = z.strictObject({
   lock: graspLockSchema,
@@ -47,33 +57,111 @@ const typesRequestSchema = z.strictObject({
 const json = (status: number, body: unknown): Response =>
   Response.json(body, { status });
 
-/** The handler of the builder whose packages are in `store`. */
-export const builderServer = (store: Store) => {
+/** The lock's types as one object, written by a process of the build's user and streamed from its file. */
+const typesOf = async (
+  place: BuildPlace,
+  request: z.infer<typeof typesRequestSchema>,
+  started: number
+): Promise<Response> => {
+  const deadline = started + place.limits.buildMs;
+  const { lock, types } = request;
+  const both = {
+    ...lock,
+    direct: { ...types.direct, ...lock.direct },
+    packages: { ...types.packages, ...lock.packages },
+  };
+  const stored = await storeStep(place, both, deadline, {
+    layout: false,
+    optional: Object.keys(types.packages).filter(
+      (key) => !Object.hasOwn(lock.packages, key)
+    ),
+  });
+  if ("limit" in stored) {
+    return json(422, { refusal: "The App's packages' types can't be read." });
+  }
+  const folder = await ownFolder(place, place.buildUser);
+  const outFile = path.join(folder, "types");
+  let kept = false;
+  try {
+    const ran = await runChild(
+      {
+        mode: "types",
+        storeDir: place.storeDir,
+        outFile,
+        lock,
+        types,
+        limits: childLimitsOf(place.limits),
+      },
+      { deadline, rssBytes: place.limits.rssBytes, user: place.buildUser }
+    );
+    if (ran.kind !== "answer") {
+      return ran.kind === "limit"
+        ? json(422, { refusal: "The App's packages' types can't be read." })
+        : json(503, { unavailable: true });
+    }
+    if ("refusal" in ran.answer) {
+      return json(422, { refusal: ran.answer.refusal });
+    }
+    const { size } = await stat(outFile);
+    if (!ran.answer.ok || size > place.limits.typesBytes) {
+      return json(503, { unavailable: true });
+    }
+    const file = createReadStream(outFile)[Symbol.asyncIterator]();
+    const body = new ReadableStream<Uint8Array>({
+      pull: async (controller) => {
+        const next: IteratorResult<unknown> = await file.next();
+        if (next.done === true) {
+          controller.close();
+          await rm(folder, { recursive: true, force: true });
+        } else if (Buffer.isBuffer(next.value)) {
+          controller.enqueue(new Uint8Array(next.value));
+        }
+      },
+      cancel: async () => {
+        await rm(folder, { recursive: true, force: true });
+      },
+    });
+    kept = true;
+    return new Response(body, {
+      headers: {
+        "content-type": "application/octet-stream",
+        "content-length": String(size),
+      },
+    });
+  } finally {
+    if (!kept) {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
+};
+
+/** The handler of the builder whose builds run at `place`. */
+export const builderServer = (place: BuildPlace) => {
   let running = false;
   const waiting: {
-    owner: string;
+    organization: string;
     resolve: (now: boolean) => void;
     timer?: NodeJS.Timeout;
   }[] = [];
   /** Whether the caller's turn came: at once, after those before it, or never (full, or past the wait). */
-  const turn = async (owner: string): Promise<boolean> => {
+  const turn = async (organization: string): Promise<boolean> => {
     if (!running) {
       running = true;
       return true;
     }
     if (
-      waiting.length >= builderLimits.waiting ||
-      waiting.filter((each) => each.owner === owner).length >=
-        builderLimits.waitingPerOwner
+      waiting.length >= place.limits.waiting ||
+      waiting.filter((each) => each.organization === organization).length >=
+        place.limits.waitingPerOrganization
     ) {
       return false;
     }
     const { promise, resolve } = Promise.withResolvers<boolean>();
-    const waiter: (typeof waiting)[number] = { owner, resolve };
+    const waiter: (typeof waiting)[number] = { organization, resolve };
     waiter.timer = setTimeout(() => {
       waiting.splice(waiting.indexOf(waiter), 1);
       resolve(false);
-    }, builderLimits.waitMs);
+    }, place.limits.waitMs);
     waiting.push(waiter);
     return await promise;
   };
@@ -87,21 +175,21 @@ export const builderServer = (store: Store) => {
       next.resolve(true);
     }
   };
-  /** `work` in its turn, its refusals and waits answered as above. */
+  /** `work` in its turn, from when the turn came, its failures answered as above. */
   const inTurn = async (
-    owner: string,
-    work: () => Promise<Response>
+    organization: string,
+    work: (started: number) => Promise<Response>
   ): Promise<Response> => {
-    if (!(await turn(owner))) {
+    if (!(await turn(organization))) {
       return json(503, { busy: true });
     }
     try {
-      return await work();
+      return await work(Date.now());
     } catch (error) {
-      if (error instanceof StoreError) {
+      if (error instanceof BuildError) {
         return error.kind === "refused"
           ? json(422, { refusal: error.message })
-          : json(503, { busy: true });
+          : json(503, { unavailable: true });
       }
       throw error;
     } finally {
@@ -119,7 +207,9 @@ export const builderServer = (store: Store) => {
     ) {
       return json(404, { error: "Not found." });
     }
-    const owner = (request.headers.get("x-grasp-owner") ?? "").slice(0, 128);
+    const organization = (
+      request.headers.get("x-grasp-organization") ?? ""
+    ).slice(0, 128);
     let body: unknown;
     try {
       body = await request.json();
@@ -134,9 +224,8 @@ export const builderServer = (store: Store) => {
         });
       }
       const { lock, imports, target } = parsed.data;
-      const started = Date.now();
-      return await inTurn(owner, async () =>
-        json(200, await buildPackages(store, lock, imports, target, started))
+      return await inTurn(organization, async (started) =>
+        json(200, await buildPackages(place, lock, imports, target, started))
       );
     }
     const parsed = typesRequestSchema.safeParse(body);
@@ -145,13 +234,9 @@ export const builderServer = (store: Store) => {
         error: `The request isn't a types request: ${z.prettifyError(parsed.error)}`,
       });
     }
-    const { lock, types } = parsed.data;
     return await inTurn(
-      owner,
-      async () =>
-        new Response(await packageTypes(store, lock, types), {
-          headers: { "content-type": "application/octet-stream" },
-        })
+      organization,
+      async (started) => await typesOf(place, parsed.data, started)
     );
   };
 };
