@@ -17,7 +17,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
@@ -402,6 +402,8 @@ export const useConnectionTools = ({
     id: string;
     tools: Loaded<ConnectionToolChoice[]>;
   }>();
+  // The changes made, in turn: each made once the one before it is done.
+  const queue = useRef(Promise.resolve());
   useEffect(() => {
     const left = new AbortController();
     if (reading !== undefined) {
@@ -419,12 +421,14 @@ export const useConnectionTools = ({
   if (integration.source !== "connector" && integration.source !== "native") {
     return undefined;
   }
-  // A change, then what core has now, never a copy of it.
+  // A change, then what core has now, never a copy of it. One made while
+  // another is on its way waits for it and the read after it, then goes:
+  // the choices stay open meanwhile, and none is lost. Each is a choice
+  // in full (Write, not "one more"), so the last one made is what stays.
   const changed = (make: (session: Session) => Promise<unknown>): void => {
-    if (busy) {
-      return;
-    }
-    void (async () => {
+    const before = queue.current;
+    queue.current = (async () => {
+      await before;
       await change(make, (reason) => {
         toast.error(reason);
       });

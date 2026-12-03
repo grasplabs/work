@@ -160,7 +160,19 @@ const choiceAsks: {
   reads: string[];
   choices: Map<string, ToolChoice>;
   audiences: ConnectionAudienceSetting[];
-} = { sets: [], allows: [], reads: [], choices: new Map(), audiences: [] };
+  /** What a change of choices waits for before core answers it: nothing unless a test holds it. */
+  saving: Promise<unknown>;
+  /** What a read of the choices waits for before it answers: nothing unless a test holds it. */
+  held: Promise<unknown>;
+} = {
+  sets: [],
+  allows: [],
+  reads: [],
+  choices: new Map(),
+  audiences: [],
+  saving: Promise.resolve(),
+  held: Promise.resolve(),
+};
 
 /**
  * A Linear connection's tools, as connect has them: one an admin blocked,
@@ -348,17 +360,18 @@ const coreOf = (
         connectionId: string
       ): Promise<ConnectionToolChoice[]> => {
         choiceAsks.reads.push(connectionId);
-        return await Promise.resolve(chosenTools());
+        await choiceAsks.held;
+        return chosenTools();
       },
       setToolChoices: async (request: {
         connectionId: string;
         choices: { tool: string; choice: ToolChoice }[];
       }): Promise<void> => {
+        await choiceAsks.saving;
         choiceAsks.sets.push(request);
         for (const { tool, choice } of request.choices) {
           choiceAsks.choices.set(tool, choice);
         }
-        await Promise.resolve();
       },
       allowReadTools: async (
         connectionId: string
@@ -517,6 +530,8 @@ const unmounted = (): void => {
   choiceAsks.allows = [];
   choiceAsks.reads = [];
   choiceAsks.choices = new Map();
+  choiceAsks.saving = Promise.resolve();
+  choiceAsks.held = Promise.resolve();
   choiceAsks.audiences = [];
   catalogOrder.linear = undefined;
 };
@@ -922,6 +937,56 @@ describe("the Connectors pages, back from a sign-in", () => {
         "NeverGrasp doesn't use these",
         "ReadRuns without asking, except when a chat would visit a web address",
       ],
+    });
+  });
+
+  it("makes a choice picked while another saves once that one is made and read again, losing neither", async () => {
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      [ownLinear],
+      person({ role: "user" })
+    );
+    await openGroup("Issues");
+    const save = Promise.withResolvers<null>();
+    const read = Promise.withResolvers<null>();
+    choiceAsks.saving = save.promise;
+    choiceAsks.held = read.promise;
+    const sent = () => choiceAsks.sets.map(({ choices }) => choices);
+    const issues = () =>
+      wordsOf(control("What Grasp may do: Issues") ?? document.body);
+    await pick("What Grasp may do: List issues", "Read");
+    await pick("What Grasp may do: Create issue", "Write");
+    const saving = { sent: sent(), issues: issues() };
+    await act(async () => {
+      save.resolve(null);
+      await save.promise;
+    });
+    await settled();
+    const reading = { sent: sent(), issues: issues() };
+    await act(async () => {
+      read.resolve(null);
+      await read.promise;
+    });
+    await settled();
+
+    expect({
+      saving,
+      reading,
+      after: { sent: sent(), issues: issues() },
+    }).toStrictEqual({
+      // The second waits for the first to be made and read again.
+      saving: { sent: [], issues: "Never" },
+      reading: {
+        sent: [[{ tool: "list_issues", choice: "read" }]],
+        issues: "Never",
+      },
+      after: {
+        sent: [
+          [{ tool: "list_issues", choice: "read" }],
+          [{ tool: "create_issue", choice: "write" }],
+        ],
+        issues: "Write",
+      },
     });
   });
 
