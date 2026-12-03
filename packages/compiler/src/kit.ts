@@ -1,5 +1,4 @@
 import { isTooLargeSentence } from "@grasp-os/shared/packages";
-import { parse } from "es-module-lexer/js";
 
 /**
  * The kit: what App pages can import. `build.ts` builds it once per
@@ -471,37 +470,6 @@ export const packageFilesOf = (
     files: new Map(built.map(([file, code]) => [flat(file), code])),
     siblings: new Map(built.map(([file]) => [`./${file}`, flat(file)])),
   };
-};
-
-/**
- * Each file of the build `bundled` (`packageFilesOf`) by its flat name,
- * each importing the others by theirs, as every module of an App's build
- * imports another: what an App's server code and tests load. A page's
- * build points them at each other as it points them at the kit
- * (`rewritePackageImports`), reading each once.
- */
-export const packageModulesByName = (
-  bundled: BundledPackages | undefined
-): Map<string, string> => {
-  const { files, siblings } = packageFilesOf(bundled);
-  return new Map(
-    [...files].map(([name, code]) => {
-      let text = "";
-      let at = 0;
-      for (const { specifier, start, end, type } of parse(code)[0]) {
-        const sibling =
-          typeof specifier === "string" ? siblings.get(specifier) : undefined;
-        if (sibling !== undefined) {
-          // An `import()`'s span is its argument, quotes and all; a static
-          // import's, the specifier's text alone.
-          text += code.slice(at, start);
-          text += type === "dynamic" ? JSON.stringify(sibling) : sibling;
-          at = end;
-        }
-      }
-      return [name, text + code.slice(at)];
-    })
-  );
 };
 
 /** The flat name of `specifier`'s module among `known`, if it is an approved package's. */

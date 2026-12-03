@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { packageModulesByName } from "./imports.ts";
 import {
   entryDigests,
   lookupsOf,
@@ -11,12 +12,7 @@ import {
 } from "./increments.ts";
 import type { Lookup } from "./increments.ts";
 import { buildFiles } from "./inputs.ts";
-import {
-  bundledPackagesOf,
-  packageModulesByName,
-  packageModulesFile,
-  pageDataModel,
-} from "./kit.ts";
+import { bundledPackagesOf, packageModulesFile, pageDataModel } from "./kit.ts";
 
 // What a pages build may reuse of earlier ones (increments.ts): pure
 // logic. Whole builds reusing them, against core's cache, are core's

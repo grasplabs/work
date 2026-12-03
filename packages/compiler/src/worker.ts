@@ -61,6 +61,7 @@ import {
   pageIconsModule,
   rewriteImports,
   rewritePackageImports,
+  packageModulesByName,
   pageTypeImportError,
   importSitesOf,
 } from "./imports.ts";
@@ -105,7 +106,6 @@ import {
   packageEntriesOf,
   kitModuleName,
   packageFilesOf,
-  packageModulesByName,
   packageModulesFile,
   kitStylesheet,
   ownEntry,

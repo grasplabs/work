@@ -15,6 +15,7 @@ import {
   kitModuleName,
   kitPeers,
   ownEntry,
+  packageFilesOf,
   packageModuleIn,
   packageModulePrefix,
   packageRefusal,
@@ -706,14 +707,36 @@ export const rewriteImports = (
 };
 
 /**
- * Points an approved package's page module (`code`, bundled in core's
- * package builder with the kit's React left out) at the kit: React and
- * React DOM are the kit's own modules, never a copy of the package's, and
- * it imports nothing else but the other files of its build, each by the
- * specifier the builder wrote (`./<file>`), pointed at its flat name
- * (`siblings`, `packageFilesOf`). Adds the kit modules it points at to
- * `imported`, and the files of its build to its App modules, which a page
- * loads with it.
+ * Approved package file `code`, as core's package builder made it, its
+ * imports of the other files of its build, each by the specifier the
+ * builder wrote (`./<file>`), pointed at their flat names (`siblings`,
+ * `packageFilesOf`; each told to `found`), and any other at what
+ * `outside` gives for it: the one way a page's and a server's builds
+ * point them.
+ */
+const pointedPackageFile = (
+  code: string,
+  siblings: ReadonlyMap<string, string>,
+  outside: (specifier: string | undefined) => string,
+  found?: (sibling: string) => void
+): string =>
+  pointImports(code, ({ specifier }) => {
+    const sibling =
+      specifier === undefined ? undefined : siblings.get(specifier);
+    if (sibling === undefined) {
+      return outside(specifier);
+    }
+    found?.(sibling);
+    return sibling;
+  });
+
+/**
+ * Points an approved package's page file (`code`, bundled in core's
+ * package builder with the kit's React left out) at the kit and at the
+ * other files of its build (`pointedPackageFile`): React and React DOM
+ * are the kit's own modules, never a copy of the package's. Adds the kit
+ * modules it points at to `imported`, and the files of its build to its
+ * App modules, which a page loads with it.
  */
 export const rewritePackageImports = (
   code: string,
@@ -721,28 +744,51 @@ export const rewritePackageImports = (
   imported: ModuleImports,
   siblings: ReadonlyMap<string, string>
 ): string =>
-  pointImports(code, ({ specifier }) => {
-    const sibling =
-      specifier === undefined ? undefined : siblings.get(specifier);
-    if (sibling !== undefined) {
+  pointedPackageFile(
+    code,
+    siblings,
+    (specifier) => {
+      // React's alone, as the package builder leaves only those out: any
+      // other of the kit's modules (its `createLucideIcon` as
+      // `lucide-react`) is no package's whole.
+      const module =
+        specifier !== undefined && kitPeers.includes(specifier)
+          ? kitModuleName(specifier)
+          : undefined;
+      if (module === undefined || !Object.hasOwn(kit.moduleImports, module)) {
+        throw new Error(
+          `An approved package imports ${String(specifier)}, which neither it nor the kit has.`
+        );
+      }
+      imported.kit.add(module);
+      return module;
+    },
+    (sibling) => {
       imported.app.add(sibling);
-      return sibling;
     }
-    // React's alone, as the package builder leaves only those out: any
-    // other of the kit's modules (its `createLucideIcon` as
-    // `lucide-react`) is no package's whole.
-    const module =
-      specifier !== undefined && kitPeers.includes(specifier)
-        ? kitModuleName(specifier)
-        : undefined;
-    if (module === undefined || !Object.hasOwn(kit.moduleImports, module)) {
-      throw new Error(
-        `An approved package imports ${String(specifier)}, which neither it nor the kit has.`
-      );
-    }
-    imported.kit.add(module);
-    return module;
-  });
+  );
+
+/**
+ * Each file of the build `bundled` (`packageFilesOf`) by its flat name,
+ * pointed at the others by theirs (`pointedPackageFile`), as every module
+ * of an App's build imports another: what an App's server code and tests
+ * load, where a package's build imports nothing but its own files.
+ */
+export const packageModulesByName = (
+  bundled: BundledPackages | undefined
+): Map<string, string> => {
+  const { files, siblings } = packageFilesOf(bundled);
+  return new Map(
+    [...files].map(([name, code]) => [
+      name,
+      pointedPackageFile(code, siblings, (specifier) => {
+        throw new Error(
+          `An approved package imports ${String(specifier)}, which its build doesn't have.`
+        );
+      }),
+    ])
+  );
+};
 
 /**
  * Code built here that runs outside the pages: a JSON workflow's
