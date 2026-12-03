@@ -140,6 +140,7 @@ export {
   attachmentsMetaKey,
   changeMetaKey,
   confirmedMetaKey,
+  droppedEventsMetaKey,
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,
