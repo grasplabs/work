@@ -18,9 +18,10 @@
  * Neither ever rejects: a read that fails is a client not answering.
  */
 
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
+
 import type { ClientAdmin } from "../clients/admin.ts";
 import { fetchClientAdmin, fetchClientAdmins } from "../clients/functions.ts";
-import type { GridRow } from "../clients/grid.ts";
 import type { OrgRead, OrgReads } from "./org-reads.ts";
 import type { Deferred } from "./settled.tsx";
 

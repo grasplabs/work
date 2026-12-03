@@ -1,4 +1,9 @@
 import { changeSchema } from "@grasp-os/shared/deployer/change";
+import type {
+  ChangePreview,
+  ClientDrift,
+  RolloutErrorCode,
+} from "@grasp-os/shared/deployer/rollout";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -14,7 +19,6 @@ import type { DeploySecrets } from "../deploy/secrets.ts";
  */
 import { MissingStoreSecretError } from "../secrets-store.ts";
 import { previewChange } from "./change-preview.ts";
-import type { ChangePreview } from "./change-preview.ts";
 import {
   channelSchema,
   deployOutsideWindow,
@@ -32,9 +36,7 @@ import {
   windowSchema,
 } from "./channels.ts";
 import { driftOf } from "./drift.ts";
-import type { ClientDrift } from "./drift.ts";
 import { RolloutError } from "./errors.ts";
-import type { RolloutErrorCode } from "./errors.ts";
 import { moveEstimate } from "./progress.ts";
 import { runRolloutPass } from "./scheduler.ts";
 import {

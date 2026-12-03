@@ -1,3 +1,4 @@
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import {
@@ -16,7 +17,7 @@ import {
   defaultLiveOptions,
   gridLive,
 } from "../src/clients/grid.ts";
-import type { GridRow, LiveOptions } from "../src/clients/grid.ts";
+import type { LiveOptions } from "../src/clients/grid.ts";
 import { act, adminDatabase } from "../src/db/act.ts";
 import { clients } from "../src/db/schema.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";

@@ -28,6 +28,11 @@
 import "@tanstack/react-start/server-only";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import { maintenanceWindowSchema } from "@grasp-os/shared/deployer/rollout";
+import type {
+  Promotion,
+  PromotionEvent,
+} from "@grasp-os/shared/deployer/rollout";
 import { canMove } from "@grasp-os/shared/release-apply";
 import { releaseIdSchema } from "@grasp-os/shared/release-id";
 import {
@@ -62,28 +67,16 @@ import {
 import { importedManifest } from "../deploy/release.ts";
 import { notifyChange } from "../live.ts";
 import { previousChannel, promotionRefusal } from "./desired.ts";
-import type { Promotion } from "./desired.ts";
 import { RolloutError } from "./errors.ts";
 import { liveRolloutStatuses } from "./plan.ts";
 import { secretsBehindOf } from "./shared-secrets.ts";
 import { channelReleases, runningSql, targetReleaseOf } from "./targets.ts";
-import { isWindowOpen, maintenanceWindowSchema, windowOf } from "./windows.ts";
+import { isWindowOpen, windowOf } from "./windows.ts";
 
 /** The audit action every change of a channel's release is recorded as. */
 const promoteAction = "channel.promote";
 
 const promotionDetailSchema = z.object({ channel: z.enum(channelIds) });
-
-/** A change of a channel's release, as the audit log has it. */
-export interface PromotionEvent extends Promotion {
-  /** The release it pointed at before; null for its first. */
-  from: string | null;
-  /** Whether it went back to a release the channel had before. */
-  back: boolean;
-  /** Who: a staff member's email, or `system` for Edge's new releases. */
-  actor: string;
-  at: Date;
-}
 
 const eventDetailSchema = promotionDetailSchema.extend({
   from: z.string().nullable().default(null),

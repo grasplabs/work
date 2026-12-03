@@ -1,3 +1,4 @@
+import type { ProvisioningView } from "@grasp-os/shared/deployer/hosting";
 /**
  * A client's own Grasp as the admin runs it, read for the admin's Setup
  * section (src/admin/setup.tsx): its provisioning, its account and what
@@ -8,7 +9,12 @@
  * where they have one; nothing here asks its account or its core.
  */
 import "@tanstack/react-start/server-only";
-import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
+import type {
+  ClientSetup,
+  SetupSealedSecret,
+  SetupWorker,
+  StaffWindowSetup,
+} from "@grasp-os/shared/deployer/organizations";
 import { eq } from "drizzle-orm";
 
 import { adminDatabase } from "../db/act.ts";
@@ -21,15 +27,12 @@ import {
   clientWorkers,
 } from "../db/schema.ts";
 import { staffWindowOf } from "../deploy/core-config.ts";
-import type { StaffWindow } from "../deploy/core-config.ts";
 import { importedManifest } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import { bucketNames, databaseNames } from "../deploy/resources.ts";
 import { getProvisioning } from "../provision/queries.ts";
-import type { ProvisioningView } from "../provision/queries.ts";
 import { listReleases } from "../releases/queries.ts";
 import { clientProgressOf } from "../rollout/progress.ts";
-import type { ClientProgress } from "../rollout/progress.ts";
 import { secretsBehindOf } from "../rollout/shared-secrets.ts";
 import { isConfigPending, targetReleaseOf } from "../rollout/targets.ts";
 import {
@@ -38,134 +41,11 @@ import {
   windowClosing,
   windowOf,
 } from "../rollout/windows.ts";
-import type { MaintenanceWindow } from "../rollout/windows.ts";
 import { clientHistory, clientSettings } from "./queries.ts";
-import type { HistoryEntry } from "./queries.ts";
 import { daysUntil } from "./teams-bot.ts";
-import type { TeamsBot } from "./teams-bot.ts";
 
 /** How many releases the section lists: the newest. */
 export const setupReleaseLimit = 10;
-
-/** A Worker the admin deployed to the client, and what it last made live there. */
-export interface SetupWorker {
-  worker: "core" | "connect";
-  scriptName: string;
-  releaseId: string | null;
-  versionId: string | null;
-  deployedAt: Date | null;
-}
-
-/** A secret staff sealed for the client, as the Setup shows it: never its value. */
-export interface SetupSealedSecret {
-  name: (typeof clientSealedSecrets.name.enumValues)[number];
-  setBy: string;
-  setAt: Date;
-}
-
-/** A client's own Grasp, as the Setup section shows it. */
-export interface ClientSetup {
-  provisioning: ProvisioningView;
-  account: {
-    generation: number;
-    rotatedAt: Date | null;
-    rotationLiveAt: Date | null;
-    configChangedAt: Date | null;
-  } | null;
-  /** How its people sign in, as its record has it; null without one. */
-  signIn: ClientSignInRecord | null;
-  /** Its own Teams bot (src/clients/teams-bot.ts); null when it has none. */
-  teamsBot: TeamsBot | null;
-  /**
-   * Days until its Teams bot's secret expires, read now: negative once it
-   * has; null without a bot. Microsoft refuses every send once it has, and
-   * Stephen goes silent in Teams.
-   */
-  teamsBotSecretDays: number | null;
-  /** Whether a change to what a deploy sets on its core waits for its next deploy. */
-  configPending: boolean;
-  /** Grasp's staff window on it (`staffWindowSetupOf`). */
-  staffWindow: StaffWindowSetup;
-  /**
-   * The secrets of its own staff sealed for it, such as its Teams bot's
-   * (src/deploy/sealed-secrets.ts): who set each and when, never the
-   * value, sealed or not, so nothing of it reaches the page.
-   */
-  sealedSecrets: SetupSealedSecret[];
-  workers: SetupWorker[];
-  /**
-   * What the release it runs keeps in its account: its databases and
-   * buckets as that release's manifest names them. Null before anything
-   * is live there.
-   */
-  resources: { databases: string[]; buckets: string[] } | null;
-  /** The newest imported releases, newest first: the latest `setupReleaseLimit`. */
-  releases: {
-    id: string;
-    notes: string;
-    builtAt: Date;
-  }[];
-  /**
-   * The imported releases it can be pinned to, newest first: those whose
-   * bundle is kept, read with `releases` from the same list.
-   */
-  pinChoices: { id: string; notes: string }[];
-  /** The newest release of all, whether or not it is listed. */
-  newestReleaseId: string | null;
-  /** Whether the admin has older releases than those. */
-  moreReleases: boolean;
-  /** The release it should run (src/rollout/desired.ts); null while its channel has none. */
-  target: string | null;
-  /**
-   * Where it stands in its channel's rollout, its row as Platform shows
-   * it (no place in line: that takes its whole channel); null for one not
-   * live.
-   */
-  standing: ClientProgress | null;
-  /**
-   * The release it ran before the deploy under way, which it serves until
-   * that one is checked; null when none is under way, or none is known.
-   */
-  movingFrom: string | null;
-  /** When it was read: what its times are said against (today's or another day's). */
-  readAt: Date;
-  /**
-   * When it takes deploys (src/rollout/windows.ts): its maintenance
-   * window, null for any time; whether it's open now and when it next
-   * opens; and the release staff let deploy outside it, if any.
-   */
-  maintenance: {
-    window: MaintenanceWindow | null;
-    open: boolean;
-    opensAt: Date | null;
-    /**
-     * When the window open now, else the next, closes: its length after it
-     * opened, so an hour off its set closing time on the night the clocks
-     * change. Null without a window.
-     */
-    closesAt: Date | null;
-    outsideWindowReleaseId: string | null;
-    /**
-     * Whether the shared secrets it was given are behind Secrets Store's:
-     * a deploy of the release it runs would deliver new ones, which wait
-     * for the window too unless let through.
-     */
-    secretsBehind: boolean;
-  };
-  /** Its last deploy by the rollout pass (src/rollout/scheduler.ts); null before any. */
-  deploy: {
-    releaseId: string;
-    status: (typeof clientDeploys.status.enumValues)[number];
-    error: string | null;
-    startedAt: Date;
-  } | null;
-  /**
-   * Everything the audit log keeps of it, the newest first: staff's
-   * changes and its provisioning and deploys, the latest
-   * `historyLimit` (src/clients/queries.ts).
-   */
-  history: HistoryEntry[];
-}
 
 /** The release client `clientId` ran before the deploy under way, when that deploy changes its release; null otherwise. */
 const movingFromOf = async (
@@ -276,20 +156,6 @@ const resourcesOf = async (
     buckets: bucketNames(manifest),
   };
 };
-
-/** Grasp's staff window on a client, as its Setup shows it. */
-export interface StaffWindowSetup {
-  /** As staff last opened it; null while none is kept. Its core has it once applied. */
-  window: StaffWindow | null;
-  /** Whether it is open now: kept, and not yet past its end. */
-  open: boolean;
-  /**
-   * Whether its core has it: open, and its core went live with its
-   * settings as read after the window was opened. A later change of
-   * another setting that still waits for a deploy doesn't take it back.
-   */
-  live: boolean;
-}
 
 /** Client `clientId`'s staff window, read now. */
 const staffWindowSetupOf = async (

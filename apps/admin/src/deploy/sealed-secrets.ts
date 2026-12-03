@@ -23,16 +23,13 @@
  * `sealed_secret_unreadable` until staff set the secret again.
  */
 import "@tanstack/react-start/server-only";
+import type { SealedSecretName } from "@grasp-os/shared/deployer/organizations";
 import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
 import { and, eq, inArray } from "drizzle-orm";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { clientSealedSecrets } from "../db/schema.ts";
 import { DeployError } from "./errors.ts";
-
-/** A sealed secret's name: the Worker secret it becomes. */
-export type SealedSecretName =
-  (typeof clientSealedSecrets.name.enumValues)[number];
 
 /**
  * Which Worker gets which sealed secret: only connect sends as a bot, and

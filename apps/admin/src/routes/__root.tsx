@@ -1,3 +1,4 @@
+import type { Readiness } from "@grasp-os/shared/deployer/platform";
 import { sidebarStateScript } from "@grasp-os/ui/components/sidebar";
 import { I18nProvider } from "@grasp-os/ui/lib/i18n";
 import {
@@ -12,7 +13,6 @@ import { AdminFrame, FrameLoading, sidebarKey } from "../admin/frame.tsx";
 import { freshMs } from "../admin/org-reads.ts";
 import type { OrgReads } from "../admin/org-reads.ts";
 import { fetchReadiness } from "../admin/readiness.ts";
-import type { Readiness } from "../admin/readiness.ts";
 import { fetchStaff } from "../admin/staff-functions.ts";
 import { fetchClientGrid, fetchClientSummaries } from "../clients/functions.ts";
 import type { ClientSummary } from "../clients/summary.ts";

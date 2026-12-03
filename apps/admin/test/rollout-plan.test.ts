@@ -1,4 +1,5 @@
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type { Rollout } from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ChannelReleases } from "../src/rollout/desired.ts";
@@ -7,7 +8,6 @@ import type {
   Admission,
   Organization,
   PassFacts,
-  Rollout,
 } from "../src/rollout/plan.ts";
 
 // What the fleet's rollout pass decides (src/rollout/plan.ts). How it can

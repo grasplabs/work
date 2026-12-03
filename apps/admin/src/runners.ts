@@ -24,8 +24,8 @@
  * statement, so one that lost the client changes nothing.
  */
 import "@tanstack/react-start/server-only";
+import type { RunStatus } from "@grasp-os/shared/deployer/hosting";
 import type { Workflow } from "@grasp-os/workerflow/binding";
-import type { InstanceStatus } from "@grasp-os/workerflow/contracts";
 import type { WorkflowInstance } from "@grasp-os/workerflow/instance";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -37,14 +37,6 @@ import { adminWorkflow, adminWorkflows } from "./workflow-runs.ts";
 
 /** Which of the admin's workflows a runner is a run of. */
 export type RunKind = (typeof clientRuns.kind.enumValues)[number];
-
-/**
- * Where a client's current run is: the engine's status, `starting` for a
- * run claimed a moment ago that the engine doesn't have yet (its creation
- * is under way), or `gone` for one the engine doesn't have after that
- * (its retention passed, or its creation failed).
- */
-export type RunStatus = InstanceStatus["status"] | "starting" | "gone";
 
 /** A client's current run. */
 export interface CurrentRun {

@@ -1,3 +1,7 @@
+import type {
+  Readiness,
+  ReadinessCheck,
+} from "@grasp-os/shared/deployer/platform";
 import {
   clientDomain as stageDomain,
   clientsNamespace,
@@ -27,40 +31,6 @@ import { deployerApi } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { importFailures } from "../releases/queries.ts";
 import { ifStored, storeSecret } from "../secrets-store.ts";
-
-/**
- * How a check stands:
- * - `ready`: nothing to do;
- * - `blocked`: something to fix before an organization can be onboarded
- *   (or, for an optional check, before that feature works);
- * - `waiting`: it can't be checked until a line above it is ready;
- * - `not_configured`: an optional feature that isn't set up.
- */
-export type CheckStatus = "ready" | "blocked" | "waiting" | "not_configured";
-
-/** Where a check's next step is done in the admin, when it's done there. */
-export type CheckLink = "releases" | "organizations";
-
-/** One line of the checklist. */
-export interface ReadinessCheck {
-  id: string;
-  title: string;
-  /** Whether onboarding an organization needs it; an optional one is a feature. */
-  required: boolean;
-  status: CheckStatus;
-  /** What stands, in plain words, then what to do next when there's something to do. */
-  words: string;
-  link?: CheckLink;
-}
-
-/** The checklist, and whether every required line is ready. */
-export interface Readiness {
-  checks: ReadinessCheck[];
-  /** The required lines that aren't ready. */
-  blocking: number;
-  /** Releases that didn't import and are tried again: told on Home's banner too. */
-  importFailures: number;
-}
 
 /** A step that ends at Deploy platform, for a var in apps/admin/wrangler.jsonc. */
 const varStep = (names: string): string =>

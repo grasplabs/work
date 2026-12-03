@@ -1,3 +1,11 @@
+import { fewPeople } from "@grasp-os/shared/admin-summary";
+import type { AdminSummary } from "@grasp-os/shared/admin-summary";
+import { brainOf, healthOf } from "@grasp-os/shared/admin/admin-health";
+import { historyOf } from "@grasp-os/shared/admin/admin-view";
+import type { AdminView } from "@grasp-os/shared/admin/admin-view";
+import { listenDays } from "@grasp-os/shared/admin/onboarding-admin";
+import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
+import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 /**
  * An organization's overview, composed as the product composes a page:
  * what comes next first (who it waits on, for how long, and the one
@@ -9,14 +17,7 @@
  * it is used comes from its summary (counts only, src/clients/summary.ts),
  * which the frame reads.
  */
-import { fewPeople } from "@grasp-os/shared/admin-summary";
-import type { AdminSummary } from "@grasp-os/shared/admin-summary";
-import { brainOf, healthOf } from "@grasp-os/shared/admin/admin-health";
-import { historyOf } from "@grasp-os/shared/admin/admin-view";
-import type { AdminView } from "@grasp-os/shared/admin/admin-view";
-import { listenDays } from "@grasp-os/shared/admin/onboarding-admin";
-import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
-import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   ChartBar,
@@ -60,7 +61,6 @@ import * as stylex from "@stylexjs/stylex";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Suspense, use } from "react";
 
-import type { ClientSetup } from "../clients/setup.ts";
 import type { ClientSummary } from "../clients/summary.ts";
 import { LoadingLines } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";

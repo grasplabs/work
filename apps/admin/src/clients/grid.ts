@@ -14,6 +14,8 @@
  */
 import "@tanstack/react-start/server-only";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
+import type { Rollout } from "@grasp-os/shared/deployer/rollout";
 import { log } from "@grasp-os/shared/log";
 import { onboardingSummarySchema } from "@grasp-os/shared/onboarding-summary";
 import { asc, eq } from "drizzle-orm";
@@ -35,8 +37,6 @@ import { errorCode } from "../deploy/errors.ts";
 import { importedManifest } from "../deploy/release.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
-import type { AttentionReason } from "../hosting/attention.ts";
-import type { NotStarted } from "../hosting/placement.ts";
 import { defaultLiveReadLimits, eachLimited, within } from "../live-reads.ts";
 import type { LiveReadLimits } from "../live-reads.ts";
 import { notStartedOf } from "../provision/queries.ts";
@@ -45,7 +45,6 @@ import type { ChannelReleases } from "../rollout/desired.ts";
 import { driftOf } from "../rollout/drift.ts";
 import type { ManifestOf } from "../rollout/drift.ts";
 import { standingOf } from "../rollout/plan.ts";
-import type { Rollout } from "../rollout/plan.ts";
 import { currentRollouts } from "../rollout/progress.ts";
 import { sharedSecretsStatus, storeCheck } from "../rollout/shared-secrets.ts";
 import type { StoreCheck } from "../rollout/shared-secrets.ts";
@@ -81,63 +80,6 @@ const liveStatusSchema = z.object({
     .nullable(),
 });
 export type LiveStatus = z.infer<typeof liveStatusSchema>;
-
-/** A client as the grid shows it at once, from what the admin recorded. */
-export interface GridRow {
-  id: string;
-  name: string;
-  status: "provisioning" | "active" | "offboarded";
-  /** The release channel it follows (src/rollout/channels.ts). */
-  channel: Channel;
-  /** `<id>.<domain>`; null while the admin has no domain. */
-  hostname: string | null;
-  /** The release the admin made live on every Worker; null when none, or they differ. */
-  release: string | null;
-  pinnedReleaseId: string | null;
-  /**
-   * Its operation's latest run (src/hosting/operation.ts): the release, how
-   * it ended, and when it last changed; null before it has one.
-   */
-  lastDeploy: {
-    releaseId: string;
-    status: "running" | "done" | "failed";
-    at: Date;
-  } | null;
-  /**
-   * While it's being provisioned, what waits for staff: it hasn't started
-   * (and why, `notStartedOf`; null when nothing keeps it), or it stopped
-   * (its operation failed, or its attempt ended without saying why), which
-   * the admin resumes by itself (src/hosting/reconcile.ts), or it needs a
-   * person as the admin gave up. Null while it's going, and once it's live.
-   */
-  setup:
-    | { state: "not_started"; why: NotStarted | null }
-    | { state: "stopped" }
-    | { state: "unread" }
-    | { state: "needs_attention"; reason: AttentionReason }
-    | null;
-  /**
-   * Where its rollout stands: its deploy that failed and waits for staff
-   * (src/rollout/deploy.ts, `deploy.fail`), classified as the pass will
-   * treat it (`standingOf`, src/rollout/plan.ts), and how many imported
-   * releases it is behind the one it should run (its pin, or its
-   * channel's), counted from the oldest any of its Workers runs, and why
-   * why nothing new deploys on its channel, if nothing does: its
-   * rollout halted (src/rollout/scheduler.ts).
-   */
-  rollout: {
-    failed: { releaseId: string; error: string | null } | null;
-    /**
-     * The release of its last deploy that failed which the pass deploys
-     * again by itself (a platform fault, a deploy outside this rollout, a
-     * release its channel moved on from): nothing for staff. Null when
-     * none.
-     */
-    retried: string | null;
-    behind: number;
-    channelStopped: string | null;
-  };
-}
 
 /** How long a client's health check, or another request to its core, may take. */
 export const healthTimeoutMs = 5000;

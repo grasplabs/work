@@ -4,14 +4,15 @@
  * Codes stay on screen beside them, as staff search the audit log and the
  * code by them.
  */
+import type {
+  DiscardErrorCode,
+  OffboardingErrorCode,
+  PlaceRefusal,
+} from "@grasp-os/shared/deployer/hosting";
 import {
   inventoryWords,
   operationWords,
 } from "@grasp-os/shared/deployer/stop-words";
-
-import type { DiscardErrorCode } from "../hosting/discard.ts";
-import type { OffboardingErrorCode } from "../hosting/offboarding.ts";
-import type { PlaceRefusal } from "../hosting/placement.ts";
 
 /** What staff read when placing and provisioning is refused, by its code. */
 export const placeRefusals: Readonly<Record<PlaceRefusal, string>> = {

@@ -15,6 +15,13 @@ import type { Change } from "@grasp-os/shared/deployer/change";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type {
+  StaffWindow,
+  StaffWindowSetup,
+  TeamsBot,
+  SealedSecretName,
+} from "@grasp-os/shared/deployer/organizations";
+import type { ClientDriftState } from "@grasp-os/shared/deployer/rollout";
 import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import {
@@ -58,11 +65,6 @@ import {
   setTeamsBotFn,
 } from "../clients/functions.ts";
 import type { LiveStatus, Reach } from "../clients/grid.ts";
-import type { StaffWindowSetup } from "../clients/setup.ts";
-import type { TeamsBot } from "../clients/teams-bot.ts";
-import type { StaffWindow } from "../deploy/core-config.ts";
-import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
-import type { ClientDriftState } from "../rollout/drift.ts";
 import { pinClientFn, setChannelFn } from "../rollout/functions.ts";
 import { thenRefresh } from "../use-action.ts";
 import { ChangeDialog } from "./change-dialog.tsx";

@@ -1,3 +1,4 @@
+import { operationPhases } from "@grasp-os/shared/deployer/hosting";
 import { releaseSteps, restoresFrom } from "@grasp-os/shared/release-apply";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -16,7 +17,6 @@ import {
   clientWorkers,
   rollouts as rolloutRows,
 } from "../src/db/schema.ts";
-import { operationPhases } from "../src/hosting/operation.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { claimRun, currentRun, hasEnded, takeAttempt } from "../src/runners.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";

@@ -42,6 +42,7 @@ import type {
 } from "@grasp-os/shared/admin-snapshot";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
@@ -59,7 +60,6 @@ import type { AdminCaller } from "./admin-call.ts";
 import { answeredByCore } from "./core-address.ts";
 import type { CoreAddress } from "./core-address.ts";
 import { clientGrid, healthTimeoutMs } from "./grid.ts";
-import type { GridRow } from "./grid.ts";
 
 const encoder = new TextEncoder();
 

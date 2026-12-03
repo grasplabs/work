@@ -1,3 +1,5 @@
+import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
+import type { MaintenanceWindow } from "@grasp-os/shared/deployer/rollout";
 import { weekdays } from "@grasp-os/shared/deployer/weekdays";
 import type { Weekday } from "@grasp-os/shared/deployer/weekdays";
 import {
@@ -46,9 +48,7 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import { useState } from "react";
 
-import type { ClientSetup } from "../clients/setup.ts";
 import { deployOutsideWindowFn, setWindowFn } from "../rollout/functions.ts";
-import type { MaintenanceWindow } from "../rollout/windows.ts";
 import { thenRefresh } from "../use-action.ts";
 import type { Refresh } from "./setup-actions.tsx";
 import { Actions, Failure, FormStack, Group } from "./setup-parts.tsx";

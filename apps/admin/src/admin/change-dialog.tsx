@@ -9,6 +9,7 @@ import type { Change } from "@grasp-os/shared/deployer/change";
  * or the change itself, under a quiet line that it's recorded and alerted.
  */
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type { Caution, ChangePreview } from "@grasp-os/shared/deployer/rollout";
 import {
   Alert,
   AlertDescription,
@@ -32,7 +33,6 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import type { Caution, ChangePreview } from "../rollout/change-preview.ts";
 import { previewChangeFn } from "../rollout/functions.ts";
 import { ReleaseChangesList } from "./release-changes.tsx";
 import { usualSentence } from "./rollout-words.ts";

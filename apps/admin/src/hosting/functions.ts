@@ -4,6 +4,11 @@
  * verified staff member the request comes from, and answers a refusal as
  * its code (`PlaceRefusal`), which the page words; anything else fails.
  */
+import type {
+  DiscardErrorCode,
+  OffboardingErrorCode,
+  PlaceRefusal,
+} from "@grasp-os/shared/deployer/hosting";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -11,7 +16,6 @@ import { z } from "zod";
 import { adminDatabase } from "../db/act.ts";
 import { ProvisionError } from "../provision/errors.ts";
 import { DiscardError, discardClient } from "./discard.ts";
-import type { DiscardErrorCode } from "./discard.ts";
 import { InventoryError } from "./inventory.ts";
 import {
   deletePlacedClient,
@@ -19,7 +23,7 @@ import {
   OffboardingError,
   offboardPlacedClient,
 } from "./offboarding.ts";
-import type { Deletion, OffboardingErrorCode } from "./offboarding.ts";
+import type { Deletion } from "./offboarding.ts";
 import { ProvisionOperationError } from "./operation.ts";
 import {
   getClientHosting,
@@ -27,7 +31,6 @@ import {
   placeAndProvision,
   placeInputSchema,
 } from "./placement.ts";
-import type { PlaceRefusal } from "./placement.ts";
 import { provisioningProgress } from "./progress.ts";
 import { resumeProvisioning } from "./reconcile.ts";
 

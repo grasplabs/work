@@ -1,3 +1,4 @@
+import type { ProvisionErrorCode } from "@grasp-os/shared/deployer/hosting";
 import { log } from "@grasp-os/shared/log";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
@@ -21,7 +22,6 @@ import {
   provisionInputSchema,
 } from "./control.ts";
 import { ProvisionError } from "./errors.ts";
-import type { ProvisionErrorCode } from "./errors.ts";
 
 /** What adding a client answers: the client, or why it was refused. */
 export type ChangeResult =

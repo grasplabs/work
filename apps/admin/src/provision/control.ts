@@ -6,6 +6,7 @@
  */
 import "@tanstack/react-start/server-only";
 import { clientIdProblem } from "@grasp-os/shared/deployer/client-id";
+import { hostingKinds, jurisdictions } from "@grasp-os/shared/deployer/hosting";
 import { clientSignInSchema } from "@grasp-os/shared/deployer/sign-in";
 import { flowPresetNames } from "@grasp-os/shared/onboarding-flow";
 import { newClientIdSchema } from "@grasp-os/shared/router";
@@ -19,7 +20,6 @@ import type { AdminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
 import { signInApps } from "../deploy/context.ts";
 import { missingSignInApp } from "../deploy/core-config.ts";
-import { hostingKinds, jurisdictions } from "../hosting/organization.ts";
 import { ProvisionError } from "./errors.ts";
 
 /** What staff fill in to add a client. */

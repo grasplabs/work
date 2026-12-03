@@ -1,5 +1,6 @@
-// @vitest-environment happy-dom
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
+// @vitest-environment happy-dom
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
@@ -11,7 +12,6 @@ import {
 import type { Answers } from "../../test/app.tsx";
 import { daysAgo, emptyAdminSnapshot } from "../../test/snapshots.ts";
 import type { ClientAdmin } from "../clients/admin.ts";
-import type { GridRow } from "../clients/grid.ts";
 import { orgSections, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { formatDate } from "./words.ts";

@@ -1,3 +1,9 @@
+import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type {
+  ClientHostingView,
+  ProvisioningProgress,
+} from "@grasp-os/shared/deployer/hosting";
 /**
  * An organization's Setup: the company's own Grasp as the admin runs it,
  * from the admin's own records (src/clients/setup.ts), tab by tab, each
@@ -13,8 +19,11 @@
  * (reach, drift, shared secrets) is read live once the Status shows, and
  * said only when something is off.
  */
-import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
-import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type {
+  ClientSetup,
+  SealedSecretName,
+} from "@grasp-os/shared/deployer/organizations";
+import type { ClientProgress } from "@grasp-os/shared/deployer/rollout";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -39,11 +48,6 @@ import { Link } from "@tanstack/react-router";
 import { useReducer } from "react";
 import type { ReactNode } from "react";
 
-import type { ClientSetup } from "../clients/setup.ts";
-import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
-import type { ClientHostingView } from "../hosting/placement.ts";
-import type { ProvisioningProgress } from "../hosting/progress.ts";
-import type { ClientProgress } from "../rollout/progress.ts";
 import { ClientHosting } from "./client-hosting.tsx";
 import { UnreadPart, UnreadSection } from "./failure.tsx";
 import { NotLive, useLive } from "./live.tsx";

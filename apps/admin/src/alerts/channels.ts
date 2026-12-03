@@ -6,27 +6,22 @@
  * (`alerts.on`, `alerts.off`, `alerts.test`).
  */
 import "@tanstack/react-start/server-only";
+import { alertChannelIds } from "@grasp-os/shared/deployer/platform";
+import type {
+  AlertChannel,
+  AlertChannelState,
+  TestOutcome,
+} from "@grasp-os/shared/deployer/platform";
 import { and, eq } from "drizzle-orm";
 
 import type { Staff } from "../access.ts";
 import { actIfChanged, adminDatabase, audit } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
-import { alertChannelIds, alertChannels } from "../db/schema.ts";
-import type { AlertChannel } from "../db/schema.ts";
+import { alertChannels } from "../db/schema.ts";
 import { testMessageOf } from "./message.ts";
 import { noticeAlert } from "./notice.ts";
 import { senderOf } from "./senders.ts";
 import type { AlertSender } from "./senders.ts";
-
-/** One channel as the Maintenance page shows it. */
-export interface AlertChannelState {
-  channel: AlertChannel;
-  on: boolean;
-  /** Whether its binding or webhook is there: switched on without it, nothing is sent. */
-  ready: boolean;
-  /** The one mailbox mail goes to, for the mail channel once it's set up. */
-  mailbox: string | null;
-}
 
 /** The channels switched on, as `alert_channels` holds them. */
 export const switchedOn = async (
@@ -139,9 +134,6 @@ export const switchAlertChannel = async (
         ]
   );
 };
-
-/** What became of a test alert: `sent`, `not_ready` (not set up), or the channel's code for refusing it. */
-export type TestOutcome = string;
 
 /**
  * Sends a test alert on channel `channel`, on or off, to see it works

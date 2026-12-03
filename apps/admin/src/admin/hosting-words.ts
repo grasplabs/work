@@ -1,4 +1,4 @@
-import type { OrganizationHosting } from "../hosting/organization.ts";
+import type { OrganizationHosting } from "@grasp-os/shared/deployer/hosting";
 
 /** Where an organization runs, in a few plain words. */
 export const hostingWords = ({

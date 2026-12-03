@@ -2,6 +2,7 @@ import {
   clientIdProblem,
   maxClientIdLength,
 } from "@grasp-os/shared/deployer/client-id";
+import type { OrganizationHosting } from "@grasp-os/shared/deployer/hosting";
 import type { FlowPreset } from "@grasp-os/shared/onboarding-flow";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -37,7 +38,6 @@ import { OnboardingChoice } from "../admin/onboarding-choice.tsx";
 import { AdminPage } from "../admin/page.tsx";
 import type { DetectedSignIn } from "../admin/sign-in-detect.ts";
 import { useProvisionAction } from "../admin/use-provision-action.ts";
-import type { OrganizationHosting } from "../hosting/organization.ts";
 import {
   checkClientIdFn,
   detectSignInFn,

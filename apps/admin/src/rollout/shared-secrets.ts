@@ -1,4 +1,9 @@
 import "@tanstack/react-start/server-only";
+import type {
+  ClientDrift,
+  RevocationCheck,
+  RevocationRefusal,
+} from "@grasp-os/shared/deployer/rollout";
 import { log } from "@grasp-os/shared/log";
 /**
  * Shared secrets as desired state, and which old ones can be revoked.
@@ -47,7 +52,6 @@ import { MissingStoreSecretError } from "../secrets-store.ts";
 import { isSecretsBehind } from "./desired.ts";
 import type { SharedByWorker } from "./desired.ts";
 import { driftOf } from "./drift.ts";
-import type { ClientDrift } from "./drift.ts";
 import { deliveredShared } from "./targets.ts";
 
 /** Shared-secret fingerprints, by secret name. */
@@ -253,24 +257,6 @@ export const desiredShared = async (
     )
   );
 };
-
-/** Which old shared secrets can be revoked, and why not the rest. */
-export interface RevocationCheck {
-  /**
-   * Secrets every client runs Secrets Store's value of, by name: an older
-   * value of one is no longer run anywhere.
-   */
-  revocable: string[];
-  /**
-   * Per secret in the store, the clients not known to run its value:
-   * active ones that don't, read live, or whose account didn't answer in
-   * time, and every client still being provisioned.
-   */
-  behind: Record<string, string[]>;
-}
-
-/** What a revocation check can't be made for. */
-export type RevocationRefusal = "store_unreadable";
 
 /**
  * The clients still being provisioned: what a revocation check counts as

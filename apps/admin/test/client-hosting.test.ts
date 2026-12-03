@@ -1,3 +1,4 @@
+import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -26,7 +27,6 @@ import {
   allocateClientResources,
   placeClient,
 } from "../src/hosting/inventory.ts";
-import type { OffboardedClient } from "../src/hosting/offboarding.ts";
 import { getClientHosting } from "../src/hosting/placement.ts";
 import { pinClientFn } from "../src/rollout/functions.ts";
 import { claimRun } from "../src/runners.ts";

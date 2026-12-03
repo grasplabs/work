@@ -1,3 +1,4 @@
+import type { StaffEvent } from "@grasp-os/shared/deployer/platform";
 import {
   Item,
   ItemContent,
@@ -14,7 +15,6 @@ import { EmptyPart, PagePart } from "../../admin/page-part.tsx";
 import { fetchPlatform } from "../../admin/platform-data.ts";
 import { platformCrumb, PlatformPage } from "../../admin/platform-nav.tsx";
 import { eventWords } from "../../admin/platform-parts.tsx";
-import type { StaffEvent } from "../../admin/platform-reads.ts";
 import { SharedSecrets } from "../../admin/secrets-parts.tsx";
 import { partValue } from "../../admin/settled.tsx";
 import { fetchAlertChannelsFn } from "../../alerts/functions.ts";

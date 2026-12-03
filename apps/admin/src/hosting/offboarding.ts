@@ -30,6 +30,11 @@
  * - Anyone but staff: the server functions are behind Access.
  */
 import "@tanstack/react-start/server-only";
+import type {
+  EmptyingBucket,
+  OffboardedClient,
+  OffboardingErrorCode,
+} from "@grasp-os/shared/deployer/hosting";
 import { deploymentPrefix } from "@grasp-os/shared/names";
 import { and, asc, count, eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
@@ -68,30 +73,6 @@ import type { ClientPlacement, ClientResource } from "./inventory.ts";
 
 /** How long an offboarded client's resources are kept before they may be deleted. */
 export const retentionMs = 30 * 24 * 60 * 60 * 1000;
-
-export const offboardingErrorCodes = [
-  /** No such client. */
-  "client_unknown",
-  /** The client isn't placed in a hosting destination: this path doesn't reach it. */
-  "not_placed",
-  /** Something is working on the client: it's offboarded once that has ended. */
-  "client_busy",
-  /** Deleting a client that isn't offboarded. */
-  "not_offboarded",
-  /** Deleting before the retention window from its offboarding is over. */
-  "retention_running",
-  /** Deleting without staff confirming that no export of the client was made. */
-  "export_unconfirmed",
-  /** An inventory row, or what the provider has under its name, isn't the client's own. */
-  "resource_not_owned",
-  /** Its destination isn't one the admin deletes in. */
-  "destination_unsupported",
-  /** No client domain is set, so its hostname can't be taken out of the router's map. */
-  "routing_unconfigured",
-  /** The router's map gives its hostname another client: left as it is. */
-  "hostname_not_ours",
-] as const;
-export type OffboardingErrorCode = (typeof offboardingErrorCodes)[number];
 
 /** Why offboarding or deleting was refused: a fixed code and identifiers only. */
 export class OffboardingError extends Error {
@@ -541,33 +522,6 @@ export const deletePlacedClient = async (
  * `expireAllObjects`).
  */
 const emptyingMs = 24 * 60 * 60 * 1000;
-
-/** A bucket a deletion emptied rather than deleted, still in its destination. */
-export interface EmptyingBucket {
-  physicalName: string;
-  /** When its objects have all expired, and deleting again deletes it. */
-  emptyBy: Date;
-}
-
-/** An offboarded placed client, as Platform's Offboarded page lists it. */
-export interface OffboardedClient {
-  clientId: string;
-  name: string;
-  destinationId: string;
-  offboardedAt: Date;
-  /** When its resources may be deleted: `retentionMs` after it was offboarded. */
-  deletableFrom: Date;
-  /** Whether that time has come, as of the read. */
-  deletable: boolean;
-  /** Its resources still in its destination, as its inventory records them. */
-  remaining: number;
-  /**
-   * Its buckets a deletion found holding objects and emptied, still
-   * recorded in its destination: read from what was audited
-   * (`client.empty_bucket`), so a reload says it as the deletion did.
-   */
-  emptying: EmptyingBucket[];
-}
 
 /** `detail` of a `client.empty_bucket` event: the bucket it emptied. */
 const emptiedSchema = z.object({ physicalName: z.string() });

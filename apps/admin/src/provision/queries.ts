@@ -1,6 +1,9 @@
 /** Reading clients and their provisioning, as the client pages show them. */
 import "@tanstack/react-start/server-only";
-import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type {
+  NotStarted,
+  ProvisioningView,
+} from "@grasp-os/shared/deployer/hosting";
 import { eq } from "drizzle-orm";
 
 import { clientDomain } from "../client-domain.ts";
@@ -8,65 +11,11 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
-import type { NeedsAttention } from "../hosting/attention.ts";
 import { provisionOf } from "../hosting/operation.ts";
 import { clientHostingOf } from "../hosting/organization.ts";
 import { stageDestinationOf } from "../hosting/placement.ts";
-import type { NotStarted } from "../hosting/placement.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
 import { currentRun, isReplaceable } from "../runners.ts";
-
-/**
- * Where a client's provisioning is, as its page tells staff what to do:
- * - `placing`: recorded, and not yet placed in a hosting destination and
- *   provisioned there: staff do that from its Setup;
- * - `provisioning`: its operation is running (src/hosting/operation.ts);
- * - `failed`: its operation stopped, or its attempt is gone, for staff to
- *   fix what it says and start it again, which resumes it;
- * - `active`: done.
- */
-export type ProvisioningPhase =
-  | "placing"
-  | "provisioning"
-  | "failed"
-  | "active";
-
-/** A client's provisioning, as its page shows it. */
-export interface ProvisioningView {
-  clientId: string;
-  /** `<id>.<domain>`; null while the admin has no domain. */
-  hostname: string | null;
-  client: {
-    name: string;
-    /** The release channel it follows (src/rollout/channels.ts). */
-    channel: Channel;
-    status: "provisioning" | "active" | "offboarded";
-    createdBy: string | null;
-    createdAt: Date;
-    /** The release promotions leave it on, if it's pinned (src/rollout/channels.ts). */
-    pinnedReleaseId: string | null;
-  };
-  /**
-   * Why its operation stopped: the last step it finished and the error's
-   * code; for an attempt that ended without recording why, `run_<how it
-   * ended>` (`run_errored`, `run_terminated`, `run_gone`). Null while it
-   * hasn't stopped.
-   */
-  stopped: { step: string; error: string } | null;
-  /**
-   * While it's `placing`: why its provisioning hasn't started (no
-   * destination, no release), or null when nothing keeps it and staff
-   * start it from Hosting. Null in every other phase.
-   */
-  notStarted: NotStarted | null;
-  /**
-   * While it's `failed`: whether the admin's own retries gave up and a
-   * person needs to look (src/hosting/attention.ts); null otherwise, and
-   * once staff retried it.
-   */
-  needsAttention: NeedsAttention | null;
-  phase: ProvisioningPhase;
-}
 
 /**
  * Why client `clientId`'s provisioning hasn't started: it runs on its own

@@ -1,3 +1,4 @@
+import type { ChannelProgress } from "@grasp-os/shared/deployer/rollout";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
@@ -13,7 +14,6 @@ import { partValue } from "../../admin/settled.tsx";
 import { fetchClientGrid, fetchGridLive } from "../../clients/functions.ts";
 import type { LiveStatus } from "../../clients/grid.ts";
 import { fetchPlatformSpend } from "../../platform-ai-functions.ts";
-import type { ChannelProgress } from "../../rollout/progress.ts";
 
 /** The live figures of every active company, read once the page shows. */
 const readLive = async (): Promise<Record<string, LiveStatus> | "failed"> => {

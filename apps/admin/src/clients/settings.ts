@@ -13,6 +13,12 @@
  */
 import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
+import { teamsBotSchema } from "@grasp-os/shared/deployer/organizations";
+import type {
+  SettingsErrorCode,
+  StaffWindow,
+  SealedSecretName,
+} from "@grasp-os/shared/deployer/organizations";
 import {
   adminUnreachable,
   clientSignInSchema,
@@ -30,41 +36,9 @@ import {
   staffWindowMaxDays,
   staffWindowOf,
 } from "../deploy/core-config.ts";
-import type { StaffWindow } from "../deploy/core-config.ts";
 import { sealSecret } from "../deploy/sealed-secrets.ts";
-import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
 import { keyedHash } from "../deploy/upload.ts";
 import { MissingStoreSecretError, storeSecret } from "../secrets-store.ts";
-import { teamsBotSchema } from "./teams-bot.ts";
-
-/** Why staff's change to a client's settings was refused, as the page words it. */
-export const settingsErrorCodes = [
-  /** No such client. */
-  "unknown_client",
-  /** The sign-in isn't one: no IdP, a domain or email that isn't one. */
-  "sign_in_invalid",
-  /** The sign-in names no first admin, or one whose email isn't in its domains. */
-  adminUnreachable,
-  /** The sign-in names an IdP the admin has no OAuth app id for (ENTRA_CLIENT_ID, GOOGLE_CLIENT_ID). */
-  "sign_in_app_missing",
-  /** The client isn't active, so there's nothing live to apply settings to. */
-  "not_active",
-  /** The client's Workers don't run one release the admin made live. */
-  "nothing_deployed",
-  /** Another runner (provisioning, a deploy) has the client. */
-  "client_busy",
-  /** Secrets Store has no `CLIENT_KEY` to fingerprint a sign-in's admins, or seal a secret, with. */
-  "store_secret_missing",
-  /** A secret to seal isn't one: empty, with spaces in it, or too long. */
-  "secret_invalid",
-  /** A Teams bot that isn't one: an app id or tenant that isn't a GUID, or no expiry day. */
-  "teams_bot_invalid",
-  /** A staff window can't be opened: the client has no sign-in for core to keep it in. */
-  "staff_window_unavailable",
-  /** A staff window that isn't one: not 1 to 7 days, or another scope. */
-  "staff_window_invalid",
-] as const;
-export type SettingsErrorCode = (typeof settingsErrorCodes)[number];
 
 export class SettingsError extends Error {
   readonly code: SettingsErrorCode;

@@ -1,3 +1,4 @@
+import type { MaintenanceWindow } from "@grasp-os/shared/deployer/rollout";
 import { env } from "cloudflare:workers";
 import { and, eq, ne, or } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -19,7 +20,6 @@ import {
   setChannelFn,
   setWindowFn,
 } from "../src/rollout/functions.ts";
-import type { MaintenanceWindow } from "../src/rollout/windows.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";

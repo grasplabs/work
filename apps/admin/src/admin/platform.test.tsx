@@ -1,4 +1,10 @@
 // @vitest-environment happy-dom
+import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
+import type { Readiness } from "@grasp-os/shared/deployer/platform";
+import type {
+  ChangePreview,
+  ChannelProgress,
+} from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -12,11 +18,7 @@ import {
 import type { Answers } from "../../test/app.tsx";
 import { FakeLiveSocket } from "../../test/live-socket.ts";
 import type { LiveStatus } from "../clients/grid.ts";
-import type { OffboardedClient } from "../hosting/offboarding.ts";
-import type { ChangePreview } from "../rollout/change-preview.ts";
-import type { ChannelProgress } from "../rollout/progress.ts";
 import type { PlatformSpend } from "./platform-spend-sums.ts";
-import type { Readiness } from "./readiness.ts";
 
 // Platform's pages and Home's banner as the browser shows them from what
 // the Worker answers (test/readiness.test.ts, test/client-hosting.test.ts

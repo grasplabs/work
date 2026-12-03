@@ -1,4 +1,5 @@
-import type { ProvisionErrorCode } from "../provision/errors.ts";
+import type { ProvisionErrorCode } from "@grasp-os/shared/deployer/hosting";
+
 import { useAction } from "../use-action.ts";
 
 /** What staff read when the admin refuses a change, by its code. */

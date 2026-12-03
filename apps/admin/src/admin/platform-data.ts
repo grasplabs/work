@@ -3,11 +3,11 @@
  * what they answer): only these here, so the browser's build of this file
  * keeps nothing of the reads.
  */
+import type { ChannelProgress } from "@grasp-os/shared/deployer/rollout";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 
 import { channelsProgress } from "../rollout/progress.ts";
-import type { ChannelProgress } from "../rollout/progress.ts";
 import { platformData } from "./platform-reads.ts";
 
 /** The Platform page's channels, history and staff's actions. */

@@ -1,4 +1,5 @@
-import type { RolloutErrorCode } from "../rollout/errors.ts";
+import type { RolloutErrorCode } from "@grasp-os/shared/deployer/rollout";
+
 import { useAction } from "../use-action.ts";
 
 /** What staff read when the admin refuses a channel or release action, by its code. */

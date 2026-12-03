@@ -31,6 +31,7 @@
 import "@tanstack/react-start/server-only";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type { Rollout } from "@grasp-os/shared/deployer/rollout";
 import { log } from "@grasp-os/shared/log";
 import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -73,7 +74,6 @@ import type {
   Organization,
   PassFacts,
   PassPlan,
-  Rollout,
   RolloutCounts,
 } from "./plan.ts";
 import { desiredShared } from "./shared-secrets.ts";

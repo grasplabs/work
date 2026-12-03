@@ -6,6 +6,7 @@
  * answer a refusal as its code (`SettingsErrorCode`), which the page
  * words; anything else fails.
  */
+import type { SettingsErrorCode } from "@grasp-os/shared/deployer/organizations";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -34,7 +35,6 @@ import {
   staffWindowInputSchema,
   teamsBotInputSchema,
 } from "./settings.ts";
-import type { SettingsErrorCode } from "./settings.ts";
 import { getClientSetup } from "./setup.ts";
 import { clientSummaries } from "./summary.ts";
 import { clientTeamsPackage } from "./teams-package.ts";

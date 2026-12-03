@@ -28,6 +28,7 @@ import {
 } from "@grasp-os/shared/admin-summary";
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
@@ -45,7 +46,6 @@ import { clientAdmins, defaultAdminReadOptions } from "./admin.ts";
 import type { AdminReadOptions, ClientAdmin } from "./admin.ts";
 import { answeredByCore } from "./core-address.ts";
 import { clientGrid } from "./grid.ts";
-import type { GridRow } from "./grid.ts";
 
 const encoder = new TextEncoder();
 

@@ -1,3 +1,4 @@
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 /**
  * Platform's overview, composed as the product composes a page: four
  * figures that say at a glance how every organization's own Grasp stands
@@ -9,7 +10,13 @@
  * admin recorded and what each account answers live: names and counts,
  * no person and nothing anyone wrote.
  */
-import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
+import type {
+  PlatformData,
+  Readiness,
+} from "@grasp-os/shared/deployer/platform";
+import type { ImportFailure } from "@grasp-os/shared/deployer/releases";
+import type { ChannelProgress } from "@grasp-os/shared/deployer/rollout";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Empty,
@@ -33,9 +40,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
-import type { GridRow, LiveStatus } from "../clients/grid.ts";
-import type { ImportFailure } from "../releases/queries.ts";
-import type { ChannelProgress } from "../rollout/progress.ts";
+import type { LiveStatus } from "../clients/grid.ts";
 import { Channels, openWords, RecentChanges } from "./channel-parts.tsx";
 import { LoadingLines, UnreadSection } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";
@@ -43,7 +48,6 @@ import { formatTime } from "./format.ts";
 import { PagePart, PartNote } from "./page-part.tsx";
 import { channelsId } from "./platform-nav.tsx";
 import { needWords, StandingMark } from "./platform-parts.tsx";
-import type { PlatformData } from "./platform-reads.ts";
 import type { PlatformSpend } from "./platform-spend-sums.ts";
 import { PlatformSpendPart } from "./platform-spend.tsx";
 import { companiesOf } from "./platform.ts";
@@ -53,7 +57,6 @@ import {
   ReadinessPart,
   readinessId,
 } from "./readiness-parts.tsx";
-import type { Readiness } from "./readiness.ts";
 import { partValue } from "./settled.tsx";
 import type { Part } from "./settled.tsx";
 import { formatList } from "./words.ts";

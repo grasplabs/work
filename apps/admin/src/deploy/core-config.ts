@@ -9,6 +9,8 @@
  * changes anything (`checkDeployedConfig`).
  */
 import "@tanstack/react-start/server-only";
+import { staffWindowSchema } from "@grasp-os/shared/deployer/organizations";
+import type { StaffWindow } from "@grasp-os/shared/deployer/organizations";
 import {
   adminUnreachable,
   clientSignInSchema,
@@ -26,7 +28,6 @@ import type {
 import { clientDomain } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
-import { z } from "zod";
 
 import { DeployError } from "./errors.ts";
 
@@ -82,27 +83,6 @@ const graspWorkspace = "joingrasp.com";
 export const staffWindowMaxDays = Math.floor(
   staffWindowMaxMs / (24 * 60 * 60 * 1000)
 );
-
-/**
- * A client's staff window as its record keeps it (`clients.staffWindow`,
- * JSON): when staff opened it, until when, and what Grasp's staff reach
- * in it (`onboarding`: the onboarding alone). Every deploy makes core's
- * `SIGN_IN.staff` from it.
- */
-export const staffWindowSchema = z
-  .object({
-    opened: z.iso.datetime({ offset: true }),
-    until: z.iso.datetime({ offset: true }),
-    scope: z.enum(["full", "onboarding"]),
-  })
-  .refine(
-    ({ opened, until }) => {
-      const span = Date.parse(until) - Date.parse(opened);
-      return span > 0 && span <= staffWindowMaxMs;
-    },
-    { message: "A window of at most seven days", path: ["until"] }
-  );
-export type StaffWindow = z.output<typeof staffWindowSchema>;
 
 /** The staff window `value` (a record's JSON) keeps, or null for none or one that doesn't parse. */
 export const staffWindowOf = (value: string | null): StaffWindow | null => {

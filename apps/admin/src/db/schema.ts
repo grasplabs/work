@@ -11,6 +11,11 @@
  */
 
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import {
+  deployStatuses,
+  sealedSecretNames,
+} from "@grasp-os/shared/deployer/organizations";
+import { alertChannelIds } from "@grasp-os/shared/deployer/platform";
 import { flowPresetNames } from "@grasp-os/shared/onboarding-flow";
 import { sql } from "drizzle-orm";
 import {
@@ -428,7 +433,7 @@ export const clientDeploys = sqliteTable("client_deploys", {
     .references(() => releases.id),
   /** The deploy's run (src/rollout/org-rollout.ts). */
   runId: text("run_id").notNull(),
-  status: text({ enum: ["deploying", "done", "failed"] }).notNull(),
+  status: text({ enum: deployStatuses }).notNull(),
   /** Why it failed: a code, never a message or a response body. */
   error: text(),
   startedAt: timestamp("started_at").notNull(),
@@ -464,9 +469,7 @@ export const clientSealedSecrets = sqliteTable(
       .notNull()
       .references(() => clients.id),
     /** The Worker secret it becomes, such as `TEAMS_BOT_SECRET`. */
-    name: text({
-      enum: ["TEAMS_BOT_SECRET", "SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET"],
-    }).notNull(),
+    name: text({ enum: sealedSecretNames }).notNull(),
     /** AES-256-GCM, bound to the client and the name: `v1.<iv>.<ciphertext>`, base64. */
     sealed: text().notNull(),
     /** The staff member who last set it. */
@@ -691,15 +694,6 @@ export const clientProvisions = sqliteTable("client_provisions", {
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
 });
-
-/**
- * Where the admin alerts staff (src/alerts/alert.ts): mail through
- * Cloudflare's Email Sending, and a Discord channel through its webhook.
- * Defined here, beside the table that stores them, for the alerts'
- * modules alike; pages take only the type.
- */
-export const alertChannelIds = ["mail", "discord"] as const;
-export type AlertChannel = (typeof alertChannelIds)[number];
 
 /**
  * Whether each alert channel is on (src/alerts/alert.ts), as staff set it

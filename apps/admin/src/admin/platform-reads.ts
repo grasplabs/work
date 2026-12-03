@@ -5,60 +5,22 @@
  * (`staffEvents`). All of it is what the admin recorded.
  */
 import "@tanstack/react-start/server-only";
+import { staffActions } from "@grasp-os/shared/deployer/platform";
+import type {
+  PlatformData,
+  StaffAction,
+  StaffEvent,
+} from "@grasp-os/shared/deployer/platform";
 import { and, desc, inArray, ne } from "drizzle-orm";
 
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents } from "../db/schema.ts";
 import { importFailures } from "../releases/queries.ts";
-import type { ImportFailure } from "../releases/queries.ts";
-import type { PromotionEvent } from "../rollout/channels.ts";
 import { channelsProgress } from "../rollout/progress.ts";
-import type { ChannelProgress } from "../rollout/progress.ts";
-
-/**
- * What someone at Grasp does to the platform by hand, as the admin's
- * audit log names it: promoting a release, retrying a channel or a
- * client's deploy, adding, moving, pinning or rotating a client, and
- * switching or testing an alert channel. The
- * admin's own jobs (actor `system`) and each deploy's steps aren't "done
- * here".
- */
-export const staffActions = [
-  "channel.promote",
-  "channel.retry",
-  "client.retry",
-  "client.create",
-  "client.discard",
-  "client.channel",
-  "client.pin",
-  "client.unpin",
-  "client.maintenance_window",
-  "client.outside_window",
-  "client.rotate_secrets",
-  "client.apply_settings",
-  "client.sign_in",
-  "client.sealed_secret",
-  "client.teams_bot",
-  "client.staff_window",
-  "alerts.on",
-  "alerts.off",
-  "alerts.test",
-] as const;
-export type StaffAction = (typeof staffActions)[number];
 
 /** How many of what staff did the page lists: the latest. */
 export const staffEventLimit = 10;
-
-/** One thing someone at Grasp did, as the audit log keeps it: identifiers only. */
-export interface StaffEvent {
-  id: string;
-  at: Date;
-  actor: string;
-  action: StaffAction;
-  clientId: string | null;
-  target: string | null;
-}
 
 const isStaffAction = (action: string): action is StaffAction =>
   staffActions.some((each) => each === action);
@@ -87,18 +49,6 @@ export const staffEvents = async (db: AdminDatabase): Promise<StaffEvent[]> => {
     isStaffAction(action) ? [{ ...row, action }] : []
   );
 };
-
-/** What the Platform page reads of the channels and staff's actions. */
-export interface PlatformData {
-  /** Edge, Beta, Stable. */
-  channels: ChannelProgress[];
-  /** The latest changes of a channel's release, newest first (`historyShown`). */
-  history: PromotionEvent[];
-  /** What staff did, the latest first (`staffEvents`). */
-  events: StaffEvent[];
-  /** Releases that didn't import and are tried again, the newest failure first. */
-  importFailures: ImportFailure[];
-}
 
 /** What the Platform page reads. */
 export const platformData = async (envOf: Env): Promise<PlatformData> => {

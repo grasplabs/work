@@ -6,12 +6,14 @@
  * usually takes (src/rollout/deploy-length.ts), and a deploy past that is
  * said to take longer than usual.
  */
-import type { DeployLength } from "../rollout/deploy-length.ts";
+
 import type {
   ClientProgress,
+  DeployLength,
   DeployStep,
   RolloutProgress,
-} from "../rollout/progress.ts";
+} from "@grasp-os/shared/deployer/rollout";
+
 import { formatTime } from "./format.ts";
 import { plural } from "./words.ts";
 

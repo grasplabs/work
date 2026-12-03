@@ -1,4 +1,5 @@
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type { WorkerView } from "@grasp-os/shared/deployer/releases";
 import { releaseIdSchema } from "@grasp-os/shared/release-id";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -29,7 +30,6 @@ import { actorWords } from "../../../admin/setup-history.ts";
 import { Facts } from "../../../admin/setup-parts.tsx";
 import { releaseTitle } from "../../../admin/version.ts";
 import { fetchRelease } from "../../../releases/functions.ts";
-import type { WorkerView } from "../../../releases/queries.ts";
 
 /** A list, in words: `none` when it's empty. */
 const listed = (items: readonly string[]): string => items.join(", ") || "none";

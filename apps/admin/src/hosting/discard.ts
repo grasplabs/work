@@ -17,6 +17,7 @@
  *   nothing else needs keeping.
  */
 import "@tanstack/react-start/server-only";
+import type { DiscardErrorCode } from "@grasp-os/shared/deployer/hosting";
 import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
@@ -34,20 +35,6 @@ import {
   clientWorkers,
 } from "../db/schema.ts";
 import { currentRun, hasEnded } from "../runners.ts";
-
-export const discardErrorCodes = [
-  /** There's no such client. */
-  "client_unknown",
-  /** It isn't being provisioned: it's live or offboarded, which offboarding is for. */
-  "not_provisioning",
-  /** It's placed in a hosting destination: offboard it instead. */
-  "placed",
-  /** It has an operation, a resource or a Worker recorded: something of it may exist. */
-  "has_resources",
-  /** A runner is working on it now. */
-  "client_busy",
-] as const;
-export type DiscardErrorCode = (typeof discardErrorCodes)[number];
 
 export class DiscardError extends Error {
   readonly code: DiscardErrorCode;

@@ -91,6 +91,8 @@
  * fingerprints.
  */
 import "@tanstack/react-start/server-only";
+import { operationPhases } from "@grasp-os/shared/deployer/hosting";
+import type { OperationPhase } from "@grasp-os/shared/deployer/hosting";
 import type { ProvisionOperationErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 import { errorName, log } from "@grasp-os/shared/log";
 import {
@@ -3322,24 +3324,6 @@ export interface Stopped {
   code: string;
   error: unknown;
 }
-
-/**
- * The operation's phases, in order, each a few of its steps: what a run
- * takes as one step of its own. `preflight` checks and makes its
- * resources (`validated`, `resources`), `snapshot` keeps a restore point
- * of each database about to migrate, `migrate` migrates them, `install`
- * uploads connect and then core, `probe`, `route` and `record` (`done`).
- */
-export const operationPhases = [
-  "preflight",
-  "snapshot",
-  "migrate",
-  "install",
-  "probe",
-  "route",
-  "record",
-] as const;
-export type OperationPhase = (typeof operationPhases)[number];
 
 /** Where a phase is: the step it works on, which a failure is recorded at. */
 interface Reached {

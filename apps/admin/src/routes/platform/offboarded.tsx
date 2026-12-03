@@ -1,3 +1,4 @@
+import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import {
@@ -26,7 +27,6 @@ import {
   fetchOffboardedClients,
 } from "../../hosting/functions.ts";
 import type { OffboardResult } from "../../hosting/functions.ts";
-import type { OffboardedClient } from "../../hosting/offboarding.ts";
 import { thenRefresh, useAction } from "../../use-action.ts";
 
 /**

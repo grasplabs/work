@@ -1,5 +1,9 @@
 /** Reading a client's settings and history, as its page shows them. */
 import "@tanstack/react-start/server-only";
+import type {
+  HistoryEntry,
+  TeamsBot,
+} from "@grasp-os/shared/deployer/organizations";
 import { clientSignInSchema } from "@grasp-os/shared/deployer/sign-in";
 import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
 import { desc, eq, sql } from "drizzle-orm";
@@ -8,7 +12,6 @@ import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents, clients } from "../db/schema.ts";
 import { isConfigPending } from "../rollout/targets.ts";
 import { teamsBotOf } from "./teams-bot.ts";
-import type { TeamsBot } from "./teams-bot.ts";
 
 /** A client's settings, as its page shows them. */
 export interface ClientSettingsView {
@@ -63,16 +66,6 @@ export const clientSettings = async (
 
 /** How many of a client's latest admin actions its page shows. */
 export const historyLimit = 50;
-
-/** One admin action on a client, as its history shows it. */
-export interface HistoryEntry {
-  id: string;
-  at: Date;
-  actor: string;
-  action: string;
-  target: string | null;
-  detail: string | null;
-}
 
 /**
  * Client `clientId`'s latest admin actions, newest first: staff's

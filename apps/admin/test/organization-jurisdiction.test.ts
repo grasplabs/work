@@ -1,3 +1,4 @@
+import type { Jurisdiction } from "@grasp-os/shared/deployer/hosting";
 import { clientsNamespace } from "@grasp-os/shared/names";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -21,7 +22,6 @@ import {
   runClientProvision,
   startClientProvision,
 } from "../src/hosting/operation.ts";
-import type { Jurisdiction } from "../src/hosting/organization.ts";
 import { startClient } from "../src/provision/functions.ts";
 import { claimRun } from "../src/runners.ts";
 import { mockAccess } from "./access.ts";

@@ -1,3 +1,10 @@
+import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type {
+  ClientHostingView,
+  ProvisioningProgress,
+  ProvisioningView,
+} from "@grasp-os/shared/deployer/hosting";
 /**
  * An organization's Setup, its first two tabs: how its own Grasp stands
  * (Status) and what the admin's audit log keeps of it (History), set on
@@ -10,8 +17,11 @@
  * other sections it reads the admin's own records (src/clients/setup.ts),
  * so it shows whether or not the company's core answers.
  */
-import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
-import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type {
+  ClientSetup,
+  HistoryEntry,
+} from "@grasp-os/shared/deployer/organizations";
+import type { ClientDriftState } from "@grasp-os/shared/deployer/rollout";
 import {
   notStartedWords,
   operationErrorWords,
@@ -55,15 +65,9 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { use, useState, Suspense } from "react";
 import type { ReactNode } from "react";
 
-import type { HistoryEntry } from "../clients/queries.ts";
-import type { ClientSetup } from "../clients/setup.ts";
 import { overBars, signalsOf } from "../clients/stephen-signals.ts";
 import type { StephenSignals } from "../clients/stephen-signals.ts";
 import { retryProvisioningFn } from "../hosting/functions.ts";
-import type { ClientHostingView } from "../hosting/placement.ts";
-import type { ProvisioningProgress } from "../hosting/progress.ts";
-import type { ProvisioningView } from "../provision/queries.ts";
-import type { ClientDriftState } from "../rollout/drift.ts";
 import { fetchDrift, retryClientFn } from "../rollout/functions.ts";
 import type { DriftCheck } from "../rollout/functions.ts";
 import { thenRefresh, useAction } from "../use-action.ts";

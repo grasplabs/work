@@ -1,3 +1,4 @@
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 /**
  * The release channels on Platform, derived live (src/rollout/progress.ts),
  * set on the page as the product sets its parts: each channel a part of its
@@ -7,7 +8,12 @@
  * one a row to its Setup. Then the latest changes of a channel's release,
  * from the audit log.
  */
-import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type {
+  ChannelProgress,
+  ClientProgress,
+  PromotionEvent,
+  RolloutProgress,
+} from "@grasp-os/shared/deployer/rollout";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,13 +58,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import type { PromotionEvent } from "../rollout/channels.ts";
 import { promoteReleaseFn, resumeRolloutFn } from "../rollout/functions.ts";
-import type {
-  ChannelProgress,
-  ClientProgress,
-  RolloutProgress,
-} from "../rollout/progress.ts";
 import { thenRefresh } from "../use-action.ts";
 import { ChangeDialog } from "./change-dialog.tsx";
 import { formatTime } from "./format.ts";
