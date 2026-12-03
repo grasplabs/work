@@ -232,15 +232,21 @@ const parseKeySet = async (raw: string): Promise<KeySet> => {
   return { keys: [first, ...rest], signer };
 };
 
-/** The key set this isolate read last, by the value it read. */
-let cachedKeys: { raw: string; keys: Promise<KeySet> } | undefined;
+/**
+ * The key set this isolate read last, by the value it read: the keys
+ * themselves, never a parse in flight, which belongs to the request that
+ * started it. Two first requests at once may each parse the same value.
+ */
+let cachedKeys: { raw: string; keys: KeySet } | undefined;
 
 const keySetOf = async (broker: SignInBroker): Promise<KeySet> => {
   const raw = await broker.signingKeys();
-  if (cachedKeys?.raw !== raw) {
-    cachedKeys = { raw, keys: parseKeySet(raw) };
+  if (cachedKeys?.raw === raw) {
+    return cachedKeys.keys;
   }
-  return await cachedKeys.keys;
+  const keys = await parseKeySet(raw);
+  cachedKeys = { raw, keys };
+  return keys;
 };
 
 const seconds = (ms: number): number => Math.floor(ms / 1000);
