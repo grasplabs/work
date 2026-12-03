@@ -49,7 +49,7 @@ import {
 import type { DraftSeal, DraftSource } from "./draft-seals.ts";
 import type { DraftState } from "./draft-store.ts";
 import { appPreview, callObject } from "./durable-objects.ts";
-import { hostFunctionCall } from "./function-host.ts";
+import { hostFunctionCall, keptForOf } from "./function-host.ts";
 import type { Invocation, ProgressSink } from "./function-host.ts";
 import { checkedValue, isWorkflowMutationPath } from "./page-workflows.ts";
 import { functionProblem } from "./preview-reports.ts";
@@ -555,20 +555,27 @@ interface DraftCall {
  */
 const invocationOf = (
   env: Env,
-  by: Pick<Identity, "userId" | "staff">,
+  by: Pick<Identity, "userId" | "role" | "staff"> &
+    Partial<Pick<Identity, "guest">>,
   run: DraftRun,
   store: OpenStore,
   { requestId, deadline, draftFailure, direct }: DraftCall
 ): Invocation => {
-  const authorize = builderGate(env, by.userId, run.app);
+  const gate = builderGate(env, by.userId, run.app);
+  // The roles the gate read last, which a direct call's isolate is kept
+  // under (`keptForOf`), as a published run's is.
+  let admitted: WriterRoles | undefined;
+  const authorize = async (): Promise<WriterRoles> => {
+    admitted = await gate();
+    return admitted;
+  };
   return {
     ...(draftFailure === undefined ? {} : { draftFailure }),
     principal: by.userId,
-    // A builder's own preview, its store throwaway test data and nothing
-    // else bound: who they are is its whole scope, past the builder gate.
     ...(direct === true
       ? {
-          keptFor: () => JSON.stringify([by.userId, "draft", by.staff]),
+          keptFor: () =>
+            admitted === undefined ? undefined : keptForOf(by, admitted),
         }
       : {}),
     actor: actorOf(by),
@@ -689,7 +696,8 @@ const draftWorkflowQuery = (
 /** `call` of one of the draft's own functions, on `store`. */
 const draftFunctionCall = async (
   env: Env,
-  by: Pick<Identity, "userId" | "staff">,
+  by: Pick<Identity, "userId" | "role" | "staff"> &
+    Partial<Pick<Identity, "guest">>,
   run: DraftRun,
   store: OpenStore,
   call: FunctionRequest,
@@ -725,7 +733,8 @@ const draftFunctionCall = async (
  */
 export const callDraft = async (
   env: Env,
-  by: Pick<Identity, "userId" | "staff">,
+  by: Pick<Identity, "userId" | "role" | "staff"> &
+    Partial<Pick<Identity, "guest">>,
   run: DraftRun,
   request: unknown,
   options: DraftCallOptions
@@ -824,7 +833,8 @@ export const callDraftOn = async (
  */
 export const invokeDraftAction = async (
   env: Env,
-  by: Pick<Identity, "userId" | "staff">,
+  by: Pick<Identity, "userId" | "role" | "staff"> &
+    Partial<Pick<Identity, "guest">>,
   run: DraftRun,
   call: FunctionRequest,
   {

@@ -49,7 +49,7 @@ import {
 import { releaseFunctionsOf, usableApp } from "./apps.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
 import { openStore } from "./data-stores.ts";
-import { hostFunctionCall } from "./function-host.ts";
+import { hostFunctionCall, keptForOf } from "./function-host.ts";
 import type { Invocation, ProgressSink, UseRefusal } from "./function-host.ts";
 import {
   answerWorkflowMutation,
@@ -86,7 +86,7 @@ import type { CallingAgent } from "./workflow-start-intents.ts";
 /** What core resolved of the caller, for an invocation. */
 interface FunctionCaller {
   readonly by: Pick<Identity, "userId" | "role"> &
-    Partial<Pick<Identity, "teams" | "staff">>;
+    Partial<Pick<Identity, "teams" | "staff" | "guest">>;
   /** Where the call comes from (`InvocationOrigin`), as core resolved it. */
   readonly origin: InvocationOrigin;
   readonly requestId: string;
@@ -245,16 +245,7 @@ export const invocationFor = async (
     ...(origin === "page"
       ? {
           keptFor: () =>
-            admitted === undefined
-              ? undefined
-              : JSON.stringify([
-                  by.userId,
-                  by.role,
-                  by.staff === true,
-                  admitted.appMember,
-                  admitted.appBuilder,
-                  (admitted.teams ?? []).toSorted(),
-                ]),
+            admitted === undefined ? undefined : keptForOf(by, admitted),
         }
       : {}),
     actor,

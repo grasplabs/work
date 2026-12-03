@@ -58,6 +58,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { peopleAlias } from "@grasp-os/shared/notifications";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { mintRecordId } from "@grasp-os/shared/record-ids";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { runFileErrors } from "@grasp-os/shared/run-files";
 import {
   readRequestSchema,
@@ -268,6 +269,26 @@ export interface WorkflowStarts {
    */
   readonly intent: (alias: string, input: Json) => Json;
 }
+
+/**
+ * `Invocation.keptFor` of a person's own direct call: who they are and
+ * their access, as the call was admitted with `roles`. The one shape every
+ * entry point keys a person's isolate by.
+ */
+export const keptForOf = (
+  by: Pick<Identity, "userId" | "role"> &
+    Partial<Pick<Identity, "staff" | "guest">>,
+  roles: Pick<WriterRoles, "appMember" | "appBuilder" | "teams">
+): string =>
+  JSON.stringify([
+    by.userId,
+    by.role,
+    by.staff === true,
+    by.guest === true,
+    roles.appMember,
+    roles.appBuilder,
+    (roles.teams ?? []).toSorted(),
+  ]);
 
 /** Who an invocation is for, as core resolved it: never App code. */
 export interface Invocation {

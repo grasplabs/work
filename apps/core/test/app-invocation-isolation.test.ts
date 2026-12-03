@@ -314,6 +314,34 @@ describe("an invocation's authority", { timeout: 120_000 }, () => {
     });
   });
 
+  it("starts a person's next call in another isolate once they are a guest", async () => {
+    const isolated = await sealedApp();
+    const { env: counting, started } = countingStarts();
+    const counted = async (by: Caller): Promise<FunctionResult> =>
+      await call(isolated, by, "notes.counted", {}, counting);
+
+    const member = [
+      await counted(isolated.other),
+      await counted(isolated.other),
+    ];
+    const beforeGuest = started();
+    // The same person, under the same ID, now someone outside the company.
+    const guest = await counted({ ...isolated.other, guest: true });
+
+    expect({
+      member,
+      guest,
+      starts: { member: beforeGuest, guest: started() - beforeGuest },
+    }).toStrictEqual({
+      member: [
+        { ok: true, value: 1 },
+        { ok: true, value: 2 },
+      ],
+      guest: { ok: true, value: 1 },
+      starts: { member: 1, guest: 1 },
+    });
+  });
+
   it("starts a person's next call in another isolate once they left a team", async () => {
     const isolated = await sealedApp();
     const { env: counting, started } = countingStarts();
