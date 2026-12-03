@@ -359,6 +359,8 @@ interface Following {
   ready: Promise<unknown>;
   /** Whether its socket is open now: a read of the App starts only then. */
   open: boolean;
+  /** Its wait for the socket to open (`appFollowWaitMs`), while it waits. */
+  waiting: ReturnType<typeof setTimeout> | undefined;
 }
 
 /**
@@ -1120,12 +1122,13 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * Watches what `evaluation` read in its store (store-watches.ts): keeps
    * its socket when it read the same tables of the same store, from this
    * read should it open again, and opens one anew otherwise. A telling
-   * reads the query again; a watch the store ends for good (discarded)
-   * lets go of the query, which the page follows again. False when the
-   * store won't take it now (at the person's bound or its own: core tries
-   * again later, and lets go of none of the person's other queries); a
-   * store that can't be reached now is opened later, from this read, and
-   * tells then what changed meanwhile.
+   * reads the query again; a watch the store ends for good (discarded, or
+   * refusing it as it opens again past a bound) lets go of the query,
+   * which the page follows again. False when the store won't take it now
+   * (at the person's bound or its own: core tries again later, and lets go
+   * of none of the person's other queries); a store that can't be reached
+   * now is opened later, from this read, and tells then what changed
+   * meanwhile.
    */
   async #keepWatched(
     evaluation: Evaluation,
@@ -1516,13 +1519,13 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       socket: undefined,
       ready: opened.promise,
       open: false,
+      waiting: undefined,
     };
     this.#following.set(app, following);
     const current = (): boolean => this.#following.get(app) === following;
-    let waiting: ReturnType<typeof setTimeout> | undefined;
     /** It can't follow: the App's callbacks and queries are let go of. */
     const cannot = (): void => {
-      clearTimeout(waiting);
+      clearTimeout(following.waiting);
       opened.resolve(null);
       following.socket?.[Symbol.dispose]();
       if (!current()) {
@@ -1541,8 +1544,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     };
     /** Gives up if the socket hasn't opened within `appFollowWaitMs`. */
     const wait = (): void => {
-      clearTimeout(waiting);
-      waiting = setTimeout(() => {
+      clearTimeout(following.waiting);
+      following.waiting = setTimeout(() => {
         if (current() && !following.open) {
           log.warn("query.follow_access_failed", { reason: "unopened" });
           cannot();
@@ -1569,7 +1572,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
             if (!current()) {
               return;
             }
-            clearTimeout(waiting);
+            clearTimeout(following.waiting);
             following.open = true;
             // Whatever changed before it first followed is seen by one
             // look at the person's access; a telling of any kind missed
@@ -1640,6 +1643,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     // follow starts afresh, so a connection keeps nothing per App it left.
     this.#revocations.delete(app);
     this.#rolesSeen.delete(app);
+    clearTimeout(following?.waiting);
     // Not open yet, `#follow` closes it once it is.
     following?.socket?.[Symbol.dispose]();
   }

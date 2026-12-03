@@ -1,3 +1,4 @@
+import { querySubscriptionLimits } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -184,14 +185,24 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       },
       member.api.pages
     );
-    const away = pageFollower();
+    // As many queries of the App that will be away as the connection reads
+    // at once: were their waits to hold a read each, nothing else would
+    // be read.
+    const away = Array.from(
+      { length: querySubscriptionLimits.concurrentReads },
+      () => pageFollower()
+    );
     const elsewhere = pageFollower();
-    await member.api.pages
-      .frame(opened.app, lease)
-      .watchQuery(
-        requestOf(apiOf(opened.release).list, { pagination: {} }),
-        away.callback
-      );
+    await Promise.all(
+      away.map(async (follower, index) => {
+        await member.api.pages.frame(opened.app, lease).watchQuery(
+          requestOf(apiOf(opened.release).list, {
+            pagination: { pageSize: index + 1 },
+          }),
+          follower.callback
+        );
+      })
+    );
     await member.api.pages
       .frame(other.app, otherLease)
       .watchQuery(
@@ -199,9 +210,9 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
         elsewhere.callback
       );
     await vi.waitFor(() => {
-      expect([away.received.length, elsewhere.received.length]).toStrictEqual([
-        1, 1,
-      ]);
+      expect(
+        [...away, elsewhere].every(({ received }) => received.length === 1)
+      ).toBeTruthy();
     }, deliveryWait);
     const host = await hostAway(opened);
     vi.useFakeTimers({
@@ -212,6 +223,9 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       await host.reset();
       // A write to the App the connection waits on, and one to the other.
       await client.mutation(apiOf(opened.release).create, { title: "Unseen" });
+      // Its four reads again wait on the host by now: the other App's
+      // write comes after them.
+      await scheduler.wait(1000);
       await otherClient.mutation(apiOf(other.release).create, {
         title: "Elsewhere",
       });
@@ -224,12 +238,14 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       await vi.advanceTimersByTimeAsync(appFollowWaitMs);
 
       await vi.waitFor(() => {
-        expect(away.state.released).toBeTruthy();
+        expect(away.every(({ state }) => state.released)).toBeTruthy();
       }, deliveryWait);
       expect({
-        away: away.received.map(({ result }) => result.ok),
+        away: away.map(({ received }) =>
+          received.map(({ result }) => result.ok)
+        ),
         elsewhere: elsewhere.state.released,
-      }).toStrictEqual({ away: [true], elsewhere: false });
+      }).toStrictEqual({ away: away.map(() => [true]), elsewhere: false });
     } finally {
       vi.useRealTimers();
       host.undo();
