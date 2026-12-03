@@ -38,6 +38,7 @@ import {
   declaredTypeSeparator,
   declaredTypesOf,
   pollDeclared,
+  pollTimeoutMs,
   reportsDeclared,
 } from "./declared-events.ts";
 import { ownerErased } from "./erased-people.ts";
@@ -113,7 +114,9 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // places of their own for sources to prime and sources to read: once too
 // few requests or no time is left, it stops, and the sources still due
 // are polled by the next, before every source of their kind this one
-// polled (`pollDue`).
+// polled (`pollDue`). A connector's declared events share one poll's time
+// of each sync: once its polls have taken that, its other sources wait
+// for the next (`connectorShareMs`).
 
 /** Every event type connect reports, by type. */
 const kinds: Readonly<Record<string, EventKind>> = {
@@ -159,6 +162,17 @@ export const pollIntervalMs = 60_000;
  * of its requests' `requestTimeoutMs` (event-kinds.ts).
  */
 export const syncTimeMs = 45_000;
+/**
+ * How long the polls of one connector's declared events may take in a
+ * sync before its other sources wait for the next: one poll's time
+ * (declared-events.ts `pollTimeoutMs`). A connector whose poll hangs, or
+ * whose vendor answers each poll just inside its time, takes no more of
+ * the sync than that, and the sources due after its own are polled in
+ * the same sync; the poll begun just before its share ends can take as
+ * long again. Connect's own types have none: a read of a few pages of one
+ * mailbox may take longer, and every mailbox would wait for it.
+ */
+const connectorShareMs = pollTimeoutMs;
 /** How long a read holds its source, so no other reads it at once. */
 const readLeaseMs = 2 * 60_000;
 /** How long a source of a connection that isn't active waits. */
@@ -263,6 +277,12 @@ interface Listened {
   resource: ConnectionEvent["resource"];
   /** Whether its sources are primed before they're read (`EventKind.primed`). */
   primed: boolean;
+  /**
+   * The connector whose code polls it, whose polls share one poll's time
+   * of a sync (`connectorShareMs`): a declared event's; none of connect's
+   * own types.
+   */
+  connector: string | undefined;
   /** Whether `connection` reports it. */
   reports: (connection: Connection) => boolean;
   /** Whether a permission's `resource` (a part of the connection) is one of its sources. */
@@ -285,6 +305,7 @@ const listenedOf = (type: string): Listened | undefined => {
       description: kind.description,
       resource: kind.wholeConnection ? "optional" : "required",
       primed: kind.primed,
+      connector: undefined,
       reports: (connection) =>
         connection.serverKind === "native" &&
         connection.provider === kind.provider &&
@@ -313,6 +334,7 @@ const listenedOf = (type: string): Listened | undefined => {
         description: event.declared.description,
         resource: event.action.resource === null ? "none" : "required",
         primed: true,
+        connector: event.connector.manifest.name,
         reports: (connection) => reportsDeclared(event, connection),
         isSource: () => true,
         poll: async (env, source, connection, budget) =>
@@ -579,16 +601,19 @@ const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
 
 /**
  * What a read found, kept: the events in the outbox, where to read on
- * from and when, in one batch with its audit events, as many as its
- * events' IDs fill (`provenanceGroups`), so they name every item it read.
+ * from and when, in one batch with its audit event, one per read: a
+ * `connection.events.read` with how many events it found, and whether its
+ * cursor was truncated, naming the items it read as far as one event
+ * holds them (`provenanceGroups`), the rest in
+ * `connection.events.read.provenance` events with the same request ID, as
+ * a call's are (audit.ts `auditCall`). A truncated read that found nothing
+ * records the possible gap alone (`connection.events.truncated`).
  *
  * `read_at` moves only with a read that reached the end of what the
  * provider had: a read that stopped with more to come leaves it, so the
  * reads that take the rest still count as new what arrived since the last
  * one that caught up (`newSince`), however long ago that was. An item
  * read twice meanwhile is the same event (the outbox's key, and core's).
- * A read whose cursor was truncated records the possible gap in the same
- * batch (`connection.events.truncated`).
  */
 const keepRead = async (
   env: Env,
@@ -640,30 +665,49 @@ const keepRead = async (
       )
       .onConflictDoNothing()
   );
-  const entries: AuditEntry[] =
-    found.truncated === true
-      ? [sourceEntry("connection.events.truncated", source)]
-      : [];
-  const ids = events.map(({ id }) => id);
-  for (const group of ids.length === 0 ? [] : provenanceGroups(ids)) {
-    entries.push({
-      actor: { type: "system" },
-      action: "connection.events.read",
-      target: { type: "connection", id: connection.id },
-      provenance: group,
-      detail: {
-        type: source.type,
-        ...(source.resource === "" ? {} : { resource: source.resource }),
-        count: group.length,
-      },
-    });
-  }
-  const [first, ...rest] = entries;
-  if (first === undefined) {
-    await update;
+  const truncated = found.truncated === true;
+  if (events.length === 0) {
+    await (truncated
+      ? recordEvents(
+          env,
+          [sourceEntry("connection.events.truncated", source)],
+          [update]
+        )
+      : update);
     return 0;
   }
-  await recordEvents(env, [first, ...rest], [...inserts, update]);
+  const [first = [], ...rest] = provenanceGroups(events.map(({ id }) => id));
+  const common = {
+    actor: { type: "system" },
+    target: { type: "connection", id: connection.id },
+    requestId: crypto.randomUUID(),
+  } satisfies Partial<AuditEntry>;
+  const where = {
+    type: source.type,
+    ...(source.resource === "" ? {} : { resource: source.resource }),
+  };
+  await recordEvents(
+    env,
+    [
+      {
+        ...common,
+        action: "connection.events.read",
+        provenance: first,
+        detail: {
+          ...where,
+          count: events.length,
+          ...(truncated ? { truncated: true } : {}),
+        },
+      },
+      ...rest.map((group) => ({
+        ...common,
+        action: "connection.events.read.provenance",
+        provenance: group,
+        detail: where,
+      })),
+    ],
+    [...inserts, update]
+  );
   return events.length;
 };
 
@@ -924,6 +968,31 @@ const outboxHeld = async (db: D1Database): Promise<number> => {
 };
 
 /**
+ * How long each connector's polls took in one sync, by its name, against
+ * its share (`connectorShareMs`). Connect's own types have no connector
+ * here, and no share.
+ */
+const connectorShares = () => {
+  const took = new Map<string, number>();
+  return {
+    /** Whether `connector`'s polls took their share of the sync already. */
+    spent: (connector: string | undefined): boolean =>
+      connector !== undefined && (took.get(connector) ?? 0) >= connectorShareMs,
+    /** Counts a poll of `connector`'s, begun at `started`, against its share. */
+    count: (connector: string | undefined, started: number): void => {
+      if (connector === undefined) {
+        return;
+      }
+      const tookMs = (took.get(connector) ?? 0) + Date.now() - started;
+      took.set(connector, tookMs);
+      if (tookMs >= connectorShareMs) {
+        log.info("events.connector_share_spent", { connector, tookMs });
+      }
+    },
+  };
+};
+
+/**
  * Polls the sources that are due, in the order they fell due: the
  * longest due `primesPerSync` of those that have no position yet, each
  * primed (`primeSource`), and the longest due `readsPerSync` of the rest,
@@ -938,7 +1007,9 @@ const outboxHeld = async (db: D1Database): Promise<number> => {
  * every source of its kind the sync polled, each of which now waits for
  * its next poll, so the next sync comes to it before any of them. A slow
  * or failing source is polled at most once a sync, never ahead of one of
- * its kind due longer.
+ * its kind due longer. A declared event's source whose connector's polls
+ * have taken their share of the sync (`connectorShareMs`) is one the sync
+ * doesn't poll.
  */
 const pollDue = async (
   env: Env,
@@ -968,6 +1039,7 @@ const pollDue = async (
   ].toSorted(
     (one, other) => one.source.pollAt.getTime() - other.source.pollAt.getTime()
   );
+  const shares = connectorShares();
   for (const { source, connection } of due) {
     if (budget.left < requestsPerPrime) {
       log.info("events.budget_spent", { left: budget.left });
@@ -978,6 +1050,11 @@ const pollDue = async (
       return;
     }
     const listened = listenedOf(source.type);
+    const connector = listened?.connector;
+    if (shares.spent(connector)) {
+      continue;
+    }
+    const started = Date.now();
     try {
       if (listened === undefined || connection.status !== "active") {
         // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
@@ -1022,6 +1099,7 @@ const pollDue = async (
         ...errorFields(error),
       });
     }
+    shares.count(connector, started);
   }
 };
 
