@@ -12,16 +12,15 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { callAppFunctionById, functionById } from "../app-functions.ts";
-import { holdsOutsideData } from "../app-provenance.ts";
+import { heldBy, outsideHeld } from "../app-provenance.ts";
 import { usableApp } from "../apps.ts";
 import { memberOf } from "../auth/identity.ts";
 import { teamBrainOfAppSql } from "../permissions.ts";
-import type { InvocationProvenance } from "../resource-adapter.ts";
 import { requireAppCallAuthority } from "./resource-authority.ts";
 import type { CallingRun, CandidateBinding } from "./resource-authority.ts";
 import { boundedAnswer, requireShape } from "./resource-calls.ts";
 import type { AppCall } from "./resource-calls.ts";
-import { markOutsideData } from "./run-evidence.ts";
+import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 
 // A run of an independent workflow calling one of an App's functions
 // (GRA-1663): `ctx.apps.<app>.<fn>(args)` in its code, a `grasp.app` call
@@ -139,14 +138,6 @@ const unavailableCodes: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether an App's call read through a connection, or was handed by the
- * Brain what it kept from one, as its provenance says.
- */
-const readOutside = (provenance: InvocationProvenance | null): boolean =>
-  provenance !== null &&
-  (provenance.connections.length > 0 || provenance.recalled.length > 0);
-
-/**
  * Makes `call` of `run`, as the effect `effect`: see the header. Answers
  * the function's value as JSON, or throws `workflow.call_denied`,
  * `workflow.app_function_unavailable` or `workflow.app_call_failed` (naming the
@@ -214,8 +205,14 @@ export const callApp = async (
   }
   // An App that may hold what came from outside the company hands it on
   // in what it answers: the run is marked before it calls, so it hands
-  // the Brain only how it ended (run-evidence.ts).
-  if (await holdsOutsideData(env, appId)) {
+  // the Brain only how it ended (run-evidence.ts). A run marked already
+  // needs no walk of the App. Its call itself reads nothing outside: a
+  // run calls only queries and mutations, which get no connection and no
+  // Brain (run-function.ts), and an action is refused below.
+  if (
+    !(await outsideMarked(env, run.runId)) &&
+    outsideHeld(await heldBy(env, appId))
+  ) {
     await markOutsideData(env, run.runId);
   }
   const answer = await callAppFunctionById(
@@ -243,11 +240,6 @@ export const callApp = async (
   requested(answer.requestId);
   if (refusedBy !== undefined) {
     throw refusedBy;
-  }
-  // And so is one whose call read through a connection, or that the
-  // Brain handed what it kept from one, before its answer reaches the run.
-  if (readOutside(answer.provenance)) {
-    await markOutsideData(env, run.runId);
   }
   const { result } = answer;
   if (result.ok) {

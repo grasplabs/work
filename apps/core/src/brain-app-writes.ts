@@ -41,7 +41,7 @@ import type { InvocationOrigin } from "./resource-adapter.ts";
 //   workflow's step what its run was started with. Each is refused by
 //   name. A guest's call never reaches the Brain: the Brain reads and
 //   writes for members only, and an App that holds the Brain takes no
-//   guests (app-provenance.ts `sourceHeld`).
+//   guests (app-provenance.ts `heldBy`).
 // - The person it is for uses the App now, as `requireAppRole` decides
 //   from their membership read now, never the call's own roles.
 // - Every table of the version the call runs on (never the App's current
@@ -58,9 +58,10 @@ import type { InvocationOrigin } from "./resource-adapter.ts";
 //   (app-provenance.ts `holdingsOf`, one walk of the graph for all of it
 //   and the person's role), and nothing anyone outside the company could
 //   write to it (`outside`: an email address's or a webhook's trigger, an
-//   event binding that takes events from outside): a memory is recalled
-//   into every chat as the company's own words. A grant counts
-//   once given, revoked or not: the App may still hold what it read.
+//   event binding that takes events from outside, a guest it or an App
+//   it reaches is shared with now): a memory is recalled into every chat
+//   as the company's own words. A grant counts once given, revoked or
+//   not: the App may still hold what it read.
 //   What the walk can't place refuses too, in words of its own: it need
 //   not last.
 //

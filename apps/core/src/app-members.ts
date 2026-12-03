@@ -26,8 +26,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { revocationsOf, tellKept } from "./access-revocations.ts";
 import { appsBuiltBy } from "./app-access.ts";
 import {
+  guestRefusalOf,
   hasSources,
-  sourceHeld,
+  heldBy,
   readerOf,
   sourcesOf,
   unreadableBy,
@@ -351,7 +352,7 @@ const requireReadable = async (
 
 /**
  * Refuses sharing `app` with a guest, whoever shares it, when the App
- * holds any source (`sourceHeld`, GRA-2235): with `app.guest_sources`
+ * holds any source (`guestRefusalOf`, GRA-2235): with `app.guest_sources`
  * for the company's data, or `app.guest_outside` for only what anyone
  * outside sent it; the refusal is audited. The same rule holds on
  * each of the guest's requests (app-access.ts `requireAppRole`).
@@ -362,11 +363,10 @@ const requireGuestShareable = async (
   app: App,
   member: NewSubjectMember
 ): Promise<void> => {
-  const held = await sourceHeld(env, app.id);
-  if (held === undefined) {
+  const reason = guestRefusalOf(await heldBy(env, app.id));
+  if (reason === undefined) {
     return;
   }
-  const reason = held === "company" ? "app.guest_sources" : "app.guest_outside";
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     outboxed(db, {

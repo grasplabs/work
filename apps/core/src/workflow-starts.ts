@@ -34,7 +34,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { holdsOutsideData } from "./app-provenance.ts";
+import { heldBy, outsideHeld } from "./app-provenance.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { isStaffUser } from "./auth/identity.ts";
@@ -1495,7 +1495,7 @@ export const admitWorkflowStart = async (
   // (run-evidence.ts `markOutsideData`).
   const outsideData =
     authorization.invoker.type === "app" &&
-    (await holdsOutsideData(env, appIdSchema.parse(authorization.invoker.id)));
+    outsideHeld(await heldBy(env, appIdSchema.parse(authorization.invoker.id)));
   // Why it wasn't admitted, if it isn't: read in the admitting batch, just
   // before its insert, so the reason is the state it was refused in.
   let refusedFor: { under: number } | undefined;

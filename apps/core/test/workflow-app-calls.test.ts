@@ -1,14 +1,22 @@
 import { applyOperation, readDefinition } from "@grasp-os/runtime/definition";
 import type { DefinitionOperation } from "@grasp-os/runtime/definition";
+import {
+  triggerIdSchema,
+  workflowResourceIdSchema,
+} from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
+import { guestRole } from "@grasp-os/shared/roles";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { callAppFunction } from "../src/app-functions.ts";
+import { createTriggerResource } from "../src/trigger-resources.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { startWorkflow } from "../src/workflow-starts.ts";
 import {
   candidateRunFor,
   startCandidateRun,
@@ -373,6 +381,81 @@ describe("a workflow calling an App's functions", () => {
       before: keptBefore?.startsWith("Workflow run completed.\n\n{"),
       after: keptAfter,
     }).toStrictEqual({ before: true, after: "Workflow run completed." });
+  });
+
+  it("hands the Brain only how a schedule's run ended once it read an App a guest wrote to through its page", async () => {
+    const { builder, acting, app, workflow, create, titles } = await setUp();
+    await publishDefinition(
+      env,
+      acting,
+      workflow.id,
+      writingNotes(app, create, titles)
+    );
+    await requestGranted(idp, builder, callRequest(workflow.id, app, create));
+    await requestGranted(idp, builder, callRequest(workflow.id, app, titles));
+    // Someone outside the company, the App shared with them as its user.
+    const guest = await signedInApi(idp, "user");
+    await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
+      .bind(guestRole, guest.userId)
+      .run();
+    await builder.api.apps.members.add(app, {
+      type: "person",
+      id: guest.userId,
+      role: "user",
+    });
+    const written = `From outside ${unique()}`;
+    const { result } = await callAppFunction(
+      env,
+      // As a guest's page calls: core reads that they are one.
+      { userId: guest.userId, role: "user", teams: [] },
+      app,
+      JSON.stringify({
+        reference: { name: "notes.create", kind: "mutation" },
+        args: { title: written },
+      })
+    );
+    // A schedule starts its runs with its own input: nothing from outside.
+    const trigger = await createTriggerResource(env, acting, {
+      kind: "schedule",
+      workflowId: workflow.id,
+      config: {
+        schedule: { cron: "0 0 1 1 *", timeZone: "UTC" },
+        input: { title: "Scheduled" },
+        missedOccurrences: "coalesce",
+      },
+    });
+    await requestGranted(idp, builder, {
+      subject: {
+        type: "trigger",
+        triggerId: triggerIdSchema.parse(trigger.id),
+      },
+      object: {
+        type: "workflow",
+        workflowId: workflowResourceIdSchema.parse(workflow.id),
+      },
+      actions: ["start"],
+      binding: `START_${unique().toUpperCase().replaceAll("-", "_")}`,
+    });
+    const { runId } = await startWorkflow(
+      env,
+      { type: "trigger", triggerId: trigger.id },
+      workflow.id,
+      { expected: 1, args: { title: "Scheduled" }, key: unique() }
+    );
+    if (runId === null) {
+      throw new Error("The start admitted no run");
+    }
+    const run = await ended(builder, workflow.id, runId);
+
+    expect({
+      written: result.ok,
+      read: JSON.stringify(run.result).includes(written),
+      kept: await keptOnceHandedOver(builder.userId, runId),
+    }).toStrictEqual({
+      written: true,
+      read: true,
+      kept: "Workflow run completed.",
+    });
   });
 
   it("keeps calling the same function after the App renamed it", async () => {

@@ -272,6 +272,23 @@ export const markCaptured = async (env: Env, runId: string): Promise<void> => {
 };
 
 /**
+ * Whether run `runId` is marked as one that took in what came from
+ * outside the company (`markOutsideData`): then nothing more it takes in
+ * needs weighing.
+ */
+export const outsideMarked = async (
+  env: Env,
+  runId: string
+): Promise<boolean> => {
+  const row = await drizzle(env.DB)
+    .select({ at: workflowResourceRuns.outsideDataAt })
+    .from(workflowResourceRuns)
+    .where(eq(workflowResourceRuns.id, runId))
+    .get();
+  return row !== undefined && row.at !== null;
+};
+
+/**
  * Marks run `runId` as one that took in what came from outside the
  * company (`readAnything`): before a read through a connection is made,
  * and before an App's answer or an event from outside reaches it, so

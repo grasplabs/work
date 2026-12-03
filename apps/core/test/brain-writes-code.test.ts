@@ -10,7 +10,11 @@ import {
 } from "../../../packages/brain-next/test/export-reads.ts";
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
-import { holdingsOf, sourceHeld } from "../src/app-provenance.ts";
+import {
+  guestRefusalOf,
+  heldBy as heldByApp,
+  holdingsOf,
+} from "../src/app-provenance.ts";
 import { removeApp } from "../src/app-removal.ts";
 import { resetAppData } from "../src/app-schema.ts";
 import { setArchived } from "../src/app-status.ts";
@@ -538,12 +542,12 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       found: idsOf(await onPage(app, ada, "find", { name })),
       // It declares no recall, yet holds the Brain: it takes no guests
       // (guest-apps.test.ts holds a guest to that).
-      held: await sourceHeld(env, app.app),
+      held: guestRefusalOf(await heldByApp(env, app.app)),
     }).toStrictEqual({
       agent: { failed: "permission.brain_write_caller" },
       codeMode: { failed: "permission.brain_write_caller" },
       found: [],
-      held: "company",
+      held: "app.guest_sources",
     });
   });
 

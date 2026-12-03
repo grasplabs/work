@@ -9,7 +9,7 @@ import {
 import { decode } from "@grasp-os/workerflow/codec";
 import { z } from "zod";
 
-import { holdsOutsideData } from "../app-provenance.ts";
+import { heldBy, outsideHeld } from "../app-provenance.ts";
 import { runEngine } from "./engine.ts";
 import { acceptedEventData, pinnedEventDataOf } from "./event-contracts.ts";
 import {
@@ -315,8 +315,11 @@ export const admitRunEvent = async (
   // source's event), or what an App that may hold such data sent, marks
   // the run before the engine takes it: it then hands the Brain only how
   // it ended (run-evidence.ts). What an App holding none sent is the
-  // company's own.
-  if (sentBy === undefined || (await holdsOutsideData(env, sentBy))) {
+  // company's own. A run marked already needs no walk of the App.
+  if (
+    row.outsideDataAt === null &&
+    (sentBy === undefined || outsideHeld(await heldBy(env, sentBy)))
+  ) {
     await markOutsideData(env, event.runId);
   }
   const id = await eventIdOf(event);

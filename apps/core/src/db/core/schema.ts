@@ -2080,7 +2080,7 @@ export const runLineageChildren = sqliteTable("run_lineage_children", {
  * (resource-brain.ts, GRA-2218), from the first such read on: written
  * before what it read is handed over, never removed, as what it read may
  * stay in its data. Counted as a grant to read the Brain is
- * (app-provenance.ts `sourceHeld`): such an App takes no guests.
+ * (app-provenance.ts `heldBy`): such an App takes no guests.
  * `subject_type` leaves room for a workflow's.
  */
 export const brainDefaultReads = sqliteTable(

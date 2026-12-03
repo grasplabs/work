@@ -7,15 +7,18 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { union } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
+import { guestNow } from "./auth/membership-sql.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
 import { audienceOf, audiencesRead } from "./connection-audiences.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import {
+  appMembers,
   apps as appsTable,
   brainDefaultReads,
   permissions,
@@ -55,7 +58,11 @@ import { inList } from "./db/d1.ts";
 // the builder's to hand out, so it limits neither whom an App is shared
 // with nor the private-read mark (private-reads.ts); it counts as a
 // source for the outside-text mark (agent-apps.ts) and for guests
-// (`sourceHeld`). A schedule's trigger starts runs with its own fixed
+// (`guestRefusalOf`). So does a guest an App the graph reaches is shared
+// with now (`guestsIn`): someone outside the company, who writes to its
+// store through its pages; but not for guests, whom it doesn't keep from
+// one another. Nothing stored outlives a share's end (unsharing deletes
+// its row), so a share that ended counts no more. A schedule's trigger starts runs with its own fixed
 // input, which brings nothing in. An App's store is its own and no grant
 // reaches another's (data-stores.ts), so stores add no edge. Once granted
 // counts for good, revoked or not: the App may still hold what it read. An
@@ -123,8 +130,9 @@ export interface AppSources {
   /**
    * What lets anyone outside write what it may hold, by ID: email address
    * and webhook triggers, and event bindings that take events from
-   * outside (`outsideIn`). From a source Grasp can't place, and read by
-   * nobody in particular (the header).
+   * outside (`outsideIn`), and the guests an App it reaches is shared
+   * with now, by user ID (`guestsIn`). From a source Grasp can't place,
+   * and read by nobody in particular (the header).
    */
   outside: string[];
 }
@@ -598,6 +606,23 @@ const outsideIn = (db: DrizzleD1Database, nodes: readonly string[]) =>
   );
 
 /**
+ * The guests each App of `nodes` is shared with now, by user ID with the
+ * App: someone outside the company, who writes to its store through its
+ * pages (`AppSources.outside`).
+ */
+const guestsIn = (db: DrizzleD1Database, nodes: readonly string[]) =>
+  db
+    .select({ id: appMembers.memberId, node: appMembers.appId })
+    .from(appMembers)
+    .where(
+      and(
+        inList(appMembers.appId, nodes.filter(isAppNode)),
+        eq(appMembers.memberType, "person"),
+        guestNow(appMembers.memberId)
+      )
+    );
+
+/**
  * The sources each of the Apps `apps` may have read, as they are now, and
  * those of the Apps whose data they may hold through calls between Apps
  * (`reachedThroughCalls`), in a few queries whatever their number: those
@@ -625,9 +650,9 @@ export const sourcesOfApps = async (
     )
   );
   const db = drizzle(env.DB);
-  const [rows, outsideRows] =
+  const [rows, outsideRows, guestRows] =
     all.length === 0
-      ? [[], []]
+      ? [[], [], []]
       : await db.batch([
           db
             .select({
@@ -640,8 +665,12 @@ export const sourcesOfApps = async (
             .from(permissions)
             .where(and(heldByAny(all), sourceGrant)),
           outsideIn(db, all),
+          guestsIn(db, all),
         ]);
-  const outsideOf = Map.groupBy(outsideRows, ({ node }) => node);
+  const outsideOf = Map.groupBy(
+    [...outsideRows, ...guestRows],
+    ({ node }) => node
+  );
   /** What one node was granted: connections and teams. */
   interface Granted {
     connected: Set<string>;
@@ -756,113 +785,118 @@ export const sourcesOf = async (env: Env, app: AppId): Promise<AppSources> => {
   return sources.get(app) ?? noSources();
 };
 
+/** What an App holds, as `heldBy` finds it. */
+export interface Held {
+  /** Something the walk can't place, or a walk past its caps. */
+  unplaced: boolean;
+  /** A connection ever granted, shared ones too. */
+  connection: boolean;
+  /** A grant to read the Brain, ever, or a Brain read by default. */
+  brain: boolean;
+  /** What lets anyone outside write what it holds (`outsideIn`). */
+  outside: boolean;
+  /** A guest it is shared with now (`guestsIn`). */
+  guest: boolean;
+}
+
 /**
- * Which source App `app` holds, if any (GRA-2235), itself or through the
- * workflows and Apps whose data it may hold (`reachedThroughCalls`):
- * `company` for a connection it was ever granted, shared ones too, any
- * grant to read the Brain, or a Brain read by default (resource-brain.ts
- * `brainByDefault`), or an App the walk can't place; otherwise `outside`
- * for what lets anyone outside write what it holds (`outsideIn`). A
- * source once held counts for good, revoked or not. Such an App takes no
- * guests (app-members.ts, app-access.ts `requireAppRole`). One walk, and
- * one round trip past it.
+ * What App `app` holds, itself or through the workflows, triggers and
+ * Apps whose data it may hold (`reachedThroughCalls`): a source once
+ * held counts for good, revoked or not, but a guest only while shared
+ * with. Decides which guests it takes (`guestRefusalOf`), and whether a
+ * run that takes what it answers took in what came from outside the
+ * company (`outsideHeld`). One walk, and one round trip past it; no call
+ * to connect.
  */
-export const sourceHeld = async (
-  env: Env,
-  app: AppId
-): Promise<"company" | "outside" | undefined> => {
+export const heldBy = async (env: Env, app: AppId): Promise<Held> => {
   const walked = await reachedThroughCalls(env, [app]);
   const reach = walked.get(app);
   if (reach === undefined || reach.unresolved.size > 0) {
-    return "company";
+    return {
+      unplaced: true,
+      connection: false,
+      brain: false,
+      outside: false,
+      guest: false,
+    };
   }
   const nodes = [...reach.nodes];
   const reachedApps = nodes.filter(isAppNode);
   const reachedWorkflows = idsAfter(workflowPrefix, nodes);
   const db = drizzle(env.DB);
-  const [[granted], [read], [outside]] = await db.batch([
+  const granted = (object: SQL | undefined) =>
     db
       .select({ id: permissions.id })
       .from(permissions)
-      .where(
+      .where(and(isNotNull(permissions.grantedAt), object, heldByAny(nodes)))
+      .limit(1);
+  const [[connected], [brainGrant], [read], [outside], [guest]] =
+    await db.batch([
+      granted(eq(permissions.objectType, "connection")),
+      granted(
         and(
-          isNotNull(permissions.grantedAt),
+          eq(permissions.objectType, "platform"),
           or(
-            eq(permissions.objectType, "connection"),
-            and(
-              eq(permissions.objectType, "platform"),
-              or(
-                isNotNull(permissions.teams),
-                sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = 'brain')`
-              )
-            )
-          ),
-          heldByAny(nodes)
-        )
-      )
-      .limit(1),
-    // A Brain read by default, declaring no permission to, counts exactly
-    // as a grant (GRA-2218).
-    db
-      .select({ id: brainDefaultReads.subjectId })
-      .from(brainDefaultReads)
-      .where(
-        or(
-          and(
-            eq(brainDefaultReads.subjectType, "app"),
-            inList(brainDefaultReads.subjectId, reachedApps)
-          ),
-          and(
-            eq(brainDefaultReads.subjectType, "workflow"),
-            inList(brainDefaultReads.subjectId, reachedWorkflows)
+            isNotNull(permissions.teams),
+            sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = 'brain')`
           )
         )
-      )
-      .limit(1),
-    outsideIn(db, nodes).limit(1),
-  ]);
-  if (granted !== undefined || read !== undefined) {
-    return "company";
-  }
-  return outside === undefined ? undefined : "outside";
+      ),
+      // A Brain read by default, declaring no permission to, counts exactly
+      // as a grant (GRA-2218).
+      db
+        .select({ id: brainDefaultReads.subjectId })
+        .from(brainDefaultReads)
+        .where(
+          or(
+            and(
+              eq(brainDefaultReads.subjectType, "app"),
+              inList(brainDefaultReads.subjectId, reachedApps)
+            ),
+            and(
+              eq(brainDefaultReads.subjectType, "workflow"),
+              inList(brainDefaultReads.subjectId, reachedWorkflows)
+            )
+          )
+        )
+        .limit(1),
+      outsideIn(db, nodes).limit(1),
+      guestsIn(db, nodes).limit(1),
+    ]);
+  return {
+    unplaced: false,
+    connection: connected !== undefined,
+    brain: brainGrant !== undefined || read !== undefined,
+    outside: outside !== undefined,
+    guest: guest !== undefined,
+  };
 };
 
 /**
- * Whether App `app` may hold what came from outside the company: a
- * connection it, or a workflow, App or trigger whose data it may hold
- * (`reachedThroughCalls`), was ever granted, what lets anyone outside
- * write to one of those (`outsideIn`), or anything the walk can't place.
- * What a run takes from it then marks the run (run-evidence.ts
- * `markOutsideData`). One walk, and one round trip past it; no call to
- * connect.
+ * Why an App that holds `held` takes no guests, if it doesn't (GRA-2235):
+ * `app.guest_sources` for the company's data (a connection, the Brain,
+ * or what the walk can't place), otherwise `app.guest_outside` for what
+ * lets anyone outside write what it holds. Its guests don't count: they
+ * are kept from nothing another guest wrote. Held to on sharing
+ * (app-members.ts) and on each guest's request (app-access.ts).
  */
-export const holdsOutsideData = async (
-  env: Env,
-  app: AppId
-): Promise<boolean> => {
-  const walked = await reachedThroughCalls(env, [app]);
-  const reach = walked.get(app);
-  if (reach === undefined || reach.unresolved.size > 0) {
-    return true;
+export const guestRefusalOf = (
+  held: Held
+): "app.guest_sources" | "app.guest_outside" | undefined => {
+  if (held.unplaced || held.connection || held.brain) {
+    return "app.guest_sources";
   }
-  const nodes = [...reach.nodes];
-  const db = drizzle(env.DB);
-  const [[connected], [outside]] = await db.batch([
-    db
-      .select({ id: permissions.id })
-      .from(permissions)
-      .where(
-        and(
-          isNotNull(permissions.grantedAt),
-          eq(permissions.objectType, "connection"),
-          heldByAny(nodes)
-        )
-      )
-      .limit(1),
-    outsideIn(db, nodes).limit(1),
-  ]);
-  return connected !== undefined || outside !== undefined;
+  return held.outside ? "app.guest_outside" : undefined;
 };
+
+/**
+ * Whether an App that holds `held` may hold what came from outside the
+ * company: a connection's data, what anyone outside writes to, what a
+ * guest wrote, or what the walk can't place. What a run takes from it
+ * then marks the run (run-evidence.ts `markOutsideData`).
+ */
+export const outsideHeld = (held: Held): boolean =>
+  held.unplaced || held.connection || held.outside || held.guest;
 
 /**
  * Whether any grant to read the Brain naming teams was ever granted, as a

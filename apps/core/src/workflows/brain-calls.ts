@@ -160,7 +160,7 @@ export const callBrain = async (
   // Which reads the Brain by default, with no grant, as the company alone:
   // the workflow marked first, for good, as an App is
   // (resource-brain.ts `brainByDefault`), so an App it reaches takes no
-  // guests (app-provenance.ts `sourceHeld`).
+  // guests (app-provenance.ts `heldBy`).
   const byDefault = target.permissionId === brainDefaultId;
   if (byDefault) {
     await drizzle(env.DB)
