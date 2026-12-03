@@ -22,7 +22,6 @@ import { mockIdp } from "./idp.ts";
 import { onLink, openedFor } from "./interview-link.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
-  callAuth,
   openRpc,
   outcome,
   routed,
@@ -222,28 +221,6 @@ describe("a guest", { timeout: 60_000 }, () => {
       added: "team.person_gone",
       inTeams: 0,
     });
-  });
-
-  it("is named to no member by Better Auth's own lists of the organization", async () => {
-    const member = await signedInWithRole(idp, "user");
-    const guest = await signedInGuest();
-
-    const lists = await Promise.all(
-      ["/organization/list-members", "/organization/get-full-organization"].map(
-        async (path) => {
-          const response = await callAuth(path, member.session);
-          return await response.text();
-        }
-      )
-    );
-
-    expect(
-      lists.filter(
-        (text) =>
-          text.includes(guest.userId) ||
-          text.includes(String(guest.person.email))
-      )
-    ).toStrictEqual([]);
   });
 
   it("reads nothing of the Brain", async () => {

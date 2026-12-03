@@ -86,15 +86,17 @@ export const planDays = { usual: 14, least: 5, most: 42 } as const;
 /** The most characters a team's name has, in Settings › Members as on the staff list. */
 export const teamNameMax = 80;
 
-// One line, and none of the controls that turn the text around it (bidi
-// overrides, embeddings and isolates): a name that reads as another. The
-// joiners stay, which Persian, Arabic and Indic writing and many emoji use.
+// One line (no control characters, line or paragraph separators), and
+// none of the controls that turn the text around it (bidi overrides,
+// embeddings and isolates): a name that reads as another. The joiners and
+// direction marks stay, which Persian, Arabic, Hebrew and Indic writing and
+// many emoji use.
 const nameSchema = z
   .string()
   .trim()
   .min(1)
   .max(teamNameMax)
-  .regex(/^[^\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}]*$/u);
+  .regex(/^[^\p{Cc}\u{2028}\u{2029}\u{202A}-\u{202E}\u{2066}-\u{2069}]*$/u);
 const idSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{1,60}$/u, "Letters, digits, - and _ only");

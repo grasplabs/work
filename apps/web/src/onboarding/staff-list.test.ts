@@ -279,11 +279,15 @@ describe("the teams and people in a staff list", () => {
       emoji: takesTeamName("Ops \u{1F469}\u200D\u{1F4BB}"),
       twoLines: takesTeamName("Sales\nLegal"),
       override: takesTeamName("Sales \u202Egel"),
+      lineSeparator: takesTeamName("Sales\u2028Legal"),
+      paragraphSeparator: takesTeamName("Sales\u2029Legal"),
     }).toStrictEqual({
       persian: true,
       emoji: true,
       twoLines: false,
       override: false,
+      lineSeparator: false,
+      paragraphSeparator: false,
     });
   });
 

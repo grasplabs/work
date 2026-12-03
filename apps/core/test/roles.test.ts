@@ -1,7 +1,7 @@
 import { authErrors } from "@grasp-os/shared/errors";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { newTeam, teamsAs } from "./admin-teams.ts";
 import { allEvents } from "./audit-events.ts";
@@ -289,7 +289,7 @@ const membersOfTeam = async (
 };
 
 describe("team changes, as core checks each one", () => {
-  it("are refused to an admin demoted, or removed, as the change is made, past the session's check: nothing changes and nothing is audited", async () => {
+  it("are refused to an admin demoted, or removed, and to Grasp's staff once they are turned away, as the change is made, past the session's check: nothing changes and nothing is audited", async () => {
     const keeper = await signedInAs("admin");
     const member = await signedInAs("user");
     const other = await signedInAs("user");
@@ -328,25 +328,57 @@ describe("team changes, as core checks each one", () => {
       ],
     ];
 
-    const lost = {
-      demoted: (userId: string) =>
-        env.DB.prepare(
-          "UPDATE members SET role = 'user' WHERE user_id = ?"
-        ).bind(userId),
-      removed: (userId: string) =>
-        env.DB.prepare(
-          "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
-        ).bind(userId, Date.now()),
+    const asAdmin = async () => await signedInAs("admin");
+    const asStaff = async () => {
+      const session = await signedIn(idp, "grasp-staff", staffPerson());
+      const { userId } = await whoami(session);
+      return { session, userId };
     };
-    const tried = Object.values(lost).flatMap((losing) =>
-      changes.map(([statement, change]) => ({ losing, statement, change }))
+    // Each way of stopping being an admin, and who it happens to.
+    const lost = [
+      {
+        who: asAdmin,
+        losing: (userId: string) =>
+          env.DB.prepare(
+            "UPDATE members SET role = 'user' WHERE user_id = ?"
+          ).bind(userId),
+      },
+      {
+        who: asAdmin,
+        losing: (userId: string) =>
+          env.DB.prepare(
+            "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
+          ).bind(userId, Date.now()),
+      },
+      // The company's admins turn Grasp's staff away.
+      {
+        who: asStaff,
+        losing: () =>
+          env.DB.prepare(
+            `INSERT INTO org_settings (kind, value, updated_at) VALUES ('staff_access', '{"on":false}', ?)
+             ON CONFLICT (kind) DO UPDATE SET value = excluded.value`
+          ).bind(Date.now()),
+      },
+    ];
+    onTestFinished(async () => {
+      await env.DB.prepare(
+        "DELETE FROM org_settings WHERE kind = 'staff_access'"
+      ).run();
+    });
+    const tried = lost.flatMap(({ who, losing }) =>
+      changes.map(([statement, change]) => ({ who, losing, statement, change }))
     );
 
     const answers: { answer: string; landed: boolean }[] = [];
     const audited = await auditedDuring(async () => {
-      for (const { losing, statement, change } of tried) {
+      for (const { who, losing, statement, change } of tried) {
+        // Staff come in again for the next change.
         // oxlint-disable-next-line no-await-in-loop -- one admin at a time
-        const admin = await signedInAs("admin");
+        await env.DB.prepare(
+          "DELETE FROM org_settings WHERE kind = 'staff_access'"
+        ).run();
+        // oxlint-disable-next-line no-await-in-loop -- one admin at a time
+        const admin = await who();
         // No longer an admin just before the change's batch, after the
         // session's check let the call in.
         const { coreEnv, landed } = landingAt(statement, "before", async () => {
@@ -362,7 +394,8 @@ describe("team changes, as core checks each one", () => {
 
     expect({
       answers,
-      audited,
+      // Signing staff in is on record; no change to a team is.
+      audited: audited.filter(({ action }) => action.startsWith("team.")),
       after: await teamsNow(keeper.session),
     }).toStrictEqual({
       answers: tried.map(() => ({ answer: "role.forbidden", landed: true })),
@@ -433,6 +466,9 @@ describe("team changes, as core checks each one", () => {
       ),
       twoLines: await outcome(teams.createTeam(`Sales ${tag}\nLegal`)),
       override: await outcome(teams.createTeam(`Sales \u202Egel ${tag}`)),
+      lineSeparator: await outcome(teams.createTeam(`Sales\u2028${tag}`)),
+      paragraphSeparator: await outcome(teams.createTeam(`Sales\u2029${tag}`)),
+      leftToRightMark: await outcome(teams.createTeam(`Sales\u200E ${tag}`)),
       isolate: await outcome(teams.createTeam(`Sales \u2067x\u2069 ${tag}`)),
     }).toStrictEqual({
       longest: "ok",
@@ -442,6 +478,9 @@ describe("team changes, as core checks each one", () => {
       emoji: "ok",
       twoLines: "team.name_invalid",
       override: "team.name_invalid",
+      lineSeparator: "team.name_invalid",
+      paragraphSeparator: "team.name_invalid",
+      leftToRightMark: "ok",
       isolate: "team.name_invalid",
     });
   });
@@ -518,6 +557,9 @@ describe("Better Auth routes", () => {
         { email: "x@evil.example", role: "admin" },
       ],
       ["/organization/leave", { organizationId: "organization" }],
+      // Who is in the company comes from core's reads, which leave guests out.
+      ["/organization/list-members"],
+      ["/organization/get-full-organization"],
       ["/organization/delete", { organizationId: "organization" }],
       // Teams are core's to list and change (organization-teams.ts).
       ["/organization/list-teams"],
