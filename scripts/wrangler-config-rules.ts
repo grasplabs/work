@@ -286,6 +286,35 @@ const rateLimitIds = (config: unknown): string[] => {
  * What platform config `file` (text `text`) names otherwise than the
  * shared names module does, in either stage; nothing for any other config.
  */
+/**
+ * The Durable Object bindings and containers the top level declares that
+ * staging doesn't: wrangler inherits neither into an environment, so a
+ * staging deploy would go without them.
+ */
+const notInStaging = (
+  file: string,
+  config: unknown,
+  staging: unknown
+): string[] => {
+  const named = (value: unknown, kind: string, key: string): string[] =>
+    (kind === "durable_objects"
+      ? list(field(field(value, kind), "bindings"))
+      : list(field(value, kind))
+    ).map((each) => String(field(each, key)));
+  return [
+    ["durable_objects", "name", "Durable Object binding"],
+    ["containers", "class_name", "container of"],
+  ].flatMap(([kind = "", key = "", what = ""]) => {
+    const own = named(staging, kind, key);
+    return named(config, kind, key)
+      .filter((name) => !own.includes(name))
+      .map(
+        (name) =>
+          `${file} (env staging): declare the ${what} ${name} as the top level does, as an environment inherits none.`
+      );
+  });
+};
+
 export const platformNameErrors = (file: string, text: string): string[] => {
   const worker = platformConfigs[file];
   if (worker === undefined) {
@@ -297,7 +326,15 @@ export const platformNameErrors = (file: string, text: string): string[] => {
     ...stageNameErrors(file, worker, "production", config),
     ...(staging === undefined
       ? [`${file}: add env.staging, the staging platform's names.`]
-      : stageNameErrors(`${file} (env staging)`, worker, "staging", staging)),
+      : [
+          ...stageNameErrors(
+            `${file} (env staging)`,
+            worker,
+            "staging",
+            staging
+          ),
+          ...notInStaging(file, config, staging),
+        ]),
   ];
 };
 

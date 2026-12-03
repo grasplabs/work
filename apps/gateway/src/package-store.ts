@@ -9,11 +9,16 @@ import { npmTarballPath, registryLimits } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 // The package builder's one way out of its container (builder.ts): npm
-// tarballs by their integrity, from the `PACKAGES` bucket, a missing one
-// fetched from the npm registry and checked against the integrity before
-// a byte of it is kept or served. Public package files, the same for
-// every organization, so the bucket holds nothing of anyone's. Only a
-// `GET` of a tarball's own path, naming a SHA-512 integrity, is served.
+// tarballs by their name, version and integrity, from the `PACKAGES`
+// bucket, a missing one fetched from the npm registry. Public package
+// files, the same for every organization, so the bucket holds nothing of
+// anyone's. Only a `GET` of a tarball's own path, naming a SHA-512
+// integrity, is served, and only what is kept under that name, version
+// and integrity: a tarball kept for one package is never served for
+// another. A fetched one is streamed into the bucket, never held whole
+// (the gateway also carries connect and mail): refused unless the
+// registry says its length, within the archive limit, and kept only if
+// R2 finds its SHA-512 is the integrity's, which R2 checks as it stores.
 
 /** What the package store binds. */
 interface PackageStoreEnv {
@@ -30,14 +35,6 @@ const hexOf = (bytes: Uint8Array): string =>
 /** The bytes base64 `text` holds. */
 const bytesOf = (text: string): Uint8Array =>
   Uint8Array.from(atob(text), (char) => char.codePointAt(0) ?? 0);
-
-/** The key a tarball of integrity `integrity` is kept by: its SHA-512, in hex. */
-const keyOf = (integrity: string): string =>
-  `npm/${hexOf(bytesOf(integrity.slice("sha512-".length)))}`;
-
-/** The SHA-512 of `bytes`, as an integrity string. */
-const integrityOf = async (bytes: ArrayBuffer): Promise<string> =>
-  `sha512-${btoa(String.fromCodePoint(...new Uint8Array(await crypto.subtle.digest("SHA-512", bytes))))}`;
 
 /** The package and version a tarball path names, if it is one, as the builder asks for it. */
 const tarballOf = (
@@ -76,7 +73,8 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
     ) {
       return new Response(null, { status: 403 });
     }
-    const key = keyOf(integrity.data);
+    const sha512 = hexOf(bytesOf(integrity.data.slice("sha512-".length)));
+    const key = `npm/${tarball.name}/${tarball.version}/${sha512}`;
     const kept = await this.env.PACKAGES.get(key);
     if (kept !== null) {
       return new Response(kept.body);
@@ -84,23 +82,38 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
     const fetched = await fetch(`${npmRegistryOrigin}${url.pathname}`, {
       redirect: "manual",
     });
-    if (!fetched.ok) {
+    const length = Number(fetched.headers.get("content-length"));
+    if (!fetched.ok || fetched.body === null) {
       await fetched.body?.cancel();
       return new Response(null, {
         status: fetched.status === 404 ? 404 : 502,
       });
     }
-    const bytes = await fetched.arrayBuffer();
+    const who = { package: `${tarball.name}@${tarball.version}` };
     if (
-      bytes.byteLength > registryLimits.archiveBytes ||
-      (await integrityOf(bytes)) !== integrity.data
+      !Number.isSafeInteger(length) ||
+      length <= 0 ||
+      length > registryLimits.archiveBytes
     ) {
-      log.warn("gateway.package_refused", {
-        package: `${tarball.name}@${tarball.version}`,
-      });
+      await fetched.body.cancel();
+      log.warn("gateway.package_refused", { ...who, why: "length" });
       return new Response(null, { status: 422 });
     }
-    await this.env.PACKAGES.put(key, bytes);
-    return new Response(bytes);
+    const { readable, writable } = new FixedLengthStream(length);
+    const [stored, streamed] = await Promise.allSettled([
+      this.env.PACKAGES.put(key, readable, { sha512 }),
+      fetched.body.pipeTo(writable),
+    ]);
+    if (streamed.status === "rejected") {
+      return new Response(null, { status: 502 });
+    }
+    if (stored.status === "rejected") {
+      log.warn("gateway.package_refused", { ...who, why: "integrity" });
+      return new Response(null, { status: 422 });
+    }
+    const keptNow = await this.env.PACKAGES.get(key);
+    return keptNow === null
+      ? new Response(null, { status: 502 })
+      : new Response(keptNow.body);
   }
 }

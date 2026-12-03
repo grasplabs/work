@@ -26,7 +26,8 @@ import type { BuilderInstance } from "./builder-instance.ts";
 /** What the package builder binds. */
 interface BuilderEnv {
   BUILDERS: DurableObjectNamespace<BuilderInstance>;
-  PACKAGES: R2Bucket;
+  /** Builds an organization may ask for a minute (wrangler.jsonc says how many). */
+  BUILD_LIMIT: RateLimit;
 }
 
 /** How many containers build, at most: the pool's only cap. */
@@ -88,6 +89,15 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     if (organization === undefined) {
       return refused(403, "Not a builder here.");
     }
+    // One organization's builds held to a rate, counted by Cloudflare per
+    // organization: a flood is refused here, before any container.
+    const { success } = await this.env.BUILD_LIMIT.limit({ key: organization });
+    if (!success) {
+      return refused(
+        429,
+        "More builds than an organization asks for a minute."
+      );
+    }
     const app = request.headers.get("x-grasp-app") ?? "";
     if (!clientIdPattern.test(app)) {
       return refused(400, "The request names no App.");
@@ -96,13 +106,16 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     if (body === undefined) {
       return refused(413, "The request is too large.");
     }
-    const owner = `${organization}:${app}`;
-    // Only what the builder reads: the body, its type and whose it is.
-    const member = await memberOf(owner);
+    // Only what the builder reads: the body, its type and whose it is (its
+    // queue holds each organization to its share).
+    const member = await memberOf(`${organization}:${app}`);
     return await builderObject(this.env.BUILDERS, member).fetch(
       new Request(`http://builder${pathname}`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-grasp-owner": owner },
+        headers: {
+          "content-type": "application/json",
+          "x-grasp-organization": organization,
+        },
         body,
       })
     );

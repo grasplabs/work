@@ -37,6 +37,7 @@ export default defineProject({
         ],
         ratelimits: {
           MAIL_LIMIT: { namespace_id: "1", simple: { limit: 1, period: 60 } },
+          BUILD_LIMIT: { namespace_id: "2", simple: { limit: 2, period: 60 } },
         },
         email: {
           send_email: [

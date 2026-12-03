@@ -218,14 +218,16 @@ jobs:
         run: vp exec node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
       # The package builder's tarball bucket (apps/gateway/src/builder.ts),
       # in the EU: a bucket's jurisdiction is set only when it is created,
-      # so create it before the gateway's first deploy binds it.
+      # so create it before the gateway's first deploy binds it. Staging's
+      # alone until core builds through the builder there: production's
+      # gateway declares no builder yet (apps/gateway/wrangler.jsonc).
       - name: Create the package builder's bucket in the EU
-        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
+        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' && inputs.stage == 'staging' }}
         working-directory: apps/admin
         run: |
           set -euo pipefail
           bucket=$(vp exec node ../../scripts/platform-names.ts "$STAGE" packagesBucket)
-          found=$(vp exec cf r2 buckets list --cf-r2-jurisdiction eu | jq -r --arg bucket "$bucket" '[.. | objects | select(.name? == $bucket)] | length')
+          found=$(vp exec cf r2 buckets list --cf-r2-jurisdiction eu --name-contains "$bucket" | jq -r --arg bucket "$bucket" '[.. | objects | select(.name? == $bucket)] | length')
           if [ "$found" = "0" ]; then
             vp exec cf r2 buckets create --name "$bucket" --cf-r2-jurisdiction eu > /dev/null
           fi
@@ -235,7 +237,7 @@ jobs:
       # with Docker, pushes it to the account's registry and pins it by
       # digest; an unchanged builder makes the same layers.
       - name: Write the package builder's image context
-        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
+        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' && inputs.stage == 'staging' }}
         run: vp exec node packages/builder/image.ts
       # The connect gateway (apps/gateway, GRA-1217), next to the router:
       # every placed client's core reaches its own connect in its stage's
@@ -293,13 +295,17 @@ jobs:
 
   # The package builder's smoke test (scripts/builder-smoke.ts): a small
   # App's packages built by the deployed builder, in its container, and by
-  # its code here, the same bytes or red. Apart from the deploy, and
-  # never holding the release back while no core builds through it yet
-  # (core's cutover makes it part of the deploy).
+  # its code here, the same bytes or red. Apart from the deploy, and never
+  # holding the release back while no core builds through it yet (core's
+  # cutover makes it part of the deploy): a failure shows as a failed job
+  # and an error on the run's summary, not as a failed run. Staging's
+  # alone, where the builder is. It needs the deploy's token: a Wrangler
+  # remote binding uploads a preview Worker of its own, which only Workers
+  # Scripts Edit allows, the same permission that deploys any Worker.
   builder-smoke:
     name: builder-smoke
     needs: deploy-platform
-    if: ${{ !cancelled() && !inputs.secrets-only && needs.deploy-platform.result == 'success' && needs.deploy-platform.outputs.current == 'true' }}
+    if: ${{ !cancelled() && !inputs.secrets-only && inputs.stage == 'staging' && needs.deploy-platform.result == 'success' && needs.deploy-platform.outputs.current == 'true' }}
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -321,3 +327,8 @@ jobs:
           set -euo pipefail
           echo "CLOUDFLARE_ACCOUNT_ID=$(vp exec node scripts/platform-names.ts "$STAGE" accountId)" >> "$GITHUB_ENV"
       - run: vp exec node scripts/builder-smoke.ts --stage "$STAGE"
+      - name: Say the deployed builder failed
+        if: failure()
+        run: |
+          echo "::error title=Package builder::The deployed package builder failed its smoke test on $STAGE"
+          echo "### The deployed package builder failed its smoke test on $STAGE" >> "$GITHUB_STEP_SUMMARY"

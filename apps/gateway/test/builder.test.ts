@@ -5,10 +5,14 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 // container, which no test runs: the ways in it refuses, and the package
 // store its container fetches from. The ways it can fail, tried here:
 // 1. Something but a build or types request, or a caller the admin didn't
-//    bind (no organization), reaches the builder's container.
+//    bind (no organization), reaches the builder's container; or one
+//    organization floods it past its rate.
 // 2. The store serves a tarball that isn't the version the build asked
-//    for: one whose bytes don't match the integrity named, or one a path
-//    that isn't a tarball's names; or keeps such a one for later builds.
+//    for: one whose bytes don't match the integrity named, one kept for
+//    another package under the same integrity, or one a path that isn't a
+//    tarball's names; or keeps such a one for later builds.
+// 3. The store holds a large or unmeasured registry answer in the
+//    gateway's memory (which connect and mail share).
 
 /** A tarball's bytes and their integrity, as a lock names it. */
 const tarball = async (text: string) => {
@@ -20,15 +24,23 @@ const tarball = async (text: string) => {
   };
 };
 
-/** The key the store keeps `integrity`'s tarball by: its SHA-512, in hex. */
-const keyOf = (integrity: string): string =>
-  `npm/${Array.from(
+/** The key the store keeps package `name`@`version` of `integrity` by. */
+const keyOf = (name: string, version: string, integrity: string): string =>
+  `npm/${name}/${version}/${Array.from(
     Uint8Array.from(
       atob(integrity.slice("sha512-".length)),
       (char) => char.codePointAt(0) ?? 0
     ),
     (byte) => byte.toString(16).padStart(2, "0")
   ).join("")}`;
+
+/** The package builder's bucket, which staging binds (vite.config.ts binds it in tests). */
+const packages = (): R2Bucket => {
+  if (env.PACKAGES === undefined) {
+    throw new Error("No PACKAGES bucket in the tests");
+  }
+  return env.PACKAGES;
+};
 
 const store = async (path: string, init: RequestInit = {}) =>
   await exports.PackageStore.fetch(`http://packages.internal${path}`, init);
@@ -75,7 +87,7 @@ describe("the gateway's package builder", () => {
   describe("its package store", () => {
     it("serves a kept tarball by the integrity the build names", async () => {
       const { bytes, integrity } = await tarball("left-pad 1.3.0");
-      await env.PACKAGES.put(keyOf(integrity), bytes);
+      await packages().put(keyOf("left-pad", "1.3.0", integrity), bytes);
       const served = await store("/left-pad/-/left-pad-1.3.0.tgz", {
         headers: { "x-integrity": integrity },
       });
@@ -86,21 +98,28 @@ describe("the gateway's package builder", () => {
 
     it("fetches a missing one from the npm registry, and keeps it only if it matches", async () => {
       const { integrity } = await tarball("@scope/name 2.0.0");
-      // Each answer made as the store asks, in its own request's context.
-      const answers = ["not what was asked for", "@scope/name 2.0.0"];
-      const fetched = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(
-          async () => await Promise.resolve(new Response(answers.shift()))
-        );
+      // Each answer made as the store asks, in its own request's context,
+      // of the length the registry says.
+      const answers = ["not what was asked for!", "@scope/name 2.0.0"];
+      const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () =>
+          await Promise.resolve(
+            new Response(answers[0], {
+              headers: {
+                "content-length": String(answers.shift()?.length ?? 0),
+              },
+            })
+          )
+      );
       const path = "/@scope/name/-/name-2.0.0.tgz";
       const headers = { "x-integrity": integrity };
+      const key = keyOf("@scope/name", "2.0.0", integrity);
 
       await expect(statusOf(store(path, { headers }))).resolves.toBe(422);
-      await expect(env.PACKAGES.get(keyOf(integrity))).resolves.toBeNull();
+      await expect(packages().get(key)).resolves.toBeNull();
       const served = await store(path, { headers });
       await expect(served.text()).resolves.toBe("@scope/name 2.0.0");
-      const kept = await env.PACKAGES.get(keyOf(integrity));
+      const kept = await packages().get(key);
       await expect(kept?.text()).resolves.toBe("@scope/name 2.0.0");
       expect(
         fetched.mock.calls.map(([url]) =>
@@ -110,6 +129,57 @@ describe("the gateway's package builder", () => {
         "https://registry.npmjs.org/@scope/name/-/name-2.0.0.tgz",
         "https://registry.npmjs.org/@scope/name/-/name-2.0.0.tgz",
       ]);
+    });
+
+    it("never serves a tarball kept for another package under the same integrity", async () => {
+      const { bytes, integrity } = await tarball("kept for another");
+      await packages().put(keyOf("other", "1.0.0", integrity), bytes);
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () => await Promise.resolve(new Response(null, { status: 404 }))
+      );
+
+      await expect(
+        statusOf(
+          store("/asked/-/asked-1.0.0.tgz", {
+            headers: { "x-integrity": integrity },
+          })
+        )
+      ).resolves.toBe(404);
+    });
+
+    it("refuses a registry answer of no stated length, or past the archive limit, without reading it", async () => {
+      const { integrity } = await tarball("x");
+      const headers = { "x-integrity": integrity };
+      const lengths = [undefined, String(17 * 1024 * 1024)];
+      let reads = 0;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+        const length = lengths.shift();
+        return await Promise.resolve(
+          new Response(
+            // Pulled only when read: none waiting to fill a queue.
+            new ReadableStream(
+              {
+                pull: (controller) => {
+                  reads += 1;
+                  controller.close();
+                },
+              },
+              { highWaterMark: 0 }
+            ),
+            length === undefined
+              ? {}
+              : { headers: { "content-length": length } }
+          )
+        );
+      });
+      const unstated = await statusOf(store("/a/-/a-1.0.0.tgz", { headers }));
+      const past = await statusOf(store("/b/-/b-1.0.0.tgz", { headers }));
+
+      expect({ unstated, past, reads }).toStrictEqual({
+        unstated: 422,
+        past: 422,
+        reads: 0,
+      });
     });
 
     it("serves nothing but a tarball's path, named by its integrity", async () => {

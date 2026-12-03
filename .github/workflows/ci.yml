@@ -524,16 +524,17 @@ jobs:
         e2e-browsers,
         admin-e2e,
         wasm,
+        builder-image,
       ]
     if: always() && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: |
-          echo "event: $EVENT; static: $STATIC, generated: $GENERATED, wasm: $WASM, release: $RELEASE, admin-build: $ADMIN_BUILD, workerd: $WORKERD; test shards: $TEST, e2e-build: $E2E_BUILD, e2e parts: $E2E, e2e browsers: $E2E_BROWSERS, admin-e2e: $ADMIN_E2E"
+          echo "event: $EVENT; static: $STATIC, generated: $GENERATED, wasm: $WASM, release: $RELEASE, admin-build: $ADMIN_BUILD, workerd: $WORKERD, builder-image: $BUILDER_IMAGE; test shards: $TEST, e2e-build: $E2E_BUILD, e2e parts: $E2E, e2e browsers: $E2E_BROWSERS, admin-e2e: $ADMIN_E2E"
           # Each job by its own name: when e2e-build fails, the parts it
           # holds back show as skipped, and the build is what failed.
-          fast=("static=$STATIC" "generated=$GENERATED" "wasm=$WASM" "release=$RELEASE" "admin-build=$ADMIN_BUILD" "workerd=$WORKERD")
+          fast=("static=$STATIC" "generated=$GENERATED" "wasm=$WASM" "release=$RELEASE" "admin-build=$ADMIN_BUILD" "workerd=$WORKERD" "builder-image=$BUILDER_IMAGE")
           full=("test shards=$TEST" "e2e-build=$E2E_BUILD" "e2e parts=$E2E" "e2e browsers=$E2E_BROWSERS" "admin-e2e=$ADMIN_E2E")
           case "$EVENT" in
             pull_request) required=("${fast[@]}") ;;
@@ -567,6 +568,7 @@ jobs:
           RELEASE: ${{ needs.release.result }}
           ADMIN_BUILD: ${{ needs.admin-build.result }}
           WORKERD: ${{ needs.workerd.result }}
+          BUILDER_IMAGE: ${{ needs.builder-image.result }}
           # A matrix job's result: a failure if any shard or part failed.
           TEST: ${{ needs.test.result }}
           E2E: ${{ needs.e2e.result }}
@@ -963,6 +965,40 @@ jobs:
       - run: vp run smoke:workerd
       # Code Mode's executor, with a Worker Loader, on plain workerd.
       - run: vp run smoke:code-mode
+
+  # The package builder's image (packages/builder), as the gateway's deploy
+  # builds it, with no Cloudflare access: its build context written, the
+  # Dockerfile built and the container run, then a small App's real npm
+  # packages built by the container and by the builder's code here, the
+  # same bytes or red (scripts/builder-smoke.ts --url). So the Dockerfile,
+  # the Linux binding, the users and the output are proven before any
+  # deploy builds the image. Part of the required `check` (above).
+  builder-image:
+    name: builder-image
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: vp exec node packages/builder/image.ts
+      - run: docker build --file packages/builder/Dockerfile --tag grasp-package-builder packages/builder/image
+      - name: Run the container
+        run: |
+          set -euo pipefail
+          docker run --detach --name builder --publish 127.0.0.1:8080:8080 \
+            --env PACKAGES_URL=https://registry.npmjs.org grasp-package-builder
+          for _ in $(seq 1 30); do
+            curl --silent --fail http://127.0.0.1:8080/health > /dev/null && exit 0
+            sleep 1
+          done
+          docker logs builder
+          exit 1
+      - run: vp exec node scripts/builder-smoke.ts --url http://127.0.0.1:8080
+      - if: failure()
+        run: docker logs builder || true
 
   # Builds a release bundle as main will publish it (core, connect, the
   # frontend's static files and D1 migrations, with its manifest) and checks

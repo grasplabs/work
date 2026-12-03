@@ -420,6 +420,43 @@ describe("platform names", () => {
     });
   });
 
+  it("refuse a staging gateway that leaves out the Durable Object bindings and containers the top level declares", () => {
+    const declaring = (staging: object) =>
+      JSON.stringify({
+        ...JSON.parse(gateway()),
+        durable_objects: {
+          bindings: [{ name: "BUILDERS", class_name: "BuilderInstance" }],
+        },
+        containers: [{ class_name: "BuilderInstance" }],
+        env: {
+          staging: {
+            name: "grasp-connect-gateway-staging",
+            vars: { STAGE: "staging" },
+            observability: tracing(1),
+            ...staging,
+          },
+        },
+      });
+    expect({
+      own: platformNameErrors(
+        gatewayFile,
+        declaring({
+          durable_objects: {
+            bindings: [{ name: "BUILDERS", class_name: "BuilderInstance" }],
+          },
+          containers: [{ class_name: "BuilderInstance" }],
+        })
+      ),
+      inherited: platformNameErrors(gatewayFile, declaring({})),
+    }).toStrictEqual({
+      own: [],
+      inherited: [
+        `${gatewayFile} (env staging): declare the Durable Object binding BUILDERS as the top level does, as an environment inherits none.`,
+        `${gatewayFile} (env staging): declare the container of BuilderInstance as the top level does, as an environment inherits none.`,
+      ],
+    });
+  });
+
   it("refuse a staging secret under production's name in the store, and a production one under staging's", () => {
     expect({
       own: platformNameErrors(

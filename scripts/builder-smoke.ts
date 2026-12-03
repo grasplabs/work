@@ -1,19 +1,21 @@
 /**
- * The package builder's smoke test, after the gateway's deploy
- * (deploy-platform): a small App's real npm packages (a CommonJS one and
- * an ES module one) built twice, here with the builder's own code
- * (packages/builder) fetching from the npm registry, and by the deployed
- * builder, in its container, through the gateway's `Builder` as a core
- * reaches it (a service binding with props naming an organization, made
- * for this run by Wrangler's remote bindings, so nothing gets an address
- * of its own). Fails unless both answer 200 with the same bytes: the
- * deployed builder starts, fetches through its one route out, and builds
- * as the code it was built from does.
+ * The package builder's smoke test: a small App's real npm packages (a
+ * CommonJS one and an ES module one) built twice, here with the builder's
+ * own code (packages/builder) fetching from the npm registry, and by the
+ * builder in its container, either
  *
- *   node scripts/builder-smoke.ts --stage staging
+ * - `--url <url>`: a container run from the image on this machine (CI's
+ *   builder-image job, before anything deploys), reached directly; or
+ * - `--stage <stage>`: the deployed one, after the gateway's deploy
+ *   (deploy-platform), through the gateway's `Builder` as a core reaches
+ *   it (a service binding with props naming an organization, made for this
+ *   run by Wrangler's remote bindings, so nothing gets an address of its
+ *   own). Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, as the
+ *   deploy job sets them.
  *
- * Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, as the deploy job
- * sets them.
+ * Fails unless both answer 200 with the same bytes: the container starts,
+ * fetches through its route out, and builds as the code it was built from
+ * does.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,12 +26,14 @@ import { platformWorkerName, stageNamed } from "@grasp-os/shared/names";
 import { getPlatformProxy } from "wrangler";
 
 import { builderServer } from "../packages/builder/src/server.ts";
-import { storeAt } from "../packages/builder/src/store.ts";
+import { builderLimits } from "../packages/builder/src/settings.ts";
 
+const urlAt = process.argv.indexOf("--url");
 const stageAt = process.argv.indexOf("--stage");
+const url = urlAt === -1 ? undefined : process.argv[urlAt + 1];
 const stage = stageNamed(process.argv[stageAt + 1]);
-if (stageAt === -1 || stage === undefined) {
-  throw new Error("--stage names staging or production");
+if (url === undefined && (stageAt === -1 || stage === undefined)) {
+  throw new Error("Name a container (--url) or a stage (--stage)");
 }
 
 /** The App's packages: one CommonJS, one ES module, neither with dependencies. */
@@ -82,10 +86,16 @@ const body = JSON.stringify({
 });
 
 const work = mkdtempSync(path.join(tmpdir(), "grasp-builder-smoke-"));
-try {
-  const local = await builderServer(
-    storeAt(path.join(work, "store"), npmRegistryOrigin)
-  )(new Request("http://builder/build", { method: "POST", body }));
+
+/** How the container answers the build. */
+const containerAnswer = async (): Promise<Response> => {
+  if (url !== undefined) {
+    return await fetch(new URL("/build", url), {
+      method: "POST",
+      headers: { "x-grasp-organization": "grasp-smoke" },
+      body,
+    });
+  }
   const config = path.join(work, "wrangler.jsonc");
   writeFileSync(
     config,
@@ -95,7 +105,7 @@ try {
       services: [
         {
           binding: "BUILDER",
-          service: platformWorkerName("connect-gateway", stage),
+          service: platformWorkerName("connect-gateway", stage ?? "staging"),
           entrypoint: "Builder",
           props: { organization: "grasp-smoke" },
           remote: true,
@@ -105,29 +115,38 @@ try {
   );
   const { env, dispose } = await getPlatformProxy<{
     BUILDER: { fetch: (url: string, init: RequestInit) => Promise<Response> };
-  }>({
-    configPath: config,
-    remoteBindings: true,
-  });
+  }>({ configPath: config, remoteBindings: true });
   try {
-    const deployed = await env.BUILDER.fetch("http://builder/build", {
+    const answer = await env.BUILDER.fetch("http://builder/build", {
       method: "POST",
       headers: { "x-grasp-app": "smoke" },
       body,
     });
-    const [here, there] = [await local.text(), await deployed.text()];
-    if (local.status !== 200 || deployed.status !== 200 || here !== there) {
-      console.error(
-        `The deployed builder answered ${deployed.status} (${there.length} bytes), its code here ${local.status} (${here.length} bytes): ${there.slice(0, 500)}`
-      );
-      process.exitCode = 1;
-    } else {
-      console.log(
-        `The deployed builder answered as its code does: ${there.length} bytes`
-      );
-    }
+    // Read whole before the proxy goes.
+    return new Response(await answer.arrayBuffer(), { status: answer.status });
   } finally {
     await dispose();
+  }
+};
+
+try {
+  const local = await builderServer({
+    storeDir: path.join(work, "store"),
+    packagesUrl: npmRegistryOrigin,
+    workDir: work,
+    limits: builderLimits,
+  })(new Request("http://builder/build", { method: "POST", body }));
+  const container = await containerAnswer();
+  const [here, there] = [await local.text(), await container.text()];
+  if (local.status !== 200 || container.status !== 200 || here !== there) {
+    console.error(
+      `The container answered ${container.status} (${there.length} bytes), its code here ${local.status} (${here.length} bytes): ${there.slice(0, 500)}`
+    );
+    process.exitCode = 1;
+  } else {
+    console.log(
+      `The container answered as its code does: ${there.length} bytes`
+    );
   }
 } finally {
   rmSync(work, { recursive: true, force: true });
