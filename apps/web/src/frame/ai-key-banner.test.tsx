@@ -114,12 +114,20 @@ const since = formatSince(failingSince);
 let root: Root | undefined;
 
 /** Whether the tab is shown, as the page reads it. */
-const showTab = (visible: boolean): void => {
+const showTab = (
+  visible: boolean,
+  /** What says so: `pageshow` alone, as a page restored for Back may. */
+  saidBy: "visibilitychange" | "pageshow" = "visibilitychange"
+): void => {
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
     get: () => (visible ? "visible" : "hidden"),
   });
-  document.dispatchEvent(new Event("visibilitychange"));
+  if (saidBy === "pageshow") {
+    window.dispatchEvent(new Event("pageshow"));
+  } else {
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
 };
 
 /** What the shell handed the banner, read as it was entered. */
@@ -304,7 +312,7 @@ describe("the AI key banner", () => {
     });
   });
 
-  it("asks again every minute while the tab is shown, nothing while it is hidden, and at once as it is shown again", async () => {
+  it("asks again every minute while the tab is shown, nothing while it is hidden, and at once as it is shown again, by a page restored for Back too", async () => {
     vi.useFakeTimers();
     onTestFinished(() => {
       showTab(true);
@@ -355,8 +363,18 @@ describe("the AI key banner", () => {
     });
     await after(0);
     await after(minute);
+    // Hidden again, and restored with only `pageshow` to say so.
+    act(() => {
+      showTab(false);
+    });
+    await after(60 * minute);
+    act(() => {
+      showTab(true, "pageshow");
+    });
+    await after(0);
+    await after(minute);
 
-    expect(counted).toStrictEqual([2, 2, 3, 4]);
+    expect(counted).toStrictEqual([2, 2, 3, 4, 4, 5, 6]);
   });
 
   it("is read before the page only for the organization's admins, and otherwise left to the banner, as when core doesn't answer", async () => {
