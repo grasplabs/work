@@ -1,37 +1,35 @@
 /**
- * What the admin's watch reads of a client's Stephen, and each signal's
- * bar (src/clients/watch.ts): plain, so the client's Setup can say which
- * are over theirs too.
+ * How a client's Stephen fares in the chat apps, read from its admin
+ * snapshot as its Setup opens, and each signal's bar: plain, so the Setup
+ * says which are over theirs.
  */
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
-import { z } from "zod";
 
-/** What the watch reads of a client's Stephen, as its Setup shows it. */
-export const watchedSignalsSchema = z.object({
+/** How a client's Stephen fares, as its Setup shows it. */
+export interface StephenSignals {
   /** How many hours the chat counts cover. */
-  hours: z.int(),
-  answered: z.int(),
-  failed: z.int(),
-  refused: z.int(),
-  busy: z.int(),
+  hours: number;
+  answered: number;
+  failed: number;
+  refused: number;
+  busy: number;
   /** Sends the platform didn't take, the uninstalled ones apart. */
-  sendFailed: z.int(),
-  uninstalled: z.int(),
-  p50Ms: z.int().nullable(),
-  p90Ms: z.int().nullable(),
+  sendFailed: number;
+  uninstalled: number;
+  p50Ms: number | null;
+  p90Ms: number | null;
   /** The company's own connections that need a new sign-in. */
-  companyAgain: z.int(),
+  companyAgain: number;
   /** People's own connections that need a new sign-in. */
-  personalAgain: z.int(),
-});
-export type WatchedSignals = z.infer<typeof watchedSignalsSchema>;
+  personalAgain: number;
+}
 
 /** How many turns it takes before a failure rate means anything. */
 const fewestTurns = 5;
 /** How many answers it takes before their p90 means anything. */
 const fewestAnswers = 10;
 
-/** A signal the watch holds to a bar. */
+/** A signal held to a bar. */
 export type SignalKind =
   | "stephen_refused"
   | "stephen_failing"
@@ -48,7 +46,7 @@ export type SignalKind =
  */
 const bars: readonly {
   kind: SignalKind;
-  over: (signals: WatchedSignals) => boolean;
+  over: (signals: StephenSignals) => boolean;
 }[] = [
   {
     // A handful are the internet trying; more are Teams' own messages
@@ -89,14 +87,14 @@ const bars: readonly {
 ];
 
 /** Which of `signals` are over their bar. */
-export const overBars = (signals: WatchedSignals): Set<SignalKind> =>
+export const overBars = (signals: StephenSignals): Set<SignalKind> =>
   new Set(bars.flatMap(({ kind, over }) => (over(signals) ? [kind] : [])));
 
 /**
- * What the watch reads of `snapshot`; null from a core that doesn't count
+ * How Stephen fares, as `snapshot` says; null from a core that doesn't count
  * Stephen yet, or couldn't read its counts.
  */
-export const signalsOf = (snapshot: AdminSnapshot): WatchedSignals | null => {
+export const signalsOf = (snapshot: AdminSnapshot): StephenSignals | null => {
   const { stephen, integrations } = snapshot;
   if (stephen === null || stephen === undefined) {
     return null;

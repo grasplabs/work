@@ -87,7 +87,6 @@ export const loadEveryAdmin = ({
 const unanswered = (client: GridRow): ClientAdmin => ({
   client,
   state: "unreachable",
-  lastAnsweredAt: null,
   error: "no_answer",
 });
 

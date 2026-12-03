@@ -16,7 +16,6 @@ import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import type { Billing } from "../billing/billing.ts";
 import type { ClientAdmin } from "../clients/admin.ts";
 import type { GridRow } from "../clients/grid.ts";
-import { formatDate } from "./words.ts";
 
 /** One organization: the client as the admin reads it, and its view when its core answered. */
 export interface Organization {
@@ -109,8 +108,8 @@ export const whyUnread = (
 ): string => (error === "not_deployed" ? "it isn’t deployed" : whyWords[error]);
 
 /**
- * Why a client's core isn't read now, in a sentence or two: not deployed
- * yet, or not answering and why, with when it last did.
+ * Why a client's core isn't read now, in a sentence: not deployed yet, or
+ * not answering and why.
  */
 export const unreadWhy = (
   admin: Extract<ClientAdmin, { state: "unreachable" }>
@@ -118,11 +117,7 @@ export const unreadWhy = (
   if (admin.error === "not_deployed") {
     return "Its Grasp isn’t deployed yet, so there is nothing of it to read.";
   }
-  const since =
-    admin.lastAnsweredAt === null
-      ? "It has never answered."
-      : `It last answered on ${formatDate(admin.lastAnsweredAt)}.`;
-  return `Its Grasp can’t be read now: ${whyWords[admin.error]}. ${since}`;
+  return `Its Grasp can’t be read now: ${whyWords[admin.error]}.`;
 };
 
 /**

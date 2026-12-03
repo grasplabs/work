@@ -13,14 +13,14 @@ import {
 import type { Answers } from "../../test/app.tsx";
 import { FakeLiveSocket } from "../../test/live-socket.ts";
 import type { ClientSetup } from "../clients/setup.ts";
-import type { WatchedSignals } from "../clients/watch-signals.ts";
 import type { ChangePreview } from "../rollout/change-preview.ts";
 
 // What an organization's Setup says of its own staff's secrets, its Teams
 // bot and how Stephen fares there, and which tab it opens on, as the
 // browser shows them from the Setup the Worker answers. What the Worker
 // answers is in workerd (test/client-sealed-secrets.test.ts,
-// test/client-teams-bot.test.ts, test/stephen-watch.test.ts); the rest of
+// test/client-teams-bot.test.ts); how Stephen fares is what the
+// organization's core answers its page (its snapshot's `stephen`); the rest of
 // the Setup renders from real answers there (test/setup-page.ts).
 
 const acme = gridRow({ id: "acme", name: "Acme", hostname: "acme.grasp.test" });
@@ -60,7 +60,6 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
     live: false,
   },
   sealedSecrets: [],
-  watched: null,
   workers: [],
   resources: null,
   releases: [],
@@ -116,6 +115,12 @@ const failingWhile =
 const partOf = (id: string): string | null =>
   document.querySelector(`section[aria-labelledby="${id}"]`)?.textContent ??
   null;
+
+/** Whether the Setup's part headed `id` shows a value still on its way. */
+const waitsIn = (id: string): boolean =>
+  document.querySelector(
+    `section[aria-labelledby="${id}"] [aria-busy="true"]`
+  ) !== null;
 
 /** Presses Try again in the Setup's part headed `id`, and lets the page come to rest. */
 const tryAgainIn = async (id: string) => {
@@ -421,7 +426,8 @@ describe("a Setup one of whose reads fails", () => {
 });
 
 /** A quiet day for Stephen: no signal over its bar. */
-const quiet: WatchedSignals = {
+/** How Stephen fared over a quiet day, as Acme's core counts it in its snapshot. */
+const quiet = {
   hours: 24,
   refused: 2,
   answered: 40,
@@ -431,8 +437,17 @@ const quiet: WatchedSignals = {
   uninstalled: 0,
   p50Ms: 4000,
   p90Ms: 8000,
-  companyAgain: 0,
-  personalAgain: 0,
+};
+
+/** Acme's Setup, its core answering its page that Stephen fared as `stephen`. */
+const openWithStephen = async (stephen: typeof quiet) => {
+  const answered = answeredAdmin({ client: acme });
+  return await openSetup(setupOf(), undefined, {
+    fetchClientAdmin: {
+      ...answered,
+      snapshot: { ...answered.snapshot, stephen },
+    },
+  });
 };
 
 const bot = {
@@ -499,19 +514,144 @@ describe("an organization's Setup", () => {
     }).toStrictEqual({ far: false, soon: true, expired: true });
   });
 
-  it("says a signal of Stephen's is over its bar while it is, and nothing on a quiet day", async () => {
-    const over = await openSetup(
-      setupOf({ watched: { readAt: at, signals: { ...quiet, failed: 10 } } })
+  it("keeps what staff did while its core was still asked, and reads its live numbers once, as the answer comes", async () => {
+    const answer = Promise.withResolvers<null>();
+    const answered = answeredAdmin({ client: acme });
+    const page = await openAdmin(
+      "/organizations/acme/setup",
+      {
+        fetchClientGrid: [acme],
+        fetchClientAdmin: async () => {
+          await answer.promise;
+          return {
+            ...answered,
+            snapshot: {
+              ...answered.snapshot,
+              stephen: { ...quiet, failed: 10 },
+            },
+          };
+        },
+        fetchClientSetup: setupOf({
+          workers: [
+            {
+              worker: "core",
+              scriptName: "grasp-acme-core",
+              releaseId: "26.11.38",
+              versionId: null,
+              deployedAt: null,
+            },
+          ],
+        }),
+        fetchClientHosting: null,
+        fetchProvisioningProgress: null,
+        fetchClientAiStatus: null,
+        fetchClientLive: null,
+        fetchDrift: {
+          clientId: acme.id,
+          intendedRelease: null,
+          state: "in_sync",
+          workers: [],
+          sharedSecretsCurrent: true,
+        },
+      },
+      { rest: false }
     );
+    await until(() => page.main().includes("Read what runs"));
+    const healthWhileAsked = {
+      waits: waitsIn("stands"),
+      said: ["Healthy", "Needs a look"].map((words) =>
+        partOf("stands")?.includes(words)
+      ),
+    };
+
+    // Staff read what runs before its core answered the page.
+    await act(() => {
+      [...page.container.querySelectorAll("button")]
+        .find((button) => button.textContent?.trim() === "Read what runs")
+        ?.click();
+    });
+    await until(() => page.main().includes("In sync"));
+    answer.resolve(null);
+    await settle();
+
+    expect({
+      kept: page.main().includes("In sync: it runs what the admin made live"),
+      liveReads: page.calls.filter(({ fn }) => fn === "fetchClientLive").length,
+      stephen: page.main().includes("One of Stephen's signals is over its bar"),
+      // Waiting, never Healthy, while its core is asked; then Needs a look.
+      healthWhileAsked,
+      health: partOf("stands")?.includes("Needs a look"),
+    }).toStrictEqual({
+      kept: true,
+      liveReads: 1,
+      stephen: true,
+      healthWhileAsked: { waits: true, said: [false, false] },
+      health: true,
+    });
+  });
+
+  it("says Stephen's numbers can't be read while its core doesn't answer or refuses the read, and waits for them while it's asked", async () => {
+    const answer = Promise.withResolvers<null>();
+    const opened = await openAdmin(
+      "/organizations/acme/setup",
+      {
+        fetchClientGrid: [acme],
+        fetchClientAdmin: async () => {
+          await answer.promise;
+          return answeredAdmin({ client: acme });
+        },
+        fetchClientSetup: setupOf(),
+        fetchClientHosting: null,
+        fetchProvisioningProgress: null,
+        fetchClientAiStatus: null,
+      },
+      { rest: false }
+    );
+    await until(() => opened.main().includes("How it stands"));
+    const whileAsked = {
+      waits: waitsIn("stephen"),
+      unread: partOf("stephen")?.includes(
+        "Stephen’s numbers can’t be read right now."
+      ),
+    };
+    answer.resolve(null);
+    await settle();
+    const unreachable = async (error: "timeout" | "refused") => {
+      await openSetup(setupOf(), undefined, {
+        fetchClientAdmin: { client: acme, state: "unreachable", error },
+      });
+      return { stephen: partOf("stephen"), stands: partOf("stands") };
+    };
+    const timedOut = await unreachable("timeout");
+    const refused = await unreachable("refused");
+
+    const unread = "Stephen’s numbers can’t be read right now.";
+    expect({
+      whileAsked,
+      timedOut: timedOut.stephen?.includes(unread),
+      refused: refused.stephen?.includes(unread),
+      // Health says what the admin itself knows: its Stephen group says what can't be read.
+      health: [timedOut, refused].map(({ stands }) =>
+        stands?.includes("Healthy")
+      ),
+    }).toStrictEqual({
+      whileAsked: { waits: true, unread: false },
+      timedOut: true,
+      refused: true,
+      health: [true, true],
+    });
+  });
+
+  it("says a signal of Stephen's is over its bar while its core counts it so, and nothing on a quiet day", async () => {
+    const over = await openWithStephen({ ...quiet, failed: 10 });
     const whileOver = over.main();
-    const calm = await openSetup(
-      setupOf({ watched: { readAt: at, signals: quiet } })
-    );
+    const calm = await openWithStephen(quiet);
 
     expect({
       whileOver: whileOver.includes("One of Stephen's signals is over its bar"),
+      counts: whileOver.includes("Over the last 24 hours."),
       calm: calm.main().includes("over its bar:"),
-    }).toStrictEqual({ whileOver: true, calm: false });
+    }).toStrictEqual({ whileOver: true, counts: true, calm: false });
   });
 });
 

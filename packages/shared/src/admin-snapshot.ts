@@ -303,8 +303,8 @@ const notYetHeld = z.unknown().transform((): null => null);
 /**
  * How Stephen fared in the chat apps over a window (core's
  * src/channels/signals.ts), every platform together: counts and answer
- * times only, never who wrote or what, for Grasp's admin to watch
- * (its src/clients/watch.ts).
+ * times only, never who wrote or what, for Grasp's admin to show on the
+ * client's Setup (apps/admin/src/clients/stephen-signals.ts).
  */
 export const adminStephenSignalsSchema = z.object({
   /** How long it covers, ending at the snapshot's `now`, in hours. */

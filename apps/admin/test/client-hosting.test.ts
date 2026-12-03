@@ -6,12 +6,12 @@ import { fetchClientGrid } from "../src/clients/functions.ts";
 import {
   auditEvents,
   channels,
-  clientAdminReads,
   clientPlacements,
   clientResources,
   clientProvisions,
   clients,
   clientRuns,
+  clientSealedSecrets,
 } from "../src/db/schema.ts";
 import { DiscardError, discardClient } from "../src/hosting/discard.ts";
 import {
@@ -404,7 +404,13 @@ describe("placing a client and provisioning it, through the admin's entry", () =
 
   it("discards nothing of a client that went live between the check and the discard, and audits no discard", async () => {
     const clientId = await client();
-    await db.insert(clientAdminReads).values({ clientId, askedAt: new Date() });
+    await db.insert(clientSealedSecrets).values({
+      clientId,
+      name: "TEAMS_BOT_SECRET",
+      sealed: "v1.iv.sealed",
+      setBy: "ops@grasp.test",
+      setAt: new Date(),
+    });
     // The client goes live just before the discard's batch runs.
     const racing = new Proxy(env.DB, {
       get: (target, name): unknown => {
@@ -439,15 +445,15 @@ describe("placing a client and provisioning it, through the admin's entry", () =
         .from(clients)
         .where(eq(clients.id, clientId))
         .get(),
-      reads: await db
-        .select({ clientId: clientAdminReads.clientId })
-        .from(clientAdminReads)
-        .where(eq(clientAdminReads.clientId, clientId)),
+      sealedSecrets: await db
+        .select({ clientId: clientSealedSecrets.clientId })
+        .from(clientSealedSecrets)
+        .where(eq(clientSealedSecrets.clientId, clientId)),
       audited: await actorsOf(clientId, "client.discard"),
     }).toStrictEqual({
       refusal: "not_provisioning",
       client: { status: "active" },
-      reads: [{ clientId }],
+      sealedSecrets: [{ clientId }],
       audited: [],
     });
   });
@@ -455,9 +461,13 @@ describe("placing a client and provisioning it, through the admin's entry", () =
   it("discards a client never placed, audited, freeing its id, and refuses one placed, unknown or being worked on", async () => {
     const shared = await destination();
     const mistaken = await client();
-    await db
-      .insert(clientAdminReads)
-      .values({ clientId: mistaken, askedAt: new Date() });
+    await db.insert(clientSealedSecrets).values({
+      clientId: mistaken,
+      name: "TEAMS_BOT_SECRET",
+      sealed: "v1.iv.sealed",
+      setBy: "ops@grasp.test",
+      setAt: new Date(),
+    });
     const placed = await client();
     await placeClient(db, staff, {
       clientId: placed,
@@ -481,10 +491,10 @@ describe("placing a client and provisioning it, through the admin's entry", () =
         .select({ id: clients.id })
         .from(clients)
         .where(eq(clients.id, mistaken)),
-      reads: await db
-        .select({ clientId: clientAdminReads.clientId })
-        .from(clientAdminReads)
-        .where(eq(clientAdminReads.clientId, mistaken)),
+      sealedSecrets: await db
+        .select({ clientId: clientSealedSecrets.clientId })
+        .from(clientSealedSecrets)
+        .where(eq(clientSealedSecrets.clientId, mistaken)),
     };
 
     expect({
@@ -497,7 +507,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
       kept: await placementOf(placed),
     }).toStrictEqual({
       discarded: { refused: null },
-      left: { client: [], reads: [] },
+      left: { client: [], sealedSecrets: [] },
       discardedBy: [caller],
       placed: { refused: "placed" },
       unknown: { refused: "client_unknown" },

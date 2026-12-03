@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 
 import { act, actIfChanged, adminDatabase } from "../src/db/act.ts";
-import { auditEvents, clientAdminReads, clients } from "../src/db/schema.ts";
+import { auditEvents, clients, clientSealedSecrets } from "../src/db/schema.ts";
 
 const db = adminDatabase(env.DB);
 const staff = { email: "staff@grasp.test", sub: "sub-staff" };
@@ -97,7 +97,15 @@ describe(act, () => {
       act(
         db,
         staff,
-        [db.insert(clientAdminReads).values({ clientId, askedAt: new Date() })],
+        [
+          db.insert(clientSealedSecrets).values({
+            clientId,
+            name: "TEAMS_BOT_SECRET",
+            sealed: "v1.iv.sealed",
+            setBy: "ops@grasp.test",
+            setAt: new Date(),
+          }),
+        ],
         { action: "client.read", clientId }
       )
     ).rejects.toThrow("FOREIGN KEY constraint failed");

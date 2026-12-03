@@ -105,14 +105,13 @@ export const fetchClientSummaries = createServerFn({ method: "POST" }).handler(
 
 /**
  * Every client's admin snapshot, as its core answers the verified staff
- * member asking (whom its audit log records), or as not reachable since it
- * last answered (`clientAdmins`): for the pages that show what only the
- * snapshot holds (Home, Apps asked for, Ask Grasp), never for
- * the frame, which reads summaries (`fetchClientSummaries`).
- * A POST, though it reads: it keeps when each core answered, and every
+ * member asking (whom its audit log records), or as not reachable now
+ * (`clientAdmins`): for the pages that show what only the snapshot holds
+ * (Home, Apps asked for, Ask Grasp), never for the frame, which reads
+ * summaries (`fetchClientSummaries`). A POST, though it reads: every
  * core's audit log records the read, as staff opening it, which a page
- * elsewhere mustn't make happen: Start's CSRF check (src/start.ts) refuses
- * any call another site could send, GET or POST.
+ * elsewhere mustn't make happen: Start's CSRF check (src/start.ts)
+ * refuses any call another site could send, GET or POST.
  */
 export const fetchClientAdmins = createServerFn({ method: "POST" }).handler(
   async ({ context }) =>
