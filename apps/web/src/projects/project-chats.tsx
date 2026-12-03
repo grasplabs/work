@@ -45,6 +45,7 @@ import { useState } from "react";
 
 import { useChatPages } from "../chat/chat-pages.ts";
 import { MoreChats } from "../chat/more-chats.tsx";
+import { useSaidSearch } from "../chat/said-search.ts";
 import { ErrorText } from "../error-text.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 
@@ -131,14 +132,27 @@ export const AddChat = ({
     setOpen(false);
     await router.invalidate({ sync: true });
   };
+  // Typing finds any of theirs, by title and by what was said
+  // (`chats.search`): by title among those read at once, then as core
+  // found them, the archived ones and those in the project left out.
+  const said = useSaidSearch();
+  const typed = query.trim();
+  const answered = said.found?.query === typed ? said.found : undefined;
   const offered = mine.chats?.filter(({ id }) => !inIt.has(id));
-  const found = (offered ?? []).filter((chat) => matches(chat, query));
+  const typedFor = (): ChatSummary[] =>
+    answered === undefined
+      ? (offered ?? []).filter((chat) => matches(chat, typed))
+      : answered.hits.flatMap(({ chat }) =>
+          chat.archived || inIt.has(chat.id) ? [] : [chat]
+        );
+  const found = typed === "" ? (offered ?? []) : typedFor();
   return (
     <>
       <Button
         onClick={() => {
           // What to offer is read for each opening.
           setQuery("");
+          said.search("");
           setOpen(true);
           mine.reload();
         }}
@@ -167,7 +181,10 @@ export const AddChat = ({
                   </InputGroupAddon>
                   <InputGroupInput
                     aria-label={t`Find a chat`}
-                    onValueChange={setQuery}
+                    onValueChange={(value) => {
+                      setQuery(value);
+                      said.search(value);
+                    }}
                     placeholder={t`Find a chat`}
                     type="search"
                     value={query}
@@ -177,7 +194,7 @@ export const AddChat = ({
                   {offered !== undefined && found.length === 0 ? (
                     <Empty size="sm">
                       <EmptyHeader>
-                        <EmptyDescription>{t`No chat by that name.`}</EmptyDescription>
+                        <EmptyDescription>{t`No chat has that.`}</EmptyDescription>
                       </EmptyHeader>
                     </Empty>
                   ) : (
@@ -208,7 +225,7 @@ export const AddChat = ({
                           </ItemActions>
                         </Item>
                       ))}
-                      {mine.more ? (
+                      {mine.more && typed === "" ? (
                         <MoreChats
                           count={mine.chats?.length ?? 0}
                           onReach={() => {
@@ -221,7 +238,9 @@ export const AddChat = ({
                 </ScrollArea>
               </div>
             )}
-            <ErrorText>{mine.failure ?? adding.failure}</ErrorText>
+            <ErrorText>
+              {mine.failure ?? said.failure ?? adding.failure}
+            </ErrorText>
           </DialogBody>
           <DialogFooter>
             <DialogClose>{t`Close`}</DialogClose>

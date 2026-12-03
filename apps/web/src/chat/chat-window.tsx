@@ -40,19 +40,10 @@ import { msg, plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { failureText } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { useActiveChat } from "./active-chat.ts";
 import { groupChats, whenShort } from "./chat-history.ts";
 import type { ChatPeriod } from "./chat-history.ts";
@@ -62,6 +53,8 @@ import { useChatPages } from "./chat-pages.ts";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import { useMoreChatsRow } from "./more-chats.tsx";
+import { useSaidSearch } from "./said-search.ts";
+import type { Found } from "./said-search.ts";
 
 // The person's chats in one window, ⌘K away on every page and loaded the
 // first time it opens (`ChatSwitcherProvider` in chat-switcher.tsx), as
@@ -79,65 +72,10 @@ import { useMoreChatsRow } from "./more-chats.tsx";
 // Delete still asks first: core deletes a chat for good, with nothing to
 // bring it back, so an Undo after it could not keep its word.
 
-/** How long typing rests before core is asked what was said. */
-const searchRestMs = 200;
-
 const periodLabel: Record<ChatPeriod, MessageDescriptor> = {
   today: msg({ message: "Today", context: "chats from today" }),
   week: msg({ message: "Last 7 days", context: "chats from the past week" }),
   earlier: msg({ message: "Earlier", context: "older chats" }),
-};
-
-/** What core found for a search: the query it was asked, and the chats. */
-interface Found {
-  query: string;
-  hits: ChatSearchHit[];
-}
-
-/**
- * Asks core what was said, once typing rests: the latest search only, so
- * an answer that comes late for an earlier one is dropped.
- */
-const useSaidSearch = () => {
-  const core = useCore();
-  const [found, setFound] = useState<Found>();
-  const [failure, setFailure] = useState<string>();
-  const timer = useRef(0);
-  const latest = useRef("");
-  useEffect(
-    () => () => {
-      window.clearTimeout(timer.current);
-    },
-    []
-  );
-  const search = (text: string): void => {
-    const query = text.trim();
-    latest.current = query;
-    window.clearTimeout(timer.current);
-    setFailure(undefined);
-    if (query === "") {
-      return;
-    }
-    timer.current = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const hits = await core.withSession(
-            async (session) => await session.chats.search(query),
-            undefined,
-            { repeatable: true }
-          );
-          if (latest.current === query) {
-            setFound({ query, hits });
-          }
-        } catch (error) {
-          if (latest.current === query) {
-            setFailure(failureText(error));
-          }
-        }
-      })();
-    }, searchRestMs);
-  };
-  return { found, failure, search };
 };
 
 /**

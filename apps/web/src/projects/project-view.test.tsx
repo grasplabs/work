@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { AppOverview } from "@grasp-os/shared/apps";
-import type { ChatSummary } from "@grasp-os/shared/chat";
+import type { ChatSearchHit, ChatSummary } from "@grasp-os/shared/chat";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type {
   FileItem,
@@ -26,7 +26,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { OverviewRow } from "../workflows/overview.ts";
 import { ProjectView } from "./project-view.tsx";
@@ -185,6 +185,23 @@ const fakeProjects = (
       await Promise.resolve();
       asked.push(["setProject", chatId, inProject]);
     },
+    // Whatever is asked: one found by what was said in it, an archived
+    // one, and Accruals, which is in the project.
+    search: async (query: string): Promise<ChatSearchHit[]> => {
+      await Promise.resolve();
+      asked.push(["search", query]);
+      return [
+        {
+          chat: chatOf("chat-budget", "Q3 budget"),
+          said: { before: "the ", found: query, after: " for March" },
+        },
+        {
+          chat: { ...chatOf("chat-old", "Old forecast"), archived: true },
+          said: null,
+        },
+        { chat: accruals, said: null },
+      ];
+    },
   };
   return { session: { projects, workflowResources, chats }, asked };
 };
@@ -292,6 +309,12 @@ const button = (name: string) =>
     (each) =>
       each.textContent?.trim() === name ||
       each.getAttribute("aria-label") === name
+  );
+
+/** The rows of the open dialog, by their words. */
+const dialogRows = () =>
+  [...document.querySelectorAll('[role="dialog"] li')].map((row) =>
+    row.textContent?.trim()
   );
 
 /** A button inside the open dialog, by its words. */
@@ -708,6 +731,29 @@ describe("A project's page", () => {
         ["setProject", "chat-accruals", null],
       ],
     });
+  });
+
+  it("finds one of the person's chats to add by what was said in it, never an archived one or one in it already", async () => {
+    const { session, asked } = fakeProjects();
+    await shown(session, project("user"), {
+      chatsInIt: [accruals],
+      tab: "chats",
+    });
+
+    await press(button("Add a chat"));
+    await type(
+      document.querySelector('[role="dialog"] input[type="search"]'),
+      "forecast"
+    );
+    await vi.waitFor(() => {
+      expect(dialogRows()).toStrictEqual(["Q3 budgetAdd"]);
+    });
+    await press(inDialog("Add"));
+
+    expect(asked).toStrictEqual([
+      ["search", "forecast"],
+      ["setProject", "chat-budget", "project-1"],
+    ]);
   });
 
   it("shows three of each part on the overview, each workflow as it stands, with View all opening its tab", async () => {

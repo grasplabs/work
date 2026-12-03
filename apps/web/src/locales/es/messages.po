@@ -11959,11 +11959,8 @@ msgstr "Ningún proceso de negocio"
 msgid "No changes are kept for this record."
 msgstr "No se guardan cambios de este registro."
 
-#: src/projects/project-chats.tsx
-msgid "No chat by that name."
-msgstr "Ningún chat con ese nombre."
-
 #: src/chat/chat-window.tsx
+#: src/projects/project-chats.tsx
 msgid "No chat has that."
 msgstr "Ningún chat contiene eso."
 

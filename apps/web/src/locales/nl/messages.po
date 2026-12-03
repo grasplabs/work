@@ -11959,11 +11959,8 @@ msgstr "Geen bedrijfsproces"
 msgid "No changes are kept for this record."
 msgstr "Voor dit record zijn geen wijzigingen bewaard."
 
-#: src/projects/project-chats.tsx
-msgid "No chat by that name."
-msgstr "Geen chat met die naam."
-
 #: src/chat/chat-window.tsx
+#: src/projects/project-chats.tsx
 msgid "No chat has that."
 msgstr "Geen chat bevat dat."
 

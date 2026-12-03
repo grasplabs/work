@@ -11959,11 +11959,8 @@ msgstr "Aucun processus métier"
 msgid "No changes are kept for this record."
 msgstr "Aucune modification n'est conservée pour cet enregistrement."
 
-#: src/projects/project-chats.tsx
-msgid "No chat by that name."
-msgstr "Aucun chat de ce nom."
-
 #: src/chat/chat-window.tsx
+#: src/projects/project-chats.tsx
 msgid "No chat has that."
 msgstr "Aucun chat ne contient cela."
 
