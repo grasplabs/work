@@ -535,17 +535,19 @@ const answerOfThrown = async (
   if (route === "/thrown-cached") {
     // An isolate the Loader keeps, asked for by two stubs of their own: the
     // second's call throws too, as the first's.
-    const code = {
-      ...settings,
-      mainModule: "app.js",
-      modules: { "app.js": throwingOf(values.thrown) },
-    };
+    const modules = async () =>
+      await Promise.resolve({
+        mainModule: "app.js",
+        modules: { "app.js": throwingOf(values.thrown) },
+      });
     const key = `thrown-${crypto.randomUUID()}`;
     const first = await thrownBy(
-      async () => await runApp(quietLoader(env.LOADER).get(key, () => code))
+      async () =>
+        await runApp(quietLoader(env.LOADER).kept(key, settings, modules))
     );
     const second = await thrownBy(
-      async () => await runApp(quietLoader(env.LOADER).get(key, () => code))
+      async () =>
+        await runApp(quietLoader(env.LOADER).kept(key, settings, modules))
     );
     return { first, second };
   }

@@ -1,0 +1,111 @@
+import { quietLoader } from "@grasp-os/shared/quiet-loader";
+import { isolateBase } from "@grasp-os/shared/runtime";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+// An isolate the quiet Loader keeps by name (@grasp-os/shared/quiet-loader,
+// `kept`), through the real Loader. A Loader serves a warm isolate's code
+// under an unchanged name, so what reaches a kept isolate again must be
+// what it was started with: the same settings reach the warm one, and a
+// changed setting starts another, under the same name the caller gives.
+
+/** The kept program's modules: one entrypoint that answers a constant. */
+const modules = {
+  mainModule: "answer.js",
+  modules: {
+    "answer.js": `import { WorkerEntrypoint } from "cloudflare:workers";
+export class Answer extends WorkerEntrypoint {
+  answer() {
+    return "answer";
+  }
+}
+`,
+  },
+};
+
+/** A kept isolate's settings, at `cpuMs` of CPU time a call. */
+const settingsAt = (cpuMs: number) => ({
+  ...isolateBase,
+  env: {},
+  globalOutbound: null,
+  limits: { cpuMs },
+});
+
+/**
+ * `env.LOADER`, counting the isolates it starts: the Loader asks for an
+ * isolate's code only when it starts one.
+ */
+const countingStarts = (): {
+  loader: WorkerLoader;
+  started: () => number;
+} => {
+  let starts = 0;
+  return {
+    loader: {
+      get: (name, getCode) =>
+        env.LOADER.get(name, async () => {
+          starts += 1;
+          return await getCode();
+        }),
+      load: (code) => {
+        starts += 1;
+        return env.LOADER.load(code);
+      },
+    },
+    started: () => starts,
+  };
+};
+
+/** What the kept isolate under `name` with `settings` answers. */
+const answerOf = async (
+  loader: WorkerLoader,
+  name: string,
+  settings: ReturnType<typeof settingsAt>
+): Promise<unknown> => {
+  const entry: unknown = quietLoader(loader)
+    .kept(name, settings, async () => await Promise.resolve(modules))
+    .getEntrypoint("Answer");
+  const answer: unknown =
+    typeof entry === "object" && entry !== null
+      ? Reflect.get(entry, "answer")
+      : undefined;
+  if (typeof answer !== "function") {
+    throw new TypeError("The kept isolate has no answer");
+  }
+  return await Reflect.apply(answer, entry, []);
+};
+
+describe("an isolate the quiet Loader keeps", () => {
+  it("is reached again with the same settings, and started again once one changes", async () => {
+    const { loader, started } = countingStarts();
+    const name = "kept-isolates-test";
+
+    const answers = [await answerOf(loader, name, settingsAt(1000))];
+    const first = started();
+    answers.push(await answerOf(loader, name, settingsAt(1000)));
+    const again = started();
+    answers.push(await answerOf(loader, name, settingsAt(2000)));
+
+    expect({
+      answers,
+      first: first <= 1,
+      again: again - first,
+      changed: started() - again,
+    }).toStrictEqual({
+      answers: ["answer", "answer", "answer"],
+      first: true,
+      again: 0,
+      changed: 1,
+    });
+  });
+
+  it("refuses settings it can't name by their content", () => {
+    expect(() =>
+      quietLoader(env.LOADER).kept(
+        "kept-isolates-test",
+        { ...settingsAt(1000), env: { DB: env.DB } },
+        async () => await Promise.resolve(modules)
+      )
+    ).toThrow("A kept isolate has no env, tails or outbound of its own.");
+  });
+});

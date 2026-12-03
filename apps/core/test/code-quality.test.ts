@@ -2,6 +2,7 @@ import { lintKey, startUltracite } from "@grasp-os/compiler";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -17,7 +18,7 @@ import { stoppingUltracite } from "./ultracite-stops.ts";
 // oxfmt compiled to WebAssembly: what a write saves (`tidy`: fixed and
 // formatted) and what it reports (`lint`).
 
-const ultracite = () => startUltracite(env.LOADER, env.ASSETS);
+const ultracite = () => startUltracite(quietLoader(env.LOADER), env.ASSETS);
 
 /** An array nested `depth` deep. */
 const deep = (depth: number): string =>

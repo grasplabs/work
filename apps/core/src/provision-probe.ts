@@ -115,22 +115,17 @@ const registration = async (
 };
 
 /**
- * The sandbox's no-op: an isolate of a module that answers one constant,
- * on whichever sandbox this deployment runs App code in (the Loader on
- * Cloudflare, the sandbox host elsewhere: sandboxed.ts). It reaches
- * nothing: no env, no network. Only a call proves the sandbox runs code:
- * a bound `LOADER` can still refuse to (Dynamic Workers off for the
- * account, the sandbox's limits refused), and on-prem the host is a
- * process of its own that may be down. The code keeps nothing, so the
- * Loader keeps its isolate (`kept`): the admin's probes, a few for every
- * deploy, reach one isolate, billed once a day, not one each. Only a cold
- * start proves that loading works: a probe that reaches the warm isolate
- * proves the Loader answers and that this code loaded once, under a name
- * that changes with any of the code it is handed (sandboxed.ts, and
- * shared's quiet-loader.ts).
+ * The sandbox's no-op: a fresh isolate of a module that answers one
+ * constant, on whichever sandbox this deployment runs App code in (the
+ * Loader on Cloudflare, the sandbox host elsewhere: sandboxed.ts). It
+ * reaches nothing: no env, no network. Fresh on purpose, one billed
+ * Dynamic Worker a probe: the admin probes only to let a deploy go live
+ * (its provisioning step 7), and only a cold start proves the sandbox
+ * can still load code. A bound `LOADER` can refuse to (Dynamic Workers
+ * off for the account, the sandbox's limits refused), and a warm isolate
+ * would answer all the same: it proves only that the Loader answers.
  */
 const sandboxProbe = {
-  kept: "probe",
   mainModule: "probe.js",
   modules: {
     "probe.js": `import { WorkerEntrypoint } from "cloudflare:workers";

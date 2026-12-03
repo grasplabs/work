@@ -227,7 +227,7 @@ describe("the console's provisioning probe", () => {
           BRAIN_OBJECTS: true,
           // It answers and holds every file of the model core runs.
           MODEL_FILES: true,
-          // The sandbox App code runs in, with an isolate's answer.
+          // The sandbox App code runs in, with a fresh isolate's answer.
           LOADER: true,
           CONNECT: true,
           // Every Durable Object namespace, in core's jurisdiction.
@@ -376,25 +376,24 @@ describe("the console's provisioning probe", () => {
     ).toStrictEqual([]);
   });
 
-  it("starts the sandbox's isolate at most once, however often it is probed", async () => {
+  it("starts a fresh sandbox isolate for every probe, as only a cold start proves it loads code", async () => {
     const { loader, started } = countingStarts(env.LOADER);
     const coreEnv: Env = { ...deployed, LOADER: loader };
 
+    // One after the other, so the second could reach the first's isolate.
     const first = await probe(coreEnv);
-    const startedFirst = started();
     const second = await probe(coreEnv);
-
     const answers = await Promise.all(
       [first, second].map(
         async (response) =>
           provisionProbeSchema.parse(await response.json()).bindings.LOADER
       )
     );
-    expect(answers).toStrictEqual([true, true]);
-    // One isolate the Loader keeps, warm already where another test
-    // probed first: the second probe reaches it and starts none.
-    expect(startedFirst).toBeLessThanOrEqual(1);
-    expect(started()).toBe(startedFirst);
+
+    expect({ answers, started: started() }).toStrictEqual({
+      answers: [true, true],
+      started: 2,
+    });
   });
 
   it("says the model files bucket failed while it lacks a file of the model core runs", async () => {

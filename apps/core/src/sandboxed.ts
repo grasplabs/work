@@ -1,4 +1,3 @@
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isRecord } from "@grasp-os/shared/json";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 
@@ -62,17 +61,6 @@ export type SandboxedEnv = Pick<
 export interface SandboxedWorker {
   mainModule: string;
   modules: Record<string, string>;
-  /**
-   * What the Loader keeps the isolate as, for code that is called again
-   * unchanged and keeps nothing of a call (the provisioning probe's
-   * constant): every call of the same code then reaches one isolate,
-   * which Cloudflare bills as one Dynamic Worker a day, where an unnamed
-   * isolate is billed on every call. Its ID ends in a digest of the code
-   * the Loader is handed, so changed code is never served under an old
-   * ID. Unnamed, each call starts a fresh isolate of its own, which App
-   * code needs: a call of it must find nothing an earlier one left.
-   */
-  kept?: string;
 }
 
 /** The sandbox didn't answer, or can't run here: nothing the App's code did. */
@@ -270,7 +258,7 @@ export const sessionHost = (
  * What `method` of `entrypoint` answers in an isolate of `worker`'s code,
  * with no env and no network: on the sandbox host where `SANDBOX_HOST` is
  * bound, within {@link sandboxDeadlineMs}; otherwise in a Loader isolate of
- * core's own (fresh, or the one it keeps for `kept` code), only where the runtime bounds its CPU (`RUNTIME_PROFILE`
+ * core's own, only where the runtime bounds its CPU (`RUNTIME_PROFILE`
  * `cloudflare`) or the deployment accepts that nothing does
  * (`SANDBOX_IN_PROCESS=unbounded`). Throws what the App's code threw, an
  * error saying why the sandbox ended it, or {@link SandboxUnavailableError}
@@ -295,18 +283,12 @@ export const callSandboxed = async (
       { started: false }
     );
   }
-  const code = {
-    ...sandbox,
-    mainModule: worker.mainModule,
-    modules: worker.modules,
-    env: {},
-  };
-  const id =
-    worker.kept === undefined
-      ? null
-      : `${worker.kept}:${await sha256Hex(JSON.stringify(code))}`;
   const stub = quietLoader(env.LOADER)
-    .get(id, () => code)
+    .get(null, () => ({
+      ...sandbox,
+      ...worker,
+      env: {},
+    }))
     .getEntrypoint(entrypoint);
   return await callStub(stub, method);
 };
