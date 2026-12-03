@@ -526,6 +526,75 @@ export const hostAway = async (opened: Opened, losesTellings = false) => {
 };
 
 /**
+ * Holds the next socket `object` (named `name`) takes on until `release`,
+ * as a slow object would: `held` says once one is held. The objects of
+ * one class share their methods, so only `name`'s is held. Answers how to
+ * undo it.
+ */
+export const holdNextSocket = async (
+  object: DurableObjectStub,
+  name: string
+) => {
+  const gate = { armed: true, held: false, released: false };
+  let undo = nothingToUndo;
+  await runInDurableObject(object, (instance) => {
+    // SAFETY: an object's prototype holds its methods.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const methods = Object.getPrototypeOf(instance) as Record<
+      string,
+      (...args: unknown[]) => unknown
+    >;
+    const original = methods.fetch;
+    if (original === undefined) {
+      throw new Error("The object takes sockets");
+    }
+    methods.fetch = async function fetch(this: unknown, ...args) {
+      // SAFETY: an object holds its state as `ctx`.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      const self = this as { ctx: DurableObjectState };
+      if (gate.armed && self.ctx.id.name === name) {
+        gate.armed = false;
+        gate.held = true;
+        // A flag, not a promise: one settled in the test can't be awaited
+        // in the object.
+        while (!gate.released) {
+          // oxlint-disable-next-line no-await-in-loop -- until the test lets it
+          await scheduler.wait(20);
+        }
+      }
+      return await Promise.resolve(original.apply(this, args));
+    };
+    undo = () => {
+      methods.fetch = original;
+    };
+  });
+  return {
+    held: () => gate.held,
+    release: () => {
+      gate.released = true;
+    },
+    undo: () => {
+      gate.released = true;
+      undo();
+    },
+  };
+};
+
+/** A watcher's place in the order its object took watchers on. */
+const orderOf = (socket: WebSocket): number =>
+  z.object({ order: z.int() }).parse(socket.deserializeAttachment()).order;
+
+/** Closes the oldest socket `object` holds: the first watcher it took on. */
+export const closeOldestSocket = async (object: DurableObjectStub) => {
+  await runInDurableObject(object, (_instance, state) => {
+    const [oldest] = state
+      .getWebSockets()
+      .toSorted((a, b) => orderOf(a) - orderOf(b));
+    oldest?.close(1012, "Restarted");
+  });
+};
+
+/**
  * Counts the opened App's store's reads of a page of `pageSize` records
  * from now on, holding the first until `release`.
  */

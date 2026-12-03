@@ -1,9 +1,10 @@
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import { querySubscriptionLimits } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { storeMaxWatches } from "../src/store-watches.ts";
+import { reopenJitter } from "../src/upstream.ts";
 import { apiOf } from "./notes-client-app.ts";
 import {
   mockSessionIdp,
@@ -19,6 +20,11 @@ import {
   titlesOf,
   silentlyRetitle,
 } from "./page-client.ts";
+import {
+  closeOldestSocket,
+  deliveryWait,
+  holdNextSocket,
+} from "./page-revocation.ts";
 import { openRpc } from "./sign-in.ts";
 import { watchStore } from "./store-watch-sockets.ts";
 
@@ -138,6 +144,56 @@ describe("live queries under load", { timeout: 180_000 }, () => {
       },
       { timeout: 60_000, interval: 100 }
     );
+  });
+
+  it("keeps a page's snapshot when its store, at the person's bound, refuses its socket as it opens again, and follows again from a fresh read, missing no write", async () => {
+    const { draw } = reopenJitter;
+    reopenJitter.draw = () => 0;
+    onTestFinished(() => {
+      reopenJitter.draw = draw;
+    });
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const store = storeObjectOf(opened);
+    const storeId = storeIdSchema.parse(opened.release.store?.storeId);
+    const { client } = clientFor(opened);
+    const list = reading(client, api.list, { pagination: {} });
+    await eventually(() => {
+      expect(shown(list.now())).toStrictEqual([]);
+    });
+    /** Another watch of the owner's, as another tab's. */
+    const fill = async () =>
+      await watchStore(store, storeId, opened.userId, {});
+    // With the page's own, the person's bound.
+    const fills = await Promise.all(
+      Array.from({ length: querySubscriptionLimits.perPerson - 1 }, fill)
+    );
+    const held = await holdNextSocket(store, storeId);
+    try {
+      // The page's socket closes, as a reset would close it; its next
+      // open waits while one more of the owner's takes the last place.
+      await closeOldestSocket(store);
+      await vi.waitFor(() => {
+        expect(held.held()).toBeTruthy();
+      }, deliveryWait);
+      fills.push(await fill());
+      held.release();
+      // Written while the page can't follow: its snapshot stays as it was.
+      await client.mutation(api.create, { title: "Meanwhile" });
+      expect(shown(list.now())).toStrictEqual([]);
+
+      // A place frees: the page follows again, from a fresh read.
+      fills[0]?.close();
+
+      await vi.waitFor(
+        () => {
+          expect(shown(list.now())).toStrictEqual(["Meanwhile"]);
+        },
+        { timeout: 60_000, interval: 100 }
+      );
+    } finally {
+      held.undo();
+    }
   });
 
   it("gives a later reader a fresh read, not a result kept from before a write", async () => {
