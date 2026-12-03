@@ -3339,15 +3339,16 @@ export class ChatHarness {
 
   /**
    * What the person said in turn `request`, for `remember` to check a
-   * memory against: its question's words, then those of each question
-   * queued into it (`queueQuestion`) that pi placed so far. A continue's
+   * memory against, one question's words each: its question's, then those
+   * of each question queued into it (`queueQuestion`) that pi placed so
+   * far. A continue's
    * are those of the turn it continues, from the question that asked it
    * (`#askedLast`), and of the questions queued into either since. The
    * agent's last words before the newest queued question become what it
    * answers (`#answering`), as they were before the question for the
    * turn's own.
    */
-  async #saidIn(request: TurnRequest): Promise<string> {
+  async #saidIn(request: TurnRequest): Promise<string[]> {
     const placed = await this.#conversation.commit(
       async (tx) =>
         await tx.submissionByRequest(this.#conversation.id, request.turnId),
@@ -3359,7 +3360,7 @@ export class ChatHarness {
       from = await this.#askedLast();
     }
     if (from === undefined) {
-      return request.question.text;
+      return [request.question.text];
     }
     // A continue's question is read from its entry, as the queued ones are.
     const said = continues ? [] : [request.question.text];
@@ -3392,7 +3393,7 @@ export class ChatHarness {
       }
       cursor = page.next;
     } while (cursor !== undefined);
-    return said.join("\n\n");
+    return said;
   }
 
   /**

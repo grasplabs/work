@@ -351,8 +351,9 @@ export const countedFor = async (model: string) => {
  * that run starts only once any alarm going before it has ended. The
  * alarm is then set as it was.
  */
-export const holdAlarm = async (): Promise<void> => {
-  const store = onboardingStore(env);
+export const holdAlarmOf = async (
+  store: ReturnType<typeof onboardingStore>
+): Promise<void> => {
   const { held, runs, set } = await runInDurableObject(
     store,
     async (instance, state) => {
@@ -372,6 +373,11 @@ export const holdAlarm = async (): Promise<void> => {
       await state.storage.setAlarm(set);
     });
   }
+};
+
+/** Holds the deployment's store's alarm (`holdAlarmOf`). */
+export const holdAlarm = async (): Promise<void> => {
+  await holdAlarmOf(onboardingStore(env));
 };
 
 /**

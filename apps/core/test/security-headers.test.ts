@@ -23,16 +23,10 @@ const routedIn = async (coreEnv: Env, path: string) =>
     createExecutionContext()
   );
 
-/** Where the interview page holds its voice conversation on every deployment. */
-const residencyVoice = [
-  "wss://livekit.rtc.eu.residency.elevenlabs.io",
-  "https://livekit.rtc.eu.residency.elevenlabs.io",
-  "wss://api.eu.residency.elevenlabs.io",
-];
-
 /**
- * ElevenLabs's usual hosts, outside the EU: only where the deployment
- * sends ElevenLabs there (`PLATFORM_AI_USUAL_HOSTS`).
+ * Where the interview page holds its voice conversation on every
+ * deployment: ElevenLabs's usual hosts, as Grasp's ElevenLabs workspace
+ * has no EU data residency.
  */
 const usualVoice = [
   "wss://livekit.rtc.elevenlabs.io",
@@ -141,12 +135,12 @@ describe("security headers on the frontend", () => {
         policyOf(response).get("connect-src")
       ),
     }).toStrictEqual({
-      interview: interview.map(() => ["'self'", ...residencyVoice]),
+      interview: interview.map(() => ["'self'", ...usualVoice]),
       elsewhere: elsewhere.map(() => ["'self'"]),
     });
   });
 
-  it("adds ElevenLabs's usual hosts to the interview page alone, only where the deployment sends ElevenLabs there", async () => {
+  it("lets the interview page alone reach ElevenLabs's usual hosts, whatever the deployment's setting", async () => {
     const interviewWith = async (setting: string) =>
       policyOf(
         await routedIn(
@@ -179,9 +173,9 @@ describe("security headers on the frontend", () => {
       ]),
     }).toStrictEqual({
       interview: [
-        ["'self'", ...residencyVoice],
-        ["'self'", ...residencyVoice, ...usualVoice],
-        ["'self'", ...residencyVoice],
+        ["'self'", ...usualVoice],
+        ["'self'", ...usualVoice],
+        ["'self'", ...usualVoice],
       ],
       others: [unset, unset],
     });

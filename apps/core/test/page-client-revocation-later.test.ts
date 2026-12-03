@@ -1,7 +1,11 @@
+import { querySubscriptionLimits } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { appFollowUrl } from "../src/app-followers.ts";
 import { appHost } from "../src/durable-objects.ts";
+import { appFollowWaitMs } from "../src/query-subscriptions.ts";
+import { reopenJitter } from "../src/upstream.ts";
 import { newTeam } from "./admin-teams.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { apiOf, referenceTo } from "./notes-client-app.ts";
@@ -16,6 +20,7 @@ import {
   requestOf,
   pageFollower,
   memberOf,
+  titlesOf,
   withSecrets,
 } from "./page-client.ts";
 import {
@@ -26,6 +31,9 @@ import {
   followDelayMs,
   followedList,
   holdPageReads,
+  closeOldestSocket,
+  holdNextSocket,
+  hostAway,
   lettingGoEarly,
   manyApps,
   promotedBeforeTheChange,
@@ -48,6 +56,20 @@ import { openRpc, outcome } from "./sign-in.ts";
 // database is away, and a person who becomes only a user. The rest is
 // in page-client-revocation.test.ts and
 // page-client-revocation-every-app.test.ts.
+
+/**
+ * Once the test's clock holds at least `count` timers: looked at without
+ * moving it on, which `vi.waitFor` would (it advances a fake clock).
+ */
+const untilTimers = async (count: number): Promise<void> => {
+  for (let look = 0; vi.getTimerCount() < count; look += 1) {
+    if (look > 1000) {
+      throw new Error(`Still ${vi.getTimerCount()} timers, not ${count}`);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one look after the other
+    await scheduler.wait(10);
+  }
+};
 
 mockSessionIdp();
 
@@ -115,15 +137,22 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     }
   });
 
-  it("reads nothing of an App until the host that let go of it early takes the connection on again", async () => {
+  it("clears a page of a demotion made while its socket to the App's host was down, once it opens again", async () => {
     const opened = await openedApp();
     const admin = await personApi("admin");
     const demoted = await personApi("admin");
     const { lease } = await demoted.api.pages.open(opened.app);
     const { core } = await openRpc(demoted.session);
     const tab = core.authenticate().pages;
-    // The host lets go of the connection's first following at once, and
-    // takes the next one on only `followDelayMs` later.
+    // The pause before core opens the socket again (upstream.ts), its
+    // jitter's draw fixed at none: the test waits on no draw.
+    const { draw } = reopenJitter;
+    reopenJitter.draw = () => 0;
+    onTestFinished(() => {
+      reopenJitter.draw = draw;
+    });
+    // The host closes the connection's first socket at once, as a reset
+    // would, and takes the next one on only `followDelayMs` later.
     const undo = await lettingGoEarly(opened);
     try {
       const follower = pageFollower();
@@ -134,7 +163,8 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
           follower.callback
         );
       await scheduler.wait(500);
-      // Before the next following: no host tells the connection of this.
+      const beforeDemotion = follower.received.length;
+      // While the socket is down: no host tells the connection of this.
       await admin.api.members.setRole(demoted.userId, "user");
 
       await vi.waitFor(
@@ -143,11 +173,166 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
         },
         { ...deliveryWait, timeout: deliveryWait.timeout + followDelayMs }
       );
-      expect(follower.received.map(({ result }) => result.ok)).toStrictEqual([
-        false,
-      ]);
+      // Read while their access held, or nothing; after it, only the
+      // refusal that clears the page.
+      expect(
+        follower.received.slice(beforeDemotion).map(({ result }) => result.ok)
+      ).toStrictEqual([false]);
     } finally {
       undo();
+    }
+  });
+
+  it("lets go of an App's queries once its host stays away past the wait, while another App on the same connection keeps updating", async () => {
+    const opened = await openedApp();
+    const other = await openedApp();
+    const { them, lease, member, client } = await memberOf(opened);
+    await other.builder.api.apps.members.add(other.app, {
+      ...them,
+      role: "user",
+    });
+    const { lease: otherLease } = await member.api.pages.open(other.app);
+    // The member's own client of the other App: each sees their own notes.
+    const { client: otherClient } = clientFor(
+      {
+        ...other,
+        lease: otherLease,
+        cookie: member.session,
+        userId: member.userId,
+      },
+      member.api.pages
+    );
+    // As many queries of the App that will be away as the connection reads
+    // at once: were their waits to hold a read each, nothing else would
+    // be read.
+    const away = Array.from(
+      { length: querySubscriptionLimits.concurrentReads },
+      () => pageFollower()
+    );
+    const elsewhere = pageFollower();
+    await Promise.all(
+      away.map(async (follower, index) => {
+        await member.api.pages.frame(opened.app, lease).watchQuery(
+          requestOf(apiOf(opened.release).list, {
+            pagination: { pageSize: index + 1 },
+          }),
+          follower.callback
+        );
+      })
+    );
+    await member.api.pages
+      .frame(other.app, otherLease)
+      .watchQuery(
+        requestOf(apiOf(other.release).list, { pagination: {} }),
+        elsewhere.callback
+      );
+    await vi.waitFor(() => {
+      expect(
+        [...away, elsewhere].every(({ received }) => received.length === 1)
+      ).toBeTruthy();
+    }, deliveryWait);
+    const host = await hostAway(opened);
+    // The test's clock drives every gathering window and the wait for the
+    // host: nothing is read again until the test moves it on.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await host.reset();
+      const before = vi.getTimerCount();
+      // A write to the App the connection waits on: its four queries each
+      // gather it, first.
+      await client.mutation(apiOf(opened.release).create, { title: "Unseen" });
+      await untilTimers(before + away.length);
+      // Then one to the other App, gathered after them.
+      await otherClient.mutation(apiOf(other.release).create, {
+        title: "Elsewhere",
+      });
+      await untilTimers(before + away.length + 1);
+      // Every window ends, in the order they began: the four reads of the
+      // App away come first.
+      await vi.advanceTimersByTimeAsync(querySubscriptionLimits.maxCoalesceMs);
+      await vi.waitFor(() => {
+        expect(titlesOf(elsewhere.received.at(-1))).toStrictEqual([
+          "Elsewhere",
+        ]);
+      }, deliveryWait);
+
+      await vi.advanceTimersByTimeAsync(appFollowWaitMs);
+
+      await vi.waitFor(() => {
+        expect(away.every(({ state }) => state.released)).toBeTruthy();
+      }, deliveryWait);
+      expect({
+        away: away.map(({ received }) =>
+          received.map(({ result }) => result.ok)
+        ),
+        elsewhere: elsewhere.state.released,
+      }).toStrictEqual({ away: away.map(() => [true]), elsewhere: false });
+    } finally {
+      vi.useRealTimers();
+      host.undo();
+    }
+  });
+
+  it("lets go of an App's queries when its host, at the person's bound, refuses their socket as it opens again, and the page follows again", async () => {
+    const { draw } = reopenJitter;
+    reopenJitter.draw = () => 0;
+    onTestFinished(() => {
+      reopenJitter.draw = draw;
+    });
+    const opened = await openedApp();
+    const { lease, member } = await memberOf(opened);
+    const follower = await followedList(opened, member.api.pages, lease);
+    const host = appHost(env, opened.app);
+    /** Another socket of the member's to the host, as another tab's. */
+    const fill = async (): Promise<void> => {
+      const answer = await host.fetch(appFollowUrl(member.userId), {
+        headers: { Upgrade: "websocket" },
+      });
+      answer.webSocket?.accept();
+      onTestFinished(() => {
+        answer.webSocket?.close(1000, "Done");
+      });
+    };
+    // With the page's own, the person's bound (64).
+    await Promise.all(Array.from({ length: 63 }, fill));
+    const held = await holdNextSocket(host, opened.app);
+    try {
+      // The page's socket closes, as a reset would close it; its next
+      // open waits while one more of the member's takes the last place.
+      await closeOldestSocket(host);
+      await vi.waitFor(() => {
+        expect(held.held()).toBeTruthy();
+      }, deliveryWait);
+      await fill();
+      held.release();
+
+      await vi.waitFor(() => {
+        expect(follower.state.released).toBeTruthy();
+      }, deliveryWait);
+      // Let go of, not refused: the page follows again, keeping what it
+      // shows until then.
+      expect(follower.received.map(({ result }) => result.ok)).toStrictEqual([
+        true,
+      ]);
+    } finally {
+      held.undo();
+    }
+  });
+
+  it("clears a page of a demotion whose telling the host's reset lost, without waiting for the host to come back", async () => {
+    const opened = await openedApp();
+    const admin = await personApi("admin");
+    const demoted = await personApi("admin");
+    const { lease } = await demoted.api.pages.open(opened.app);
+    const follower = await followedList(opened, demoted.api.pages, lease);
+    const host = await hostAway(opened, true);
+    try {
+      await admin.api.members.setRole(demoted.userId, "user");
+      await host.reset();
+
+      await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
+    } finally {
+      host.undo();
     }
   });
 

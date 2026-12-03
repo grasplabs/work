@@ -1,4 +1,8 @@
-import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+} from "@grasp-os/ui/components/alert";
 import type { AlertVariant } from "@grasp-os/ui/components/alert";
 import {
   colors,
@@ -134,17 +138,21 @@ export const FactRow = ({
   </RowFrame>
 );
 
-/** A notice across a settings card, in a row of its own. */
+/** A notice across a settings card, in a row of its own, with what to do about it where there is something. */
 export const RowAlert = ({
   variant = "default",
+  action,
   children,
 }: {
   variant?: AlertVariant;
+  /** One Button of size `xs`. */
+  action?: ReactNode;
   children: ReactNode;
 }) => (
   <div data-slot="row-alert" {...stylex.props(rowFrame.box, styles.alertRow)}>
     <Alert variant={variant}>
       <AlertDescription>{children}</AlertDescription>
+      {action === undefined ? null : <AlertAction>{action}</AlertAction>}
     </Alert>
   </div>
 );

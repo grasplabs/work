@@ -95,7 +95,7 @@ interface Audiences {
 }
 
 /** What reading the audiences from core came to. */
-type AudiencesRead =
+export type AudiencesRead =
   | { state: "loading" }
   | { state: "refused"; message: string }
   | {
@@ -144,6 +144,12 @@ const readAudiences = async (core: CoreConnection): Promise<AudiencesRead> => {
   }
 };
 
+/** The audiences as read for a page, and how to read them again after a change. */
+export interface PageAudiences {
+  read: AudiencesRead;
+  onChanged: () => void;
+}
+
 /**
  * The shared connections' audiences and the company's teams, read once
  * for every card of a page when `wanted` (an admin who chooses on at
@@ -155,9 +161,7 @@ const readAudiences = async (core: CoreConnection): Promise<AudiencesRead> => {
  * A refused re-read keeps what was read before and says why beside it;
  * after any refusal the next read is a whole one, teams too.
  */
-export const useConnectionAudiences = (
-  wanted: boolean
-): { read: AudiencesRead; onChanged: () => void } => {
+export const useConnectionAudiences = (wanted: boolean): PageAudiences => {
   const core = useCore();
   const [read, setRead] = useState<AudiencesRead>({ state: "loading" });
   useEffect(() => {

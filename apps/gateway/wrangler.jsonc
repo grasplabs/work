@@ -22,7 +22,10 @@
     "enabled": true,
     "redact_query_string": true,
     "logs": { "invocation_logs": false },
-    "traces": { "enabled": true },
+    // Its stage's share of requests traced (@grasp-os/shared/trace-sampling):
+    // production's here, staging's in `env.staging`, whose observability
+    // replaces this whole, as Wrangler merges it.
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 },
   },
   // The clients' dispatch namespace: the gateway reaches only the script
   // each binding's props name in it.
@@ -60,6 +63,12 @@
   "env": {
     "staging": {
       "name": "grasp-connect-gateway-staging",
+      "observability": {
+        "enabled": true,
+        "redact_query_string": true,
+        "logs": { "invocation_logs": false },
+        "traces": { "enabled": true, "head_sampling_rate": 1 },
+      },
       "vars": { "STAGE": "staging" },
       "dispatch_namespaces": [
         { "binding": "CLIENTS", "namespace": "grasp-clients-staging" },

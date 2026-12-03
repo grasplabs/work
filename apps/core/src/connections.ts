@@ -31,7 +31,10 @@ import {
   connectionScopeSchema,
   connectorClientMetadataPath,
   connectorIdSchema,
+  blockSuiteToolSchema,
+  connectionToolChoicesRequestSchema,
   connectorToolsRequestSchema,
+  suiteToolsRequestSchema,
   connectVersionSchema,
   releaseNameSchema,
   returnPathMaxLength,
@@ -50,6 +53,7 @@ import type {
   ConnectionPerson,
   ConnectionSummary,
   ConnectionsApi,
+  ConnectionToolChoice,
   ConnectorToolView,
   ListedConnection,
   RevocationToDo,
@@ -152,12 +156,18 @@ import { claimConnectedTokens } from "./source-readers.ts";
 import { routeMember } from "./staff-audit.ts";
 import {
   readStephenReach,
-  setAppToolClass,
   setStephenPlace,
   setStephenReach,
 } from "./stephen-reach.ts";
 import { pickSyncPlaces, readSyncPlaces } from "./sync-picks.ts";
-import { consentAsked, readToolClasses, setToolClass } from "./tool-classes.ts";
+import {
+  allowReadToolsAs,
+  consentAsked,
+  readToolClasses,
+  setToolChoicesAs,
+  setToolClass,
+  withClassesOff,
+} from "./tool-classes.ts";
 
 // Connecting accounts, as core's part in it: the signed-in person's API
 // over `/rpc`, and the callback the provider sends the browser back to.
@@ -1082,6 +1092,78 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     await this.#env.CONNECT.blockConnectorTool({ ...parsed.data, person });
   }
 
+  /**
+   * Each tool of a connection to a connector or a native suite with what
+   * it may do in chats (GRA-2383), as the signed-in person: connect
+   * answers its admin for a shared one, its owner for a personal one.
+   */
+  async connectionToolChoices(
+    connectionId: unknown
+  ): Promise<ConnectionToolChoice[]> {
+    const person = await this.#person();
+    const parsed = connectionToolChoicesRequestSchema
+      .omit({ person: true })
+      .safeParse({ connectionId });
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    const tools = await this.#env.CONNECT.connectionToolChoices({
+      ...parsed.data,
+      person,
+    });
+    return await withClassesOff(this.#env, parsed.data.connectionId, tools);
+  }
+
+  /**
+   * Sets what some tools of a connection may do in chats, all or none, as
+   * the signed-in person (`setToolChoicesAs`).
+   */
+  async setToolChoices(request: unknown): Promise<void> {
+    const person = await this.#person();
+    await setToolChoicesAs(this.#env, person, request);
+  }
+
+  /**
+   * Allows as Read every read-only tool of a connection nobody chose for
+   * yet, as the signed-in person: connect checks who may, and audits it.
+   * A suite's tool whose class is off for everyone stays unchosen: Grasp
+   * asks the suite for none of its rights (`setToolChoicesAs`).
+   */
+  async allowReadTools(connectionId: unknown): Promise<{ allowed: number }> {
+    const person = await this.#person();
+    return await allowReadToolsAs(this.#env, person, connectionId);
+  }
+
+  /**
+   * A suite's tools for an admin, with their classes and the names
+   * blocked, as the signed-in person: connect checks the role.
+   */
+  async suiteTools(provider: unknown): Promise<ConnectorToolView[]> {
+    const person = await this.#person();
+    const parsed = suiteToolsRequestSchema
+      .omit({ person: true })
+      .safeParse({ provider });
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    return await this.#env.CONNECT.suiteTools({ ...parsed.data, person });
+  }
+
+  /**
+   * Blocks a suite's tool by its name, or lets it through again, as the
+   * signed-in person: connect checks the role and staff, and audits it.
+   */
+  async blockSuiteTool(request: unknown): Promise<void> {
+    const person = await this.#person();
+    const parsed = blockSuiteToolSchema
+      .omit({ person: true })
+      .safeParse(request);
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    await this.#env.CONNECT.blockSuiteTool({ ...parsed.data, person });
+  }
+
   async disconnect(connectionId: string): Promise<{ revoked: boolean }> {
     const person = await this.#person();
     // Whose it is, read before connect stops it (it keeps its owner).
@@ -1303,16 +1385,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   ): Promise<void> {
     await withPerson(this.#check, async (identity) => {
       await setStephenPlace(this.#env, identity, place, audience, acts);
-    });
-  }
-
-  async setAppToolClass(
-    app: unknown,
-    toolClass: unknown,
-    audience: unknown
-  ): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await setAppToolClass(this.#env, identity, app, toolClass, audience);
     });
   }
 

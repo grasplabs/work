@@ -56,6 +56,7 @@ import { moreChatsRetryValue, useMoreChatsRow } from "./more-chats.tsx";
 import type { MoreChatsState } from "./more-chats.tsx";
 import { useSaidSearch } from "./said-search.ts";
 import type { Found } from "./said-search.ts";
+import { SearchShortLine } from "./search-short-line.tsx";
 
 // The person's chats in one window, ⌘K away on every page and loaded the
 // first time it opens (`ChatSwitcherProvider` in chat-switcher.tsx), as
@@ -611,6 +612,7 @@ const useChatItems = ({
     command,
     empty,
     failure: listFailureOf(listing, archived) ?? failure,
+    searchComplete: listing.live.searchComplete,
     dialogs,
     label,
   };
@@ -679,24 +681,25 @@ export const ChatWindow = ({
   const goToChat = useGoToChat();
   // The chat a Rename dialog was for, while the window comes back to it.
   const [backTo, setBackTo] = useState<string>();
-  const { command, empty, failure, dialogs, label } = useChatItems({
-    shown: open,
-    onNew: () => {
-      onOpenChange(false);
-      goToChat();
-    },
-    onOpen: (chatId) => {
-      onOpenChange(false);
-      goToChat(chatId);
-    },
-    onDialog: () => {
-      onOpenChange(false);
-    },
-    onRenamed: (chatId) => {
-      setBackTo(chatId);
-      onOpenChange(true);
-    },
-  });
+  const { command, empty, failure, searchComplete, dialogs, label } =
+    useChatItems({
+      shown: open,
+      onNew: () => {
+        onOpenChange(false);
+        goToChat();
+      },
+      onOpen: (chatId) => {
+        onOpenChange(false);
+        goToChat(chatId);
+      },
+      onDialog: () => {
+        onOpenChange(false);
+      },
+      onRenamed: (chatId) => {
+        setBackTo(chatId);
+        onOpenChange(true);
+      },
+    });
   const backDone = useCallback(() => {
     setBackTo(undefined);
   }, []);
@@ -713,6 +716,11 @@ export const ChatWindow = ({
       >
         <CommandInput aria-label={label} placeholder={label} />
         <FailureLine>{failure}</FailureLine>
+        {/* Searching while what was said as their storage held its most
+            waits to be indexed: the one line that says what it doesn't find. */}
+        {command.inputValue.trim() !== "" && !searchComplete ? (
+          <SearchShortLine />
+        ) : null}
         <CommandEmpty>{empty}</CommandEmpty>
         <CommandList />
       </CommandDialog>

@@ -1,4 +1,5 @@
 import { operationPhases } from "@grasp-os/shared/deployer/hosting";
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { releaseSteps, restoresFrom } from "@grasp-os/shared/release-apply";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -1340,6 +1341,40 @@ describe("an organization's rollout", () => {
         runner: null,
         uploaded: 0,
         alert: { failing: true, kind: "deploy_failed" },
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("records a deploy that met a release newer than the admin as waiting for it, telling nobody", async () => {
+    const client = await live(await placedRelease("feat(core): current"));
+    const newer = await placedRelease("feat(core): a newer shape", {
+      coreConfigShape: coreConfigShape + 1,
+    });
+    cloudflare.calls.length = 0;
+    const uploads = client.account.scriptUploads.length;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      // Started past the pass's hold, as a run that read the manifest
+      // where the pass couldn't would be.
+      const runId = await rollOut(client.clientId, newer);
+      await ended(rollouts, runId);
+
+      expect({
+        ...(await deployOf(client.clientId)),
+        uploaded: client.account.scriptUploads.length - uploads,
+        alert: await alertOf(client.clientId),
+      }).toStrictEqual({
+        deploy: {
+          releaseId: newer,
+          status: "failed",
+          error: "admin_older_than_release",
+        },
+        runner: null,
+        uploaded: 0,
+        alert: null,
       });
     } finally {
       errors.mockRestore();

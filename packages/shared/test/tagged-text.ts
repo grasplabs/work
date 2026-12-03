@@ -1,7 +1,7 @@
 /**
  * Text spelt in Unicode tag characters (U+E0000 to U+E007F), which mirror
  * ASCII one to one: nothing is drawn, and a model reads the letters. For
- * tests of what a run hands the model (unseen-shown.ts).
+ * tests of what a model is handed (unseen-shown.ts).
  */
 
 /** `ascii` spelt in tag characters. */

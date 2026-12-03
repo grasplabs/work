@@ -75,6 +75,7 @@ import {
 import {
   connections,
   connectionTokens,
+  connectionToolChoices,
   connectionTools,
   httpConnections,
   oauthFlows,
@@ -1195,6 +1196,13 @@ const stop = async (
         .delete(connectionTools)
         .where(
           sql`${connectionTools.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+        ),
+      // And what its tools were allowed to do: a connection made again is
+      // another, chosen anew.
+      db
+        .delete(connectionToolChoices)
+        .where(
+          sql`${connectionToolChoices.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
         ),
     ]
   );

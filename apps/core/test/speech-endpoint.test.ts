@@ -456,7 +456,7 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
     const carried = await carrying(text);
     expect(carried.map(({ host, path }) => ({ host, path }))).toStrictEqual([
       {
-        host: "api.eu.residency.elevenlabs.io",
+        host: "api.elevenlabs.io",
         path: `/v1/text-to-speech/${platformAi.onboardingSpeech.voices.mark}/with-timestamps?enable_logging=false&output_format=mp3_44100_128`,
       },
     ]);

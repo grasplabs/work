@@ -470,6 +470,8 @@ export interface ToolGroup {
   writes: number;
   /** How many Grasp may use. */
   allowed: number;
+  /** Those that can be chosen: all but the unavailable (`AppTool.unavailable`). */
+  open: AppTool[];
 }
 
 /** A group's tools counted. */
@@ -479,6 +481,7 @@ const counted = (name: string | null, tools: AppTool[]): ToolGroup => ({
   reads: tools.filter((tool) => tool.kind === "read").length,
   writes: tools.filter((tool) => tool.kind === "write").length,
   allowed: tools.filter((tool) => tool.choice !== "never").length,
+  open: tools.filter((tool) => tool.unavailable === undefined),
 });
 
 /**
@@ -533,15 +536,28 @@ export const choiceUnder = (
   return preset === "all" ? "write" : "never";
 };
 
-/** The preset a group's tools stand at now. */
+/** The preset tools stand at now, those that can't be chosen left out. */
 export const presetOf = (tools: readonly AppTool[]): GroupPreset =>
   (["off", "read", "all"] as const).find((preset) =>
-    tools.every((tool) => tool.choice === choiceUnder(preset, tool))
+    tools.every(
+      (tool) =>
+        tool.unavailable !== undefined ||
+        tool.choice === choiceUnder(preset, tool)
+    )
   ) ?? "mixed";
 
-/** The choices a tool may take: a tool that changes something may never run without asking. */
-export const choicesFor = (tool: AppTool): AppToolChoice[] =>
-  tool.kind === "read" ? ["never", "read", "write"] : ["never", "write"];
+/**
+ * The choices a tool may take: the host's, else any for a tool that only reads; a tool that changes
+ * something may never run without asking.
+ */
+export const choicesFor = (tool: AppTool): readonly AppToolChoice[] =>
+  tool.choices ??
+  (tool.kind === "read" ? ["never", "read", "write"] : ["never", "write"]);
+
+/** Whether a tool may be used in chats as it stands: allowed, and as a Read only where it reads. */
+export const isAllowed = (tool: AppTool) =>
+  tool.unavailable === undefined &&
+  (tool.choice === "write" || (tool.choice === "read" && tool.kind === "read"));
 
 /** Whether a tool's name or description holds the words searched for. */
 export const matches = (tool: AppTool, query: string) => {

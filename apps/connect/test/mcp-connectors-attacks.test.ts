@@ -10,6 +10,7 @@ import {
   appFor,
   auditEvents,
   callAs,
+  choose,
   classesNow,
   connectWith,
   outcome,
@@ -199,6 +200,8 @@ describe("a connector's server", () => {
     }));
     const anna = someone();
     const connectionId = await connectLinear(await addLinear(), anna);
+    // Allowed by name: a list that can't be read still sends nothing.
+    await choose(connectionId, "list_things_1", "read");
 
     await expect(
       outcome(
@@ -490,6 +493,8 @@ describe("a connector's server", () => {
     );
     const call = linear.calls.find(({ name }) => name === "get_project");
     const [owner] = await exports.default.connectionOwners([connectionId]);
+    // Allowed by name: what isn't offered is still never called.
+    await choose(connectionId, "get_cycle", "read");
 
     expect({
       param: call?.headers["mcp-param-authorization"],

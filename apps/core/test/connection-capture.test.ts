@@ -35,7 +35,11 @@ import {
   stephenGraphUrl,
 } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import {
+  mailConnection,
+  mailWithSearch,
+  suiteToolsChosen,
+} from "./mail-connection.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import { openRpc, outcome, routed, signedInApi } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
@@ -124,6 +128,9 @@ const ownConnection = async (
   if (connection === undefined) {
     throw new Error(`Expected ${subject}'s connection`);
   }
+  // Each tool allowed in chats as what it is, as its owner would on its
+  // page (GRA-2383).
+  await suiteToolsChosen(connection.id, provider);
   return { connectionId: connection.id, mailbox: `${subject}@acme.test` };
 };
 

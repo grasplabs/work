@@ -41,6 +41,11 @@ export const watchEnds = {
   invalid: 4400,
   /** One frame larger than the watch takes: a fault, never retried. */
   tooLarge: 4413,
+  /**
+   * The object takes no more watches now (past a bound): its owner lets
+   * go of what it followed, and follows it again later.
+   */
+  refused: 4429,
 } as const;
 
 /** How an object asks the Worker to open a watch again, at once. */
