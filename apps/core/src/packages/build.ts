@@ -34,8 +34,8 @@ import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import type { OutboxEnv } from "../audit-outbox.ts";
 import {
   cacheKeyOf,
+  keepInCache,
   readCache,
-  throughCache,
   writeCache,
 } from "../build-cache.ts";
 import type { CacheEnv } from "../build-cache.ts";
@@ -196,6 +196,8 @@ interface Bundled {
   /** Each entry file a package's one module holds, by the file other files import (`packageFileOf`). */
   aliases: Record<string, string>;
   refused: Record<string, string[]>;
+  /** When a package of it stopped the builder, if one did (`stoppedRetryMs`). */
+  stoppedAt?: number;
 }
 
 /** `Bundled`, as the build cache keeps it. */
@@ -204,6 +206,7 @@ const bundledSchema = z.object({
   chunks: z.record(z.string(), z.string()),
   aliases: z.record(z.string(), z.string()),
   refused: z.record(z.string(), z.array(z.string())),
+  stoppedAt: z.number().optional(),
 });
 
 /** One package version's build, as the builder answers it (`packageBuildAnswerSchema`). */
@@ -213,6 +216,8 @@ const builtSchema = z.object({
   aliases: z.record(z.string(), z.string()),
   refused: z.record(z.string(), z.array(z.string())),
   imports: z.record(z.string(), z.record(z.string(), z.array(z.string()))),
+  /** When it stopped the builder, for a refusal of that (`stoppedRetryMs`). */
+  stoppedAt: z.number().optional(),
 });
 type Built = z.infer<typeof builtSchema>;
 
@@ -401,6 +406,7 @@ const buildOne = async (
         Object.keys(taken).map((entry) => [entry, [tooLargeSentence(name)]])
       ),
       imports: {},
+      stoppedAt: Date.now(),
     };
   }
   const { ok: _, ...answer } = built;
@@ -415,6 +421,47 @@ const buildOne = async (
     throw new Error("The package builder left out an entry.");
   }
   return answer;
+};
+
+/**
+ * How long a graph's build that holds a refusal of a package that
+ * stopped the builder (CPU, or memory in a fresh builder too) is kept
+ * before it is built again: what stops a builder may also be how busy the
+ * machine was, so a person is held to it for minutes at most, while every
+ * write meanwhile is a read. The package's own build is never kept with
+ * such a refusal (`buildOneCached`): an App whose imports change builds
+ * it again, and another App never meets it.
+ */
+const stoppedRetryMs = 10 * 60 * 1000;
+
+/**
+ * What the build cache keeps under `key` for an answer (`schema`) that
+ * may hold a refusal of a stopped builder (`stoppedAt`), else made
+ * (`make`) and kept: one with such a refusal only where `keepStopped`,
+ * and made again once older than `stoppedRetryMs`.
+ */
+const throughCacheRetryingStops = async <Answer extends { stoppedAt?: number }>(
+  env: PackageBuildEnv,
+  key: string,
+  schema: z.ZodType<Answer>,
+  make: () => Promise<Answer>,
+  keepStopped: boolean
+): Promise<Answer> => {
+  const kept = await readCache(env, key);
+  const parsed =
+    kept === undefined ? undefined : schema.safeParse(JSON.parse(kept));
+  if (
+    parsed?.success === true &&
+    (parsed.data.stoppedAt === undefined ||
+      Date.now() - parsed.data.stoppedAt < stoppedRetryMs)
+  ) {
+    return parsed.data;
+  }
+  const made = await make();
+  if (keepStopped || made.stoppedAt === undefined) {
+    keepInCache(env, [[key, JSON.stringify(made)]]);
+  }
+  return made;
 };
 
 /**
@@ -438,7 +485,7 @@ const buildOneCached = async (
   app: PackageImports
 ): Promise<Built> => {
   const locked = lock.packages[key];
-  const { text } = await throughCache(
+  return await throughCacheRetryingStops(
     env,
     await cacheKeyOf("package-build", [
       key,
@@ -450,21 +497,11 @@ const buildOneCached = async (
       taken,
       app,
     ]),
-    async () => {
-      const made = await buildOne(
-        env,
-        stored,
-        runner,
-        lock,
-        target,
-        key,
-        taken,
-        app
-      );
-      return { text: JSON.stringify(made), cache: true };
-    }
+    builtSchema,
+    async () =>
+      await buildOne(env, stored, runner, lock, target, key, taken, app),
+    false
   );
-  return builtSchema.parse(JSON.parse(text));
 };
 
 /** The most times one package is built again in one graph's build, as what other packages take of it grows. */
@@ -698,6 +735,9 @@ const builtPackages = async (
     aliases: {},
     refused: {},
   };
+  const stopped = [...answers.values()].flatMap(({ stoppedAt }) =>
+    stoppedAt === undefined ? [] : [stoppedAt]
+  );
   for (const [key, answer] of answers) {
     const why = failing.get(key);
     // A package that can't load is none of the build's files: they import
@@ -724,6 +764,7 @@ const builtPackages = async (
     chunks: sortedRecord(bundled.chunks),
     aliases: sortedRecord(bundled.aliases),
     refused: sortedRecord(bundled.refused),
+    ...(stopped.length > 0 ? { stoppedAt: Math.min(...stopped) } : {}),
   };
 };
 
@@ -829,8 +870,10 @@ export const buildPackages = async (
     );
   };
   // Cached, the whole graph's build is one read: each package's beneath
-  // it, so a name taken anew builds that package alone again.
+  // it, so a name taken anew builds that package alone again. The App's
+  // own, as it may hold a refusal of a builder's stop.
   const graphKey = await cacheKeyOf("package-graph", [
+    whose,
     graphHash,
     target,
     sortedImports(
@@ -839,16 +882,9 @@ export const buildPackages = async (
       )
     ),
   ]);
-  const made = cached
-    ? await throughCache(env, graphKey, async () => ({
-        text: JSON.stringify(await built()),
-        cache: true,
-      }))
-    : undefined;
-  const { modules, chunks, aliases, refused } =
-    made === undefined
-      ? await built()
-      : bundledSchema.parse(JSON.parse(made.text));
+  const { modules, chunks, aliases, refused } = cached
+    ? await throughCacheRetryingStops(env, graphKey, bundledSchema, built, true)
+    : await built();
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     outboxed(db, {

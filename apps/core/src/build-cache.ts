@@ -168,7 +168,7 @@ const concurrency = 8;
  * without waiting, and a write that fails fails nothing but the next
  * build's hit.
  */
-const keepInCache = (
+export const keepInCache = (
   env: CacheEnv,
   entries: readonly (readonly [key: string, text: string])[]
 ): void => {

@@ -2427,12 +2427,38 @@ const refuseAfter = (
 };
 
 /**
+ * Gives each entry of `starts` that shares its package's one module but
+ * reaches a module with side effects (`reachesEffects`, one its package's
+ * `sideEffects` lists) a module of its own: whether any was.
+ */
+const untied = (
+  starts: Map<string, Start>,
+  reachesEffects: (entry: string) => boolean
+): boolean => {
+  const tied = [...starts].filter(
+    ([entry, start]) => start.free && reachesEffects(entry)
+  );
+  for (const [entry, start] of tied) {
+    starts.set(entry, { ...start, free: false });
+  }
+  return tied.length > 0;
+};
+
+/**
  * The most entries a package's build past the limits builds each alone,
  * once, to tell which are past them on their own: more are refused
  * together, as one build past them. Each such build is no larger than
  * the one that failed, all within the one call.
  */
 const maxAlone = 3;
+
+/**
+ * The file of entry `entry`, refused (`why`), that another package's
+ * `require()` of it calls: it fails as Node's does for a module that
+ * isn't there (`MODULE_NOT_FOUND`), saying why, when called.
+ */
+const unbuiltRequire = (entry: string, why: readonly string[]): string =>
+  `function unbuilt() { throw Object.assign(new Error(${quoted(`Cannot find module '${entry}': ${why.join(" ")}`)}), { code: "MODULE_NOT_FOUND" }); }\nexport { unbuilt as ${quoted(packageExportName(entry, requireName))} };`;
 
 /**
  * The answer of package `own`'s build that made `output`: its files, each
@@ -2510,6 +2536,22 @@ const answerOf = async (
       imports: {},
     };
   }
+  // An entry refused where only other packages' `require()`s take it:
+  // a file whose require fails as it is called, as a module that isn't
+  // installed does, so a require inside a `try` falls back as in Node.
+  const unbuilt = new Set<string>();
+  for (const [entry, why] of Object.entries(refusals)) {
+    const file = files.get(entry);
+    const names = [...(wanted.get(entry) ?? [])];
+    if (
+      file !== undefined &&
+      names.length > 0 &&
+      names.every((name) => name === requireName)
+    ) {
+      chunks[file] = unbuiltRequire(entry, why);
+      unbuilt.add(entry);
+    }
+  }
   const modules = byKey(
     Object.keys(app).map((entry) => [entry, entry] as const)
   )
@@ -2550,7 +2592,9 @@ const answerOf = async (
         })
       )
     ),
-    refused: Object.fromEntries(byKey(Object.entries(refusals))),
+    refused: Object.fromEntries(
+      byKey(Object.entries(refusals)).filter(([entry]) => !unbuilt.has(entry))
+    ),
     imports: Object.fromEntries(
       byKey(imports).map(([at, entries]) => [
         at,
@@ -2810,6 +2854,13 @@ export const buildPackage = async (
     try {
       // oxlint-disable-next-line no-await-in-loop -- built again only for what the last build said
       output = await attempt(starts);
+      // An entry that shares its package's one module but reaches a
+      // module with side effects gets a module of its own, built again
+      // within the same count: that module then runs only where the entry
+      // is imported.
+      if (attempts < maxAttempts && untied(starts, reachesEffects)) {
+        output = undefined;
+      }
     } catch (error) {
       const messages = failedWith(error);
       const again =
@@ -2844,34 +2895,6 @@ export const buildPackage = async (
           await begin(entry);
         }
       }
-    }
-  }
-  // An entry that shares its package's one module but reaches a module
-  // with side effects (one its package's `sideEffects` lists) gets a
-  // module of its own, built again once: that module then runs only where
-  // the entry is imported.
-  const tied = [...starts].filter(
-    ([entry, start]) =>
-      output !== undefined && start.free && reachesEffects(entry)
-  );
-  if (tied.length > 0) {
-    for (const [entry, start] of tied) {
-      starts.set(entry, { ...start, free: false });
-    }
-    try {
-      output = await attempt(starts);
-    } catch (error) {
-      refuseAfter(
-        new Map(),
-        failedWith(error),
-        starts,
-        refusals,
-        (entry, said) =>
-          said === undefined
-            ? [tooLargeSentence(own.name)]
-            : refusalOf(entry, said)
-      );
-      output = undefined;
     }
   }
   const stopped = await settled();
