@@ -33,7 +33,7 @@ import sdkModules from "#connector-sdk";
 import { assertNoBindings } from "../authority.ts";
 import { buildConnector } from "../connector.ts";
 import type { ConnectorBuild } from "../connector.ts";
-import { buildLock } from "./build.ts";
+import { buildPackage } from "./build.ts";
 import type { PackageTarget } from "./build.ts";
 import { startedEsbuild } from "./esbuild.ts";
 import esbuildWasm from "./esbuild.wasm";
@@ -43,7 +43,7 @@ import { packageTypesOf } from "./types.ts";
 
 /**
  * Writes the next piece of a file of the build, at most `chunkBytes`: an
- * entry's module, by the entry, or a chunk the entries share, by its file.
+ * entry's module, by the entry, or a file of the package, by its file.
  */
 type WriteChunk = (file: string, chunk: Uint8Array) => Promise<unknown>;
 
@@ -61,7 +61,6 @@ export default class PackageBuilder extends WorkerEntrypoint {
     key: string,
     size: number,
     read: ChunkRead,
-    names: string[],
     begin: (blob: StoredBlob) => Promise<unknown>,
     write: (piece: Uint8Array) => Promise<unknown>
   ): Promise<PackageStoreAnswer> {
@@ -70,7 +69,6 @@ export default class PackageBuilder extends WorkerEntrypoint {
     return await storeTarball(
       key,
       await readWhole(read, key, size),
-      names,
       begin,
       write
     );
@@ -96,10 +94,11 @@ export default class PackageBuilder extends WorkerEntrypoint {
   }
 
   /**
-   * Builds each entry of `lock` the App imports, down to what it takes of
-   * it (build.ts), from each package as stored (`stored`), read through
-   * `read`; each file of the build written back through `write`, a piece
-   * at a time, so the answer's modules and chunks are empty.
+   * Builds package version `key` of `lock`, each entry down to what is
+   * taken of it (`taken`; `app`, what the App's own code takes), from the
+   * package as stored (`stored`), read through `read` (build.ts); each
+   * file of the build written back through `write`, a piece at a time,
+   * so the answer's modules and chunks are empty.
    */
   async build(
     lock: GraspLock,
@@ -107,15 +106,19 @@ export default class PackageBuilder extends WorkerEntrypoint {
     read: StoredRead,
     write: WriteChunk,
     target: PackageTarget,
-    imports: PackageImports
+    key: string,
+    taken: PackageImports,
+    app: PackageImports
   ): Promise<PackageBuildAnswer> {
     assertNoBindings(this.env, this.ctx.props, "The package builder");
-    const answer = await buildLock(
+    const answer = await buildPackage(
       lock,
       stored,
       read,
       target,
-      imports,
+      key,
+      taken,
+      app,
       esbuildWasm
     );
     if (!answer.ok) {
@@ -141,7 +144,7 @@ export default class PackageBuilder extends WorkerEntrypoint {
       modules: await written(answer.modules),
       chunks: await written(answer.chunks),
       refused: answer.refused,
-      commonJs: answer.commonJs,
+      imports: answer.imports,
     };
   }
 

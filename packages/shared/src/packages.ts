@@ -329,12 +329,12 @@ export const packageLimits = {
    */
   indexBytes: 4 * 1024 * 1024,
   /**
-   * The index text one build call reads together, of the packages it has
-   * reached, as each index inflates to: the largest graphs measured reach
-   * 3 to 4 MB. Parsed, an index takes about twice its text in heap
-   * (@mui/icons-material: 2.3 MB of text, 5.1 MB parsed). Past
-   * it, what the call hasn't built is refused as packages too large
-   * together (`tooLargeSentence`).
+   * The index text one call reads together, of the packages it reaches,
+   * as each index inflates to: what the type check reads of a graph's
+   * packages (the compiler's `packages/types.ts`; past it they are typed
+   * loosely). The largest graphs measured reach 3 to 4 MB; parsed, an
+   * index takes about twice its text in heap (@mui/icons-material: 2.3 MB
+   * of text, 5.1 MB parsed). A build reads one package's alone.
    */
   buildIndexBytes: 8 * 1024 * 1024,
   /**
@@ -351,35 +351,35 @@ export const packageLimits = {
    * What one build may load, in modules and in bytes of code, counted as
    * esbuild asks for each: esbuild parses every module a build reaches,
    * kept or not, in memory that grows with each module and each byte. A
-   * build is a group of the entries the App imports that share packages,
-   * the code they share loaded once; a group past these is refused, never
-   * built as copies, and an entry past them on its own refused alone.
-   * Counted by Cloudflare in the builder's Dynamic Worker (PR #3026), a
-   * group at both limits counts 90 to 92 MB alone, and 140 to 148 MB
-   * when the builder still held a graph's every package beside it. Code costs about 12 MB a MB, modules 2 to 6 MB a hundred
-   * up to 1,500 and more past it. Within them, one copy each: ag-grid with
-   * MUI and its icons, and MUI with recharts and date-fns (1,011 modules,
-   * 2.9 MB). lucide-react taken whole (1,862 modules) is refused.
+   * build is one package version, its dependencies left to their own
+   * builds, so these bound one package, never the set an App uses: past
+   * them it is refused on its own (`tooLargeSentence`). Counted by
+   * Cloudflare in the builder's Dynamic Worker under pressure, 1,250
+   * modules of 3 MB need 90 to 92 MB, and ag-grid's one 2.5 MB file 97 to
+   * 123 MB; one file costs about 22 MB of esbuild's memory a MB, many
+   * small ones about 12. lucide-react taken whole (1,862 modules) is
+   * refused; taken by name, its icons are a few modules.
    */
   buildModules: 1250,
   buildBytes: 3 * 1024 * 1024,
 } as const;
 
-/** What to do instead of a package, or a set of them, too large for an App. */
+/** What to do instead of a package too large for an App. */
 const smallerPackage = "Choose a smaller package, or one that does less.";
 
 /**
- * Why package `name` can't be used as the App's packages stand: it is too
- * large on its own (`alone`), or the App's packages are together. Core
- * says it of a graph past a limit, the package builder of a group of
- * entries too large together; both pass it on as it is.
+ * Why package `name` can't be used in an App: one of its own builds, or
+ * one of the packages it brings, takes more than a build may
+ * (`packageLimits`). Core says it of a package past a limit as it is
+ * stored or built, the package builder of an entry past one; both pass
+ * it on as it is.
  */
-export const tooLargeSentence = (name: string, alone: boolean): string =>
-  `${alone ? `${name} is too large to use in an App.` : `${name} can't be added: the App's packages are too large together.`} ${smallerPackage}`;
+export const tooLargeSentence = (name: string): string =>
+  `${name} is too large to use in an App. ${smallerPackage}`;
 
 /** Whether `text` is a `tooLargeSentence`, of any package. */
 export const isTooLargeSentence = (text: string): boolean =>
-  /^\S+ (?:is too large to use in an App\.|can't be added: the App's packages are too large together\.) Choose a smaller package, or one that does less\.$/u.test(
+  /^\S+ is too large to use in an App\. Choose a smaller package, or one that does less\.$/u.test(
     text
   );
 
@@ -613,15 +613,25 @@ export const moduleExportNameOf = (node: unknown): string | undefined => {
 };
 
 /**
- * What the file of a chunk the builder splits off starts with: code two
- * or more entries share, or that one loads only as it runs (`import()`),
- * named for a hash of its content. No entry's file can start with it, as
- * no entry does.
+ * What a package build's files start with: its one module
+ * (`packageFileOf`), and the chunks it loads only as it runs
+ * (`import()`), named for a hash of their content. No entry's file can
+ * start with it, as no entry does.
  */
 export const packageChunkPrefix = "~";
 
-/** A chunk's file: its prefix, esbuild's hash of its content, `.js`. */
+/** A package build's file: its prefix, a hash, `.js`. */
 const packageChunkSchema = z.string().regex(/^~[A-Z0-9]{1,32}\.js$/u);
+
+/**
+ * The file of package version `key`'s one module (`name@version`), the
+ * same in every build of it: `~P` and the first 16 hex digits, upper
+ * case, of the key's SHA-256. Other packages' modules import it by it.
+ */
+export const packageFileOf = async (key: string): Promise<string> => {
+  const hash = await sha256Hex(key);
+  return `${packageChunkPrefix}P${hash.slice(0, 16).toUpperCase()}.js`;
+};
 
 /**
  * Where a stored package version's index is in its blob (`at`, `length`
@@ -692,11 +702,16 @@ export const packageStoreAnswerSchema = z.discriminatedUnion("ok", [
 export type PackageStoreAnswer = z.infer<typeof packageStoreAnswerSchema>;
 
 /**
- * What the builder answers a build with: each entry's module and the
- * chunks they share, which import each other by file (`./<file>`, an
- * entry's its `packageFileName`), and why each entry that doesn't build
- * for its target doesn't; or the stored packages it read back other than
- * they were stored (`corrupt`), of which it used nothing.
+ * What the builder answers a build of one package version with: its
+ * files (`chunks`: its one module, `packageFileOf` its key, and the
+ * chunks it loads as it runs), which import each other and the other
+ * packages' modules by file (`./<file>`); the module of each of its
+ * entries the App imports (`modules`), which re-exports what the App
+ * takes of it from that one module; why each entry that doesn't build
+ * for its target doesn't; and what it takes of each package it imports
+ * (`imports`, by package key), which that package's build is to give.
+ * Or the stored packages it read back other than they were stored
+ * (`corrupt`), of which it used nothing.
  */
 export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
   z.strictObject({
@@ -704,8 +719,10 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
     modules: z.record(packageEntrySchema, z.string()),
     chunks: z.record(packageChunkSchema, z.string()),
     refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
-    /** The entries whose module stands in for a CommonJS one: its `"*"` export is the entry's namespace. */
-    commonJs: z.array(packageEntrySchema),
+    imports: z.record(
+      z.string().max(512),
+      z.record(packageEntrySchema, z.array(z.string()))
+    ),
   }),
   z.strictObject({
     ok: z.literal(false),
