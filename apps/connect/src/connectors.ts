@@ -44,8 +44,12 @@ export const releaseOf = async ({
   return `${manifest.name}+${hash.slice(0, 16)}`;
 };
 
-/** Each connector's release, as `nativeRelease` derives it, once. */
-const releases = new Map<NativeConnector, Promise<string>>();
+/**
+ * Each connector's release, as `nativeRelease` derived it: the release
+ * itself, never a promise of it, which would be the request's that made
+ * it (no-shared-io).
+ */
+const releases = new Map<NativeConnector, string>();
 
 /**
  * Which build of a connector this is: `name+<hash>`, the hash the first
@@ -57,12 +61,13 @@ const releases = new Map<NativeConnector, Promise<string>>();
 export const nativeRelease = async (
   connector: NativeConnector
 ): Promise<string> => {
-  let release = releases.get(connector);
-  if (release === undefined) {
-    release = releaseOf(connector);
-    releases.set(connector, release);
+  const kept = releases.get(connector);
+  if (kept !== undefined) {
+    return kept;
   }
-  return await release;
+  const release = await releaseOf(connector);
+  releases.set(connector, release);
+  return release;
 };
 
 /**

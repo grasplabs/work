@@ -80,6 +80,10 @@
  *
  * object-own-env: a Durable Object of core's uses its own env, never the
  * runtime's shared one or a copy (object-own-env.ts).
+ *
+ * no-shared-io: Worker code keeps no promise, stream, stub, response or
+ * abort controller in module scope, which every request and object of an
+ * isolate shares (no-shared-io.ts).
  */
 import shadcnLint from "@shadcn/lint";
 
@@ -92,6 +96,7 @@ import {
 } from "./layout-style.ts";
 import type { StyleContext, StyleNode } from "./layout-style.ts";
 import { findScrollbar } from "./no-scrollbars.ts";
+import { noSharedIo } from "./no-shared-io.ts";
 import { objectOwnEnv } from "./object-own-env.ts";
 import { findOldProductName } from "./old-product-name.ts";
 import { durationMs, findSlowClass, LIMIT_MS } from "./slow-motion.ts";
@@ -1019,6 +1024,7 @@ export default {
     "no-class-strings": noClassStrings,
     "no-unexplained-json": noUnexplainedJson,
     "object-own-env": objectOwnEnv,
+    "no-shared-io": noSharedIo,
     "admin-deployer-boundary": adminDeployerBoundary,
   },
 };
