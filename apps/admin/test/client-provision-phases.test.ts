@@ -1,3 +1,4 @@
+import { operationPhases } from "@grasp-os/shared/deployer/hosting";
 import { env } from "cloudflare:workers";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -6,7 +7,6 @@ import { z } from "zod";
 import { auditEvents, clientProvisions, clients } from "../src/db/schema.ts";
 import { rotateClientSecrets } from "../src/deploy/rotation.ts";
 import {
-  operationPhases,
   runClientProvision,
   runOperationPhase,
   startClientRelease,

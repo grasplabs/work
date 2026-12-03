@@ -1549,10 +1549,6 @@ describe("erasing a person", () => {
     const { theirs, others, theirSecret, otherSecret, roster } =
       await onTheList(String(person.person.email));
     const before = await sessionWith(theirSecret, String(person.person.email));
-    await onList(
-      "INSERT INTO interview_settings (person, mark, interviewer, locale) VALUES (?, 'what they heard', 'stephen', 'en')",
-      theirs
-    );
     // A reminder to them, still to go, as the onboarding queues one.
     const queue = async (id: string): Promise<void> => {
       await onList(
@@ -1579,13 +1575,6 @@ describe("erasing a person", () => {
 
     await admin.api.members.erase(person.userId, String(person.person.name));
 
-    const settingsOf = async (id: string) => {
-      const rows = await onList(
-        "SELECT person FROM interview_settings WHERE person = ?",
-        id
-      );
-      return rows.length;
-    };
     const listed = async (id: string) => {
       const rows = await onList("SELECT id FROM people WHERE id = ?", id);
       return rows.length;
@@ -1609,7 +1598,6 @@ describe("erasing a person", () => {
       // Their old link opens nothing any more, so nothing new is saved.
       after: await sessionWith(theirSecret, String(person.person.email)),
       other: await sessionWith(otherSecret, roster.people[1]?.email ?? ""),
-      theirSettings: await settingsOf(theirs),
       theirEntry: await listed(theirs),
       otherEntry: await listed(others),
       theirMail: await queuedFor(theirs),
@@ -1620,7 +1608,6 @@ describe("erasing a person", () => {
       before: "open",
       after: "interview.link_invalid",
       other: "open",
-      theirSettings: 0,
       // Their entry is the company's: it stays, for an admin to remove.
       theirEntry: 1,
       otherEntry: 1,
@@ -3196,10 +3183,6 @@ describe("erasing a person", () => {
     const { theirs, theirSecret } = await onTheList(
       String(person.person.email)
     );
-    await onList(
-      "INSERT INTO interview_settings (person, mark, interviewer, locale) VALUES (?, 'what they heard', 'stephen', 'en')",
-      theirs
-    );
     // A link sent to the entry again as the erasure ran: after it was
     // asked for, to the address that was still theirs.
     await onList(
@@ -3213,17 +3196,11 @@ describe("erasing a person", () => {
       String(person.person.name)
     );
 
-    const settings = await onList(
-      "SELECT person FROM interview_settings WHERE person = ?",
-      theirs
-    );
     expect({
       interview: erased.areas.find(({ area }) => area === "interview")?.state,
-      settings: settings.length,
       link: await sessionWith(theirSecret, String(person.person.email)),
     }).toStrictEqual({
       interview: "complete",
-      settings: 0,
       link: "interview.link_invalid",
     });
   });

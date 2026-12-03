@@ -3,8 +3,8 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { switchAlertChannelFn } from "../src/admin/deployer-acts.ts";
 import { deliverAlerts } from "../src/alerts/alert.ts";
-import { switchAlertChannelFn } from "../src/alerts/functions.ts";
 import {
   alertChannels,
   alerts,
@@ -302,7 +302,7 @@ describe("changes to Stable, by one staff member", () => {
     await moveStable(first);
     const second = await onBeta("feat(chat): second");
     const third = await onBeta("feat(chat): third");
-    const other = { email: "other@grasp.test", sub: "sub-other" };
+    const other = { email: "other@grasp.test" };
 
     const refusals = await Promise.all([
       refusalOf(

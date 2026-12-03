@@ -31,6 +31,7 @@ import type {
   SourceRef,
 } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { questionVectorMs } from "../src/embedder.ts";
 import { soleReadersOf } from "./brain-next-sole-readers.ts";
 import { mockIdp } from "./idp.ts";
 import { noProducers } from "./no-producers.ts";
@@ -181,39 +182,58 @@ describe("recall by meaning, through core", () => {
   /**
    * What core recalls for `asked`, as the person, and what it logged. On a
    * clock that stands still, core's too (its objects run in the tests'
-   * isolate), unless the recall must wait out its limit (`waitsOut`): the
-   * question's vector and the person's use of memories are each waited for
-   * at most `questionVectorMs`, and on a busy runner a working embedder or
-   * Workspace took longer, so the recall went without them. One that
-   * waits out its limit waits out their use of memories alongside, on the
-   * real clock: whether their Workspace answered in time is the runner's
-   * pace, so its warning is left out of what it logged.
+   * isolate): the question's vector and the person's use of memories are
+   * each waited for at most `questionVectorMs`, and on a busy runner a
+   * working embedder or Workspace took longer, so the recall went without
+   * them. Once `runsOut` settles (a wait the recall can't end itself has
+   * begun), the clock goes on by that limit and no further, so the recall
+   * answers only if it waits no longer. Its use of memories, waited for
+   * alongside, may have run out with it, as the Workspace's pace decides,
+   * so that warning is left out of what it logged. A recall that must wait
+   * out its limit on the real clock (`waitsOut`, an embedder held until the
+   * test mends it) leaves it out too.
    */
-  const recalled = async (asked: string, { waitsOut = false } = {}) => {
+  const recalled = async (
+    asked: string,
+    {
+      waitsOut = false,
+      runsOut,
+      asOf,
+    }: { waitsOut?: boolean; runsOut?: Promise<unknown>; asOf?: Date } = {}
+  ) => {
     if (!waitsOut) {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     }
     try {
-      const { value, warned } = await warnedOf(
+      const recall = warnedOf(
         async () =>
           await recallAs(env, personId, {
             personal: true,
             question: asked,
             budget: { tokens: recallBudgetMax },
+            ...(asOf === undefined ? {} : { asOf }),
           })
       );
+      if (runsOut !== undefined) {
+        // The limit, and not a moment more: on a clock that moves no
+        // further, the recall answers only if it waits for nothing past it.
+        await runsOut;
+        await vi.advanceTimersByTimeAsync(questionVectorMs);
+      }
+      const { value, warned } = await recall;
       return {
         value,
-        warned: waitsOut
-          ? warned.filter(
-              (each) =>
-                !(
-                  typeof each === "object" &&
-                  each !== null &&
-                  Reflect.get(each, "event") === withoutUse
-                )
-            )
-          : warned,
+        warned:
+          waitsOut || runsOut !== undefined
+            ? warned.filter(
+                (each) =>
+                  !(
+                    typeof each === "object" &&
+                    each !== null &&
+                    Reflect.get(each, "event") === withoutUse
+                  )
+              )
+            : warned,
       };
     } finally {
       vi.useRealTimers();
@@ -446,21 +466,25 @@ describe("recall by meaning, through core", () => {
         // Core now knows they are missing, and looks at the bucket first.
         await recalled(withWords);
       }
-      // A bucket that is down, or one that never answers.
+      // A bucket that is down, or one that never answers: asked, it says so.
+      const lookedAt = Promise.withResolvers<true>();
       const broken = {
-        head: async (): Promise<never> =>
-          bucket === "throws"
+        head: async (): Promise<never> => {
+          lookedAt.resolve(true);
+          return bucket === "throws"
             ? await Promise.reject(new Error("The bucket is down"))
-            : await Promise.withResolvers<never>().promise,
+            : await Promise.withResolvers<never>().promise;
+        },
       };
       Reflect.set(env, "MODEL_FILES", broken);
       const askedBefore = calls.length;
-      const startedAt = Date.now();
       try {
-        const { value, warned } = await recalled(withWords, {
-          waitsOut: bucket === "hangs",
-        });
-        const tookMs = Date.now() - startedAt;
+        // The bucket that hangs never answers: the recall answers once the
+        // question's limit is over from the look's start, not later.
+        const { value, warned } = await recalled(
+          withWords,
+          bucket === "hangs" ? { runsOut: lookedAt.promise } : {}
+        );
         Reflect.set(env, "MODEL_FILES", files);
         await questions().breakAs(null);
         const byWords = await withoutMeaning(withWords);
@@ -471,12 +495,10 @@ describe("recall by meaning, through core", () => {
           asked: calls
             .slice(askedBefore)
             .filter(({ texts }) => texts.includes(withWords)).length,
-          inTime: tookMs < 2000,
         }).toStrictEqual({
           pack: byWords,
           warned: [{ event: "brain.recall.without_meaning", reason }],
           asked,
-          inTime: true,
         });
       } finally {
         Reflect.set(env, "MODEL_FILES", files);
@@ -489,23 +511,14 @@ describe("recall by meaning, through core", () => {
   );
 
   it("asks the question embedder nothing as of a moment, and logs nothing", async () => {
-    // Held: a call would wait for the deadline and log it.
-    await questions().breakAs("held");
+    // A working embedder, on the clock that stands still: a call would show in
+    // `asked`, and the person's use of memories is read whatever the runner.
     const before = calls.length;
 
-    const { value, warned } = await warnedOf(
-      async () =>
-        await recallAs(env, personId, {
-          personal: true,
-          question: withWords,
-          budget: { tokens: recallBudgetMax },
-          asOf: new Date(),
-        })
-    );
+    const { value, warned } = await recalled(withWords, { asOf: new Date() });
     const asked = calls
       .slice(before)
       .filter(({ texts }) => texts.includes(withWords)).length;
-    await questions().breakAs(null);
 
     expect({
       asked,

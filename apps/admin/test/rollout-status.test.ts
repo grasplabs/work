@@ -1,3 +1,4 @@
+import type { ChannelProgress } from "@grasp-os/shared/deployer/rollout";
 import { env } from "cloudflare:workers";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -17,7 +18,6 @@ import {
 import { importFailures } from "../src/releases/queries.ts";
 import { setMaintenanceWindow } from "../src/rollout/channels.ts";
 import { channelsProgress } from "../src/rollout/progress.ts";
-import type { ChannelProgress } from "../src/rollout/progress.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { promote, releaseToEdge } from "./edge.ts";

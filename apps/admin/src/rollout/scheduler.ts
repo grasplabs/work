@@ -4,7 +4,7 @@
  * as each channel's rollout orders it (src/rollout/plan.ts). Nothing else
  * deploys a release. It runs on the admin's cron every minute
  * (src/server.ts), after an import, and after each staff change
- * (src/rollout/functions.ts). `runRolloutPass` is also the hook an
+ * (src/actors.ts). `runRolloutPass` is also the hook an
  * organization's run calls as it ends, to refill the slot it frees at
  * once (src/rollout/org-rollout.ts). The cron is then a safety net: each
  * minute it settles runs that ended without saying so, and starts what
@@ -31,11 +31,13 @@
 import "@tanstack/react-start/server-only";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type { Rollout } from "@grasp-os/shared/deployer/rollout";
 import { log } from "@grasp-os/shared/log";
 import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { alert } from "../alerts/alert.ts";
+import { clientDomain } from "../client-domain.ts";
 import { adminDatabase, auditIfChanged } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { withLease } from "../db/lease.ts";
@@ -50,7 +52,6 @@ import {
   clients,
   rollouts,
 } from "../db/schema.ts";
-import { clientDomain } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { platformCodes, rateLimitedPrefix } from "../failure-kind.ts";
 import { notifyChange } from "../live.ts";
@@ -73,7 +74,6 @@ import type {
   Organization,
   PassFacts,
   PassPlan,
-  Rollout,
   RolloutCounts,
 } from "./plan.ts";
 import { desiredShared } from "./shared-secrets.ts";

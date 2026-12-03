@@ -423,6 +423,13 @@ export default defineConfig({
         rules: { "grasp/object-own-env": "error" },
       },
       {
+        // The admin's side reaches the deploy pipeline only through its
+        // interface (apps/admin/src/deployer.ts) and the contract
+        // (@grasp-os/shared/deployer), so the pipeline can move out whole.
+        files: ["apps/admin/src/**"],
+        rules: { "grasp/admin-deployer-boundary": "error" },
+      },
+      {
         // Core's imports: RpcTarget only through the bounded base, and the
         // Brain's only as the patterns above allow.
         files: ["apps/core/src/**"],

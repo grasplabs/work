@@ -13,58 +13,36 @@
  */
 import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
+import { teamsBotSchema } from "@grasp-os/shared/deployer/organizations";
+import type {
+  SettingsErrorCode,
+  StaffWindow,
+  SealedSecretName,
+  SealedSecretInput,
+  SignInInput,
+  StaffWindowInput,
+  TeamsBotInput,
+} from "@grasp-os/shared/deployer/organizations";
+import {
+  adminUnreachable,
+  clientSignInSchema,
+} from "@grasp-os/shared/deployer/sign-in";
 import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients, clientSealedSecrets } from "../db/schema.ts";
-import {
-  MissingStoreSecretError,
-  signInApps,
-  storeSecret,
-} from "../deploy/context.ts";
+import { signInApps } from "../deploy/context.ts";
 import {
   missingSignInApp,
   staffWindowMaxDays,
   staffWindowOf,
 } from "../deploy/core-config.ts";
-import type { StaffWindow } from "../deploy/core-config.ts";
 import { sealSecret } from "../deploy/sealed-secrets.ts";
-import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
 import { keyedHash } from "../deploy/upload.ts";
-import { adminUnreachable, clientSignInSchema } from "./sign-in-schema.ts";
-import { teamsBotSchema } from "./teams-bot.ts";
-
-/** Why staff's change to a client's settings was refused, as the page words it. */
-export const settingsErrorCodes = [
-  /** No such client. */
-  "unknown_client",
-  /** The sign-in isn't one: no IdP, a domain or email that isn't one. */
-  "sign_in_invalid",
-  /** The sign-in names no first admin, or one whose email isn't in its domains. */
-  adminUnreachable,
-  /** The sign-in names an IdP the admin has no OAuth app id for (ENTRA_CLIENT_ID, GOOGLE_CLIENT_ID). */
-  "sign_in_app_missing",
-  /** The client isn't active, so there's nothing live to apply settings to. */
-  "not_active",
-  /** The client's Workers don't run one release the admin made live. */
-  "nothing_deployed",
-  /** Another runner (provisioning, a deploy) has the client. */
-  "client_busy",
-  /** Secrets Store has no `CLIENT_KEY` to fingerprint a sign-in's admins, or seal a secret, with. */
-  "store_secret_missing",
-  /** A secret to seal isn't one: empty, with spaces in it, or too long. */
-  "secret_invalid",
-  /** A Teams bot that isn't one: an app id or tenant that isn't a GUID, or no expiry day. */
-  "teams_bot_invalid",
-  /** A staff window can't be opened: the client has no sign-in for core to keep it in. */
-  "staff_window_unavailable",
-  /** A staff window that isn't one: not 1 to 7 days, or another scope. */
-  "staff_window_invalid",
-] as const;
-export type SettingsErrorCode = (typeof settingsErrorCodes)[number];
+import { MissingStoreSecretError, storeSecret } from "../secrets-store.ts";
 
 export class SettingsError extends Error {
   readonly code: SettingsErrorCode;
@@ -75,17 +53,6 @@ export class SettingsError extends Error {
     this.code = code;
   }
 }
-
-const clientIdSchema = z.string().min(1);
-
-/**
- * A sign-in as the page sends it, checked here rather than by the server
- * function's validator, so a refusal comes back as its code.
- */
-export const signInInputSchema = z.object({
-  clientId: clientIdSchema,
-  signIn: z.unknown(),
-});
 
 /** Throws `unknown_client` unless the admin has client `clientId`. */
 const assertClient = async (
@@ -155,10 +122,10 @@ const clientKey = async (env: Env): Promise<string | null> => {
 export const setSignIn = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof signInInputSchema>
+  input: SignInInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, signIn } = signInInputSchema.parse(input);
+  const { clientId, signIn } = input;
   const parsed = clientSignInSchema.safeParse(signIn);
   if (!parsed.success) {
     const unreachable = parsed.error.issues.some(
@@ -226,17 +193,6 @@ export const setSignIn = async (
     }
   );
 };
-
-/**
- * A secret to seal as the page sends it: its value checked here rather
- * than by the server function's validator, so a refusal comes back as its
- * code and never carries the value back with it.
- */
-export const sealedSecretInputSchema = z.object({
-  clientId: clientIdSchema,
-  name: z.enum(clientSealedSecrets.name.enumValues),
-  value: z.unknown(),
-});
 
 /**
  * A secret's value: printable ASCII without spaces, as Entra's client
@@ -343,10 +299,10 @@ const writeSealed = async (
 export const setSealedSecret = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof sealedSecretInputSchema>
+  input: SealedSecretInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, name, value } = sealedSecretInputSchema.parse(input);
+  const { clientId, name, value } = input;
   const trimmed = typeof value === "string" ? value.trim() : "";
   if (!isSecretOf(name, trimmed)) {
     throw new SettingsError(
@@ -376,16 +332,6 @@ export const setSealedSecret = async (
 };
 
 /**
- * A Teams bot as the page sends it, checked here rather than by the
- * server function's validator, so a refusal comes back as its code. Null
- * takes the bot away.
- */
-export const teamsBotInputSchema = z.object({
-  clientId: clientIdSchema,
-  bot: z.unknown(),
-});
-
-/**
  * Sets client `clientId`'s Teams bot (src/clients/teams-bot.ts), or takes
  * it away with null, as `staff`: audited (`client.teams_bot`, with the
  * bot's app id, tenant and secret's expiry, none of them secret) and
@@ -398,10 +344,10 @@ export const teamsBotInputSchema = z.object({
 export const setTeamsBot = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof teamsBotInputSchema>
+  input: TeamsBotInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, bot } = teamsBotInputSchema.parse(input);
+  const { clientId, bot } = input;
   const parsed = bot === null ? null : teamsBotSchema.safeParse(bot);
   if (parsed !== null && !parsed.success) {
     throw new SettingsError(
@@ -445,17 +391,6 @@ export const setTeamsBot = async (
   );
 };
 
-/**
- * A staff window as the page asks for it: how many days from now, at most
- * seven, and what it lets Grasp's staff reach (the onboarding alone,
- * unless staff ask for everything).
- */
-export const staffWindowInputSchema = z.object({
-  clientId: clientIdSchema,
-  days: z.unknown(),
-  scope: z.unknown().optional(),
-});
-
 const staffWindowAskSchema = z.object({
   days: z.int().min(1).max(staffWindowMaxDays),
   scope: z.enum(["full", "onboarding"]).default("onboarding"),
@@ -475,11 +410,11 @@ const staffWindowAskSchema = z.object({
 export const openStaffWindow = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof staffWindowInputSchema>,
+  input: StaffWindowInput,
   now: Date = new Date()
 ): Promise<StaffWindow> => {
   const db = adminDatabase(env.DB);
-  const { clientId, ...ask } = staffWindowInputSchema.parse(input);
+  const { clientId, ...ask } = input;
   const asked = staffWindowAskSchema.safeParse(ask);
   if (!asked.success) {
     throw new SettingsError(
@@ -540,10 +475,9 @@ export const openStaffWindow = async (
 export const closeStaffWindow = async (
   env: Env,
   staff: Staff,
-  input: { clientId: string }
+  { clientId }: { clientId: string }
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const clientId = clientIdSchema.parse(input.clientId);
   await assertClient(db, clientId);
   const now = new Date();
   return await actIfChanged(

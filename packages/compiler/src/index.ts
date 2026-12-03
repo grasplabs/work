@@ -177,8 +177,8 @@ export const platformCodeReadMs = 10_000;
  * A read of platform code from the assets, shared by the builds that ask
  * for it while it runs, by assets binding and then by what is read and
  * its release's version, so builds that start together hold one copy,
- * for as long as a read may take (`sharedRun`): one whose request was
- * cancelled holds no other. With `keep`, what was read stays for the
+ * for as long as a read may take (`sharedRun`), which keeps it past a
+ * request cancelled under it. With `keep`, what was read stays for the
  * isolate's life (only a read that worked); without, it goes once read.
  * With `turns`, it runs in turn with the other reads of those (`inTurn`).
  */

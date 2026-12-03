@@ -68,12 +68,15 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
+import { adminCaller } from "../clients/admin-call.ts";
 import { clientAdmins } from "../clients/admin.ts";
 import type { AdminReadOptions } from "../clients/admin.ts";
+import { directoryOf } from "../clients/directory.ts";
 import { audit, adminDatabase } from "../db/act.ts";
 import { boundedText } from "../request-body.ts";
 import { appsAsked } from "./integrations-asked.ts";
+import { pipelineRead } from "./pipeline-read.ts";
 import { organizationsOf } from "./views.ts";
 
 /** Where the admin's MCP is served. */
@@ -152,13 +155,21 @@ export interface AdminMcpOptions {
 const viewsNow = async (
   env: Env,
   staff: Staff,
+  token: string,
   reads: AdminReadOptions | undefined
 ): Promise<{
   views: AdminView[];
   apps: AskedApp[];
   unanswered: number;
 }> => {
-  const admins = await clientAdmins(env, staff, reads);
+  const rows = await pipelineRead(env, token, { kind: "grid" });
+  const admins = await clientAdmins(
+    env,
+    staff,
+    rows,
+    await adminCaller(env, await directoryOf(env)),
+    reads
+  );
   const organizations = organizationsOf(admins);
   const views = organizations.flatMap(({ view }) =>
     view === null ? [] : [view]
@@ -196,6 +207,7 @@ const withUnanswered = (
 const serverFor = (
   env: Env,
   staff: Staff,
+  token: string,
   options: AdminMcpOptions
 ): McpServer => {
   const mcp = new McpServer(
@@ -235,6 +247,7 @@ const serverFor = (
     const { views, apps, unanswered } = await viewsNow(
       env,
       staff,
+      token,
       options.reads
     );
     const today = options.today?.() ?? new Date().toISOString().slice(0, 10);
@@ -291,6 +304,7 @@ const callsTool = (body: unknown): boolean =>
 export const adminMcp = async (
   request: Request,
   staff: Staff,
+  token: string,
   env: Env,
   options: AdminMcpOptions = {}
 ): Promise<Response> => {
@@ -329,6 +343,6 @@ export const adminMcp = async (
     enableJsonResponse: true,
   });
   // One server and transport per request: nothing outlives it.
-  await serverFor(env, staff, options).connect(transport);
+  await serverFor(env, staff, token, options).connect(transport);
   return await transport.handleRequest(request, { parsedBody: read.body });
 };

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { fetchOrganizationTrail } from "../src/admin/trail.ts";
+import { fetchOrganizationTrail } from "../src/admin/deployer-reads.ts";
 import { act, adminDatabase } from "../src/db/act.ts";
 import { clients } from "../src/db/schema.ts";
 import { mockAccess } from "./access.ts";
@@ -13,7 +13,7 @@ import { callServerFn } from "./pages.ts";
 mockAccess();
 
 const db = adminDatabase(env.DB);
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const staff = { email: "ops@grasp.test" };
 
 /** A client staff added at `at`. */
 const added = async (at: Date): Promise<string> => {

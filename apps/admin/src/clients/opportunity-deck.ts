@@ -31,7 +31,7 @@ import type {
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { adminCallOf } from "./admin-call.ts";
 
 /** How long the company's core may take: an ask is only owed, a read only read. */

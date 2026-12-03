@@ -91,6 +91,8 @@
  * fingerprints.
  */
 import "@tanstack/react-start/server-only";
+import { operationPhases } from "@grasp-os/shared/deployer/hosting";
+import type { OperationPhase } from "@grasp-os/shared/deployer/hosting";
 import type { ProvisionOperationErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 import { errorName, log } from "@grasp-os/shared/log";
 import {
@@ -109,8 +111,6 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
 import { alertStatements, safeText } from "../alerts/alert.ts";
-import { coreAddressOf } from "../clients/core-address.ts";
-import type { ClientDispatcher, CoreAddress } from "../clients/core-address.ts";
 import { teamsBotOf, teamsBotVars } from "../clients/teams-bot.ts";
 import { findD1Database } from "../cloudflare/accounts.ts";
 import { CloudflareApiError, isRefusedOutright } from "../cloudflare/api.ts";
@@ -131,9 +131,12 @@ import type {
   TargetState,
   WorkerUpload,
 } from "../cloudflare/workers.ts";
+import type { CoreAddress } from "../core-address.ts";
 import { actIfChanged } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
 import { clientProvisions, clients, clientWorkers } from "../db/schema.ts";
+import { coreAddressOf } from "../deploy/core-address.ts";
+import type { ClientDispatcher } from "../deploy/core-address.ts";
 import { derivedCoreConfig } from "../deploy/core-config.ts";
 import type { SignInApps } from "../deploy/core-config.ts";
 import { configuredCoreVars, mailSenderOf } from "../deploy/core-vars.ts";
@@ -3322,24 +3325,6 @@ export interface Stopped {
   code: string;
   error: unknown;
 }
-
-/**
- * The operation's phases, in order, each a few of its steps: what a run
- * takes as one step of its own. `preflight` checks and makes its
- * resources (`validated`, `resources`), `snapshot` keeps a restore point
- * of each database about to migrate, `migrate` migrates them, `install`
- * uploads connect and then core, `probe`, `route` and `record` (`done`).
- */
-export const operationPhases = [
-  "preflight",
-  "snapshot",
-  "migrate",
-  "install",
-  "probe",
-  "route",
-  "record",
-] as const;
-export type OperationPhase = (typeof operationPhases)[number];
 
 /** Where a phase is: the step it works on, which a failure is recorded at. */
 interface Reached {

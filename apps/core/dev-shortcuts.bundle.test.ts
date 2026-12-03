@@ -1,6 +1,12 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { text } from "node:stream/consumers";
@@ -9,6 +15,7 @@ import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { parseJsonc } from "../../scripts/wrangler-config-rules.ts";
+import { bundleCore } from "./bundle.ts";
 
 // A local stack's own code in core: its routes under `/api/dev/`
 // (src/onboarding/dev-reset.ts, which src/entry.ts imports), the
@@ -24,16 +31,16 @@ import { parseJsonc } from "../../scripts/wrangler-config-rules.ts";
 // imported, outside that branch, which keeps its code in the bundle
 // however unreachable; a shortcut read outside it; or core's wrangler.jsonc
 // bundling a release as a development build. Core's own entry is bundled
-// with core's own settings (define, minify, keep_names) by Wrangler itself
-// (a dry run), as a release bundles it, and once as `vp run dev` bundles
-// it, which holds them all, so a needle that was never there can't pass
-// for one that was dropped.
+// with core's own settings (define, minify, keep_names) as a release
+// bundles it, into modules (bundle.ts), and once as `vp run dev` bundles
+// it, by Wrangler itself, which holds them all, so a needle that was never
+// there can't pass for one that was dropped.
 
 const here = import.meta.dirname;
 const wrangler = path.join(here, "node_modules/wrangler/bin/wrangler.js");
 /**
- * How long the two bundles may take together: each is a cold Wrangler CLI
- * bundling the whole of core, several seconds on a busy CI shard.
+ * How long the two bundles may take together: each bundles the whole of
+ * core, one by a cold Wrangler CLI, several seconds on a busy CI shard.
  */
 const bundlingTimeout = 120_000;
 
@@ -120,8 +127,16 @@ describe("a local stack's code, bundled as core ships", () => {
     "#seal-code",
   ];
 
-  /** Core bundled into `<dir>/<name>/out`, with `args` added. */
-  const bundled = async (name: string, args: string[]): Promise<void> => {
+  const alias = Object.fromEntries(built.map((key) => [key, builtModule]));
+
+  /** Core bundled into `<dir>/release/out`, as a release bundles it. */
+  const releaseBundle = async (): Promise<void> => {
+    await bundleCore(path.join(dir, "release", "out"), { alias });
+  };
+
+  /** Core bundled into `<dir>/dev/out`, as `vp run dev` bundles it. */
+  const devBundle = async (): Promise<void> => {
+    const name = "dev";
     const config = coreConfig();
     writeFileSync(
       path.join(dir, `${name}.jsonc`),
@@ -129,7 +144,7 @@ describe("a local stack's code, bundled as core ships", () => {
         ...Object.fromEntries(bundling.map((key) => [key, config[key]])),
         main: path.join(here, String(config.main)),
         name: "dev-shortcuts-bundle",
-        alias: Object.fromEntries(built.map((key) => [key, builtModule])),
+        alias,
       })
     );
     await wranglerRun([
@@ -139,36 +154,45 @@ describe("a local stack's code, bundled as core ships", () => {
       path.join(dir, name, "out"),
       "--config",
       path.join(dir, `${name}.jsonc`),
-      ...args,
+      "--define",
+      "import.meta.env.DEV:true",
     ]);
   };
 
   /**
-   * Where each needle sits in the bundle `name`: the source files, by the
-   * bundle's source map, of every place it is found, but the reserved
-   * names'.
+   * Where each needle sits in the bundle `name`, in any of its modules: the
+   * source files, by each module's source map, of every place it is
+   * found, but the reserved names'.
    */
   const needlesIn = (name: string): Record<string, string[]> => {
     const out = path.join(dir, name, "out");
-    const lines = readFileSync(path.join(out, "index.js"), "utf-8").split("\n");
-    const map = new TraceMap(
-      readFileSync(path.join(out, "index.js.map"), "utf-8")
-    );
     const root = path.join(here, "../..");
-    const sourceAt = (line: number, column: number): string => {
-      const { source } = originalPositionFor(map, { line, column });
-      return source === null
-        ? "(no source)"
-        : path.relative(root, path.resolve(out, source));
-    };
+    const modules = readdirSync(out)
+      .filter((file) => file.endsWith(".js"))
+      .map((file) => {
+        const map = new TraceMap(
+          readFileSync(path.join(out, `${file}.map`), "utf-8")
+        );
+        return {
+          lines: readFileSync(path.join(out, file), "utf-8").split("\n"),
+          sourceAt: (line: number, column: number): string => {
+            const { source } = originalPositionFor(map, { line, column });
+            return source === null
+              ? "(no source)"
+              : path.relative(root, path.resolve(out, source));
+          },
+        };
+      });
     return Object.fromEntries(
       devNeedles.map((needle) => {
         const sources = new Set<string>();
-        for (const [index, line] of lines.entries()) {
-          let column = line.indexOf(needle);
-          while (column !== -1) {
-            sources.add(sourceAt(index + 1, column));
-            column = line.indexOf(needle, column + 1);
+        for (const { lines, sourceAt } of modules) {
+          for (const [index, line] of lines.entries()) {
+            let column = line.indexOf(needle);
+            while (column !== -1) {
+              sources.add(sourceAt(index + 1, column));
+              column = line.indexOf(needle, column + 1);
+            }
           }
         }
         sources.delete(reservedNames);
@@ -178,10 +202,7 @@ describe("a local stack's code, bundled as core ships", () => {
   };
 
   beforeAll(async () => {
-    const results = await Promise.allSettled([
-      bundled("release", []),
-      bundled("dev", ["--define", "import.meta.env.DEV:true"]),
-    ]);
+    const results = await Promise.allSettled([releaseBundle(), devBundle()]);
     const failed = results.find(({ status }) => status === "rejected");
     if (failed?.status === "rejected") {
       throw failed.reason;

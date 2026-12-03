@@ -15,7 +15,7 @@ import { setupPage } from "./setup-page.ts";
 mockAccess();
 
 const db = adminDatabase(env.DB);
-const staff = { email: "staff@grasp.test", sub: "sub-staff" };
+const staff = { email: "staff@grasp.test" };
 
 /**
  * A client recorded as `status`, without a run: one being provisioned as

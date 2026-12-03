@@ -3,6 +3,7 @@
  * page (src/hosting/organization.ts): Grasp Cloud, its data kept in the
  * EU unless unticked, or its own premises. Fixed once it is provisioned.
  */
+import type { OrganizationHosting } from "@grasp-os/shared/deployer/hosting";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import {
   Field,
@@ -14,8 +15,6 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from "@grasp-os/ui/components/radio-group";
-
-import type { OrganizationHosting } from "../hosting/organization.ts";
 
 /** The choice itself, controlled by `value`. */
 export const HostingChoice = ({

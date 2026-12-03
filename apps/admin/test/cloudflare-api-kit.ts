@@ -105,6 +105,9 @@ export interface AccountState {
   scriptUploads: { script: string; live: Record<string, string | undefined> }[];
 }
 
+/** How a request reached a client's core: the namespace, the router, or its public address. */
+export type CoreVia = "namespace" | "router" | "public";
+
 /**
  * One client's core, as the fake answers for it wherever its scripts run:
  * what it answers the admin, and what it took. Kept by client, as the
@@ -228,11 +231,12 @@ export interface CoreState {
    */
   adminHeld?: () => Promise<void>;
   /**
-   * What its core does once any request arrives (at `url`), before
-   * answering it: waits, as a slow core does. A request whose caller
-   * gives up first ends then, as fetch's does.
+   * What its core does once any request arrives (at `url`, `via` the
+   * namespace, the router or its public address), before answering it:
+   * waits, as a slow core does. A request whose caller gives up first
+   * ends then, as fetch's does.
    */
-  held?: (url: URL) => Promise<void>;
+  held?: (url: URL, via: CoreVia) => Promise<void>;
   /** The staff members its core answered a snapshot to, as each signed request named them. */
   adminReaders: string[];
   /**

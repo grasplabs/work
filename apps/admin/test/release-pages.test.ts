@@ -2,9 +2,9 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { fetchRelease, fetchReleases } from "../src/admin/deployer-reads.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { channels, releases } from "../src/db/schema.ts";
-import { fetchRelease, fetchReleases } from "../src/releases/functions.ts";
 import { importReleases } from "../src/releases/import.ts";
 import { RELEASE_LIST_LIMIT } from "../src/releases/queries.ts";
 import { Route as ReleaseRoute } from "../src/routes/platform/releases/$releaseId.tsx";

@@ -2,6 +2,7 @@ import {
   clientIdProblem,
   maxClientIdLength,
 } from "@grasp-os/shared/deployer/client-id";
+import type { OrganizationHosting } from "@grasp-os/shared/deployer/hosting";
 import type { FlowPreset } from "@grasp-os/shared/onboarding-flow";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -30,20 +31,19 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import {
+  detectSignInFn,
+  fetchCreateOptions,
+} from "../admin/create-functions.ts";
+import { startClient } from "../admin/deployer-acts.ts";
+import { checkClientIdFn } from "../admin/deployer-reads.ts";
 import { PageLoading } from "../admin/failure.tsx";
 import { HostingChoice } from "../admin/hosting-choice.tsx";
 import { domainOfEmail, slugOf } from "../admin/new-organization.ts";
 import { OnboardingChoice } from "../admin/onboarding-choice.tsx";
 import { AdminPage } from "../admin/page.tsx";
-import type { OrganizationHosting } from "../hosting/organization.ts";
-import {
-  checkClientIdFn,
-  detectSignInFn,
-  fetchCreateOptions,
-  startClient,
-} from "../provision/functions.ts";
-import type { DetectedSignIn } from "../provision/sign-in-detect.ts";
-import { useProvisionAction } from "../provision/use-action.ts";
+import type { DetectedSignIn } from "../admin/sign-in-detect.ts";
+import { useProvisionAction } from "../admin/use-provision-action.ts";
 import { InvalidFieldError } from "../use-action.ts";
 
 const styles = stylex.create({
@@ -345,6 +345,9 @@ const NewOrganization = () => {
           filter: (match) => match.routeId === rootRouteId,
           sync: true,
         });
+      }
+      // Added in part, it stays here to say what to check.
+      if (result.refused === null) {
         await navigate({
           to: "/organizations/$clientId/setup",
           params: { clientId: result.clientId },

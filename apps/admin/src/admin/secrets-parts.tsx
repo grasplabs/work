@@ -4,6 +4,10 @@
  * What Secrets Store holds reaches every company by itself: the reconciler
  * deploys it, as it deploys a release.
  */
+import type {
+  RevocationCheck,
+  RevocationRefusal,
+} from "@grasp-os/shared/deployer/rollout";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
@@ -11,11 +15,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { checkRevocationFn } from "../rollout/functions.ts";
-import type {
-  RevocationCheck,
-  RevocationRefusal,
-} from "../rollout/shared-secrets.ts";
+import { checkRevocationFn } from "./deployer-reads.ts";
 import { PagePart } from "./page-part.tsx";
 
 const styles = stylex.create({

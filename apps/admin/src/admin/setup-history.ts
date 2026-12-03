@@ -5,10 +5,11 @@
  */
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type {
+  HistoryEntry,
+  SealedSecretName,
+} from "@grasp-os/shared/deployer/organizations";
 import { z } from "zod";
-
-import type { HistoryEntry } from "../clients/queries.ts";
-import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
 
 /** What a channel change records besides. */
 const channelSchema = z.object({ channel: z.enum(channelIds) });

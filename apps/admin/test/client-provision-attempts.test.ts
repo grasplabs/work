@@ -6,13 +6,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { CloudflareApiError } from "../src/cloudflare/api.ts";
 import { auditEvents, clients } from "../src/db/schema.ts";
-import { MissingStoreSecretError } from "../src/deploy/context.ts";
 import { DeployError } from "../src/deploy/errors.ts";
 import { recordUnstarted } from "../src/hosting/operation.ts";
 import { provisioningProgress } from "../src/hosting/progress.ts";
 import { provisionPlacedClient } from "../src/hosting/workflow.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
 import { takeAttempt } from "../src/runners.ts";
+import { MissingStoreSecretError } from "../src/secrets-store.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { asStepError, endedEarlier } from "../src/workflow-steps.ts";
 import {

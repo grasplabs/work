@@ -42,24 +42,23 @@ import type {
 } from "@grasp-os/shared/admin-snapshot";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
 import type { Billing } from "../billing/billing.ts";
+import type { CoreAddress } from "../core-address.ts";
 import { attioKey, attioLinks, crmOf } from "../crm/crm.ts";
 import type { Crm } from "../crm/crm.ts";
 import { adminDatabase } from "../db/act.ts";
-import { errorCode } from "../deploy/errors.ts";
+import { failureCode } from "../failure-code.ts";
 import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
-import { adminCaller } from "./admin-call.ts";
 import type { AdminCaller } from "./admin-call.ts";
 import { answeredByCore } from "./core-address.ts";
-import type { CoreAddress } from "./core-address.ts";
-import { clientGrid, healthTimeoutMs } from "./grid.ts";
-import type { GridRow } from "./grid.ts";
+import { healthTimeoutMs } from "./org-live.ts";
 
 const encoder = new TextEncoder();
 
@@ -229,7 +228,7 @@ const readClient = async (
     const timedOut = limit.stopped() === "timeout";
     log.warn("admin.snapshot_unread", {
       clientId: row.id,
-      error: timedOut ? "timeout" : errorCode(error),
+      error: timedOut ? "timeout" : failureCode(error),
     });
     return { error: timedOut ? "timeout" : "no_answer" };
   } finally {
@@ -265,29 +264,28 @@ export const pageReadOptions: AdminReadOptions = {
 };
 
 /**
- * Every client the admin knows but those offboarded, each with its admin
- * snapshot as its core answers `staff` now, or as not reachable now.
- * Never throws for a client; every one is in the answer. `only` narrows
- * it to one client, as its own page reads it.
+ * Each of `rows` (the grid, as the deployer answers it) but those
+ * offboarded, with its admin snapshot as its core answers `staff` now, or
+ * as not reachable now. Never throws for a client; every one is in the
+ * answer.
  */
 export const clientAdmins = async (
   env: Env,
   staff: Staff,
-  options: AdminReadOptions = defaultAdminReadOptions,
-  only?: string
+  rows: readonly GridRow[],
+  coreOf: AdminCaller | null,
+  options: AdminReadOptions = defaultAdminReadOptions
 ): Promise<ClientAdmin[]> => {
   if (staff.email === "") {
     throw new Error("Reading clients' admin snapshots takes a staff member");
   }
   const db = adminDatabase(env.DB);
-  const grid = await clientGrid(env, only);
-  const known = grid.filter(({ status }) => status !== "offboarded");
-  const [key, links, attio, companyLinks, coreOf] = await Promise.all([
+  const known = rows.filter(({ status }) => status !== "offboarded");
+  const [key, links, attio, companyLinks] = await Promise.all([
     stripeKey(env),
     stripeLinks(db),
     attioKey(env),
     attioLinks(db),
-    adminCaller(env, only),
   ]);
   const sources: ReadSources = {
     coreOf,

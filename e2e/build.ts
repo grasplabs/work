@@ -104,7 +104,8 @@ const fromBundle = (to: string): string => path.relative(coreBundleDir, to);
 /**
  * Core's Wrangler config, the release's modules as its Worker: its own
  * (apps/core/wrangler.jsonc), with `main` the bundle's entry, nothing to
- * bundle, and every other module found beside it by core's rules, which
+ * bundle, and every other module found beside it: its chunks, and the
+ * modules of core's rules, which
  * Wrangler's own defaults (`.sql`, `.wasm`) don't then name a second time.
  * Paths relative to the config, so a part's checkout may be anywhere.
  */
@@ -125,7 +126,11 @@ const bundleConfig = (mainModule: string): Record<string, unknown> => {
     no_bundle: true,
     find_additional_modules: true,
     base_dir: ".",
-    rules: config.rules.map((rule) => ({ ...rule, fallthrough: false })),
+    rules: [
+      // The chunks `main` imports (apps/core/bundle.ts).
+      { type: "ESModule", globs: ["**/*.js"], fallthrough: false },
+      ...config.rules.map((rule) => ({ ...rule, fallthrough: false })),
+    ],
     assets: {
       ...config.assets,
       directory: fromBundle(path.join(coreDir, config.assets.directory)),

@@ -149,8 +149,9 @@ import { liveStoreSql } from "./store-deletion.ts";
 // - Someone seals an App they don't build: `sealRelease` checks itself
 //   that `by` builds the App before anything else, its store's creation
 //   included.
-// - A load whose request is cancelled mid-read (workerd never settles it)
-//   holds every later load of that release in the isolate, or a load that
+// - A load that dies mid-read without settling (an object reset; not a
+//   cancelled request, which `sharedRun` keeps it past) holds every later
+//   load of that release in the isolate, or a load that
 //   failed or ran on past its time is served as verified: loads of one
 //   release share one only for as long as a load may take (`sharedRun`),
 //   and only a load that verified every byte keeps its release
@@ -272,10 +273,11 @@ const storedArtifacts = async (
 
 /**
  * The loads running now in this isolate, by manifest hash: loads of a
- * release asked for while one runs share it. A load whose request was
- * cancelled while it read never settles, so it is waited for only as long
- * as a load may take (`sharedRun`, `releaseReadMs`), never until the
- * release is evicted.
+ * release asked for while one runs share it. A load runs on past the
+ * request that started it, so a cancelled request leaves it to finish for
+ * the next; one that dies without settling (an object reset) is waited
+ * for only as long as a load may take (`sharedRun`, `releaseReadMs`),
+ * never until the release is evicted.
  */
 const verifying = new Map<string, SharedRun<Omit<Release, "manifestHash">>>();
 

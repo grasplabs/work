@@ -993,6 +993,16 @@ jobs:
       # a slow runner there would hold the release back.
       - if: github.event_name != 'push'
         run: vp run release:startup release-out
+      # And the JavaScript core imports as it starts, by its size against
+      # its budget (scripts/release/startup-size.ts): what Cloudflare
+      # compiles and runs at startup, the same figure on every runner.
+      - if: github.event_name != 'push'
+        run: vp run release:startup-size release-out
+      # Core bundled again, into another directory, must come out byte for
+      # byte as the release built it (scripts/release/core-bundle-repeat.ts):
+      # main publishes only what the merge queue's build of the commit
+      # shipped. On every run: a push's build is the one main publishes.
+      - run: vp run release:core-repeat release-out
       # The build above regenerates the frontend's route tree, which must be
       # committed (generated, above, checks the other generated files
       # without building; admin-build, below, checks the admin's).

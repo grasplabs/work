@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   fetchClientAdmin,
   fetchClientAdmins,
-} from "../src/clients/functions.ts";
+} from "../src/clients/org-functions.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { callServerFn } from "./pages.ts";

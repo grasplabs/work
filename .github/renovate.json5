@@ -38,7 +38,17 @@
     // Families that have to move together.
     {
       groupName: "cloudflare toolchain",
-      matchPackageNames: ["wrangler", "miniflare", "workerd", "@cloudflare/**"],
+      // esbuild and unenv: the versions Wrangler runs, which core's own
+      // bundling pins to match (apps/core/bundle.ts, checked by
+      // scripts/release/core-toolchain.test.ts).
+      matchPackageNames: [
+        "wrangler",
+        "miniflare",
+        "workerd",
+        "@cloudflare/**",
+        "esbuild",
+        "unenv",
+      ],
     },
     {
       groupName: "vite+ toolchain",

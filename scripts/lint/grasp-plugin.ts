@@ -75,11 +75,15 @@
  * (`div`, which takes `stylex.props`) or a component of another package
  * (the kit's, the router's `Link`), whose `style` is an inline style.
  *
+ * admin-deployer-boundary: the admin's side reaches the deploy pipeline
+ * only through its interface and the contract (admin-deployer-boundary.ts).
+ *
  * object-own-env: a Durable Object of core's uses its own env, never the
  * runtime's shared one or a copy (object-own-env.ts).
  */
 import shadcnLint from "@shadcn/lint";
 
+import { adminDeployerBoundary } from "./admin-deployer-boundary.ts";
 import {
   isPlacement,
   isStylesModule,
@@ -1015,5 +1019,6 @@ export default {
     "no-class-strings": noClassStrings,
     "no-unexplained-json": noUnexplainedJson,
     "object-own-env": objectOwnEnv,
+    "admin-deployer-boundary": adminDeployerBoundary,
   },
 };

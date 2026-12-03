@@ -10,20 +10,24 @@ import { env } from "cloudflare:workers";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { fetchPlatform } from "../src/admin/platform-data.ts";
-import { fetchReadiness } from "../src/admin/readiness.ts";
-import { fetchOrganizationTrail } from "../src/admin/trail.ts";
+import { setSealedSecretFn } from "../src/admin/deployer-acts.ts";
+import {
+  fetchPlatform,
+  fetchClientGrid,
+  fetchClientSetup,
+  fetchOrganizationTrail,
+  fetchReadiness,
+  fetchClientHosting,
+  fetchProvisioningProgress,
+} from "../src/admin/deployer-reads.ts";
+import { slackAppManifest } from "../src/admin/slack-app.ts";
 import {
   fetchClientAdmin,
   fetchClientAdmins,
   fetchClientSummaries,
   fetchClientAiStatus,
-  fetchClientGrid,
-  fetchClientSetup,
-  setSealedSecretFn,
-} from "../src/clients/functions.ts";
+} from "../src/clients/org-functions.ts";
 import { SettingsError, setSealedSecret } from "../src/clients/settings.ts";
-import { slackAppManifest } from "../src/clients/slack-app.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import {
   auditEvents,
@@ -31,10 +35,6 @@ import {
   clients,
   clientSealedSecrets,
 } from "../src/db/schema.ts";
-import {
-  fetchClientHosting,
-  fetchProvisioningProgress,
-} from "../src/hosting/functions.ts";
 import { fetchPlatformSpend } from "../src/platform-ai-functions.ts";
 import { targetClient } from "../src/rollout/targets.ts";
 import { mockAccess } from "./access.ts";
@@ -56,8 +56,8 @@ const cloudflare = mockCloudflareApi(token);
 mockAccess();
 
 const db = adminDatabase(env.DB);
-const setup = { email: "setup@grasp.test", sub: "sub-setup" };
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const setup = { email: "setup@grasp.test" };
+const staff = { email: "ops@grasp.test" };
 
 /** A client secret as Entra mints one: 40 characters. */
 const botSecret = (): string =>

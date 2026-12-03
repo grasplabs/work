@@ -8,6 +8,11 @@
  * starting it from nothing.
  */
 import "@tanstack/react-start/server-only";
+import { attentionReasons } from "@grasp-os/shared/deployer/hosting";
+import type {
+  AttentionReason,
+  NeedsAttention,
+} from "@grasp-os/shared/deployer/hosting";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -23,24 +28,6 @@ export const autoResumeAction = "provision.auto_resume";
 
 /** What the reconciler giving up, once an episode, is audited as. */
 export const needsAttentionAction = "provision.needs_attention";
-
-/**
- * Why a person needs to look: its automatic resumes haven't got it
- * through (`stuck`), or it stopped for something the admin can't fix by
- * itself (`needs_person`).
- */
-export const attentionReasons = ["stuck", "needs_person"] as const;
-export type AttentionReason = (typeof attentionReasons)[number];
-
-/** A client needing a person, as Setup and the Platform grid show it. */
-export interface NeedsAttention {
-  reason: AttentionReason;
-  /** The automatic resumes it had when the admin gave up. */
-  attempts: number;
-  /** The code it stopped with, when it said one. */
-  code: string | null;
-  at: Date;
-}
 
 /**
  * What a staff member does that starts an episode afresh: adding the

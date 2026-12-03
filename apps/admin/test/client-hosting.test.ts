@@ -1,8 +1,20 @@
+import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { fetchClientGrid } from "../src/clients/functions.ts";
+import {
+  deletePlacedClientFn,
+  discardClientFn,
+  offboardPlacedClientFn,
+  placeAndProvisionFn,
+  pinClientFn,
+} from "../src/admin/deployer-acts.ts";
+import {
+  fetchClientGrid,
+  fetchClientHosting,
+  fetchOffboardedClients,
+} from "../src/admin/deployer-reads.ts";
 import {
   auditEvents,
   channels,
@@ -15,20 +27,10 @@ import {
 } from "../src/db/schema.ts";
 import { DiscardError, discardClient } from "../src/hosting/discard.ts";
 import {
-  deletePlacedClientFn,
-  discardClientFn,
-  fetchClientHosting,
-  fetchOffboardedClients,
-  offboardPlacedClientFn,
-  placeAndProvisionFn,
-} from "../src/hosting/functions.ts";
-import {
   allocateClientResources,
   placeClient,
 } from "../src/hosting/inventory.ts";
-import type { OffboardedClient } from "../src/hosting/offboarding.ts";
 import { getClientHosting } from "../src/hosting/placement.ts";
-import { pinClientFn } from "../src/rollout/functions.ts";
 import { claimRun } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";

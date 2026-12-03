@@ -28,6 +28,10 @@
 import "@tanstack/react-start/server-only";
 import { deriveClientSecret } from "@grasp-os/shared/client-secrets";
 import type { SecretEncoding } from "@grasp-os/shared/client-secrets";
+import {
+  adminCallEncoding,
+  adminCallPurpose,
+} from "@grasp-os/shared/deployer/admin-call";
 import type { WorkerEntry } from "@grasp-os/shared/release";
 
 import type { Secret } from "../cloudflare/workers.ts";
@@ -91,9 +95,9 @@ const routerSecret: DerivedSecret = {
  */
 const adminCallSecret: DerivedSecret = {
   name: "ADMIN_CALL_SECRET",
-  purpose: "admin-call",
+  purpose: adminCallPurpose,
   master: "adminKey",
-  encoding: "hex",
+  encoding: adminCallEncoding,
   previous: "ADMIN_CALL_SECRET_PREVIOUS",
 };
 
@@ -153,24 +157,6 @@ export const liveGeneration = ({
   rotationLiveAt,
 }: Pick<ClientGeneration, "generation" | "rotationLiveAt">): number =>
   generation > 1 && rotationLiveAt === null ? generation - 1 : generation;
-
-/**
- * Client `clientId`'s admin call secret at `generation`, as its core has
- * it: what the admin signs every call to core with keys derived from
- * (src/clients/core-report.ts).
- */
-export const clientAdminCallSecret = async (
-  secrets: Pick<DeploySecrets, "adminKey">,
-  clientId: string,
-  generation: number
-): Promise<string> =>
-  await deriveClientSecret(
-    secrets.adminKey,
-    adminCallSecret.purpose,
-    clientId,
-    generation,
-    adminCallSecret.encoding
-  );
 
 /**
  * Client `clientId`'s core auth secret at `generation`, as its core has

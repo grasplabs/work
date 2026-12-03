@@ -21,6 +21,7 @@
 
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import {
   AppShellHeader,
   AppShellPage,
@@ -70,7 +71,6 @@ import {
 import type { PropsWithChildren, ReactNode } from "react";
 
 import type { ClientAdmin } from "../clients/admin.ts";
-import type { GridRow } from "../clients/grid.ts";
 import type { OrgRead } from "./org-reads.ts";
 import { standingTime } from "./org-status.ts";
 import { AdminHeader } from "./page.tsx";

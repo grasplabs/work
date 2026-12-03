@@ -61,9 +61,12 @@ import { McpError } from "./mcp.ts";
 //   ID answered twice in one page is passed on once; one longer than an
 //   event is delivered under is hashed, as connect's own types' are
 //   (events.ts `eventIdOf`).
-// - A poll that never ends: it has `pollTimeoutMs`, its isolate's egress
-//   closing with it, and a sync starts no poll once its own time is spent
-//   (events.ts `syncTimeMs`).
+// - A poll that never ends, or a connector that takes the sync: a poll has
+//   `pollTimeoutMs`, its isolate's egress closing with it; a connector's
+//   polls together take at most about that much of a sync before its
+//   other sources wait for the next (events.ts `connectorShareMs`); and a
+//   sync starts no poll once its own time is spent (events.ts
+//   `syncTimeMs`).
 // - Its refusals: the vendor's rate limit waits as asked, from a minute
 //   to an hour, and counts as a failure, as connect's own types' 429s do;
 //   its refusal of the connection's access is a failure, read daily only

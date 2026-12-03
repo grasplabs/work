@@ -68,10 +68,11 @@ import {
 //   at 60 s of CPU, or refuses a package the other accepts. Both run
 //   through one runner (`platformRunner`), whose stops map to the same
 //   verdicts.
-// - One shared build multiplies under load: every request waiting on one
-//   that was cancelled starts its own. Waiters share one replacement
-//   (`sharedRun`), and wait as long as the call's own bounds allow
-//   (`PlatformRunner.callMs`).
+// - One shared build multiplies under load: every request asking for it
+//   starts its own. Requests share one build (`sharedRun`), which runs on
+//   past a request cancelled under it; one that dies without settling
+//   (an object reset) is replaced once, after as long as the call's own
+//   bounds allow (`PlatformRunner.callMs`).
 // - Builds take every sandbox process, starving App code (or App code
 //   starves builds). Each kind runs as one owner of its own
 //   (`platform:builder`, `platform:extractor`), held to the supervisor's
@@ -518,10 +519,10 @@ const askingForPlace = async <T>(build: () => Promise<T>): Promise<T> => {
 /**
  * The runner on the sandbox host: a session for each call, as
  * `platform:builder`, each of `whose` builds within its share, asking
- * again for a place while it has none. Nothing is queued in core: a
- * request workerd cancels never runs its continuations or `finally`
- * (@grasp-os/shared/shared-runs), so a queue here would wait for a build
- * that never ends; the supervisor's waiting room is the one queue.
+ * again for a place while it has none. Nothing is queued in core: work
+ * can die without settling (an object reset), and a queue here would then
+ * wait for a build that never ends; the supervisor's waiting room is the
+ * one queue.
  */
 const onHost = (
   env: PlatformEnv,

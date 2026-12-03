@@ -6,6 +6,8 @@
 // member at its foot. Readiness stands across the card's top until set
 // aside for the session, as the product's AI-key banner does.
 
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
+import type { Readiness } from "@grasp-os/shared/deployer/platform";
 import { AppShell } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import {
   AppShellNav,
@@ -80,7 +82,6 @@ import {
 import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
-import type { GridRow } from "../clients/grid.ts";
 import type { ClientSummary } from "../clients/summary.ts";
 import { PageLoading, useLoadAgain } from "./failure.tsx";
 import { GraspMark } from "./grasp-mark.ts";
@@ -90,7 +91,6 @@ import type { OrgRead } from "./org-reads.ts";
 import { platformCounts } from "./platform.ts";
 import type { PlatformCounts } from "./platform.ts";
 import { ReadinessBanner } from "./readiness-parts.tsx";
-import type { Readiness } from "./readiness.ts";
 import { sectionGroups, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { partValue, useSettled } from "./settled.tsx";

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { AiUse } from "../../../admin/ai-use.tsx";
-import { fetchClientAiStatus } from "../../../clients/functions.ts";
+import { fetchClientAiStatus } from "../../../clients/org-functions.ts";
 
 const AiUsePage = () => <AiUse aiStatus={Route.useLoaderData().aiStatus} />;
 

@@ -2,14 +2,16 @@ import {
   notPerformedMetaKey,
   outcomeUnknownMetaKey,
 } from "@grasp-os/runtime/connector";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { mcpServer } from "../src/mcp.ts";
+import { callTimeoutMs, McpError, mcpServer } from "../src/mcp.ts";
 
 // How connect's MCP client reads what a tool's result says of the call:
-// done, did nothing, or of unknown outcome. Parsing only; the call path
-// that acts on it is tested through connect (idempotency.test.ts).
+// done, did nothing, or of unknown outcome, and when it stops sending.
+// Parsing and the client's own deadline only; the call path that acts on
+// them is tested through connect (idempotency.test.ts,
+// declared-events.test.ts).
 
 const rpcSchema = z.object({
   id: z.union([z.string(), z.number()]).optional(),
@@ -51,5 +53,41 @@ describe("a tool's error result", () => {
       { isError: true, notPerformed: false, outcomeUnknown: true },
       { isError: true, notPerformed: true, outcomeUnknown: false },
     ]);
+  });
+});
+
+describe("a call's deadline", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("sends nothing more once its time is up, a write included", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const methods: string[] = [];
+    const server = mcpServer("https://server.test/mcp", async (request) => {
+      const { id, method } = rpcSchema.parse(await request.json());
+      methods.push(method);
+      if (id === undefined) {
+        return new Response(null, { status: 202 });
+      }
+      // The answer to `initialize` comes as the call's time runs out.
+      vi.setSystemTime(Date.now() + callTimeoutMs);
+      return Response.json({
+        jsonrpc: "2.0",
+        id,
+        result:
+          method === "initialize"
+            ? {
+                protocolVersion: "2025-06-18",
+                capabilities: { tools: {} },
+                serverInfo: { name: "test", version: "1.0.0" },
+              }
+            : { content: [{ type: "text", text: "Sent" }] },
+      });
+    });
+    const call = server.call("mail.send", {});
+
+    await expect(call).rejects.toBeInstanceOf(McpError);
+    expect(methods).toStrictEqual(["initialize"]);
   });
 });

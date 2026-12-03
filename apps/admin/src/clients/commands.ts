@@ -30,7 +30,7 @@ import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import type { ClientCore } from "./admin-call.ts";
 import { adminCallOf } from "./admin-call.ts";
 

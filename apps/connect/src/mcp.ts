@@ -400,6 +400,10 @@ export interface NativeMcpServer extends McpServer {
   send: (method: string, params: Record<string, Json>) => Promise<unknown>;
 }
 
+/** What a call past its deadline fails with, as an aborted fetch does. */
+const tookTooLong = (): DOMException =>
+  new DOMException("The call took too long", "TimeoutError");
+
 /**
  * A client for the MCP server at `endpoint`, reached through `send`,
  * reading responses of up to `maxBytes`, for at most `timeoutMs` in all.
@@ -414,10 +418,35 @@ export const mcpServer = (
   let sessionId: string | null = null;
   let version = mcpProtocolVersion;
   let session: Promise<void> | undefined;
-  // One deadline for the whole call, however many requests it takes.
-  const deadline = AbortSignal.timeout(timeoutMs);
+  // One deadline for the whole call, however many requests it takes, each
+  // answer's last byte included; a timer per request rather than
+  // `AbortSignal.timeout`, so it ends with the request it belongs to, and a
+  // test's fake timers drive it as they drive the clock.
+  const endsAt = Date.now() + timeoutMs;
 
-  const post = async (body: object): Promise<Response> => {
+  /**
+   * `exchange`, aborted through the signal it is given at the deadline;
+   * never begun once the deadline has passed, so nothing is sent then.
+   */
+  const beforeDeadline = async <T>(
+    exchange: (signal: AbortSignal) => Promise<T>
+  ): Promise<T> => {
+    const left = endsAt - Date.now();
+    if (left <= 0) {
+      throw tookTooLong();
+    }
+    const timeout = new AbortController();
+    const timer = setTimeout(() => {
+      timeout.abort(tookTooLong());
+    }, left);
+    try {
+      return await exchange(timeout.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const post = async (body: object, signal: AbortSignal): Promise<Response> => {
     const headers = new Headers({
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
@@ -433,7 +462,7 @@ export const mcpServer = (
         body: JSON.stringify(body),
         // A redirect could carry the request somewhere else: never follow.
         redirect: "manual",
-        signal: deadline,
+        signal,
       })
     );
     if (!response.ok) {
@@ -448,11 +477,16 @@ export const mcpServer = (
     nextId += 1;
     let message: RpcResponse | undefined;
     try {
-      const response = await post({ jsonrpc: "2.0", id, method, params });
-      if (method === "initialize") {
-        sessionId = response.headers.get("mcp-session-id");
-      }
-      message = await readResponse(response, id, maxBytes);
+      message = await beforeDeadline(async (signal) => {
+        const response = await post(
+          { jsonrpc: "2.0", id, method, params },
+          signal
+        );
+        if (method === "initialize") {
+          sessionId = response.headers.get("mcp-session-id");
+        }
+        return await readResponse(response, id, maxBytes);
+      });
     } catch (error) {
       // A connection that failed or timed out may have delivered the request.
       throw error instanceof McpError
@@ -487,11 +521,13 @@ export const mcpServer = (
     }
     version = initialized.data.protocolVersion;
     try {
-      const notified = await post({
-        jsonrpc: "2.0",
-        method: "notifications/initialized",
+      await beforeDeadline(async (signal) => {
+        const notified = await post(
+          { jsonrpc: "2.0", method: "notifications/initialized" },
+          signal
+        );
+        await notified.body?.cancel();
       });
-      await notified.body?.cancel();
     } catch (error) {
       throw error instanceof McpError
         ? error

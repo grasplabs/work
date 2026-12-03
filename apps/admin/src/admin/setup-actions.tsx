@@ -11,9 +11,18 @@
  * drift, shared secrets), as the admin's grid read it.
  */
 
+import type { Change } from "@grasp-os/shared/deployer/change";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type {
+  StaffWindow,
+  StaffWindowSetup,
+  TeamsBot,
+  SealedSecretName,
+} from "@grasp-os/shared/deployer/organizations";
+import type { ClientDriftState } from "@grasp-os/shared/deployer/rollout";
+import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import {
   AlertDialog,
@@ -44,34 +53,27 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import type { LiveStatus, Reach } from "../clients/org-live.ts";
+import { thenRefresh } from "../use-action.ts";
+import { ChangeDialog } from "./change-dialog.tsx";
 import {
   applySettingsFn,
   closeStaffWindowFn,
-  fetchClientLive,
-  fetchTeamsPackageFn,
   openStaffWindowFn,
   rotateSecretsFn,
   setSealedSecretFn,
   setSignInFn,
   setTeamsBotFn,
-} from "../clients/functions.ts";
-import type { LiveStatus, Reach } from "../clients/grid.ts";
-import type { StaffWindowSetup } from "../clients/setup.ts";
-import { SignInFields, signInOf, textOf } from "../clients/sign-in-fields.tsx";
-import type { ClientSignInRecord } from "../clients/sign-in-schema.ts";
-import type { TeamsBot } from "../clients/teams-bot.ts";
-import { useSettingsAction } from "../clients/use-action.ts";
-import type { StaffWindow } from "../deploy/core-config.ts";
-import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
-import type { Change } from "../rollout/change.ts";
-import type { ClientDriftState } from "../rollout/drift.ts";
-import { pinClientFn, setChannelFn } from "../rollout/functions.ts";
-import { useRolloutAction } from "../rollout/use-action.ts";
-import { thenRefresh } from "../use-action.ts";
-import { ChangeDialog } from "./change-dialog.tsx";
+  pinClientFn,
+  setChannelFn,
+} from "./deployer-acts.ts";
+import { fetchClientLive, fetchTeamsPackageFn } from "./deployer-reads.ts";
 import { formatTime } from "./format.ts";
 import { Actions, Facts, Failure, FormStack, Group } from "./setup-parts.tsx";
 import type { Fact } from "./setup-parts.tsx";
+import { SignInFields, signInOf, textOf } from "./sign-in-fields.tsx";
+import { useRolloutAction } from "./use-rollout-action.ts";
+import { useSettingsAction } from "./use-settings-action.ts";
 import { releaseName } from "./version.ts";
 
 const styles = stylex.create({

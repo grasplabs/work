@@ -174,7 +174,6 @@ import {
   events,
   leftAddresses,
   interviewStates,
-  interviewSettings,
   interviews,
   linesToForget,
   spokenKeys,
@@ -5844,10 +5843,7 @@ export class Onboarding extends CoreObject {
       name: kept.name,
       at: new Date().toISOString(),
       by: whoIs(by),
-      // With no question to the admin (`ask`), as the release before this
-      // one reads it: a deployment rolled back still reads these documents.
-      // Left out once that release is no longer rolled back to.
-      reading: JSON.stringify({ ...kept.reading, ask: null }),
+      reading: JSON.stringify(kept.reading),
     };
     this.ctx.storage.transactionSync(() => {
       this.#db.insert(documents).values(row).run();
@@ -11993,10 +11989,6 @@ export class Onboarding extends CoreObject {
     this.#db
       .delete(interviewStates)
       .where(eq(interviewStates.person, person))
-      .run();
-    this.#db
-      .delete(interviewSettings)
-      .where(eq(interviewSettings.person, person))
       .run();
     // Withdrawing is final (GRA-329): its mark outlives a delete and a new
     // start, so they never take part again while on the list. Nothing said

@@ -12,6 +12,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { act as reactAct } from "react";
@@ -24,7 +25,6 @@ import { aroundEach, vi } from "vite-plus/test";
 import type { AnsweredAdmin } from "../src/admin/org-reads.ts";
 import type { Billing } from "../src/billing/billing.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
-import type { GridRow } from "../src/clients/grid.ts";
 import type { ClientSummary } from "../src/clients/summary.ts";
 import { getRouter } from "../src/router.tsx";
 import { FakeLiveSocket } from "./live-socket.ts";

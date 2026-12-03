@@ -17,13 +17,14 @@ import {
 } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 
-import type { ClientDispatcher } from "../clients/core-address.ts";
+import { clientDomain, ClientDomainUnsetError } from "../client-domain.ts";
 import { cloudflareApi } from "../cloudflare/api.ts";
 import type { CloudflareApi, CloudflareApiOptions } from "../cloudflare/api.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import type { ReleaseStore } from "../releases/import.ts";
-import { ClientDomainUnsetError } from "./client-domain.ts";
+import { MissingStoreSecretError, storeSecret } from "../secrets-store.ts";
+import type { ClientDispatcher } from "./core-address.ts";
 import type { SignInApps } from "./core-config.ts";
 import type { RouterHosts, SmokeOptions } from "./router.ts";
 import type { DeploySecrets } from "./secrets.ts";
@@ -92,60 +93,6 @@ const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
   ],
 };
 
-/** The admin's Secrets Store bindings (wrangler.jsonc). */
-export type StoreSecret = {
-  [Name in keyof Env]-?: Env[Name] extends SecretsStoreSecret ? Name : never;
-}[keyof Env];
-
-/** A Secrets Store secret the admin needs isn't there. */
-export class MissingStoreSecretError extends Error {
-  /** The secret that isn't there: its name, never a value. */
-  readonly secret: StoreSecret;
-
-  constructor(name: StoreSecret) {
-    super(`${name} is missing from Secrets Store`);
-    this.name = "MissingStoreSecretError";
-    this.secret = name;
-  }
-}
-
-/** What `read` answers, or null when a secret it reads isn't in Secrets Store. */
-export const ifStored = async <T>(
-  read: () => Promise<T>
-): Promise<T | null> => {
-  try {
-    return await read();
-  } catch (error) {
-    if (error instanceof MissingStoreSecretError) {
-      return null;
-    }
-    throw error;
-  }
-};
-
-/**
- * The value of the Secrets Store secret `name`. One that's missing or
- * empty stops the caller (`MissingStoreSecretError`), naming the secret
- * and nothing of its value: Deploy platform copies every one of them in
- * from 1Password, so a gap is a store to fix, not a secret to leave off.
- */
-export const storeSecret = async (
-  env: Env,
-  name: StoreSecret
-): Promise<string> => {
-  let value = "";
-  try {
-    value = await env[name].get();
-  } catch {
-    // The binding throws for a secret the store doesn't have: reported
-    // below, by name.
-  }
-  if (value === "") {
-    throw new MissingStoreSecretError(name);
-  }
-  return value;
-};
-
 /** The deployer's API token, from Secrets Store. */
 export const deployerToken = async (env: Env): Promise<string> =>
   await storeSecret(env, "DEPLOYER_API_TOKEN");
@@ -162,12 +109,6 @@ export const deployerApi = async (
     ...options,
     token: await storeSecret(env, "DEPLOYER_API_TOKEN"),
   });
-
-/** The domain clients are served under, or null while none is set. */
-export const clientDomain = (env: Env): string | null => {
-  const domain = env.CLIENT_DOMAIN?.trim() ?? "";
-  return domain === "" ? null : domain;
-};
 
 /**
  * Shared secrets a deploy goes on without, with the value it gives
@@ -217,7 +158,7 @@ const isPlatformKey = (name: SharedSecret): name is PlatformKeySecret =>
  * connect then goes without it, and a platform feature whose provider has
  * no key says it isn't configured yet, never served by another provider.
  * A deploy never waits on one; Platform's Readiness names a key the
- * features staff chose still lack (src/admin/readiness.ts).
+ * features staff chose still lack (src/deploy/readiness.ts).
  */
 const sharedSecret = async (
   env: Env,
