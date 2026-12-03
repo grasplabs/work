@@ -377,6 +377,67 @@ const smallerPackage = "Choose a smaller package, or one that does less.";
 export const tooLargeSentence = (name: string, alone: boolean): string =>
   `${alone ? `${name} is too large to use in an App.` : `${name} can't be added: the App's packages are too large together.`} ${smallerPackage}`;
 
+/** The modules Node.js has built in, which no page or App server has. */
+const nodeModules = new Set([
+  "assert",
+  "async_hooks",
+  "buffer",
+  "child_process",
+  "cluster",
+  "console",
+  "constants",
+  "crypto",
+  "dgram",
+  "diagnostics_channel",
+  "dns",
+  "domain",
+  "events",
+  "fs",
+  "http",
+  "http2",
+  "https",
+  "inspector",
+  "module",
+  "net",
+  "os",
+  "path",
+  "perf_hooks",
+  "process",
+  "punycode",
+  "querystring",
+  "readline",
+  "repl",
+  "stream",
+  "string_decoder",
+  "sys",
+  "timers",
+  "tls",
+  "trace_events",
+  "tty",
+  "url",
+  "util",
+  "v8",
+  "vm",
+  "wasi",
+  "worker_threads",
+  "zlib",
+]);
+
+/** The Node.js module `specifier` names (`node:fs/promises`, `stream`), if it names one. */
+export const nodeModuleOf = (specifier: string): string | undefined => {
+  const prefixed = specifier.startsWith("node:");
+  const [name = ""] = (prefixed ? specifier.slice(5) : specifier).split("/");
+  return prefixed || nodeModules.has(name) ? name : undefined;
+};
+
+/** What to try instead of a package made for Node.js. */
+export const forNode =
+  "The package is made for Node.js: look for a browser build of it, or another package that does the same.";
+
+/** Why `who` can't be built: it imports `module` of Node.js. */
+export const needsNode = (who: string, module: string): string =>
+  `${who} needs Node.js's ${module} module, which a page and an App's server don't have. ${forNode}`;
+
 /** Whether `text` is a `tooLargeSentence`, of any package. */
 export const isTooLargeSentence = (text: string): boolean =>
   /^\S+ (?:is too large to use in an App\.|can't be added: the App's packages are too large together\.) Choose a smaller package, or one that does less\.$/u.test(
@@ -620,8 +681,29 @@ export const moduleExportNameOf = (node: unknown): string | undefined => {
  */
 export const packageChunkPrefix = "~";
 
-/** A chunk's file: its prefix, esbuild's hash of its content, `.js`. */
-const packageChunkSchema = z.string().regex(/^~[A-Z0-9]{1,32}\.js$/u);
+/**
+ * The npm registry's path of version `version` of package `name`'s
+ * tarball, which the package builder fetches each version by and the
+ * gateway's package store serves (apps/gateway/src/builder.ts).
+ */
+export const npmTarballPath = (name: string, version: string): string =>
+  `/${name}/-/${name.split("/").at(-1) ?? name}-${version}.tgz`;
+
+/**
+ * The file the package builder builds an approved package's entry to,
+ * e.g. `date-fns~format.js`, which the files of its build import it by.
+ */
+export const packageFileName = (entry: string): string =>
+  // `~` as `@` first, so `~` stands only for `/`: no two entries (`a~b` and
+  // `a/b`, say) share a name, in only the characters a release artifact's
+  // path takes. An entry (`packageEntrySchema`) has `@` only as its first
+  // character, a scope's, and never starts with `~`, so an `@` after the
+  // first is always a `~`, and no entry's file is a chunk's
+  // (`packageChunkPrefix`).
+  `${entry.replaceAll("~", "@").replaceAll("/", "~")}.js`;
+
+/** A chunk's file: its prefix, a hash of its content (esbuild's in capitals and digits, the package builder's in base 36), `.js`. */
+const packageChunkSchema = z.string().regex(/^~[A-Za-z0-9]{1,32}\.js$/u);
 
 /**
  * Where a stored package version's index is in its blob (`at`, `length`

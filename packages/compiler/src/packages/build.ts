@@ -46,10 +46,14 @@
 import {
   entryLoads,
   entryPackage,
+  forNode,
   kitPeerPackages,
   kitPeers,
   megabytes,
+  needsNode,
+  nodeModuleOf,
   packageChunkPrefix,
+  packageFileName,
   packageLimits,
   tooLargeSentence,
   wholeEntry,
@@ -73,7 +77,6 @@ import {
   legacy,
 } from "resolve.exports";
 
-import { packageFileName } from "../kit.ts";
 import { startedEsbuild } from "./esbuild.ts";
 import {
   CorruptError,
@@ -116,66 +119,6 @@ const candidates = (path: string): string[] => [
  * Node.js's own modules (`builtinModules` of `node:module`, Node 24), by
  * their bare names: what a package imports of Node rather than of npm.
  */
-const nodeModules = new Set([
-  "assert",
-  "async_hooks",
-  "buffer",
-  "child_process",
-  "cluster",
-  "console",
-  "constants",
-  "crypto",
-  "dgram",
-  "diagnostics_channel",
-  "dns",
-  "domain",
-  "events",
-  "fs",
-  "http",
-  "http2",
-  "https",
-  "inspector",
-  "module",
-  "net",
-  "os",
-  "path",
-  "perf_hooks",
-  "process",
-  "punycode",
-  "querystring",
-  "readline",
-  "repl",
-  "stream",
-  "string_decoder",
-  "sys",
-  "timers",
-  "tls",
-  "trace_events",
-  "tty",
-  "url",
-  "util",
-  "v8",
-  "vm",
-  "wasi",
-  "worker_threads",
-  "zlib",
-]);
-
-/** The Node.js module `specifier` names (`node:fs/promises`, `stream`), if it names one. */
-const nodeModuleOf = (specifier: string): string | undefined => {
-  const prefixed = specifier.startsWith("node:");
-  const [name = ""] = (prefixed ? specifier.slice(5) : specifier).split("/");
-  return prefixed || nodeModules.has(name) ? name : undefined;
-};
-
-/** What to try instead of a package made for Node.js. */
-const forNode =
-  "The package is made for Node.js: look for a browser build of it, or another package that does the same.";
-
-/** Why `who` can't be built: it imports `module` of Node.js. */
-const needsNode = (who: string, module: string): string =>
-  `${who} needs Node.js's ${module} module, which a page and an App's server don't have. ${forNode}`;
-
 /** A URL rather than a path: anything with a scheme, or protocol-relative. */
 const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
 
