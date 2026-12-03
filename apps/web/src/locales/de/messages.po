@@ -1401,6 +1401,10 @@ msgstr "{query} liest den Index {index}, den diese Tabelle nicht hat."
 msgid "{query} searches this table, which has no search."
 msgstr "{query} durchsucht diese Tabelle, die keine Suche hat."
 
+#: src/workflows/canvas/run-motion.tsx
+msgid "{ran, plural, one {# step} other {# steps}}"
+msgstr "{ran, plural, one {# Schritt} other {# Schritte}}"
+
 #: src/interview/closed.tsx
 msgid "{rating} of 5"
 msgstr "{rating} von 5"
@@ -1567,6 +1571,10 @@ msgstr "{size} · Hinzugefügt am {when}"
 #: src/frame/ui-words.tsx
 msgid "{size}, uploaded"
 msgstr "{size}, hochgeladen"
+
+#: src/workflows/canvas/run-motion.tsx
+msgid "{skipped, plural, one {# skipped} other {# skipped}}"
+msgstr "{skipped, plural, one {# übersprungen} other {# übersprungen}}"
 
 #: src/frame/ui-words.tsx
 msgid "{skipped} skipped"
@@ -7344,6 +7352,10 @@ msgctxt "a run that ran alone"
 msgid "done by itself"
 msgstr "von selbst erledigt"
 
+#: src/workflows/canvas/run-motion.tsx
+msgid "Done in {seconds}"
+msgstr "Fertig in {seconds}"
+
 #: src/brain/work-knowledge.tsx
 msgid "Done in a run"
 msgstr "In einem Lauf getan"
@@ -8427,6 +8439,7 @@ msgstr "fehlgeschlagen"
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/ai-providers.tsx
 #: src/workflows/canvas/flow-card.tsx
+#: src/workflows/canvas/run-motion.tsx
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/canvas/step-panel.tsx
 #: src/workflows/workflow-diagram.tsx
@@ -16974,6 +16987,7 @@ msgid "Retried"
 msgstr "Erneut versucht"
 
 #: src/workflows/canvas/build-canvas.tsx
+#: src/workflows/canvas/run-motion.tsx
 msgid "Retries"
 msgstr "Wiederholt"
 
@@ -17259,6 +17273,7 @@ msgstr "läuft"
 
 #: src/routes/_shell.workflows.runs.tsx
 #: src/workflows/canvas/flow-card.tsx
+#: src/workflows/canvas/run-motion.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Running"
 msgstr "Läuft"
@@ -18735,6 +18750,7 @@ msgid "Skip leads marked lost or not interested."
 msgstr "Überspringen Sie Leads, die als verloren oder nicht interessiert markiert sind."
 
 #: src/workflows/canvas/flow-card.tsx
+#: src/workflows/canvas/run-motion.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Skipped"
 msgstr "Übersprungen"

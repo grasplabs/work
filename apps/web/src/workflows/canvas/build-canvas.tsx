@@ -65,7 +65,6 @@ import {
   documentOf,
   failing,
   findNode,
-  runOrder,
   spotOf,
   triggerOffers,
 } from "./build-model.ts";
@@ -91,6 +90,18 @@ import { flowVars } from "./canvas.stylex.ts";
 import { Ends, flowOf } from "./connectors.tsx";
 import type { End, Side } from "./connectors.tsx";
 import { NodesPanel, useStepGroups } from "./nodes-panel.tsx";
+import {
+  RunLayer,
+  RunPill,
+  RunSummary,
+  fadedOf,
+  lookOf,
+  runStyleOf,
+  useRunClock,
+} from "./run-motion.tsx";
+import type { RunLook } from "./run-motion.tsx";
+import { cardAt, focusAt, scriptOf } from "./run-script.ts";
+import type { CardState } from "./run-script.ts";
 
 // The build canvas (concept/workflow-canvas only): one free canvas a person
 // builds a workflow on. It starts from a trigger. Steps come from the steps
@@ -124,7 +135,7 @@ const GAP = 56;
 const SPREAD_LONG = 64;
 const SPREAD_SHORT = 20;
 // What the toolbar and composer island cover of the stage's foot: cards stay above it.
-const ISLAND_ROOM = 200;
+const ISLAND_ROOM = 260;
 // Kept between a card's pills and the first line or port at its top.
 const PILL_CLEAR = 16;
 // A line's name sits on the line, this far along it from its start.
@@ -174,9 +185,14 @@ const styles = stylex.create({
     stroke: flowVars.flow,
     strokeWidth: size.lineStrong,
     strokeLinecap: "round",
+    transitionProperty: "opacity",
+    transitionDuration: { default: "400ms", [media.reducedMotion]: "0s" },
+    transitionTimingFunction: motion.easeOut,
   },
   lineChosen: { stroke: colors.primary },
   lineDraft: { strokeDasharray: "4 6" },
+  // A line a run skipped or has not reached yet.
+  lineFaded: { opacity: 0.2 },
   hit: {
     fill: "none",
     stroke: "transparent",
@@ -213,9 +229,6 @@ const styles = stylex.create({
     boxShadow: shadow.lg,
     cursor: "grabbing",
     transitionProperty: "box-shadow",
-  },
-  cardLive: {
-    boxShadow: `${shadow.md}, 0 0 0 ${size.ringWidth} color-mix(in oklab, ${colors.mint} 55%, transparent)`,
   },
   // Not joined: flatter, as if not yet set down.
   cardLoose: {
@@ -293,6 +306,12 @@ const styles = stylex.create({
     gap: space["1"],
     whiteSpace: "nowrap",
     overflow: "hidden",
+  },
+  // The focus look's view, gliding after the step that runs.
+  worldFollowing: {
+    transitionProperty: "translate, transform",
+    transitionDuration: { default: "900ms", [media.reducedMotion]: "0s" },
+    transitionTimingFunction: motion.easeOut,
   },
   // A chosen step's settings, beside its card.
   settings: {
@@ -651,25 +670,6 @@ interface Asked {
   y: number;
 }
 
-/** The run's simulation: one step lit after another, along `order`. */
-const useRun = (count: number) => {
-  const [run, setRun] = useState<Run>(null);
-  useEffect(() => {
-    if (run === null || run === "done") {
-      return () => {
-        // Nothing runs.
-      };
-    }
-    const timer = setTimeout(() => {
-      setRun(run.at + 1 >= count ? "done" : { at: run.at + 1 });
-    }, 900);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [run, count]);
-  return [run, setRun] as const;
-};
-
 /** The corner's tools: undo, redo, tidy up, the document, start over. */
 const Corner = ({
   history,
@@ -762,11 +762,14 @@ const Lines = ({
   chosen,
   draft,
   board,
+  faded,
 }: {
   drawn: Drawn[];
   chosen: string | null;
   draft: Draft | null;
   board: Board;
+  /** Lines a run fades back. */
+  faded: Set<string>;
 }) => {
   let draftPath: string | null = null;
   if (draft !== null) {
@@ -790,7 +793,8 @@ const Lines = ({
             d={d}
             {...stylex.props(
               styles.line,
-              chosen === link.id && styles.lineChosen
+              chosen === link.id && styles.lineChosen,
+              faded.has(link.id) && styles.lineFaded
             )}
           />
           <path d={d} data-build-line={link.id} {...stylex.props(styles.hit)} />
@@ -840,7 +844,8 @@ const Card = ({
   step,
   chosen,
   carried,
-  live,
+  runState,
+  look,
   flaw,
   note,
   room,
@@ -850,7 +855,9 @@ const Card = ({
   step: StageStep;
   chosen: boolean;
   carried: boolean;
-  live: boolean;
+  /** How it stands in a run, while one shows, and the look the run takes. */
+  runState: CardState | null;
+  look: RunLook;
   flaw: Flaw | undefined;
   /** What it does when it fails, when that isn't a line of its own. */
   note: string | undefined;
@@ -865,7 +872,10 @@ const Card = ({
     loop: t`Loops back`,
   };
   const pills: ReactNode[] = [];
-  if (flaw !== undefined) {
+  if (runState !== null && runState.kind !== "waiting") {
+    // A run shows how the card stands in it, in place of what it says at rest.
+    pills.push(<RunPill key="run" state={runState} />);
+  } else if (flaw !== undefined) {
     pills.push(
       <Badge
         key="flaw"
@@ -876,7 +886,7 @@ const Card = ({
       </Badge>
     );
   }
-  if (note !== undefined) {
+  if (note !== undefined && pills.length === 0) {
     pills.push(
       <Badge key="note" size="sm" variant="secondary">
         {note}
@@ -898,7 +908,7 @@ const Card = ({
         styles.card,
         place.box(CARD_W, CARD_H),
         flaw === "loose" && styles.cardLoose,
-        live && styles.cardLive,
+        runState !== null && runStyleOf(runState, look),
         chosen && styles.cardChosen,
         carried && styles.cardCarried,
         place.at(card.x, card.y)
@@ -1184,10 +1194,6 @@ const Grips = ({
       })
     );
 
-/** The card a run is on, if one runs. */
-const liveOf = (run: Run, order: string[]): string | null =>
-  run === null || run === "done" ? null : (order[run.at] ?? null);
-
 /** The chosen line and the chosen card, by their IDs. */
 const chosenOf = (choice: Choice) => ({
   chosenLine: choice !== null && "line" in choice ? choice.line : null,
@@ -1213,6 +1219,38 @@ const shownSlot = (board: Board, holding: boolean) => {
   return free === null || (!holding && covers(board.cards, free)) ? null : free;
 };
 
+// Where the focus look holds the step that runs, down from the stage's top.
+const CAMERA_Y = 260;
+
+/** The pan that holds `card` on the stage's axis, CAMERA_Y down. */
+const cameraOn = (
+  card: BoardCard | undefined,
+  zoom: number,
+  pan: [number, number]
+): [number, number] =>
+  card === undefined
+    ? pan
+    : [-(card.x - AXIS_X) * zoom, CAMERA_Y - (card.y + CARD_H / 2) * zoom];
+
+/** The run as the canvas shows it: its look (?run=a|b|c), its script and clock, the step it is on, and the toolbar's view of it. */
+const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
+  const look = lookOf(window.location.search);
+  const script = scriptOf(board);
+  const clock = useRunClock(script.end);
+  const focus = clock.time === null ? null : focusAt(script, clock.time);
+  let run: Run = null;
+  if (clock.time !== null) {
+    run =
+      clock.time >= script.end
+        ? "done"
+        : { at: Math.max(0, script.order.indexOf(focus ?? "")) };
+  }
+  // The focus look's view follows the step that runs.
+  const following = look === "c" && focus !== null;
+  const eye = following ? cameraOn(cardOf(board, focus), zoom, pan) : pan;
+  return { look, script, clock, run, eye, following };
+};
+
 /** The build canvas: a trigger, the steps a person adds, and the lines between them. */
 export const BuildCanvas = () => {
   const { t } = useLingui();
@@ -1235,8 +1273,11 @@ export const BuildCanvas = () => {
   const [catching, setCatching] = useState(false);
   const [chat, setChat] = useState(false);
   const { drawing, flaws } = treeOf(board);
-  const order = runOrder(drawing);
-  const [run, setRun] = useRun(order.length);
+  const { look, script, clock, run, eye, following } = useRunView(
+    board,
+    zoom,
+    pan
+  );
   const world = useRef<HTMLDivElement | null>(null);
   const press = useRef<Press | null>(null);
   const grab = useRef<[number, number] | null>(null);
@@ -1251,7 +1292,6 @@ export const BuildCanvas = () => {
   const shown = shownOf(board, hold);
   const drawn = drawnOf(shown);
   const rooms = roomsOf(shown);
-  const live = liveOf(run, order);
   const bottom = Math.max(...shown.cards.map((card) => card.y + CARD_H));
   const tail = tailOf(board);
 
@@ -1282,7 +1322,7 @@ export const BuildCanvas = () => {
     const fit =
       box === undefined
         ? 1
-        : Math.min(1, (box.height - ISLAND_ROOM) / Math.max(1, foot - 160));
+        : Math.min(1, (box.height - ISLAND_ROOM) / Math.max(1, foot));
     setZoom(Math.max(0.4, Math.floor(fit * 10) / 10));
     setPan([0, 0]);
   };
@@ -1325,15 +1365,15 @@ export const BuildCanvas = () => {
     },
     run,
     handlePlay: () => {
-      setRun({ at: 0 });
+      clock.start();
     },
     handleStop: () => {
-      setRun(null);
+      clock.stop();
     },
     progress:
-      live === null
+      clock.time === null
         ? 0
-        : ((order.indexOf(live) + 1) / Math.max(1, order.length)) * 100,
+        : Math.min(100, (clock.time / Math.max(1, script.end)) * 100),
     readOnly: false,
     paletteOpen,
     handleTogglePalette: () => {
@@ -1607,8 +1647,9 @@ export const BuildCanvas = () => {
           ref={world}
           {...stylex.props(
             styles.world,
-            place.world(zoom, pan[0], pan[1], Math.max(bottom + 400, 1600)),
-            place.aside(showPalette)
+            place.world(zoom, eye[0], eye[1], Math.max(bottom + 400, 1600)),
+            place.aside(showPalette),
+            following && styles.worldFollowing
           )}
         >
           <Lines
@@ -1616,7 +1657,17 @@ export const BuildCanvas = () => {
             chosen={chosenLine}
             draft={draft}
             drawn={drawn}
+            faded={fadedOf(shown.links, script, clock.time, look)}
           />
+          {clock.time === null ? null : (
+            <RunLayer
+              cards={shown.cards}
+              drawn={drawn}
+              look={look}
+              script={script}
+              time={clock.time}
+            />
+          )}
           <WayNames drawn={drawn} />
           {slot === null ? null : (
             <button
@@ -1647,7 +1698,10 @@ export const BuildCanvas = () => {
               chosen={chosenCard === card.id}
               flaw={flaws.get(card.id)}
               key={card.id}
-              live={live === card.id}
+              look={look}
+              runState={
+                clock.time === null ? null : cardAt(script, card.id, clock.time)
+              }
               note={noteOf(card)}
               onHover={setHovered}
               room={rooms.get(card.id) ?? CARD_W / 2}
@@ -1693,6 +1747,7 @@ export const BuildCanvas = () => {
           />
         </div>
         {carry === null ? null : <Ghost carry={carry} />}
+        {look === "c" && run === "done" ? <RunSummary script={script} /> : null}
         <Corner
           beside={showPalette}
           drawing={drawing}
