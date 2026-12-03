@@ -2,6 +2,7 @@ import { chatTitleSchema } from "@grasp-os/shared/chat";
 import type { ChatSearchHit, ChatSummary } from "@grasp-os/shared/chat";
 import { hasEvery } from "@grasp-os/shared/chat-search";
 import { AgentIndicator } from "@grasp-os/ui/components/agent-indicator";
+import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   CommandDialog,
@@ -611,9 +612,25 @@ const useChatItems = ({
     command,
     empty,
     failure: listFailureOf(listing, archived) ?? failure,
+    searchComplete: listing.live.searchComplete,
     dialogs,
     label,
   };
+};
+
+/**
+ * What search doesn't find while the person's storage holds its most:
+ * Damsko's quiet Alert, said once as it appears.
+ */
+const SearchShortLine = () => {
+  const { t } = useLingui();
+  return (
+    <Alert appearance="subtle">
+      <AlertDescription>
+        {t`Search doesn't cover your most recent messages. Delete chats you no longer need to make room.`}
+      </AlertDescription>
+    </Alert>
+  );
 };
 
 /** How many frames the window may take to list a chat it comes back to. */
@@ -679,24 +696,25 @@ export const ChatWindow = ({
   const goToChat = useGoToChat();
   // The chat a Rename dialog was for, while the window comes back to it.
   const [backTo, setBackTo] = useState<string>();
-  const { command, empty, failure, dialogs, label } = useChatItems({
-    shown: open,
-    onNew: () => {
-      onOpenChange(false);
-      goToChat();
-    },
-    onOpen: (chatId) => {
-      onOpenChange(false);
-      goToChat(chatId);
-    },
-    onDialog: () => {
-      onOpenChange(false);
-    },
-    onRenamed: (chatId) => {
-      setBackTo(chatId);
-      onOpenChange(true);
-    },
-  });
+  const { command, empty, failure, searchComplete, dialogs, label } =
+    useChatItems({
+      shown: open,
+      onNew: () => {
+        onOpenChange(false);
+        goToChat();
+      },
+      onOpen: (chatId) => {
+        onOpenChange(false);
+        goToChat(chatId);
+      },
+      onDialog: () => {
+        onOpenChange(false);
+      },
+      onRenamed: (chatId) => {
+        setBackTo(chatId);
+        onOpenChange(true);
+      },
+    });
   const backDone = useCallback(() => {
     setBackTo(undefined);
   }, []);
@@ -713,6 +731,11 @@ export const ChatWindow = ({
       >
         <CommandInput aria-label={label} placeholder={label} />
         <FailureLine>{failure}</FailureLine>
+        {/* Searching while what was said as their storage held its most
+            waits to be indexed: the one line that says what it doesn't find. */}
+        {command.inputValue.trim() !== "" && !searchComplete ? (
+          <SearchShortLine />
+        ) : null}
         <CommandEmpty>{empty}</CommandEmpty>
         <CommandList />
       </CommandDialog>

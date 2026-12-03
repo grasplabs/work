@@ -62,8 +62,6 @@ export const agentErrors = defineErrorFamily({
     "This message couldn't be sent. Reload the page and send it again.",
   "agent.invalid_request": "That isn't a valid request for a chat.",
   "agent.invalid_title": "Give the chat a name of 1 to 200 characters.",
-  "agent.chats_full":
-    "There's no room for a new chat. Delete chats you no longer need, then try again.",
   "agent.too_many_watches":
     "Too much is open on this page at once. Reload the page.",
   "agent.chat_full":

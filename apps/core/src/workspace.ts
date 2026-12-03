@@ -62,7 +62,7 @@ import {
   turnToldSchema,
   chatSaidSchema,
 } from "./chat-transcript.ts";
-import type { ChatFacts, TurnTold } from "./chat-transcript.ts";
+import type { ChatFacts, ChatSaid, TurnTold } from "./chat-transcript.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
@@ -144,6 +144,12 @@ const listedOf = (chat: Chat): TurnListed => ({
   make: makeOf(chat),
 });
 
+/** A page of what a chat said, and the last message it went through (chat-session.ts `saidAfter`). */
+interface ChatSaidPage {
+  said: ChatSaid;
+  through: number;
+}
+
 /** A memory this person used, by its store and id, and when they last did. */
 export interface MemoryUse {
   store: "own" | "shared";
@@ -171,6 +177,13 @@ const deleteAttemptsBeforeError = 10;
 
 /** Deletions one alarm finishes at most: each takes a few subrequests. */
 const deletesPerAlarm = 10;
+
+/**
+ * Most chats one run reads again into the search index once there is
+ * room (`#catchUpSearch`), a page of what each said: a few of their
+ * objects woken a run.
+ */
+const searchCatchUpChats = 10;
 
 /** Most chats one search finds: the most recently active first. */
 export const searchHitsMax = 50;
@@ -420,10 +433,12 @@ export class Workspace extends CoreObject {
 
   /**
    * Whether the person's storage holds its most (agent-conversation.ts
-   * `storageFull`, as a chat's does): then it takes no new chat and
-   * indexes nothing more that was said, so their list and their chats go
-   * on working. Deleting chats makes room again. How many chats they keep
-   * is no limit of its own: the list comes a page at a time.
+   * `storageFull`, as a chat's does), which their search index fills,
+   * never their list: then what is said in their chats isn't indexed
+   * until there is room again (`chatChanged`, `#catchUpSearch`), and
+   * search says it doesn't cover it (`ChatListUpdate.searchComplete`).
+   * Deleting chats makes room. How many chats they keep is no limit of
+   * its own: the list comes a page at a time.
    */
   #full(): boolean {
     return storageFull(this.ctx.storage.sql);
@@ -431,9 +446,10 @@ export class Workspace extends CoreObject {
 
   /**
    * A new chat, which belongs to `personId`: the platform's assistant
-   * (`chatAgentId`) answers in it, acting for them. Refused once their
-   * storage holds its most (`#full`): their chats stay as they are, and
-   * deleting some makes room. Made `by`
+   * (`chatAgentId`) answers in it, acting for them. Never refused for
+   * what their storage holds: its row is under half a KB, so even the 10
+   * GB at which an object's writes fail would take some 25 million of
+   * them; what is bounded is the search index (`#full`). Made `by`
    * someone (the person, through the chat API), it is audited with it, in
    * the same transaction; core's own chats (tests) pass nobody.
    *
@@ -482,7 +498,7 @@ export class Workspace extends CoreObject {
     }
     const chat = this.ctx.storage.transactionSync(() => {
       // Never one of the person's own chats made over, nor one under a
-      // deleted chat's ID, nor one past what their storage holds.
+      // deleted chat's ID.
       const taken =
         this.#db
           .select({ id: chats.id })
@@ -496,9 +512,6 @@ export class Workspace extends CoreObject {
           .get();
       if (taken !== undefined) {
         throw agentErrors.create("agent.chat_not_found");
-      }
-      if (this.#full()) {
-        throw agentErrors.create("agent.chats_full");
       }
       if (by !== undefined) {
         this.#outboxed(by, "chat.created", id, {});
@@ -1067,6 +1080,8 @@ export class Workspace extends CoreObject {
    */
   override async alarm(): Promise<void> {
     await this.#finishDeletes();
+    // What deletions made room for, among what waits.
+    await this.#catchUpSearch();
     // Audit events the log didn't take yet go first: a turn may run long.
     await this.#drainAudit(loneNotesPerDrain);
   }
@@ -1214,13 +1229,26 @@ export class Workspace extends CoreObject {
       return false;
     }
     const shown = JSON.stringify(this.#summaryOf(chat));
+    // What was said goes in the search index, each message once, by its
+    // ID in the chat's own object: not once the person's storage holds
+    // its most, nor while what was said before it waits to be indexed
+    // (`unindexedAfter`), which is read from the chat again, from there,
+    // once there is room (`#catchUpSearch`). So nothing is skipped for
+    // good, and nothing indexed twice.
+    const behind = chat.unindexedAfter !== null;
+    const [first] = saying;
+    const fellBehind = !behind && first !== undefined && this.#full();
     const changed = this.ctx.storage.transactionSync(() => {
-      // Each message once, by its ID in the chat's own object; nothing
-      // more once the person's storage holds its most, so their list
-      // goes on working.
-      const indexed = this.#full() ? [] : saying;
-      for (const { id, text } of indexed) {
-        this.#search.add(chat.id, id, foldOf(text));
+      if (fellBehind) {
+        this.#db
+          .update(chats)
+          .set({ unindexedAfter: first.id - 1 })
+          .where(eq(chats.id, chat.id))
+          .run();
+      } else if (!behind) {
+        for (const { id, text } of saying) {
+          this.#search.add(chat.id, id, foldOf(text));
+        }
       }
       // A plan in an answer new to the list names the chat after it
       // (`ChatListed.named`), once, whatever it was called.
@@ -1247,14 +1275,105 @@ export class Workspace extends CoreObject {
       return { moved, turned };
     });
     // Its followers are told only of what changed: a message kept while
-    // its row shows the same (working, when last active) is no news.
+    // its row shows the same (working, when last active) is no news; that
+    // search no longer covers all they said is.
     if (
-      (changed.moved || changed.turned) &&
-      JSON.stringify(this.#summaryOf(this.#chat(chat.id))) !== shown
+      fellBehind ||
+      ((changed.moved || changed.turned) &&
+        JSON.stringify(this.#summaryOf(this.#chat(chat.id))) !== shown)
     ) {
       this.#listChanged(chat.id);
     }
+    // Room again for what waits to be indexed: read it soon.
+    if (behind && !this.#full()) {
+      void this.#alarmBy(Date.now());
+    }
     return true;
+  }
+
+  /**
+   * Indexes again what the chats said while the person's storage held
+   * its most (`unindexedAfter`), now that there is room: a page of each
+   * of a few chats a run (`searchCatchUpChats`), read from the chat's own
+   * object from where its index stops, the alarm going again soon while
+   * any wait. Stops as the storage holds its most again. A chat whose
+   * object can't be read now waits for the next run; one being deleted
+   * goes with its row.
+   */
+  async #catchUpSearch(): Promise<void> {
+    if (this.#full()) {
+      return;
+    }
+    const waiting = this.#db
+      .select({ id: chats.id, after: chats.unindexedAfter })
+      .from(chats)
+      .where(and(isNotNull(chats.unindexedAfter), notDeleting))
+      .limit(searchCatchUpChats)
+      .all();
+    for (const { id, after } of waiting) {
+      if (after === null || this.#full()) {
+        return;
+      }
+      let page: ChatSaidPage;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one chat's object at a time
+        page = await this.#toSession(
+          id,
+          async (session) => await session.saidAfter(after)
+        );
+      } catch (error) {
+        log.warn("chat.search_catch_up_failed", {
+          chatId: id,
+          ...errorFields(error),
+        });
+        continue;
+      }
+      const caughtUp = this.ctx.storage.transactionSync(() => {
+        const now = this.#db
+          .select({
+            after: chats.unindexedAfter,
+            lastMessageId: chats.lastMessageId,
+          })
+          .from(chats)
+          .where(eq(chats.id, id))
+          .get();
+        // Gone meanwhile, or read again by another run.
+        if (now?.after !== after) {
+          return false;
+        }
+        for (const { id: messageId, text } of page.said) {
+          this.#search.add(id, messageId, foldOf(text));
+        }
+        // Through all it told: what it tells from now on is indexed as
+        // it comes. A page that went nowhere has nothing more to give.
+        const done =
+          page.through <= after || page.through >= (now.lastMessageId ?? 0);
+        this.#db
+          .update(chats)
+          .set({ unindexedAfter: done ? null : page.through })
+          .where(eq(chats.id, id))
+          .run();
+        return done;
+      });
+      if (caughtUp) {
+        this.#listChanged(id);
+      }
+    }
+    if (waiting.length > 0 && !this.#full()) {
+      await this.#alarmBy(Date.now());
+    }
+  }
+
+  /** Whether search covers all `personId` said: no chat of theirs waits to be indexed (`unindexedAfter`). */
+  #searchComplete(personId: string): boolean {
+    return (
+      this.#db
+        .select({ id: chats.id })
+        .from(chats)
+        .where(and(shownInGrasp(personId), isNotNull(chats.unindexedAfter)))
+        .limit(1)
+        .get() === undefined
+    );
   }
 
   /**
@@ -1896,6 +2015,7 @@ export class Workspace extends CoreObject {
       kind: "first",
       chats: this.chats(personId),
       archived: this.#archivedCount(personId),
+      searchComplete: this.#searchComplete(personId),
     };
   }
 
@@ -1923,6 +2043,7 @@ export class Workspace extends CoreObject {
       chats: listed,
       removed: [...changed].filter((id) => !kept.has(id)),
       archived: this.#archivedCount(personId),
+      searchComplete: this.#searchComplete(personId),
     };
   }
 

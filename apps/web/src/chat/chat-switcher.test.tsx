@@ -104,7 +104,8 @@ const shown = async (
   older: (before: ChatListOptions["before"]) => ChatSummary[] = () => [],
   archive: (chatId: string) => void = () => {
     // Nothing kept of it.
-  }
+  },
+  searchComplete = true
 ) => {
   const asked: string[] = [];
   const pushed: { to?: (update: ChatListUpdate) => void } = {};
@@ -115,6 +116,7 @@ const shown = async (
         kind: "first",
         chats: listed,
         archived: archivedCount,
+        searchComplete,
       });
       return await Promise.resolve({
         release: async () => {
@@ -171,7 +173,26 @@ const shown = async (
     /** Core pushes that these chats left the list, deleted or archived elsewhere. */
     removed: async (...removed: string[]) => {
       await act(async () => {
-        pushed.to?.({ kind: "changed", chats: [], removed, archived: 0 });
+        pushed.to?.({
+          kind: "changed",
+          chats: [],
+          removed,
+          archived: 0,
+          searchComplete: true,
+        });
+        await Promise.resolve();
+      });
+    },
+    /** Core pushes that search covers all the person said again. */
+    complete: async () => {
+      await act(async () => {
+        pushed.to?.({
+          kind: "changed",
+          chats: [],
+          removed: [],
+          archived: 0,
+          searchComplete: true,
+        });
         await Promise.resolve();
       });
     },
@@ -449,6 +470,37 @@ describe("the chats window", () => {
 
     await vi.waitFor(() => {
       expect(rows()).toStrictEqual([]);
+    });
+  });
+
+  it("says, while searching, that search doesn't cover the newest messages while core says so, and no more once it covers them", async () => {
+    const { complete } = await shown(
+      async () => await Promise.resolve([{ chat: lease, said: null }]),
+      [board, lease, travel],
+      undefined,
+      0,
+      undefined,
+      undefined,
+      false
+    );
+    const line = () =>
+      dialog()?.textContent?.includes(
+        "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
+      );
+    await openWindow({ key: "k", ctrlKey: true });
+    const atRest = line();
+    await type("lease");
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual(["Lease of the office"]);
+    });
+    const searching = line();
+
+    await complete();
+
+    expect({ atRest, searching, covered: line() }).toStrictEqual({
+      atRest: false,
+      searching: true,
+      covered: false,
     });
   });
 

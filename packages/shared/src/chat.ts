@@ -1515,16 +1515,22 @@ export interface ChatHistoryPage {
  * renamed, asked in, answered, working or done, read, back from the
  * archive), however far down the list it is, and the IDs of those that
  * left it (deleted or archived). Both carry how many chats the person
- * archived. The list goes in `listOrder`.
+ * archived, and whether search covers all they said. The list goes in
+ * `listOrder`.
  */
-export type ChatListUpdate =
-  | { kind: "first"; chats: ChatSummary[]; archived: number }
-  | {
-      kind: "changed";
-      chats: ChatSummary[];
-      removed: string[];
-      archived: number;
-    };
+export type ChatListUpdate = (
+  | { kind: "first"; chats: ChatSummary[] }
+  | { kind: "changed"; chats: ChatSummary[]; removed: string[] }
+) & {
+  /** How many chats the person archived. */
+  archived: number;
+  /**
+   * Whether search covers all they said: not while what was said as
+   * their storage held its most waits to be indexed, until deleting
+   * chats makes room.
+   */
+  searchComplete: boolean;
+};
 
 /**
  * A hold on a chat's updates (`watch`), until it's released: then core

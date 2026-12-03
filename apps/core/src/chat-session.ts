@@ -53,6 +53,7 @@ import type { Taken, TakenTool } from "./chat-taken-calls.ts";
 import { frameBytes, shownBytes, turnToldSchema } from "./chat-transcript.ts";
 import type {
   ChatListed,
+  ChatSaid,
   ChatTranscript,
   Shown,
   TurnTold,
@@ -520,6 +521,24 @@ export class ChatSession extends ConversationObject {
     }
     await deleteChatFile(this.ownEnv, this.conversation.ref(), fileId);
     this.#files.drop([fileId]);
+  }
+
+  /**
+   * What the chat's messages after message `after` said, a page of them
+   * (chat-transcript.ts `saidAfter`), up to the last its list was told
+   * of, and the last message the page went through: its person's object
+   * reads it to index what it couldn't as it was said
+   * (workspace.ts `#catchUpSearch`).
+   */
+  async saidAfter(after: number): Promise<{ said: ChatSaid; through: number }> {
+    if ((await this.conversation.factsOrNone()) === undefined) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    const told = z.int().safeParse(this.ctx.storage.kv.get(listedKey));
+    return await this.conversation.transcript.saidAfter(
+      after,
+      told.success ? told.data : after
+    );
   }
 
   /**

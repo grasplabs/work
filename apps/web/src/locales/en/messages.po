@@ -16242,6 +16242,10 @@ msgstr "Search chats"
 msgid "Search connectors"
 msgstr "Search connectors"
 
+#: src/chat/chat-window.tsx
+msgid "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
+msgstr "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
+
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
 msgstr "Search events by person or ID"
@@ -19323,10 +19327,6 @@ msgstr "There is nobody in this list."
 #: src/error-words.ts
 msgid "There's no more room for files here. Delete files you no longer need."
 msgstr "There's no more room for files here. Delete files you no longer need."
-
-#: src/error-words.ts
-msgid "There's no room for a new chat. Delete chats you no longer need, then try again."
-msgstr "There's no room for a new chat. Delete chats you no longer need, then try again."
 
 #: src/error-words.ts
 msgid "There's no text in this to save."
