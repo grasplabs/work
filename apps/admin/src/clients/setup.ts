@@ -64,18 +64,26 @@ const movingFromOf = async (
   return row?.what === "release" ? (row.previous ?? null) : null;
 };
 
-/** Where client `provisioning` stands in its rollout, and what it ran before a deploy under way. */
+/**
+ * Where client `provisioning` stands in its rollout, and what it ran
+ * before a deploy under way. `waits` is whether the release it should run
+ * waits for the admin, as Setup read it (`targetOf`): read once, so
+ * "Should run" and "Where it is" agree.
+ */
 const standingOf = async (
   env: Env,
   provisioning: ProvisioningView,
-  deploy: ClientSetup["deploy"],
+  {
+    deploy,
+    waits,
+  }: { deploy: ClientSetup["deploy"]; waits: ReadonlyMap<string, boolean> },
   now: Date
 ): Promise<Pick<ClientSetup, "standing" | "movingFrom">> => {
   const { clientId, client } = provisioning;
   return {
     standing:
       client.status === "active"
-        ? await clientProgressOf(env, clientId, now)
+        ? await clientProgressOf(env, clientId, now, waits)
         : null,
     movingFrom:
       deploy?.status === "deploying"
@@ -254,7 +262,12 @@ export const getClientSetup = async (
       listed.releases.length > setupReleaseLimit || listed.older !== null,
     target,
     targetWaitsForAdmin: waits,
-    ...(await standingOf(env, provisioning, deploy, now)),
+    ...(await standingOf(
+      env,
+      provisioning,
+      { deploy, waits: new Map(target === null ? [] : [[target, waits]]) },
+      now
+    )),
     readAt: now,
     maintenance: maintenanceOf(
       account,

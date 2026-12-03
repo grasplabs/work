@@ -422,6 +422,34 @@ const waitsByRelease = async (
   return new Map(distinct.map((id, at) => [id, waits[at] === true]));
 };
 
+/** The releases active organizations are pinned to, each once. */
+const pinnedReleases = async (db: AdminDatabase): Promise<string[]> => {
+  const rows = await db
+    .selectDistinct({ releaseId: clients.pinnedReleaseId })
+    .from(clients)
+    .where(
+      and(eq(clients.status, "active"), isNotNull(clients.pinnedReleaseId))
+    );
+  return rows.flatMap(({ releaseId }) =>
+    releaseId === null ? [] : [releaseId]
+  );
+};
+
+/**
+ * Whether each release the page names waits for the admin to be updated:
+ * every channel's, and every one an organization is pinned to, each read
+ * once.
+ */
+const pageWaits = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  releases: ChannelReleases
+): Promise<Map<string, boolean>> =>
+  await waitsByRelease(db, store, [
+    ...Object.values(releases),
+    ...(await pinnedReleases(db)),
+  ]);
+
 /** Every channel's progress at `now`, Edge first, and the latest changes of a channel's release. */
 export const channelsProgress = async (
   env: Env,
@@ -429,8 +457,8 @@ export const channelsProgress = async (
 ): Promise<{ channels: ChannelProgress[]; history: PromotionEvent[] }> => {
   const db = adminDatabase(env.DB);
   const releases = await channelReleases(db);
-  // Each channel's release read once, beside the rest of the page's reads.
-  const waiting = waitsByRelease(db, env.RELEASES, Object.values(releases));
+  // Each release the page names read once, beside the rest of its reads.
+  const waiting = pageWaits(db, env.RELEASES, releases);
   const desired = await desiredShared(env);
   const byChannel = new Map<Channel, StatusOrganization[]>();
   for (const channel of channelIds) {
@@ -486,11 +514,14 @@ export const channelsProgress = async (
  * Where client `clientId` stands at `now`; null when it isn't an active
  * placed client. Its own row only: its facts, its channel's rollout, and
  * its run's step; no place in line, which would take its whole channel.
+ * Whether its release waits for the admin is `known` when the caller read
+ * it already (Setup, clients/setup.ts), so both say the same.
  */
 export const clientProgressOf = async (
   env: Env,
   clientId: string,
-  now: Date
+  now: Date,
+  known?: ReadonlyMap<string, boolean>
 ): Promise<ClientProgress | null> => {
   const db = adminDatabase(env.DB);
   const client = await clientRowOf(db, clientId, await desiredShared(env));
@@ -500,9 +531,10 @@ export const clientProgressOf = async (
   const releases = await channelReleases(db);
   const [rollout, waits] = await Promise.all([
     currentRollout(db, client.channel, releases[client.channel]),
-    waitsByRelease(db, env.RELEASES, [
-      client.pinnedReleaseId ?? releases[client.channel],
-    ]),
+    known ??
+      waitsByRelease(db, env.RELEASES, [
+        client.pinnedReleaseId ?? releases[client.channel],
+      ]),
   ]);
   return rowOf(
     client,

@@ -388,6 +388,43 @@ describe("a client's deploy", () => {
     });
   });
 
+  it("says an organization pinned to a release newer than the admin waits for the admin, on Platform as on Setup, though no channel is on that release", async () => {
+    const before = await placedRelease("feat(core): before");
+    await releaseToEdge(env, [before]);
+    const client = await live(before);
+    const newer = await placedRelease("feat(core): a newer shape", {
+      coreConfigShape: coreConfigShape + 1,
+    });
+    await db
+      .update(clients)
+      .set({ pinnedReleaseId: newer })
+      .where(eq(clients.id, client.clientId));
+    await using runs = followRuns();
+    await runs.converge();
+
+    const progress = await channelsProgress(env);
+    const edge = progress.channels.find(({ channel }) => channel === "edge");
+    const setup = await getClientSetup(
+      env,
+      client.clientId,
+      new Date(Date.UTC(2026, 11, 3, 12, 0))
+    );
+
+    expect({
+      channel: edge?.waitsForAdmin,
+      row: edge?.clients.find(({ id }) => id === client.clientId)?.retrying,
+      setup: setup?.targetWaitsForAdmin,
+      whereItIs: setup?.standing?.retrying,
+      runs: await releasesOf(client.clientId),
+    }).toStrictEqual({
+      channel: false,
+      row: "waits_for_admin",
+      setup: true,
+      whereItIs: "waits_for_admin",
+      runs: on(before),
+    });
+  });
+
   it("takes the one free slot to a release that's ready when the first in line waits for the admin", async () => {
     const before = await placedRelease("feat(core): before");
     await releaseToEdge(env, [before]);
