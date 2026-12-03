@@ -2586,10 +2586,18 @@ class SandboxPool {
    * time is up, or a call needs its place (`#giveUpKept`). Its caller wakes
    * those waiting for a place. A program's process of an earlier release
    * is let go the same way, holding a place as any kept process does.
+   * Checked and kept with nothing awaited between: of two calls of one
+   * program whose last checks overlapped (`#afterProgramCall` reads the
+   * process's memory), one is kept and the other let go, its place held
+   * until it is gone (`#letGo`).
    */
   #keepProgram(host: HostProcess, program: string): void {
-    if (!this.#live.has(host) || this.#programs.has(program)) {
-      void this.#retire(host);
+    if (!this.#live.has(host)) {
+      // Gone already, and its place with it.
+      return;
+    }
+    if (this.#stopping || this.#programs.has(program)) {
+      this.#letGo(host, program, this.#stopping ? "gone" : "held");
       return;
     }
     this.#programs.set(program, host);

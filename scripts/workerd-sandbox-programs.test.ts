@@ -7,13 +7,17 @@
  * A stand-in core (apps/core/test/workerd/programs-worker.ts) runs the
  * program as core runs its compiler, type checker and Ultracite.
  */
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import type { UsageProbe } from "./workerd-sandbox-usage.ts";
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { serveStandIn, serveStandInProcess } from "./workerd-stand-in.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+import { cleanUp, tempDir } from "./workerd-test-server.ts";
 
 const servedSchema = z.object({
   status: z.literal("ok"),
@@ -37,6 +41,8 @@ const stack = async (options: {
   programMaxCalls?: number;
   programIdleMs?: number;
   programMaxRssBytes?: number;
+  memoryPollMs?: number;
+  usageProbe?: UsageProbe;
 }) => {
   const logged: Record<string, unknown>[] = [];
   const supervisor: SandboxSupervisor = await startSandboxSupervisor({
@@ -94,6 +100,47 @@ const stack = async (options: {
 /** A program's key of this test's own, so no two tests share a process. */
 const keyOf = (name: string): string =>
   `test-${name}-${crypto.randomUUID().slice(0, 8)}:release`;
+
+/**
+ * A `ps` that holds every read of a process after its first while the
+ * returned `hold` file exists, and notes each read it was asked for in
+ * `dir` (`read-<pid>-<read>`): a call's first read is its guard's, the next
+ * the supervisor's once the call ended, which a test can hold.
+ */
+const heldPs = (): { probe: UsageProbe; dir: string; hold: string } => {
+  const dir = tempDir();
+  const hold = path.join(dir, "hold");
+  const ps = path.join(dir, "ps");
+  writeFileSync(
+    ps,
+    `#!/bin/sh
+dir=${JSON.stringify(dir)}
+pid="$4"
+seen=0
+for read in "$dir"/read-"$pid"-*; do [ -e "$read" ] && seen=$((seen + 1)); done
+: > "$dir/read-$pid-$$"
+if [ "$seen" -ge 1 ]; then
+  while [ -e "$dir/hold" ]; do sleep 0.02; done
+fi
+exec ps "$@"
+`,
+    { mode: 0o755 }
+  );
+  writeFileSync(hold, "");
+  return { probe: { procRoot: "/proc", ps, platform: "darwin" }, dir, hold };
+};
+
+/** How many processes the held `ps` in `dir` was asked to read `reads` times or more. */
+const readAtLeast = (dir: string, reads: number): number => {
+  const counts = new Map<string, number>();
+  for (const name of readdirSync(dir)) {
+    const pid = /^read-(?<pid>\d+)-/u.exec(name)?.groups?.pid;
+    if (pid !== undefined && pid !== String(process.pid)) {
+      counts.set(pid, (counts.get(pid) ?? 0) + 1);
+    }
+  }
+  return [...counts.values()].filter((count) => count >= reads).length;
+};
 
 /** Whether `logged` holds an event `event` with every field of `fields`. */
 const saw = (
@@ -210,23 +257,42 @@ describe("Grasp's own programs on the on-prem sandbox", () => {
     expect(next.served).toBe(1);
   }, 60_000);
 
-  it("keeps one process of a program whose two calls ran at once, the other's going", async () => {
-    const key = keyOf("a");
-    await Promise.all([
-      on.program("a", key, "slow", { whose: "one" }),
-      on.program("a", key, "slow", { whose: "two" }),
-    ]);
+  it("keeps one process of a program whose two calls ran at once, the other's going, even with their last checks at once", async () => {
+    // Each call's process read once by its guard as it starts (no poll
+    // after), then held at the read once its call ended, until both are.
+    const { probe, dir, hold } = heldPs();
+    const own = await stack({
+      processes: 4,
+      memoryPollMs: 60_000,
+      usageProbe: probe,
+    });
+    try {
+      const key = keyOf("a");
+      const calls = Promise.all([
+        own.program("a", key, "slow", { whose: "one" }),
+        own.program("a", key, "slow", { whose: "two" }),
+      ]);
+      await vi.waitFor(
+        () => {
+          expect(readAtLeast(dir, 2)).toBe(2);
+        },
+        { timeout: 30_000 }
+      );
+      rmSync(hold);
+      await calls;
 
-    const next = await on.served("a", key);
+      const next = await own.served("a", key);
 
-    expect({
-      served: next.served,
-      kept: on.supervisor.stats().programProcesses >= 1,
-      otherWent: saw(on.logged, "sandbox.program_replaced", {
-        program: key,
-        why: "held",
-      }),
-    }).toStrictEqual({ served: 2, kept: true, otherWent: true });
+      expect({
+        served: next.served,
+        otherWent: saw(own.logged, "sandbox.program_replaced", {
+          program: key,
+          why: "held",
+        }),
+      }).toStrictEqual({ served: 2, otherWent: true });
+    } finally {
+      await own.supervisor.stop();
+    }
   }, 60_000);
 
   it("loads a program afresh once its kept process died while idle", async () => {
