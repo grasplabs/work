@@ -26,7 +26,7 @@ import { frozenBindingsOf } from "../src/workflows/resource-authority.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { inboxesAdmitted, inboxOf } from "../src/workflows/run-inboxes.ts";
 import { allEvents } from "./audit-events.ts";
-import { deliver } from "./email-triggers.ts";
+import { arcSet, deliver } from "./email-triggers.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { aroundEngine, liveStatus, runObject, woken } from "./runs.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -245,16 +245,6 @@ const dropReasons = async (runId: string) => {
 
 /** Today, as the audit log's days are: in UTC. */
 const today = (): string => new Date().toISOString().slice(0, 10);
-
-/**
- * An ARC set at `instance` (its seal, message signature and results), its
- * seal saying `cv`.
- */
-const arcSet = (instance: number, results: string, cv = "none"): string[] => [
-  `ARC-Seal: i=${String(instance)}; a=rsa-sha256; s=cf2024-1; d=cloudflare-email.net; cv=${cv}; b=Lx35lY6/t4g==`,
-  `ARC-Message-Signature: i=${String(instance)}; a=rsa-sha256; c=relaxed/relaxed; d=cloudflare-email.net; s=cf2024-1; h=from:to:subject; bh=x/y=; b=z+w==`,
-  `ARC-Authentication-Results: i=${String(instance)}; ${results}`,
-];
 
 /**
  * What Email Routing found of a message from Ben: all passing, SPF of its

@@ -148,7 +148,11 @@ import type { StartFiles } from "./start-files.ts";
 //   start is decided, else with its day's kept mail.
 // - A sender writing an internal address: From is untrusted data for the
 //   run, as above; only the envelope sender makes mail a run's own, with
-//   a stamp core recorded (mail-stamps.ts).
+//   a stamp core recorded (mail-stamps.ts), and only when Email Routing's
+//   SPF check passed exactly that address (`envelopeVouched`). A stamp
+//   copied from a run's mail by a sender whose own domain signs its mail
+//   (taken on DKIM alone), under the run's sender as its envelope sender,
+//   is mail like any other, a root.
 // - A forged envelope sender standing in for the From: a message whose
 //   From the grammar refuses, signed by its sender's own domain (which
 //   Email Routing takes on DKIM alone), naming another's address as its
@@ -759,17 +763,17 @@ const receiveForTrigger = async (
   // Mail that may loop is refused for good, as a start refused is.
   const loop = loopOf(message.to, message.from, read);
   // A run's own mail: a run's stamp, only to this address from one of the
-  // run's senders. Mail refused as a loop claims no place of a stamp.
-  const to = `${address}@${domain ?? ""}`;
+  // run's senders, as Email Routing's SPF check passed it. Mail refused as
+  // a loop claims no place of a stamp.
   const stamped: StampedRun | undefined =
     loop === undefined
-      ? await stampedMessageRun(
-          env,
-          stampOf(parsed),
-          to,
-          message.from,
-          messageKey
-        )
+      ? await stampedMessageRun(env, {
+          stamp: stampOf(parsed),
+          address: `${address}@${domain ?? ""}`,
+          envelopeFrom: message.from,
+          headers: parsed.headers,
+          messageKey,
+        })
       : undefined;
   const same =
     stamped === undefined

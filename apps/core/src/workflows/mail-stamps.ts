@@ -10,6 +10,7 @@ import { z } from "zod";
 import { connectionOwnersOf } from "../connections.ts";
 import { resourceRunMailCalls, runMailStampClaims } from "../db/core/schema.ts";
 import { nativeMailTools } from "../native-tool-classes.gen.ts";
+import { envelopeVouched } from "./authentication-results.ts";
 
 // The runs a run's own mail starts, as its descendants. A run that mails
 // an address an email trigger receives (inbound-email.ts), or a mailbox a
@@ -38,8 +39,16 @@ import { nativeMailTools } from "../native-tool-classes.gen.ts";
 // - A recorded stamp, which every recipient of the run's mail can read,
 //   taken to another address or mailbox: it counts only at one the call
 //   named among its recipients, and only from one of the call's senders:
-//   the envelope sender for inbound mail, which the sending domain's SPF
-//   vouches for, never the From a message says.
+//   for inbound mail the envelope sender, and only when Email Routing's
+//   own SPF check passed exactly that address (`envelopeVouched`), never
+//   the From a message says. Email Routing takes mail that passes SPF or
+//   DKIM, so a sender whose own domain signs its mail can name any
+//   envelope sender; without an SPF pass the envelope sender says nothing,
+//   and a copy of the stamp under it is mail like any other, a root. A
+//   run's own mail passes when its sender's domain lets its provider send
+//   for it, as Microsoft 365 and Google Workspace ask; a domain whose SPF
+//   doesn't makes its runs' mail roots, as mail through a Composio toolkit
+//   is.
 // - A copy of it sent on by a recipient, its From forged, to a mailbox
 //   the run mailed too (L2): it may be read with the run's own copy, in
 //   the same read, and ahead of it. So up to `maxClaimsPerSource`
@@ -439,25 +448,36 @@ const claimsStamp = async (
   return claim !== undefined;
 };
 
+/** An inbound message, as `stampedMessageRun` reads it. */
+export interface StampedMessage {
+  /** The stamp it carries (its `stampHeader`), if any. */
+  stamp: string | undefined;
+  /** Its envelope recipient. */
+  address: string;
+  /** Its envelope sender, as Email Routing hands it over. */
+  envelopeFrom: string;
+  /** Its headers, as postal-mime gives them: Email Routing's ARC set among them. */
+  headers: readonly { key: string; value: string }[];
+  /** What makes it one message (inbound-email.ts, `messageKeyOf`). */
+  messageKey: string;
+}
+
 /**
- * The run whose own mail message `messageKey` to `address` is, by the
- * stamp it carries (`stamp`, its `stampHeader`), from the envelope sender
- * `from`: only when core recorded the stamp for a call that named
- * `address` among its recipients and `from` among its senders (which SPF
- * vouches for, unlike its From), and it is one of the first
- * {@link maxClaimsPerSource} messages at the address to name the stamp,
- * as at a watched mailbox (`stampedEventRun`). None otherwise: mail like
- * any other. So an independent workflow's mail to an email trigger's
- * address is a run of its own; a forged copy of a recorded stamp, from
- * one of its senders, charges that run's lineage, never escapes it, and
- * only so many do.
+ * The run whose own mail `message` is, by the stamp it carries: only when
+ * core recorded the stamp for a call that named its envelope recipient
+ * among its recipients and its envelope sender among its senders, that
+ * envelope sender as Email Routing's SPF check passed it
+ * (`envelopeVouched`: never its From, nor an envelope sender a DKIM pass
+ * alone let in), and it is one of the first {@link maxClaimsPerSource}
+ * messages at the address to name the stamp, as at a watched mailbox
+ * (`stampedEventRun`). None otherwise: mail like any other. So an
+ * independent workflow's mail to an email trigger's address is a run of
+ * its own; a forged copy of a recorded stamp, from one of its senders,
+ * charges that run's lineage, never escapes it, and only so many do.
  */
 export const stampedMessageRun = async (
   env: Pick<Env, "DB">,
-  stamp: string | undefined,
-  address: string,
-  from: string,
-  messageKey: string
+  { stamp, address, envelopeFrom, headers, messageKey }: StampedMessage
 ): Promise<StampedRun | undefined> => {
   const call =
     stamp === undefined ? undefined : await stampedCallOf(env, stamp);
@@ -465,7 +485,8 @@ export const stampedMessageRun = async (
     stamp === undefined ||
     call === undefined ||
     !call.recipients.includes(address.toLowerCase()) ||
-    !call.senders.includes(from.toLowerCase())
+    !call.senders.includes(envelopeFrom.toLowerCase()) ||
+    !envelopeVouched(headers, envelopeFrom)
   ) {
     return undefined;
   }
