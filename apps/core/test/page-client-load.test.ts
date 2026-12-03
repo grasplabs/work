@@ -23,9 +23,9 @@ import { openRpc } from "./sign-in.ts";
 import { watchStore } from "./store-watch-sockets.ts";
 
 // Live queries (spec 11) under load: what a person follows is charged to
-// their budget and bounded by the store's watches. page-client-loss.test.ts has the rest:
-// what a refusal, a lease and a lost subscription leave, and the room a
-// page leaves.
+// their budget and bounded by the store's watches.
+// page-client-loss.test.ts has the rest: what a refusal, a lease and a
+// lost subscription leave, and the room a page leaves.
 
 mockSessionIdp();
 

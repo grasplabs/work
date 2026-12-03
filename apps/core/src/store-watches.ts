@@ -44,7 +44,9 @@ import {
 //   gone is closed by the runtime; this object holds each person to
 //   `querySubscriptionLimits.perPerson` sockets, their oldest let go of,
 //   and the store to `storeMaxWatches`, past which a page's watch is
-//   refused for core to try again later.
+//   refused for core to try again later, with nothing let go of for it.
+// - Accepting costs what the object holds: a socket is read back only
+//   among its person's (by tag), and a write's only among its tables'.
 // - Telling leaks data: a telling carries table names only, to core,
 //   which reads the query again as its person before anything reaches a
 //   page.
@@ -171,19 +173,27 @@ export const acceptStoreWatch = (
   } catch {
     return new Response(null, { status: 400 });
   }
-  makeRoom(
-    watchersOf(ctx, storeWatcherSchema, principalTag(principal)),
-    principal,
-    querySubscriptionLimits.perPerson
-  );
-  if (ctx.getWebSockets().length >= storeMaxWatches) {
+  const theirs = watchersOf(ctx, storeWatcherSchema, principalTag(principal));
+  // A person at their own bound takes the place of their oldest, which
+  // leaves the store's count as it was; anyone else past the store's
+  // bound is refused, and lets go of nothing.
+  if (
+    theirs.length < querySubscriptionLimits.perPerson &&
+    ctx.getWebSockets().length >= storeMaxWatches
+  ) {
     return new Response(null, { status: 429 });
   }
+  makeRoom(theirs, principal, querySubscriptionLimits.perPerson);
   const state = { personId: principal, readSet };
-  const { socket, response } = acceptWatcher(ctx, state, [
-    principalTag(principal),
-    ...(tables.length > maxTableTags ? [anyTable] : tables.map(tableTag)),
-  ]);
+  const { socket, response } = acceptWatcher(
+    ctx,
+    state,
+    [
+      principalTag(principal),
+      ...(tables.length > maxTableTags ? [anyTable] : tables.map(tableTag)),
+    ],
+    principalTag(principal)
+  );
   tellIfMoved(socket, state, generations);
   return response;
 };

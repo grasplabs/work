@@ -1124,11 +1124,10 @@ export class QuerySubscriptions<By extends Reader = Identity> {
             { headers: { Upgrade: "websocket" } }
           ),
         parse: (frame) => storeToldSchema.parse(frame),
-        deliver: async () => {
+        deliver: () => {
           if (current()) {
             this.#changed(evaluation);
           }
-          await Promise.resolve();
         },
         maxQueued: maxQueuedTellings,
         ended: () => {
@@ -1580,9 +1579,10 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     if (following === undefined) {
       return;
     }
-    // Past the release: left to a request that ended, the word never reaches the App's host, which
-    // keeps its stub of the watcher until the runtime evicts it,
-    // unreleased. Not answered yet, `#follow` leaves once it is.
+    // Past the release: left to a request that ended, the word never
+    // reaches the App's host, which keeps its stub of the watcher until
+    // the runtime evicts it, unreleased. Not answered yet, `#follow`
+    // leaves once it is.
     waitUntil(
       following.id === undefined
         ? following.ready

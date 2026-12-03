@@ -75,7 +75,7 @@ export interface UpstreamWatch<T> {
    * again, unless the owner disposed of the watch meanwhile (its page
    * gone or refused).
    */
-  deliver: (value: T) => Promise<void>;
+  deliver: (value: T) => Promise<void> | void;
   /** The most frames may hold, waiting for the page, in UTF-16 code units. */
   maxQueued: number;
   /** The socket opened: the first time, or again after it closed. */

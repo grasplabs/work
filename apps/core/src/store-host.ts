@@ -244,8 +244,8 @@ import {
 // - A live query misses a write: every write that moves a table's
 //   generation (a commit, a schema change that rewrote records) tells
 //   `onTablesMoved` once its transaction is over; a write the object
-//   died before telling is found by core's periodic `rewatch`, which
-//   compares generations (query-subscriptions.ts).
+//   died before telling is found as core opens each watch's socket again,
+//   which compares generations as it is accepted (store-watches.ts).
 // - The alarm spins, or stops: it is set only for what it can act on (an
 //   owed entry, a receipt the sweep may expire, a tombstone), never
 //   sooner than a second away, again after work that failed (a while

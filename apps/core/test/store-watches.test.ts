@@ -5,6 +5,7 @@ import { evictDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { watchEnds } from "../src/socket-watchers.ts";
+import { storeMaxWatches } from "../src/store-watches.ts";
 import {
   commit,
   newStore,
@@ -150,26 +151,31 @@ describe("a store's live queries", { timeout: 120_000 }, () => {
     const ofExtra = await watchStore(objectOf(store), store.id, "ada", {
       extra0: now.extra0 ?? 0,
     });
+    const addExtra = async (): Promise<void> => {
+      await commit(store, schemaHash, [
+        {
+          op: "insert",
+          table: "extra0",
+          id: newRecordId(),
+          fields: { label: "Other" },
+        },
+      ]);
+    };
 
     await addNote(store, schemaHash);
+    await addExtra();
+    await addNote(store, schemaHash);
+    // One more write to each table, told last on its socket: a telling
+    // sent twice, or to the wrong socket, would have arrived before it.
+    await addNote(store, schemaHash);
+    await addExtra();
     await vi.waitFor(() => {
-      expect(ofNotes.told).toStrictEqual([["notes"]]);
+      expect([ofNotes.told.length, ofExtra.told.length]).toStrictEqual([3, 2]);
     });
-    await commit(store, schemaHash, [
-      {
-        op: "insert",
-        table: "extra0",
-        id: newRecordId(),
-        fields: { label: "Other" },
-      },
-    ]);
-    await addNote(store, schemaHash);
 
-    await vi.waitFor(() => {
-      expect({ notes: ofNotes.told, extra: ofExtra.told }).toStrictEqual({
-        notes: [["notes"], ["notes"]],
-        extra: [["extra0"]],
-      });
+    expect({ notes: ofNotes.told, extra: ofExtra.told }).toStrictEqual({
+      notes: [["notes"], ["notes"], ["notes"]],
+      extra: [["extra0"], ["extra0"]],
     });
   });
 
@@ -217,6 +223,45 @@ describe("a store's live queries", { timeout: 120_000 }, () => {
     await vi.waitFor(() => {
       expect(watch.told).toStrictEqual([["notes"]]);
     });
+  });
+
+  it("refuses a watch past the store's bound, letting go of nothing for it, but still takes a person's newest in place of their oldest", async () => {
+    const store = await newStore();
+    await store.applySchema(applied(v1));
+    const read = await generationsOf(store, ["notes"]);
+    const people = Math.ceil(
+      storeMaxWatches / querySubscriptionLimits.perPerson
+    );
+    const held: Awaited<ReturnType<typeof watchStore>>[][] = [];
+    for (let person = 0; person < people; person += 1) {
+      // In order, one person's after the other's: each one's first is
+      // their oldest.
+      const theirs: Awaited<ReturnType<typeof watchStore>>[] = [];
+      for (let at = 0; at < querySubscriptionLimits.perPerson; at += 1) {
+        theirs.push(
+          // oxlint-disable-next-line no-await-in-loop -- see above
+          await watchStore(objectOf(store), store.id, `p${person}`, read)
+        );
+      }
+      held.push(theirs);
+    }
+
+    const newcomer = await watchStore(objectOf(store), store.id, "grace", read);
+    const atTheirBound = await watchStore(
+      objectOf(store),
+      store.id,
+      "p0",
+      read
+    );
+
+    await vi.waitFor(() => {
+      expect(held[0]?.[0]?.closed).toStrictEqual([watchEnds.displaced]);
+    });
+    expect({
+      newcomer: newcomer.status,
+      atTheirBound: atTheirBound.status,
+      closed: held.flat().filter(({ closed }) => closed.length > 0).length,
+    }).toStrictEqual({ newcomer: 429, atTheirBound: 101, closed: 1 });
   });
 
   it("lets go of a person's oldest watch past their bound, never another person's", async () => {
