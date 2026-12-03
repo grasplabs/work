@@ -2518,9 +2518,10 @@ export const onboardingGate = sqliteTable("onboarding_gate", {
   openedAt: timestamp("opened_at"),
   /**
    * Read by nothing: the staff window it held is gone (staff-access.ts).
-   * Kept until every organization runs the release that stopped reading
-   * it, as the release before selects every column of this table; the
-   * next release drops it.
+   * Kept only so the release before, which selects every column of this
+   * table, keeps signing people in during the rollout. Follow-up: drop
+   * onboarding_gate.staff_ended_at and clients.staff_window once every
+   * organisation runs the staff-access-switch release.
    */
   staffEndedAt: timestamp("staff_ended_at"),
 });
