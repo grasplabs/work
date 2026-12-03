@@ -207,6 +207,13 @@ export const provisionOperationErrorCodes = [
    */
   "release_older_than_config",
   /**
+   * A release whose core reads a newer shape of the config than this admin
+   * writes (deployment-config.ts `coreConfigShape`): it couldn't parse
+   * what this admin would send. It goes out once the admin is updated to
+   * that shape, by itself.
+   */
+  "admin_older_than_release",
+  /**
    * A release that failed once it started installing, and whose restore
    * to the release before was refused (`canMove`): past a Durable Object
    * migration, or chats the release before can't read. The client stays

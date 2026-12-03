@@ -12,6 +12,7 @@ import {
   auditEvents,
   channels,
   clientDeploys,
+  clientProvisions,
   clientRuns,
   clients,
   clientWorkers,
@@ -361,6 +362,22 @@ const setAsideEarlierTests = async (): Promise<void> => {
     .where(inArray(clients.status, ["active", "provisioning"]));
   await db.delete(channels);
   await db.delete(apiBudget);
+};
+
+/**
+ * Client `clientId` as one still on `older` reads: its Workers and its
+ * operation on it, as before this admin named shapes (live on it, as no
+ * operation of this admin's would take it there).
+ */
+const runsOlder = async (clientId: string, older: string): Promise<void> => {
+  await db
+    .update(clientWorkers)
+    .set({ releaseId: older })
+    .where(eq(clientWorkers.clientId, clientId));
+  await db
+    .update(clientProvisions)
+    .set({ releaseId: older })
+    .where(eq(clientProvisions.clientId, clientId));
 };
 
 /** A live client on a release, and a release after it on Edge, which the rollout takes it to. */
@@ -1256,6 +1273,73 @@ describe("an organization's rollout", () => {
           { error: "restore_refused", cause: "probe_identity_mismatch" },
         ],
         alert: { failing: true, kind: "restore_refused" },
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("keeps a release whose restore is refused, as the release before reads an older config than the admin writes, and tells staff at once", async () => {
+    const older = await placedRelease("feat(core): before shapes", {
+      coreConfigShape: "unnamed",
+    });
+    const { client, to } = await clientAndRelease();
+    await runsOlder(client.clientId, older);
+    client.core.coreProbe = { asClient: "someone-else" };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      await ended(rollouts, runId);
+
+      expect({
+        ...(await deployOf(client.clientId)),
+        failed: await auditedOf(client.clientId, "deploy.fail", [
+          "error",
+          "cause",
+        ]),
+        alert: await alertOf(client.clientId),
+      }).toStrictEqual({
+        deploy: { releaseId: to, status: "failed", error: "restore_refused" },
+        runner: null,
+        failed: [
+          { error: "restore_refused", cause: "probe_identity_mismatch" },
+        ],
+        alert: { failing: true, kind: "restore_refused" },
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("deploys an organization on a release whose core reads an older config nothing of it again, telling staff it needs a current release", async () => {
+    const older = await placedRelease("feat(core): before shapes", {
+      coreConfigShape: "unnamed",
+    });
+    const client = await live(await placedRelease("feat(core): current"));
+    await runsOlder(client.clientId, older);
+    cloudflare.calls.length = 0;
+    const uploads = client.account.scriptUploads.length;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      // The release it runs, again, as a shared secret's rotation does.
+      const runId = await rollOut(client.clientId, older);
+      await ended(rollouts, runId);
+
+      expect({
+        ...(await deployOf(client.clientId)),
+        uploaded: client.account.scriptUploads.length - uploads,
+        alert: await alertOf(client.clientId),
+      }).toStrictEqual({
+        deploy: {
+          releaseId: older,
+          status: "failed",
+          error: "release_older_than_config",
+        },
+        runner: null,
+        uploaded: 0,
+        alert: { failing: true, kind: "deploy_failed" },
       });
     } finally {
       errors.mockRestore();

@@ -547,20 +547,29 @@ export const provisionOf = async (db: AdminDatabase, clientId: string) =>
     .get();
 
 /**
- * Refuses release `releaseId` (its `manifest`) when its core reads an
- * older shape of the config it would be sent than the one this admin sends
- * (deployment-config.ts `coreConfigShape`): such a core couldn't parse its
- * `SIGN_IN`, and nobody could sign in (`release_older_than_config`). A
- * later release, which reads it, is always let through: it is the cure.
+ * Refuses release `releaseId` (its `manifest`) unless its core reads
+ * exactly the shape of the config this admin writes
+ * (deployment-config.ts `coreConfigShape`): a core that reads another
+ * couldn't parse its `SIGN_IN`, and nobody could sign in. An older core
+ * waits for a deploy of a current release (`release_older_than_config`);
+ * a newer one, for this admin to be updated to its shape
+ * (`admin_older_than_release`), which happens by itself.
  */
 const requireConfigShape = (
   manifest: Pick<ReleaseManifest, "coreConfigShape">,
   releaseId: string
 ): void => {
-  if (manifest.coreConfigShape < coreConfigShape) {
+  const reads = manifest.coreConfigShape;
+  if (reads < coreConfigShape) {
     throw new ProvisionOperationError(
       "release_older_than_config",
-      `Release ${releaseId} reads config shape ${String(manifest.coreConfigShape)}, older than ${String(coreConfigShape)}`
+      `Release ${releaseId} reads config shape ${String(reads)}, older than this admin's ${String(coreConfigShape)}`
+    );
+  }
+  if (reads > coreConfigShape) {
+    throw new ProvisionOperationError(
+      "admin_older_than_release",
+      `Release ${releaseId} reads config shape ${String(reads)}, newer than this admin's ${String(coreConfigShape)}`
     );
   }
 };

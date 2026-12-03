@@ -103,7 +103,9 @@ export const operationWords: Readonly<
   release_behind_chat_storage:
     "That release can't read the chats the client's release stores, which changed how they're stored since: pick a later release.",
   release_older_than_config:
-    "This organization runs an older release. Deploy a current release to it first.",
+    "This organization runs an older release. Deploy a current release to it first: until then nothing else goes out to it, a secret's rotation included.",
+  admin_older_than_release:
+    "This release needs a newer admin. It goes out once the admin is updated.",
   restore_refused:
     "The release failed once it started installing, and going back to the release before was refused, as that one can't open what this one stored: it stays on the release that failed. Release a fix to it.",
   restore_failed:

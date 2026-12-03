@@ -38,16 +38,22 @@ const googleWorkspaceSchema = z.object({
 /**
  * The shape of the config a core must parse to let anyone in: `SIGN_IN`
  * ({@link signInConfigSchema}), which a core that can't parse lets nobody
- * sign in with. One number, bumped whenever that shape changes so that a
- * core built before can no longer parse what the admin now sends (a field
+ * sign in with, and `MAIL_FROM` ({@link mailFromSchema}), which a guest's
+ * sign-in code is mailed from. One number, bumped whenever that shape changes so that a
+ * core built before can no longer parse what the admin now writes (a field
  * it requires gone or renamed, one it refuses added, a value it refuses
- * allowed), and whenever another config the core must parse to let people
- * in comes or changes so. Every release names the shape its core reads
- * (its manifest's `coreConfigShape`), and the admin sends a config only to
- * a release that reads this shape or a later one
- * (apps/admin/src/hosting/operation.ts): deploying a later release cures
- * an older one. deployment-config.test.ts fails when the schema's shape
- * changes and this number doesn't.
+ * allowed, a `.refine` that narrows what it accepts), and whenever another
+ * config the core must parse to let people in comes or changes so.
+ *
+ * Every release names the shape its core reads (its manifest's
+ * `coreConfigShape`), and the admin sends a config only to a release that
+ * reads exactly the shape it writes (apps/admin/src/hosting/operation.ts):
+ * an older release waits for a deploy of one at the admin's shape, a newer
+ * one for the admin to be updated to its shape. So an admin that bumps it
+ * goes out when no operation is in flight and a release at the new shape
+ * is on the channel. packages/shared/test/core-config-shape.test.ts fails
+ * when the schema's structure changes and this number doesn't (see there
+ * for what it can't see).
  */
 export const coreConfigShape = 1;
 

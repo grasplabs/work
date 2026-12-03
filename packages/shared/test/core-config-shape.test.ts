@@ -3,32 +3,48 @@ import { z } from "zod";
 
 import {
   coreConfigShape,
+  mailFromSchema,
   signInConfigSchema,
 } from "../src/deployment-config.ts";
 import { sha256HexOfBytes } from "../src/encoding.ts";
 
-// The config a core must parse to let anyone in, `SIGN_IN`, as one number
+// The config a core must parse to let anyone in, as one number
 // (deployment-config.ts `coreConfigShape`): every release names the shape
-// its core reads, and the admin sends a config to none that reads an older
-// one. The number only works if it changes whenever the shape does.
+// its core reads, and the admin sends a config only to a release that
+// reads exactly the shape it writes. The number only works if it changes
+// whenever the shape does.
+//
+// What it pins: `SIGN_IN` (`signInConfigSchema`), which a core that can't
+// parse lets nobody sign in with, and `MAIL_FROM` (`mailFromSchema`), the
+// sender a guest's sign-in code is mailed from. Of the rest of what the
+// admin sets, `ONBOARDING_CLOSED_FROM` is an ISO time core reads with
+// `z.iso.datetime()` where it gates sign-in (onboarding/gate.ts), and
+// `PLATFORM_CHANGE`, `ONBOARDING_START` and the others let nobody in or out.
+//
+// What the digest sees, and what it doesn't:
+// - It changes on any change to the schemas' structure (a field added,
+//   removed, renamed, made optional or required, a type or format), and
+//   also on a reordering of their keys or a zod upgrade that writes their
+//   JSON Schema otherwise. Those two keep a core parsing what it did:
+//   compatible, so update the digest under the same number.
+// - It doesn't see a `.refine` (the Entra-or-Google rule, `isOrigin`, the
+//   relay origin's): JSON Schema has no word for one. A refine that
+//   narrows what a core accepts needs the number bumped by hand.
+// - A structural change a core before still parses (a field it ignores)
+//   also takes a new digest under the same number; one it can't parse
+//   takes a new number, here and in `coreConfigShape`.
 
-/**
- * The digest of each shape `SIGN_IN` had, by its number: what core parses
- * (its JSON Schema as input), comments and refinements left out. A change
- * to the schema's shape fails the test below until it gets a new number
- * here, and `coreConfigShape` with it, when a core before it can't parse
- * what the admin now sends; one a core before parses still (a field it
- * ignores) takes the new digest under the same number.
- */
+/** The digest of each shape, by its number: the schemas as core parses them (their JSON Schema as input). */
 const shapes: Readonly<Record<number, string>> = {
-  1: "7faedca0c15c38b8761a264558db6dec547ee451f055a8c2aefee8275c10af32",
+  1: "0da79381c94362de5549b49d12960e5d067eca63caeb24b2ff24ec4a962c706c",
 };
 
 describe("the shape of the config a core must parse to let people in", () => {
-  it("has a number of its own for each shape SIGN_IN takes", async () => {
-    const shape = JSON.stringify(
-      z.toJSONSchema(signInConfigSchema, { io: "input" })
-    );
+  it("has a number of its own for each shape it takes", async () => {
+    const shape = JSON.stringify({
+      SIGN_IN: z.toJSONSchema(signInConfigSchema, { io: "input" }),
+      MAIL_FROM: z.toJSONSchema(mailFromSchema, { io: "input" }),
+    });
     const digest = await sha256HexOfBytes(new TextEncoder().encode(shape));
 
     expect({ number: coreConfigShape, digest }).toStrictEqual({

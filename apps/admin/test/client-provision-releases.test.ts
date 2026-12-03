@@ -1,3 +1,4 @@
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { moduleKey } from "@grasp-os/shared/release";
 import type { WorkerEntry } from "@grasp-os/shared/release";
 import { routerHostKey } from "@grasp-os/shared/router";
@@ -12,6 +13,7 @@ import {
   clientResources,
   clients,
 } from "../src/db/schema.ts";
+import { failureKind } from "../src/failure-kind.ts";
 import { clientInventory } from "../src/hosting/inventory.ts";
 import {
   deletePlacedClient,
@@ -315,6 +317,93 @@ describe("provisioning a placed client", () => {
       },
       back: "started",
       runs: { core: second.releaseId, connect: second.releaseId },
+    });
+  });
+
+  it("provisions nothing of a client on a release whose core reads an older config than the admin sends, stopping at its first phase", async () => {
+    const older = await importRelease({
+      notes: "feat(core): before shapes",
+      coreConfigShape: "unnamed",
+    });
+    const { account, clientId, held } = await setUp(older);
+
+    const code = await codeOf(runClientProvision(context, held));
+
+    expect({
+      code,
+      uploaded: account.scriptUploads.length,
+      operation: await operationOf(clientId),
+    }).toMatchObject({
+      code: "release_older_than_config",
+      uploaded: 0,
+      operation: { releaseId: older.releaseId, status: "failed" },
+    });
+  });
+
+  it("takes a client whose release went out of the admin's shape mid-change on with a release at its shape, never leaving it without a way on", async () => {
+    const first = await importRelease({ notes: "feat(core): first" });
+    const { clientId } = await liveClient(first);
+    const second = await importRelease({ notes: "feat(core): second" });
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+      releaseId: second.releaseId,
+    });
+    // The admin moved to another shape between this change's phases: its
+    // release no longer reads what it writes (as one from before shapes).
+    const older = await importRelease({
+      notes: "feat(core): before shapes",
+      coreConfigShape: "unnamed",
+    });
+    await db
+      .update(clientProvisions)
+      .set({ releaseId: older.releaseId })
+      .where(eq(clientProvisions.clientId, clientId));
+    const stopped = await codeOf(
+      runClientProvision(context, await attempt(clientId))
+    );
+    // The way on: a release at the admin's shape.
+    const current = await importRelease({ notes: "feat(core): current" });
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+      releaseId: current.releaseId,
+    });
+    await runClientProvision(context, await attempt(clientId));
+
+    expect({
+      stopped,
+      runs: await runs(clientId),
+      operation: await operationOf(clientId),
+    }).toMatchObject({
+      stopped: "release_older_than_config",
+      runs: { core: current.releaseId, connect: current.releaseId },
+      operation: { releaseId: current.releaseId, status: "done" },
+    });
+  });
+
+  it("holds a release whose core reads a newer config than the admin writes until the admin is updated, uploading nothing", async () => {
+    const current = await importRelease({ notes: "feat(core): current" });
+    const { account, clientId } = await liveClient(current);
+    const newer = await importRelease({
+      notes: "feat(core): a newer shape",
+      coreConfigShape: coreConfigShape + 1,
+    });
+    const uploads = account.scriptUploads.length;
+
+    const code = await codeOf(
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        releaseId: newer.releaseId,
+      })
+    );
+
+    expect({
+      code,
+      kind: failureKind(code),
+      uploaded: account.scriptUploads.length - uploads,
+      runs: await runs(clientId),
+    }).toMatchObject({
+      code: "admin_older_than_release",
+      // It passes: tried again, it goes out once the admin is updated.
+      kind: "platform",
+      uploaded: 0,
+      runs: { core: current.releaseId, connect: current.releaseId },
     });
   });
 
