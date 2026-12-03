@@ -2,6 +2,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import {
+  tagged,
+  taggedShown,
+} from "../../../packages/shared/test/tagged-text.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   chatOf,
@@ -20,7 +24,6 @@ import {
   nativeMailConnection,
 } from "./mail-connection.ts";
 import { signedInApi } from "./sign-in.ts";
-import { tagged, taggedShown } from "./tagged-text.ts";
 import { connectDb } from "./test-env.ts";
 
 // Tool search in a chat's code (`env.connections.search` and `describe`):

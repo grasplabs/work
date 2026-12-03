@@ -212,6 +212,7 @@
     "./sync": "./src/sync.ts",
     "./token-bucket": "./src/token-bucket.ts",
     "./transcripts": "./src/transcripts.ts",
+    "./unseen-shown": "./src/unseen-shown.ts",
     "./uploads": "./src/uploads.ts",
     "./value-bounds": "./src/value-bounds.ts",
     "./value-depth": "./src/value-depth.ts",
