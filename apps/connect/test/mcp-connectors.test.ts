@@ -94,6 +94,21 @@ describe("a connector made from Linear's MCP server URL", () => {
     ]);
   });
 
+  it("is added, signed in to and read from a server that checks each request says who sends it before its token", async () => {
+    linear.strict = true;
+    const connector = await addLinear();
+    const anna = someone();
+    const connectionId = await connectLinear(connector, anna);
+
+    const read = await callAs(chatAgent(anna), {
+      connectionId,
+      action: "list_issues",
+      input: {},
+    });
+
+    expect(read.output).toContain("ENG-1");
+  });
+
   it("pauses its connection for every caller when its server rate limits it, until the server's time passes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const connector = await addLinear();
