@@ -11,7 +11,6 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
-import { fetchClientSetup } from "../../../admin/deployer-reads.ts";
 import { OrgFlow } from "../../../admin/flow.tsx";
 import { GettingStarted } from "../../../admin/getting-started.tsx";
 import { useOrganization } from "../../../admin/organization.tsx";

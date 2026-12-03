@@ -377,7 +377,7 @@ describe(
       const files = await writtenFiles(staff, id);
 
       expect({ status: started.status, files: files.length > 0 }).toStrictEqual(
-        { status: 202, files: true }
+        { status: 200, files: true }
       );
     });
   }

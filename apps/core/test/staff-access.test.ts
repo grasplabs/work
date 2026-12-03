@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { appendAuditEvent } from "../src/audit-outbox.ts";
-import endedStaysOff from "../src/db/core/migrations/0315_staff_access_ended_off.sql";
+import endedStaysOff from "../src/db/core/migrations/0316_staff_access_ended_off.sql";
 import { mockIdp } from "./idp.ts";
 import {
   endedRun,
