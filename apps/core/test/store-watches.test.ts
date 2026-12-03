@@ -38,6 +38,25 @@ const memos = manifestText(
   )
 );
 
+/** The notes of v1 under another name, and a new notes table. */
+const memosAndNotes = manifestText(
+  schemaManifest(
+    defineSchema({
+      memos: defineTable(noteFields).access({
+        read: "appMembers",
+        write: "appMembers",
+      }),
+      notes: defineTable(noteFields).access({
+        read: "appMembers",
+        write: "appMembers",
+      }),
+    })
+  )
+);
+
+/** The ID of v1's notes table, which every store of these tests holds it by. */
+const notesIdOf = (): string => namedIds(v1).notes?.id ?? "";
+
 /** The notes of v1, and eleven more tables: more than a socket has tags for. */
 const manyTables = manifestText(
   schemaManifest(
@@ -246,10 +265,59 @@ describe("a store's live queries", { timeout: 120_000 }, () => {
     });
 
     // The same table, by its ID, under another name.
-    const notesId = namedIds(v1).notes?.id ?? "";
     await store.applySchema(
       applied(memos, {
-        ids: { memos: { id: notesId, fields: { title: "title" } } },
+        ids: { memos: { id: notesIdOf(), fields: { title: "title" } } },
+      })
+    );
+    const reopened = await watchStore(objectOf(store), store.id, "ada", read);
+
+    await vi.waitFor(() => {
+      expect(reopened.told).toStrictEqual([["notes"]]);
+    });
+  });
+
+  it("tells an open watch of a table renamed under it, by the name its query read", async () => {
+    const { store } = await storeOfNotes(1);
+    const watch = await watchStore(
+      objectOf(store),
+      store.id,
+      "ada",
+      await generationsOf(store, ["notes"])
+    );
+
+    await store.applySchema(
+      applied(memos, {
+        ids: { memos: { id: notesIdOf(), fields: { title: "title" } } },
+      })
+    );
+
+    await vi.waitFor(() => {
+      expect(watch.told).toStrictEqual([["notes"]]);
+    });
+  });
+
+  it("tells a reopened watch of a new table under the name the table it read had", async () => {
+    const { store } = await storeOfNotes(3);
+    const read = await generationsOf(store, ["notes"]);
+    const before = await watchStore(objectOf(store), store.id, "ada", read);
+    before.close();
+    await vi.waitFor(() => {
+      expect(before.closed).toHaveLength(1);
+    });
+
+    // The notes table renamed away, then a new one under its name.
+    await store.applySchema(
+      applied(memos, {
+        ids: { memos: { id: notesIdOf(), fields: { title: "title" } } },
+      })
+    );
+    await store.applySchema(
+      applied(memosAndNotes, {
+        ids: {
+          memos: { id: notesIdOf(), fields: { title: "title" } },
+          notes: { id: crypto.randomUUID(), fields: { title: "title" } },
+        },
       })
     );
     const reopened = await watchStore(objectOf(store), store.id, "ada", read);

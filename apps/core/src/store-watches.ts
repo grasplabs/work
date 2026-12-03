@@ -49,8 +49,11 @@ import {
 //   core to try again later, and nothing is let go of for it (letting a
 //   person's oldest go would have their tabs displace each other's
 //   queries for ever).
-// - Accepting costs what the object holds: it counts sockets by tag, and
-//   a write reads back only its tables' sockets.
+// - Accepting costs what the object holds: it counts the person's sockets
+//   by tag, and the store's all (about 0.4 ms at the bound, 10,000: a
+//   count kept in memory would have to be rebuilt after every sleep and
+//   kept through every close); a write reads back only its tables'
+//   sockets.
 // - Telling leaks data: a telling carries table names only, to core,
 //   which reads the query again as its person before anything reaches a
 //   page.
@@ -198,6 +201,7 @@ export const acceptStoreWatch = (
       principalTag(principal),
       ...(tables.length > maxTableTags ? [anyTable] : tables.map(tableTag)),
     ],
+    // Its place is never compared: counted among the person's alone.
     principalTag(principal)
   );
   // A table it read that the store no longer holds (dropped or renamed

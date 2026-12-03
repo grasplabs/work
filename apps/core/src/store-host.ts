@@ -1149,6 +1149,11 @@ export class StoreHost {
   onTablesMoved: ((tables: Record<string, number>) => void) | undefined;
   /** Tables moved since `onTablesMoved` was last told, by ID. */
   readonly #movedIds = new Set<string>();
+  /**
+   * The names tables renamed since then had before, by ID: told too, so a
+   * live query that read a table under its old name hears it moved.
+   */
+  readonly #renamedFrom = new Map<string, string>();
   /** Each schema read so far, by hash (`#pinned`). */
   readonly #schemas = new Map<string, PinnedSchema>();
   /** The schema in force as last read (`#held`). */
@@ -1559,6 +1564,15 @@ export class StoreHost {
    */
   #tablesOf(plan: SchemaChangePlan): string[] {
     const now = Date.now();
+    // A new table starts past every generation a read of this store saw,
+    // as a reset's tables do (`resetData`): one under a name another table
+    // had is never taken for that table as a read saw it.
+    const held = this.#db
+      .select({ generation: tables.generation })
+      .from(tables)
+      .all();
+    const generation =
+      Math.max(0, ...held.map(({ generation: was }) => was)) + 1;
     for (const [tableId, table] of Object.entries(plan.catalog)) {
       this.#db
         .insert(tables)
@@ -1567,6 +1581,7 @@ export class StoreHost {
           name: table.name,
           nameKey: table.name.toLowerCase(),
           createdAt: now,
+          generation,
         })
         .onConflictDoUpdate({
           target: tables.tableId,
@@ -1576,6 +1591,9 @@ export class StoreHost {
     }
     if (Object.keys(plan.catalog).length > storeMaxTables) {
       throw dataErrors.create("data.too_many_tables");
+    }
+    for (const { id, from } of plan.renamedTables) {
+      this.#renamedFrom.set(id, from);
     }
     return plan.renamedTables.map(({ id }) => id);
   }
@@ -2310,16 +2328,28 @@ export class StoreHost {
   #tellMoved(): void {
     const ids = [...this.#movedIds];
     this.#movedIds.clear();
+    const renamedFrom = new Map(this.#renamedFrom);
+    this.#renamedFrom.clear();
     if (ids.length === 0) {
       return;
     }
     const moved: Record<string, number> = {};
-    for (const { name, generation } of this.#db
-      .select({ name: tables.name, generation: tables.generation })
+    for (const { tableId, name, generation } of this.#db
+      .select({
+        tableId: tables.tableId,
+        name: tables.name,
+        generation: tables.generation,
+      })
       .from(tables)
       .where(inArray(tables.tableId, ids))
       .all()) {
-      moved[name] = Math.max(moved[name] ?? 0, generation);
+      // Under its old name too, if it was renamed: a rename that rolled
+      // back left its generation as a read saw it, which tells nobody.
+      for (const named of [name, renamedFrom.get(tableId)]) {
+        if (named !== undefined) {
+          moved[named] = Math.max(moved[named] ?? 0, generation);
+        }
+      }
     }
     this.#tell(moved);
   }
