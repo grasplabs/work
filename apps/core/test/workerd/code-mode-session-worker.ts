@@ -14,6 +14,7 @@ import { hostFunctionCall } from "../../src/function-host.ts";
 import { releaseRunner } from "../../src/release-runner.ts";
 import { runSessionOf } from "../../src/run-sessions.ts";
 import { sessionHost } from "../../src/sandboxed.ts";
+import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 
 // Code Mode on the on-prem sandbox (scripts/workerd-sandbox-code-mode.test.ts):
 // the same `runCode` core runs, with `SANDBOX_HOST` bound to the sandbox
@@ -55,14 +56,14 @@ const { manifest } = inspectApp(
   })
 );
 const release = {
+  manifestHash: "jobs-stand-in",
   modules: {
     [appModuleName(serverEntryPath)]:
       'export default { "jobs.echo": async (channel, args) => ({ n: args.n + 1 }) };',
   },
   sdk: {
     [kitModuleName("@grasp-os/runtime/host")]:
-      // Its mutation runtime changes nothing: the function isn't a mutation.
-      "export const installMutationRuntime = () => () => {};\nexport const runFunction = async (registered, path, args, channel) => await registered[path](channel, args);",
+      "export const runFunction = async (registered, path, args, channel) => await registered[path](channel, args);",
   },
 };
 
@@ -107,7 +108,14 @@ class Caps {
   async callsFunction(): Promise<unknown> {
     const parentSession = runSessionOf(this.#runId);
     const result = await hostFunctionCall(
-      { manifest, run: releaseRunner(this.#env, release, "app-jobs") },
+      {
+        manifest,
+        run: releaseRunner(
+          { ...this.#env, ASSETS: callRuntimeStandIn },
+          release,
+          "app-jobs"
+        ),
+      },
       {
         principal: "person-stand-in",
         origin: "code_mode",

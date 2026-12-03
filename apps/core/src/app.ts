@@ -8,7 +8,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { liveReadLimitsOf, pageLimits } from "@grasp-os/shared/pages";
-import type { AppErrorLog, ServerLog } from "@grasp-os/shared/pages";
+import type { AppErrorLog } from "@grasp-os/shared/pages";
 import {
   statisticErrors,
   statisticReadLimitsOf,
@@ -42,14 +42,8 @@ const refusalLogMs = 60_000;
 const refusalAuditMs = 10 * 60_000;
 /** How many refusals `auditOnce` remembers at most. */
 const refusalsKept = 1000;
-/** The one bucket all of an App's reports share, and its server lines. */
+/** The one bucket all of an App's reports share. */
 const appBucket = "app";
-/**
- * The lines kept a minute of what an App's server code writes with
- * `console`, as many as of its pages' reports (`pageLimits.appReports`)
- * but counted apart from them (`logServer`).
- */
-const serverLinesLimit = { burst: 200, perMinute: 200 } as const;
 /** Where the App's object keeps `userId`'s held places of one kind. */
 const invocationHoldsKey = (userId: string, streaming: boolean): string =>
   `${streaming ? "stream" : "action"}-holds:${userId}`;
@@ -94,13 +88,6 @@ export class App extends CoreObject {
   /** The reports kept of each person's pages, and of all of them. */
   readonly #callerReports = new TokenBuckets(pageLimits.callerReports);
   readonly #appReports = new TokenBuckets(pageLimits.appReports);
-
-  /**
-   * The lines kept of what the App's server code writes with `console`:
-   * a budget apart from its pages' reports, so server code that logs
-   * a lot never crowds out a problem a page reports.
-   */
-  readonly #serverLines = new TokenBuckets(serverLinesLimit);
 
   /** The App's error log, in this object's own storage. */
   readonly #errorLog = new ErrorLog(this.ctx.storage);
@@ -329,23 +316,6 @@ export class App extends CoreObject {
   /** Adds an admitted report to the App's error log (app-error-log.ts). */
   async logError(reported: ReportedProblem): Promise<void> {
     await this.#errorLog.add(reported);
-  }
-
-  /**
-   * Adds what the App's server code at `version` wrote with `console` to
-   * its error log, for its tail alone (server-logs.ts): each line within
-   * what the App's server lines may use together (`serverLinesLimit`),
-   * apart from its pages' reports, and only counted past it, so code
-   * that logs in a loop writes no more, and suppresses no page's report.
-   */
-  async logServer(version: number, logs: ServerLog[]): Promise<void> {
-    for (const line of logs) {
-      const now = Date.now();
-      // oxlint-disable-next-line no-await-in-loop -- in order, each counted against the App's server lines
-      await (this.#serverLines.take(appBucket, now)
-        ? this.#errorLog.add({ ...line, source: "server", version })
-        : this.#dropReport(now));
-    }
   }
 
   /**

@@ -1,44 +1,58 @@
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appMembers } from "../src/db/core/schema.ts";
-import { release as released } from "./apps.ts";
+import type { TestApp } from "./app-definitions.ts";
+import { commitDefined, release as released } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { isolationFiles } from "./isolation-app.ts";
 import { makeLive } from "./live-version.ts";
-import { chatWithDraft, outcome, previewCall, requestFor } from "./previews.ts";
+import {
+  chatWithDraft,
+  outcome,
+  previewCall,
+  previewOf,
+  requestFor,
+} from "./previews.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { signedInApi } from "./sign-in.ts";
 
-// What App code keeps of one invocation never acts in another (GRA-383,
-// GRA-387), through the real Loader: every invocation runs in a fresh
-// isolate of its own, and its channel stops working when it ends, on a
-// page's calls and, below, on the App's preview of its draft
-// (draft-runs.ts), across two people who build it. The
-// held-call reproduction from GRA-383, the channel kept past its call,
-// and state one caller leaves for the next. A call cut short at its
-// deadline is app-functions.test.ts's ("a call past its deadline").
-//
-// Work App code schedules for after its call never runs: the isolate is
-// discarded once the call answers, so a late write through a kept channel
-// can't even be attempted, and its refusal can't be observed from here.
-// That a channel refuses every use once its invocation ended
-// (`function.ended`) is function-host.test.ts's, where the host's channel
-// is reached directly.
+// Every call of one App build runs in the one isolate core keeps for that
+// build (release-runner.ts), whoever makes it, one after another and at
+// once, through the real Loader: what each call has of its own there, and
+// what nobody's call can carry into another's (GRA-383, GRA-387). Who
+// calls, the rows they may read, their errors, their 100 host calls, their
+// writes, a mutation's time: each call's own, at once as one after
+// another. A channel kept from one call acts for no one in another, or
+// after its call. A call that throws, fails or leaves errors behind
+// leaves a working isolate for the next. A new build is a new isolate on
+// its very next call, and no other App finds what one App's code left in
+// module state. On the App's preview of its draft too (draft-runs.ts),
+// across two people who build it. A call cut short at its deadline is
+// app-functions.test.ts's ("a call past its deadline").
 
-type Sealed = Fixture & { release: Release };
 type Caller = Fixture["owner"];
 
-/** The App, sealed and current, used by its builder and by `others`. */
-const sealedApp = async (): Promise<Sealed & { other: Caller }> => {
-  const fixture = await appWith(isolationFiles);
+/** The App, sealed and live, used by its builder and `other`. */
+interface Sealed extends Fixture {
+  readonly release: Release;
+  readonly other: Caller;
+}
+
+/** `files` as an App's first version, sealed and live, with a second member. */
+const sealedApp = async (
+  files: TestApp = isolationFiles()
+): Promise<Sealed> => {
+  const fixture = await appWith(files);
   const release = await seal(fixture);
   await makeLive(env, fixture.owner, fixture.app, 1);
   const other = await person("user");
@@ -53,102 +67,319 @@ const sealedApp = async (): Promise<Sealed & { other: Caller }> => {
   return { ...fixture, release, other };
 };
 
-/** Calls `path` of the App for `by`, as a page sends it. */
+/**
+ * `env`, its Loader counting the isolates it starts: the Loader asks for
+ * an isolate's code only to start one.
+ */
+const counting = (): { on: Env; started: () => number } => {
+  let starts = 0;
+  const loader: WorkerLoader = {
+    get: (name, getCode) =>
+      env.LOADER.get(name, async () => {
+        starts += 1;
+        return await getCode();
+      }),
+    load: (code) => {
+      starts += 1;
+      return env.LOADER.load(code);
+    },
+  };
+  return { on: { ...env, LOADER: loader }, started: () => starts };
+};
+
+/** Calls `path` of the App for `by`, as a page sends it, on `on`. */
 const call = async (
-  { app, release }: Sealed,
+  { app, release }: Pick<Sealed, "app" | "release">,
   by: Caller,
   path: string,
-  input: Json = {}
+  input: Json = {},
+  { on = env, key }: { on?: Env; key?: string } = {}
 ): Promise<FunctionResult> => {
   const fn = release.app.functions[path];
   const { result } = await callAppFunction(
-    env,
+    on,
     by,
     app,
     JSON.stringify({
       reference: { name: path, kind: fn?.kind },
       args: input,
+      ...(key === undefined ? {} : { idempotencyKey: key }),
     }),
     "workflow"
   );
   return result;
 };
 
-describe("an invocation's authority", { timeout: 120_000 }, () => {
-  it("never reaches another caller's call held open alongside it", async () => {
-    const isolated = await sealedApp();
-    const held = call(isolated, isolated.owner, "notes.hold");
-    // A has kept its channel and is still running once its note shows.
-    await vi.waitFor(
-      async () => {
-        await expect(
-          call(isolated, isolated.owner, "notes.titles")
-        ).resolves.toStrictEqual({ ok: true, value: ["A holding"] });
-      },
-      { timeout: 10_000, interval: 100 }
-    );
-    // B calls while A holds, its channel kept in module state.
-    const used = await call(isolated, isolated.other, "notes.useKept");
-    expect(used).toStrictEqual({ ok: true, value: "nothing kept" });
-    // Only now is A let go.
-    await call(isolated, isolated.owner, "notes.create", { title: "release" });
-    await expect(held).resolves.toStrictEqual({ ok: true, value: null });
-    await expect(
-      call(isolated, isolated.owner, "notes.titles")
-    ).resolves.toStrictEqual({
-      ok: true,
-      value: ["A holding", "release"],
-    });
-  });
+/** A call's value, or its error's code and message. */
+const answerOf = (result: FunctionResult): unknown =>
+  result.ok
+    ? result.value
+    : { code: result.error.code, message: result.error.message };
 
-  it("ends with its call: work scheduled past it never runs, and writes nothing", async () => {
-    const isolated = await sealedApp();
-    await expect(
-      call(isolated, isolated.owner, "notes.keepAfter")
-    ).resolves.toStrictEqual({
-      ok: true,
-      value: null,
-    });
-    await scheduler.wait(1000);
-    await expect(
-      call(isolated, isolated.owner, "notes.titles")
-    ).resolves.toStrictEqual({
-      ok: true,
-      value: [],
-    });
-  });
+/** A call's value, or its error's code. */
+const valueOf = (result: FunctionResult): unknown =>
+  result.ok ? result.value : result.error.code;
 
-  it("leaves nothing of one caller's in the cached release for the next", async () => {
-    const isolated = await sealedApp();
-    await expect(
-      call(isolated, isolated.owner, "notes.poison")
-    ).resolves.toStrictEqual({
-      ok: true,
-      value: null,
-    });
-    // The same release, from the verified cache, for another person and
-    // for the same one again.
-    for (const by of [isolated.other, isolated.owner]) {
-      // oxlint-disable-next-line no-await-in-loop -- one caller after the other
-      await expect(call(isolated, by, "notes.probe")).resolves.toStrictEqual({
-        ok: true,
-        value: ["clean", "clean", "clean"],
-      });
-    }
-  });
+/** What `fail` fails with for `by`. */
+const failed = (by: Caller) => ({
+  code: "isolation.failed",
+  message: `Failed for ${by.userId}.`,
 });
+
+/** A call's value, or its error's details. */
+const detailsOf = (result: FunctionResult): unknown =>
+  result.ok ? result.value : result.error.details;
+
+/** Holds until A's `hold` has said it holds. */
+const heldBy = async (sealed: Sealed, by: Caller): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      expect(valueOf(await call(sealed, by, "notes.titles"))).toContain(
+        "A holding"
+      );
+    },
+    { timeout: 10_000, interval: 100 }
+  );
+};
+
+describe(
+  "calls of one App build, in its one isolate",
+  { timeout: 180_000 },
+  () => {
+    it("are served by one isolate whoever makes them, and a new build by a new one on its very next call", async () => {
+      const { on, started } = counting();
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      // Queries, a mutation, an action and its nested query, by two people.
+      const counted = [
+        await call(sealed, owner, "notes.count", {}, { on }),
+        await call(sealed, other, "notes.count", {}, { on }),
+        await call(sealed, owner, "notes.countNested", {}, { on }),
+        await call(sealed, other, "notes.countNested", {}, { on }),
+      ].map(valueOf);
+      await call(sealed, owner, "notes.addMine", { title: "A" }, { on });
+      await call(sealed, other, "notes.addMine", { title: "B" }, { on });
+      const atOnce = await Promise.all(
+        [owner, other, owner, other].map(
+          async (by) => await call(sealed, by, "notes.tell", {}, { on })
+        )
+      );
+      const firstBuild = {
+        build: valueOf(await call(sealed, other, "notes.build", {}, { on })),
+        started: started(),
+      };
+
+      // A new version published: the next call is its code's, in an isolate
+      // of its own, with module state of its own.
+      await commitDefined(env, owner, sealed.app, isolationFiles("two"));
+      const second = await seal(sealed, 2);
+      await makeLive(env, owner, sealed.app, 2);
+      const next = { ...sealed, release: second };
+      const secondBuild = {
+        build: valueOf(await call(next, other, "notes.build", {}, { on })),
+        count: valueOf(await call(next, owner, "notes.count", {}, { on })),
+        started: started(),
+      };
+
+      expect({
+        counted,
+        atOnce: atOnce.map(valueOf),
+        firstBuild,
+        secondBuild,
+      }).toStrictEqual({
+        // One count, kept by the one isolate, across both people.
+        counted: [1, 2, 3, 4],
+        atOnce: [
+          { who: owner.userId, mine: ["A"] },
+          { who: other.userId, mine: ["B"] },
+          { who: owner.userId, mine: ["A"] },
+          { who: other.userId, mine: ["B"] },
+        ],
+        firstBuild: { build: "one", started: 1 },
+        secondBuild: { build: "two", count: 1, started: 2 },
+      });
+    });
+
+    it("keep who calls, what they may read and what fails for them their own, one after another and while another's call is open", async () => {
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      await call(sealed, owner, "notes.addMine", { title: "A" });
+      await call(sealed, other, "notes.addMine", { title: "B" });
+      const atOnce = await Promise.all(
+        [owner, other, owner, other].flatMap((by) => [
+          call(sealed, by, "notes.tell"),
+          call(sealed, by, "notes.fail"),
+        ])
+      );
+      // A holds its call open, in the same isolate, while B's calls run.
+      const held = call(sealed, owner, "notes.hold");
+      await heldBy(sealed, other);
+      const whileHeld = [
+        await call(sealed, other, "notes.tell"),
+        await call(sealed, other, "notes.fail"),
+        await call(sealed, other, "notes.addMine", { title: "B again" }),
+      ].map(answerOf);
+      await call(sealed, other, "notes.create", { title: "release" });
+
+      expect({
+        atOnce: atOnce.map(answerOf),
+        whileHeld: whileHeld.slice(0, 2),
+        held: answerOf(await held),
+        theirs: answerOf(await call(sealed, other, "notes.mineTitles")),
+      }).toStrictEqual({
+        atOnce: [owner, other, owner, other].flatMap((by) => [
+          { who: by.userId, mine: by === owner ? ["A"] : ["B"] },
+          failed(by),
+        ]),
+        whileHeld: [{ who: other.userId, mine: ["B"] }, failed(other)],
+        held: {
+          before: owner.userId,
+          after: owner.userId,
+          mine: ["A", "held"],
+        },
+        theirs: ["B", "B again"],
+      });
+    });
+
+    it("give each call its own 100 host calls", async () => {
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      // 90 each, at once: far past 100 together, within it for each.
+      const atOnce = await Promise.all(
+        [owner, other, owner].map(
+          async (by) => await call(sealed, by, "notes.spend", { count: 90 })
+        )
+      );
+      const past = await call(sealed, owner, "notes.spend", { count: 101 });
+      const after = await call(sealed, owner, "notes.spend", { count: 90 });
+      expect([...atOnce, past, after].map(valueOf)).toStrictEqual([
+        90,
+        90,
+        90,
+        "function.call_limit",
+        90,
+      ]);
+    });
+
+    it("commit each person's write whole while another's is mid-flight", async () => {
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      const held = call(sealed, owner, "notes.writeHeld", { title: "A" });
+      const theirs = await call(sealed, other, "notes.addMine", { title: "B" });
+      await call(sealed, other, "notes.create", { title: "go" });
+      expect({
+        held: valueOf(await held),
+        theirs: theirs.ok,
+        ownerRows: valueOf(await call(sealed, owner, "notes.mineTitles")),
+        otherRows: valueOf(await call(sealed, other, "notes.mineTitles")),
+      }).toStrictEqual({
+        held: null,
+        theirs: true,
+        ownerRows: ["A first", "A second"],
+        otherRows: ["B"],
+      });
+    });
+
+    it("give each mutation its own time, while another runs alongside it", async () => {
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      // A reads its time, holds while B's mutation starts and ends in the
+      // same isolate, then reads it again: still the time A started. B
+      // starts later than A: a timer first, as the runtime's clock moves
+      // only with I/O.
+      const held = call(sealed, owner, "notes.clockHeld");
+      await scheduler.wait(50);
+      const theirs = valueOf(await call(sealed, other, "notes.letGo"));
+      const clocked = z
+        .object({
+          before: z.tuple([z.number(), z.number()]),
+          after: z.tuple([z.number(), z.number()]),
+        })
+        .parse(detailsOf(await held));
+      expect({
+        after: clocked.after,
+        theirsLater: typeof theirs === "number" && theirs > clocked.before[0],
+      }).toStrictEqual({ after: clocked.before, theirsLater: true });
+    });
+
+    it("go on serving the next call after one throws, runs out of its host calls or leaves errors behind", async () => {
+      const { on, started } = counting();
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      const broken = [
+        await call(sealed, owner, "notes.crash", {}, { on }),
+        await call(sealed, owner, "notes.spend", { count: 101 }, { on }),
+        await call(sealed, owner, "notes.strew", {}, { on }),
+      ].map(valueOf);
+      expect({
+        broken,
+        next: valueOf(await call(sealed, other, "notes.tell", {}, { on })),
+        started: started(),
+      }).toStrictEqual({
+        broken: ["internal.unexpected", "function.call_limit", null],
+        next: { who: other.userId, mine: [] },
+        started: 1,
+      });
+    });
+
+    it("act for no one with a channel kept from another call, while it runs or after it ended", async () => {
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      const held = call(sealed, owner, "notes.hold");
+      await heldBy(sealed, other);
+      // B finds A's channel in module state, A's call still open: workerd
+      // refuses its use from B's call, and nothing is written as A.
+      const used = await call(sealed, other, "notes.useKept");
+      await call(sealed, other, "notes.create", { title: "release" });
+      await held;
+      // Work scheduled past its call finds its channel ended.
+      const kept = await call(sealed, other, "notes.keepAfter");
+      await scheduler.wait(1000);
+      expect({
+        used: valueOf(used),
+        kept: valueOf(kept),
+        titles: valueOf(await call(sealed, owner, "notes.titles")),
+      }).toStrictEqual({
+        used: "internal.unexpected",
+        kept: null,
+        titles: ["A holding", "release"],
+      });
+    });
+
+    it("keep what App code leaves in module state and globals to its own build", async () => {
+      const first = await sealedApp();
+      const another = await sealedApp();
+      await call(first, first.owner, "notes.poison");
+      const left = [
+        "by the first caller",
+        "by the first caller",
+        "by the first caller",
+      ];
+      expect({
+        // Its own build's next caller finds it, as on any server.
+        sameBuild: valueOf(await call(first, first.other, "notes.probe")),
+        // Another App, the same code: nothing of it.
+        anotherApp: valueOf(await call(another, another.owner, "notes.probe")),
+      }).toStrictEqual({
+        sameBuild: left,
+        anotherApp: ["clean", "clean", "clean"],
+      });
+    });
+  }
+);
 
 const idp = mockIdp();
 
 describe(
-  "an invocation's authority in a draft's preview",
+  "calls of a draft's preview, in its build's one isolate",
   { timeout: 180_000 },
   () => {
-    it("never reaches another person's call of the App's preview, held open alongside it, nor outlives its call, nor leaves anything for the next", async () => {
+    it("never reach another person's call of the App's preview, held open alongside it, nor outlive their call", async () => {
       const owner = await signedInApi(idp, "builder");
       const { id } = await owner.api.apps.create({ name: "Isolation" });
-      const app = appIdSchema.parse(id);
-      await released(owner, app, isolationFiles);
+      const app: AppId = appIdSchema.parse(id);
+      const files = isolationFiles();
+      await released(owner, app, files);
       const other = await signedInApi(idp, "builder");
       await owner.api.apps.members.add(app, {
         type: "person",
@@ -157,14 +388,14 @@ describe(
       });
       // With a page, which its preview opens, and its lease with it.
       const drafted = {
-        "server/notes.ts": `${isolationFiles.files["server/notes.ts"] ?? ""}\n// Drafted.\n`,
+        "server/notes.ts": `${files.files["server/notes.ts"] ?? ""}\n// Drafted.\n`,
         "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
 `,
       };
       // One draft, which both build, its preview on one store of test
-      // data: each person's calls are invocations of their own all the same.
+      // data: one build, so one isolate, for both people's calls.
       const { revision } = await chatWithDraft(owner, app, drafted);
       type Drafter = typeof owner;
       const previewed = async (
@@ -183,8 +414,8 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
       const held = previewed(owner, "notes.hold");
       await vi.waitFor(
         async () => {
-          await expect(previewed(owner, "notes.titles")).resolves.toStrictEqual(
-            ["A holding"]
+          await expect(previewed(owner, "notes.titles")).resolves.toContain(
+            "A holding"
           );
         },
         { timeout: 10_000, interval: 100 }
@@ -192,38 +423,60 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
       // The other person's preview calls while A holds, A's channel kept in
       // module state.
       const used = await previewed(other, "notes.useKept");
-      const theirs = await previewed(other, "notes.titles");
+      const theirs = await previewed(other, "notes.tell");
+      const said = await previewed(other, "notes.say", { what: "B said" });
       await previewed(owner, "notes.create", { title: "release" });
       const unheld = await held;
       const kept = await previewed(other, "notes.keepAfter");
       await scheduler.wait(1000);
       const after = await previewed(other, "notes.titles");
-      await previewed(owner, "notes.poison");
-      const probed = [
-        await previewed(other, "notes.probe"),
-        await previewed(owner, "notes.probe"),
+      const counted = [
+        await previewed(owner, "notes.count"),
+        await previewed(other, "notes.count"),
       ];
+      // What each call wrote with `console`, by the function it called.
+      const { logs } = await previewOf(app).reports(revision, 0);
+      const linesOf = (method: string) =>
+        logs.filter((line) => line.method === method);
+      const sayLines = linesOf("notes.say");
 
       expect({
         used,
         theirs,
+        said,
         released: unheld,
         kept,
         after,
-        probed,
+        counted,
+        holdLines: linesOf("notes.hold").map(({ message }) => message),
+        sayLines: {
+          count: sayLines.length,
+          first: sayLines[0] && [sayLines[0].level, sayLines[0].message],
+          long: sayLines[1]?.message.length,
+          unprintable: sayLines[2]?.message,
+          last: sayLines.at(-1)?.message,
+        },
       }).toStrictEqual({
-        used: "nothing kept",
+        used: "internal.unexpected",
         // The test data they share: A's note, held, and nothing of A's
-        // channel.
-        theirs: ["A holding"],
-        released: null,
+        // channel or rows.
+        theirs: { who: other.userId, mine: [] },
+        released: { before: owner.userId, after: owner.userId, mine: ["held"] },
         kept: null,
         // Nothing the kept work would have written.
         after: ["A holding", "release"],
-        probed: [
-          ["clean", "clean", "clean"],
-          ["clean", "clean", "clean"],
-        ],
+        // One isolate for the build, whoever calls.
+        counted: [1, 2],
+        // Each call's own lines, though B's ran while A's call was open.
+        holdLines: ["A before", "A after"],
+        sayLines: {
+          count: 20,
+          first: ["warn", `B said ${other.userId}`],
+          long: 2000,
+          unprintable: "[unprintable]",
+          last: "B said 16",
+        },
+        said: null,
       });
     });
   }

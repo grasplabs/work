@@ -10,6 +10,7 @@ import { serverModule } from "@grasp-os/runtime/server";
 import type { OpenStore } from "../../src/data-stores.ts";
 import { hostFunctionCall } from "../../src/function-host.ts";
 import { releaseRunner } from "../../src/release-runner.ts";
+import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 
 // An App's functions on plain workerd (scripts/workerd-sandbox-functions.test.ts):
 // a call goes through core's function host as any does, to the runner core
@@ -76,12 +77,10 @@ const { manifest } = inspectApp(
 );
 
 /**
- * The SDK's runner as far as these functions use it, with a mutation
- * runtime that changes nothing (none of them is a mutation). Everything in
- * the isolate is untrusted, the runner too, so the sandbox can't rely on it.
+ * The SDK's runner as far as these functions use it. Everything in the
+ * isolate is untrusted, the runner too, so the sandbox can't rely on it.
  */
-const runner = `export const installMutationRuntime = () => () => {};
-export const runFunction = async (registered, path, args, channel) => {
+const runner = `export const runFunction = async (registered, path, args, channel) => {
   const fn = registered[path];
   if (typeof fn !== "function") throw new Error("no such function");
   return await fn(channel, args);
@@ -191,8 +190,9 @@ export default {
         ? endLost(env.SANDBOX_HOST)
         : env.SANDBOX_HOST;
     const run = releaseRunner(
-      { ...env, SANDBOX_HOST: host },
+      { ...env, SANDBOX_HOST: host, ASSETS: callRuntimeStandIn },
       {
+        manifestHash: "jobs-stand-in",
         modules: { [appModuleName(serverEntryPath)]: appModule },
         sdk: { [kitModuleName("@grasp-os/runtime/host")]: runner },
       },

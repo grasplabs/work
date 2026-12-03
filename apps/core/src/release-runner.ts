@@ -1,5 +1,7 @@
 import {
   appModuleName,
+  callRuntimeSource,
+  compilerVersion,
   kitModuleName,
   serverRunner,
   serverEntryPath,
@@ -8,18 +10,19 @@ import type { MutationStart, FunctionChannel } from "@grasp-os/runtime/host";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { whenAborted } from "@grasp-os/shared/deadline";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   appErrorDetailsMaxBytes,
   appErrorMessageMaxLength,
   functionResultMaxBytes,
+  serverLogLevels,
+  serverLogMaxLines,
+  serverLogMaxMessage,
 } from "@grasp-os/shared/function-limits";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import {
-  captureEntrypoint,
-  captureMethod,
-} from "@grasp-os/shared/quiet-isolate";
-import { capturedCode, quietLoader } from "@grasp-os/shared/quiet-loader";
+import type { ServerLog } from "@grasp-os/shared/pages";
+import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import {
   isolateArgumentDepth,
@@ -41,26 +44,58 @@ import {
   capability,
   runInSession,
   sessionEndedError,
-  consoleSinkOf,
 } from "./sandbox-session.ts";
-import type { ConsoleLine, NestedRun, SessionCall } from "./sandbox-session.ts";
+import type { NestedRun, SessionCall } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
 import { sessionHost } from "./sandboxed.ts";
 
 // Running an App's server functions from its sealed release (spec 6, 8,
-// 16, 32.6): the App's code runs in an isolate of its own for every
-// invocation, loaded from the release's verified artifacts, and holds
-// nothing but that invocation's channel to core's function host
+// 16, 32.6): the App's code runs in one isolate per App build (its
+// release, a draft's or a version's), which the Loader keeps under the
+// organisation's, the App's and the build's name and every call of that
+// build shares, whoever makes it, one after another and at once.
+// Cloudflare bills each Dynamic Worker it starts unnamed, and each name a
+// day: so one build used all day is one a day, not one a call. Each call
+// holds nothing but its own channel to core's function host
 // (function-host.ts), which decides everything the call may do. Threat
 // model, and how each is closed:
 //
 // - App code keeps something of one caller's for another's call (a value
-//   in module state, a channel): each invocation gets a fresh isolate
-//   that no other shares (the loader names none), and its channel stops
-//   working when it ends.
+//   in module state, a channel). Who calls, what they may read and write
+//   (row rules, access checks), the call's budget of host calls, its
+//   transaction and what it staged are core's, per invocation, never the
+//   isolate's: the isolate learns who calls only by asking over the
+//   call's channel. A channel kept past its call is refused by the host
+//   (`function.ended`, function-channel.ts); used from another call while
+//   its own still runs, workerd refuses it (I/O of another request). What
+//   one call of a build leaves in module state the next one of that build
+//   finds, as on any server: that is the App's own code, as its builders
+//   wrote it, and gains nothing the next caller's channel doesn't give.
+// - One call's time, randomness or console reaches another's: each call
+//   gets its own through the async context it runs in (the runtime's
+//   call-runtime.ts, `nodejs_als`), which core's modules put in place
+//   before any App module loads, whatever SDK the release sealed. A
+//   call's lines come back with its answer, never another's.
+// - A call that throws, runs out of its CPU time or memory, breaks the
+//   isolate for the next: a throw is the call's answer (`failed`), and
+//   what code leaves uncaught is caught (@grasp-os/shared/quiet-isolate).
+//   The runtime ends a call past its CPU time, and an isolate past its
+//   memory, and the Loader starts the build's isolate again for the next
+//   call. Calls of the build running in that isolate then fail with it:
+//   one memory and one thread are shared, as on any Worker.
+// - A kept isolate serves other code than the call was admitted under:
+//   its name ends in its content hash, the release's manifest hash (which
+//   names every module, the sealed SDK's, and the trust it was sealed
+//   with) and a digest of core's modules (`runModulesDigest`), and in a
+//   digest of its settings and the quiet wrapper (`quietLoader`'s
+//   `kept`). A new build, a new platform release or new settings start
+//   another isolate on the very next call.
+// - Builds of other Apps or organisations share it: the name carries the
+//   organisation (`CLIENT_ID`) and the App, and the manifest hash names
+//   both, so two never meet in one isolate.
 // - App code reaches outside the host: its isolate has no network
 //   (`globalOutbound: null`), no env and no importable one; its only way
-//   out is the channel it is handed.
+//   out is the channel each call is handed.
 // - An App reaches another App's store: nothing names a store but the
 //   release, as the host sealed it, and the host's own record of that
 //   binding (`loadRelease`). No request, reference or App code can.
@@ -85,16 +120,19 @@ import { sessionHost } from "./sandboxed.ts";
 /** The module that runs one function in its isolate. */
 const runModule = "grasp-function.js";
 
+/** The call runtime, as the release's compiler built it (`callRuntimeSource`). */
+const callRuntimeModule = "grasp-call-runtime.js";
+
 /**
- * The module that puts a mutation's time and randomness in place (the
- * SDK's `installMutationRuntime`): the run module's first import, so it
- * loads before any App module does.
+ * The module that puts each call's own clock, randomness and console in
+ * place (the runtime's call-runtime.ts): the run module's first import,
+ * so it loads before any App module does.
  */
-const mutationRuntimeModule = "grasp-mutation-runtime.js";
+const callModule = "grasp-call.js";
 
-const mutationRuntimeMain = `import { installMutationRuntime } from ${JSON.stringify(kitModuleName(serverRunner))};
+const callMain = `import { installCallRuntime } from ${JSON.stringify(callRuntimeModule)};
 
-export const startMutation = installMutationRuntime();
+export const runCall = installCallRuntime();
 `;
 
 /** The longest answer, in characters, an isolate hands back as text. */
@@ -103,11 +141,11 @@ const answerMaxLength = functionResultMaxBytes;
 /**
  * The isolate's main module: the SDK's runner, over the invocation's
  * channel, each channel call's settled answer turned back into a value or
- * an error, and the function's own answer or failure sent back as data.
- * Everything in the isolate is untrusted, this module too: core checks
- * all of it again.
+ * an error, and the function's own answer or failure sent back as data,
+ * with what the call wrote. Everything in the isolate is untrusted, this
+ * module too: core checks all of it again.
  */
-const runMain = `import { startMutation } from ${JSON.stringify(mutationRuntimeModule)};
+const runMain = `import { runCall } from ${JSON.stringify(callModule)};
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { runFunction } from ${JSON.stringify(kitModuleName(serverRunner))};
 import { jsonAnswer } from ${JSON.stringify(hostJsonModule)};
@@ -159,33 +197,35 @@ const failed = (error) => {
   }
 };
 
+const answered = async (path, args, remote) => {
+  let value;
+  try {
+    value = await runFunction(registered, path, args, channelOf(remote));
+  } catch (error) {
+    return failed(error);
+  }
+  // Read as the host reads a value, before it is serialized: JSON alone
+  // would turn NaN or an undefined in an array into a valid null. A
+  // handler that returns nothing answers null, as Convex's do.
+  let text;
+  try {
+    text = value === undefined ? "null" : jsonAnswer(value);
+  } catch {
+    return { ok: true, answer: "unreadable" };
+  }
+  if (typeof text !== "string") {
+    return { ok: true, answer: "unreadable" };
+  }
+  if (text.length > ${answerMaxLength}) {
+    return { ok: true, answer: "too_large" };
+  }
+  return { ok: true, answer: "json", text };
+};
+
 export class Run extends WorkerEntrypoint {
   async run(path, args, remote, start) {
-    let value;
-    try {
-      if (start !== null) {
-        startMutation(start);
-      }
-      value = await runFunction(registered, path, args, channelOf(remote));
-    } catch (error) {
-      return failed(error);
-    }
-    // Read as the host reads a value, before it is serialized: JSON alone
-    // would turn NaN or an undefined in an array into a valid null. A
-    // handler that returns nothing answers null, as Convex's do.
-    let text;
-    try {
-      text = value === undefined ? "null" : jsonAnswer(value);
-    } catch {
-      return { ok: true, answer: "unreadable" };
-    }
-    if (typeof text !== "string") {
-      return { ok: true, answer: "unreadable" };
-    }
-    if (text.length > ${answerMaxLength}) {
-      return { ok: true, answer: "too_large" };
-    }
-    return { ok: true, answer: "json", text };
+    const { answer, lines } = await runCall(start, async () => await answered(path, args, remote));
+    return { ...answer, lines };
   }
 }
 `;
@@ -199,23 +239,21 @@ interface RunEntrypoint extends Rpc.WorkerEntrypointBranded {
   ) => Promise<Settled>;
 }
 
-/**
- * The capture module's entrypoint (@grasp-os/shared/quiet-isolate): runs
- * `Run`'s `run`, then hands what it wrote to `sink`.
- */
-interface CaptureEntrypoint extends Rpc.WorkerEntrypointBranded {
-  [captureMethod]: (
-    entrypoint: "Run",
-    method: "run",
-    args: [string, Json, RpcTarget, MutationStart | null],
-    sink: (lines: unknown) => Promise<void>
-  ) => Promise<Settled>;
-}
-
 /** What the isolate answers, before core reads it: data, untrusted. */
 interface Settled {
   readonly ok: boolean;
 }
+
+/** What one call wrote with `console`, as core reads it: untrusted. */
+const linesSchema = z
+  .array(
+    z.strictObject({
+      at: z.number(),
+      level: z.enum(serverLogLevels),
+      message: z.string().max(serverLogMaxMessage),
+    })
+  )
+  .max(serverLogMaxLines);
 
 /** What the isolate answers, as core reads it: nothing of it trusted. */
 const settledSchema = z.discriminatedUnion("ok", [
@@ -223,6 +261,7 @@ const settledSchema = z.discriminatedUnion("ok", [
     ok: z.literal(true),
     answer: z.enum(["json", "too_large", "unreadable"]),
     text: z.string().max(answerMaxLength).optional(),
+    lines: linesSchema,
   }),
   z.strictObject({
     ok: z.literal(false),
@@ -233,6 +272,7 @@ const settledSchema = z.discriminatedUnion("ok", [
       details: z.string().max(appErrorDetailsMaxBytes).optional(),
       detailsTooLarge: z.literal(true).optional(),
     }),
+    lines: linesSchema,
   }),
 ]);
 
@@ -448,176 +488,171 @@ const inSession = async (
 };
 
 /**
- * Hands `lines`, what a call in a sandbox session wrote (sandbox-session.ts,
- * `ConsoleLine`), to `tail` as the runtime hands a Loader tail one call's
- * trace: one event, its logs with their time, level and message.
+ * How an App's functions run: the sandbox, with `AsyncLocalStorage`
+ * alone of Node.js (`nodejs_als`), which each call's own clock,
+ * randomness and console are kept by (the runtime's call-runtime.ts), and
+ * no env.
  */
-const tailLines = async (
-  tail: Fetcher,
-  lines: readonly ConsoleLine[]
-): Promise<void> => {
-  if (lines.length === 0) {
-    return;
-  }
-  const events = [
-    {
-      event: null,
-      logs: lines.map(({ at, level, message }) => ({
-        timestamp: at,
-        level,
-        message: [message],
-      })),
-    },
-  ];
-  const deliver: unknown = Reflect.get(tail, "tail");
-  if (typeof deliver === "function") {
-    await Reflect.apply(deliver, tail, [events]);
-  }
-};
+const functionSandbox = {
+  ...sandbox,
+  compatibilityFlags: [...sandbox.compatibilityFlags, "nodejs_als"],
+  env: {},
+} satisfies Omit<WorkerLoaderWorkerCode, "mainModule" | "modules">;
 
 /**
- * Runs `path` with `args` in a fresh isolate of core's own Loader, loaded
- * with `modules`, what it writes with `console` going to `tail`, if given.
- * On Cloudflare the Loader hands it there itself, and prints nothing.
- * Plain workerd would print it to the process's logs too, the deployment's
- * (GRA-919): there the isolate records it instead, printing nothing, and
- * hands it over once the call settled, read as the sandbox host's session
- * reads it (`consoleSinkOf`: bounded again, as it comes from App code).
+ * A digest of the modules core adds to every build's isolate (the run
+ * module, the call module, the host's JSON reader) and of the call
+ * runtime, which the release's compiler (`compilerVersion`) names: made
+ * once an isolate first needs it, as none of it changes before core does
+ * (two first calls at once make the same one).
  */
-const inLoader = async (
-  env: Pick<Env, "LOADER" | "RUNTIME_PROFILE">,
-  tail: Fetcher | undefined,
-  modules: WorkerLoaderWorkerCode["modules"],
-  path: string,
-  args: Json,
-  channel: RpcTarget,
-  start: MutationStart | null
-): Promise<Settled> => {
-  const code = {
-    ...sandbox,
-    mainModule: runModule,
-    modules,
-    env: {},
-    ...(tail === undefined ? {} : { tails: [tail] }),
+let runModulesDigest: string | undefined;
+
+/**
+ * The isolate the Loader keeps (`quietLoader`'s `kept`) for the build of
+ * App `app` whose release's manifest hash is `manifestHash`: its name,
+ * the organisation's and the App's; its content hash, the manifest hash
+ * and core's modules' digest (`runModulesDigest`), to which `kept` adds
+ * the settings and the wrapper.
+ */
+const buildIsolateOf = async (
+  env: Pick<Env, "CLIENT_ID">,
+  app: string,
+  manifestHash: string
+): Promise<{ name: string; contentHash: string }> => {
+  if (runModulesDigest === undefined) {
+    const digest = await sha256Hex(
+      JSON.stringify([compilerVersion, callMain, runMain, hostJsonSource()])
+    );
+    runModulesDigest = digest.slice(0, 24);
+  }
+  return {
+    name: `app-functions:${env.CLIENT_ID ?? "local"}:${app}`,
+    contentHash: `${manifestHash}:${runModulesDigest}`,
   };
-  const loader = quietLoader(env.LOADER);
-  if (tail === undefined || env.RUNTIME_PROFILE === "cloudflare") {
-    return await loader
-      .get(null, () => code)
-      .getEntrypoint<RunEntrypoint>("Run")
-      .run(path, args, channel, start);
-  }
-  const sink = consoleSinkOf(async (lines) => {
-    await tailLines(tail, lines);
-  });
-  const captured = loader
-    .get(null, () => capturedCode(code))
-    .getEntrypoint<CaptureEntrypoint>(captureEntrypoint);
-  return await captured[captureMethod](
-    "Run",
-    "run",
-    [path, args, channel, start],
-    sink
-  );
 };
 
+/** What a call wrote, read back from its isolate (`linesSchema`). */
+type CallLines = z.infer<typeof linesSchema>;
+
+/** `lines`, what a call of `method` wrote, as an App's server log keeps them. */
+export const serverLogsOf = (lines: CallLines, method: string): ServerLog[] =>
+  lines.map(({ at, level, message }) => ({
+    at: new Date(at).toISOString(),
+    level,
+    message,
+    method,
+  }));
+
 /**
- * The runner of `release`: each call in a fresh isolate of its own (the
- * loader names none, so none is shared or kept), loaded with the release's
+ * The runner of `release`: every call in the one isolate the Loader keeps
+ * for the release's build (`buildIsolateOf`), loaded with the release's
  * verified modules and the SDK modules sealed with it (never the SDK the
- * host serves now), with no network and an empty env. On-prem it runs in a
- * sandbox session (sandbox-session.ts), its process killed past the CPU
- * time Cloudflare's runtime would give it.
+ * host serves now), core's own modules beside them, with no network and an
+ * empty env. On-prem it runs in a sandbox session (sandbox-session.ts),
+ * its process killed past the CPU time Cloudflare's runtime would give it.
  */
 export const releaseRunner =
   (
     env: Pick<
       Env,
       | "LOADER"
-      | "RUNTIME_PROFILE"
+      | "ASSETS"
+      | "CLIENT_ID"
       | "SANDBOX_HOST"
       | "SANDBOX_IN_PROCESS"
+      | "RUNTIME_PROFILE"
       | "APP_CALL_TIMEOUT_MS"
     >,
-    release: Pick<Release, "modules" | "sdk">,
-    /** Whose release it is: the App, which the sandbox caps per owner. */
+    release: Pick<Release, "manifestHash" | "modules" | "sdk">,
+    /**
+     * Whose release it is: the App, whose builds' isolates are named by
+     * it, and which the sandbox caps per owner.
+     */
     owner: string,
     /**
-     * The tail of the isolate that runs `path`, given: what the function
-     * writes with `console` goes there (server-logs.ts). None by default:
-     * a live release's calls keep no App-written text.
+     * Takes what a call of `path` wrote with `console`, if given
+     * (a draft's preview, for the next check of it). None by default: a
+     * live release's calls keep no App-written text.
      */
-    tailOf?: (path: string) => Fetcher
+    logs?: (path: string, lines: ServerLog[]) => Promise<void>
   ): Runner =>
   async (path, args, channel, signal, call, start) => {
     // The platform's modules last: no App module takes one's name.
-    const modules = {
+    const modulesOf = async (): Promise<Record<string, string>> => ({
       ...release.modules,
       ...release.sdk,
       // The host's reading of what App code answers (host-json.ts).
       [hostJsonModule]: hostJsonSource(),
-      [mutationRuntimeModule]: mutationRuntimeMain,
+      [callRuntimeModule]: await callRuntimeSource(env.ASSETS),
+      [callModule]: callMain,
       [runModule]: runMain,
-    };
+    });
     const isolateChannel = new IsolateChannel(channel);
     // On-prem, in a sandbox session, where a busy loop costs only its own
     // process (sandbox-session.ts); on Cloudflare, whose runtime ends it
-    // at the CPU limit, in a Loader isolate of core's own.
+    // at the CPU limit, in the build's Loader isolate.
     const host = sessionHost(env);
-    const answer = settledSchema.safeParse(
-      host === undefined
-        ? await Promise.race([
-            inLoader(
-              env,
-              tailOf?.(path),
-              modules,
-              path,
-              args,
-              isolateChannel,
-              start ?? null
-            ),
-            // Given up on: settled at once, its isolate left to the
-            // runtime, as nothing of core's is held for it.
-            ...(signal === undefined ? [] : [whenAborted(signal)]),
-          ])
-        : await inSession(
-            host,
-            {
-              mainModule: runModule,
-              modules,
-              entrypoint: "Run",
-              method: "run",
-              args: [
-                { value: path },
-                { value: args },
-                { capability: capability(isolateChannel) },
-                { value: start ?? null },
-              ],
-              owner,
-              // What a draft's function writes goes to its tail, as the
-              // Loader hands it over on Cloudflare (server-logs.ts).
-              ...(tailOf === undefined
-                ? {}
-                : {
-                    console: async (lines: ConsoleLine[]) => {
-                      await tailLines(tailOf(path), lines);
-                    },
-                  }),
-              cpuMs: sandbox.limits.cpuMs,
-              // The host's own deadline ends the invocation before this
-              // (function-host.ts), and frees the process (`signal`); this only
-              // bounds the session.
-              wallMs: callTimeoutMs(env),
-            },
-            { signal, call }
-          )
-    );
+    let answered: unknown;
+    if (host === undefined) {
+      const { name, contentHash } = await buildIsolateOf(
+        env,
+        owner,
+        release.manifestHash
+      );
+      const entrypoint = quietLoader(env.LOADER)
+        .kept(name, contentHash, functionSandbox, async () => ({
+          mainModule: runModule,
+          modules: await modulesOf(),
+        }))
+        .getEntrypoint<RunEntrypoint>("Run");
+      answered = await Promise.race([
+        entrypoint.run(path, args, isolateChannel, start ?? null),
+        // Given up on: settled at once, its call left to the runtime, as
+        // nothing of core's is held for it.
+        ...(signal === undefined ? [] : [whenAborted(signal)]),
+      ]);
+    } else {
+      answered = await inSession(
+        host,
+        {
+          mainModule: runModule,
+          modules: await modulesOf(),
+          entrypoint: "Run",
+          method: "run",
+          args: [
+            { value: path },
+            { value: args },
+            { capability: capability(isolateChannel) },
+            { value: start ?? null },
+          ],
+          owner,
+          // Each call's own clock, randomness and console, as
+          // `functionSandbox` gives it.
+          asyncContext: true,
+          cpuMs: sandbox.limits.cpuMs,
+          // The host's own deadline ends the invocation before this
+          // (function-host.ts), and frees the process (`signal`); this only
+          // bounds the session.
+          wallMs: callTimeoutMs(env),
+        },
+        { signal, call }
+      );
+    }
+    const answer = settledSchema.safeParse(answered);
     if (!answer.success) {
       throw Object.assign(new Error("The isolate answered something else"), {
         unexpected: true,
       });
     }
     const { data } = answer;
+    if (logs !== undefined && data.lines.length > 0) {
+      try {
+        await logs(path, serverLogsOf(data.lines, path));
+      } catch {
+        // The lines are for a check of the draft: never the call's failure.
+      }
+    }
     if (!data.ok) {
       const { name, message, code, details, detailsTooLarge } = data.error;
       // Details past their bound make the error one its contract doesn't
@@ -642,14 +677,14 @@ export const releaseRunner =
     return data.answer === "json" ? parsed(data.text) : undefined;
   };
 
-/** `release` as the function host runs it, each isolate tailed by `tailOf`, if given. */
+/** `release` as the function host runs it, a call's lines going to `logs`, if given. */
 export const hostedRelease = (
   env: Env,
   release: Release,
-  tailOf?: (path: string) => Fetcher
+  logs?: (path: string, lines: ServerLog[]) => Promise<void>
 ): HostedApp => ({
   manifest: release.app,
-  run: releaseRunner(env, release, release.manifest.resourceId, tailOf),
+  run: releaseRunner(env, release, release.manifest.resourceId, logs),
 });
 
 /** Every call of a store a release without tables doesn't have. */

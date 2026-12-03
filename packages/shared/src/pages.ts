@@ -295,7 +295,7 @@ export interface ServerLog {
 
 /**
  * What reaches an App's error log: a problem one of its pages reported,
- * or a line its server code wrote with `console` (core's server-logs.ts).
+ * or a line its server code wrote with `console`.
  */
 export type ReportedEntry =
   | (PageProblem & {

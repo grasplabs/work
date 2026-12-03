@@ -15,7 +15,6 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WriterRoles } from "@grasp-os/shared/stores";
-import { exports } from "cloudflare:workers";
 
 import { memberFunctionRoles } from "./app-access.ts";
 import { testDataOf } from "./app-data.ts";
@@ -523,22 +522,14 @@ export const draftTestDataEmptied = async (
 };
 
 /**
- * `run`'s release as the function host runs it: each isolate tailed for
- * the App's preview alone, so what the draft's code writes with
- * `console` reaches the next check of this revision (server-logs.ts), as
- * data.
+ * `run`'s release as the function host runs it: what each call of the
+ * draft's code writes with `console` goes to the App's preview alone, for
+ * the next check of this revision (app-preview.ts), as data.
  */
 const hosted = (env: Env, run: DraftRun): ReturnType<typeof hostedRelease> =>
-  hostedRelease(env, run.release, (method) =>
-    exports.AppTail({
-      props: {
-        app: run.app,
-        version: null,
-        preview: { revision: run.revision },
-        method,
-      },
-    })
-  );
+  hostedRelease(env, run.release, async (_path, lines) => {
+    await appPreview(env, run.app).logs(run.revision, lines);
+  });
 
 /** What an invocation of a preview is made of. */
 interface DraftCall {

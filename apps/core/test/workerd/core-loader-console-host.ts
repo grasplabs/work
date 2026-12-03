@@ -1,13 +1,13 @@
 import { openAnswer, quietLoader } from "@grasp-os/shared/quiet-loader";
-import { DurableObject, exports } from "cloudflare:workers";
+import { DurableObject } from "cloudflare:workers";
 
 import type { SandboxedEnv } from "../../src/sandboxed.ts";
 
 // The host of an App's server class, as core's `App` object is
-// (apps/core/src/app.ts, `loadServer`): the class from a Loader isolate with
-// a tail, run as a facet and called as `invokeServer` calls it, its answer
-// opened as it opens it. `quiet` loads it through `quietLoader`, `loud` as
-// the Loader gives it, `untailed` through `quietLoader` with no tail.
+// (apps/core/src/app.ts, `loadServer`): the class from a Loader isolate,
+// run as a facet and called as `invokeServer` calls it, its answer opened
+// as it opens it. `quiet` loads it through `quietLoader`, `loud` as the
+// Loader gives it.
 
 const settings = {
   compatibilityDate: "2026-09-15",
@@ -178,23 +178,12 @@ export class App extends DurableObject {
 }
 `;
 
-const modes = ["quiet", "loud", "untailed"] as const;
+const modes = ["quiet", "loud"] as const;
 
 type Mode = (typeof modes)[number];
 
 export const isMode = (name: string): name is Mode =>
   modes.some((known) => known === name);
-
-/** The tail's entrypoint: a function of the runtime's, found by name. */
-const tailOf = (): Fetcher[] => {
-  const make: unknown = Reflect.get(exports, "TestTail");
-  if (typeof make !== "function") {
-    throw new TypeError("TestTail isn't exported.");
-  }
-  // SAFETY: the runtime's entrypoint function answers a Fetcher.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  return [Reflect.apply(make, exports, [{}]) as Fetcher];
-};
 
 export class Host extends DurableObject<SandboxedEnv> {
   /** What the case answers or throws, as JSON, with the value it wrote. */
@@ -204,7 +193,6 @@ export class Host extends DurableObject<SandboxedEnv> {
       ...settings,
       mainModule: "app.js",
       modules: { "app.js": sourceOf(name, value) },
-      tails: mode === "untailed" ? [] : tailOf(),
     };
     try {
       const loader =

@@ -36,12 +36,13 @@ import {
 } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 
-// An App's functions run from its sealed release, each invocation in an
-// isolate of its own, through core's function host (spec 6, 8, 16,
-// 32.6): the complete Notes functions end to end against a real store,
-// then the ways a caller, App code or storage could try to reach
-// another App's data, run another contract or keep something of one
-// caller's for another.
+// An App's functions run from its sealed release, every invocation of a
+// build in the one isolate core keeps for it, through core's function
+// host (spec 6, 8, 16, 32.6): the complete Notes functions end to end
+// against a real store, then the ways a caller, App code or storage could
+// try to reach another App's data or run another contract. What one
+// caller's call could leave for another's in that isolate is
+// app-invocation-isolation.test.ts's.
 
 const notesFiles = (label = "Notes"): TestApp =>
   testApp(
@@ -144,27 +145,15 @@ export const tally = action({
   handler: async (ctx) => await ctx.runQuery(internal.notes.count, {}),
 });
 
-let kept = "";
 let calls = 0;
 
-/** Counts its calls in module state: a fresh isolate counts from 0. */
+/** Counts its calls in module state. */
 export const bump = query({
   args: {},
   returns: v.number(),
   handler: () => {
     calls += 1;
     return calls;
-  },
-});
-
-/** Keeps a caller's secret in module state, for the next call to find. */
-export const remember = query({
-  args: { secret: v.string() },
-  returns: v.string(),
-  handler: (_ctx, args) => {
-    const before = kept;
-    kept = args.secret;
-    return before;
   },
 });
 
@@ -518,19 +507,6 @@ describe("an App's functions", { timeout: 120_000 }, () => {
     await call(notes, notes.owner, "notes.create", { title: "One" });
     await call(notes, notes.owner, "notes.create", { title: "Two" });
     expect(valueOf(await call(notes, notes.owner, "notes.tally", {}))).toBe(2);
-  });
-
-  it("keep nothing of one invocation for the next: each runs in a fresh isolate", async () => {
-    const notes = await sealedNotes();
-    expect(valueOf(await call(notes, notes.owner, "notes.bump", {}))).toBe(1);
-    expect(valueOf(await call(notes, notes.owner, "notes.bump", {}))).toBe(1);
-    // One person's secret, kept in module state, never reaches another's call.
-    const other = await person("builder");
-    await share(notes, other);
-    await call(notes, notes.owner, "notes.remember", { secret: "owner's" });
-    expect(
-      valueOf(await call(notes, other, "notes.remember", { secret: "other's" }))
-    ).toBe("");
   });
 
   it("call only what the sealed App registers, of the kind asked, whatever a reference names at run time", async () => {
@@ -1623,13 +1599,12 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
   it("needs nothing of its runner but what its protocol pins", async () => {
     const notes = await sealedNotes();
     // The runtime's host module exporting only what the host's modules
-    // import of it (runFunction, installMutationRuntime, manifestOfApp)
-    // and what an App's entry does (registerApp): the host brings the
-    // rest itself.
+    // import of it (runFunction, manifestOfApp) and what an App's entry
+    // does (registerApp): the host brings the rest itself, each call's own
+    // clock and randomness among it, whatever SDK a release sealed.
     await rewriteSdk(notes, "sdk/@grasp-os~runtime~host.js", (text) => {
       const pinned = exportsOnly(text, [
         "runFunction",
-        "installMutationRuntime",
         "manifestOfApp",
         "registerApp",
       ]);

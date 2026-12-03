@@ -6,7 +6,7 @@ import type {
 } from "@grasp-os/shared/pages";
 
 // An App's error log: what went wrong in its pages, and what its server
-// code wrote with `console` (server-logs.ts), for the builders and the
+// code wrote with `console`, for the builders and the
 // agent who fix it. It lives in the App's own Durable Object (in the EU
 // with the App), outside the facet its code runs in.
 //

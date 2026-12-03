@@ -594,7 +594,7 @@ export type Runner = (
   /**
    * A mutation's: when it started and the seed of its randomness, from
    * its receipt, which its time and randomness answer from inside it
-   * (the SDK's `installMutationRuntime`). None for a query or an action.
+   * (the runtime's call-runtime.ts). None for a query or an action.
    */
   start?: MutationStart
 ) => Promise<unknown>;
@@ -3020,8 +3020,8 @@ const runHandler = async (
       : { refused: capabilities.onRefused }),
     refusals: refusalsOf[fn.kind],
   });
-  // One line a function run, each its own isolate: how many runs come
-  // from where, and of which kind. Nothing of the App or the person.
+  // One line a function run: how many runs come from where, and of which
+  // kind. Nothing of the App or the person.
   log.info("function.ran", {
     requestId: run.invocation.requestId,
     origin: run.invocation.origin,
