@@ -234,7 +234,9 @@ export const AddChat = ({
               </div>
             )}
             <ErrorText>
-              {mine.failure ?? said.failure ?? adding.failure}
+              {(moreOf(mine).more && typed === "" ? undefined : mine.failure) ??
+                said.failure ??
+                adding.failure}
             </ErrorText>
           </DialogBody>
           <DialogFooter>
@@ -289,7 +291,10 @@ export const ProjectChatList = ({
         ))}
         {moreOf(pages).more ? <MoreChats state={moreOf(pages)} /> : null}
       </ItemGroup>
-      <ErrorText>{failure ?? pages.failure}</ErrorText>
+      {/* A page that couldn't be read says so on the last row alone. */}
+      <ErrorText>
+        {failure ?? (moreOf(pages).more ? undefined : pages.failure)}
+      </ErrorText>
     </>
   );
 };

@@ -49,7 +49,7 @@ import { groupChats, whenShort } from "./chat-history.ts";
 import type { ChatPeriod } from "./chat-history.ts";
 import { useGoToChat } from "./chat-link.ts";
 import { useChatList, useMoreChats } from "./chat-list.ts";
-import { useChatPages } from "./chat-pages.ts";
+import { moreOf as pagesMoreOf, useChatPages } from "./chat-pages.ts";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import { moreChatsRetryValue, useMoreChatsRow } from "./more-chats.tsx";
@@ -98,12 +98,7 @@ const moreOf = (
   archived: boolean
 ): MoreChatsState =>
   archived
-    ? {
-        more: listing.archived.more,
-        loading: listing.archived.loading,
-        failed: listing.archived.failure !== undefined,
-        readMore: listing.archived.readMore,
-      }
+    ? pagesMoreOf(listing.archived)
     : {
         more: listing.live.more,
         loading: listing.live.loadingMore,
@@ -123,6 +118,21 @@ const useMoreRow = (
 ): CommandItemData | null => {
   const row = useMoreChatsRow(moreOf(listing, archived));
   return listed === undefined ? null : row;
+};
+
+/**
+ * Why the list asked for stopped: following the rest, or reading the
+ * archived ones, unless its last row says so (a page that couldn't be
+ * read, which it tries again).
+ */
+const listFailureOf = (
+  listing: ReturnType<typeof useListed>,
+  archived: boolean
+): string | undefined => {
+  if (!archived) {
+    return listing.live.failure;
+  }
+  return moreOf(listing, true).more ? undefined : listing.archived.failure;
 };
 
 /** The chats of the list asked for, once there: the archived ones or the rest. */
@@ -585,8 +595,7 @@ const useChatItems = ({
   return {
     command,
     empty,
-    failure:
-      (archived ? listing.archived.failure : listing.live.failure) ?? failure,
+    failure: listFailureOf(listing, archived) ?? failure,
     dialogs,
     label,
   };

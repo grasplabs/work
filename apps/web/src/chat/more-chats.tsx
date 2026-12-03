@@ -20,7 +20,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 /** What the last row of a list of chats read a page at a time stands for. */
 export interface MoreChatsState {
-  /** Whether older chats come after those shown. */
+  /** Whether older chats come after those shown, or a read that failed waits to be tried again. */
   more: boolean;
   /** Whether the next page is being read. */
   loading: boolean;
