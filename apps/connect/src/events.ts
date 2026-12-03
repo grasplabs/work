@@ -91,7 +91,7 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // audit log records the possible gap (`PollAnswer`).
 //
 // Besides connect's own types, a release's connector's declared events
-// (declared-events.ts), each polled in a fresh isolate of the connector,
+// (declared-events.ts), each polled in the connection's connector isolate,
 // held to the event's read action as a call of it is, and its answer
 // checked as outside input.
 //

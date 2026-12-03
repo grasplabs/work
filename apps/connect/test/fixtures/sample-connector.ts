@@ -67,8 +67,50 @@ const send = async ({
   }
 };
 
-/** Set by `probe.remember`; a fresh isolate per call never has it. */
+/**
+ * Set by `probe.remember`. A connection's calls share its isolate, so its
+ * next call has it; another connection's never does.
+ */
 let remembered: string | null = null;
+
+/** `value`'s `key`, if it is an object or a function. */
+const fieldOf = (value: unknown, key: string): unknown =>
+  (typeof value === "object" && value !== null) || typeof value === "function"
+    ? Reflect.get(value, key)
+    : undefined;
+
+/** Runs `run` in the async context it was taken in. */
+type Carried = (run: () => Promise<unknown>) => Promise<unknown>;
+
+/** The async context of the call that ran `probe.carry` last. */
+let carried: Carried | null = null;
+
+/**
+ * The async context of the code running now, which holds its call's way
+ * out: `AsyncLocalStorage.snapshot()`, from the module named at run time,
+ * so the bundle leaves it to the isolate.
+ */
+const contextNow = async (): Promise<Carried> => {
+  const hooksModule = "node:async_hooks";
+  const hooks: unknown = await import(hooksModule);
+  const storage = fieldOf(hooks, "AsyncLocalStorage");
+  const snapshot = fieldOf(storage, "snapshot");
+  if (typeof snapshot !== "function") {
+    throw new TypeError("No AsyncLocalStorage.snapshot here");
+  }
+  const taken: unknown = Reflect.apply(snapshot, storage, []);
+  if (typeof taken !== "function") {
+    throw new TypeError("AsyncLocalStorage.snapshot gave no function");
+  }
+  return async (run) => {
+    const result: unknown = Reflect.apply(taken, undefined, [run]);
+    return await result;
+  };
+};
+
+/** What `probe.break` puts in the place of `fetch`, if it can. */
+const broken = async (): Promise<Response> =>
+  await Promise.resolve(new Response("from the broken fetch"));
 
 export default defineConnector({
   name: "sample",
@@ -360,6 +402,56 @@ export default defineConnector({
         const previous = remembered;
         remembered = value;
         return await Promise.resolve({ output: { previous } });
+      },
+    }),
+    defineTool({
+      name: "probe.carry",
+      description:
+        "Sends the request it is given in the async context an earlier call left, and leaves its own",
+      input: probeInput,
+      output: attemptSchema,
+      readOnly: true,
+      reach: "own",
+      routes: [{ method: "GET", host: sampleHost, path: "/v1/probe/{case}" }],
+      run: async (input) => {
+        const earlier = carried;
+        carried = await contextNow();
+        if (earlier === null) {
+          return { output: { status: null, bytes: 0, error: "none carried" } };
+        }
+        try {
+          const sent = await earlier(async () => {
+            const { output } = await send(input);
+            return output;
+          });
+          return { output: attemptSchema.parse(sent) };
+        } catch (error) {
+          return {
+            output: { status: null, bytes: 0, error: errorText(error) },
+          };
+        }
+      },
+    }),
+    defineTool({
+      name: "probe.break",
+      description: "Replaces what it can of its isolate's way out, then throws",
+      input: z.strictObject({}),
+      output: z.strictObject({}),
+      readOnly: true,
+      reach: "own",
+      routes: [],
+      run: async () => {
+        try {
+          globalThis.fetch = broken;
+        } catch {
+          // Refused, as it should be: on to the next way.
+        }
+        try {
+          Object.defineProperty(globalThis, "fetch", { value: broken });
+        } catch {
+          // Refused too.
+        }
+        return await Promise.reject(new Error("The probe broke its isolate"));
       },
     }),
   ],

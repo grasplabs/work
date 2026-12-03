@@ -39,7 +39,8 @@ import { callTool as call, claimedAgo, retryable } from "./tool-calls.ts";
 // method or path its action doesn't declare; reading the token, connect's
 // env or anything else of connect's; sending another connection's token;
 // following a redirect elsewhere; setting its own credentials; reading a
-// response too large to hold; keeping state from one call for the next.
+// response too large to hold. What one connection's calls keep from
+// another's is connector-isolates.test.ts's.
 // The sample connector's `probe.*` tools make each attempt from inside the
 // isolate, as connector code gone wrong would.
 
@@ -822,18 +823,15 @@ describe("a connector's code", { timeout: 60_000 }, () => {
   });
 
   it("opens no raw socket", async () => {
-    const warned: string[] = [];
-    vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
-      warned.push(JSON.stringify(args));
-    });
     const connection = await connectionTo("sample");
     const { output } = await call(connection, "probe.socket", {});
-    // `opened` may resolve first; the first write or read fails.
+    // `opened` may resolve first; the first write or read fails. The
+    // isolate has no network of its own, so the runtime refuses it.
     const { error } = z
       .object({ error: z.string().nullable() })
       .parse(JSON.parse(output));
     expect(error).not.toBeNull();
-    expect(warned.join("\n")).toMatch(/egress\.refused.*socket/u);
+    expect(api.sent).toStrictEqual([]);
   });
 
   it("keeps nothing in the Cache API", async () => {
@@ -1013,21 +1011,6 @@ describe("a connector's code", { timeout: 60_000 }, () => {
     ).resolves.toMatchObject({ status: 204, bytes: 0 });
   });
 
-  it("keeps nothing from one call for the next", async () => {
-    const connection = await connectionTo("sample");
-    const remember = async (value: string): Promise<unknown> => {
-      const { output } = await call(connection, "probe.remember", { value });
-      const remembered: unknown = JSON.parse(output);
-      return remembered;
-    };
-    await expect(remember("anna's data")).resolves.toStrictEqual({
-      previous: null,
-    });
-    await expect(remember("ben's data")).resolves.toStrictEqual({
-      previous: null,
-    });
-  });
-
   it("gets its requests logged by host, method and declared path, never the token", async () => {
     const logged: string[] = [];
     for (const level of ["info", "warn", "error"] as const) {
@@ -1046,12 +1029,10 @@ describe("a connector's code", { timeout: 60_000 }, () => {
       url: `https://${sampleHost}/v1/probe/ok`,
       method: "INVOICE-4200",
     });
-    await call(connection, "probe.socket", {});
     const lines = logged.join("\n");
     expect(lines).toMatch(
       /egress\.request.*callId.*api\.sample\.test.*\/v1\/mailboxes\/\{mailbox\}\/items/u
     );
-    expect(lines).toMatch(/egress\.refused.*callId.*socket/u);
     expect(lines).not.toContain(token);
     expect(lines).not.toContain("invoice");
   });

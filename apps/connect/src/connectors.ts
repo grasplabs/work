@@ -12,25 +12,25 @@ import { exports } from "cloudflare:workers";
 import { nativeConnector } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
-import { loadConnector } from "./connector-isolate.ts";
+import { connectorIsolate, loadConnector } from "./connector-isolate.ts";
 import type { EgressProps } from "./egress.ts";
 import { callTimeoutMs, mcpServer } from "./mcp.ts";
 import type { McpServer, McpTool, NativeMcpServer } from "./mcp.ts";
 import { connectorCredentialFor } from "./tokens.ts";
 
 // Native connectors: our own MCP servers (packages/connectors), shipped in
-// connect's release (build.ts) and run each in an isolate of its own
-// through the Worker Loader. The isolate has an empty env, can't import
-// connect's, and reaches the network only through the egress handler
-// (egress.ts), whose props carry this call's token and the requests the
-// called action declares. The token stays in connect: the connector's code
-// never sees it (threat model R1, R9, EG1).
+// connect's release (build.ts) and run in isolates of their own through
+// the Worker Loader (connector-isolate.ts). The isolate has an empty env,
+// can't import connect's, and has no network of its own: each call hands
+// it the egress handler (egress.ts), whose props carry this call's token
+// and the requests the called action declares, as its only way out. The
+// token stays in connect: the connector's code never sees it (threat model
+// R1, R9, EG1).
 //
-// Every call loads its own isolate (`LOADER.load`, not a cached `get`):
-// the loader keeps an isolate's `globalOutbound` for as long as it keeps
-// the isolate, so a cached one would send a later call's requests with an
-// earlier call's token, for another connection or person. A fresh isolate
-// also leaves nothing from one call in module state for the next (EG5).
+// The isolate is kept per connection, as the egress travels with each
+// call rather than in the isolate's `globalOutbound`: a call never reaches
+// another call's token, routes or expiry. Calls of one connection share
+// its memory (EG5, per connection: connector-isolate.ts).
 //
 // Whatever a connector logs stays in its isolate: connector-isolate.ts
 // loads it silenced (GRA-940).
@@ -145,32 +145,32 @@ export const nativeAction = (
 };
 
 /**
- * A native connector's server in a fresh isolate, its egress `props`,
- * read up to `maxBytes` an answer within `timeoutMs` in all.
+ * A native connector's server for one call, in the isolate of the
+ * connection its egress `props` name (a fresh one for none), each request
+ * handed the call's egress, read up to `maxBytes` an answer within
+ * `timeoutMs` in all.
  */
 const serverWith = (
   env: Env,
-  { code }: NativeConnector,
+  connector: NativeConnector,
   props: EgressProps,
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
 ): NativeMcpServer => {
-  const entrypoint = loadConnector(
-    env.LOADER,
-    code,
-    exports.ConnectorEgress({ props })
-  ).getEntrypoint();
+  const serve = connectorIsolate(env.LOADER, connector, props.connectionId);
+  const egress = exports.ConnectorEgress({ props });
   return mcpServer(
     connectorEndpoint,
-    async (request) => await entrypoint.fetch(request),
+    async (request) => await serve(request, egress),
     maxBytes,
     timeoutMs
   );
 };
 
 /**
- * A native connector's server in a fresh isolate, its egress held to
- * `routes`, read up to `maxBytes` an answer within `timeoutMs` in all.
+ * A native connector's server in the connection's isolate, its egress
+ * held to `routes`, read up to `maxBytes` an answer within `timeoutMs` in
+ * all.
  */
 const isolateServer = async (
   env: Env,
@@ -247,11 +247,11 @@ export const addressesServer = (
   );
 
 /**
- * The MCP server for one call of a native action, in a fresh isolate of
- * its connector. Only now is the connection's token read: every policy
- * check that can refuse the call has passed by then. The egress lets
- * through only the action's routes, with a path segment named after its
- * resource property bound to the resource the capability names.
+ * The MCP server for one call of a native action, in the connection's
+ * isolate of its connector. Only now is the connection's token read:
+ * every policy check that can refuse the call has passed by then. The
+ * egress lets through only the action's routes, with a path segment named
+ * after its resource property bound to the resource the capability names.
  */
 export const nativeServer = async (
   env: Env,
@@ -271,7 +271,7 @@ export const nativeServer = async (
 
 /**
  * The server for one poll of an event `action` carries
- * (declared-events.ts), in a fresh isolate of `connector`, as
+ * (declared-events.ts), in the connection's isolate of `connector`, as
  * `nativeServer` opens one for a call of the action: the egress lets
  * through only the action's routes, with its resource's path segment
  * bound to `resource`, and adds the connection's credential only where a
@@ -304,9 +304,9 @@ export const eventServer = async (
   );
 
 /**
- * The server for one sync page of `connector` (sync.ts), in a fresh
- * isolate: the egress lets through only the sync's routes, with a
- * `{place}` path segment bound to `place`.
+ * The server for one sync page of `connector` (sync.ts), in the
+ * connection's isolate: the egress lets through only the sync's routes,
+ * with a `{place}` path segment bound to `place`.
  */
 export const syncServer = async (
   env: Env,

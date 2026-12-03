@@ -50,9 +50,11 @@ import type { SessionRoute } from "./tokens.ts";
 // Redirects aren't followed, except one from a route that names the hosts
 // it may lead to (a download), which the handler follows itself,
 // once, without the token or anything of the connector's request. A
-// response is cut off once its bytes pass a size limit. Raw sockets are
-// refused. What keeps an allowed name that resolves to a private address
-// from being reached (R9) is the network the request goes out through:
+// response is cut off once its bytes pass a size limit. Raw sockets
+// never reach it: the connector's isolate has no network of its own, and
+// only its `fetch` comes here (connector-isolate.ts). What keeps an
+// allowed name that resolves to a private address from being reached
+// (R9) is the network the request goes out through:
 // Cloudflare's egress, which doesn't route a Worker's requests to private,
 // loopback or metadata addresses, and on-prem connect's public-only
 // workerd network (GRA-1481). `global_fetch_strictly_public` isn't it: it
@@ -676,16 +678,5 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
       call.answerBytes ?? maxEgressResponseBytes,
       pausedSeconds
     );
-  }
-
-  /** Raw TCP (`cloudflare:sockets`) never leaves: only HTTPS requests. */
-  override connect(): never {
-    const props = egressPropsSchema.safeParse(this.ctx.props);
-    log.warn("egress.refused", {
-      connector: props.data?.connector ?? "unknown",
-      callId: props.data?.callId,
-      reason: "socket",
-    });
-    throw new Error("Refused by connect's egress allowlist");
   }
 }

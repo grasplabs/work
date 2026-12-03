@@ -56,10 +56,11 @@ const failedSchema = z.object({ failure: syncFailureSchema });
 // (runtime/connector's sync.ts). The ways it can fail, which the tests
 // start from:
 //
-// - The token leaving connect: the page is read in a fresh isolate of the
-//   connection's own native connector, whose only way out is the egress,
-//   which adds the token and lets through only the sync's GET routes. The
-//   token is in the egress's props alone, never in the answer.
+// - The token leaving connect: the page is read in the connection's
+//   isolate of its own native connector, whose only way out is the
+//   page's egress, which adds the token and lets through only the sync's
+//   GET routes. The token is in the egress's props alone, never in the
+//   isolate or the answer.
 // - More read than the connection may sync: a personal connection syncs
 //   only its own account: `own`, or, for a sync that lists places of the
 //   account itself (a mailbox's folders, `places: "listed"`), one of
@@ -252,8 +253,8 @@ const syncOf = async (
 };
 
 /**
- * Sends `method` to the connection's sync in a fresh isolate, its egress
- * held to the sync's routes with `{place}` bound to `place`.
+ * Sends `method` to the connection's sync in the connection's isolate,
+ * its egress held to the sync's routes with `{place}` bound to `place`.
  */
 const sendToSync = async (
   env: Env,
