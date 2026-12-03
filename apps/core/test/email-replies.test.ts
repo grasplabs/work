@@ -256,8 +256,11 @@ const arcSet = (instance: number, results: string, cv = "none"): string[] => [
   `ARC-Authentication-Results: i=${String(instance)}; ${results}`,
 ];
 
-/** What Email Routing found of a message from Ben: all passing. */
-const routingResults = `${trustedAuthservId}; dkim=pass header.d=acme.test header.s=s1 header.b=IRda/jbb; dmarc=pass header.from=acme.test policy.dmarc=reject; spf=pass (${trustedAuthservId}: domain of ben@acme.test designates 2a00:1440::32e as permitted sender) smtp.mailfrom=ben@acme.test; arc=none smtp.remote-ip=2a00:1440::32e`;
+/**
+ * What Email Routing found of a message from Ben: all passing, SPF of its
+ * envelope sender, `deliver`'s `bounces@acme.test`.
+ */
+const routingResults = `${trustedAuthservId}; dkim=pass header.d=acme.test header.s=s1 header.b=IRda/jbb; dmarc=pass header.from=acme.test policy.dmarc=reject; spf=pass (${trustedAuthservId}: domain of bounces@acme.test designates 2a00:1440::32e as permitted sender) smtp.mailfrom=bounces@acme.test; arc=none smtp.remote-ip=2a00:1440::32e`;
 
 /** Email Routing's ARC set on a message from Ben, all passing. */
 const routingPass = arcSet(1, routingResults);
@@ -446,11 +449,10 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       severalMailboxes: { from: "boss@acme.test, ben@acme.test" },
       group: { from: "Team: boss@acme.test;" },
       // An empty From, which the grammar reads as no mailbox.
-      unreadable: { from: "", envelopeFrom: "boss@acme.test" },
+      unreadable: { from: "" },
       spacedOnly: {
         from: null,
         headers: [...routingPass, "From : Boss <boss@acme.test>"],
-        envelopeFrom: "boss@acme.test",
       },
       // Several `@`: which domain it names depends on who reads it.
       severalAt: {
@@ -461,7 +463,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       cut: { from: `"${"x".repeat(245)}@bank.test tail"@acme.test` },
       // No From at all: the run gets the envelope sender, which DMARC
       // never judges.
-      noFrom: { from: null, envelopeFrom: "ben@acme.test" },
+      noFrom: { from: null },
       // Headers RFC 5322's grammar doesn't read, which a lenient reader
       // mends into one mailbox: DMARC names no one domain for them (RFC
       // 7489 6.6.1), whatever a verifier read, and the run gets no guess.
@@ -542,11 +544,11 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       spacedFrom: ["bounces@acme.test", null],
       severalMailboxes: ["bounces@acme.test", null],
       group: ["bounces@acme.test", null],
-      unreadable: ["boss@acme.test", null],
-      spacedOnly: ["boss@acme.test", null],
+      unreadable: ["bounces@acme.test", null],
+      spacedOnly: ["bounces@acme.test", null],
       cut: [`"${"x".repeat(245)}@bank.test`, null],
       severalAt: ["bounces@acme.test", null],
-      noFrom: ["ben@acme.test", null],
+      noFrom: ["bounces@acme.test", null],
       nameLikeAddress: ["bounces@acme.test", null],
       twoBare: ["bounces@acme.test", null],
       twoAngles: ["bounces@acme.test", null],
@@ -584,6 +586,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
     // stand in as who sent it. Each the envelope sender `ceo@bank.test`
     // but where it says, a From the grammar refuses, by subject:
     const unreadable = "Doe, X <x@evil.test>";
+    const injectedEnvelope = '"x) ; spf=pass smtp.helo=h (y"@bank.test';
     const signedByEvil = `${trustedAuthservId}; dkim=pass header.d=evil.test; dmarc=fail header.from=evil.test`;
     const cases: Record<
       string,
@@ -610,6 +613,31 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
           1,
           `${signedByEvil}; spf=pass smtp.mailfrom=bounces@evil.test`
         ),
+      },
+      // A pass after a fail: only the result Email Routing's is read, as
+      // the run's `authentication` reports it.
+      passAfterFail: {
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=fail smtp.mailfrom=ceo@bank.test; spf=pass smtp.mailfrom=ceo@bank.test`
+        ),
+      },
+      // Another address at the envelope sender's domain.
+      otherAddress: {
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=pass smtp.mailfrom=boss@bank.test`
+        ),
+      },
+      // An envelope sender whose quoted local part closes Email Routing's
+      // comment and adds a pass of its own, which takes the property
+      // written after it, were that only the domain.
+      injected: {
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=fail (${trustedAuthservId}: domain of ${injectedEnvelope} designates 192.0.2.1 as permitted sender) smtp.mailfrom=bank.test`
+        ),
+        envelopeFrom: injectedEnvelope,
       },
       // SPF passed the host's HELO, which says nothing of the envelope.
       heloOnly: {
@@ -654,6 +682,9 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
     ).toStrictEqual({
       forgedEnvelope: "",
       forgedNoFrom: "",
+      passAfterFail: "",
+      otherAddress: "",
+      injected: "",
       otherDomain: "",
       heloOnly: "",
       forgedResults: "",

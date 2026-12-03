@@ -240,8 +240,11 @@ const mailboxSchema = z.object({ name: z.string(), address: z.string() });
  * which its sender can write anything in: nothing vouches for it. A
  * message without one (no From, several, a group, or one RFC 5322's
  * grammar doesn't read) gives its envelope sender with an empty name, only
- * when the receiving server's SPF check passed that sender's domain, and
- * otherwise an empty name and address: no sender. Bounded
+ * when the receiving server's SPF check passed that very address, and
+ * otherwise an empty name and address: no sender. An empty address is no
+ * email address, so a trigger that maps `/from/address` into an argument
+ * held to be one (`email`) refuses such a message's start, audited as
+ * `workflow.email.refused`, and the message is dropped. Bounded
  * to fit a run's input (128 KiB of JSON): at most 100 each of `to`, `cc` and
  * `attachments` (listed, their content never included), names, addresses and file names
  * cut at 256 characters and the subject at 1,000, and as much of its

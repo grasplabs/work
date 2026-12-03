@@ -153,10 +153,12 @@ import type { StartFiles } from "./start-files.ts";
 //   From the grammar refuses, signed by its sender's own domain (which
 //   Email Routing takes on DKIM alone), naming another's address as its
 //   envelope sender (`MAIL FROM:<ceo@bank.test>`), gives its run no
-//   sender at all: the envelope sender stands in only when Email
-//   Routing's own SPF check passed its domain (`envelopeVouched`), never
-//   on its HELO's, another domain's, or a results header the message
-//   carries itself.
+//   sender at all: the envelope sender stands in only when the SPF result
+//   Email Routing's own ARC set reports is a pass of exactly that address
+//   (`envelopeVouched`), never its HELO's, another address's or domain's,
+//   a pass after the one it reports, or a results header the message
+//   carries itself. A run with no sender whose workflow takes its sender
+//   as an email address refuses to start, audited.
 // - A trigger acting on authority it lost: each message is a start as any
 //   trigger's (workflow-starts.ts), acting for its creator, read again as
 //   it is admitted: the trigger live and enabled, its creator still with
