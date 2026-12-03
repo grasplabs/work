@@ -3,6 +3,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import {
   chatMentionsSchema,
   chatListOptionsSchema,
+  chatSearchOptionsSchema,
   chatRatingReasonMax,
   chatStartSchema,
   chatTitleSchema,
@@ -19,6 +20,7 @@ import type {
   ChatQuestion,
   ChatRating,
   ChatSearchHit,
+  ChatSearchOptions,
   ChatStart,
   ChatsApi,
   ChatHeldAnswer,
@@ -436,12 +438,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      const { project } = parsed.data;
       // Only while they are in the project: once out, its chats are no
       // longer listed by it, though each stays theirs in their own list.
-      if (project !== undefined) {
-        await requireProjectRole(this.#env, person, project, "user");
-      }
+      await this.#requireProjects(person, parsed.data);
       return await this.#chatsOf(person.userId).chats(
         person.userId,
         parsed.data
@@ -449,15 +448,41 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     });
   }
 
-  async search(query: string): Promise<ChatSearchHit[]> {
-    return await withPerson(this.#check, async ({ userId }) => {
-      if (typeof query !== "string") {
+  async search(
+    query: string,
+    options?: ChatSearchOptions
+  ): Promise<ChatSearchHit[]> {
+    return await withPerson(this.#check, async (person) => {
+      const parsed = chatSearchOptionsSchema.safeParse(options ?? {});
+      if (typeof query !== "string" || !parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
+      await this.#requireProjects(person, parsed.data);
       // Only the signed-in person's own object, and only their chats in it:
       // nobody searches another person's, an admin no more than anyone.
-      return await this.#chatsOf(userId).searchChats(userId, query);
+      return await this.#chatsOf(person.userId).searchChats(
+        person.userId,
+        query,
+        parsed.data
+      );
     });
+  }
+
+  /**
+   * Refuses (`project.not_found`) a read of the person's chats by a
+   * project they aren't in: filed in it (`project`), or not
+   * (`notInProject`).
+   */
+  async #requireProjects(
+    person: Parameters<typeof requireProjectRole>[1],
+    { project, notInProject }: { project?: string; notInProject?: string }
+  ): Promise<void> {
+    for (const named of [project, notInProject]) {
+      if (named !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- at most two, in turn
+        await requireProjectRole(this.#env, person, named, "user");
+      }
+    }
   }
 
   async summary(chatId: string): Promise<ChatSummary> {

@@ -1,4 +1,4 @@
-import type { ChatSearchHit } from "@grasp-os/shared/chat";
+import type { ChatSearchHit, ChatSearchOptions } from "@grasp-os/shared/chat";
 import { useEffect, useRef, useState } from "react";
 
 import { failureText } from "../error-words.ts";
@@ -18,10 +18,11 @@ export interface Found {
 }
 
 /**
- * Asks core what was said, once typing rests: the latest search only, so
- * an answer that comes late for an earlier one is dropped.
+ * Asks core what was said, once typing rests, among the chats `options`
+ * names: the latest search only, so an answer that comes late for an
+ * earlier one is dropped.
  */
-export const useSaidSearch = () => {
+export const useSaidSearch = (options?: ChatSearchOptions) => {
   const core = useCore();
   const [found, setFound] = useState<Found>();
   const [failure, setFailure] = useState<string>();
@@ -45,7 +46,7 @@ export const useSaidSearch = () => {
       void (async () => {
         try {
           const hits = await core.withSession(
-            async (session) => await session.chats.search(query),
+            async (session) => await session.chats.search(query, options),
             undefined,
             { repeatable: true }
           );

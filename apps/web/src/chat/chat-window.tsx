@@ -151,18 +151,22 @@ const listedOf = (
  * title holds every word until core has answered it; then what core
  * `found`, each chat as `chats` has it, so a rename made since shows, and
  * one further down than the pages read as core found it. A search finds
- * archived chats too: only those of the list asked for (`archived`).
+ * archived chats too: only those of the list asked for (`archived`), and
+ * none that left it since (`left`).
  */
 const shownChats = ({
   chats,
   query,
   found,
   archived,
+  left,
 }: {
   chats: readonly ChatSummary[];
   query: string;
   found: Found | undefined;
   archived: boolean;
+  /** The chats that left the list asked for since core found them: never shown as found. */
+  left: ReadonlySet<string>;
 }): ChatSummary[] => {
   if (query === "") {
     return [...chats];
@@ -172,7 +176,7 @@ const shownChats = ({
   }
   const byId = new Map(chats.map((chat) => [chat.id, chat]));
   return found.hits.flatMap(({ chat }) => {
-    if (chat.archived !== archived) {
+    if (chat.archived !== archived || left.has(chat.id)) {
       return [];
     }
     return byId.get(chat.id) ?? chat;
@@ -478,7 +482,18 @@ const useChatItems = ({
     end: <RowEnd chat={chat} now={now} />,
     actions,
   });
-  const inList = shownChats({ chats, query, found: answered, archived });
+  // Left since core found them: deleted or archived, here or elsewhere, as
+  // the list was pushed; out of the archive, back in the list.
+  const left = archived
+    ? new Set(listing.live.chats.map(({ id }) => id))
+    : listing.live.gone;
+  const inList = shownChats({
+    chats,
+    query,
+    found: answered,
+    archived,
+    left,
+  });
   const groups = groupsOf(inList, searching, now, rowOf, i18n);
   const items = useListItems({
     groups,

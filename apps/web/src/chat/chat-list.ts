@@ -42,6 +42,12 @@ export interface ChatList {
    * chat in the list down to it, and none after it.
    */
   edge?: ChatListPlace;
+  /**
+   * The chats core said left the list since it sent its first page
+   * (deleted or archived, here or elsewhere), and haven't come back: so
+   * a search's results, read before, can leave them out too.
+   */
+  gone: ReadonlySet<string>;
   /** Why following stopped, if it did: the list stays as it was. */
   failure?: string;
   /**
@@ -57,6 +63,7 @@ const notLoaded: ChatList = {
   loaded: false,
   more: false,
   loadingMore: false,
+  gone: new Set(),
 };
 
 /** Where `chat` stands in the list. */
@@ -106,13 +113,18 @@ export const applyListUpdate = (
       archived: update.archived,
       loaded: true,
       loadingMore: false,
+      gone: new Set(),
       ...edgeAfter(update.chats),
     };
   }
+  const back = new Set(update.chats.map(({ id }) => id));
   return {
     ...list,
     chats: withChats(list, update.chats, update.removed),
     archived: update.archived,
+    gone: new Set(
+      [...list.gone, ...update.removed].filter((id) => !back.has(id))
+    ),
   };
 };
 
@@ -133,6 +145,7 @@ export const applyPage = (
     archived: list.archived,
     loaded: list.loaded,
     loadingMore: false,
+    gone: list.gone,
     ...(list.failure === undefined ? {} : { failure: list.failure }),
     ...edgeAfter(page),
   };

@@ -107,8 +107,10 @@ const shown = async (
   }
 ) => {
   const asked: string[] = [];
+  const pushed: { to?: (update: ChatListUpdate) => void } = {};
   const chats = {
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
+      pushed.to = onUpdate;
       onUpdate({
         kind: "first",
         chats: listed,
@@ -164,7 +166,16 @@ const shown = async (
     );
     await router.load();
   });
-  return { asked };
+  return {
+    asked,
+    /** Core pushes that these chats left the list, deleted or archived elsewhere. */
+    removed: async (...removed: string[]) => {
+      await act(async () => {
+        pushed.to?.({ kind: "changed", chats: [], removed, archived: 0 });
+        await Promise.resolve();
+      });
+    },
+  };
 };
 
 const dialog = (): HTMLElement | null =>
@@ -415,6 +426,29 @@ describe("the chats window", () => {
       failed: [`chat-${chatListPage - 1}`],
       asked: [`chat-${chatListPage - 1}`, `chat-${chatListPage - 1}`],
       retry: null,
+    });
+  });
+
+  it("takes a chat out of a search's results once it was deleted or archived elsewhere, whether its page was read or not", async () => {
+    const old = chat("old", "Old lease", 3);
+    const { removed } = await shown(
+      async () =>
+        await Promise.resolve([
+          { chat: lease, said: null },
+          { chat: old, said: null },
+        ]),
+      [board, lease]
+    );
+    await openWindow({ key: "k", ctrlKey: true });
+    await type("lease");
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual(["Lease of the office", "Old lease"]);
+    });
+
+    await removed(lease.id, old.id);
+
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual([]);
     });
   });
 

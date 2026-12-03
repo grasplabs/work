@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import type { AppOverview } from "@grasp-os/shared/apps";
-import type { ChatSearchHit, ChatSummary } from "@grasp-os/shared/chat";
+import type {
+  ChatListOptions,
+  ChatSearchHit,
+  ChatSearchOptions,
+  ChatSummary,
+} from "@grasp-os/shared/chat";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type {
   FileItem,
@@ -175,19 +180,37 @@ const fakeProjects = (
       return left.shift() ?? { items: [], more: false };
     },
   };
+  // The person's chats as core keeps them: their newest fifty filed in
+  // the project (Accruals among them, the only one of its first page the
+  // tab shows here), and Lunch, older, which isn't.
+  const filedOlder = chatOf("chat-filed-older", "Older forecast");
+  const filedInIt = [
+    accruals,
+    ...Array.from({ length: 48 }, (_, at) =>
+      chatOf(`chat-filed-${at}`, `Filed ${at}`)
+    ),
+    filedOlder,
+  ];
   const chats = {
-    // The person's chats: Lunch, and Accruals, which is in the project.
-    list: async (): Promise<ChatSummary[]> => {
+    list: async ({ notInProject }: ChatListOptions = {}): Promise<
+      ChatSummary[]
+    > => {
       await Promise.resolve();
-      return [chatOf("chat-lunch", "Lunch"), accruals];
+      return notInProject === "project-1"
+        ? [chatOf("chat-lunch", "Lunch")]
+        : filedInIt;
     },
     setProject: async (chatId: string, inProject: string | null) => {
       await Promise.resolve();
       asked.push(["setProject", chatId, inProject]);
     },
-    // Whatever is asked: one found by what was said in it, an archived
-    // one, and Accruals, which is in the project.
-    search: async (query: string): Promise<ChatSearchHit[]> => {
+    // Whatever is asked, as core narrows it (`ChatSearchOptions`): one
+    // found by what was said in it, an archived one, and two in the
+    // project: Accruals, and one past the first page the tab has.
+    search: async (
+      query: string,
+      { archived, notInProject }: ChatSearchOptions = {}
+    ): Promise<ChatSearchHit[]> => {
       await Promise.resolve();
       asked.push(["search", query]);
       return [
@@ -200,7 +223,12 @@ const fakeProjects = (
           said: null,
         },
         { chat: accruals, said: null },
-      ];
+        { chat: filedOlder, said: null },
+      ].filter(
+        ({ chat }) =>
+          (archived === undefined || chat.archived === archived) &&
+          (notInProject === undefined || !filedInIt.includes(chat))
+      );
     },
   };
   return { session: { projects, workflowResources, chats }, asked };
@@ -708,7 +736,7 @@ describe("A project's page", () => {
     });
   });
 
-  it("lists only the person's own chats in it, adds one of theirs not in it yet, and takes one out", async () => {
+  it("lists only the person's own chats in it, adds one of theirs not in it yet, older than all those in it, and takes one out", async () => {
     const { session, asked } = fakeProjects();
     await shown(session, project("user"), {
       chatsInIt: [accruals],
@@ -733,7 +761,7 @@ describe("A project's page", () => {
     });
   });
 
-  it("finds one of the person's chats to add by what was said in it, never an archived one or one in it already", async () => {
+  it("finds one of the person's chats to add by what was said in it, never an archived one or one in it already, however far down the project's chats", async () => {
     const { session, asked } = fakeProjects();
     await shown(session, project("user"), {
       chatsInIt: [accruals],

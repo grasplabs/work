@@ -36,6 +36,7 @@ const empty: ChatList = {
   loaded: false,
   more: false,
   loadingMore: false,
+  gone: new Set(),
 };
 
 const ids = (list: ChatList) => list.chats.map(({ id }) => id);

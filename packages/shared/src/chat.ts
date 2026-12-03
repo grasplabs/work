@@ -193,6 +193,11 @@ export const chatListOptionsSchema = z
      */
     project: z.string().optional(),
     /**
+     * Only those not filed in this project: what the person could add to
+     * it. Checked as `project` is.
+     */
+    notInProject: z.string().optional(),
+    /**
      * Only those after this place in the list (`ChatListPlace`): the next
      * page after a chat the page has. A chat that became active since
      * moved up, out of what comes after, so none comes twice.
@@ -202,6 +207,18 @@ export const chatListOptionsSchema = z
   .strict();
 
 export type ChatListOptions = z.infer<typeof chatListOptionsSchema>;
+
+/** Which of the person's chats `ChatsApi.search` looks through. */
+export const chatSearchOptionsSchema = z
+  .object({
+    /** Only those the person archived, or with `false` only the rest; both when left out. */
+    archived: z.boolean().optional(),
+    /** Only those not filed in this project, checked as `ChatListOptions.notInProject` is. */
+    notInProject: z.string().optional(),
+  })
+  .strict();
+
+export type ChatSearchOptions = z.infer<typeof chatSearchOptionsSchema>;
 
 /**
  * Where a search was found in what was said in a chat: the words just
@@ -1609,9 +1626,13 @@ export interface ChatsApi {
    * or what was said in them, the most recently active first: at most a
    * page's worth. Never anyone else's. Archived chats are found too, each
    * marked `archived`: archiving only takes a chat out of `list`, and
-   * search is how the person finds one to bring back.
+   * search is how the person finds one to bring back. `options` narrows
+   * what it looks through before it takes its most.
    */
-  search: (query: string) => Promise<ChatSearchHit[]>;
+  search: (
+    query: string,
+    options?: ChatSearchOptions
+  ) => Promise<ChatSearchHit[]>;
   /**
    * One of the person's chats, as `list` gives it, however long ago it was
    * active: for a chat past the end of the list. Not theirs, or not there,

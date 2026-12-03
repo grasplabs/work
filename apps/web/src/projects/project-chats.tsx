@@ -104,22 +104,20 @@ const ChatRow = ({
   );
 };
 
-/** Adding one of the person's chats that isn't in the project yet. */
-export const AddChat = ({
-  project,
-  filed,
-}: {
-  project: Project;
-  filed: readonly ChatSummary[];
-}) => {
+/**
+ * Adding one of the person's chats that isn't in the project yet: core
+ * reads only those (`notInProject`), a page at a time and in its search,
+ * so however many are in it, every other one can be found and none in it
+ * is offered.
+ */
+export const AddChat = ({ project }: { project: Project }) => {
   const { t } = useLingui();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  // Theirs a page at a time, read again for each opening.
-  const mine = useChatPages({});
+  // Theirs not in it, a page at a time, read again for each opening.
+  const mine = useChatPages({ notInProject: project.id });
   const adding = useCoreAction();
-  const inIt = new Set(filed.map(({ id }) => id));
   const add = async (chatId: string): Promise<void> => {
     const added = await adding.run(async (session) => {
       await session.chats.setProject(chatId, project.id);
@@ -134,17 +132,15 @@ export const AddChat = ({
   };
   // Typing finds any of theirs, by title and by what was said
   // (`chats.search`): by title among those read at once, then as core
-  // found them, the archived ones and those in the project left out.
-  const said = useSaidSearch();
+  // found them, none archived or in the project.
+  const said = useSaidSearch({ notInProject: project.id, archived: false });
   const typed = query.trim();
   const answered = said.found?.query === typed ? said.found : undefined;
-  const offered = mine.chats?.filter(({ id }) => !inIt.has(id));
+  const offered = mine.chats;
   const typedFor = (): ChatSummary[] =>
     answered === undefined
       ? (offered ?? []).filter((chat) => matches(chat, typed))
-      : answered.hits.flatMap(({ chat }) =>
-          chat.archived || inIt.has(chat.id) ? [] : [chat]
-        );
+      : answered.hits.map(({ chat }) => chat);
   const found = typed === "" ? (offered ?? []) : typedFor();
   return (
     <>

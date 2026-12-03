@@ -948,7 +948,7 @@ const Overview = ({
         />
         {chats.length === 0 ? (
           <EmptyLine
-            action={<AddChat filed={chats} project={project} />}
+            action={<AddChat project={project} />}
             icon={MessageCircleIcon}
           >
             {t`None of your chats are in this project yet.`}
@@ -1048,7 +1048,7 @@ const TabView = ({
     return (
       <section aria-labelledby="project-tab" {...stylex.props(styles.section)}>
         <SectionHead
-          end={<AddChat filed={chats} project={project} />}
+          end={<AddChat project={project} />}
           id="project-tab"
           title={t`Your chats`}
         />

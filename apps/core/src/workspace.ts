@@ -9,6 +9,7 @@ import { chatListPage, chatPlanKinds } from "@grasp-os/shared/chat";
 import type {
   ChatListOptions,
   ChatListUpdate,
+  ChatSearchOptions,
   ChatMake,
   ChatSearchHit,
   ChatSearchSnippet,
@@ -35,6 +36,8 @@ import {
   gt,
   inArray,
   lte,
+  ne,
+  or,
   isNotNull,
   isNull,
   sql,
@@ -226,6 +229,26 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
 const shownInGrasp = (personId: string) =>
   and(eq(chats.personId, personId), notDeleting);
 
+/**
+ * Which of a person's chats a read narrows to: those archived, or with
+ * `false` the rest (both when left out); those filed in `project`; those
+ * not filed in `notInProject`, which the person could add to it.
+ */
+const narrowedTo = ({
+  archived,
+  project,
+  notInProject,
+}: ChatSearchOptions & Pick<ChatListOptions, "project">) => {
+  const shelved = archived === true ? isNotNull(chats.archivedAt) : undefined;
+  return and(
+    archived === false ? isNull(chats.archivedAt) : shelved,
+    project === undefined ? undefined : eq(chats.projectId, project),
+    notInProject === undefined
+      ? undefined
+      : or(isNull(chats.projectId), ne(chats.projectId, notInProject))
+  );
+};
+
 /** A person's or team's workspace: chats and the Code Mode agent on Pi. */
 export class Workspace extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
@@ -341,8 +364,14 @@ export class Workspace extends CoreObject {
    * one only in a title. One found only with what was said carries where
    * it was said, as the chat's own object reads it (`#saidAround`).
    * Refused (`agent.search_unavailable`) where the index can't be made.
+   * Only among those `options` names (`narrowedTo`), before the most is
+   * taken.
    */
-  async searchChats(personId: string, query: string): Promise<ChatSearchHit[]> {
+  async searchChats(
+    personId: string,
+    query: string,
+    options: ChatSearchOptions = {}
+  ): Promise<ChatSearchHit[]> {
     const words = searchWordsOf(query);
     if (words.length === 0) {
       return [];
@@ -353,7 +382,7 @@ export class Workspace extends CoreObject {
     const rows = this.#db
       .select(summaryColumns)
       .from(chats)
-      .where(shownInGrasp(personId))
+      .where(and(shownInGrasp(personId), narrowedTo(options)))
       .orderBy(desc(chats.lastAt), desc(chats.id))
       .all();
     const saying = words.map((word) => this.#search.saying(word));
@@ -1129,7 +1158,8 @@ export class Workspace extends CoreObject {
    * A page of `personId`'s chats in Grasp (`shownInGrasp`), in the list's
    * order (`listOrder`): at most `chatListPage`, from the start or after
    * `before`. Those they archived only with `archived`, and then only
-   * those; with `project`, only those they filed in it. Read by the
+   * those; with `project`, only those they filed in it; with
+   * `notInProject`, only those not filed in it. Read by the
    * index on the list's order, so a page costs its rows, however many
    * chats there are: SQLite plans the page after `before` as `SEARCH chats
    * USING INDEX chats_person (person_id=? AND (last_at,id)<(?,?))`, in
@@ -1137,7 +1167,7 @@ export class Workspace extends CoreObject {
    */
   chats(
     personId: string,
-    { archived = false, project, before }: ChatListOptions = {}
+    { archived = false, before, ...filed }: ChatListOptions = {}
   ): ChatSummary[] {
     return this.#db
       .select(summaryColumns)
@@ -1145,8 +1175,7 @@ export class Workspace extends CoreObject {
       .where(
         and(
           shownInGrasp(personId),
-          archived ? isNotNull(chats.archivedAt) : isNull(chats.archivedAt),
-          project === undefined ? undefined : eq(chats.projectId, project),
+          narrowedTo({ archived, ...filed }),
           before === undefined
             ? undefined
             : sql`(${chats.lastAt}, ${chats.id}) < (${Date.parse(before.lastAt)}, ${before.id})`
