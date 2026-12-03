@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { actors } from "../src/actors.ts";
 import { applySettings } from "../src/clients/apply.ts";
 import { setSignIn } from "../src/clients/settings.ts";
 import {
@@ -178,16 +179,13 @@ describe("applying a client's settings", () => {
       .set({ releaseId: older })
       .where(eq(clientProvisions.clientId, client.clientId));
     const uploads = uploadsOf(client);
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const runId = await applySettings(env, staff, client.clientId);
-    const ended = await runEnded(adminWorkflows.applyClient, runId);
-    errors.mockRestore();
-    const { attempts } = await journalOf(adminWorkflows.applyClient, runId);
+    // As Setup's Apply asks it: the refusal comes back for Setup to word.
+    const answer = await actors.applySettings(env, staff, {
+      kind: "applySettings",
+      clientId: client.clientId,
+    });
     const applied = {
-      status: ended.status,
-      why: attempts.some(
-        ({ error }) => error?.includes("release_older_than_config") === true
-      ),
+      answer,
       uploaded: uploadsOf(client) - uploads,
       runner: await runnerOf(client.clientId),
     };
@@ -200,7 +198,11 @@ describe("applying a client's settings", () => {
 
     expect({ applied, after: await releasesOf(client.clientId) }).toStrictEqual(
       {
-        applied: { status: "errored", why: true, uploaded: 0, runner: null },
+        applied: {
+          answer: { changed: null, refused: "release_older_than_config" },
+          uploaded: 0,
+          runner: null,
+        },
         after: on(current),
       }
     );

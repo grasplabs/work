@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import {
   alerts,
+  apiBudget,
   auditEvents,
   channels,
   clientDeploys,
@@ -362,6 +363,79 @@ describe("a client's deploy", () => {
       held: { deploy: null, runs: on(before), alerts: [] },
       after: on(newer),
     });
+  });
+
+  it("takes the one free slot to a release that's ready when the first in line waits for the admin", async () => {
+    const before = await placedRelease("feat(core): before");
+    await releaseToEdge(env, [before]);
+    const waiting = await live(before);
+    const pinned = await live(before);
+    const newer = await placedRelease("feat(core): a newer shape", {
+      coreConfigShape: coreConfigShape + 1,
+    });
+    const ready = await placedRelease("feat(core): ready");
+    await db
+      .update(clients)
+      .set({ pinnedReleaseId: ready })
+      .where(eq(clients.id, pinned.clientId));
+    // Room for one run: the budget left in the deployer token's window.
+    await db
+      .insert(apiBudget)
+      .values({
+        token: "DEPLOYER_API_TOKEN",
+        remaining: 230,
+        resetAt: new Date(Date.now() + 60 * 60 * 1000),
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: apiBudget.token,
+        set: { remaining: 230, resetAt: new Date(Date.now() + 60 * 60 * 1000) },
+      });
+    await using runs = followRuns();
+    try {
+      // Edge's rollout comes first in line, and waits for the admin.
+      await releaseToEdge(env, [newer]);
+      await runs.tick();
+      await runs.settle();
+
+      expect({
+        waiting: await releasesOf(waiting.clientId),
+        pinned: await releasesOf(pinned.clientId),
+      }).toStrictEqual({ waiting: on(before), pinned: on(ready) });
+    } finally {
+      await db.delete(apiBudget);
+    }
+  });
+
+  it("goes on with every other deploy when one release's manifest can't be read", async () => {
+    const before = await placedRelease("feat(core): before");
+    await releaseToEdge(env, [before]);
+    const broken = await live(before);
+    const fine = await live(before);
+    const unreadable = await placedRelease("feat(core): its manifest gone");
+    const ready = await placedRelease("feat(core): ready");
+    await env.RELEASES.delete(manifestKey(unreadable));
+    await db
+      .update(clients)
+      .set({ pinnedReleaseId: unreadable })
+      .where(eq(clients.id, broken.clientId));
+    await db
+      .update(clients)
+      .set({ pinnedReleaseId: ready })
+      .where(eq(clients.id, fine.clientId));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using runs = followRuns();
+    try {
+      await runs.tick();
+      await runs.settle();
+
+      expect({
+        fine: await releasesOf(fine.clientId),
+        broken: await releasesOf(broken.clientId),
+      }).toStrictEqual({ fine: on(ready), broken: on(before) });
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it("leaves a release that fails its probe once live on the client when the release before can't read the chats it stores, and records why", async () => {

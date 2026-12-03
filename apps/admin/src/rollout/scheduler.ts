@@ -712,51 +712,38 @@ const recordBlocked = async (db: AdminDatabase, until: Date): Promise<void> => {
 };
 
 /**
- * The admissions of a release whose core reads a newer shape of the config
- * than this admin writes (deployment-config.ts `coreConfigShape`), which
- * no operation of this admin's may take anywhere
- * (`admin_older_than_release`, src/hosting/operation.ts): held back, not
- * started, so none fails, counts toward being set aside or alerts. The
- * rollout waits, and goes on by itself in the first pass after the admin
- * is updated to that shape. Each release's manifest is read once a pass.
+ * Whether a release's core reads a newer shape of the config than this
+ * admin writes (deployment-config.ts `coreConfigShape`), which no
+ * operation of this admin's may take anywhere (`admin_older_than_release`,
+ * src/hosting/operation.ts): its organizations' runs are held back, not
+ * started, so none fails, counts toward being set aside or alerts, and
+ * none takes a slot from a release that's ready. The rollout waits, and
+ * goes on by itself in the first pass after the admin is updated to that
+ * shape. Each release's manifest is read once a pass; one that can't be
+ * read holds nothing back: its run starts, and fails on it as any
+ * unreadable release does, for that organization alone.
  */
 const aheadOfAdmin = (env: Env, db: AdminDatabase) => {
   const shapes = new Map<string, Promise<boolean>>();
-  const isAhead = async (releaseId: string): Promise<boolean> => {
+  return async (releaseId: string): Promise<boolean> => {
     const known = shapes.get(releaseId);
     if (known !== undefined) {
       return await known;
     }
     const reading = (async () => {
-      const manifest = await importedManifest(db, env.RELEASES, releaseId);
-      return manifest !== null && manifest.coreConfigShape > coreConfigShape;
+      try {
+        const manifest = await importedManifest(db, env.RELEASES, releaseId);
+        return manifest !== null && manifest.coreConfigShape > coreConfigShape;
+      } catch (error) {
+        log.warn("rollout.manifest_unread", {
+          releaseId,
+          error: errorCode(error),
+        });
+        return false;
+      }
     })();
     shapes.set(releaseId, reading);
     return await reading;
-  };
-  return {
-    /** `admit` without what waits for the admin, which goes in `skip`. */
-    held: async (
-      admit: readonly Admission[],
-      skip: Set<string>
-    ): Promise<readonly Admission[]> => {
-      const waits = await Promise.all(
-        admit.map(async ({ releaseId }) => await isAhead(releaseId))
-      );
-      const held = admit.filter((_admission, at) => waits[at] === true);
-      if (held.length > 0) {
-        log.info("rollout.waits_for_admin", {
-          releases: [...new Set(held.map(({ releaseId }) => releaseId))].join(
-            ","
-          ),
-          organizations: held.length,
-        });
-      }
-      for (const { clientId } of held) {
-        skip.add(clientId);
-      }
-      return admit.filter((_admission, at) => waits[at] !== true);
-    },
   };
 };
 
@@ -778,8 +765,8 @@ const admitAll = async (
   const rows = new Map(facts.organizations.map((row) => [row.id, row]));
   const skip = new Set<string>();
   let { inFlight } = facts;
-  const ahead = aheadOfAdmin(env, db);
-  let admit = await ahead.held(first, skip);
+  const isAhead = aheadOfAdmin(env, db);
+  let admit = first;
   // Each round only while the pass still holds its lease, held longer: one
   // that outlived it starts nothing beside the pass that took it over.
   // oxlint-disable-next-line no-await-in-loop -- one round at a time
@@ -794,6 +781,15 @@ const admitAll = async (
           return false;
         }
         try {
+          // Held for the admin: never started, and its slot goes to the
+          // next one the plan finds, the pass planning again without it.
+          if (await isAhead(admission.releaseId)) {
+            log.info("rollout.waits_for_admin", {
+              clientId: row.id,
+              releaseId: admission.releaseId,
+            });
+            return false;
+          }
           return await startOrganisationRun(env, db, row, admission);
         } catch (error) {
           log.error("rollout.start_failed", {
@@ -827,8 +823,6 @@ const admitAll = async (
       inFlight,
       skip,
     }));
-    // oxlint-disable-next-line no-await-in-loop -- as the plan above
-    admit = await ahead.held(admit, skip);
   }
 };
 
