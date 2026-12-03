@@ -118,10 +118,11 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   order (`listConnectionEvents`), and refuses a connection one may not
 //   use as one that doesn't exist, so it reveals none.
 // - A trigger that no longer hears its event, still shown as granted: a
-//   release of its connector changed the event's read action, or dropped
-//   the event. Listing triggers compares what each keeps with what its
-//   connection reports now (`eventChanged`), never stored; a connection
-//   connect didn't answer for is never said to have changed.
+//   release of its connector changed the event's read action or whether
+//   it takes a part of the connection, or dropped the event. Listing
+//   triggers compares what each keeps with what its connection reports
+//   now (`eventChanged`), never stored; a connection connect didn't
+//   answer for is never said to have changed.
 // - A connector trigger hearing more than its event, or an event its
 //   connection doesn't report. Its event must be one the connection
 //   reports as connect says (`ConnectApi.connectionEvents`), naming a
@@ -254,6 +255,17 @@ const requireUsableConnection = async (
 };
 
 /**
+ * Whether a trigger naming `part` of its connection (null: the whole of
+ * it) fits an event taking one as `resource` says, as connect listens
+ * (`mayListen` in connect's events.ts): a part exactly where the event
+ * takes one.
+ */
+const fitsPart = (
+  resource: ConnectionEvent["resource"],
+  part: string | null
+): boolean => (part === null ? resource !== "required" : resource !== "none");
+
+/**
  * A connector trigger's fields, from `config`, checked: its connection
  * must be one `principal` may use (`requireUsableConnection`); its event
  * must be one the connection reports, naming a part of the connection
@@ -276,14 +288,11 @@ const connectorFieldsOf = async (
   if (heard === undefined) {
     throw invalid("config.event: Not an event this connection reports.");
   }
-  if (heard.resource === "none" && connection.resource !== undefined) {
+  if (!fitsPart(heard.resource, connection.resource ?? null)) {
     throw invalid(
-      "config.connection.resource: This event is of the whole connection: name no part of it."
-    );
-  }
-  if (heard.resource === "required" && connection.resource === undefined) {
-    throw invalid(
-      "config.connection.resource: This event needs a part of the connection, such as a mailbox or a drive."
+      heard.resource === "none"
+        ? "config.connection.resource: This event is of the whole connection: name no part of it."
+        : "config.connection.resource: This event needs a part of the connection, such as a mailbox or a drive."
     );
   }
   return {
@@ -1130,7 +1139,10 @@ const triggersWhere = async (
     return viewOf(
       row,
       // Unknown, as connect didn't answer, is never said to be changed.
-      events !== undefined && heard?.action !== row.eventAction
+      events !== undefined &&
+        (heard === undefined ||
+          heard.action !== row.eventAction ||
+          !fitsPart(heard.resource, row.connectionResource))
     );
   });
 };

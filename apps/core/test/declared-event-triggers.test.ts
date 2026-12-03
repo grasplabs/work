@@ -247,7 +247,7 @@ describe("connector triggers on a connector's declared events", () => {
     });
   });
 
-  it("are offered and made only for the events their connection reports, on a part of it exactly where the event takes one, and ask for its read action alone", async () => {
+  it("are offered and made only for the events their connection reports, on a part of it exactly where the event takes one, ask for its read action alone, and no longer hear once their event takes a part otherwise", async () => {
     const at = await crm();
     const builder = await signedIn("builder");
     const workflow = await publishedWorkflow(builder, () => closing);
@@ -292,6 +292,28 @@ describe("connector triggers on a connector's declared events", () => {
     const listed = await builder.api.workflowResources.triggers.list(
       pipeline.workflow
     );
+    // Each made under an earlier release of the CRM that took a part of the
+    // connection for its event where it now takes none, or the other way
+    // round: same event, same read action.
+    const partless = await granted(at, builder, {
+      event: pipelineDealWon,
+      resource: "7",
+    });
+    const parted = await granted(at, builder);
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE trigger_resources SET connection_resource = NULL WHERE id = ?"
+      ).bind(partless.trigger),
+      env.DB.prepare(
+        "UPDATE trigger_resources SET connection_resource = '7' WHERE id = ?"
+      ).bind(parted.trigger),
+    ]);
+    const changed = async (made: { workflow: string }) => {
+      const triggers = await builder.api.workflowResources.triggers.list(
+        made.workflow
+      );
+      return triggers.map(({ eventChanged }) => eventChanged);
+    };
     const offered =
       await builder.api.workflowResources.triggers.connectionEvents(
         workflow.id,
@@ -308,6 +330,10 @@ describe("connector triggers on a connector's declared events", () => {
         eventDescription,
         eventChanged,
       })),
+      partChanged: {
+        partless: await changed(partless),
+        parted: await changed(parted),
+      },
     }).toStrictEqual({
       offered: [
         {
@@ -353,6 +379,7 @@ describe("connector triggers on a connector's declared events", () => {
           eventChanged: false,
         },
       ],
+      partChanged: { partless: [true], parted: [true] },
     });
   });
 

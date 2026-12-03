@@ -199,8 +199,9 @@ export interface WorkflowTrigger {
   /**
    * Whether a connector trigger no longer hears its event: its connection
    * reports the event with another read action than the one the trigger
-   * keeps (a release of its connector changed it), or no longer reports
-   * it. Read from connect as the trigger is listed, never stored; false
+   * keeps, or taking a part of the connection where the trigger names
+   * none or the other way round (a release of its connector changed it),
+   * or no longer reports it. Read from connect as the trigger is listed, never stored; false
    * for any other kind, and when connect didn't answer.
    */
   eventChanged: boolean;
@@ -293,10 +294,11 @@ export interface WorkflowTriggersApi {
   list: (workflowId: string) => Promise<WorkflowTrigger[]>;
   /**
    * The events connection `connectionId` reports, for a connector trigger
-   * of workflow `workflowId` to start on, to whoever may create one there:
-   * a builder of the workflow, never Grasp staff, on a connection that is
-   * connected and, if personal, their own. Refused alike for a connection
-   * they may not use and one that doesn't exist.
+   * of workflow `workflowId` to start on, to whoever may create one there,
+   * by creation's own checks: a builder of the workflow (Grasp staff the
+   * organization lets in are admins), on a connection that is connected
+   * and, if personal, their own. Refused alike for a connection they may
+   * not use and one that doesn't exist.
    */
   connectionEvents: (
     workflowId: string,

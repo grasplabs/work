@@ -631,6 +631,8 @@ const startFormOf = async (
  */
 interface Offered {
   connection: string;
+  /** The read of `connection` this is, or awaits, the answer of: the latest. */
+  read: symbol;
   events?: ConnectionEvent[];
   failed?: true;
   /** Why, and what to do instead, in the picker's words for its code. */
@@ -750,11 +752,12 @@ interface EventPick {
  * Picks a connection's trigger's connection, then one of the events it
  * reports, as core lists them to a builder of `workflow`, and the part of
  * the connection where that event takes one. Read again for the
- * connection already shown, its list stays until the answer is in; an
- * answer for a connection no longer chosen is dropped. The event chosen
- * is the one picked as the shown list has it, so a list that no longer
- * has it, or a late answer for another connection, never leaves an event
- * chosen that the shown connection doesn't report.
+ * connection already shown, its list stays until the answer is in; only
+ * the latest read's answer is taken, so an answer for a connection no
+ * longer chosen, or an older read of the one chosen again, is dropped.
+ * The event chosen is the one picked as the shown list has it, so a list
+ * that no longer has it, or a late answer for another connection, never
+ * leaves an event chosen that the shown connection doesn't report.
  */
 const useEventPick = (workflow: string): EventPick => {
   const core = useCore();
@@ -765,10 +768,11 @@ const useEventPick = (workflow: string): EventPick => {
   const shown = offered?.connection === connection ? offered : undefined;
   const chosen = shown?.events?.find(({ type }) => type === event);
   const readEvents = async (id: string): Promise<void> => {
+    const read = Symbol("read");
     setOffered((now) =>
       now?.connection === id && now.events !== undefined
-        ? now
-        : { connection: id }
+        ? { ...now, read }
+        : { connection: id, read }
     );
     try {
       const events = await core.withSession(
@@ -781,16 +785,16 @@ const useEventPick = (workflow: string): EventPick => {
         { repeatable: true }
       );
       setOffered((now) =>
-        now?.connection === id ? { connection: id, events } : now
+        now?.read === read ? { connection: id, read, events } : now
       );
     } catch (error) {
       const code = codeOf(error);
       const refused = code === undefined ? undefined : refusalWords[code];
       const failed: Offered =
         refused === undefined
-          ? { connection: id, failed: true }
-          : { connection: id, refused };
-      setOffered((now) => (now?.connection === id ? failed : now));
+          ? { connection: id, read, failed: true }
+          : { connection: id, read, refused };
+      setOffered((now) => (now?.read === read ? failed : now));
     }
   };
   return {

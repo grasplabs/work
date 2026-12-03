@@ -728,16 +728,20 @@ describe("a workflow's Triggers", () => {
     });
   });
 
-  it("keeps the event chosen on a connection when the answer for one chosen before it comes in late", async () => {
+  it("keeps the event chosen on a connection when an older read's answer comes in late, for another connection or for the same one chosen again", async () => {
     const asked = await shown(true);
+    const answerFirstCrm = hold("connection-crm");
     const answerMicrosoft = hold("connection-ms");
-    const answerCrm = hold("connection-crm");
     await openAdd();
     await choose("What starts it", "An event at a connection");
-    await choose("Connection", "microsoft");
     await choose("Connection", "Acme CRM");
-    await answerCrm();
+    await choose("Connection", "microsoft");
+    // Chosen again: this read answers at once, the first one later, failing.
+    heldFor.delete("connection-crm");
+    await choose("Connection", "Acme CRM");
     await choose("Event", "A deal is won");
+    unreadOnce.add("connection-crm");
+    await answerFirstCrm();
     await answerMicrosoft();
     const chosen = choice("Event")?.textContent;
     await submit();
