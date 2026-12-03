@@ -3,7 +3,16 @@ import type {
   AppShellNavGroup,
   AppShellNavRow,
 } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
-import { BellIcon } from "@grasp-os/ui/lib/icons";
+import {
+  BellIcon,
+  ClockIcon,
+  LayoutGridIcon,
+  SunIcon,
+  LightbulbIcon,
+  ScanIcon,
+  UsersIcon,
+} from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -11,27 +20,24 @@ import { Link, useLocation } from "@tanstack/react-router";
 import type { CoreConnection } from "../core-connection.ts";
 import { formatAge } from "../format.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
+import { useHorizonWords, useLayoutWords } from "./day-words.ts";
+import { dayViews, entriesOf, horizons } from "./day.ts";
+import type { DayEntry, DayView } from "./day.ts";
 import { kindMark } from "./inbox-kind.tsx";
 import { inboxItems, unread } from "./items.ts";
 import type { InboxItem } from "./items.ts";
 import { readWaiting } from "./read-waiting.ts";
+import { sampleDayFor } from "./sample-day.ts";
 import type { Waiting } from "./waiting.ts";
 
-// The sidebar's Inbox view, as the reference's (#2503's
-// inbox/sidebar-inbox.tsx): the inbox's own navigation. First All, the
-// inbox, with how many things need the person; then the few items that
-// have waited longest, each to its place (`/inbox?item=`). The reference
-// also lists a row per group of the inbox's filter (`/inbox?group=`); the
-// inbox has no groups since #2659, so there is no view of one to lead to.
+// The sidebar's Inbox view: the inbox's own navigation, the day as the
+// page lays it out (useInboxGroups).
 //
 // What waits is read where the frame reads its counts (frame/frame-read.ts),
 // without marking a notification read (only the inbox, which shows them
 // whole, does that), and of the notifications only those still unread
 // count. The counted items are the Inbox tab's dot too, so the view and the
 // dot never disagree.
-
-/** How many of the items that waited longest the view lists. */
-const longestShown = 3;
 
 /** What waits, with the notifications already read left out: they need nothing. */
 const unreadOnly = (waiting: Waiting): Waiting =>
@@ -101,78 +107,134 @@ const readFor = (
 export const useWaitingItems = (identity: Identity): InboxItem[] | undefined =>
   useFrameRead(readFor(identity)).value;
 
-/** How many things wait in a view, in words, for a screen reader. */
+/** How many things the day holds, in words, for a screen reader. */
 const waitingLabel = (count: number): string =>
   plural(count, {
-    one: "# thing waiting for you",
-    other: "# things waiting for you",
+    one: "# thing today",
+    other: "# things today",
   });
 
-/** The oldest first; an item with no date last. */
-const byAge = (a: InboxItem, b: InboxItem): number => {
-  if (a.date === "" || b.date === "") {
-    return Number(a.date === "") - Number(b.date === "");
+/** Each layout's mark in the sidebar. */
+const layoutMark: Record<DayView, IconData> = {
+  day: SunIcon,
+  quiet: ClockIcon,
+  who: UsersIcon,
+  focus: ScanIcon,
+  lab: LightbulbIcon,
+  basis: LayoutGridIcon,
+};
+
+/** An entry of the day as a sidebar row: its short name, its mark, and its time where it has one. */
+const entryRow = (
+  entry: DayEntry,
+  v: DayView | undefined,
+  openItem: unknown,
+  now: Date,
+  waitedLabel: (duration: string) => string
+): AppShellNavRow => {
+  const link = (
+    <Link
+      search={{ item: entry.id, ...(v === undefined ? {} : { v }) }}
+      to="/inbox"
+    />
+  );
+  if (entry.card !== undefined) {
+    const { card } = entry;
+    return {
+      id: card.id,
+      label: card.short ?? card.title,
+      icon: card.source.logo ?? BellIcon,
+      ...(card.at === undefined ? {} : { end: card.at }),
+      render: link,
+      current: openItem === card.id,
+    };
   }
-  return a.date.localeCompare(b.date);
+  const { item } = entry;
+  const age = item.date === "" ? undefined : formatAge(item.date, now);
+  return {
+    id: item.id,
+    label: item.title,
+    icon: kindMark[item.kind],
+    ...(age === undefined
+      ? {}
+      : { end: age.short, endText: waitedLabel(age.long) }),
+    render: link,
+    current: openItem === item.id,
+  };
 };
 
 /**
- * The Inbox view's groups from what {@link useWaitingItems} read: All,
- * then what waited longest; none while nothing waits, when the
- * sidebar's `empty` sentence shows.
+ * The Inbox view's groups: the inbox's own navigation. First Today, the
+ * whole day with its count, and the three layouts the page can take;
+ * then a group for each part of the day (Now, Later today, This week),
+ * each entry a row to its card. It reads the same day as the page
+ * (day.ts, sample-day.ts), so the two agree. None while the day is
+ * empty, when the sidebar's `empty` sentence shows.
  */
 export const useInboxGroups = (
   items: readonly InboxItem[] | undefined
 ): AppShellNavGroup[] => {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { pathname, search } = useLocation();
+  const horizonWords = useHorizonWords();
+  const layoutWords = useLayoutWords();
   const waitedLabel = (duration: string): string => t`Waiting for ${duration}`;
-  const counted = items ?? [];
-  if (counted.length === 0) {
+  const entries = entriesOf(items ?? [], sampleDayFor(i18n.locale).cards);
+  if (entries.length === 0) {
     return [];
   }
   const onInbox = pathname === "/inbox";
-  const asked: { item?: unknown } = search;
+  const asked: { item?: unknown; v?: unknown } = search;
   const openItem = onInbox ? asked.item : undefined;
-  const all: AppShellNavRow = {
-    id: "view-all",
-    label: t({ message: "All", context: "inbox filter, short" }),
+  const v = dayViews.find((each) => each === asked.v);
+  const shownView: DayView = v ?? "day";
+  const today: AppShellNavRow = {
+    id: "view-today",
+    label: t({ message: "Today", context: "sidebar: the inbox's whole day" }),
     icon: BellIcon,
-    count: counted.length,
-    countText: waitingLabel(counted.length),
-    render: <Link to="/inbox" />,
-    current: onInbox && openItem === undefined,
+    count: entries.length,
+    countText: waitingLabel(entries.length),
+    render: <Link search={v === undefined ? {} : { v }} to="/inbox" />,
+    // The layout rows under it say which way the day is shown: one row
+    // stands chosen at a time.
+    current: false,
   };
-
+  const layouts: AppShellNavRow[] = dayViews.map((each) => ({
+    id: `layout-${each}`,
+    label: layoutWords[each],
+    icon: layoutMark[each],
+    render: <Link search={{ v: each }} to="/inbox" />,
+    current: onInbox && shownView === each,
+  }));
   const now = new Date();
-  const longest = counted.toSorted(byAge).slice(0, longestShown);
-  const longestRows: AppShellNavRow[] = longest.map((item) => {
-    const age = item.date === "" ? undefined : formatAge(item.date, now);
-    return {
-      id: item.id,
-      label: item.context,
-      icon: kindMark[item.kind],
-      ...(age === undefined
-        ? {}
-        : { end: age.short, endText: waitedLabel(age.long) }),
-      render: <Link search={{ item: item.id }} to="/inbox" />,
-      current: openItem === item.id,
-    };
+  // The day's own cards by its parts; what waits on the person (an
+  // approval, a share, a question from a workflow or an App) in a group of
+  // its own, each with how long it has waited, so the day's times and the
+  // waiting ages never mix in one list.
+  const parts: AppShellNavGroup[] = horizons.flatMap((horizon) => {
+    const rows = entries
+      .filter((entry) => entry.card !== undefined && entry.horizon === horizon)
+      .map((entry) => entryRow(entry, v, openItem, now, waitedLabel));
+    return rows.length === 0
+      ? []
+      : [{ id: `inbox-${horizon}`, label: horizonWords[horizon], rows }];
   });
-
-  return [
-    { id: "inbox-views", rows: [all] },
-    ...(longestRows.length === 0
+  const waitingRows = entries
+    .filter((entry) => entry.item !== undefined)
+    .map((entry) => entryRow(entry, v, openItem, now, waitedLabel));
+  const waiting: AppShellNavGroup[] =
+    waitingRows.length === 0
       ? []
       : [
           {
-            id: "inbox-longest",
-            label: t({
-              message: "Waiting longest",
-              context: "sidebar: the inbox items that have waited longest",
-            }),
-            rows: longestRows,
+            id: "inbox-waiting",
+            label: t`What waits on you`,
+            rows: waitingRows,
           },
-        ]),
+        ];
+  return [
+    { id: "inbox-views", rows: [today, ...layouts] },
+    ...parts,
+    ...waiting,
   ];
 };

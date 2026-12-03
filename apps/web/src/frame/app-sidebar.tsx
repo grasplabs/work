@@ -232,7 +232,19 @@ export const AppSidebar = ({
   const navigate = useNavigate();
   const { setOpenMobile } = useSidebar();
   const chatsSearch = useChatsSearch();
-  const [view, setView] = useState<SidebarView>("home");
+  // The view follows the address: opening the Inbox by its address, a
+  // link or a reload shows the Inbox view, its tab chosen. Choosing a tab
+  // sets it as before.
+  const { pathname } = useLocation();
+  const onInbox = pathname === "/inbox";
+  const [view, setView] = useState<SidebarView>(onInbox ? "inbox" : "home");
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (pathname !== seenPath) {
+    setSeenPath(pathname);
+    if (onInbox) {
+      setView("inbox");
+    }
+  }
   // What waits on the person: the Inbox view's list, and so the dot.
   const waitingItems = useWaitingItems(identity);
   const waiting = waitingItems?.length;

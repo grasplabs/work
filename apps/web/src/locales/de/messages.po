@@ -45,6 +45,16 @@ msgstr "{0, plural, one {# Aussage daraus geht mit.} other {# Aussagen daraus ge
 msgid "{0, plural, one {Not on the list yet} other {# addresses not on the list yet}}"
 msgstr "{0, plural, one {Noch nicht auf der Liste} other {# Adressen noch nicht auf der Liste}}"
 
+#. placeholder {0}: list.length
+#: src/inbox/inbox-page.tsx
+msgid "{0, plural, one {One thing is ready for you.} other {# things are ready for you.}}"
+msgstr "{0, plural, one {Eine Sache ist für Sie bereit.} other {# Dinge sind für Sie bereit.}}"
+
+#. placeholder {0}: items.length
+#: src/inbox/day-card.tsx
+msgid "{0, plural, one {One waits on your answer} other {# wait on your answer}}"
+msgstr "{0, plural, one {Eines wartet auf Ihre Antwort} other {# warten auf Ihre Antwort}}"
+
 #. placeholder {0}: team.name
 #. placeholder {1}: formatList(ledBy)
 #: src/onboarding/leads-step.tsx
@@ -139,6 +149,10 @@ msgstr "{allTaking} von {all} nehmen teil"
 #: src/settings/stephen-card.tsx
 msgid "{answered} of {questions} questions"
 msgstr "{answered} von {questions} Fragen"
+
+#: src/inbox/lab/sources.tsx
+msgid "{app} · updated {when}"
+msgstr "{app} · aktualisiert {when}"
 
 #: src/connections/connected-dialog.tsx
 msgid "{app} is connected"
@@ -421,6 +435,7 @@ msgstr "{count, plural, one {# Teil, der hinter den Seiten arbeitet} other {# Te
 msgid "{count, plural, one {# person in the team} other {# people in the team}}"
 msgstr "{count, plural, one {# Person im Team} other {# Personen im Team}}"
 
+#: src/inbox/lab/sources.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/teams.tsx
 msgid "{count, plural, one {# person} other {# people}}"
@@ -455,8 +470,8 @@ msgid "{count, plural, one {# test} other {# tests}}"
 msgstr "{count, plural, one {# Test} other {# Tests}}"
 
 #: src/inbox/sidebar-inbox.tsx
-msgid "{count, plural, one {# thing waiting for you} other {# things waiting for you}}"
-msgstr "{count, plural, one {# Sache wartet auf Sie} other {# Sachen warten auf Sie}}"
+msgid "{count, plural, one {# thing today} other {# things today}}"
+msgstr "{count, plural, one {# Eintrag heute} other {# Einträge heute}}"
 
 #: src/brain/brain.ts
 msgid "{count, plural, one {# time waster} other {# time wasters}}"
@@ -513,6 +528,10 @@ msgstr "{count, plural, one {Aus deinem letzten Lauf von {workflow}, Version {ve
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
 msgstr "{count, plural, one {Sie kann noch nicht veröffentlicht werden: # Problem} other {Sie kann noch nicht veröffentlicht werden: # Probleme}}"
+
+#: src/inbox/lab/stream.tsx
+msgid "{count, plural, one {One thing is ready for your review.} =2 {Two things are ready for your review.} =3 {Three things are ready for your review.} =4 {Four things are ready for your review.} =5 {Five things are ready for your review.} =6 {Six things are ready for your review.} =7 {Seven things are ready for your review.} =8 {Eight things are ready for your review.} =9 {Nine things are ready for your review.} =10 {Ten things are ready for your review.} other {# things are ready for your review.}}"
+msgstr "{count, plural, one {Eine Sache liegt zur Durchsicht bereit.} =2 {Zwei Dinge liegen zur Durchsicht bereit.} =3 {Drei Dinge liegen zur Durchsicht bereit.} =4 {Vier Dinge liegen zur Durchsicht bereit.} =5 {Fünf Dinge liegen zur Durchsicht bereit.} =6 {Sechs Dinge liegen zur Durchsicht bereit.} =7 {Sieben Dinge liegen zur Durchsicht bereit.} =8 {Acht Dinge liegen zur Durchsicht bereit.} =9 {Neun Dinge liegen zur Durchsicht bereit.} =10 {Zehn Dinge liegen zur Durchsicht bereit.} other {# Dinge liegen zur Durchsicht bereit.}}"
 
 #: src/chat/approvals.tsx
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
@@ -587,6 +606,10 @@ msgstr "{count, plural, other {# noch nicht gezählt}}"
 msgid "{count} change"
 msgstr "{count} ändern"
 
+#: src/inbox/lab/basis-hovers.tsx
+msgid "{count} messages"
+msgstr "{count} Nachrichten"
+
 #: src/frame/ui-words.tsx
 msgid "{count} of {total} chosen"
 msgstr "{count} von {total} ausgewählt"
@@ -649,6 +672,14 @@ msgstr "{done} erledigt · {failed} fehlgeschlagen · 30 Tage"
 msgid "{done} of {total}"
 msgstr "{done} von {total}"
 
+#: src/inbox/lab/stream.tsx
+msgid "{drafted, plural, one {Go through the reply you drafted for me. Flag it if it promises something, mentions a price or date, or needs an attachment, so I know whether to read it before sending.} other {Go through the # replies you drafted for me. Flag any that promise something, mention a price or date, or need an attachment, so I know which to read before sending.}}"
+msgstr "{drafted, plural, one {Geh die Antwort durch, die du für mich entworfen hast. Sag mir, ob sie etwas verspricht, einen Preis oder ein Datum nennt oder einen Anhang braucht, damit ich weiß, ob ich sie vor dem Senden lesen sollte.} other {Geh die # Antworten durch, die du für mich entworfen hast. Markiere alle, die etwas versprechen, einen Preis oder ein Datum nennen oder einen Anhang brauchen, damit ich weiß, welche ich vor dem Senden lesen sollte.}}"
+
+#: src/inbox/lab/stream.tsx
+msgid "{drafted, plural, one {Review the reply I drafted} other {Review # replies I drafted}}"
+msgstr "{drafted, plural, one {Prüfen Sie die Antwort, die ich entworfen habe} other {Prüfen Sie # Antworten, die ich entworfen habe}}"
+
 #: src/apps/app-webhooks.tsx
 msgid "{dropped, plural, one {# event wasn't sent: too many were waiting for this address.} other {# events weren't sent: too many were waiting for this address.}}"
 msgstr "{dropped, plural, one {# Ereignis wurde nicht gesendet: Zu viele warteten auf diese Adresse.} other {# Ereignisse wurden nicht gesendet: Zu viele warteten auf diese Adresse.}}"
@@ -710,6 +741,18 @@ msgstr "{found} wurde als Schadsoftware gemeldet, daher hat Grasp die damit gene
 #: src/inbox/items.ts
 msgid "{found}, approved for {name}, now has a known security issue. It stays approved until you update or remove it."
 msgstr "{found}, genehmigt für {name}, hat jetzt ein bekanntes Sicherheitsproblem. Es bleibt genehmigt, bis Sie es aktualisieren oder entfernen."
+
+#: src/inbox/draft/words.ts
+msgid "{from} · {hours} h"
+msgstr "{from} · {hours} Std."
+
+#: src/inbox/draft/words.ts
+msgid "{from} · {hours} h {rest} min"
+msgstr "{from} · {hours} Std. {rest} Min."
+
+#: src/inbox/draft/words.ts
+msgid "{from} · {rest} min"
+msgstr "{from} · {rest} Min."
 
 #: src/brain/brain.ts
 msgid "{gaps, plural, one {# gap} other {# gaps}}"
@@ -853,6 +896,14 @@ msgstr "{label}:"
 #: src/frame/ui-words.tsx
 msgid "{label}. {summary}"
 msgstr "{label}. {summary}"
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "{lead} +{others}"
+msgstr "{lead} +{others}"
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "{lead} +{rest}"
+msgstr "{lead} +{rest}"
 
 #: src/settings/interviews.tsx
 msgid "{leads, plural, one {# team lead hasn’t talked} other {# team leads haven’t talked}}"
@@ -1029,6 +1080,11 @@ msgstr "{name} {value}"
 msgid "{name} and every version of it are deleted for good, with a share of it that waits. You can't use its name again."
 msgstr "{name} und alle seine Versionen werden endgültig gelöscht, ebenso eine offene Freigabeanfrage dafür. Du kannst den Namen nicht wieder verwenden."
 
+#: src/inbox/lab/rich.tsx
+msgctxt "a meeting's title"
+msgid "{name} at {clock}"
+msgstr "{name} um {clock}"
+
 #: src/settings/teams.tsx
 msgid "{name} couldn't be deleted. Try again."
 msgstr "{name} konnte nicht gelöscht werden. Versuchen Sie es erneut."
@@ -1170,6 +1226,10 @@ msgstr "{name} hochgeladen."
 msgid "{name} uses only these apps, as far as its kinds of work allow."
 msgstr "{name} nutzt nur diese Apps, soweit seine Arten von Arbeit es erlauben."
 
+#: src/inbox/draft/words.ts
+msgid "{name} wrote on {on}, {at}"
+msgstr "{name} schrieb am {on}, {at}"
+
 #: src/apps/app-workspace.tsx
 msgid "{name}, as your team sees it"
 msgstr "{name}, wie Ihr Team es sieht"
@@ -1210,9 +1270,17 @@ msgstr "{name}: {value}, {share}"
 msgid "{name}: {words}"
 msgstr "{name}: {words}"
 
+#: src/inbox/draft/words.ts
+msgid "{name}: busy {from} to {to}"
+msgstr "{name}: belegt von {from} bis {to}"
+
 #: src/agents/agent-overview.tsx
 msgid "{name}: doesn't run"
 msgstr "{name}: läuft nicht"
+
+#: src/inbox/lab/sources.tsx
+msgid "{name}: open their latest mail"
+msgstr "{name}: letzte Mail öffnen"
 
 #: src/agents/agent-overview.tsx
 msgid "{name}: paused"
@@ -1229,6 +1297,10 @@ msgstr "Seiten von {name}"
 #: src/apps/app-section.tsx
 msgid "{name}'s workspace"
 msgstr "Arbeitsbereich von {name}"
+
+#: src/inbox/lab/sources.tsx
+msgid "{names} +{rest}"
+msgstr "{names} +{rest}"
 
 #: src/drafts/status-badge.tsx
 msgid "{names} use it"
@@ -1392,6 +1464,10 @@ msgstr "{removed, plural, =0 {keine entfernt} other {# entfernt}}"
 msgid "{removed} removed"
 msgstr "{removed} entfernt"
 
+#: src/inbox/day-card.tsx
+msgid "{rest, plural, one {# more} other {# more}}"
+msgstr "{rest, plural, one {# weiteres} other {# weitere}}"
+
 #: src/frame/ui-words.tsx
 msgid "{rest, plural, one {# other} other {# others}}"
 msgstr "{rest, plural, one {# weitere Person} other {# weitere Personen}}"
@@ -1473,6 +1549,10 @@ msgstr "{seconds, plural, one {# Sekunde nachgedacht} other {# Sekunden nachgeda
 #: src/chat/thread.tsx
 msgid "{seconds, plural, one {Your AI provider is busy. Grasp tries again in # second.} other {Your AI provider is busy. Grasp tries again in # seconds.}}"
 msgstr "{seconds, plural, one {Ihr KI-Anbieter ist ausgelastet. Grasp versucht es in # Sekunde erneut.} other {Ihr KI-Anbieter ist ausgelastet. Grasp versucht es in # Sekunden erneut.}}"
+
+#: src/inbox/lab/stream.tsx
+msgid "{sent, plural, one {1 reply sent} other {# replies sent}}"
+msgstr "{sent, plural, one {1 Antwort gesendet} other {# Antworten gesendet}}"
 
 #: src/activity/audit-log.tsx
 msgid "{set, plural, one {Filters, # set} other {Filters, # set}}"
@@ -1873,6 +1953,10 @@ msgstr "**Grasp:**"
 msgid "**You:**"
 msgstr "**Sie:**"
 
+#: src/inbox/lab/rich.tsx
+msgid "+{more} more"
+msgstr "+{more} weitere"
+
 #: src/brain/memories-page.tsx
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
@@ -1885,17 +1969,99 @@ msgstr "Noch 1 Minute"
 msgid "1 Vision"
 msgstr "1 Vision"
 
+#: src/inbox/lab/lab.tsx
+msgid "1. Bleed"
+msgstr "1. Randlos"
+
+#: src/inbox/lab/basis-stacks.tsx
+msgid "1. Stacked sources"
+msgstr "1. Gestapelte Quellen"
+
+#: src/inbox/lab/basis-done.tsx
+msgid "10. The done check"
+msgstr "10. Das Erledigt-Häkchen"
+
+#: src/inbox/lab/basis-done.tsx
+msgid "11. The main action: outlined or filled"
+msgstr "11. Die Hauptaktion: umrandet oder gefüllt"
+
+#: src/inbox/lab/basis-clear.tsx
+msgid "12. The all-clear tick"
+msgstr "12. Das Alles-erledigt-Häkchen"
+
 #: src/brain/brain.ts
 msgid "2 Inventory"
 msgstr "2 Bestandsaufnahme"
+
+#: src/inbox/lab/lab.tsx
+msgid "2. Edge light"
+msgstr "2. Licht vom Rand"
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "2. Hover cards with context"
+msgstr "2. Hover-Karten mit Kontext"
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "3. Pills, round two"
+msgstr "3. Etiketten, zweite Runde"
+
+#: src/inbox/lab/lab.tsx
+msgid "3. Side band"
+msgstr "3. Seitenband"
+
+#: src/inbox/lab/basis-rows.tsx
+msgid "4. Row alignment"
+msgstr "4. Ausrichtung der Zeilen"
+
+#: src/inbox/lab/lab.tsx
+msgid "4. The story"
+msgstr "4. Die Geschichte"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "a call's length"
+msgid "45 min"
+msgstr "45 Min."
 
 #: src/interview/countdown.tsx
 msgid "5 minutes left"
 msgstr "Noch 5 Minuten"
 
+#: src/inbox/lab/lab.tsx
+msgctxt "a card craft: plain and tidy"
+msgid "5. Clean"
+msgstr "5. Klar"
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "5. Pill budget and card structure"
+msgstr "5. Etikettenbudget und Kartenaufbau"
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "6 messages"
+msgstr "6 Nachrichten"
+
+#: src/inbox/lab/draft-parity.tsx
+msgid "6. Drafts, every state"
+msgstr "6. Entwürfe, jeder Zustand"
+
+#: src/inbox/lab/basis-clean.tsx
+msgid "7. Reply rows and the open reply"
+msgstr "7. Antwortzeilen und die offene Antwort"
+
+#: src/inbox/lab/basis-clean.tsx
+msgid "8. Every card, small and whole"
+msgstr "8. Jede Karte, klein und ganz"
+
+#: src/inbox/lab/basis-flows.tsx
+msgid "9. One footer: the sub-flows"
+msgstr "9. Eine Fußzeile: die Unterabläufe"
+
 #: src/connections/http-connections.tsx
 msgid "A bearer token"
 msgstr "Ein Bearer-Token"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "A card's title"
+msgstr "Der Titel einer Karte"
 
 #: src/workflows/resource-params.tsx
 msgid "A change applies to runs that start after it."
@@ -1913,6 +2079,10 @@ msgstr "Eine Änderung an den Daten der App enthält einen Fehler, daher wurde s
 #: src/error-words.ts
 msgid "A change to the App's existing data failed its check, so it wasn't published. Ask Grasp in the chat to fix it."
 msgstr "Eine Änderung an den vorhandenen Daten der App hat ihre Prüfung nicht bestanden, daher wurde sie nicht veröffentlicht. Bitten Sie Grasp im Chat, sie zu beheben."
+
+#: src/inbox/lab/lab.tsx
+msgid "A clean card: the app's mark on its tile (rest on it for the app and account), the title and a quiet line; what it holds in a quiet inset panel. Lower-priority cards stand small, one line that opens whole."
+msgstr "Eine klare Karte: das Zeichen der App auf seiner Kachel (darüber fahren zeigt App und Konto), der Titel und eine ruhige Zeile; der Inhalt in einem ruhigen Feld. Weniger dringende Karten stehen klein, eine Zeile, die sich ganz öffnet."
 
 #: src/error-words.ts
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
@@ -1973,6 +2143,14 @@ msgstr "Ein gelöschtes Team"
 msgid "A document or an image"
 msgstr "Ein Dokument oder ein Bild"
 
+#: src/inbox/lab/basis-rows.tsx
+msgid "A draft row: a face, one line."
+msgstr "Eine Entwurfszeile: ein Gesicht, eine Zeile."
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "A face or a name pill."
+msgstr "Ein Gesicht oder eine Namenspille."
+
 #: src/apps/data-model-changes.tsx
 msgid "A field of this kind can't be given a value here. Make it optional, or ask in the chat for a change in code."
 msgstr "Einem Feld dieser Art kann hier kein Wert gegeben werden. Mach es optional oder bitte im Chat um eine Änderung im Code."
@@ -1980,6 +2158,10 @@ msgstr "Einem Feld dieser Art kann hier kein Wert gegeben werden. Mach es option
 #: src/frame/ui-words.tsx
 msgid "a figure"
 msgstr "eine Zahl"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "A figure"
+msgstr "Eine Zahl"
 
 #: src/pages/page-files.ts
 msgid "A file is downloaded only when you ask for it, with a click."
@@ -2006,6 +2188,10 @@ msgstr "Ein JSON-Wert"
 msgid "A key in a header"
 msgstr "Ein Schlüssel in einem Header"
 
+#: src/inbox/lab/basis-peeks.tsx
+msgid "A large figure on a card."
+msgstr "Eine große Zahl auf einer Karte."
+
 #: src/settings/interview-links.tsx
 msgid "A link that goes out later shows here, to send."
 msgstr "Ein Link, der später hinausgeht, steht dann hier zum Senden."
@@ -2021,6 +2207,10 @@ msgstr "Eine Nachricht von mir, entfernt."
 #: src/activity/audit-words.ts
 msgid "A model call was refused"
 msgstr "Ein Modellaufruf wurde abgelehnt"
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "A muted key, a strong value, on the neutral tint."
+msgstr "Ein gedämpfter Schlüssel, ein kräftiger Wert, auf dem neutralen Ton."
 
 #: src/inbox/items.ts
 msgid "A new advisory affects the packages of {name}"
@@ -2059,6 +2249,10 @@ msgstr "Eine neue Version dieser App ist bereit"
 msgid "A newer link was sent since. Open the latest one from the chat app."
 msgstr "Seitdem wurde ein neuerer Link gesendet. Öffnen Sie den neuesten aus der Chat-App."
 
+#: src/inbox/lab/tools.tsx
+msgid "A note with your changes"
+msgstr "Eine Notiz mit Ihren Änderungen"
+
 #: src/activity/audit-words.ts
 msgid "A page was refused the App's data"
 msgstr "Einer Seite wurden die Daten der App verweigert"
@@ -2067,9 +2261,21 @@ msgstr "Einer Seite wurden die Daten der App verweigert"
 msgid "A page your team opens"
 msgstr "Eine Seite, die Ihr Team öffnet"
 
+#: src/inbox/lab/basis-peeks.tsx
+msgid "A person"
+msgstr "Eine Person"
+
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "Eine Person gibt frei"
+
+#: src/inbox/lab/basis-rows.tsx
+msgid "A person row: a large face, two lines."
+msgstr "Eine Personenzeile: ein großes Gesicht, zwei Zeilen."
+
+#: src/inbox/lab/basis-rows.tsx
+msgid "A prep line with its source: two lines, a pill at the end."
+msgstr "Eine Vorbereitungszeile mit Quelle: zwei Zeilen, ein Etikett am Ende."
 
 #: src/pages/page-files.ts
 msgid "A preview keeps no files."
@@ -2095,9 +2301,25 @@ msgstr "Ein Datensatz einer anderen Tabelle"
 msgid "A reminder goes only on the days the interviews run."
 msgstr "Eine Erinnerung geht nur an den Tagen hinaus, an denen die Interviews laufen."
 
+#: src/inbox/lab/basis-flows.tsx
+msgid "A reply open"
+msgstr "Eine geöffnete Antwort"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "A reply's sender"
+msgstr "Der Absender einer Antwort"
+
 #: src/agents/agent-templates.ts
 msgid "A report with four parts: Done, Late, Needs a decision, and The three things that matter most."
 msgstr "Ein Bericht in vier Teilen: Erledigt, Verspätet, Braucht eine Entscheidung und Die drei wichtigsten Dinge."
+
+#: src/inbox/lab/basis-rows.tsx
+msgid "A row with a one-line subtitle."
+msgstr "Eine Zeile mit einzeiligem Untertitel."
+
+#: src/inbox/lab/basis-rows.tsx
+msgid "A row with a two-line subtitle."
+msgstr "Eine Zeile mit zweizeiligem Untertitel."
 
 #: src/inbox/items.ts
 msgid "A run of {name} waits for your answer. Nothing more happens in it until someone answers, or until it stops waiting."
@@ -2140,6 +2362,22 @@ msgstr "Ein Skill"
 msgid "A SKILL.md: a name of lowercase letters, digits and hyphens, and a description of when to use it, then the steps. Saving a skill of a name you have already makes its next version."
 msgstr "Eine SKILL.md: ein Name aus Kleinbuchstaben, Ziffern und Bindestrichen und eine Beschreibung, wann er gilt, dann die Schritte. Speicherst du einen Skill mit einem Namen, den du schon hast, wird das seine nächste Version."
 
+#: src/inbox/lab/basis-clear.tsx
+msgid "A solid ink seal on the sheet's corner, the tick cut out: the inbox's own done mark."
+msgstr "Ein volles Siegel in Tinte an der Ecke des Blatts, das Häkchen ausgespart: die eigene Erledigt-Markierung des Posteingangs."
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "A source"
+msgstr "Eine Quelle"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "A source pill under a card."
+msgstr "Eine Quellenpille unter einer Karte."
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "A source's hover card shows what it holds. Gmail in its three states and four layouts; Calendar, Granola and Attio smaller. Each shown open, then live."
+msgstr "Die Hover-Karte einer Quelle zeigt, was sie enthält. Gmail in drei Zuständen und vier Formen; Kalender, Granola und Attio kleiner. Jeweils erst geöffnet, dann live."
+
 #: src/onboarding/people-add.tsx
 msgid "A staff list as a CSV or Excel file, a row per person"
 msgstr "Eine Mitarbeiterliste als CSV- oder Excel-Datei, eine Zeile pro Person"
@@ -2151,6 +2389,10 @@ msgstr "Ein Schritt ist ein JSON-Objekt."
 #: src/error-words.ts
 msgid "A step of this workflow failed."
 msgstr "Ein Schritt dieses Workflows ist fehlgeschlagen."
+
+#: src/inbox/lab/basis-rows.tsx
+msgid "A stepper: its steps' marks and names (not a row; shown for its line)."
+msgstr "Eine Schrittanzeige: Zeichen und Namen der Schritte (keine Zeile; wegen ihrer Linie gezeigt)."
 
 #: src/agents/agent-templates.ts
 msgid "A summary of at most ten lines, then deadlines and risks, each as a list."
@@ -2175,6 +2417,10 @@ msgstr "Ein Team auf der Mitarbeiterliste hat diesen Namen. Es erscheint hier, s
 #: src/error-words.ts
 msgid "A test event has a \"type\" and \"data\", of at most 64 KiB together."
 msgstr "Ein Test-Event hat einen „type“ und „data“, zusammen höchstens 64 KiB."
+
+#: src/inbox/lab/basis-clear.tsx
+msgid "A thin mint ring inside the sheet."
+msgstr "Ein dünner Mintring im Blatt."
 
 #: src/apps/field-kinds.tsx
 msgid "A tick: yes or no"
@@ -2205,6 +2451,10 @@ msgstr "Ein Workflow"
 #: src/workflows/workflow-rows.tsx
 msgid "A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here."
 msgstr "Ein Workflow erledigt Routinearbeit selbstständig, etwa das Lesen von Rechnungen, die per E-Mail eintreffen. Ihr Admin oder Grasp richtet ihn ein; einer, der mit Ihnen geteilt wird, erscheint hier."
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "A. As it is"
+msgstr "A. Wie es ist"
 
 #: src/activity/audit-event.tsx
 #: src/apps/app-settings.tsx
@@ -2258,6 +2508,11 @@ msgstr "Annehmen"
 #: src/frame/ui-words.tsx
 msgid "Accepted"
 msgstr "Angenommen"
+
+#: src/inbox/lab/sources.tsx
+msgctxt "an invitation's answer"
+msgid "Accepted"
+msgstr "Zugesagt"
 
 #: src/agents/agent-section.tsx
 #: src/connections/connection-list.tsx
@@ -2432,6 +2687,14 @@ msgstr "Konnektor hinzufügen"
 msgid "Add a connector by URL"
 msgstr "Connector per URL hinzufügen"
 
+#: src/inbox/draft/words.ts
+msgid "Add a description"
+msgstr "Beschreibung hinzufügen"
+
+#: src/inbox/draft/words.ts
+msgid "Add a due date"
+msgstr "Fälligkeit hinzufügen"
+
 #: src/settings/ai-providers.tsx
 msgid "Add a fallback"
 msgstr "Ausweichmodell hinzufügen"
@@ -2444,10 +2707,19 @@ msgstr "Ziel hinzufügen"
 msgid "Add a logo"
 msgstr "Logo hinzufügen"
 
+#: src/inbox/draft/words.ts
+msgid "Add a note"
+msgstr "Notiz hinzufügen"
+
+#: src/inbox/lab/stream.tsx
+msgid "Add a note (optional)"
+msgstr "Notiz hinzufügen (optional)"
+
 #: src/frame/ui-words.tsx
 msgid "Add a picture"
 msgstr "Bild hinzufügen"
 
+#: src/inbox/draft/words.ts
 #: src/settings/stephen-settings.tsx
 msgid "Add a place"
 msgstr "Ort hinzufügen"
@@ -2467,6 +2739,16 @@ msgstr "Quelle hinzufügen"
 #: src/settings/event-sources.tsx
 msgid "Add a source for each system that sends Grasp events."
 msgstr "Fügen Sie für jedes System, das Grasp Events sendet, eine Quelle hinzu."
+
+#: src/inbox/lab/basis-flows.tsx
+msgid "Add a task"
+msgstr "Eine Aufgabe hinzufügen"
+
+#: src/inbox/lab/rich.tsx
+#: src/inbox/lab/stream.tsx
+msgctxt "opens a task to add"
+msgid "Add a task"
+msgstr "Aufgabe hinzufügen"
 
 #: src/agents/agent-wakes.tsx
 msgid "Add a time"
@@ -2555,7 +2837,14 @@ msgstr "Füge der App realistische Testdaten hinzu, ein paar Datensätze für je
 msgid "Add search"
 msgstr "Suche hinzufügen"
 
+#: src/inbox/draft/words.ts
+msgctxt "a field to add a person to a draft"
+msgid "Add someone"
+msgstr "Jemanden hinzufügen"
+
 #: src/chat/draft-card.tsx
+#: src/inbox/draft/words.ts
+#: src/inbox/lab/stream.tsx
 msgid "Add task"
 msgstr "Aufgabe hinzufügen"
 
@@ -2677,6 +2966,10 @@ msgstr "Dem Brain Einträge hinzugefügt"
 msgid "Added someone to a team"
 msgstr "Jemanden zu einem Team hinzugefügt"
 
+#: src/inbox/draft/words.ts
+msgid "Added to the calendar"
+msgstr "Zum Kalender hinzugefügt"
+
 #: src/brain/skills-page.tsx
 msgid "Added to the company's skills, and since taken out of use."
 msgstr "Zu den Skills des Unternehmens hinzugefügt und seitdem außer Gebrauch genommen."
@@ -2692,6 +2985,10 @@ msgstr "Zu den Skills des Teams hinzugefügt und seitdem außer Gebrauch genomme
 #: src/brain/skills-page.tsx
 msgid "Added to the team's skills."
 msgstr "Zu den Skills des Teams hinzugefügt."
+
+#: src/inbox/draft/words.ts
+msgid "Added to your tasks"
+msgstr "Zu Ihren Aufgaben hinzugefügt"
 
 #: src/apps/app-webhooks.tsx
 #: src/projects/file-item-dialog.tsx
@@ -2759,6 +3056,10 @@ msgstr "Admins können die Rolle jeder Person ändern, ihre Sitzungen beenden un
 msgid "Advisory"
 msgstr "Sicherheitshinweis"
 
+#: src/inbox/lab/basis-flows.tsx
+msgid "After"
+msgstr "Nachher"
+
 #: src/frame/ui-words.tsx
 msgctxt "a change's new side"
 msgid "After"
@@ -2767,6 +3068,14 @@ msgstr "Nachher"
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
 msgstr "Nach Schritt {position} gehen manche zu {system}: {step}"
+
+#: src/inbox/lab/pills-compare.tsx
+msgid "After, dark"
+msgstr "Nachher, dunkel"
+
+#: src/inbox/lab/pills-compare.tsx
+msgid "After, light"
+msgstr "Nachher, hell"
 
 #: src/activity/audit-event.tsx
 #: src/connections/app/words.ts
@@ -2856,11 +3165,6 @@ msgctxt "every link that is out"
 msgid "All"
 msgstr "Alle"
 
-#: src/inbox/sidebar-inbox.tsx
-msgctxt "inbox filter, short"
-msgid "All"
-msgstr "Alle"
-
 #: src/brain/atlas-overlays.tsx
 msgid "All ({total})"
 msgstr "Alle ({total})"
@@ -2911,6 +3215,11 @@ msgstr "Erlauben"
 #: src/brain/opportunities-page.tsx
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
 msgstr "Schon abgedeckt durch <0><1>{app}</1></0>: eine Änderung daran, nichts Neues."
+
+#: src/inbox/lab/stream.tsx
+msgctxt "why a card did not help"
+msgid "Already handled"
+msgstr "Schon erledigt"
 
 #: src/connections/request-app-dialog.tsx
 msgid "Already here, in case you mean one of these"
@@ -3052,6 +3361,10 @@ msgstr "Eine App, die… (was sie zeigt, und für wen)"
 #: src/agents/agent-apps-card.tsx
 msgid "An app to give {name}"
 msgstr "Eine App für {name}"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "An app's tile"
+msgstr "Die Kachel einer App"
 
 #: src/apps/app-status.tsx
 msgid "An archived App is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
@@ -3232,6 +3545,10 @@ msgstr "Antworten bis"
 msgid "Answer client questions"
 msgstr "Kundenfragen beantworten"
 
+#: src/inbox/lab/stream.tsx
+msgid "Answer Daan's question in {launchPlan}"
+msgstr "Beantworten Sie Daans Frage in {launchPlan}"
+
 #: src/agents/agent-templates.ts
 msgid "Answer in a few sentences, in plain words."
 msgstr "Antworten Sie in wenigen Sätzen, mit einfachen Worten."
@@ -3272,6 +3589,10 @@ msgstr "Beantwortet von {deciders}"
 #: src/brain/brain.ts
 msgid "Answered on {date}."
 msgstr "Beantwortet am {date}."
+
+#: src/inbox/day-card.tsx
+msgid "Answered: {chosen}. Grasp remembers it."
+msgstr "Beantwortet: {chosen}. Grasp merkt es sich."
 
 #: src/brain/brain.ts
 #: src/inbox/item-detail.tsx
@@ -3375,6 +3696,10 @@ msgstr "Anwendungen"
 #: src/chat/approval-parts.tsx
 #: src/chat/package-requests.tsx
 #: src/inbox/approval-request.tsx
+#: src/inbox/lab/basis-clean.tsx
+#: src/inbox/lab/basis-flows.tsx
+#: src/inbox/lab/clean-day.tsx
+#: src/inbox/lab/stream.tsx
 #: src/workflows/binding-approvals.tsx
 msgid "Approve"
 msgstr "Genehmigen"
@@ -3410,6 +3735,17 @@ msgstr "Große Rechnungen freigeben"
 msgid "Approve it on the workflow's page"
 msgstr "Auf der Seite des Workflows freigeben"
 
+#: src/inbox/lab/basis-done.tsx
+#: src/inbox/lab/stream.tsx
+msgid "Approve Kestrel's contract change"
+msgstr "Genehmigen Sie die Vertragsänderung von Kestrel"
+
+#: src/inbox/lab/basis-clean.tsx
+#: src/inbox/lab/clean-day.tsx
+#: src/inbox/lab/stream.tsx
+msgid "Approve leave"
+msgstr "Urlaub genehmigen"
+
 #: src/make/examples.ts
 msgid "Approve supplier invoices over €10,000 before they're paid."
 msgstr "Lieferantenrechnungen über 10.000 € freigeben, bevor sie bezahlt werden."
@@ -3431,6 +3767,16 @@ msgstr "Genehmigen: {what}"
 #: src/frame/ui-words.tsx
 msgid "Approved"
 msgstr "Genehmigt"
+
+#: src/inbox/lab/basis-done.tsx
+#: src/inbox/lab/stream.tsx
+msgctxt "a card's result"
+msgid "Approved"
+msgstr "Genehmigt"
+
+#: src/inbox/lab/tools.tsx
+msgid "Approved · {at}"
+msgstr "Genehmigt · {at}"
 
 #: src/activity/audit-words.ts
 msgid "Approved a page's code"
@@ -3625,6 +3971,10 @@ msgstr "Wie für Stephen"
 msgid "As for the whole company"
 msgstr "Wie für das ganze Unternehmen"
 
+#: src/inbox/lab/basis-done.tsx
+msgid "As in the reference card"
+msgstr "Wie in der Referenzkarte"
+
 #: src/apps/access-view.tsx
 msgid "As the App's code sets it"
 msgstr "Wie es der Code der App festlegt"
@@ -3716,6 +4066,15 @@ msgstr "Fragen Sie nach der App, die Sie brauchen, und ein Admin kann sie hinzuf
 #: src/settings/composer-settings.tsx
 msgid "Ask Grasp"
 msgstr "Grasp fragen"
+
+#: src/inbox/lab/rich.tsx
+msgctxt "writes a question in the chat"
+msgid "Ask Grasp"
+msgstr "Grasp fragen"
+
+#: src/inbox/lab/stream.tsx
+msgid "Ask in chat"
+msgstr "Im Chat fragen"
 
 #: src/brain/work-knowledge.tsx
 msgid "Ask more people"
@@ -3876,6 +4235,10 @@ msgstr "Fragt Sie zuerst"
 msgid "Asks you first, every time."
 msgstr "Fragt Sie jedes Mal zuerst."
 
+#: src/inbox/lab/tools.tsx
+msgid "Assign to me"
+msgstr "Mir zuweisen"
+
 #: src/frame/ui-words.tsx
 msgctxt "who wrote a message"
 msgid "Assistant"
@@ -3884,6 +4247,10 @@ msgstr "Assistent"
 #: src/agents/setup/schedule-step.tsx
 msgid "At"
 msgstr "Um"
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "At a card's head"
+msgstr "Im Kopf einer Karte"
 
 #: src/connections/http-connections.tsx
 msgid "At least {shortest} characters. Grasp keeps it sealed and never shows it again, not even to you. To change it, add another connection and revoke this one."
@@ -3902,9 +4269,17 @@ msgstr "Am Ende der Suche markiert die Pfeiltaste zum Zeilenende das hervorgehob
 msgid "Athens"
 msgstr "Athen"
 
+#: src/inbox/draft/words.ts
+msgid "Attach a file"
+msgstr "Datei anhängen"
+
 #: src/activity/audit-words.ts
 msgid "Attached a file to a chat"
 msgstr "Eine Datei an einen Chat angehängt"
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Attio: the record, its stage, value, owner and last activity."
+msgstr "Attio: der Datensatz, seine Phase, sein Wert, Inhaber und die letzte Aktivität."
 
 #: src/settings/sections.ts
 msgid "Audit trail"
@@ -3944,6 +4319,10 @@ msgctxt "a tool's state"
 msgid "Awaiting approval"
 msgstr "Wartet auf Freigabe"
 
+#: src/inbox/lab/basis-budget.tsx
+msgid "B. Strict budget"
+msgstr "B. Strenges Budget"
+
 #: src/agents/agent-section.tsx
 #: src/agents/new-agent.tsx
 #: src/brain/back-button.tsx
@@ -3962,6 +4341,14 @@ msgstr "Zurück"
 msgid "Back 10 seconds"
 msgstr "10 Sekunden zurück"
 
+#: src/inbox/lab/stream.tsx
+msgid "Back in an hour"
+msgstr "In einer Stunde wieder da"
+
+#: src/inbox/lab/stream.tsx
+msgid "Back this afternoon"
+msgstr "Heute Nachmittag wieder da"
+
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}"
 msgstr "Zurück zu Verweis {number}"
@@ -3973,6 +4360,10 @@ msgstr "Zurück zu Verweis {number}-{mark}"
 #: src/apps/app-workspace.tsx
 msgid "Back to your version"
 msgstr "Zurück zu Ihrer Version"
+
+#: src/inbox/lab/stream.tsx
+msgid "Back tomorrow morning"
+msgstr "Morgen früh wieder da"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Background"
@@ -3995,6 +4386,10 @@ msgctxt "an email's field"
 msgid "Bcc"
 msgstr "Bcc"
 
+#: src/inbox/lab/basis-flows.tsx
+msgid "Before"
+msgstr "Vorher"
+
 #: src/frame/ui-words.tsx
 msgctxt "a change's old side"
 msgid "Before"
@@ -4005,6 +4400,10 @@ msgctxt "note property"
 msgid "Before"
 msgstr "Vorher"
 
+#: src/inbox/lab/stream.tsx
+msgid "Before I post in #finance: is my message about Kestrel's new payment terms clear, and does it tell Finance what they need to do?"
+msgstr "Bevor ich in #finance poste: Ist meine Nachricht zu den neuen Zahlungsbedingungen von Kestrel klar, und sagt sie Finance, was zu tun ist?"
+
 #: src/agents/agent-templates.ts
 msgid "Before meetings"
 msgstr "Vor Besprechungen"
@@ -4012,6 +4411,22 @@ msgstr "Vor Besprechungen"
 #: src/apps/data-model-changes.tsx
 msgid "Before you make this change"
 msgstr "Bevor du diese Änderung vornimmst"
+
+#: src/inbox/lab/pills-compare.tsx
+msgid "Before, and after with Haz's geometry: a mark or face concentric with the round end, the gap the same room, and the words given back what the curve takes from them."
+msgstr "Vorher, und nachher mit Haz' Geometrie: ein Zeichen oder Gesicht konzentrisch zum runden Ende, der Abstand gleich groß, und den Wörtern zurückgegeben, was die Rundung ihnen nimmt."
+
+#: src/inbox/lab/pills-compare.tsx
+msgid "Before, dark"
+msgstr "Vorher, dunkel"
+
+#: src/inbox/lab/pills-compare.tsx
+msgid "Before, light"
+msgstr "Vorher, hell"
+
+#: src/inbox/lab/basis-flows.tsx
+msgid "Before: a sub-flow brought its own row of buttons, above the card's own. After: one footer, which a sub-flow turns into its own (its main action and a close). Open the flow on each to compare."
+msgstr "Vorher: Ein Unterablauf brachte eine eigene Reihe Schaltflächen mit, über der der Karte. Nachher: eine Fußzeile, die ein Unterablauf zu seiner eigenen macht (seine Hauptaktion und ein Schließen). Öffne den Ablauf jeweils, um zu vergleichen."
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -4059,7 +4474,6 @@ msgstr "Hindernis"
 msgid "Blockers"
 msgstr "Hindernisse"
 
-#: src/inbox/inbox-page.tsx
 #: src/inbox/item-detail.tsx
 msgctxt "inbox: something waits on this item"
 msgid "Blocks work"
@@ -4208,6 +4622,20 @@ msgctxt "a change's source"
 msgid "by the App"
 msgstr "durch die App"
 
+#: src/inbox/day-words.ts
+msgctxt "inbox layout"
+msgid "By time"
+msgstr "Nach Zeit"
+
+#: src/inbox/day-words.ts
+msgctxt "inbox layout"
+msgid "By who"
+msgstr "Nach Person"
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "C. Minimal"
+msgstr "C. Minimal"
+
 #: src/frame/ui-words.tsx
 msgctxt "a model's tokens"
 msgid "Cache"
@@ -4301,6 +4729,16 @@ msgstr "Kann gerade nicht angezeigt werden."
 msgid "Cancel"
 msgstr "Abbrechen"
 
+#: src/inbox/lab/stream.tsx
+msgctxt "closes a card's sub-flow"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: src/inbox/lab/tools.tsx
+msgctxt "closes the note without sending"
+msgid "Cancel"
+msgstr "Abbrechen"
+
 #: src/frame/ui-words.tsx
 msgctxt "leave a question unanswered"
 msgid "Cancel"
@@ -4313,6 +4751,10 @@ msgstr "Diktat abbrechen"
 #: src/apps/app-access-requests.tsx
 msgid "Capital letters, digits and underscores, starting with a letter, such as CRM."
 msgstr "Großbuchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben, etwa CRM."
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "Card outline, small"
+msgstr "Karte, umrandet, klein"
 
 #: src/settings/erasures.tsx
 msgid "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset."
@@ -4439,6 +4881,10 @@ msgstr "Logo ändern"
 #: src/chat/build-progress.tsx
 msgid "Change the plan"
 msgstr "Plan ändern"
+
+#: src/inbox/lab/rich.tsx
+msgid "Change the time or the guests first"
+msgstr "Ändern Sie zuerst die Zeit oder die Gäste"
 
 #: src/settings/stephen-settings.tsx
 msgid "Change their own"
@@ -4649,6 +5095,11 @@ msgstr "Chat"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
+msgid "Chat"
+msgstr "Chat"
+
+#: src/inbox/day-card.tsx
+msgctxt "asks Grasp's chat about an inbox card"
 msgid "Chat"
 msgstr "Chat"
 
@@ -4983,6 +5434,11 @@ msgctxt "close a dialog or panel"
 msgid "Close"
 msgstr "Schließen"
 
+#: src/inbox/inbox-page.tsx
+msgctxt "closes the inbox panel"
+msgid "Close"
+msgstr "Schließen"
+
 #: src/workflows/today-lanes.tsx
 msgctxt "put away the card of one item"
 msgid "Close"
@@ -5193,6 +5649,10 @@ msgstr "Von Ihnen bestätigt"
 msgid "Confirmed. Carry on."
 msgstr "Bestätigt. Mach weiter."
 
+#: src/inbox/draft/words.ts
+msgid "Conflicts"
+msgstr "Überschneidung"
+
 #: src/agents/agent-apps-card.tsx
 #: src/chat/plan-card.tsx
 #: src/connections/app/words.ts
@@ -5269,6 +5729,14 @@ msgstr "Weiteres Konto verbinden"
 #: src/brain/opportunity-drafts.ts
 msgid "Connect first: {systems}."
 msgstr "Zuerst verbinden: {systems}."
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Connect Gmail"
+msgstr "Gmail verbinden"
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Connect Gmail and this shows the thread itself: who wrote, the last message and its files."
+msgstr "Verbinden Sie Gmail, und hier steht der Verlauf selbst: wer schrieb, die letzte Nachricht und ihre Dateien."
 
 #: src/connections/integrations-band.tsx
 msgid "Connect the apps your work runs on"
@@ -5776,6 +6244,7 @@ msgid "Couldn't upload"
 msgstr "Hochladen fehlgeschlagen"
 
 #: src/chat/draft-card.tsx
+#: src/inbox/draft/words.ts
 msgid "Create event"
 msgstr "Termin erstellen"
 
@@ -5810,6 +6279,14 @@ msgstr "Von Ihnen erstellt. Es öffnet sich für Sie, die Admins und alle, mit d
 #: src/chat/thread.tsx
 msgid "Created the App {name}"
 msgstr "App {name} erstellt"
+
+#: src/inbox/lab/draft-parity.tsx
+msgid "Created, with Undo"
+msgstr "Erstellt, mit Rückgängig"
+
+#: src/inbox/lab/draft-parity.tsx
+msgid "Creating"
+msgstr "Wird erstellt"
 
 #: src/chat/thread.tsx
 msgid "Creating the App {name}"
@@ -5877,6 +6354,14 @@ msgstr "Kunden"
 msgctxt "cells cut out"
 msgid "Cut"
 msgstr "Ausgeschnitten"
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "D. The card's layers"
+msgstr "D. Die Ebenen der Karte"
+
+#: src/inbox/lab/basis-stacks.tsx
+msgid "Damsko's own group: tiles a step apart, never over each other."
+msgstr "Damskos eigene Gruppe: Kacheln mit Abstand, nie übereinander."
 
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
@@ -5954,6 +6439,10 @@ msgstr "Tage, an denen er läuft"
 msgctxt "what the Brain remembers about something"
 msgid "Deadline"
 msgstr "Frist"
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "Deal"
+msgstr "Deal"
 
 #: src/agents/agent-templates.ts
 msgid "Deal keeper"
@@ -6291,6 +6780,11 @@ msgstr "In den Interviews des Teams beschrieben."
 msgid "Described, but not seen: {toldOnly}."
 msgstr "Beschrieben, aber nicht gesehen: {toldOnly}."
 
+#: src/inbox/draft/words.ts
+msgctxt "an event's notes"
+msgid "Description"
+msgstr "Beschreibung"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Description"
@@ -6483,10 +6977,21 @@ msgstr "Hat keinen Workflow aus einem Webhook-Ereignis gestartet"
 msgid "Didn't work"
 msgstr "Hat nicht funktioniert"
 
+#: src/inbox/day-words.ts
+#: src/inbox/inbox-page.tsx
+msgctxt "inbox layout: looks for the cards to choose from"
+msgid "Directions"
+msgstr "Richtungen"
+
 #: src/brain/brain-atlas.ts
 #: src/settings/directory-reads.tsx
 msgid "Directory"
 msgstr "Verzeichnis"
+
+#: src/inbox/draft/words.ts
+msgctxt "a draft: throw it away"
+msgid "Discard"
+msgstr "Verwerfen"
 
 #: src/drafts/draft-history.tsx
 msgid "Discard all unpublished changes"
@@ -6499,6 +7004,15 @@ msgstr "Alle unveröffentlichten Änderungen verwerfen?"
 #: src/drafts/draft-history.tsx
 msgid "Discard changes"
 msgstr "Änderungen verwerfen"
+
+#: src/inbox/lab/rich.tsx
+msgctxt "a drafted reply thrown away"
+msgid "Discarded"
+msgstr "Verworfen"
+
+#: src/inbox/lab/draft-parity.tsx
+msgid "Discarded, with Restore"
+msgstr "Verworfen, mit Wiederherstellen"
 
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
@@ -6662,6 +7176,11 @@ msgctxt "a task in a list"
 msgid "Done"
 msgstr "Erledigt"
 
+#: src/inbox/lab/tools.tsx
+msgctxt "an issue's status"
+msgid "Done"
+msgstr "Erledigt"
+
 #: src/workflows/run-status.ts
 msgctxt "status of a workflow run"
 msgid "Done"
@@ -6686,6 +7205,10 @@ msgstr "Fertig"
 msgctxt "a run that ran alone"
 msgid "done by itself"
 msgstr "von selbst erledigt"
+
+#: src/inbox/lab/tools.tsx
+msgid "Done in {app}"
+msgstr "In {app} erledigt"
 
 #: src/brain/work-knowledge.tsx
 msgid "Done in a run"
@@ -6777,6 +7300,10 @@ msgstr "Entwirf eine App für die Chance „{title}“."
 msgid "Draft anything that should be sent or changed."
 msgstr "Entwerfen Sie alles, was gesendet oder geändert werden sollte."
 
+#: src/inbox/draft/words.ts
+msgid "Draft discarded"
+msgstr "Entwurf verworfen"
+
 #: src/agents/agent-templates.ts
 msgid "Draft follow-ups"
 msgstr "Follow-ups entwerfen"
@@ -6799,13 +7326,31 @@ msgstr "Erinnerungen entwerfen"
 msgid "Draft replies"
 msgstr "Antworten entwerfen"
 
+#: src/inbox/lab/rich.tsx
+#: src/inbox/lab/stream.tsx
+msgctxt "asks Grasp to draft an onboarding plan"
+msgid "Draft the plan"
+msgstr "Plan entwerfen"
+
 #: src/brain/skills-page.tsx
 msgid "Drafted from your own runs of a workflow that keep succeeding. Only you see them, and none is used until you add it to your skills."
 msgstr "Entworfen aus deinen eigenen Läufen eines Workflows, die immer wieder erfolgreich sind. Nur du siehst sie, und keiner wird verwendet, bis du ihn zu deinen Skills hinzufügst."
 
+#: src/inbox/lab/draft-parity.tsx
+msgid "Drafting"
+msgstr "Wird geschrieben"
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "Drafts"
+msgstr "Entwürfe"
+
 #: src/settings/stephen-settings.tsx
 msgid "Drafts, events and files of their own, after they press a card."
 msgstr "Eigene Entwürfe, Termine und Dateien, nachdem die Person eine Karte bestätigt."
+
+#: src/inbox/lab/basis-done.tsx
+msgid "Draw it in again"
+msgstr "Noch einmal einblenden"
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -6849,6 +7394,11 @@ msgstr "Ein Ereignis verworfen, das kein Workflow annehmen konnte"
 msgid "Dublin"
 msgstr "Dublin"
 
+#: src/inbox/draft/words.ts
+msgctxt "when a task is due"
+msgid "Due"
+msgstr "Fällig"
+
 #: src/chat/draft-card.tsx
 msgid "Due {due}"
 msgstr "Fällig am {due}"
@@ -6866,6 +7416,10 @@ msgstr "Dauer"
 msgid "Dusk"
 msgstr "Dämmerung"
 
+#: src/inbox/lab/basis-budget.tsx
+msgid "E. Drafts as Draft (grasplabs/ui)"
+msgstr "E. Entwürfe als Draft (grasplabs/ui)"
+
 #: src/connections/http-connections.tsx
 msgid "Each allows everything under it; / allows all paths."
 msgstr "Jeder erlaubt alles darunter; / erlaubt alle Pfade."
@@ -6877,6 +7431,10 @@ msgstr "Jeder Bereich wird für sich gelöscht. Schlägt einer fehl, wird er ern
 #: src/agents/agent-page.tsx
 msgid "Each as the company has it, or for fewer people. Never more."
 msgstr "Jede so, wie das Unternehmen sie hat, oder für weniger Personen. Nie für mehr."
+
+#: src/inbox/lab/basis-clean.tsx
+msgid "Each card small, one line with its mark, title and key detail that opens it whole; then whole. Rest on a mark to see which app and account it is."
+msgstr "Jede Karte klein, eine Zeile mit Zeichen, Titel und wichtigstem Detail, die sie ganz öffnet; dann ganz. Fahren Sie über ein Zeichen, um App und Konto zu sehen."
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "Each invoice to your billing email"
@@ -7009,6 +7567,11 @@ msgstr "Aufwand"
 msgid "Email"
 msgstr "E-Mail"
 
+#: src/inbox/draft/words.ts
+msgctxt "a draft's kind"
+msgid "Email"
+msgstr "E-Mail"
+
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
 msgid "Email"
@@ -7094,6 +7657,11 @@ msgstr "Beendet"
 #: src/activity/audit-words.ts
 msgid "Ended a held write to an App nobody confirmed within a day"
 msgstr "Eine zurückgehaltene Änderung in einer App beendet, die niemand innerhalb eines Tages bestätigt hat"
+
+#: src/inbox/draft/words.ts
+msgctxt "an event's end"
+msgid "Ends"
+msgstr "Endet"
 
 #: src/workflows/workflow-diagram.tsx
 msgid "Ends the workflow"
@@ -7282,6 +7850,15 @@ msgstr "Europäische Union"
 msgid "Event"
 msgstr "Ereignis"
 
+#: src/inbox/draft/words.ts
+msgctxt "a draft's kind"
+msgid "Event"
+msgstr "Termin"
+
+#: src/inbox/draft/words.ts
+msgid "Event change"
+msgstr "Terminänderung"
+
 #: src/activity/audit-event.tsx
 #: src/routes/_shell.settings.audit.tsx
 msgid "Event details"
@@ -7291,6 +7868,10 @@ msgstr "Ereignisdetails"
 msgid "Event ID"
 msgstr "Ereignis-ID"
 
+#: src/inbox/draft/words.ts
+msgid "Event name"
+msgstr "Name des Termins"
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Event type"
 msgstr "Ereignistyp"
@@ -7298,6 +7879,10 @@ msgstr "Ereignistyp"
 #: src/settings/event-source-activity.tsx
 msgid "Event type of a test event"
 msgstr "Ereignistyp eines Testereignisses"
+
+#: src/inbox/draft/words.ts
+msgid "Event updated"
+msgstr "Termin aktualisiert"
 
 #: src/activity/audit-log.tsx
 #: src/routes/_shell.settings.audit.tsx
@@ -7348,9 +7933,17 @@ msgstr "Jede Zustellung wird damit signiert, sodass der Empfänger erkennt, dass
 msgid "Every event is chained to the one before it, so an event removed or changed later shows as a break in the chain."
 msgstr "Jedes Ereignis ist mit dem vorherigen verkettet, sodass ein später entferntes oder geändertes Ereignis als Bruch in der Kette sichtbar wird."
 
+#: src/inbox/lab/basis-done.tsx
+msgid "Every finished mark in the inbox: the list's rows, a card's finished head and a sent reply. A solid disc in the page's ink with the check knocked out, drawn in once on Damsko's swap."
+msgstr "Jede Erledigt-Markierung im Posteingang: die Zeilen der Liste, der Kopf einer erledigten Karte und eine gesendete Antwort. Eine volle Scheibe in der Tinte der Seite, das Häkchen ausgespart, einmal eingeblendet mit Damskos swap."
+
 #: src/agents/agent-templates.ts
 msgid "Every Friday"
 msgstr "Jeden Freitag"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "Every hover card on the day, open in light and dark, with its trigger to rest on. One standard: a muted count or kind over the thing's name, rows at one height, at most one quiet way out."
+msgstr "Jede Hover-Karte des Tages, offen in hell und dunkel, mit ihrem Auslöser zum Darüberfahren. Ein Standard: eine gedämpfte Anzahl oder Art über dem Namen, Zeilen in einer Höhe, höchstens ein ruhiger Weg hinaus."
 
 #: src/settings/interview-links.tsx
 msgid "Every invitation was delivered."
@@ -7579,6 +8172,10 @@ msgstr "Alles, was Grasp über {company} gelernt hat, jede Tatsache zurückverfo
 msgid "Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI."
 msgstr "Alles, was ich tue – Dokumente lesen, Interviews führen und den Plan erstellen – läuft über KI."
 
+#: src/inbox/lab/stream.tsx
+msgid "Everything is done for today."
+msgstr "Für heute ist alles erledigt."
+
 #: src/connections/connection-audience.tsx
 msgid "Everything the Brain kept from it is erased for good, and nobody may use it from now on. This can't be undone. To open it again, choose who may use it once the erasure is done."
 msgstr "Alles, was das Brain daraus gespeichert hat, wird endgültig gelöscht, und ab jetzt darf niemand die Verbindung nutzen. Das lässt sich nicht rückgängig machen. Um sie wieder zu öffnen, wählen Sie nach dem Löschen, wer sie nutzen darf."
@@ -7698,6 +8295,10 @@ msgctxt "thinking effort"
 msgid "Extra high"
 msgstr "Sehr hoch"
 
+#: src/inbox/lab/basis-budget.tsx
+msgid "Face or mark 24px (Avatar xs, BrandIcon xs)"
+msgstr "Gesicht oder Zeichen 24px (Avatar xs, BrandIcon xs)"
+
 #: src/inbox/inbox-page.tsx
 msgid "Facts"
 msgstr "Fakten"
@@ -7712,6 +8313,7 @@ msgctxt "a step's state"
 msgid "failed"
 msgstr "fehlgeschlagen"
 
+#: src/inbox/lab/draft-parity.tsx
 #: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/ai-providers.tsx
@@ -7886,6 +8488,10 @@ msgstr "Geben Sie {label} ein."
 msgid "Fill this in."
 msgstr "Bitte ausfüllen."
 
+#: src/inbox/lab/basis-done.tsx
+msgid "Filled"
+msgstr "Gefüllt"
+
 #: src/frame/ui-words.tsx
 msgctxt "a tree's filter field"
 msgid "Filter"
@@ -8032,6 +8638,16 @@ msgstr "Ein Problem wird behoben…"
 #: src/frame/panels/head.tsx
 msgid "Float over the page"
 msgstr "Über der Seite schweben lassen"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "folds a card to its head"
+msgid "Fold"
+msgstr "Einklappen"
+
+#: src/inbox/lab/clean.tsx
+msgctxt "folds a card to one line"
+msgid "Fold {title}"
+msgstr "{title} einklappen"
 
 #: src/projects/project-dialog.tsx
 msgid "Folder"
@@ -8199,6 +8815,12 @@ msgstr "Hat einen neuen Sicherheitshinweis zu genehmigten Paketen gefunden"
 msgid "Found in {source}"
 msgstr "Gefunden in {source}"
 
+#: src/inbox/day-words.ts
+#: src/inbox/inbox-page.tsx
+msgctxt "inbox layout: the board that tests the cards' foundation"
+msgid "Foundations"
+msgstr "Grundlagen"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
@@ -8241,6 +8863,10 @@ msgstr "Aus einem Upload, Version {version}"
 #: src/onboarding/place-picker.tsx
 msgid "From Google Drive. I read only the files you add."
 msgstr "Aus Google Drive. Ich lese nur die Dateien, die Sie hinzufügen."
+
+#: src/inbox/inbox-page.tsx
+msgid "From Grasp"
+msgstr "Von Grasp"
 
 #: src/brain/memories-page.tsx
 msgid "From how a team works, version {version}"
@@ -8389,9 +9015,49 @@ msgstr "Geben Sie dies dem Absender"
 msgid "Given up {date}"
 msgstr "Aufgegeben am {date}"
 
+#: src/inbox/lab/rich.tsx
+msgid "Gmail didn't take it."
+msgstr "Gmail hat sie nicht angenommen."
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Gmail is still being read into your Brain. The message itself shows here once it is in."
+msgstr "Gmail wird noch in Ihr Brain gelesen. Die Nachricht selbst erscheint hier, sobald sie da ist."
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Gmail isn't connected"
+msgstr "Gmail ist nicht verbunden"
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Gmail, compact: subject, sender, when."
+msgstr "Gmail, kompakt: Betreff, Absender, wann."
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Gmail, connected but not synced yet."
+msgstr "Gmail, verbunden, aber noch nicht synchronisiert."
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Gmail, connected: a reading preview."
+msgstr "Gmail, verbunden: eine Lesevorschau."
+
 #: src/connections/native-descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar und Dateien in Google Drive."
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Gmail, not connected: what you'd see, and the way to connect."
+msgstr "Gmail, nicht verbunden: was Sie sähen, und der Weg zur Verbindung."
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Gmail, the thread as a timeline."
+msgstr "Gmail, der Verlauf als Zeitleiste."
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Gmail, with Grasp's line on why it matters on top."
+msgstr "Gmail, oben mit Grasps Zeile, warum es zählt."
+
+#: src/inbox/day-card.tsx
+msgid "Go through them"
+msgstr "Durchgehen"
 
 #: src/chat/composer.tsx
 #: src/chat/connect-ai-provider.tsx
@@ -8427,6 +9093,45 @@ msgstr "Ziele"
 msgid "Good"
 msgstr "Gut"
 
+#: src/inbox/inbox-page.tsx
+msgid "Good afternoon"
+msgstr "Guten Tag"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "the day's greeting, before the name"
+msgid "Good afternoon"
+msgstr "Guten Tag"
+
+#: src/inbox/inbox-page.tsx
+msgid "Good afternoon, {first}"
+msgstr "Guten Tag, {first}"
+
+#: src/inbox/inbox-page.tsx
+msgid "Good evening"
+msgstr "Guten Abend"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "the day's greeting, before the name"
+msgid "Good evening"
+msgstr "Guten Abend"
+
+#: src/inbox/inbox-page.tsx
+msgid "Good evening, {first}"
+msgstr "Guten Abend, {first}"
+
+#: src/inbox/inbox-page.tsx
+msgid "Good morning"
+msgstr "Guten Morgen"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "the day's greeting, before the name"
+msgid "Good morning"
+msgstr "Guten Morgen"
+
+#: src/inbox/inbox-page.tsx
+msgid "Good morning, {first}"
+msgstr "Guten Morgen, {first}"
+
 #: src/onboarding/leads-step.tsx
 msgid "Good, I’ll start with the leads you selected."
 msgstr "Gut, ich fange bei den Teamleitungen an, die du markiert hast."
@@ -8438,6 +9143,15 @@ msgstr "Gut, verbinden wir es."
 #: src/onboarding/company-step.tsx
 msgid "Good, now I have a clear picture of who works where."
 msgstr "Gut, jetzt habe ich einen klaren Überblick, wer wo arbeitet."
+
+#: src/inbox/lab/stream.tsx
+msgctxt "the product's name, as Google calls it in this language"
+msgid "Google Calendar"
+msgstr "Google Kalender"
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Google Calendar: the event in its day."
+msgstr "Google Kalender: der Termin in seinem Tag."
 
 #: src/onboarding/document-visitors.tsx
 msgid "Got a checklist? Toss it in!"
@@ -8454,6 +9168,10 @@ msgstr "Verstanden, mit ihnen fange ich an."
 #: src/interview/start.tsx
 msgid "Got it."
 msgstr "Alles klar."
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Granola: the note, its date, its key points."
+msgstr "Granola: die Notiz, ihr Datum, die Kernpunkte."
 
 #: src/chat/connection-requests.tsx
 msgid "Grant"
@@ -8955,6 +9673,10 @@ msgstr "Das Grasp-Team kann sich als Admin anmelden, um bei Einrichtung und Supp
 msgid "Grasp's team can't sign in."
 msgstr "Das Grasp-Team kann sich nicht anmelden."
 
+#: src/inbox/lab/draft-parity.tsx
+msgid "grasplabs/ui's own Draft examples, with their data, drawn by our port: each panel stands beside its reference in their handover. Compare state by state."
+msgstr "Die eigenen Draft-Beispiele von grasplabs/ui, mit ihren Daten, von unserem Port gezeichnet: Jedes Feld steht neben seiner Referenz in ihrer Übergabe. Vergleichen Sie Zustand für Zustand."
+
 #: src/interview/rating.tsx
 msgid "Great"
 msgstr "Sehr gut"
@@ -8989,6 +9711,10 @@ msgstr "Gastkonten können sich hier nicht anmelden. Melden Sie sich mit Ihrem A
 #: src/error-words.ts
 msgid "Guests sign in with a code sent by email, and Grasp sends no email here, so nobody can be invited as a guest."
 msgstr "Gäste melden sich mit einem Code an, der per E-Mail kommt, und Grasp versendet hier keine E-Mails. Deshalb kann niemand als Gast eingeladen werden."
+
+#: src/inbox/lab/basis-rows.tsx
+msgid "Guides: blue the picture's middle, green the words' middle, amber the first line's cap height, red its baseline."
+msgstr "Hilfslinien: blau die Mitte des Bildes, grün die Mitte der Wörter, bernstein die Versalhöhe der ersten Zeile, rot ihre Grundlinie."
 
 #: src/activity/audit-words.ts
 msgid "Had the Brain forget a record"
@@ -9042,6 +9768,19 @@ msgstr "Header-Name"
 #: src/agents/agent-templates.ts
 msgid "Help desk"
 msgstr "Helpdesk"
+
+#: src/inbox/day-card.tsx
+msgid "Help me decide what waits on me: {label}"
+msgstr "Hilf mir bei dem, was auf mich wartet: {label}"
+
+#. placeholder {0}: item.title
+#: src/inbox/day-card.tsx
+msgid "Help me decide: {0}"
+msgstr "Hilf mir bei der Entscheidung: {0}"
+
+#: src/inbox/lab/rich.tsx
+msgid "Help me prepare for {title}: what to bring, and what each person still waits on."
+msgstr "Helfen Sie mir, mich auf {title} vorzubereiten: was ich mitbringe und worauf jede Person noch wartet."
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -9142,6 +9881,11 @@ msgctxt "thinking effort"
 msgid "High"
 msgstr "Hoch"
 
+#: src/inbox/lab/stream.tsx
+msgctxt "a card's detail"
+msgid "High priority"
+msgstr "Hohe Priorität"
+
 #: src/apps/field-editor.tsx
 msgid "Highest"
 msgstr "Höchstwert"
@@ -9184,6 +9928,10 @@ msgstr "Stunden pro Woche von Hand: {hours}."
 #: src/brain/thinking/work-hours.tsx
 msgid "Hours not known yet"
 msgstr "Stunden noch nicht bekannt"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "Hovers"
+msgstr "Hover-Karten"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -9313,9 +10061,17 @@ msgstr "HTTP-Verbindungen"
 msgid "https:// and a public host name, with nothing after it."
 msgstr "https:// und ein öffentlicher Hostname, ohne etwas danach."
 
+#: src/inbox/lab/basis-pills.tsx
+msgid "Hue on tint: key and value in the hue, the value stronger."
+msgstr "Farbe auf Ton: Schlüssel und Wert in der Farbe, der Wert kräftiger."
+
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "Diesen Tag kann ich nicht planen. Geben Sie einen wie {example} ein, vom {earliest} bis zum {latest}."
+
+#: src/inbox/lab/stream.tsx
+msgid "I checked {checked}."
+msgstr "Ich habe {checked} geprüft."
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
@@ -9382,6 +10138,10 @@ msgstr "Ich bin bereit"
 #: src/projects/project-dialog.tsx
 msgid "Icon"
 msgstr "Symbol"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "Icon buttons name themselves; a card's title says where it opens."
+msgstr "Icon-Buttons nennen sich selbst; der Titel einer Karte sagt, wo er öffnet."
 
 #: src/people/people-apart.ts
 msgid "ID …{end}"
@@ -9493,6 +10253,22 @@ msgstr "In Dokumenten von {teams}"
 msgid "In a chat"
 msgstr "In einem Chat"
 
+#: src/inbox/lab/basis-stacks.tsx
+msgid "In a row: the stack at its end, the words first."
+msgstr "In einer Zeile: der Stapel am Ende, die Wörter zuerst."
+
+#: src/inbox/lab/basis-stacks.tsx
+msgid "In a row: the stack at its start."
+msgstr "In einer Zeile: der Stapel am Anfang."
+
+#: src/inbox/lab/stream.tsx
+msgid "In an hour"
+msgstr "In einer Stunde"
+
+#: src/inbox/day-card.tsx
+msgid "In figures"
+msgstr "In Zahlen"
+
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
 msgstr "Nur in einem Chat, für {requester}"
@@ -9505,6 +10281,15 @@ msgstr "Anstelle von: {replaced}"
 #: src/settings/erasures.tsx
 msgid "In progress"
 msgstr "Läuft"
+
+#: src/inbox/lab/tools.tsx
+msgctxt "an issue's status"
+msgid "In progress"
+msgstr "In Arbeit"
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "In rows"
+msgstr "In Zeilen"
 
 #: src/brain/brain-section.tsx
 #: src/brain/brain.ts
@@ -9526,6 +10311,10 @@ msgstr "In der Zeitzone des Unternehmens"
 #: src/chat/connection-requests.tsx
 msgid "In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm."
 msgstr "Nur in diesem Chat, bis Sie ihn löschen. Was es sendet oder ändert, wartet weiterhin auf Ihre Bestätigung."
+
+#: src/inbox/lab/basis-hovers.tsx
+msgid "In this thread"
+msgstr "In diesem Verlauf"
 
 #: src/brain/brain.ts
 msgctxt "note property: the drawn version of this workflow on the Workflows page"
@@ -9586,6 +10375,10 @@ msgstr "Info"
 msgid "Ink"
 msgstr "Tinte"
 
+#: src/inbox/lab/basis-pills.tsx
+msgid "Ink on tint: the words in the text's colour on the hue's tint."
+msgstr "Tinte auf Ton: die Wörter in der Textfarbe auf dem Farbton."
+
 #: src/frame/ui-words.tsx
 msgctxt "a model's tokens"
 msgid "Input"
@@ -9600,6 +10393,10 @@ msgstr "Eingabe"
 #: src/workflows/start-run.tsx
 msgid "Input, as JSON"
 msgstr "Eingabe, als JSON"
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "Inset panel"
+msgstr "Eingelassenes Feld"
 
 #: src/activity/audit-words.ts
 msgid "Installed Grasp's skills with a release"
@@ -10167,6 +10964,19 @@ msgstr "Seine allerbeste Arbeit, und am langsamsten."
 msgid "Its work"
 msgstr "Die Arbeit"
 
+#: src/inbox/lab/basis-budget.tsx
+#: src/inbox/lab/rich.tsx
+#: src/inbox/lab/sources.tsx
+#: src/inbox/lab/stream.tsx
+#: src/inbox/lab/tools.tsx
+msgctxt "joins a video meeting"
+msgid "Join"
+msgstr "Teilnehmen"
+
+#: src/inbox/lab/stream.tsx
+msgid "Join the supplier review at {supplierClock}"
+msgstr "Nehmen Sie um {supplierClock} am Lieferanten-Review teil"
+
 #: src/activity/audit-words.ts
 msgid "Joined from the directory, writing to Stephen"
 msgstr "Über das Verzeichnis beigetreten, beim Schreiben an Stephen"
@@ -10174,6 +10984,10 @@ msgstr "Über das Verzeichnis beigetreten, beim Schreiben an Stephen"
 #: src/activity/audit-words.ts
 msgid "Joined through an invitation"
 msgstr "Ist über eine Einladung beigetreten"
+
+#: src/inbox/lab/rich.tsx
+msgid "Joost asked for it by Thursday."
+msgstr "Joost möchte es bis Donnerstag."
 
 #: src/activity/audit-log.tsx
 msgid "JSON"
@@ -10327,6 +11141,10 @@ msgstr "Schlüssel …{last} · {region}"
 msgid "Keyboard shortcuts"
 msgstr "Tastenkürzel"
 
+#: src/inbox/lab/stream.tsx
+msgid "Kick off onboarding for Noord Freight"
+msgstr "Starten Sie das Onboarding für Noord Freight"
+
 #: src/apps/resource-bindings.tsx
 #: src/brain/memories-page.tsx
 #: src/routes/_shell.brain.$noteId.tsx
@@ -10382,6 +11200,10 @@ msgctxt "chats from the past week"
 msgid "Last 7 days"
 msgstr "Letzte 7 Tage"
 
+#: src/inbox/lab/basis-hovers.tsx
+msgid "Last activity"
+msgstr "Letzte Aktivität"
+
 #: src/settings/audit-chain.tsx
 msgid "Last check"
 msgstr "Letzte Prüfung"
@@ -10401,6 +11223,10 @@ msgstr "Zuletzt gehört"
 #: src/brain/brain-article/kern.tsx
 msgid "Last heard {day}"
 msgstr "Zuletzt gehört {day}"
+
+#: src/inbox/lab/sources.tsx
+msgid "Last mail: {mail}"
+msgstr "Letzte Mail: {mail}"
 
 #: src/agents/agent-wakes.tsx
 msgid "Last ran {when}"
@@ -10448,6 +11274,11 @@ msgid "Lasting facts"
 msgstr "Bleibende Fakten"
 
 #: src/interview/start.tsx
+msgid "Later today"
+msgstr "Später heute"
+
+#: src/inbox/day-words.ts
+msgctxt "inbox: part of the day"
 msgid "Later today"
 msgstr "Später heute"
 
@@ -11177,6 +12008,10 @@ msgstr "Verwaltet Personen, Teams und Berechtigungen und kann alles, was ein Bui
 msgid "Mark as sent"
 msgstr "Als gesendet markieren"
 
+#: src/inbox/lab/stream.tsx
+msgid "Mark done"
+msgstr "Als erledigt markieren"
+
 #: src/settings/interview-links.tsx
 msgid "Mark selected as sent"
 msgstr "Auswahl als gesendet markieren"
@@ -11184,6 +12019,11 @@ msgstr "Auswahl als gesendet markieren"
 #: src/export/export-menu.tsx
 msgid "Markdown (.md)"
 msgstr "Markdown (.md)"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "a card's result"
+msgid "Marked done"
+msgstr "Als erledigt markiert"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -11202,6 +12042,11 @@ msgstr "Maximal"
 msgctxt "thinking effort"
 msgid "Max"
 msgstr "Maximal"
+
+#: src/inbox/lab/sources.tsx
+msgctxt "an invitation's answer"
+msgid "Maybe"
+msgstr "Vielleicht"
 
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
@@ -11267,9 +12112,30 @@ msgctxt "folder of the tools named in interviews"
 msgid "Mentioned"
 msgstr "Genannt"
 
+#: src/inbox/lab/stream.tsx
+msgctxt "a card's detail"
+msgid "Mentioned you"
+msgstr "Hat Sie erwähnt"
+
 #: src/frame/ui-words.tsx
 msgid "Mermaid diagram"
 msgstr "Mermaid-Diagramm"
+
+#: src/inbox/draft/words.ts
+#: src/inbox/lab/rich.tsx
+msgctxt "a chat message's words"
+msgid "Message"
+msgstr "Nachricht"
+
+#: src/inbox/draft/words.ts
+msgctxt "a draft's kind: a chat message"
+msgid "Message"
+msgstr "Nachricht"
+
+#: src/inbox/draft/words.ts
+msgctxt "an email's body"
+msgid "Message"
+msgstr "Nachricht"
 
 #: src/frame/ui-words.tsx
 msgid "Message actions"
@@ -11510,6 +12376,16 @@ msgstr "Höchstens Zeichen"
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
 msgstr "Meistens sind es die kleinen Dinge, die sich anhäufen und am Ende den größten Unterschied machen. Bis dahin gehört Grasp ganz dir."
 
+#: src/inbox/lab/basis-flows.tsx
+msgid "Move"
+msgstr "Verschieben"
+
+#: src/inbox/lab/rich.tsx
+#: src/inbox/lab/stream.tsx
+msgctxt "changes a meeting's time or guests"
+msgid "Move"
+msgstr "Verschieben"
+
 #: src/apps/field-editor.tsx
 #: src/settings/ai-providers.tsx
 msgid "Move {name} down"
@@ -11543,6 +12419,15 @@ msgstr "Bereich verschieben"
 #: src/activity/audit-words.ts
 msgid "Moved old entries out of the audit trail"
 msgstr "Alte Einträge aus dem Audit-Trail ausgelagert"
+
+#: src/inbox/lab/tools.tsx
+msgid "Moved to {label} in {app}"
+msgstr "In {app} auf {label} gesetzt"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "a card's result"
+msgid "Moved to In Progress"
+msgstr "Auf In Arbeit gesetzt"
 
 #: src/activity/pending.tsx
 msgid "Mutations and actions of {app}"
@@ -11723,6 +12608,11 @@ msgstr "Nie gestartet: {refusal}"
 msgid "New"
 msgstr "Neu"
 
+#: src/inbox/draft/words.ts
+msgctxt "a guest a change adds"
+msgid "New"
+msgstr "Neu"
+
 #: src/brain/learned-section.tsx
 msgctxt "an entity the Brain first saw in this version"
 msgid "New"
@@ -11806,6 +12696,11 @@ msgstr "Neuer"
 #: src/settings/event-sources.tsx
 msgid "Next"
 msgstr "Weiter"
+
+#: src/inbox/inbox-page.tsx
+msgctxt "inbox: what comes next"
+msgid "Next"
+msgstr "Als Nächstes"
 
 #: src/frame/ui-words.tsx
 msgctxt "the next question"
@@ -12133,6 +13028,10 @@ msgstr "Keine Modelle gefunden"
 msgid "No more can be written"
 msgstr "Mehr passt nicht hinein"
 
+#: src/inbox/lab/basis-clean.tsx
+msgid "No names (the face says who) and no bold: the subject as the row's title and the first line muted. Then the open reply three ways, to stand apart from the rows around it."
+msgstr "Keine Namen (das Gesicht sagt, wer) und kein Fett: der Betreff als Titel der Zeile, die erste Zeile gedämpft. Dann die offene Antwort auf drei Arten, abgesetzt von den Zeilen darum."
+
 #: src/settings/team-members-dialog.tsx
 msgid "No one by that name"
 msgstr "Niemand mit diesem Namen"
@@ -12185,6 +13084,10 @@ msgstr "Keine Ergebnisse"
 msgctxt "a search finds nothing"
 msgid "No results"
 msgstr "Keine Ergebnisse"
+
+#: src/inbox/lab/basis-clear.tsx
+msgid "No ring: every row ticked off."
+msgstr "Kein Ring: jede Zeile abgehakt."
 
 #: src/frame/ui-words.tsx
 msgid "No room left"
@@ -12481,6 +13384,10 @@ msgstr "Noch keiner: Ein Workflow startet auf ihre Events über den Tab „Ausl�
 msgid "None: its provider was removed."
 msgstr "Keines: Sein Anbieter wurde entfernt."
 
+#: src/inbox/lab/stream.tsx
+msgid "Noord Freight just signed. What should their first two weeks of onboarding look like, and who on our side needs to be involved?"
+msgstr "Noord Freight hat gerade unterschrieben. Wie sollten ihre ersten zwei Wochen Onboarding aussehen, und wer bei uns muss dabei sein?"
+
 #: src/frame/ui-words.tsx
 msgid "Not a kind of picture this takes."
 msgstr "Diese Art Bild wird nicht angenommen."
@@ -12506,6 +13413,11 @@ msgstr "Nicht erlaubt"
 #: src/settings/invitations.tsx
 msgid "not an email address"
 msgstr "keine E-Mail-Adresse"
+
+#: src/inbox/lab/sources.tsx
+msgctxt "an invitation's answer"
+msgid "Not answered"
+msgstr "Keine Antwort"
 
 #: src/brain/page-properties.tsx
 msgid "Not answered yet"
@@ -12668,6 +13580,10 @@ msgstr "Nicht geladen"
 msgid "Not made"
 msgstr "Nicht erstellt"
 
+#: src/inbox/lab/basis-rows.tsx
+msgid "Not measured"
+msgstr "Nicht gemessen"
+
 #: src/settings/chat-accounts.tsx
 msgid "Not mine"
 msgstr "Nicht meins"
@@ -12692,6 +13608,11 @@ msgstr "Nicht gelesen: erneut hinzufügen"
 #: src/onboarding/documents-step.tsx
 msgid "Not read: no connection"
 msgstr "Nicht gelesen: keine Verbindung"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "why a card did not help"
+msgid "Not relevant"
+msgstr "Nicht relevant"
 
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
@@ -12729,6 +13650,11 @@ msgstr "Noch nicht gespeichert. Neuer Versuch folgt."
 
 #: src/onboarding/campaign/campaign-asks.tsx
 #: src/settings/invitations.tsx
+msgid "Not sent"
+msgstr "Nicht gesendet"
+
+#: src/inbox/lab/rich.tsx
+msgctxt "a drafted reply failed"
 msgid "Not sent"
 msgstr "Nicht gesendet"
 
@@ -12814,6 +13740,11 @@ msgstr "Funktioniert nicht"
 msgctxt "a badge's dot"
 msgid "Note"
 msgstr "Hinweis"
+
+#: src/inbox/draft/words.ts
+msgctxt "a task's note"
+msgid "Note"
+msgstr "Notiz"
 
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
@@ -12994,6 +13925,7 @@ msgid "Nothing uses them until you approve. Known malware is always refused."
 msgstr "Nichts nutzt sie, bis du sie genehmigst. Bekannte Schadsoftware wird immer abgelehnt."
 
 #: src/inbox/inbox-page.tsx
+#: src/inbox/lab/basis-clear.tsx
 msgid "Nothing waits for you"
 msgstr "Nichts wartet auf Sie"
 
@@ -13045,11 +13977,17 @@ msgid "now"
 msgstr "jetzt"
 
 #: src/drafts/draft-history.tsx
+#: src/inbox/lab/basis-clear.tsx
 msgid "Now"
 msgstr "Jetzt"
 
 #: src/workflows/workflow-rows.tsx
 msgctxt "how a workflow stands now"
+msgid "Now"
+msgstr "Jetzt"
+
+#: src/inbox/day-words.ts
+msgctxt "inbox: what needs the person first"
 msgid "Now"
 msgstr "Jetzt"
 
@@ -13124,6 +14062,10 @@ msgstr "Angeboten am {since}"
 #: src/agents/agent-share.tsx
 msgid "Offered to the company"
 msgstr "Dem Unternehmen angeboten"
+
+#: src/inbox/lab/basis-rows.tsx
+msgid "Offset {offset} px"
+msgstr "Abweichung {offset} px"
 
 #: src/inbox/report-view.tsx
 msgid "Often corrected"
@@ -13273,9 +14215,19 @@ msgstr "Neue Mitarbeitende einarbeiten"
 msgid "Onboard a new hire: laptop, accounts and a first-week plan."
 msgstr "Neue Mitarbeitende einarbeiten: Laptop, Konten und ein Plan für die erste Woche."
 
+#: src/inbox/lab/basis-budget.tsx
+#: src/inbox/lab/basis-rows.tsx
+#: src/inbox/lab/rich.tsx
+msgid "Onboarding"
+msgstr "Onboarding"
+
 #: src/settings/erasures.tsx
 msgid "Onboarding interview"
 msgstr "Onboarding-Interview"
+
+#: src/inbox/lab/rich.tsx
+msgid "Onboarding moved to {step} in Attio."
+msgstr "Das Onboarding steht in Attio jetzt bei {step}."
 
 #: src/onboarding/plan-story.tsx
 msgid "Once Grasp’s team has planned the day with you, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
@@ -13285,9 +14237,38 @@ msgstr "Sobald das Grasp-Team den Tag mit dir geplant hat, sind zuerst die Teaml
 msgid "Once it has a version, it can be copied."
 msgstr "Sobald sie eine Version hat, kann sie kopiert werden."
 
+#: src/inbox/day-words.ts
+msgctxt "inbox layout"
+msgid "One at a time"
+msgstr "Eins nach dem anderen"
+
 #: src/agents/agent-templates.ts
 msgid "One briefing per meeting, starting with its time and title."
 msgstr "Ein Briefing pro Meeting, beginnend mit Uhrzeit und Titel."
+
+#: src/inbox/inbox-page.tsx
+msgid "One card crafted five ways, each with the same three cards. Rest on a pill, a time, a figure or a face to see more. Choose one, and it goes everywhere."
+msgstr "Eine Karte, auf fünf Arten gestaltet, jede mit denselben drei Karten. Bewegen Sie den Zeiger auf ein Etikett, eine Uhrzeit, eine Zahl oder ein Gesicht, um mehr zu sehen. Wählen Sie eine, und sie gilt überall."
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "One chip at the head; nothing else is a pill."
+msgstr "Ein Etikett im Kopf; sonst ist nichts ein Etikett."
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "One group of pills, under the title; the rest as words."
+msgstr "Eine Gruppe Etiketten, unter dem Titel; der Rest als Text."
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "One group, under the title"
+msgstr "Eine Gruppe, unter dem Titel"
+
+#: src/inbox/lab/basis-stacks.tsx
+msgid "One item read from several sources, its marks stacked. Each at 24px (rows) and 32px (where it leads)."
+msgstr "Ein Eintrag aus mehreren Quellen, die Zeichen gestapelt. Jeweils in 24px (Zeilen) und 32px (wo es vorne steht)."
+
+#: src/inbox/lab/basis-stacks.tsx
+msgid "One lead source at full size, the rest small beside it."
+msgstr "Eine Hauptquelle in voller Größe, der Rest klein daneben."
 
 #: src/agents/agent-templates.ts
 msgid "One message that starts with \"Leads to follow up:\", then a line per draft: name, company, days quiet."
@@ -13317,9 +14298,17 @@ msgstr "eine ihrer Optionen"
 msgid "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
 msgstr "Eines dieser Code-Pakete ist als schädlich bekannt, daher blockiert Grasp es. Bitten Sie Grasp im Chat, es ohne dieses Paket zu bauen."
 
+#: src/inbox/lab/basis-pills.tsx
+msgid "One pill split by a divider: key, then value."
+msgstr "Ein Etikett mit Trennlinie: Schlüssel, dann Wert."
+
 #: src/agents/agent-brief.ts
 msgid "One short message: what you found first, then what you suggest."
 msgstr "Eine kurze Nachricht: zuerst, was Sie gefunden haben, dann, was Sie vorschlagen."
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "One size: 22px, a 12px mark or a 16px face"
+msgstr "Eine Größe: 22px, ein Zeichen von 12px oder ein Gesicht von 16px"
 
 #: src/chat/connection-requests.tsx
 msgid "Only"
@@ -13530,9 +14519,19 @@ msgctxt "open a workflow's builder tool"
 msgid "Open"
 msgstr "Öffnen"
 
+#: src/inbox/lab/stream.tsx
+msgctxt "opens a small card whole"
+msgid "Open"
+msgstr "Öffnen"
+
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "{name} öffnen"
+
+#: src/inbox/lab/clean.tsx
+msgctxt "opens a small card whole"
+msgid "Open {title}"
+msgstr "{title} öffnen"
 
 #: src/workflows/workflow-page.tsx
 msgctxt "open a workflow's builder tool"
@@ -13569,9 +14568,35 @@ msgstr "Dateien und Apps öffnen"
 msgid "Open full page"
 msgstr "Als ganze Seite öffnen"
 
+#: src/inbox/lab/basis-hovers.tsx
+#: src/inbox/lab/sources.tsx
+#: src/inbox/lab/tools.tsx
+msgid "Open in {app}"
+msgstr "In {app} öffnen"
+
+#: src/inbox/lab/stream.tsx
+msgid "Open in {tool}"
+msgstr "In {tool} öffnen"
+
 #: src/apps/preview-controls.tsx
 msgid "Open in a new tab"
 msgstr "In neuem Tab öffnen"
+
+#: src/inbox/lab/sources.tsx
+msgid "Open in Attio"
+msgstr "In Attio öffnen"
+
+#: src/inbox/draft/words.ts
+msgid "Open in calendar"
+msgstr "Im Kalender öffnen"
+
+#: src/inbox/lab/sources.tsx
+msgid "Open in Google Calendar"
+msgstr "In Google Kalender öffnen"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "Open in Google Drive"
+msgstr "In Google Drive öffnen"
 
 #: src/agents/agent-templates.ts
 msgid "Open invoices in the accounting system, with their due dates."
@@ -13646,6 +14671,14 @@ msgstr "Offen bis"
 #: src/brain/sources-page.tsx
 msgid "Open version {version}"
 msgstr "Version {version} öffnen"
+
+#: src/inbox/lab/basis-clean.tsx
+msgid "Open: flat on the panel, with room above and below."
+msgstr "Offen: flach im Feld, mit Raum darüber und darunter."
+
+#: src/inbox/lab/basis-clean.tsx
+msgid "Open: flat, the other rows dimmed."
+msgstr "Offen: flach, die anderen Zeilen gedimmt."
 
 #: src/settings/ai-providers.tsx
 msgid "OpenAI-compatible endpoint"
@@ -13808,6 +14841,14 @@ msgstr "Sonst"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Unser erstes Gespräch ist gelöscht. Ich entferne noch die restlichen Daten – das schließe ich automatisch ab."
 
+#: src/inbox/lab/basis-done.tsx
+msgid "Our green button"
+msgstr "Unser grüner Button"
+
+#: src/inbox/lab/basis-done.tsx
+msgid "Outlined"
+msgstr "Umrandet"
+
 #: src/connections/native-descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "Outlook-E-Mails und -Kalender sowie Dateien in OneDrive und SharePoint."
@@ -13842,6 +14883,18 @@ msgstr "Außerhalb von Grasp"
 msgid "Over"
 msgstr "Vorbei"
 
+#: src/inbox/lab/basis-stacks.tsx
+msgid "Overlap 4px, a ring of the card's ground between."
+msgstr "Überlappung 4px, ein Ring in der Kartenfarbe dazwischen."
+
+#: src/inbox/lab/basis-stacks.tsx
+msgid "Overlap 6px."
+msgstr "Überlappung 6px."
+
+#: src/inbox/lab/basis-stacks.tsx
+msgid "Overlap 8px: a third of the small tile."
+msgstr "Überlappung 8px: ein Drittel der kleinen Kachel."
+
 #: src/projects/project-view.tsx
 msgid "Overview"
 msgstr "Übersicht"
@@ -13862,6 +14915,7 @@ msgstr "Verantwortlich: jemand anderes"
 msgid "Owned by you"
 msgstr "Sie sind verantwortlich"
 
+#: src/inbox/lab/basis-hovers.tsx
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Owner"
@@ -14144,6 +15198,11 @@ msgctxt "a kind of thing the Brain remembers"
 msgid "People"
 msgstr "Personen"
 
+#: src/inbox/draft/words.ts
+msgctxt "an event's guests"
+msgid "People"
+msgstr "Personen"
+
 #: src/brain/brain-source-contents.tsx
 msgctxt "column: how many people"
 msgid "People"
@@ -14156,6 +15215,10 @@ msgstr "Diese können Menschen starten, indem sie ihn fragen. Der Inhaber eines 
 #: src/settings/teams.tsx
 msgid "People in {name}"
 msgstr "Personen in {name}"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "People in a meeting"
+msgstr "Personen in einem Meeting"
 
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
@@ -14172,6 +15235,22 @@ msgstr "Man meldet sich beim Server an"
 #: src/settings/team-members-dialog.tsx
 msgid "People to tick"
 msgstr "Personen zum Ankreuzen"
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "People: faces only, no words; their names on rest."
+msgstr "Personen: nur Gesichter, keine Wörter; die Namen beim Zeigen."
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "People: six, three faces and +N in the group."
+msgstr "Personen: sechs, drei Gesichter und +N in der Gruppe."
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "People: three faces, the first name and the rest counted."
+msgstr "Personen: drei Gesichter, der erste Name und der Rest gezählt."
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "People: two faces and both first names."
+msgstr "Personen: zwei Gesichter und beide Vornamen."
 
 #: src/agents/own-agents-admin.tsx
 #: src/routes/_shell.settings.workspace.tsx
@@ -14264,6 +15343,10 @@ msgstr "Wählen Sie die drei wichtigsten Dinge und sagen Sie, warum."
 msgid "Pick the three things that matter most."
 msgstr "Wählen Sie die drei wichtigsten Dinge."
 
+#: src/inbox/lab/stream.tsx
+msgid "Pick up GRA-214: {subject}"
+msgstr "Übernehmen Sie GRA-214: {subject}"
+
 #: src/agents/setup/abilities-step.tsx
 msgid "Pick what it may do. You can change this later."
 msgstr "Wählen Sie, was er darf. Sie können das später ändern."
@@ -14281,6 +15364,27 @@ msgstr "Im Chat gewählt"
 msgid "Picked up {name}, position {position} of {total}."
 msgstr "{name} aufgenommen, Position {position} von {total}."
 
+#: src/inbox/lab/basis-budget.tsx
+msgid "Pills"
+msgstr "Etiketten"
+
+#: src/inbox/lab/pills-compare.tsx
+msgctxt "the board's section on pills"
+msgid "Pills"
+msgstr "Etiketten"
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "Pills of more than one colour, pills that answer a pointer, the contrast of their words, and people as one pill. Each in light and in dark."
+msgstr "Etiketten mit mehr als einer Farbe, Etiketten, die auf den Zeiger reagieren, der Kontrast ihrer Wörter und Personen als ein Etikett. Jeweils hell und dunkel."
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "Pills per card"
+msgstr "Etiketten pro Karte"
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "Pills wherever there is data."
+msgstr "Etiketten überall, wo es Daten gibt."
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Am Ende anheften"
@@ -14292,6 +15396,11 @@ msgstr "Am Anfang anheften"
 #: src/settings/backdrop-settings.tsx
 msgid "Pixel sand"
 msgstr "Pixelsand"
+
+#: src/inbox/draft/words.ts
+msgctxt "where an event is"
+msgid "Place"
+msgstr "Ort"
 
 #: src/apps/release-controls.tsx
 msgid "Place a legal hold"
@@ -14363,6 +15472,15 @@ msgctxt "where a sound is at"
 msgid "Position"
 msgstr "Position"
 
+#: src/inbox/lab/stream.tsx
+msgid "Post message"
+msgstr "Nachricht posten"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "a card's result"
+msgid "Posted in #finance"
+msgstr "In #finance gepostet"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Prague"
@@ -14372,6 +15490,18 @@ msgstr "Prag"
 msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Vorliebe"
+
+#: src/inbox/lab/stream.tsx
+msgid "Prepare for the Van Dijk renewal at {clock}"
+msgstr "Bereiten Sie sich auf die Van-Dijk-Verlängerung um {clock} vor"
+
+#: src/inbox/lab/stream.tsx
+msgid "Prepare me for the supplier review at {supplierClock}: who is joining, what is open with each supplier, and what I should push for."
+msgstr "Bereite mich auf das Lieferanten-Review um {supplierClock} vor: wer dabei ist, was bei jedem Lieferanten offen ist und worauf ich drängen sollte."
+
+#: src/inbox/lab/stream.tsx
+msgid "Prepare me for the Van Dijk renewal at {clock}: where the deal stands, what Finance and Thomas asked, and a pricing position I can defend in two sentences."
+msgstr "Bereite mich auf die Van-Dijk-Verlängerung um {clock} vor: wo der Deal steht, was Finance und Thomas gefragt haben und eine Preisposition, die ich in zwei Sätzen verteidigen kann."
 
 #: src/agents/agent-templates.ts
 msgid "Prepare meetings"
@@ -14816,6 +15946,10 @@ msgstr "Hat die Nutzdaten eines Webhook-Ereignisses gelesen"
 msgid "Read the whole document."
 msgstr "Lesen Sie das ganze Dokument."
 
+#: src/inbox/lab/draft-parity.tsx
+msgid "Read the whole email first"
+msgstr "Lesen Sie zuerst die ganze E-Mail"
+
 #: src/settings/stephen-settings.tsx
 msgid "Read their own"
 msgstr "Das Eigene lesen"
@@ -14893,6 +16027,10 @@ msgstr "Liest die Personen deiner Organisation: Namen, E-Mail-Adressen und Teams
 #: src/connections/app/words.ts
 msgid "Reads, and asks before each change"
 msgstr "Liest und fragt vor jeder Änderung"
+
+#: src/inbox/lab/draft-parity.tsx
+msgid "Ready"
+msgstr "Bereit"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Ready right away, nothing to configure."
@@ -15056,6 +16194,10 @@ msgstr "{team} erinnern"
 msgid "Remind me"
 msgstr "Erinnere mich"
 
+#: src/inbox/lab/stream.tsx
+msgid "Remind me later"
+msgstr "Später erinnern"
+
 #: src/settings/interview-teams.tsx
 msgid "Reminded today"
 msgstr "Heute erinnert"
@@ -15106,6 +16248,7 @@ msgstr "{model} aus den Favoriten entfernen"
 #: src/activity/audit-event.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
+#: src/inbox/draft/words.ts
 #: src/onboarding/document-shelf.tsx
 msgid "Remove {name}"
 msgstr "{name} entfernen"
@@ -15217,6 +16360,11 @@ msgctxt "a changed line"
 msgid "Removed"
 msgstr "Entfernt"
 
+#: src/inbox/draft/words.ts
+msgctxt "a guest a change takes off"
+msgid "Removed"
+msgstr "Entfernt"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Removed {date}"
 msgstr "Entfernt am {date}"
@@ -15304,6 +16452,11 @@ msgctxt "what the Brain remembers about something"
 msgid "Renewal date"
 msgstr "Verlängerungsdatum"
 
+#: src/inbox/lab/stream.tsx
+msgctxt "opens a finished card again"
+msgid "Reopen"
+msgstr "Wieder öffnen"
+
 #: src/frame/ui-words.tsx
 msgctxt "a saved key"
 msgid "Replace"
@@ -15330,6 +16483,20 @@ msgstr "Eine Paketanfrage ersetzt"
 msgid "Replaced an AI provider's key"
 msgstr "Den Schlüssel eines KI-Anbieters ersetzt"
 
+#: src/inbox/draft/words.ts
+msgctxt "a draft's kind: a reply in a thread"
+msgid "Reply"
+msgstr "Antwort"
+
+#: src/inbox/draft/words.ts
+msgid "Reply sent"
+msgstr "Antwort gesendet"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "a card's result"
+msgid "Reply sent"
+msgstr "Antwort gesendet"
+
 #: src/inbox/report-row.tsx
 msgid "Report · {day}"
 msgstr "Bericht · {day}"
@@ -15354,6 +16521,12 @@ msgstr "Eine App anfragen"
 #: src/routes/_shell.connectors.index.tsx
 msgid "Request app"
 msgstr "App anfragen"
+
+#: src/inbox/lab/basis-flows.tsx
+#: src/inbox/lab/stream.tsx
+#: src/inbox/lab/tools.tsx
+msgid "Request changes"
+msgstr "Änderungen anfordern"
 
 #: src/onboarding/sources-step.tsx
 msgid "requested"
@@ -15459,10 +16632,27 @@ msgctxt "what the Brain remembers about something"
 msgid "Responsibility"
 msgstr "Verantwortung"
 
+#: src/inbox/lab/basis-peeks.tsx
+msgid "Rest on it"
+msgstr "Darüberfahren"
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "Rest on it: the neutral pill takes the hue's tint."
+msgstr "Zeigen Sie darauf: das neutrale Etikett nimmt den Farbton an."
+
+#: src/inbox/lab/basis-pills.tsx
+msgid "Rest on it: the tint turns to the next tone (done to neutral)."
+msgstr "Zeigen Sie darauf: der Ton wechselt zum nächsten (erledigt zu neutral)."
+
 #: src/apps/app-settings.tsx
 #: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
 #: src/drafts/draft-history.tsx
+msgid "Restore"
+msgstr "Wiederherstellen"
+
+#: src/inbox/draft/words.ts
+msgctxt "a discarded draft: bring it back"
 msgid "Restore"
 msgstr "Wiederherstellen"
 
@@ -15536,6 +16726,11 @@ msgstr "Erneut versucht"
 #: src/inbox/item-detail.tsx
 msgid "Review"
 msgstr "Prüfen"
+
+#: src/inbox/day-card.tsx
+msgctxt "opens something that waits on the person"
+msgid "Review"
+msgstr "Ansehen"
 
 #: src/workflows/item-test.tsx
 msgid "Revision {draftRevision} on it"
@@ -15725,6 +16920,18 @@ msgstr "Zeile {row} {where}: {message}"
 msgctxt "a table's rows, many"
 msgid "rows"
 msgstr "Zeilen"
+
+#: src/inbox/lab/basis-clean.tsx
+msgid "Rows: the subject and the first line on one line."
+msgstr "Zeilen: Betreff und erste Zeile in einer Zeile."
+
+#: src/inbox/lab/basis-clean.tsx
+msgid "Rows: the subject, the first line under it, the time at the end."
+msgstr "Zeilen: der Betreff, die erste Zeile darunter, die Zeit am Ende."
+
+#: src/inbox/lab/basis-clean.tsx
+msgid "Rows: the subject, the first line under it. Open: lifted as its own white card. Chosen."
+msgstr "Zeilen: der Betreff, die erste Zeile darunter. Offen: als eigene weiße Karte abgehoben. Gewählt."
 
 #: src/brain/brain.ts
 #: src/interview/words.ts
@@ -16014,6 +17221,8 @@ msgstr "Als Blueprint speichern"
 msgid "Save as PDF"
 msgstr "Als PDF speichern"
 
+#: src/inbox/draft/words.ts
+#: src/inbox/lab/stream.tsx
 #: src/settings/team-members-dialog.tsx
 msgid "Save changes"
 msgstr "Änderungen speichern"
@@ -16324,6 +17533,10 @@ msgstr "Suche nach {query} in der Doku"
 msgid "Searching your chats isn't available right now. Your chats are all still here."
 msgstr "Die Suche in Ihren Chats ist gerade nicht verfügbar. Ihre Chats sind alle noch da."
 
+#: src/inbox/lab/basis-pills.tsx
+msgid "Seats"
+msgstr "Plätze"
+
 #: src/connections/http-connections.tsx
 msgid "Secret"
 msgstr "Geheimnis"
@@ -16415,6 +17628,14 @@ msgctxt "send a message"
 msgid "Send"
 msgstr "Senden"
 
+#: src/inbox/draft/words.ts
+#: src/inbox/lab/basis-budget.tsx
+#: src/inbox/lab/rich.tsx
+#: src/inbox/lab/stream.tsx
+msgctxt "sends a drafted reply"
+msgid "Send"
+msgstr "Senden"
+
 #: src/settings/interview-teams.tsx
 msgid "Send {name}’s links now?"
 msgstr "Die Links von {name} jetzt senden?"
@@ -16428,14 +17649,32 @@ msgstr "Testereignis senden"
 msgid "Send again"
 msgstr "Erneut senden"
 
+#: src/inbox/lab/basis-budget.tsx
+msgid "Send all {count}"
+msgstr "Alle {count} senden"
+
+#: src/inbox/lab/rich.tsx
+msgid "Send all {total}"
+msgstr "Alle {total} senden"
+
 #: src/chat/brain-questions.tsx
 #: src/frame/ui-words.tsx
 msgid "Send answer"
 msgstr "Antwort senden"
 
+#: src/inbox/lab/stream.tsx
+#: src/inbox/lab/tools.tsx
+msgid "Send back"
+msgstr "Zurücksenden"
+
 #: src/settings/invitations.tsx
 msgid "Send invites"
 msgstr "Einladungen senden"
+
+#: src/inbox/lab/rich.tsx
+msgctxt "sends the last drafted reply"
+msgid "Send it"
+msgstr "Senden"
 
 #: src/apps/app-webhooks.tsx
 msgid "Send it when"
@@ -16444,6 +17683,14 @@ msgstr "Senden, wenn"
 #: src/settings/interview-teams.tsx
 msgid "Send links"
 msgstr "Links senden"
+
+#: src/inbox/draft/words.ts
+msgid "Send message"
+msgstr "Nachricht senden"
+
+#: src/inbox/lab/rich.tsx
+msgid "Send Noord Freight the onboarding plan"
+msgstr "Noord Freight den Onboarding-Plan senden"
 
 #: src/chat/thread.tsx
 msgid "Send now"
@@ -16457,6 +17704,11 @@ msgstr "Ein Event senden"
 msgid "Send reminder"
 msgstr "Erinnerung senden"
 
+#: src/inbox/draft/words.ts
+#: src/inbox/lab/stream.tsx
+msgid "Send reply"
+msgstr "Antwort senden"
+
 #: src/connections/request-app-dialog.tsx
 msgid "Send request"
 msgstr "Anfrage senden"
@@ -16464,6 +17716,11 @@ msgstr "Anfrage senden"
 #: src/agents/agent-templates.ts
 msgid "Send the plan"
 msgstr "Plan senden"
+
+#: src/inbox/lab/basis-done.tsx
+#: src/inbox/lab/stream.tsx
+msgid "Send the Q4 forecast"
+msgstr "Senden Sie die Q4-Prognose"
 
 #: src/settings/interview-teams.tsx
 msgid "Send their links now"
@@ -16473,10 +17730,15 @@ msgstr "Ihre Links jetzt senden"
 msgid "Send your team this message first. Grasp’s staff pick the interview day with you."
 msgstr "Schick deinem Team vorher diese Nachricht. Das Grasp-Team wählt mit dir den Interviewtag."
 
+#: src/inbox/lab/draft-parity.tsx
 #: src/settings/interview-teams.tsx
 #: src/settings/invitations.tsx
 msgid "Sending"
 msgstr "Wird gesendet"
+
+#: src/inbox/lab/rich.tsx
+msgid "Sending {place} of {total}"
+msgstr "{place} von {total} wird gesendet"
 
 #: src/workflows/resource-params.tsx
 msgid "Sensitive"
@@ -16486,6 +17748,17 @@ msgstr "Sensibel"
 #: src/inbox/items.ts
 #: src/onboarding/campaign/campaign-asks.tsx
 #: src/settings/interview-links.tsx
+msgid "Sent"
+msgstr "Gesendet"
+
+#: src/inbox/draft/words.ts
+msgctxt "a drafted chat message went out"
+msgid "Sent"
+msgstr "Gesendet"
+
+#: src/inbox/draft/words.ts
+#: src/inbox/lab/rich.tsx
+msgctxt "a drafted reply went out"
 msgid "Sent"
 msgstr "Gesendet"
 
@@ -16505,6 +17778,10 @@ msgstr "Hat einer Webhook-Quelle ein Testereignis gesendet"
 msgid "Sent an App's event to a webhook"
 msgstr "Hat ein Ereignis einer App an einen Webhook gesendet"
 
+#: src/inbox/lab/tools.tsx
+msgid "Sent back with your note · {at}"
+msgstr "Mit Ihrer Notiz zurückgesendet · {at}"
+
 #: src/inbox/decision-confirmation.tsx
 msgctxt "what an App's page sends with an answer to a decision"
 msgid "Sent by the app"
@@ -16521,6 +17798,10 @@ msgstr "Gesendet in <0>{header}</0>, nie angezeigt"
 #: src/brain/activity-page.tsx
 msgid "Sent to the {owner} on {day}"
 msgstr "Am {day} an {owner} gesendet"
+
+#: src/inbox/lab/draft-parity.tsx
+msgid "Sent, with Undo"
+msgstr "Gesendet, mit Rückgängig"
 
 #: src/brain/brain.ts
 msgid "Served by"
@@ -16788,6 +18069,10 @@ msgstr "Alle {count} Zeilen anzeigen ({characters} Zeichen)"
 msgid "Show all {devices}"
 msgstr "Alle {devices} anzeigen"
 
+#: src/inbox/lab/stream.tsx
+msgid "Show all {total}"
+msgstr "Alle {total} anzeigen"
+
 #: src/activity/audit-event.tsx
 msgid "Show all the {section}"
 msgstr "Alle {section} anzeigen"
@@ -16835,6 +18120,7 @@ msgstr "Schlüssel anzeigen"
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
 #: src/frame/ui-words.tsx
+#: src/inbox/lab/stream.tsx
 msgid "Show less"
 msgstr "Weniger anzeigen"
 
@@ -16895,6 +18181,10 @@ msgstr "Code zeigen"
 #: src/settings/event-source-activity.tsx
 msgid "Show the contents of {type}"
 msgstr "Inhalt von {type} anzeigen"
+
+#: src/inbox/lab/basis-rows.tsx
+msgid "Show the guides"
+msgstr "Hilfslinien zeigen"
 
 #: src/inbox/report-viewer.tsx
 msgid "Show the preview"
@@ -17317,6 +18607,11 @@ msgstr "Die Aussage einer Person"
 msgid "Something else"
 msgstr "Etwas anderes"
 
+#: src/inbox/lab/stream.tsx
+msgctxt "why a card did not help"
+msgid "Something else"
+msgstr "Etwas anderes"
+
 #: src/error-words.ts
 msgid "Something kept changing while the name was being freed up. Try again in a moment."
 msgstr "Während der Name freigegeben wurde, hat sich ständig etwas geändert. Versuchen Sie es gleich noch einmal."
@@ -17395,11 +18690,21 @@ msgstr "Quelle"
 msgid "Sources"
 msgstr "Quellen"
 
+#: src/inbox/day-card.tsx
+msgctxt "inbox card"
+msgid "Sources"
+msgstr "Quellen"
+
 #: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/sources-page.tsx
 #: src/routes/_shell.brain.tsx
 msgctxt "the Brain's sources page"
+msgid "Sources"
+msgstr "Quellen"
+
+#: src/inbox/lab/sources.tsx
+msgctxt "where a card's facts came from"
 msgid "Sources"
 msgstr "Quellen"
 
@@ -17463,6 +18768,15 @@ msgstr "Erkennt Leads, die verstummt sind, und entwirft ein Follow-up."
 msgid "Stack frames"
 msgstr "Stackframes"
 
+#: src/inbox/lab/basis-stacks.tsx
+msgid "Stacked at rest; rest on it and it fans out with names."
+msgstr "Im Ruhezustand gestapelt; beim Zeigen fächern sie sich mit Namen auf."
+
+#: src/inbox/lab/basis-hovers.tsx
+#: src/inbox/lab/basis-pills.tsx
+msgid "Stage"
+msgstr "Phase"
+
 #: src/brain/brain.ts
 msgid "Stakeholder changed to the {role}"
 msgstr "Stakeholder geändert: {role}"
@@ -17499,6 +18813,10 @@ msgstr "Jeden Tag mit dem Wissen beginnen, welche wenigen Dinge am meisten zähl
 #: src/inbox/item-detail.tsx
 msgid "Start it"
 msgstr "Starten"
+
+#: src/inbox/lab/stream.tsx
+msgid "Start on it"
+msgstr "Damit beginnen"
 
 #: src/workflows/start-run.tsx
 msgid "Start the run"
@@ -17552,6 +18870,11 @@ msgstr "Ausgangspunkte"
 msgid "Starting…"
 msgstr "Wird gestartet…"
 
+#: src/inbox/draft/words.ts
+msgctxt "an event's start"
+msgid "Starts"
+msgstr "Beginnt"
+
 #: src/workflows/workflow-flow.tsx
 msgctxt "where a workflow starts"
 msgid "Starts"
@@ -17582,6 +18905,7 @@ msgid "Statements"
 msgstr "Aussagen"
 
 #: src/apps/app-settings.tsx
+#: src/inbox/lab/tools.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/interview-links.tsx
 #: src/settings/interview-teams.tsx
@@ -17784,6 +19108,11 @@ msgctxt "an email's field"
 msgid "Subject"
 msgstr "Betreff"
 
+#: src/inbox/draft/words.ts
+msgctxt "an email's subject"
+msgid "Subject"
+msgstr "Betreff"
+
 #: src/agents/agent-templates.ts
 msgid "Suggest up to three points to raise."
 msgstr "Schlag bis zu drei Punkte vor, die man ansprechen sollte."
@@ -17807,6 +19136,10 @@ msgstr "Vorschläge"
 #: src/agents/agent-templates.ts
 msgid "Summarise documents"
 msgstr "Dokumente zusammenfassen"
+
+#: src/inbox/lab/stream.tsx
+msgid "Summarise GRA-214: what's asked, what's blocking it, and the first step I could take today."
+msgstr "Fass GRA-214 zusammen: was gefragt ist, was es blockiert und welchen ersten Schritt ich heute machen könnte."
 
 #: src/interview/summary.tsx
 msgid "Summary"
@@ -17883,6 +19216,11 @@ msgstr "Zur KI von Grasp wechseln"
 #: src/settings/ai-providers.tsx
 msgid "Switch to your own keys"
 msgstr "Zu Ihren eigenen Schlüsseln wechseln"
+
+#: src/inbox/lab/basis-hovers.tsx
+msgctxt "Gmail's sync is still reading"
+msgid "Syncing"
+msgstr "Wird synchronisiert"
 
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
@@ -18011,6 +19349,15 @@ msgstr "Ziel"
 msgid "Target design agreed"
 msgstr "Zielbild abgestimmt"
 
+#: src/inbox/draft/words.ts
+msgctxt "a draft's kind"
+msgid "Task"
+msgstr "Aufgabe"
+
+#: src/inbox/draft/words.ts
+msgid "Task name"
+msgstr "Name der Aufgabe"
+
 #: src/apps/app-data-model.tsx
 msgid "tasks"
 msgstr "aufgaben"
@@ -18107,6 +19454,10 @@ msgstr "Teams für {label}"
 #: src/pages/frame-failure.tsx
 msgid "Technical details"
 msgstr "Technische Details"
+
+#: src/inbox/lab/stream.tsx
+msgid "Tell #finance about Kestrel's new payment terms"
+msgstr "Informieren Sie #finance über die neuen Zahlungsbedingungen von Kestrel"
 
 #: src/onboarding/plan-story.tsx
 msgid "Tell me again"
@@ -18212,6 +19563,14 @@ msgstr "Danke für das Dokument. Ich lese es durch, bevor ich mit jemandem sprec
 #: src/onboarding/documents-step.tsx
 msgid "Thanks for the documents. I’ll review them before talking to anyone."
 msgstr "Danke für die Dokumente. Ich lese sie durch, bevor ich mit jemandem spreche."
+
+#: src/inbox/lab/stream.tsx
+msgid "Thanks, glad it helped"
+msgstr "Danke, schön, dass es geholfen hat"
+
+#: src/inbox/lab/stream.tsx
+msgid "Thanks. I'll keep that in mind."
+msgstr "Danke. Ich behalte das im Hinterkopf."
 
 #: src/onboarding/sources-step.tsx
 msgid "Thanks. I’ll only read what you’ve shared with me there."
@@ -18520,6 +19879,10 @@ msgstr "Die Seiten der App werden noch vorbereitet. Versuchen Sie es gleich noch
 msgid "The App's tests fail, so it wasn't published. Ask Grasp in the chat to fix them."
 msgstr "Die Tests der App schlagen fehl, daher wurde sie nicht veröffentlicht. Bitten Sie Grasp im Chat, sie zu beheben."
 
+#: src/inbox/lab/basis-budget.tsx
+msgid "The app's tile 48px (BrandIcon lg)"
+msgstr "Die Kachel der App 48px (BrandIcon lg)"
+
 #: src/chat/builds.tsx
 msgid "The Apps this chat builds didn't load."
 msgstr "Die Apps, die dieser Chat erstellt, wurden nicht geladen."
@@ -18588,9 +19951,25 @@ msgstr "Die Seiten des Gehirns"
 msgid "The brain's view"
 msgstr "Ansicht des Gehirns"
 
+#: src/inbox/lab/basis-pills.tsx
+msgid "The brand's tint with its mark, then a neutral value."
+msgstr "Der Farbton der Marke mit ihrem Zeichen, dann ein neutraler Wert."
+
 #: src/workflows/business-process.tsx
 msgid "The business process {name} serves"
 msgstr "Der Geschäftsprozess, dem {name} dient"
+
+#: src/inbox/lab/lab.tsx
+msgid "The card's one figure large on the picture, and the meeting told as the story so far: the people large, then the relationship from the first call to today."
+msgstr "Die eine Zahl der Karte groß auf dem Bild, und der Termin als bisherige Geschichte: die Personen groß, dann die Beziehung vom ersten Gespräch bis heute."
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "The card's surface, a stronger strip at its head, and the quiet inset panel for what it holds."
+msgstr "Die Fläche der Karte, ein kräftigerer Streifen oben und das ruhige eingelassene Feld für den Inhalt."
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "The card's surface: its words."
+msgstr "Die Fläche der Karte: ihre Wörter."
 
 #: src/apps/app-integrations.tsx
 msgid "The catalog can’t be read right now, so nothing can be added. Try again in a moment."
@@ -18636,6 +20015,10 @@ msgstr "Der Chat konnte nicht umbenannt werden. Versuche es erneut."
 #: src/workflows/business-process.tsx
 msgid "The checks, reviews and records the regulator expects from you."
 msgstr "Die Prüfungen, Kontrollen und Nachweise, die die Aufsicht von Ihnen erwartet."
+
+#: src/inbox/lab/basis-rows.tsx
+msgid "The clean card's head: the app's tile beside title and line."
+msgstr "Der Kopf der klaren Karte: die Kachel der App neben Titel und Zeile."
 
 #: src/connections/add-connector.tsx
 msgid "The client ID is at most 512 characters, and its secret at most 4,096."
@@ -18727,6 +20110,19 @@ msgstr "Die Daten haben sich beim Laden geändert. Versuchen Sie es erneut."
 msgid "The data isn't JSON."
 msgstr "Die Daten sind kein JSON."
 
+#: src/inbox/day-words.ts
+msgctxt "inbox layout: the greeting, the list and the cards"
+msgid "The day"
+msgstr "Der Tag"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "The day round it, as the calendar shows it, and Join."
+msgstr "Der Tag drumherum, wie der Kalender ihn zeigt, und Teilnehmen."
+
+#: src/inbox/draft/words.ts
+msgid "The day, with everyone's busy time"
+msgstr "Der Tag, mit den belegten Zeiten aller"
+
 #: src/chat/composer.tsx
 msgid "The default"
 msgstr "Der Standard"
@@ -18787,9 +20183,21 @@ msgstr "Der Entwurf besteht die Prüfung noch nicht: Korrigieren Sie ihn unter D
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
 msgstr "Der Entwurf hat Fehler. Bitten Sie Grasp im Chat, sie zu beheben."
 
+#: src/inbox/lab/basis-budget.tsx
+msgid "The drafts as the Draft family's reply, one under another in the inset panel, each locked to read."
+msgstr "Die Entwürfe als Antwort der Draft-Familie, untereinander im inneren Feld, jeweils zum Lesen gesperrt."
+
+#: src/inbox/lab/basis-clear.tsx
+msgid "The drawing over \"Nothing waits for you\": today's, and three ways to make its tick worth looking at. The one chosen goes to Damsko."
+msgstr "Die Zeichnung über „Nichts wartet auf dich“: die heutige und drei Wege, ihr Häkchen sehenswert zu machen. Die gewählte geht an Damsko."
+
 #: src/workflows/binding-approvals.tsx
 msgid "The events its contract admits"
 msgstr "Die Ereignisse, die sein Vertrag zulässt"
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "The face on a drafted reply."
+msgstr "Das Gesicht an einer entworfenen Antwort."
 
 #: src/onboarding/setup-steps.tsx
 msgid "The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead."
@@ -18802,6 +20210,10 @@ msgstr "Der Text der Datei konnte gerade nicht gelesen werden. Hängen Sie sie g
 #: src/error-words.ts
 msgid "The file's text couldn't be read. Check that it opens, then upload it again."
 msgstr "Der Text der Datei konnte nicht gelesen werden. Prüfen Sie, ob sie sich öffnen lässt, und laden Sie sie dann erneut hoch."
+
+#: src/inbox/inbox-page.tsx
+msgid "The foundation under the clean card, tried many ways: stacked sources, hover cards, pills, rows measured, and how many pills a card may carry."
+msgstr "Die Grundlage unter der klaren Karte, auf viele Arten erprobt: gestapelte Quellen, Hover-Karten, Etiketten, gemessene Zeilen und wie viele Etiketten eine Karte tragen darf."
 
 #: src/connections/add-connector.tsx
 msgid "The header is a name of letters, digits and dashes, and not one Grasp sets itself."
@@ -18897,6 +20309,18 @@ msgstr "Das Logo konnte nicht wiederhergestellt werden"
 msgid "The logo couldn't be removed"
 msgstr "Das Logo konnte nicht entfernt werden"
 
+#: src/inbox/lab/basis-stacks.tsx
+msgid "The marks alone, overlapping in one pill, with a count."
+msgstr "Nur die Zeichen, überlappend in einem Etikett, mit einer Zahl."
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "The meeting's people pill. Each row opens that person's latest mail."
+msgstr "Die Personenpille des Meetings. Jede Zeile öffnet die letzte Mail dieser Person."
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "The meeting's time"
+msgstr "Die Zeit des Meetings"
+
 #: src/onboarding/message-compose.tsx
 msgid "The message"
 msgstr "Die Nachricht"
@@ -18946,6 +20370,10 @@ msgstr "Die nächste"
 msgid "The one before"
 msgstr "Die vorherige"
 
+#: src/inbox/lab/basis-done.tsx
+msgid "The one done check."
+msgstr "Das eine Erledigt-Häkchen."
+
 #: src/agents/agent-form.tsx
 msgid "The one the person asking picks"
 msgstr "Das Modell, das die fragende Person wählt"
@@ -18991,6 +20419,18 @@ msgstr "Die Person, für die das läuft, hat keinen Zugriff mehr auf Grasp."
 msgid "the person who added it"
 msgstr "die Person, die ihn hinzugefügt hat"
 
+#: src/inbox/lab/lab.tsx
+msgid "The picture reaches in from both sides behind the card's head, clear in the middle, as the website's glass rows."
+msgstr "Das Bild reicht von beiden Seiten hinter den Kopf der Karte, in der Mitte frei, wie die Glasreihen der Website."
+
+#: src/inbox/lab/lab.tsx
+msgid "The picture runs down the card's start side, its whole height."
+msgstr "Das Bild läuft an der Anfangsseite der Karte entlang, über ihre ganze Höhe."
+
+#: src/inbox/lab/lab.tsx
+msgid "The picture runs to the card's top and sides, its corners the card's own."
+msgstr "Das Bild reicht bis an den oberen Rand und die Seiten der Karte, mit den Ecken der Karte."
+
 #: src/settings/directory-placement.tsx
 msgid "The pin on {who} couldn't be released. Try again."
 msgstr "Die Festlegung für {who} konnte nicht aufgehoben werden. Versuchen Sie es erneut."
@@ -19023,6 +20463,10 @@ msgstr "Die Anfrage erlaubt nichts, bis ein Admin sie erteilt: Admins sehen, was
 msgid "The restore didn't start because Grasp couldn't prepare the Brain. Try again in a few minutes."
 msgstr "Die Wiederherstellung wurde nicht gestartet, weil Grasp das Brain nicht vorbereiten konnte. Versuchen Sie es in ein paar Minuten erneut."
 
+#: src/inbox/lab/basis-rows.tsx
+msgid "The rule: a picture is centred on the block of words beside it, one line or two, within half a pixel. Each row is measured in the page."
+msgstr "Die Regel: ein Bild steht mittig zum Textblock daneben, ob eine oder zwei Zeilen, auf einen halben Pixel genau. Jede Zeile wird auf der Seite gemessen."
+
 #: src/error-words.ts
 msgid "The run didn't start because Grasp couldn't check what the workflow keeps between runs. Try again in a moment."
 msgstr "Der Lauf ist nicht gestartet, weil Grasp nicht prüfen konnte, was der Workflow zwischen Läufen behält. Versuchen Sie es gleich noch einmal."
@@ -19051,6 +20495,10 @@ msgstr "Die Läufe konnten nicht geladen werden. Laden Sie die Seite neu, um es 
 msgid "The runs, in figures"
 msgstr "Die Ausführungen in Zahlen"
 
+#: src/inbox/lab/basis-done.tsx
+msgid "The same card twice. The day uses the outlined one."
+msgstr "Dieselbe Karte zweimal. Der Tag nutzt die umrandete."
+
 #: src/brain/thinking/shapes.ts
 msgid "The same pain in more than one team"
 msgstr "Derselbe Schmerz in mehr als einem Team"
@@ -19058,6 +20506,14 @@ msgstr "Derselbe Schmerz in mehr als einem Team"
 #: src/brain/brain-article/team-work.tsx
 msgid "The same pain in other teams"
 msgstr "Derselbe Schmerz in anderen Teams"
+
+#: src/inbox/lab/basis-clear.tsx
+msgid "The same seal in mint."
+msgstr "Dasselbe Siegel in Mint."
+
+#: src/inbox/lab/basis-budget.tsx
+msgid "The same three cards three ways, then a card's layers and the sizes every card uses. The rule proposed: one group of pills per card, under the title; everything else is words."
+msgstr "Dieselben drei Karten auf drei Arten, dann die Ebenen einer Karte und die Größen, die jede Karte nutzt. Die vorgeschlagene Regel: eine Gruppe Etiketten pro Karte, unter dem Titel; alles andere ist Text."
 
 #: src/inbox/items.ts
 msgid "The schedule of {workflowName} stopped"
@@ -19111,6 +20567,10 @@ msgstr "Der Dienst antwortet nicht, deshalb wurde nichts verbunden. Versuchen Si
 msgid "The service said: {said}"
 msgstr "Der Dienst sagte: {said}"
 
+#: src/inbox/lab/basis-rows.tsx
+msgid "The sidebar's rows: measured live in the sidebar, listed here."
+msgstr "Die Zeilen der Seitenleiste: live in der Seitenleiste gemessen, hier aufgelistet."
+
 #: src/workflows/version-source.tsx
 msgid "The source files of version {sourceVersion}"
 msgstr "Die Quelldateien von Version {sourceVersion}"
@@ -19122,6 +20582,10 @@ msgstr "Der Schritt hat seine Arbeit erledigt und ist dann fehlgeschlagen. Was e
 #: src/workflows/workflow-flow.tsx
 msgid "The step, as JSON"
 msgstr "Der Schritt als JSON"
+
+#: src/inbox/lab/rich.tsx
+msgid "The story so far"
+msgstr "Die bisherige Geschichte"
 
 #: src/settings/teams.tsx
 msgid "The team couldn't be created. Try again."
@@ -19138,6 +20602,10 @@ msgstr "Das Team in {field}"
 #: src/apps/reset-test-data.tsx
 msgid "The test data wasn't reset. Try again."
 msgstr "Die Testdaten wurden nicht zurückgesetzt. Versuchen Sie es noch einmal."
+
+#: src/inbox/lab/basis-peeks.tsx
+msgid "The tile that leads a card."
+msgstr "Die Kachel vorne an einer Karte."
 
 #: src/pages/page-files.ts
 msgid "The upload was cancelled."
@@ -19471,6 +20939,10 @@ msgstr "Diese Adresse kann nicht hinzugefügt werden. Verwenden Sie eine öffent
 #: src/error-words.ts
 msgid "This address can't be used. Use a public address that starts with https://."
 msgstr "Diese Adresse kann nicht verwendet werden. Verwenden Sie eine öffentliche Adresse, die mit https:// beginnt."
+
+#: src/inbox/lab/stream.tsx
+msgid "This afternoon"
+msgstr "Heute Nachmittag"
 
 #: src/error-words.ts
 msgid "This agent isn't shared with your company."
@@ -19832,6 +21304,11 @@ msgstr "Das wurde nicht geladen"
 msgid "This didn't finish at the service, so nothing changed. Try again."
 msgstr "Das wurde beim Dienst nicht abgeschlossen, deshalb wurde nichts geändert. Versuchen Sie es noch einmal."
 
+#: src/inbox/lab/basis-peeks.tsx
+#: src/inbox/lab/stream.tsx
+msgid "This didn't help"
+msgstr "Das hat nicht geholfen"
+
 #: src/frame/part-not-loaded.tsx
 msgid "This didn't load"
 msgstr "Das wurde nicht geladen"
@@ -19928,6 +21405,11 @@ msgstr "Dieser Ordner oder diese Datei ist nicht mehr vorhanden."
 #: src/error-words.ts
 msgid "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it."
 msgstr "Das enthält dieselben Änderungen wie eine Version, die ein Admin abgeschaltet hat, daher kann es nicht veröffentlicht werden. Bitten Sie Grasp im Chat, es zu ändern."
+
+#: src/inbox/lab/basis-peeks.tsx
+#: src/inbox/lab/stream.tsx
+msgid "This helped"
+msgstr "Das hat geholfen"
 
 #: src/routes/interview.tsx
 msgid "This interview can't be opened"
@@ -20494,6 +21976,11 @@ msgstr "Diesen Webhook gibt es nicht mehr."
 msgid "This week"
 msgstr "Diese Woche"
 
+#: src/inbox/day-words.ts
+msgctxt "inbox: part of the day"
+msgid "This week"
+msgstr "Diese Woche"
+
 #: src/onboarding/team-step.tsx
 msgid "This week you’ll get a short personal link to talk with Stephen, Grasp’s AI interviewer. It takes 20 minutes at most, by voice or by typing."
 msgstr "Diese Woche erhalten Sie einen kurzen persönlichen Link, um mit Stephen zu sprechen, dem KI-Interviewer von Grasp. Es dauert höchstens 20 Minuten, per Sprache oder per Tippen."
@@ -20548,6 +22035,10 @@ msgstr "Nachgedacht"
 #: src/agents/new-agent.tsx
 msgid "Three circling"
 msgstr "Drei kreisende"
+
+#: src/inbox/lab/basis-stacks.tsx
+msgid "Three shown, then the rest counted."
+msgstr "Drei gezeigt, dann der Rest gezählt."
 
 #: src/activity/audit-event.tsx
 msgid "Through"
@@ -20636,6 +22127,11 @@ msgstr "Tipp"
 msgid "To"
 msgstr "Bis"
 
+#: src/inbox/draft/words.ts
+msgctxt "an email's addressees"
+msgid "To"
+msgstr "An"
+
 #: src/chat/draft-card.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -20646,6 +22142,12 @@ msgctxt "an email's recipients"
 msgid "To"
 msgstr "An"
 
+#: src/inbox/draft/words.ts
+#: src/inbox/lab/rich.tsx
+msgctxt "where a chat message goes"
+msgid "To"
+msgstr "An"
+
 #: src/settings/interview-links.tsx
 msgid "To send"
 msgstr "Zu senden"
@@ -20653,6 +22155,10 @@ msgstr "Zu senden"
 #: src/settings/add-connection/words.ts
 msgid "To tell this key from others."
 msgstr "Um diesen Schlüssel von anderen zu unterscheiden."
+
+#: src/inbox/lab/clean-day.tsx
+msgid "Today"
+msgstr "Heute"
 
 #: src/frame/ui-words.tsx
 msgctxt "a date to pick"
@@ -20674,6 +22180,16 @@ msgctxt "chats from today"
 msgid "Today"
 msgstr "Heute"
 
+#: src/inbox/sidebar-inbox.tsx
+msgctxt "sidebar: the inbox's whole day"
+msgid "Today"
+msgstr "Heute"
+
+#: src/inbox/lab/sources.tsx
+msgctxt "the calendar's day"
+msgid "Today"
+msgstr "Heute"
+
 #: src/workflows/today-lanes.tsx
 msgctxt "the workflows' runs of today, laid out in time"
 msgid "Today"
@@ -20687,9 +22203,18 @@ msgstr "Heute {time}"
 msgid "Today's calendar."
 msgstr "Der heutige Kalender."
 
+#: src/inbox/lab/stream.tsx
+msgid "Today's cards"
+msgstr "Die Karten von heute"
+
 #: src/agents/agent-templates.ts
 msgid "Today's meetings in the calendar."
 msgstr "Die heutigen Meetings im Kalender."
+
+#: src/inbox/lab/tools.tsx
+msgctxt "an issue's status"
+msgid "Todo"
+msgstr "Zu erledigen"
 
 #: src/connections/http-connections.tsx
 msgid "Token"
@@ -20703,6 +22228,7 @@ msgstr "Vom Team erzählt, das es macht"
 msgid "Tomorrow {time}"
 msgstr "Morgen {time}"
 
+#: src/inbox/lab/stream.tsx
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Morgen früh"
@@ -20801,6 +22327,10 @@ msgstr "Erlaubte Werkzeuge: keine erfasst"
 msgid "Tools its server lists"
 msgstr "Werkzeuge, die sein Server anbietet"
 
+#: src/inbox/lab/basis-peeks.tsx
+msgid "Tooltips"
+msgstr "Tooltips"
+
 #: src/frame/ui-words.tsx
 msgid "Total cost"
 msgstr "Gesamtkosten"
@@ -20880,6 +22410,12 @@ msgstr "Versuchen"
 msgid "Try again"
 msgstr "Erneut versuchen"
 
+#: src/inbox/draft/words.ts
+#: src/inbox/lab/rich.tsx
+msgctxt "a draft's main action failed"
+msgid "Try again"
+msgstr "Erneut versuchen"
+
 #: src/frame/setting-up.tsx
 msgid "Try again to set up {name}."
 msgstr "Versuche noch einmal, {name} einzurichten."
@@ -20956,6 +22492,10 @@ msgctxt "inbox item kind: two sources disagree"
 msgid "Two answers"
 msgstr "Zwei Antworten"
 
+#: src/inbox/lab/basis-pills.tsx
+msgid "Two tones: the key on the hue's tint, the value on the neutral one, joined."
+msgstr "Zwei Töne: der Schlüssel auf dem Farbton, der Wert auf dem neutralen, verbunden."
+
 #: src/activity/audit-log.tsx
 #: src/apps/field-editor.tsx
 #: src/workflows/files-and-apps.tsx
@@ -21027,6 +22567,23 @@ msgstr "Rückgängig"
 
 #: src/workflows/today-lanes.tsx
 msgctxt "take an answer back before it counts"
+msgid "Undo"
+msgstr "Rückgängig"
+
+#: src/inbox/lab/rich.tsx
+#: src/inbox/lab/tools.tsx
+msgctxt "takes a change back"
+msgid "Undo"
+msgstr "Rückgängig"
+
+#: src/inbox/draft/words.ts
+#: src/inbox/lab/rich.tsx
+msgctxt "takes a sent reply back"
+msgid "Undo"
+msgstr "Rückgängig"
+
+#: src/inbox/lab/stream.tsx
+msgctxt "undoes finishing a card"
 msgid "Undo"
 msgstr "Rückgängig"
 
@@ -21291,6 +22848,7 @@ msgstr "UTC"
 msgid "v{version}"
 msgstr "v{version}"
 
+#: src/inbox/lab/basis-hovers.tsx
 #: src/workflows/kept-state.tsx
 msgid "Value"
 msgstr "Wert"
@@ -21407,6 +22965,10 @@ msgstr "Versionen"
 msgctxt "a workflow's published versions"
 msgid "Versions"
 msgstr "Versionen"
+
+#: src/inbox/draft/words.ts
+msgid "Video call"
+msgstr "Videoanruf"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -21607,10 +23169,9 @@ msgstr "Wartet auf Ihre Freigabe"
 msgid "Waiting for your OK"
 msgstr "Wartet auf Ihr OK"
 
-#: src/inbox/sidebar-inbox.tsx
-msgctxt "sidebar: the inbox items that have waited longest"
-msgid "Waiting longest"
-msgstr "Wartet am längsten"
+#: src/inbox/inbox-page.tsx
+msgid "Waiting on your answer"
+msgstr "Wartet auf Ihre Antwort"
 
 #: src/apps/draft-changes.tsx
 msgid "Waits for an admin to grant it"
@@ -21667,6 +23228,11 @@ msgstr "Warnung"
 #: src/settings/time-zone-field.tsx
 msgid "Warsaw"
 msgstr "Warschau"
+
+#: src/inbox/draft/words.ts
+msgctxt "an event's value before a change"
+msgid "Was"
+msgstr "Vorher"
 
 #: src/brain/brain.ts
 msgid "Was {people}"
@@ -21884,6 +23450,10 @@ msgstr "Was hereinkam"
 msgid "What can {name} do?"
 msgstr "Was kann {name} tun?"
 
+#: src/inbox/lab/stream.tsx
+msgid "What changed in Kestrel's contract v3, and what does 14-day payment instead of 30 mean for us? Should I approve?"
+msgstr "Was hat sich in Version 3 des Kestrel-Vertrags geändert, und was bedeutet eine Zahlung nach 14 statt 30 Tagen für uns? Sollte ich genehmigen?"
+
 #: src/drafts/share-with-team.tsx
 msgid "What changes"
 msgstr "Was sich ändert"
@@ -21966,6 +23536,10 @@ msgstr "Was er darf"
 msgid "What he may do in {appName}, with each person's own sign-in: as for the whole company, or for fewer people."
 msgstr "Was er in {appName} tun darf, mit der eigenen Anmeldung jeder Person: wie für das ganze Unternehmen oder für weniger Personen."
 
+#: src/inbox/lab/stream.tsx
+msgid "What is Daan asking me in {launchPlan}, and what do I need to answer it well?"
+msgstr "Was fragt mich Daan in {launchPlan}, und was brauche ich, um gut zu antworten?"
+
 #: src/brain/memories-page.tsx
 msgid "What is right"
 msgstr "Was stimmt"
@@ -21977,6 +23551,10 @@ msgstr "Was stimmt?"
 #: src/settings/teams.tsx
 msgid "What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization."
 msgstr "Was mit diesem Team geteilt ist, ist über das Team nicht mehr mit seinen Mitgliedern geteilt, und die Workflows, die ihm gehören, haben kein Team mehr. Die Mitglieder bleiben in der Organisation."
+
+#: src/inbox/lab/stream.tsx
+msgid "What is still missing from the Q4 forecast, and who do I need it from?"
+msgstr "Was fehlt noch in der Q4-Prognose, und von wem brauche ich es?"
 
 #: src/agents/new-agent.tsx
 msgid "What it always knows"
@@ -22066,6 +23644,7 @@ msgstr "Welche Art von Feld?"
 msgid "What made it good? Anything that could be better?"
 msgstr "Was war gut? Geht etwas besser?"
 
+#: src/inbox/lab/stream.tsx
 #: src/settings/interviews.tsx
 msgid "What needs you"
 msgstr "Was Sie braucht"
@@ -22094,6 +23673,10 @@ msgstr "Welche Form soll er haben?"
 #: src/agents/setup/job-step.tsx
 msgid "What should {name} do?"
 msgstr "Was soll {name} tun?"
+
+#: src/inbox/lab/tools.tsx
+msgid "What should change?"
+msgstr "Was soll sich ändern?"
 
 #: src/connections/request-app-dialog.tsx
 msgid "What should Grasp do there?"
@@ -22227,6 +23810,11 @@ msgstr "Was hier gesendet würde, hat sich geändert, seit Sie es gesehen haben.
 msgid "What to ask it each time"
 msgstr "Was er jedes Mal gefragt wird"
 
+#: src/inbox/lab/basis-budget.tsx
+#: src/inbox/lab/rich.tsx
+msgid "What to bring"
+msgstr "Was Sie mitbringen"
+
 #: src/agents/agent-brief.ts
 msgid "What to deliver"
 msgstr "Was zu liefern ist"
@@ -22234,6 +23822,15 @@ msgstr "Was zu liefern ist"
 #: src/workflows/definition-editor.tsx
 msgid "What to fix"
 msgstr "Was zu beheben ist"
+
+#: src/inbox/day-card.tsx
+msgid "What to know"
+msgstr "Gut zu wissen"
+
+#: src/inbox/day-card.tsx
+msgctxt "inbox card"
+msgid "What to know"
+msgstr "Gut zu wissen"
 
 #: src/agents/agent-brief.ts
 msgid "What to look at"
@@ -22243,8 +23840,8 @@ msgstr "Was anzusehen ist"
 msgid "What to show of the traces"
 msgstr "Was von den Abläufen gezeigt wird"
 
-#: src/inbox/inbox-page.tsx
 #: src/inbox/inbox-pending.tsx
+#: src/inbox/sidebar-inbox.tsx
 msgid "What waits on you"
 msgstr "Was auf Sie wartet"
 
@@ -22263,6 +23860,10 @@ msgstr "Was diese Woche erledigt, geändert oder begonnen wurde, in den Apps und
 #: src/brain/brain-atlas.ts
 msgid "What was heard, written and connected"
 msgstr "Was gehört, geschrieben und verbunden wurde"
+
+#: src/inbox/lab/stream.tsx
+msgid "What was off?"
+msgstr "Was hat nicht gepasst?"
 
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "what was said"
@@ -22343,6 +23944,11 @@ msgid "What your team sees"
 msgstr "Was Ihr Team sieht"
 
 #: src/activity/audit-log.tsx
+msgid "When"
+msgstr "Wann"
+
+#: src/inbox/draft/words.ts
+msgctxt "an event's time"
 msgid "When"
 msgstr "Wann"
 
@@ -22514,6 +24120,12 @@ msgid "Which links to show"
 msgstr "Welche Links angezeigt werden"
 
 #: src/activity/audit-event.tsx
+#: src/inbox/lab/basis-pills.tsx
+msgid "Who"
+msgstr "Wer"
+
+#: src/inbox/draft/words.ts
+msgctxt "who does a task"
 msgid "Who"
 msgstr "Wer"
 
@@ -22567,6 +24179,11 @@ msgstr "Wer ihn nutzen kann"
 #: src/routes/_shell.agents.new.tsx
 msgid "Who can use it?"
 msgstr "Wer kann ihn nutzen?"
+
+#: src/inbox/lab/rich.tsx
+#: src/inbox/lab/sources.tsx
+msgid "Who comes"
+msgstr "Wer kommt"
 
 #: src/interview/words.ts
 msgid "Who does it"
@@ -22730,6 +24347,10 @@ msgstr "Ohne eine Person"
 msgid "Woke a waiting run whose wake hadn't got through"
 msgstr "Einen wartenden Lauf geweckt, dessen Weckruf nicht angekommen war"
 
+#: src/inbox/lab/basis-pills.tsx
+msgid "Won"
+msgstr "Gewonnen"
+
 #: src/interview/words.ts
 msgid "Word"
 msgstr "Begriff"
@@ -22877,6 +24498,11 @@ msgstr "Workflows, die die App startet"
 msgid "Working"
 msgstr "Arbeitet"
 
+#: src/inbox/draft/words.ts
+msgctxt "a draft's main action is under way"
+msgid "Working"
+msgstr "Läuft"
+
 #: src/settings/ai-providers.tsx
 msgctxt "a provider's key works"
 msgid "Working"
@@ -22995,6 +24621,11 @@ msgstr "Geschrieben"
 msgid "Written in a document"
 msgstr "In einem Dokument geschrieben"
 
+#: src/inbox/lab/stream.tsx
+msgctxt "why a card did not help"
+msgid "Wrong timing"
+msgstr "Falscher Zeitpunkt"
+
 #: src/chat/thread.tsx
 msgid "Wrote {file}"
 msgstr "{file} geschrieben"
@@ -23032,6 +24663,10 @@ msgctxt "a day line in a chat"
 msgid "Yesterday"
 msgstr "Gestern"
 
+#: src/inbox/lab/stream.tsx
+msgid "yesterday {clock}"
+msgstr "gestern {clock}"
+
 #: src/workflows/workflow-rows.tsx
 msgid "Yesterday {time}"
 msgstr "Gestern {time}"
@@ -23045,6 +24680,16 @@ msgstr "Sie"
 
 #: src/interview/transcript-looks.tsx
 msgctxt "the person interviewed"
+msgid "You"
+msgstr "Du"
+
+#: src/inbox/draft/words.ts
+msgctxt "the person looking, in a draft"
+msgid "You"
+msgstr "Sie"
+
+#: src/inbox/lab/sources.tsx
+msgctxt "the person looking, in a list of people"
 msgid "You"
 msgstr "Du"
 
@@ -23583,6 +25228,10 @@ msgstr "Ihre Frage"
 msgid "Your quote template, perhaps?"
 msgstr "Vielleicht Ihre Angebotsvorlage?"
 
+#: src/inbox/lab/tools.tsx
+msgid "Your reply"
+msgstr "Ihre Antwort"
+
 #: src/inbox/report-row.tsx
 msgid "Your report on week {week} is ready"
 msgstr "Ihr Bericht zu Woche {week} ist fertig"
@@ -23676,6 +25325,10 @@ msgstr "Ihr Wochenbericht"
 #: src/agents/agents-overview.tsx
 msgid "Yours"
 msgstr "Deine"
+
+#: src/inbox/lab/tools.tsx
+msgid "Yours now in {app}"
+msgstr "Jetzt Ihnen zugewiesen in {app}"
 
 #: src/brain/atlas-overlays.tsx
 msgid "Zoom"

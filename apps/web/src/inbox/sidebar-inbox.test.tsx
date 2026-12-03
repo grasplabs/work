@@ -27,11 +27,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { useInboxGroups, useWaitingItems } from "./sidebar-inbox.tsx";
 
 // The sidebar's Inbox view against core's feed of what waits, faked as the
-// page reaches it over RPC, in the product's sidebar: All, to the inbox,
-// then what waited longest, each to
-// its place in the inbox, a quiet sentence when nothing waits; and
-// listing them marks no notification read, as only the inbox does, and
-// counts no notification already read.
+// page reaches it over RPC, in the product's sidebar: Today, to the
+// inbox, and its three layouts; then the day by its parts, what waits in
+// Now or Later today beside the day's own cards, each to its place in the
+// inbox; and listing them marks no notification read, as only the inbox
+// does, and counts no notification already read.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -186,20 +186,36 @@ describe("the sidebar's inbox", () => {
     document.body.replaceChildren();
   });
 
-  it("leads to the inbox, counted, then to what has waited longest", async () => {
+  it("leads to the day, its layouts, then each thing in its part of the day", async () => {
     await shown(feedOf([heldWrite, question]));
     await vi.waitFor(() => {
       expect(counted()).toBe("2");
     });
     const links = rows().map(({ href }) => href);
-    // All, the inbox.
-    expect(links.slice(0, 1)).toStrictEqual(["/inbox"]);
-    // Then each item, to its place in the inbox.
-    expect(links.slice(1).toSorted()).toStrictEqual([
-      "/inbox?item=asked%3Anote-1",
-      "/inbox?item=held%3Awrite-1",
+    // Today, the inbox, then its layouts.
+    expect(links.slice(0, 7)).toStrictEqual([
+      "/inbox",
+      "/inbox?v=day",
+      "/inbox?v=quiet",
+      "/inbox?v=who",
+      "/inbox?v=focus",
+      "/inbox?v=lab",
+      "/inbox?v=basis",
     ]);
-    expect(document.body.textContent).toContain("Waiting longest");
+    // What waits, each to its place in the inbox, beside the day's cards.
+    expect(links).toStrictEqual(
+      expect.arrayContaining([
+        "/inbox?item=held%3Awrite-1",
+        "/inbox?item=asked%3Anote-1",
+        "/inbox?item=day%3Avan-dijk",
+      ])
+    );
+    // What waits on the person has a part of its own, after the day's.
+    expect(links.indexOf("/inbox?item=held%3Awrite-1")).toBeGreaterThan(
+      links.indexOf("/inbox?item=day%3Avan-dijk")
+    );
+    expect(document.body.textContent).toContain("Later today");
+    expect(document.body.textContent).toContain("What waits on you");
   });
 
   it("marks no notification read by listing it", async () => {
@@ -226,12 +242,13 @@ describe("the sidebar's inbox", () => {
     expect(listAll).not.toHaveBeenCalled();
   });
 
-  it("says so quietly when nothing waits", async () => {
+  it("lists the day's own cards when nothing waits", async () => {
     await shown(feedOf([]));
     await vi.waitFor(() => {
       expect(counted()).toBe("0");
     });
-    expect(rows()).toHaveLength(0);
-    expect(document.body.textContent).toContain("Nothing waits for you.");
+    const links = rows().map(({ href }) => href);
+    expect(links).toContain("/inbox?item=day%3Avan-dijk");
+    expect(links).toContain("/inbox?item=day%3Asupplier-contracts");
   });
 });

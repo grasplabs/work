@@ -1,7 +1,6 @@
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
-import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { Container } from "@grasp-os/ui/components/container";
 import {
   Empty,
   EmptyContent,
@@ -13,13 +12,14 @@ import {
 import {
   Item,
   ItemContent,
-  ItemDescription,
   ItemGroup,
-  ItemMedia,
   ItemDetail as ItemNote,
   ItemSeparator,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
+import { PageHeader } from "@grasp-os/ui/components/page-header";
+import { Section } from "@grasp-os/ui/components/section-header";
 import {
   Sheet,
   SheetContent,
@@ -36,26 +36,43 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   Icon,
+  XIcon,
 } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import type { I18n } from "@lingui/core";
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
-import { formatDayMonth } from "../format.ts";
 import { PagePanel } from "../frame/page-panel.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
 import { useWide } from "../frame/wide.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { kindLabel, kindMark } from "./inbox-kind.tsx";
+import { AllClear } from "./all-clear.tsx";
+import {
+  DayCardView,
+  DayDetail,
+  WaitingCard,
+  WaitingGroup,
+} from "./day-card.tsx";
+import { useHorizonWords } from "./day-words.ts";
+import { entriesOf, horizons, partOfDay } from "./day.ts";
+import type { Day, DayCard, DayEntry, DayView } from "./day.ts";
+import { kindLabel } from "./inbox-kind.tsx";
 import { inboxStyles } from "./inbox-styles.ts";
 import { ItemDetail } from "./item-detail.tsx";
 import type { Frame } from "./item-detail.tsx";
 import type { InboxItem } from "./items.ts";
+import { BasisBoard } from "./lab/basis.tsx";
+import { labDayFor } from "./lab/lab-day.ts";
+import { DirectionsBoard } from "./lab/lab.tsx";
+import { StreamDay } from "./lab/stream.tsx";
+import { toolDayFor } from "./lab/tools-day.ts";
 import { orderOf, placeIn, skip, stepFrom } from "./walk.ts";
 
 // The Inbox, on Damsko, laid out as #2503's: what waits on the person, to
@@ -73,13 +90,52 @@ import { orderOf, placeIn, skip, stepFrom } from "./walk.ts";
 
 const styles = stylex.create({
   // The walk's head: where in what waits the item is, between its arrows, and Skip apart.
+  // A row of its own on the line of the page's bar, kept clear of the
+  // chat's button, which stands over the panel's top end corner
+  // (frame/app-frame.tsx): raised by the panel's own room at its top.
   walk: {
     display: "flex",
     alignItems: "center",
-    gap: space["1"],
+    gap: space["2"],
+    marginBlockStart: `calc(-1 * ${space["4"]})`,
+    paddingInlineEnd: `calc(${size.sidebarIconButton} + ${space["2"]})`,
   },
   place: { fontVariantNumeric: "tabular-nums" },
   skip: { marginInlineStart: "auto" },
+  // The day, the page itself: it scrolls under its bar, and the chat box
+  // floats over its foot, so the last card can always be moved clear of it.
+  pane: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: "auto",
+    paddingBlockStart: space["7"],
+    // Room for the chat's box and, over it, a notice such as "Connect an
+    // AI provider", so the last row is never under them.
+    paddingBlockEnd: `calc(${space["24"]} + ${space["24"]})`,
+    paddingInline: space["6"],
+  },
+  // The day's parts, each a quiet name over its cards.
+  day: { display: "flex", flexDirection: "column", gap: space["8"] },
+  partName: { margin: 0 },
+  cards: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["3"],
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  // One thing at a time: its walk's head, then it whole.
+  focus: { display: "flex", flexDirection: "column", gap: space["4"] },
+  // What comes next, under the one thing: a quiet list of links.
+  next: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["2"],
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
   // The panel's parts stand as its own children, its gap between them.
   inspector: { display: "contents" },
   // Nothing waits: the report's row stands under the Empty, at a list's width.
@@ -90,34 +146,85 @@ const styles = stylex.create({
   },
 });
 
-/** What a row says under its name: its own words, or its kind and date when it has one. */
-const rowLine = (item: InboxItem, kind: string): string => {
-  if (item.summary !== undefined) {
-    return item.summary;
-  }
-  return item.date === "" ? kind : `${kind} · ${formatDayMonth(item.date)}`;
-};
-
 /** Whether a key press belongs to something being typed, not to the inbox. */
 const typing = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
   (target.isContentEditable ||
     target.closest("input, textarea, select, [role='textbox']") !== null);
 
+/** A part of the day the page shows under one quiet name: by when, or by who. */
+interface DayGroup {
+  key: string;
+  name: string;
+  entries: DayEntry[];
+}
+
 /**
- * What waits, with the item that is open marked as the current one; each
- * row a router link to its place.
+ * The day's parts: by when (now, later today, this week), or by who it is
+ * about, what waits on an answer and what Grasp brings on its own apart;
+ * each in the order the walk takes.
  */
-const ItemList = ({
+const useGroups = (list: readonly DayEntry[], view: DayView): DayGroup[] => {
+  const { t } = useLingui();
+  const words = useHorizonWords();
+  if (view !== "who") {
+    return horizons.map((horizon) => ({
+      key: horizon,
+      name: words[horizon],
+      entries: list.filter((entry) => entry.horizon === horizon),
+    }));
+  }
+  const whose = (entry: DayEntry): string => {
+    if (entry.item !== undefined) {
+      return t`Waiting on your answer`;
+    }
+    return entry.card.about ?? t`From Grasp`;
+  };
+  const names = [...new Set(list.map(whose))];
+  return names.map((name) => ({
+    key: name,
+    name,
+    entries: list.filter((entry) => whose(entry) === name),
+  }));
+};
+
+/** A card the day shows: one of the Brain's, or what waits of one kind, side by side. */
+type Block =
+  | { card: DayCard; items?: undefined }
+  | { card?: undefined; items: InboxItem[] };
+
+/** The cards of a part of the day: what waits of one kind together in one, in the order they stand. */
+const blocksOf = (part: readonly DayEntry[]): Block[] => {
+  const blocks: Block[] = [];
+  for (const entry of part) {
+    const last = blocks.at(-1);
+    if (entry.item === undefined) {
+      blocks.push({ card: entry.card });
+    } else if (last?.items?.[0]?.kind === entry.item.kind) {
+      last.items.push(entry.item);
+    } else {
+      blocks.push({ items: [entry.item] });
+    }
+  }
+  return blocks;
+};
+
+/**
+ * The day: now, later today and this week, each a section of cards whose
+ * titles open them beside it; the arrow keys move from card to card.
+ */
+const DayList = ({
   list,
+  view,
   selected,
   onOpen,
 }: {
-  list: readonly InboxItem[];
-  selected: InboxItem | undefined;
+  list: readonly DayEntry[];
+  view: DayView;
+  selected: DayEntry | undefined;
   onOpen: (id: string, focus: boolean) => void;
 }) => {
-  const { t, i18n } = useLingui();
+  const groups = useGroups(list, view);
   const step = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
       return;
@@ -129,7 +236,7 @@ const ItemList = ({
       onOpen(next.id, true);
     }
   });
-  // On the list's own element, not as props: it is no control of its own.
+  // On the day's own element, not as props: it is no control of its own.
   const element = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = element.current;
@@ -142,53 +249,80 @@ const ItemList = ({
     };
   }, []);
   return (
-    <div ref={element}>
-      <ItemGroup aria-label={t`What waits on you`}>
-        {list.map((item) => (
-          <Item
-            active={item.id === selected?.id}
-            asChild
-            key={item.id}
-            size="xs"
-          >
-            <Link
-              from="/inbox"
-              replace
-              search={(before) => ({ ...before, item: item.id })}
-              to="/inbox"
-            >
-              <ItemMedia>
-                {item.face === undefined ? (
-                  <Icon icon={kindMark[item.kind]} />
-                ) : (
-                  <Avatar name={item.face} size="xs">
-                    <AvatarFallback />
-                  </Avatar>
-                )}
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>
-                  {item.context}
-                  {item.urgent ? (
-                    <ItemNote>
-                      <Badge size="sm" variant="warning">
-                        <Trans context="inbox: something waits on this item">
-                          Blocks work
-                        </Trans>
-                      </Badge>
-                    </ItemNote>
-                  ) : null}
-                </ItemTitle>
-                <ItemDescription>
-                  {rowLine(item, i18n._(kindLabel[item.kind]))}
-                </ItemDescription>
-              </ItemContent>
-            </Link>
-          </Item>
-        ))}
-      </ItemGroup>
+    <div data-inbox-day ref={element} {...stylex.props(styles.day)}>
+      {groups.map(({ key, name, entries: part }, index) => {
+        if (part.length === 0) {
+          return null;
+        }
+        const id = `inbox-part-${index}`;
+        return (
+          <Section aria-labelledby={id} key={key}>
+            {/* The part's name, quiet, as a label over its cards. */}
+            <h2 id={id} {...stylex.props(styles.partName)}>
+              <Text as="span" color="muted" size="sm">
+                {name}
+              </Text>
+            </h2>
+            <ul aria-label={name} {...stylex.props(styles.cards)}>
+              {blocksOf(part).map((block) => {
+                if (block.card !== undefined) {
+                  return (
+                    <DayCardView
+                      card={block.card}
+                      key={block.card.id}
+                      onOpen={() => {
+                        onOpen(block.card.id, false);
+                      }}
+                    />
+                  );
+                }
+                const [only] = block.items;
+                if (block.items.length === 1 && only !== undefined) {
+                  return (
+                    <WaitingCard
+                      item={only}
+                      key={only.id}
+                      onOpen={() => {
+                        onOpen(only.id, false);
+                      }}
+                    />
+                  );
+                }
+                return (
+                  <WaitingGroup
+                    items={block.items}
+                    key={block.items.map((each) => each.id).join(" ")}
+                    onOpen={(entry) => {
+                      onOpen(entry, false);
+                    }}
+                  />
+                );
+              })}
+            </ul>
+          </Section>
+        );
+      })}
     </div>
   );
+};
+
+/** The day's greeting, by the part of the day it is, with the person's first name. */
+const useGreeting = (name: string | undefined): string => {
+  const { t } = useLingui();
+  const first = name?.trim().split(/\s+/u)[0] ?? "";
+  const part = partOfDay(new Date().getHours());
+  if (first === "") {
+    return {
+      morning: t`Good morning`,
+      afternoon: t`Good afternoon`,
+      evening: t`Good evening`,
+    }[part];
+  }
+  return {
+    morning: t`Good morning, ${first}`,
+    afternoon: t`Good afternoon, ${first}`,
+    evening: t`Good evening, ${first}`,
+  }[part];
 };
 
 /**
@@ -209,7 +343,7 @@ const NoItems = ({
       <>
         <Empty size="lg">
           <EmptyHeader>
-            <EmptyMedia illustration="done" />
+            <AllClear />
             <EmptyTitle level={2}>{t`Nothing waits for you`}</EmptyTitle>
           </EmptyHeader>
         </Empty>
@@ -252,12 +386,15 @@ const WalkHead = ({
   count,
   onStep,
   onSkip,
+  onClose,
 }: {
   /** Where the item stands in what waits; undefined once it waits no more. */
   place: number | undefined;
   count: number;
   onStep: (by: 1 | -1) => void;
   onSkip: () => void;
+  /** Closes the panel, back to the day alone; none where it stays open. */
+  onClose?: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
   // One alone has nowhere to go: no head. One kept after it waits no more
@@ -308,6 +445,19 @@ const WalkHead = ({
           </Button>
         </span>
       )}
+      {onClose === undefined ? null : (
+        <Button
+          aria-label={t({
+            message: "Close",
+            context: "closes the inbox panel",
+          })}
+          onClick={onClose}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <Icon icon={XIcon} />
+        </Button>
+      )}
     </div>
   );
 };
@@ -353,21 +503,42 @@ const Facts = ({ item }: { item: InboxItem }) => {
   );
 };
 
+/** The one thing in view, whole: a card of the Brain's, or something to answer. */
+const Shown = ({
+  entry,
+  frame,
+}: {
+  entry: DayEntry;
+  frame: Omit<Frame, "item">;
+}) =>
+  entry.item === undefined ? (
+    <DayDetail card={entry.card} key={entry.card.id} />
+  ) : (
+    <ItemDetail key={entry.item.id} {...frame} item={entry.item} />
+  );
+
 /**
- * The panel's content: the walk's head, the item to decide, answered in
- * place, then what is known about it. One element holds them for the
- * focus to find the item's heading in, laid out as the panel's own.
+ * The panel's content: the walk's head, the one thing in view, answered
+ * in place, then, for what waits, what is known about it. One element
+ * holds them for the focus to find the item's heading in, laid out as the
+ * panel's own.
  */
 const Inspector = ({
   head,
+  entry,
+  frame,
   ref,
-  ...frame
-}: Frame & { head: ReactNode; ref: RefObject<HTMLDivElement | null> }) => (
+}: {
+  head: ReactNode;
+  entry: DayEntry;
+  frame: Omit<Frame, "item">;
+  ref: RefObject<HTMLDivElement | null>;
+}) => (
   <SidePanelContent>
     <div ref={ref} {...stylex.props(styles.inspector)}>
       {head}
-      <ItemDetail key={frame.item.id} {...frame} />
-      <Facts item={frame.item} />
+      <Shown entry={entry} frame={frame} />
+      {entry.item === undefined ? null : <Facts item={entry.item} />}
     </div>
   </SidePanelContent>
 );
@@ -379,10 +550,10 @@ const Inspector = ({
  * more (`gone`: kept, with nothing left to answer).
  */
 const shownOf = (
-  list: readonly InboxItem[],
-  selected: InboxItem | undefined,
-  refused: InboxItem | undefined
-): { item: InboxItem | undefined; place: number; gone: boolean } => {
+  list: readonly DayEntry[],
+  selected: DayEntry | undefined,
+  refused: DayEntry | undefined
+): { item: DayEntry | undefined; place: number; gone: boolean } => {
   const item =
     refused === undefined
       ? selected
@@ -394,7 +565,7 @@ const shownOf = (
 
 /** An item whose answer core refused, with the row chosen then. */
 interface Refused {
-  item: InboxItem;
+  item: DayEntry;
   chosen: string | undefined;
 }
 
@@ -402,7 +573,7 @@ interface Refused {
 const keptOf = (
   refused: Refused | undefined,
   chosen: string | undefined
-): InboxItem | undefined =>
+): DayEntry | undefined =>
   refused?.chosen === chosen ? refused?.item : undefined;
 
 /**
@@ -413,11 +584,11 @@ const keptOf = (
  * a refusal, whose address it still is.
  */
 const selectedIn = (
-  list: readonly InboxItem[],
+  list: readonly DayEntry[],
   chosen: string | undefined,
   at: number,
-  kept: InboxItem | undefined
-): { selected: InboxItem | undefined; successor: string | undefined } => {
+  kept: DayEntry | undefined
+): { selected: DayEntry | undefined; successor: string | undefined } => {
   const selected =
     list[
       placeIn(
@@ -496,6 +667,8 @@ const Beside = ({
 };
 
 /** The page's own column: its bar, named Inbox, then what stands under it. */
+// The day's layout is switched in the sidebar's Inbox view
+// (sidebar-inbox.tsx), so the bar stays calm.
 const PageColumn = ({ children }: { children: ReactNode }) => {
   const { t } = useLingui();
   return (
@@ -518,14 +691,74 @@ const ListColumn = ({
   onOpen,
   foot,
   tail,
+  note,
+  name,
+  view,
 }: {
-  list: readonly InboxItem[];
+  list: readonly DayEntry[];
+  view: DayView | undefined;
   failed: readonly string[];
-  selected: InboxItem | undefined;
+  selected: DayEntry | undefined;
   onOpen: (id: string, focus: boolean) => void;
   foot: ReactNode;
   tail: ReactNode;
+  /** The Brain's note on the day; how many things there are, without one. */
+  note: string | undefined;
+  /** The person's name, for the greeting. */
+  name: string | undefined;
 }) => {
+  const { t, i18n } = useLingui();
+  const greeting = useGreeting(name);
+  if (view === "day") {
+    return (
+      <PageColumn>
+        <div {...stylex.props(styles.pane)}>
+          <StreamDay
+            day={labDayFor(i18n.locale)}
+            name={name}
+            tools={toolDayFor(i18n.locale)}
+          />
+        </div>
+      </PageColumn>
+    );
+  }
+  if (view === "basis") {
+    return (
+      <PageColumn>
+        <div {...stylex.props(styles.pane)}>
+          <Container size="lg">
+            <PageHeader
+              description={t`The foundation under the clean card, tried many ways: stacked sources, hover cards, pills, rows measured, and how many pills a card may carry.`}
+              title={t({
+                message: "Foundations",
+                context:
+                  "inbox layout: the board that tests the cards' foundation",
+              })}
+            />
+            <BasisBoard />
+          </Container>
+        </div>
+      </PageColumn>
+    );
+  }
+  if (view === "lab") {
+    return (
+      <PageColumn>
+        <div {...stylex.props(styles.pane)}>
+          <Container size="lg">
+            <PageHeader
+              description={t`One card crafted five ways, each with the same three cards. Rest on a pill, a time, a figure or a face to see more. Choose one, and it goes everywhere.`}
+              title={t({
+                message: "Directions",
+                context: "inbox layout: looks for the cards to choose from",
+              })}
+            />
+            <DirectionsBoard />
+          </Container>
+        </div>
+      </PageColumn>
+    );
+  }
   if (list.length === 0) {
     return (
       <PageColumn>
@@ -535,17 +768,145 @@ const ListColumn = ({
       </PageColumn>
     );
   }
+  // By who, the Brain's note on the day leads; by time, the day speaks
+  // for itself.
+  const line =
+    view === "quiet"
+      ? undefined
+      : (note ??
+        plural(list.length, {
+          one: "One thing is ready for you.",
+          other: "# things are ready for you.",
+        }));
   return (
     <PageColumn>
-      <div {...stylex.props(inboxStyles.list)}>
-        {failed.map((text) => (
-          <Alert key={text} variant="warning">
-            <AlertDescription>{text}</AlertDescription>
-          </Alert>
-        ))}
-        {foot}
-        <ItemList list={list} onOpen={onOpen} selected={selected} />
-        {tail}
+      <div {...stylex.props(styles.pane)}>
+        <Container>
+          <PageHeader description={line} title={greeting} />
+          {failed.map((text) => (
+            <Alert key={text} variant="warning">
+              <AlertDescription>{text}</AlertDescription>
+            </Alert>
+          ))}
+          {foot}
+          <DayList
+            list={list}
+            onOpen={onOpen}
+            selected={selected}
+            view={view ?? "quiet"}
+          />
+          {tail}
+        </Container>
+      </div>
+    </PageColumn>
+  );
+};
+
+/** Up to three of what comes after the one in view, from `after` round to it. */
+const nextOf = (
+  list: readonly DayEntry[],
+  shown: string,
+  after: number
+): DayEntry[] =>
+  [...list.slice(after), ...list.slice(0, after)]
+    .filter(({ id }) => id !== shown)
+    .slice(0, 3);
+
+/**
+ * How the page stands: one thing at a time, in the page's column; or the
+ * day, with the panel beside it. The day stands alone until something in
+ * it is opened, and its panel closes back to it; what waits alone, with
+ * no day, shows its first beside the list, always.
+ */
+const layoutOf = ({
+  day,
+  view,
+  wide,
+  chosen,
+}: {
+  day: boolean;
+  view: DayView;
+  wide: boolean;
+  chosen: string | undefined;
+}): { focus: boolean; beside: boolean; closable: boolean } => {
+  if (!day) {
+    return { focus: false, beside: true, closable: false };
+  }
+  return {
+    focus: view === "focus",
+    beside: chosen !== undefined,
+    closable: wide && view !== "focus",
+  };
+};
+
+/**
+ * What the panel beside it is called: for a card of the day, who it is
+ * about, else its title; for what waits, its kind.
+ */
+const labelOf = (entry: DayEntry, i18n: I18n): string =>
+  entry.item === undefined
+    ? (entry.card.about ?? entry.card.title)
+    : i18n._(kindLabel[entry.item.kind]);
+
+/** What a thing of the day is called, in a list of what comes next. */
+const titleOf = (entry: DayEntry): string =>
+  entry.item === undefined ? entry.card.title : entry.item.title;
+
+/**
+ * The day one at a time: where in it the person is, the one thing whole
+ * in the page's column, and quietly under it what comes next.
+ */
+const FocusColumn = ({
+  head,
+  next,
+  name,
+  children,
+}: {
+  head: ReactNode;
+  next: readonly DayEntry[];
+  name: string | undefined;
+  children: ReactNode;
+}) => {
+  const { t } = useLingui();
+  const greeting = useGreeting(name);
+  return (
+    <PageColumn>
+      <div {...stylex.props(styles.pane)}>
+        <Container size="sm">
+          <PageHeader title={greeting} />
+          <div {...stylex.props(styles.focus)}>
+            {head}
+            {children}
+          </div>
+          {next.length === 0 ? null : (
+            <Section aria-labelledby="inbox-next">
+              <h2 id="inbox-next" {...stylex.props(styles.partName)}>
+                <Text as="span" color="muted" size="sm">
+                  {t({ message: "Next", context: "inbox: what comes next" })}
+                </Text>
+              </h2>
+              <ul data-inbox-day {...stylex.props(styles.next)}>
+                {next.map((entry) => (
+                  <li key={entry.id}>
+                    <Text as="span" color="muted" size="sm">
+                      <TextLink asChild variant="plain">
+                        <Link
+                          data-entry={entry.id}
+                          from="/inbox"
+                          replace
+                          search={(before) => ({ ...before, item: entry.id })}
+                          to="/inbox"
+                        >
+                          {titleOf(entry)}
+                        </Link>
+                      </TextLink>
+                    </Text>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+        </Container>
       </div>
     </PageColumn>
   );
@@ -557,6 +918,9 @@ const ListColumn = ({
  */
 const ToDo = ({
   items,
+  day,
+  view,
+  name,
   chosen,
   notLoaded,
   onSaid,
@@ -564,6 +928,9 @@ const ToDo = ({
   tail,
 }: {
   items: readonly InboxItem[];
+  day: Day | undefined;
+  view: DayView;
+  name: string | undefined;
   chosen: string | undefined;
   notLoaded: readonly Loaded<unknown>[];
   onSaid: (said: string) => void;
@@ -604,9 +971,10 @@ const ToDo = ({
         ?.focus({ preventScroll: true });
     }
   }, [landed]);
-  const ids = items.map(({ id }) => id);
+  const entries = entriesOf(items, day?.cards ?? []);
+  const ids = entries.map(({ id }) => id);
   const list = orderOf(ids, skipped).flatMap(
-    (id) => items.find((item) => item.id === id) ?? []
+    (id) => entries.find((entry) => entry.id === id) ?? []
   );
   const index = list.findIndex(({ id }) => id === chosen);
   if (index !== -1 && index !== at) {
@@ -714,46 +1082,67 @@ const ToDo = ({
       </div>
     );
   }
-  const label = i18n._(kindLabel[shownItem.kind]);
+  const layout = layoutOf({ day: day !== undefined, view, wide, chosen });
+  const head = (
+    <WalkHead
+      count={list.length}
+      onClose={layout.closable ? back : undefined}
+      onSkip={skipShown}
+      onStep={step}
+      place={gone ? undefined : place + 1}
+    />
+  );
+  const label = labelOf(shownItem, i18n);
+  const frame = {
+    arriving: answered !== undefined && answered !== shownItem.id,
+    gone,
+    onLanded: () => {
+      setLanded((count) => count + 1);
+    },
+    onRefused: () => {
+      setRefused({ item: shownItem, chosen });
+    },
+    onSaid: (said: string) => {
+      // Through at last, after a refusal: kept no longer, the one after
+      // it opens in its place.
+      setRefused(undefined);
+      setAnswered(shownItem.id);
+      onSaid(said);
+    },
+  };
+  if (layout.focus) {
+    return (
+      <div {...stylex.props(inboxStyles.page)}>
+        <FocusColumn
+          head={head}
+          name={name}
+          next={nextOf(list, shownItem.id, gone ? at : place + 1)}
+        >
+          <div ref={panel} {...stylex.props(styles.inspector)}>
+            <Shown entry={shownItem} frame={frame} />
+          </div>
+        </FocusColumn>
+      </div>
+    );
+  }
   return (
     <div {...stylex.props(inboxStyles.page)}>
       <ListColumn
         failed={failed}
         foot={foot}
         list={list}
+        name={name}
+        note={day?.note}
         onOpen={open}
         selected={wide || reading ? shownItem : undefined}
         tail={tail}
+        view={day === undefined ? undefined : view}
       />
-      <Beside label={label} onBack={back} reading={reading} wide={wide}>
-        <Inspector
-          ref={panel}
-          arriving={answered !== undefined && answered !== shownItem.id}
-          gone={gone}
-          head={
-            <WalkHead
-              count={list.length}
-              onSkip={skipShown}
-              onStep={step}
-              place={gone ? undefined : place + 1}
-            />
-          }
-          item={shownItem}
-          onLanded={() => {
-            setLanded((count) => count + 1);
-          }}
-          onRefused={() => {
-            setRefused({ item: shownItem, chosen });
-          }}
-          onSaid={(said) => {
-            // Through at last, after a refusal: kept no longer, the one
-            // after it opens in its place.
-            setRefused(undefined);
-            setAnswered(shownItem.id);
-            onSaid(said);
-          }}
-        />
-      </Beside>
+      {layout.beside ? (
+        <Beside label={label} onBack={back} reading={reading} wide={wide}>
+          <Inspector entry={shownItem} frame={frame} head={head} ref={panel} />
+        </Beside>
+      ) : null}
     </div>
   );
 };
@@ -764,12 +1153,19 @@ const ToDo = ({
  */
 export const InboxPage = ({
   items,
+  day,
+  view = "quiet",
+  name,
   chosen,
   notLoaded,
   foot,
   tail,
 }: {
   items: readonly InboxItem[];
+  /** The day as the Brain wrote it: its note and its cards, beside what waits. */
+  day?: Day;
+  /** The person's name, for the greeting. */
+  name?: string;
   /** The item open, by its ID: the list's first when none is; the one after it once it waits no more. */
   chosen?: string;
   notLoaded: readonly Loaded<unknown>[];
@@ -777,17 +1173,22 @@ export const InboxPage = ({
   foot?: ReactNode;
   /** What stands quietly under the list: the week's report so far. */
   tail?: ReactNode;
+  /** How the day is laid out: by when, by who, or one at a time. */
+  view?: DayView;
 }) => {
   const [said, setSaid] = useState("");
   return (
     <>
       <ToDo
         chosen={chosen}
+        day={day}
         foot={foot}
         items={items}
+        name={name}
         notLoaded={notLoaded}
         onSaid={setSaid}
         tail={tail}
+        view={view}
       />
       {/* What was done with an item, for a screen reader: the list only loses it. */}
       <output {...stylex.props(visuallyHidden)}>{said}</output>

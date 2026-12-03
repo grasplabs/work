@@ -363,7 +363,7 @@ const pressRow = async (id: string) => {
   await act(async () => {
     document
       .querySelector<HTMLAnchorElement>(
-        `ul[aria-label='What waits on you'] a[href$='item=${encodeURIComponent(id)}']`
+        `[data-inbox-day] a[data-entry='${id}']`
       )
       ?.click();
     await Promise.resolve();
@@ -396,7 +396,7 @@ const sheet = () => walkIn(document.querySelector("[role='dialog']"));
 
 /** The rows, in the list's order, by the item each leads to. */
 const rows = (): string[] =>
-  [...document.querySelectorAll("ul[aria-label='What waits on you'] a")].map(
+  [...document.querySelectorAll("[data-inbox-day] a[data-entry]")].map(
     (row) =>
       new URL(row.getAttribute("href") ?? "", "http://x").searchParams.get(
         "item"
@@ -678,8 +678,10 @@ describe("the inbox", () => {
     });
     const before = {
       rows: [
-        ...document.querySelectorAll("ul[aria-label='What waits on you'] a"),
-      ].map((row) => row.textContent.includes("Email trigger for")),
+        ...document.querySelectorAll("[data-inbox-day] a[data-entry]"),
+      ].map((row) =>
+        row.closest("li")?.textContent.includes("Email trigger for")
+      ),
       open: document.querySelector("aside h2")?.textContent,
       binding: panelText().includes("as START"),
     };
