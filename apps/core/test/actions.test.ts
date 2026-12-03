@@ -662,6 +662,7 @@ const call = async (
     { manifest, run },
     {
       principal: owner.userId,
+      origin: "page",
       actor: { type: "person", userId: owner.userId },
       // A test of the host, on a store only it reaches.
       sensitiveReads: null,

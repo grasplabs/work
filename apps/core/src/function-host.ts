@@ -102,6 +102,7 @@ import type { RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores.ts";
 import { openChannel } from "./function-channel.ts";
 import type { OpenChannel } from "./function-channel.ts";
+import type { InvocationOrigin } from "./resource-adapter.ts";
 import { sandboxVerdictOf } from "./sandbox-session.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
 import { readConsistently, StoreReader } from "./store-reader.ts";
@@ -269,10 +270,18 @@ export interface WorkflowStarts {
   readonly intent: (alias: string, input: Json) => Json;
 }
 
+/**
+ * Where an invocation comes from: a person's page, an agent (a held call
+ * the person confirmed too), Code Mode, a workflow run, or an App's test.
+ */
+export type RunOrigin = InvocationOrigin | "test";
+
 /** Who an invocation is for, as core resolved it: never App code. */
 export interface Invocation {
   /** The person the call acts for, who owns what it inserts. */
   readonly principal: string;
+  /** Where it comes from, which each function run's log line names. */
+  readonly origin: RunOrigin;
   /**
    * Who the audit log names as making the call: the person, an agent for
    * them, a workflow run, or the App. Each commit names them,
@@ -3010,6 +3019,14 @@ const runHandler = async (
       ? {}
       : { refused: capabilities.onRefused }),
     refusals: refusalsOf[fn.kind],
+  });
+  // One line a function run, each its own isolate: how many runs come
+  // from where, and of which kind. Nothing of the App or the person.
+  log.info("function.ran", {
+    requestId: run.invocation.requestId,
+    origin: run.invocation.origin,
+    kind: fn.kind,
+    depth: run.depth,
   });
   const stopped = new AbortController();
   const ran = settle(

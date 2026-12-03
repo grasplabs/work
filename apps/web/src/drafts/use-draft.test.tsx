@@ -116,16 +116,16 @@ const fakeDrafts = (revision: number) => {
      * entry `entry`, as core does a watch that asked for builds; one that
      * didn't, the revision alone.
      */
-    built: (entry: string) => {
+    built: (entry: string, at = now) => {
       if (!builds) {
-        tell?.({ revision: now });
+        tell?.({ revision: at });
         return;
       }
       tell?.({
-        revision: now,
+        revision: at,
         preview: {
           refresh: {
-            revision: now,
+            revision: at,
             entry,
             modules: { [entry]: 10 },
             css: "",
@@ -166,10 +166,11 @@ const followed = async (
 ) => {
   const Page = () => {
     const [worked, setWorked] = useState<readonly ChatWork[]>(noChatWork);
-    const { draft, revision, built } = useDraft(subject, worked, options);
+    const { draft, revision, told } = useDraft(subject, worked, options);
+    const preview = told?.built?.preview;
     const entry =
-      built !== undefined && "refresh" in built.preview
-        ? built.preview.refresh.entry
+      preview !== undefined && "refresh" in preview
+        ? preview.refresh.entry
         : undefined;
     return (
       <>
@@ -324,6 +325,28 @@ describe(useDraft, () => {
         asked: [3, 4],
       },
       none: { built: undefined, seen: { revision: 4, read: 4 } },
+    });
+  });
+
+  it("hands on the newest build of the preview pushed though the page knows a newer revision already", async () => {
+    const fake = fakeDrafts(3);
+    const { seen, built } = await followed(fake, { builds: true });
+    await act(async () => {
+      fake.write();
+      fake.write();
+      await Promise.resolve();
+    });
+    await settled();
+    // Revision 4's build, told once the page knows of 5.
+    await act(async () => {
+      fake.built("desk-4", 4);
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ seen: seen(), built: built() }).toStrictEqual({
+      seen: { revision: 5, read: 5 },
+      built: "desk-4",
     });
   });
 

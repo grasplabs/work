@@ -240,6 +240,7 @@ export const invocationFor = async (
   const actor = callerActor(by, agent);
   return {
     principal: by.userId,
+    origin,
     actor,
     sensitiveReads: keptSensitiveReads(env, {
       actor,
@@ -414,12 +415,12 @@ interface FunctionCallOptions {
    */
   readonly tellsForm?: boolean;
   /**
-   * Whether a person's page calls, or follows it live: only a page reads a
-   * run of a workflow reference (`run`, `canStart`, page-workflows.ts),
-   * as only a page starts or controls one; an agent's, a Code Mode run's
-   * or the App's own server code's call reads no run's output.
+   * Where the call comes from, as its entry point names it: a person's
+   * page (or what follows it live), an agent, a Code Mode run, a workflow
+   * run. Only a page reads a run of a workflow reference (`run`,
+   * `canStart`, page-workflows.ts), as only a page starts or controls one.
    */
-  readonly page?: boolean;
+  readonly origin: InvocationOrigin;
   readonly stillAllowed?: () => Promise<void>;
   /** The sandbox session (its call ID) of the Code Mode run that calls. */
   readonly parentSession?: string;
@@ -679,25 +680,6 @@ const currentResolution = async (
 };
 
 /**
- * Where a call with `options` comes from (`InvocationOrigin`): a Code Mode
- * run's names its sandbox session, an agent's names the agent, a page's
- * says so; anything else is a workflow step's (workflows/app-calls.ts).
- */
-const originOf = ({
-  page,
-  parentSession,
-  agent,
-}: FunctionCallOptions): InvocationOrigin => {
-  if (parentSession !== undefined) {
-    return "code_mode";
-  }
-  if (agent !== undefined) {
-    return "agent";
-  }
-  return page === true ? "page" : "workflow";
-};
-
-/**
  * `call` of the public function at `path` of `release` (App `appId`'s),
  * as `callFunction` resolved it, run through the function host for `by`:
  * the tail every call of a function shares, by name or by ID.
@@ -740,7 +722,7 @@ const invokedCall = async (
   try {
     const invocation = await invocationFor(env, release, {
       by,
-      origin: originOf(options),
+      origin: options.origin,
       requestId,
       deadline,
       ...(stillAllowed === undefined ? {} : { stillAllowed }),
@@ -847,7 +829,7 @@ const callFunction = async (
   }
   const { release, path, appId, workflowQuery } = resolved;
   if (workflowQuery !== undefined) {
-    if (isPageOnlyQuery(workflowQuery.name) && options.page !== true) {
+    if (isPageOnlyQuery(workflowQuery.name) && options.origin !== "page") {
       return refused(functionErrors.create("function.not_found"));
     }
     return await answeredWorkflowQuery(env, {
@@ -930,7 +912,7 @@ export const callAppFunctionById = async (
     input,
     idempotencyKey,
   }: { id: string; input: unknown; idempotencyKey: string },
-  options: Pick<FunctionCallOptions, "deadline" | "stillAllowed"> & {
+  options: Pick<FunctionCallOptions, "deadline" | "stillAllowed" | "origin"> & {
     /**
      * Told the function's kind once it is resolved, right before it
      * runs: throws to run nothing (an action that can't be tried once).
@@ -977,6 +959,7 @@ export const callAppFunctionById = async (
     call: resolved.call,
     options: {
       deadline: options.deadline,
+      origin: options.origin,
       ...(options.stillAllowed === undefined
         ? {}
         : { stillAllowed: options.stillAllowed }),
@@ -1005,6 +988,8 @@ export const callAppFunction = async (
     Partial<Pick<Identity, "staff">>,
   app: unknown,
   request: unknown,
+  /** Where the call comes from, as its entry point names it. */
+  origin: InvocationOrigin,
   deadline = Date.now() + platformLimits.serverInvocationWallMs,
   stillAllowed?: () => Promise<void>,
   /** The sandbox session (its call ID) of the Code Mode run that calls. */
@@ -1014,6 +999,7 @@ export const callAppFunction = async (
 ): Promise<FunctionAnswer> =>
   await callFunction(env, by, app, request, {
     deadline,
+    origin,
     ...(stillAllowed === undefined ? {} : { stillAllowed }),
     ...(parentSession === undefined ? {} : { parentSession }),
     ...(agent === undefined ? {} : { agent }),
@@ -1084,7 +1070,7 @@ export const callPageFunction = async (
   return mutation === undefined
     ? await callFunction(env, by, app, request, {
         deadline,
-        page: true,
+        origin: "page",
         ...options,
       })
     : await workflowMutationAnswer(env, by, app, mutation);
@@ -1152,7 +1138,7 @@ export const evaluateAppQuery = async (
   const answer = await callFunction(env, by, app, request, {
     deadline,
     kind: "query",
-    page: true,
+    origin: "page",
     ...(refusalsKept === undefined ? {} : { refusalsKept }),
     observeReads: (storeId, readSet) => {
       reads = { storeId, readSet };

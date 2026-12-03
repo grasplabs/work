@@ -401,6 +401,7 @@ const invocationOf = (
   version = 1
 ): Invocation => ({
   principal: by.userId,
+  origin: "page",
   actor: { type: "person", userId: by.userId },
   // A test of the host, on a store only it reaches.
   sensitiveReads: null,

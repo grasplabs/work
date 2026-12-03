@@ -132,7 +132,8 @@ const call = async (
     JSON.stringify({
       reference: { name: path, kind: fn?.kind },
       args: input,
-    })
+    }),
+    "workflow"
   );
   return result;
 };

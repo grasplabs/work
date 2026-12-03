@@ -1,6 +1,8 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineProject } from "vite-plus";
 
+import { connectStandInScript } from "./test/connect-stand-in.ts";
+
 export default defineProject({
   // Fails the suite when it isn't running in workerd.
   test: { setupFiles: ["../../scripts/assert-workerd.ts"] },
@@ -18,6 +20,17 @@ export default defineProject({
         durableObjects: {
           MAIL_QUOTA: { className: "MailQuota", useSQLite: true },
         },
+        // A connect the gateway reaches over real RPC
+        // (test/connect-stand-in.ts), behind the tests' stand-in namespace.
+        serviceBindings: { CONNECT_STAND_IN: "connect-stand-in" },
+        workers: [
+          {
+            name: "connect-stand-in",
+            modules: true,
+            script: connectStandInScript,
+            compatibilityDate: "2026-09-15",
+          },
+        ],
         ratelimits: {
           MAIL_LIMIT: { namespace_id: "1", simple: { limit: 1, period: 60 } },
         },

@@ -147,6 +147,7 @@ const call = async (
       reference: { name: path, kind: "mutation" },
       args: input,
     }),
+    "workflow",
     Date.now() + 30_000
   );
   return answer.result.ok

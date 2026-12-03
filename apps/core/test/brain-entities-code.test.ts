@@ -292,7 +292,8 @@ const askedOf = async (
     JSON.stringify({
       reference: { name: "entities.ask", kind: fn.kind },
       args: { operation, input: JSON.stringify(input) },
-    })
+    }),
+    "workflow"
   );
   return result.ok ? result.value : { failed: result.error.code };
 };

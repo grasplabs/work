@@ -1,7 +1,7 @@
 import type { ChatWork } from "@grasp-os/shared/chat";
 import type { Draft, DraftTold } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { follow } from "../chat/follow-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
@@ -163,6 +163,17 @@ interface Revision {
   revision: number;
 }
 
+/**
+ * What the page heard of an App's draft, for its preview's frame: the
+ * newest revision it knows, and the newest build of its preview core
+ * pushed (`DraftTold.preview`), whatever its revision, which the frame
+ * orders itself (web's preview-updates.ts).
+ */
+export interface DraftHeard {
+  revision: number;
+  built?: DraftTold;
+}
+
 /** A build of one App's draft's preview core pushed, with the revision it was told at. */
 interface Built {
   kind: string;
@@ -172,11 +183,11 @@ interface Built {
 
 /**
  * The subject's draft as read last, the newest revision of it the page
- * knows (`revision`: the watch's, ahead of the read of it), and the newest
- * build of an App's preview core pushed (`built`), for a page that hosts
- * its frame (`builds`); each undefined until the first lands, and for no
- * subject (`undefined`: one the person doesn't build), which reads
- * nothing.
+ * knows (`revision`: the watch's, ahead of the read of it), and what it
+ * heard of it (`told`): that revision, with the newest build of its
+ * preview core pushed to a page that hosts the preview's frame
+ * (`builds`); each undefined until the first lands, and for no subject
+ * (`undefined`: one the person doesn't build), which reads nothing.
  */
 export const useDraft = (
   subject: Subject | undefined,
@@ -186,7 +197,7 @@ export const useDraft = (
 ): {
   draft: Draft | undefined;
   revision: number | undefined;
-  built: Required<DraftTold> | undefined;
+  told: DraftHeard | undefined;
   reread: () => void;
 } => {
   const core = useCore();
@@ -241,16 +252,28 @@ export const useDraft = (
     told !== undefined && told.kind === kind && told.id === id
       ? told.revision
       : undefined;
+  const revision =
+    draft === undefined && heard === undefined
+      ? undefined
+      : Math.max(draft?.revision ?? -1, heard ?? -1);
+  const ofSubject =
+    built !== undefined && built.kind === kind && built.id === id
+      ? built.told
+      : undefined;
+  const heardOf = useMemo(
+    (): DraftHeard | undefined =>
+      revision === undefined
+        ? undefined
+        : {
+            revision,
+            ...(ofSubject === undefined ? {} : { built: ofSubject }),
+          },
+    [revision, ofSubject]
+  );
   return {
     draft,
-    revision:
-      draft === undefined && heard === undefined
-        ? undefined
-        : Math.max(draft?.revision ?? -1, heard ?? -1),
-    built:
-      built !== undefined && built.kind === kind && built.id === id
-        ? built.told
-        : undefined,
+    revision,
+    told: heardOf,
     reread: () => {
       reader.current?.read();
     },
