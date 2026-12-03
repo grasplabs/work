@@ -173,5 +173,5 @@ export const releaseRoster = async (store: Store, size: number) => {
     { processing: true, assessment: true, council: "none" },
     by
   );
-  return await store.releaseDue(yesterday);
+  return await store.releaseDue();
 };

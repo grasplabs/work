@@ -156,6 +156,34 @@ describe("the mail outbox", () => {
     });
   });
 
+  it("ends a mail held back for more than a day failed, rather than sending it late", async () => {
+    const store = newStore();
+    const mail = await captureMail(
+      store,
+      ...Array.from({ length: 3 }, () => "E_RATE_LIMIT_EXCEEDED")
+    );
+    const from = Date.now();
+    await store.sendMail(note("note/late"));
+    await store.deliverMail();
+    await store.deliverMail(from + 23 * 60 * minuteMs);
+    const within = await store.mailOf("note/late");
+    await store.deliverMail(from + 24 * 60 * minuteMs + minuteMs);
+    const late = await store.mailOf("note/late");
+    expect({
+      within: [within?.state, within?.reason],
+      late: [late?.state, late?.reason],
+      tried: mail.tried.length,
+      sent: mail.sent.length,
+      log: await mailLog(store),
+    }).toStrictEqual({
+      within: ["queued", "E_RATE_LIMIT_EXCEEDED"],
+      late: ["failed", "mail.expired"],
+      tried: 2,
+      sent: 0,
+      log: [{ what: "mail.note.failed.expired", person: "oli" }],
+    });
+  });
+
   it("ends a mail to a suppressed recipient failed, at once, and puts it in the log", async () => {
     const store = newStore();
     const mail = await captureMail(
@@ -284,7 +312,7 @@ describe("the mail outbox", () => {
     ];
     // Their link goes out by email: refused at first, then sent.
     const audited = await auditedDuring(async () => {
-      await store.releaseDue(yesterday);
+      await store.releaseDue();
       await store.deliverMail();
       await store.deliverMail(Date.now() + 6 * minuteMs);
     });

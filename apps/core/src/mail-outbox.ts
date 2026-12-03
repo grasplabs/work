@@ -26,6 +26,9 @@ import type { OutgoingMail, SendOutcome } from "./mail.ts";
 //   guest's sign-in code) still goes. Once a rate limit refuses one all
 //   the same, it and the rest wait `busyMs`, and that isn't counted as a
 //   try.
+// - A mail going out late, or held back for ever: one queued longer than
+//   `mailMaxAgeMs`, whatever held it back, ends failed (`mail.expired`)
+//   instead of going.
 // - A mail that can never go (a suppressed recipient, a sender not
 //   verified, no sender at all) retried for nothing: ended failed at once,
 //   with the reason, for the object to log and staff to send again.
@@ -42,6 +45,9 @@ const retryMs = { first: 5 * 60 * 1000, most: 4 * 60 * 60 * 1000 };
 
 /** Tries before a mail ends failed: over a day, a daily quota's reset. */
 export const mailAttemptsMax = 12;
+
+/** How long a mail may wait queued before it ends failed: a day. */
+const mailMaxAgeMs = 24 * 60 * 60 * 1000;
 
 /** Most mails one delivery sends; the next delivery sends the rest. */
 const deliveryMax = 50;
@@ -95,6 +101,8 @@ interface MailRow {
   mail: string;
   fill: string | null;
   attempts: number;
+  /** When it was queued, or queued again (ISO). */
+  queuedAt: string;
 }
 
 /** What one delivery needs from the object it runs in. */
@@ -190,8 +198,9 @@ export const queueAgain = (
 ): boolean =>
   storage
     .exec(
-      "UPDATE mail_outbox SET state = 'queued', attempts = 0, next_at = ?, settled_at = NULL, reason = NULL, to_address = ? WHERE key = ? AND state = 'failed' RETURNING key",
+      "UPDATE mail_outbox SET state = 'queued', attempts = 0, next_at = ?, queued_at = ?, settled_at = NULL, reason = NULL, to_address = ? WHERE key = ? AND state = 'failed' RETURNING key",
       now,
+      new Date(now).toISOString(),
       to,
       key
     )
@@ -375,7 +384,7 @@ export const deliverMail = async (
     // after this one is cut off, leaves it until the claim runs out.
     const [claimed] = storage
       .exec<MailRow & Record<string, SqlStorageValue>>(
-        "UPDATE mail_outbox SET attempts = attempts + 1, next_at = ? WHERE key = ? AND state = 'queued' AND next_at <= ? RETURNING key, about, to_address AS 'to', mail, fill, attempts",
+        "UPDATE mail_outbox SET attempts = attempts + 1, next_at = ? WHERE key = ? AND state = 'queued' AND next_at <= ? RETURNING key, about, to_address AS 'to', mail, fill, attempts, queued_at AS queuedAt",
         now + claimMs,
         key,
         now
@@ -390,6 +399,15 @@ export const deliverMail = async (
       // reminder dropped: they finished or withdrew).
       const [kind = "mail"] = claimed.key.split("/");
       log.info("mail.dropped", { kind });
+      continue;
+    }
+    if (now - Date.parse(claimed.queuedAt) > mailMaxAgeMs) {
+      settle(
+        storage,
+        claimed,
+        { outcome: "failed", reason: "mail.expired" },
+        delivery
+      );
       continue;
     }
     // One at a time: a burst would only run into the quota sooner.

@@ -242,12 +242,14 @@ describe("the interview link emails", () => {
       completedAt: morning(start, 1),
     });
     const sends = [];
-    // From the start day to the next Monday's, twice on Thursday.
+    // From the start day to the next Monday's, twice on Thursday, each
+    // day's mail going that day.
     for (const days of [0, 1, 2, 3, 3, 4, 7]) {
       // oxlint-disable-next-line no-await-in-loop -- one day after another
       sends.push(await store.sendUpdate(morning(start, days)));
+      // oxlint-disable-next-line no-await-in-loop -- one day after another
+      await store.deliverMail(Date.parse(morning(start, days)));
     }
-    await store.deliverMail(Date.parse(morning(start, 7)));
     const updates = mail.sent.filter(({ to }) => to === "ada@acme.test");
     expect({
       sends,
