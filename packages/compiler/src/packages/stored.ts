@@ -255,53 +255,6 @@ const objectOf = (bytes: Uint8Array): Record<string, unknown> | undefined => {
     : undefined;
 };
 
-/** The bytes a specifier is quoted with (`"`, `'`, a backtick), and a path's slash. */
-const quoteBytes = new Set([0x22, 0x27, 0x60]);
-const slashByte = 0x2f;
-
-/**
- * A search of code for `names` (packages it depends on) written where an
- * import does, in quotes, alone or followed by a path (`"prop-types"`,
- * `'react-is/cjs'`): each byte array searched adds what it names to
- * `named`. A search of the bytes, not a parse, never decoded to text. A
- * name in a comment or a string counts too; one written another way (an
- * escape) is missed, which a build's own check makes up for: the names
- * only guess which entries share packages.
- */
-const nameSearch = (
-  names: readonly string[]
-): { named: Set<string>; search: (bytes: Uint8Array) => void } => {
-  const named = new Set<string>();
-  // Each name's bytes, by its first byte.
-  const byFirst = new Map<number, [string, Uint8Array][]>();
-  for (const name of names) {
-    const bytes = utf8Encoder.encode(name);
-    const [first] = bytes;
-    if (first !== undefined) {
-      byFirst.set(first, [...(byFirst.get(first) ?? []), [name, bytes]]);
-    }
-  }
-  const search = (bytes: Uint8Array): void => {
-    for (let at = 0; at + 1 < bytes.length; at += 1) {
-      const starting = quoteBytes.has(bytes[at] ?? 0)
-        ? byFirst.get(bytes[at + 1] ?? 0)
-        : undefined;
-      for (const [name, spelt] of starting ?? []) {
-        const after = bytes[at + 1 + spelt.length];
-        if (
-          !named.has(name) &&
-          after !== undefined &&
-          (quoteBytes.has(after) || after === slashByte) &&
-          spelt.every((byte, offset) => bytes[at + 1 + offset] === byte)
-        ) {
-          named.add(name);
-        }
-      }
-    }
-  };
-  return { named, search };
-};
-
 /**
  * The declaration files a version stores, held as the tarball gives them
  * until its code is in; once they pass `packageLimits.typesBytes`, none
@@ -387,9 +340,8 @@ const typesSection = async (
 };
 
 /**
- * Stores tarball `key` (checked against the lock's integrity by core),
- * which depends in its lock on the packages `names`: makes its blob
- * whole, then says what it is (`begin`: its size, SHA-256 and index) and
+ * Stores tarball `key` (checked against the lock's integrity by core):
+ * makes its blob whole, then says what it is (`begin`: its size, SHA-256 and index) and
  * writes it through `write`, a piece of at most `chunkBytes` at a time,
  * in order, and answers the same; or why it can't be stored, before
  * anything is written. The same tarball always makes the same blob.
@@ -397,12 +349,10 @@ const typesSection = async (
 export const storeTarball = async (
   key: string,
   tarball: Uint8Array,
-  names: readonly string[],
   begin: (blob: StoredBlob) => Promise<unknown>,
   write: (piece: Uint8Array) => Promise<unknown>
 ): Promise<PackageStoreAnswer> => {
   try {
-    const { named, search } = nameSearch(names);
     const index: StoredIndex = {
       manifest: {},
       files: [],
@@ -411,7 +361,6 @@ export const storeTarball = async (
     };
     const declarations = declarationsOf();
     let manifest: Record<string, unknown> | undefined;
-    let holdsCode = false;
     // The blob's parts so far, each file deflated, and their size.
     const parts: Uint8Array[] = [];
     let size = 0;
@@ -439,7 +388,6 @@ export const storeTarball = async (
         await drained(file.body);
         continue;
       }
-      holdsCode ||= !manifestFile;
       // Past what a build loads, never stored: a module no build can
       // load, or a nested package.json too large to read for its
       // `sideEffects` (its files then have them). The package's own
@@ -460,8 +408,6 @@ export const storeTarball = async (
           path.slice(0, -"/package.json".length),
           objectOf(bytes)?.sideEffects ?? null,
         ]);
-      } else {
-        search(bytes);
       }
       const deflated = deflateSync(bytes, { level: 1 });
       index.files.push([
@@ -477,9 +423,6 @@ export const storeTarball = async (
       throw new RefusedError(`${key}: its package.json can't be read.`);
     }
     index.manifest = manifest;
-    search(
-      utf8Encoder.encode(JSON.stringify([manifest.browser, manifest.imports]))
-    );
     const text = utf8Encoder.encode(JSON.stringify(index));
     if (text.byteLength > packageLimits.indexBytes) {
       throw new RefusedError(
@@ -520,8 +463,6 @@ export const storeTarball = async (
         length: deflatedIndex.byteLength,
         size: text.byteLength,
         sha256: await digestOf(deflatedIndex),
-        unnamed: names.filter((name) => !named.has(name)).toSorted(),
-        holdsCode,
         types: types.at,
       },
     };

@@ -635,17 +635,13 @@ export const packageFileOf = async (key: string): Promise<string> => {
 
 /**
  * Where a stored package version's index is in its blob (`at`, `length`
- * deflated, `size` inflated), its SHA-256 as stored, and what grouping
- * entries reads of it before any build: the dependencies its code never
- * names (`unnamed`) and whether it holds code at all (`holdsCode`).
+ * deflated, `size` inflated), and its SHA-256 as stored.
  */
 export const storedPackageSchema = z.strictObject({
   at: z.number().int().min(0),
   length: z.number().int().min(0),
   size: z.number().int().min(0),
   sha256: z.string().max(64),
-  unnamed: z.array(packageNameSchema).max(registryLimits.edges * 3),
-  holdsCode: z.boolean(),
   /**
    * Where its declaration files' own index is, for the type check of the
    * App code that imports it: a section of the blob a build never reads,
@@ -667,7 +663,7 @@ export type StoredPackage = z.infer<typeof storedPackageSchema>;
  * (the compiler's `packages/stored.ts`). Change it whenever either
  * changes.
  */
-const storedLayout = 2;
+const storedLayout = 3;
 
 /**
  * The format of a stored version: its layout, and the `buildBytes` it was

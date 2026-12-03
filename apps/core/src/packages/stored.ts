@@ -151,13 +151,12 @@ const storedOf = async (
   );
 };
 
-/** One version of a lock to store: its key, name, version, integrity and the names it depends on there. */
+/** One version of a lock to store: its key, name, version and integrity. */
 interface Locked {
   key: string;
   name: string;
   version: string;
   integrity: string;
-  dependencies: string[];
 }
 
 /** Version `key`'s tarball from connect, checked against its integrity. */
@@ -306,7 +305,6 @@ const storePackage = async (
         key,
         tarball.byteLength,
         inOrderReader([[key, tarball]]),
-        locked.dependencies,
         begin,
         write,
       ])
@@ -362,16 +360,15 @@ const storePackage = async (
   }
 };
 
-/** The versions of `packages` (a lock's, or its types-only part's), by key, sorted, each with the names it depends on there. */
+/** The versions of `packages` (a lock's, or its types-only part's), by key, sorted. */
 const lockedOf = (packages: GraspLock["packages"]): Locked[] =>
   Object.entries(packages)
     .toSorted(([a], [b]) => (a < b ? -1 : 1))
-    .map(([key, { name, version, integrity, dependencies }]) => ({
+    .map(([key, { name, version, integrity }]) => ({
       key,
       name,
       version,
       integrity,
-      dependencies: Object.keys(dependencies),
     }));
 
 /**
