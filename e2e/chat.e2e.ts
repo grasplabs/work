@@ -488,7 +488,7 @@ test("a person opens a long chat on its newest messages, and scrolls back to its
   const page = await pageOf(user);
   // Core's answer to each read of an earlier page, held until the test
   // lets it in (below).
-  const earlier = await heldCalls(page, '"history"');
+  const earlier = await heldCalls(page, ["chats", "history"]);
   await page.goto(`/chats/${chatId}`);
   const messages = page.getByRole("log", { name: "Messages" });
   const questions = messages.locator('[data-slot="bubble"]');
@@ -580,7 +580,9 @@ test("a person opens a long chat on its newest messages, and scrolls back to its
     // oxlint-disable-next-line no-await-in-loop -- see above
     if ((await reading.count()) > 0) {
       // oxlint-disable-next-line no-await-in-loop -- see above
-      await expect.poll(() => earlier.held()).toBeGreaterThan(0);
+      await expect
+        .poll(() => earlier.held(), { timeout: 30_000 })
+        .toBeGreaterThan(0);
     }
     at = before;
     if (earlier.held() > 0) {

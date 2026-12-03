@@ -38,7 +38,8 @@ const clientHost = new URL(clientOrigin).host;
 /**
  * Holds `userId`'s own object busy (`blockConcurrencyWhile`), so nothing
  * reaches it until `release`: no connection's socket to it opens, and it
- * tells no connection anything. Let go of by the test through memory they
+ * tells no connection anything. For a test whose connections have all
+ * closed by its end. Let go of by the test through memory they
  * share (one isolate): the object waits on its own clock, as a promise of
  * the test's wouldn't wake it.
  */
@@ -58,9 +59,12 @@ const holdingObject = async (
       });
     }
   );
+  // Settled: the socket the connection opens once let go of reaches the
+  // object first, and closes with the connection, which has ended by then.
   onTestFinished(async () => {
     held.now = false;
     await holding;
+    await untilConnected(userId, 0);
   });
   await vi.waitFor(() => {
     expect(held.started).toBeTruthy();
