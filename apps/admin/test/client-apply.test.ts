@@ -18,6 +18,8 @@ import {
 } from "../src/hosting/operation.ts";
 import { driftOf } from "../src/rollout/drift.ts";
 import { isConfigPending } from "../src/rollout/targets.ts";
+import { claimRun } from "../src/runners.ts";
+import type { HeldClient } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
@@ -113,6 +115,26 @@ const runnerOf = async (clientId: string) => {
   return row ?? null;
 };
 
+/** A new attempt holding client `clientId`, as starting a release claims one. */
+const attemptOf = async (clientId: string): Promise<HeldClient> => {
+  const before = await runnerOf(clientId);
+  const runId = await claimRun(
+    db,
+    staff,
+    clientId,
+    before?.runId ?? null,
+    { action: "client.release_placed", clientId },
+    {
+      kind: "provision_placed",
+      runId: `${clientId}-p${crypto.randomUUID().slice(0, 8)}`,
+    }
+  );
+  if (runId === undefined) {
+    throw new Error("The attempt wasn't claimed");
+  }
+  return { clientId, runId };
+};
+
 /** How many uploads each of `client`'s scripts has had. */
 const uploadsOf = (client: PlacedClient): number =>
   client.account.scriptUploads.length;
@@ -137,6 +159,51 @@ describe("applying a client's settings", () => {
       releases: on(release),
       runner: null,
     });
+  });
+
+  it("refuses a client on a release whose core reads an older config, uploading nothing, and a deploy of a current release cures it", async () => {
+    // A release from before shapes were named: older than this admin's.
+    const older = await placedRelease("feat(core): before shapes", {
+      coreConfigShape: "unnamed",
+    });
+    const current = await placedRelease("feat(core): runs");
+    const client = await live(current);
+    // As a client still on it reads: its Workers and its operation on it.
+    await db
+      .update(clientWorkers)
+      .set({ releaseId: older })
+      .where(eq(clientWorkers.clientId, client.clientId));
+    await db
+      .update(clientProvisions)
+      .set({ releaseId: older })
+      .where(eq(clientProvisions.clientId, client.clientId));
+    const uploads = uploadsOf(client);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const runId = await applySettings(env, staff, client.clientId);
+    const ended = await runEnded(adminWorkflows.applyClient, runId);
+    errors.mockRestore();
+    const { attempts } = await journalOf(adminWorkflows.applyClient, runId);
+    const applied = {
+      status: ended.status,
+      why: attempts.some(
+        ({ error }) => error?.includes("release_older_than_config") === true
+      ),
+      uploaded: uploadsOf(client) - uploads,
+      runner: await runnerOf(client.clientId),
+    };
+
+    const held = await attemptOf(client.clientId);
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: current,
+    });
+    await runClientProvision(await deployContext(env), held);
+
+    expect({ applied, after: await releasesOf(client.clientId) }).toStrictEqual(
+      {
+        applied: { status: "errored", why: true, uploaded: 0, runner: null },
+        after: on(current),
+      }
+    );
   });
 
   it("tries a step a 429 refused again only past Cloudflare's five-minute block, then applies", async () => {

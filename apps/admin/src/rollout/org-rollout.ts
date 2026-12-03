@@ -389,6 +389,7 @@ const afterUpload: readonly OperationPhase[] = ["probe", "route", "record"];
 const refusals: ReadonlySet<string> = new Set([
   "rollback_past_migration",
   "rollback_past_chat_storage",
+  "release_older_than_config",
 ]);
 
 /**

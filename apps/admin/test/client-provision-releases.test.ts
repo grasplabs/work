@@ -318,6 +318,46 @@ describe("provisioning a placed client", () => {
     });
   });
 
+  it("never rolls a live client back, nor moves it, to a release whose core reads an older config than the admin sends", async () => {
+    // A release from before shapes were named: older than this admin's.
+    const older = await importRelease({
+      notes: "feat(core): before shapes",
+      coreConfigShape: "unnamed",
+    });
+    const current = await importRelease({ notes: "feat(core): shapes" });
+    const { account, clientId } = await liveClient(current);
+    // As a client that ran the older one before: it is what a rollback
+    // goes back to.
+    await db
+      .update(clientProvisions)
+      .set({ previousReleaseId: older.releaseId })
+      .where(eq(clientProvisions.clientId, clientId));
+    const uploads = account.scriptUploads.length;
+
+    const rollback = await codeOf(
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        rollback: true,
+      })
+    );
+    const pinned = await codeOf(
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        releaseId: older.releaseId,
+      })
+    );
+
+    expect({
+      rollback,
+      pinned,
+      uploaded: account.scriptUploads.length - uploads,
+      runs: await runs(clientId),
+    }).toMatchObject({
+      rollback: "release_older_than_config",
+      pinned: "release_older_than_config",
+      uploaded: 0,
+      runs: { core: current.releaseId, connect: current.releaseId },
+    });
+  });
+
   it("rolls back a release that stopped before any script ran its new Durable Object migration", async () => {
     const first = await importRelease();
     const { clientId } = await liveClient(first);

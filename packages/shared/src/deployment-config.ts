@@ -36,7 +36,24 @@ const googleWorkspaceSchema = z.object({
 });
 
 /**
- * How people sign in to a deployment: the `SIGN_IN` var. A compromised
+ * The shape of the config a core must parse to let anyone in: `SIGN_IN`
+ * ({@link signInConfigSchema}), which a core that can't parse lets nobody
+ * sign in with. One number, bumped whenever that shape changes so that a
+ * core built before can no longer parse what the admin now sends (a field
+ * it requires gone or renamed, one it refuses added, a value it refuses
+ * allowed), and whenever another config the core must parse to let people
+ * in comes or changes so. Every release names the shape its core reads
+ * (its manifest's `coreConfigShape`), and the admin sends a config only to
+ * a release that reads this shape or a later one
+ * (apps/admin/src/hosting/operation.ts): deploying a later release cures
+ * an older one. deployment-config.test.ts fails when the schema's shape
+ * changes and this number doesn't.
+ */
+export const coreConfigShape = 1;
+
+/**
+ * How people sign in to a deployment: the `SIGN_IN` var. Its shape is
+ * {@link coreConfigShape}: an incompatible change bumps it. A compromised
  * admin session can't add a tenant, widen the domains or open staff
  * access. Without it nobody can sign in.
  *

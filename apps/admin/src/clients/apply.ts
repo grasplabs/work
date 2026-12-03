@@ -40,6 +40,7 @@ import {
 } from "../runners.ts";
 import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
 import {
+  asOperationStepError,
   endedEarlier,
   guarded,
   quickStep,
@@ -167,20 +168,26 @@ export const applyClient = (env: Env): WorkflowDefinition => ({
             );
           }
           // As the client's runner, which claimed it before this run began.
-          await startClientRelease(
-            db,
-            env.RELEASES,
-            startedBy,
-            { clientId, runId: event.instanceId },
-            {
-              releaseId,
-              again: true,
-              // New secrets go with it when a rotation waits too.
-              what: client.rotationPending
-                ? "settings_and_secrets"
-                : "settings",
-            }
-          );
+          // A refusal (a release whose core can't parse the config it would
+          // be sent, among others) stops the run at once, with its code.
+          try {
+            await startClientRelease(
+              db,
+              env.RELEASES,
+              startedBy,
+              { clientId, runId: event.instanceId },
+              {
+                releaseId,
+                again: true,
+                // New secrets go with it when a rotation waits too.
+                what: client.rotationPending
+                  ? "settings_and_secrets"
+                  : "settings",
+              }
+            );
+          } catch (error) {
+            throw asOperationStepError(error);
+          }
         })
       );
       await step.do(

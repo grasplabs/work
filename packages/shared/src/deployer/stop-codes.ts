@@ -199,6 +199,14 @@ export const provisionOperationErrorCodes = [
    */
   "release_behind_chat_storage",
   /**
+   * A release whose core reads an older shape of the config the admin
+   * sends than the admin's (deployment-config.ts `coreConfigShape`): it
+   * couldn't parse its `SIGN_IN`, and nobody could sign in. Settings
+   * applied again, a retry, a rollback or a pin onto it is refused; a
+   * deploy of a current release cures it.
+   */
+  "release_older_than_config",
+  /**
    * A release that failed once it started installing, and whose restore
    * to the release before was refused (`canMove`): past a Durable Object
    * migration, or chats the release before can't read. The client stays

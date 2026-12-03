@@ -61,6 +61,7 @@ const fixedKinds = {
   release_behind_migration: "release",
   rollback_past_chat_storage: "person",
   release_behind_chat_storage: "release",
+  release_older_than_config: "person",
   restore_refused: "person",
   restore_failed: "person",
   attempt_lost: "transient",
