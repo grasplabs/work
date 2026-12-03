@@ -13,7 +13,7 @@ export interface OfferedApp {
   app: string;
   name: string;
   description: string | null;
-  /** The products a native app reaches (`CatalogEntry.products`). */
+  /** The products a connector of the release reaches (`CatalogEntry.products`). */
   products?: string[];
 }
 

@@ -81,7 +81,7 @@ export const documentSources: readonly DocumentSource[] = [
     id: "notion",
     name: "Notion",
     suite: null,
-    integration: { source: "composio", id: "notion" },
+    integration: { source: "connector", id: "notion" },
   },
 ];
 
