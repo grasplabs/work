@@ -14,7 +14,6 @@ import { resolveDependencies } from "../src/packages/resolve.ts";
 import { codeOf } from "./built-packages.ts";
 import { named, publish } from "./npm.ts";
 import type { Published } from "./npm.ts";
-import { sandboxStopping } from "./sandbox-stopping.ts";
 import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 
@@ -164,6 +163,55 @@ const chain = (
       `import { ${next}${at} } from ${JSON.stringify(other)};\nexport const ${prefix}${at} = () => ${next}${at};`,
     ])
   );
+
+/**
+ * `env` whose package builder's builds stop over memory, as the runtime
+ * says it, the first `stops` times one is asked for; `calls` counts the
+ * builds asked for.
+ */
+const stoppingBuilds = (stops: number) => {
+  const counts = { calls: 0, stops };
+  const builderOf = (worker: WorkerStub): WorkerStub =>
+    new Proxy(worker, {
+      get: (target, property): unknown =>
+        property === "getEntrypoint"
+          ? (...args: Parameters<WorkerStub["getEntrypoint"]>) =>
+              new Proxy(target.getEntrypoint(...args), {
+                get: (entrypoint, method): unknown => {
+                  const value: unknown = Reflect.get(entrypoint, method);
+                  return method === "build" && typeof value === "function"
+                    ? async (...called: unknown[]): Promise<unknown> => {
+                        counts.calls += 1;
+                        if (counts.stops > 0) {
+                          counts.stops -= 1;
+                          throw new Error("Worker exceeded memory limit.");
+                        }
+                        const built: unknown = await Reflect.apply(
+                          value,
+                          entrypoint,
+                          called
+                        );
+                        return built;
+                      }
+                    : value;
+                },
+              })
+          : Reflect.get(target, property),
+    });
+  return {
+    counts,
+    stopping: {
+      ...env,
+      LOADER: {
+        get: (worker, code) => env.LOADER.get(worker, code),
+        load: (code) =>
+          Object.hasOwn(code.modules, "package-builder.js")
+            ? builderOf(env.LOADER.load(code))
+            : env.LOADER.load(code),
+      } satisfies WorkerLoader,
+    },
+  };
+};
 
 describe("an App's packages, each built on its own", () => {
   it("take a name another package re-exports through its export * from that package by name: its build cut to the names taken, the name live as it changes", async () => {
@@ -404,6 +452,110 @@ describe("an App's packages, each built on its own", () => {
     });
   });
 
+  it("give an entry of its own, run only where imported, to one that reaches a module its package lists with side effects, and to a CommonJS one", async () => {
+    const name = named("listed");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        sideEffects: ["./register.js"],
+        exports: {
+          ".": "./index.js",
+          "./plain": "./plain.js",
+          "./required": "./required.cjs",
+        },
+      },
+      files: {
+        "register.js":
+          'globalThis.ran = [...(globalThis.ran ?? []), "registered"];',
+        "index.js": 'import "./register.js";\nexport const root = 1;',
+        "plain.js": "export const plain = 2;",
+        "required.cjs":
+          'globalThis.ran = [...(globalThis.ran ?? []), "required"];\nexports.required = 3;',
+      },
+    });
+
+    const { built } = await builtFor(onThe(name), {
+      [name]: ["root"],
+      [`${name}/plain`]: ["plain"],
+      [`${name}/required`]: ["required"],
+    });
+
+    expect({
+      // A page importing only the free entry runs neither of the others.
+      ran: await ran(
+        built,
+        [`${name}/plain`],
+        "[m0.plain, globalThis.ran ?? []]"
+      ),
+      // Only the free entry is held by the package's one module.
+      held: Object.keys(built.aliases).length,
+    }).toStrictEqual({ ran: { value: [2, []] }, held: 1 });
+  });
+
+  it("make the same files every time it builds the same graph, a package's one module and its entries' chunks among them", async () => {
+    const [shared, split, user] = [
+      named("same-shared"),
+      named("same-split"),
+      named("same-user"),
+    ];
+    await publish(
+      esm(
+        shared,
+        {
+          "index.js": 'export const root = "root";',
+          "a.js": 'export const a = "a";',
+        },
+        {
+          sideEffects: false,
+          exports: { ".": "./index.js", "./a": "./a.js" },
+        }
+      )
+    );
+    await publish(
+      esm(
+        split,
+        {
+          "common.js": 'export const common = (n) => "common " + n;',
+          "x.js":
+            'import { common } from "./common.js";\nexport const x = common("x");',
+          "y.js":
+            'import { common } from "./common.js";\nexport const y = common("y");\nexport const later = async () => (await import("./late.js")).late;',
+          "late.js": 'export const late = "late";',
+        },
+        { exports: { "./x": "./x.js", "./y": "./y.js" } }
+      )
+    );
+    await publish(
+      esm(
+        user,
+        {
+          "index.js": `import { a } from ${JSON.stringify(`${shared}/a`)};\nimport { x } from ${JSON.stringify(`${split}/x`)};\nexport const both = () => a + x;`,
+        },
+        { dependencies: onThe(shared, split) }
+      )
+    );
+
+    const { built, build } = await builtFor(onThe(shared, split, user), {
+      [shared]: ["root"],
+      [`${split}/y`]: ["later", "y"],
+      [user]: ["both"],
+    });
+    const again = await build();
+
+    expect({
+      same: [again.modules, again.chunks, again.aliases],
+      held: Object.keys(built.aliases).length > 0,
+      chunked: Object.keys(built.chunks).some((file) => file.startsWith("~C")),
+    }).toStrictEqual({
+      same: [built.modules, built.chunks, built.aliases],
+      held: true,
+      chunked: true,
+    });
+  });
+
   it("give a module Node runs as an ES module (.mjs) a CommonJS package's module.exports as its default, and a plain ES module the default the package says it has", async () => {
     const [compiled, node, plainEsm] = [
       named("compiled"),
@@ -604,18 +756,45 @@ describe("an App's packages, each built on its own", () => {
     });
   });
 
-  it("refuse a package that stopped the builder as too large to use, rather than fail the App's build", async () => {
-    const name = named("stopping");
-    await publish(esm(name, { "index.js": "export const value = 1;" }));
-    const { build } = await builtFor(onThe(name), { [name]: ["value"] });
+  it("build a package that stopped a builder over memory once, in a fresh builder; refuse one that stops it there too as too large to use, kept, built no more", async () => {
+    const [once, always] = [named("stopped-once"), named("stopped-always")];
+    await publish(esm(once, { "index.js": "export const value = 1;" }));
+    await publish(esm(always, { "index.js": "export const value = 2;" }));
+    const first = await builtFor(onThe(once), { [once]: ["value"] });
+    const second = await builtFor(onThe(always), { [always]: ["value"] });
 
-    // Stored by the first build; built again on a builder that stops.
-    const stopped = await build({
-      ...env,
-      SANDBOX_HOST: sandboxStopping({ verdict: "memory" }).host,
+    // Each stored by its first build; built again on builders that stop.
+    const stoppedOnce = stoppingBuilds(1);
+    const retried = await first.build(stoppedOnce.stopping, true);
+    const stoppedAlways = stoppingBuilds(Number.POSITIVE_INFINITY);
+    const refused = await second.build(stoppedAlways.stopping, true);
+    const calledBefore = stoppedAlways.counts.calls;
+    await expect
+      .poll(async () => {
+        const before = stoppedAlways.counts.calls;
+        const again = await second.build(stoppedAlways.stopping, true);
+        return {
+          refused: again.refused,
+          built: stoppedAlways.counts.calls - before,
+        };
+      })
+      .toStrictEqual({
+        refused: { [always]: [tooLargeSentence(always)] },
+        built: 0,
+      });
+
+    expect({
+      retried: Object.keys(retried.modules),
+      calls: stoppedOnce.counts.calls,
+      refused: refused.refused,
+      // Tried in the warm builder, then in a fresh one.
+      stopped: calledBefore,
+    }).toStrictEqual({
+      retried: [once],
+      calls: 2,
+      refused: { [always]: [tooLargeSentence(always)] },
+      stopped: 2,
     });
-
-    expect(stopped.refused).toStrictEqual({ [name]: [tooLargeSentence(name)] });
   });
 
   it("read a graph built before from the build cache in one read: no package of it built or read again", async () => {

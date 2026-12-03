@@ -1849,6 +1849,53 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
     }).toStrictEqual({ pages: true, code: true });
   });
 
+  it("say why an approved package can't run where the package it needs can't, once, as its pages and server code compile", async () => {
+    const [nodeish, wrapper] = [named("nodeish-dep"), named("wrapper")];
+    await publish({
+      name: nodeish,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", license: "MIT" },
+      files: {
+        "index.js":
+          'import { readFileSync } from "fs";\nexport const read = () => readFileSync("x");',
+      },
+    });
+    await publish({
+      name: wrapper,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        main: "index.js",
+        license: "MIT",
+        dependencies: { [nodeish]: "^1.0.0" },
+      },
+      files: {
+        "index.js": `import { read } from ${JSON.stringify(nodeish)};\nexport const Bars = () => null;\nexport const double = (n) => n * 2;\nexport const reach = () => read();`,
+      },
+    });
+    const files = appFiles(wrapper, wrapper);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [wrapper]);
+
+    const pages = await buildPages(env, files.files, fixture.app);
+    const code = await buildAppCode(env, files.files, fixture.app);
+    const why = `${wrapper} needs ${nodeish}, which can't be built:`;
+    const about = (built: { ok: boolean } & object) => {
+      const said = saidAt(built);
+      return {
+        built: built.ok,
+        // Said once, where the App imports it, and nothing else.
+        said: said.filter((line) => line.includes(why)).length,
+        others: said.filter((line) => !line.includes(why)),
+      };
+    };
+
+    expect({ pages: about(pages), code: about(code) }).toStrictEqual({
+      pages: { built: false, said: 1, others: [] },
+      code: { built: false, said: 1, others: [] },
+    });
+  });
+
   it("are built down to what the App's pages take of them: a name nothing imports, and a module its package says has no side effects, left out, a module it lists kept", async () => {
     const [date, icon] = [await dates(), await icons()];
     const narrowed = withPage(
@@ -1881,11 +1928,11 @@ const shown = all;`)
       // An entry the page doesn't import is nothing to build.
       unimported: textsIn(packageModuleOf(wholly, icon, request.graphHash)),
     }).toStrictEqual({
-      // One module for the package, which says its entries have no side
-      // effects, holding what both its entries the page takes give: never
-      // what nothing takes.
-      dates: ["formatted", "polyfill kept", "added"],
-      add: ["formatted", "polyfill kept", "added"],
+      // What each entry the page takes gives, never what nothing takes:
+      // the root reaches the module the package lists with side effects,
+      // so it has a module of its own, which alone runs it.
+      dates: ["formatted", "polyfill kept"],
+      add: ["added"],
       icons: ["inbox drawn"],
       whole: ["formatted", "polyfill kept", "added", "subtracted"],
       unimported: [],

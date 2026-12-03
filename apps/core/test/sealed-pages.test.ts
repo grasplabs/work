@@ -518,13 +518,16 @@ export const Route = createFileRoute("/")({ component: () => <p>{kept()}</p> });
     );
     const first = await builder.api.pages.open(app);
     const before = await loadFrame(first);
-    const builtBefore = await packageBuilds();
     // A release of core that stores packages in another format, and keeps
     // no build of them: the version's frame staged again from its pages.
     await env.DB.prepare("UPDATE stored_packages SET format = ?")
       .bind("2:older")
       .run();
     await clearBuildCache();
+    const builds = await packageBuilds();
+    if (builds.length > 0) {
+      await env.FILES.delete(builds);
+    }
     await env.FILES.delete(frameKey(first.artifact));
     const after = await loadFrame(await builder.api.pages.open(app));
     const { results } = await env.DB.prepare(
@@ -539,7 +542,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{kept()}</p> });
     }).toStrictEqual({
       same: before?.modules,
       built: 0,
-      packagesBuilt: builtBefore,
+      packagesBuilt: [],
       formats: ["2:older"],
     });
   });
