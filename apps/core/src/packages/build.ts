@@ -325,19 +325,15 @@ const storedOnce = (
   };
 };
 
-/** One package version's build, and whether the build cache may keep it: not a refusal of what stopped the builder. */
-interface Kept {
-  built: Built;
-  cache: boolean;
-}
-
 /**
  * Package version `key` of `lock`, built for `target` from its packages
  * as stored (`stored`), each entry down to what is taken of it (`taken`;
  * `app`, what the App's own code takes), in the package builder's
- * isolate (`runner`). A builder stopped on it (memory or time) refuses
- * each of its entries as too large to use, never kept in the build
- * cache: the App's other packages build all the same. A stored package
+ * isolate (`runner`). A builder stopped on it (memory or time, a memory
+ * stop in a fresh builder too: platform-sandbox.ts) refuses each of its
+ * entries as too large to use, kept in the build cache as any refusal:
+ * the App's other packages build all the same, and the next write
+ * doesn't build it again. A stored package
  * read back other than it was stored is stored again from its tarball,
  * and the build run again, once.
  */
@@ -350,7 +346,7 @@ const buildOne = async (
   key: string,
   taken: PackageImports,
   app: PackageImports
-): Promise<Kept> => {
+): Promise<Built> => {
   const build = async (): Promise<PackageBuildAnswer | undefined> => {
     const versions = new Map([[key, await stored.of(key)]]);
     let answer: unknown;
@@ -398,16 +394,13 @@ const buildOne = async (
   if (built === undefined) {
     const name = lock.packages[key]?.name ?? key;
     return {
-      built: {
-        modules: {},
-        chunks: {},
-        aliases: {},
-        refused: Object.fromEntries(
-          Object.keys(taken).map((entry) => [entry, [tooLargeSentence(name)]])
-        ),
-        imports: {},
-      },
-      cache: false,
+      modules: {},
+      chunks: {},
+      aliases: {},
+      refused: Object.fromEntries(
+        Object.keys(taken).map((entry) => [entry, [tooLargeSentence(name)]])
+      ),
+      imports: {},
     };
   }
   const { ok: _, ...answer } = built;
@@ -421,7 +414,7 @@ const buildOne = async (
   ) {
     throw new Error("The package builder left out an entry.");
   }
-  return { built: answer, cache: true };
+  return answer;
 };
 
 /**
@@ -443,9 +436,8 @@ const buildOneCached = async (
   key: string,
   taken: PackageImports,
   app: PackageImports
-): Promise<Kept> => {
+): Promise<Built> => {
   const locked = lock.packages[key];
-  let cache = true;
   const { text } = await throughCache(
     env,
     await cacheKeyOf("package-build", [
@@ -469,11 +461,10 @@ const buildOneCached = async (
         taken,
         app
       );
-      ({ cache } = made);
-      return { text: JSON.stringify(made.built), cache };
+      return { text: JSON.stringify(made), cache: true };
     }
   );
-  return { built: builtSchema.parse(JSON.parse(text)), cache };
+  return builtSchema.parse(JSON.parse(text));
 };
 
 /** The most times one package is built again in one graph's build, as what other packages take of it grows. */
@@ -648,8 +639,7 @@ const sortedRecord = <Value>(
  * or where its package, or one it reaches, imports an entry whose build
  * was refused: it couldn't load (`failingOf`, `failingWhy`). Every file
  * of every package built is answered, each package's files named for it,
- * so files never meet. And whether the build cache may keep it all: not
- * where a package's build may not be (`Kept`).
+ * so files never meet; a package that can't load is none of them.
  */
 const builtPackages = async (
   lock: GraspLock,
@@ -658,8 +648,8 @@ const builtPackages = async (
     key: string,
     taken: PackageImports,
     app: PackageImports
-  ) => Promise<Kept>
-): Promise<{ bundled: Bundled; cache: boolean }> => {
+  ) => Promise<Built>
+): Promise<Bundled> => {
   const app = appTakenOf(lock, imports);
   const rank = rankOf(lock, app.keys());
   const taken = new Map<string, Map<string, Set<string>>>();
@@ -672,7 +662,6 @@ const builtPackages = async (
   const answers = new Map<string, Built>();
   const builds = new Map<string, number>();
   const pending = new Set(app.keys());
-  let cache = true;
   const firstPending = (): string | undefined => {
     const [first] = [...pending].toSorted(
       (a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0)
@@ -684,23 +673,19 @@ const builtPackages = async (
     const times = (builds.get(key) ?? 0) + 1;
     builds.set(key, times);
     const wanted = sortedImports(taken.get(key));
-    let answer: Built;
-    if (times > maxRebuilds) {
-      answer = {
-        modules: {},
-        chunks: {},
-        aliases: {},
-        refused: Object.fromEntries(
-          Object.keys(wanted).map((entry) => [entry, [unsettled(key)]])
-        ),
-        imports: {},
-      };
-    } else {
-      // oxlint-disable-next-line no-await-in-loop -- one package after another: each says what the next takes
-      const kept = await build(key, wanted, sortedImports(app.get(key)));
-      answer = kept.built;
-      cache &&= kept.cache;
-    }
+    const answer: Built =
+      times > maxRebuilds
+        ? {
+            modules: {},
+            chunks: {},
+            aliases: {},
+            refused: Object.fromEntries(
+              Object.keys(wanted).map((entry) => [entry, [unsettled(key)]])
+            ),
+            imports: {},
+          }
+        : // oxlint-disable-next-line no-await-in-loop -- one package after another: each says what the next takes
+          await build(key, wanted, sortedImports(app.get(key)));
     answers.set(key, answer);
     for (const grown of takenWith(taken, answer.imports)) {
       pending.add(grown);
@@ -714,14 +699,18 @@ const builtPackages = async (
     refused: {},
   };
   for (const [key, answer] of answers) {
-    Object.assign(bundled.chunks, answer.chunks);
-    Object.assign(bundled.aliases, answer.aliases);
-    for (const [entry, why] of Object.entries(answer.refused)) {
+    const why = failing.get(key);
+    // A package that can't load is none of the build's files: they import
+    // an entry that was never built.
+    if (why === undefined) {
+      Object.assign(bundled.chunks, answer.chunks);
+      Object.assign(bundled.aliases, answer.aliases);
+    }
+    for (const [entry, reasons] of Object.entries(answer.refused)) {
       if (app.get(key)?.has(entry) === true) {
-        bundled.refused[entry] = why;
+        bundled.refused[entry] = reasons;
       }
     }
-    const why = failing.get(key);
     for (const [entry, module] of Object.entries(answer.modules)) {
       if (why === undefined) {
         bundled.modules[entry] = module;
@@ -731,13 +720,10 @@ const builtPackages = async (
     }
   }
   return {
-    bundled: {
-      modules: sortedRecord(bundled.modules),
-      chunks: sortedRecord(bundled.chunks),
-      aliases: sortedRecord(bundled.aliases),
-      refused: sortedRecord(bundled.refused),
-    },
-    cache,
+    modules: sortedRecord(bundled.modules),
+    chunks: sortedRecord(bundled.chunks),
+    aliases: sortedRecord(bundled.aliases),
+    refused: sortedRecord(bundled.refused),
   };
 };
 
@@ -821,7 +807,7 @@ export const buildPackages = async (
   }
   const imports = taken(lock.entries);
   const whose = `${subject.type}:${subject.id}`;
-  const built = async (): Promise<{ bundled: Bundled; cache: boolean }> => {
+  const built = async (): Promise<Bundled> => {
     // One builder for the graph's packages, each built in it in turn,
     // the lock's stored versions read once for all of them.
     const runner = platformRunner(env, whose);
@@ -854,14 +840,14 @@ export const buildPackages = async (
     ),
   ]);
   const made = cached
-    ? await throughCache(env, graphKey, async () => {
-        const fresh = await built();
-        return { text: JSON.stringify(fresh.bundled), cache: fresh.cache };
-      })
+    ? await throughCache(env, graphKey, async () => ({
+        text: JSON.stringify(await built()),
+        cache: true,
+      }))
     : undefined;
   const { modules, chunks, aliases, refused } =
     made === undefined
-      ? await built().then(({ bundled }) => bundled)
+      ? await built()
       : bundledSchema.parse(JSON.parse(made.text));
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [

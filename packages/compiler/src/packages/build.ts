@@ -632,6 +632,7 @@ const lockPlugin = (
   startModules: Map<string, string>;
   required: ReadonlySet<string>;
   reaching: (entry: string) => Set<string>;
+  reachesEffects: (entry: string) => boolean;
   resolving: <Answer>(run: () => Answer) => Promise<Answer>;
 } => {
   const conditions = conditionsOf[target];
@@ -665,6 +666,8 @@ const lockPlugin = (
   // (`namespace:path`, as its messages place them): which entries reach
   // the module a message is about.
   const imported = new Map<string, Set<string>>();
+  // The modules of the last build its package says may have side effects.
+  const effectful = new Set<string>();
   const reaching = (entry: string): Set<string> => {
     const seen = new Set<string>();
     const next = [`facade:${entry}`];
@@ -971,15 +974,20 @@ const lockPlugin = (
         external: true,
       }));
       imported.clear();
+      effectful.clear();
       /** What `importer` imports, `result`: kept for `reaching`. */
       const edge = (
         importer: string,
         result: OnResolveResult
       ): OnResolveResult => {
         if (result.external !== true && result.path !== undefined) {
+          const id = `${result.namespace ?? "file"}:${result.path}`;
           const has = imported.get(importer) ?? new Set<string>();
-          has.add(`${result.namespace ?? "file"}:${result.path}`);
+          has.add(id);
           imported.set(importer, has);
+          if (result.namespace === "pkg" && result.sideEffects !== false) {
+            effectful.add(id);
+          }
         }
         return result;
       };
@@ -1088,6 +1096,8 @@ const lockPlugin = (
     startModules,
     required,
     reaching,
+    reachesEffects: (entry) =>
+      [...reaching(entry)].some((id) => effectful.has(id)),
     resolving,
   };
 };
@@ -1619,10 +1629,12 @@ const moduleFacade = async (
 interface Start extends Facade {
   commonJs: boolean;
   /**
-   * Whether its package says the entry's module has no side effects and
-   * nothing takes it for what it does as it loads: where it runs, and
-   * when, is then nothing anyone can tell, so it shares its package's one
-   * module with the others like it (`packageFileOf`).
+   * Whether its package says the entry's module has no side effects, it
+   * is an ES module, and nothing takes it for what it does as it loads:
+   * where it runs, and when, is then nothing anyone can tell, so it shares
+   * its package's one module with the others like it (`packageFileOf`),
+   * unless a build finds it reaches a module of its package that has
+   * them (`reachesEffects`).
    */
   free: boolean;
   /** Whether its names are re-exported from the entry itself (`moduleFacade`'s `whole`). */
@@ -1660,7 +1672,8 @@ const startOf = async (
       traced: false,
       commonJs: true,
       whole: true,
-      free,
+      // Its body runs whenever its module is imported, whatever is taken.
+      free: false,
     };
   }
   // JSON, or a module this can't read: its names from the entry itself.
@@ -2609,6 +2622,7 @@ export const buildPackage = async (
     startModules,
     required,
     reaching,
+    reachesEffects,
     resolving,
   } = lockPlugin(lock, own, packages, readFile, target);
   const resolveReading: ResolveReading = async (...args) =>
@@ -2830,6 +2844,34 @@ export const buildPackage = async (
           await begin(entry);
         }
       }
+    }
+  }
+  // An entry that shares its package's one module but reaches a module
+  // with side effects (one its package's `sideEffects` lists) gets a
+  // module of its own, built again once: that module then runs only where
+  // the entry is imported.
+  const tied = [...starts].filter(
+    ([entry, start]) =>
+      output !== undefined && start.free && reachesEffects(entry)
+  );
+  if (tied.length > 0) {
+    for (const [entry, start] of tied) {
+      starts.set(entry, { ...start, free: false });
+    }
+    try {
+      output = await attempt(starts);
+    } catch (error) {
+      refuseAfter(
+        new Map(),
+        failedWith(error),
+        starts,
+        refusals,
+        (entry, said) =>
+          said === undefined
+            ? [tooLargeSentence(own.name)]
+            : refusalOf(entry, said)
+      );
+      output = undefined;
     }
   }
   const stopped = await settled();

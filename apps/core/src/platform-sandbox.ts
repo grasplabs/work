@@ -426,13 +426,26 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
           options?.once === true
         );
       }
-      builder ??= startPackageBuilder(quietLoader(env.LOADER), env.ASSETS);
+      const call = async (): Promise<unknown> => {
+        builder ??= startPackageBuilder(quietLoader(env.LOADER), env.ASSETS);
+        try {
+          return await loaderCall(await builder, method, args);
+        } catch (error) {
+          // A builder stopped on one call is gone: the next starts afresh.
+          if (error instanceof PlatformBoundError) {
+            builder = undefined;
+          }
+          throw error;
+        }
+      };
       try {
-        return await loaderCall(await builder, method, args);
+        return await call();
       } catch (error) {
-        // A builder stopped on one call is gone: the next starts afresh.
-        if (error instanceof PlatformBoundError) {
-          builder = undefined;
+        // The builder's memory is every call's it served: one stopped
+        // there is tried once more in a fresh one, so what is refused is
+        // what stops a builder on its own.
+        if (error instanceof PlatformBoundError && error.verdict === "memory") {
+          return await call();
         }
         throw error;
       }
