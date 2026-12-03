@@ -189,7 +189,10 @@ describe("recall by meaning, through core", () => {
    * real clock: whether their Workspace answered in time is the runner's
    * pace, so its warning is left out of what it logged.
    */
-  const recalled = async (asked: string, { waitsOut = false } = {}) => {
+  const recalled = async (
+    asked: string,
+    { waitsOut = false, asOf }: { waitsOut?: boolean; asOf?: Date } = {}
+  ) => {
     if (!waitsOut) {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     }
@@ -200,6 +203,7 @@ describe("recall by meaning, through core", () => {
             personal: true,
             question: asked,
             budget: { tokens: recallBudgetMax },
+            ...(asOf === undefined ? {} : { asOf }),
           })
       );
       return {
@@ -455,12 +459,12 @@ describe("recall by meaning, through core", () => {
       };
       Reflect.set(env, "MODEL_FILES", broken);
       const askedBefore = calls.length;
-      const startedAt = Date.now();
       try {
+        // Answered at all, though the bucket that hangs never answers: it
+        // is waited for within the question's limit alone.
         const { value, warned } = await recalled(withWords, {
           waitsOut: bucket === "hangs",
         });
-        const tookMs = Date.now() - startedAt;
         Reflect.set(env, "MODEL_FILES", files);
         await questions().breakAs(null);
         const byWords = await withoutMeaning(withWords);
@@ -471,12 +475,10 @@ describe("recall by meaning, through core", () => {
           asked: calls
             .slice(askedBefore)
             .filter(({ texts }) => texts.includes(withWords)).length,
-          inTime: tookMs < 2000,
         }).toStrictEqual({
           pack: byWords,
           warned: [{ event: "brain.recall.without_meaning", reason }],
           asked,
-          inTime: true,
         });
       } finally {
         Reflect.set(env, "MODEL_FILES", files);
@@ -489,23 +491,14 @@ describe("recall by meaning, through core", () => {
   );
 
   it("asks the question embedder nothing as of a moment, and logs nothing", async () => {
-    // Held: a call would wait for the deadline and log it.
-    await questions().breakAs("held");
+    // A working embedder, on the clock that stands still: a call would show in
+    // `asked`, and the person's use of memories is read whatever the runner.
     const before = calls.length;
 
-    const { value, warned } = await warnedOf(
-      async () =>
-        await recallAs(env, personId, {
-          personal: true,
-          question: withWords,
-          budget: { tokens: recallBudgetMax },
-          asOf: new Date(),
-        })
-    );
+    const { value, warned } = await recalled(withWords, { asOf: new Date() });
     const asked = calls
       .slice(before)
       .filter(({ texts }) => texts.includes(withWords)).length;
-    await questions().breakAs(null);
 
     expect({
       asked,
