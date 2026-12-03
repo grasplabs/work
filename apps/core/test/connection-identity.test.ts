@@ -289,7 +289,7 @@ describe("an open connection, as an admin changes who its person is", () => {
     await untilConnected(builder.userId, 1);
     const drafts: number[] = [];
     const chats: unknown[] = [];
-    await builder.api.drafts.watch({ kind: "app", id: app }, (revision) => {
+    await builder.api.drafts.watch({ kind: "app", id: app }, ({ revision }) => {
       drafts.push(revision);
     });
     await builder.api.chats.watch(chat.id, null, (update) => {
