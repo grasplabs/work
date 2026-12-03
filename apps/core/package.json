@@ -69,6 +69,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@cloudflare/unenv-preset": "catalog:",
     "@cloudflare/vitest-plugin": "catalog:",
     "@cloudflare/workers-types": "catalog:",
     "@grasp-os/app-kit": "workspace:*",
@@ -79,9 +80,11 @@
     "@types/semver": "catalog:",
     "axios": "catalog:",
     "drizzle-kit": "catalog:",
+    "esbuild": "catalog:",
     "oxc-parser": "catalog:oxc",
     "react": "catalog:",
     "standardwebhooks": "catalog:",
+    "unenv": "catalog:",
     "vite-plus": "catalog:",
     "wrangler": "catalog:"
   }

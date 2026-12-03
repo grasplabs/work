@@ -45,6 +45,12 @@ export interface ReleaseSpec {
   earlier?: { commit: string; subject: string }[];
   /** core's entry module. */
   core?: string;
+  /**
+   * core's other modules, by name, as its bundle splits it
+   * (apps/core/bundle.ts): its chunks (`.js`) and their source maps
+   * (`.js.map`).
+   */
+  coreModules?: Record<string, string>;
   /** connect's entry module. */
   connect?: string;
   /** core's D1 migrations, by file name, in order. */
@@ -149,9 +155,9 @@ export const buildRelease = async (
   id = nextReleaseId()
 ): Promise<TestRelease> => {
   const blobs = new Map<string, Uint8Array>();
-  const module = async (content: string) => ({
-    ...(await file("index.js", content, moduleKey, blobs)),
-    type: "esm" as const,
+  const module = async (content: string, name = "index.js") => ({
+    ...(await file(name, content, moduleKey, blobs)),
+    type: name.endsWith(".map") ? ("sourcemap" as const) : ("esm" as const),
   });
   const migrations = await Promise.all(
     Object.entries(
@@ -224,7 +230,14 @@ export const buildRelease = async (
         durableObjectMigrations: (spec.durableObjectMigrations ?? ["v1"]).map(
           (tag) => ({ tag, new_sqlite_classes: [`Class${tag}`] })
         ),
-        modules: [await module(spec.core ?? "export default { core: 1 };")],
+        modules: [
+          await module(spec.core ?? "export default { core: 1 };"),
+          ...(await Promise.all(
+            Object.entries(spec.coreModules ?? {}).map(
+              async ([name, content]) => await module(content, name)
+            )
+          )),
+        ],
         bindings: [
           {
             type: "durable_object_namespace",
