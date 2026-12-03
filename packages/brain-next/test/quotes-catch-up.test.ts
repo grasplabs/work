@@ -521,6 +521,16 @@ const holding = async (key: string): Promise<string[]> =>
       )
   );
 
+/**
+ * A right-to-left mark in a left-to-right sentence of `source`: shown
+ * while no text of the source is written right to left, kept as it is
+ * while some is (`unseenShown`), as the model read it each time.
+ */
+const sentence = (source: string) => `${source} pays\u200F 40 EUR monthly`;
+
+/** Text written right to left. */
+const hebrew = "שלום לכולם.";
+
 describe("a quote of what a source hides", () => {
   it("is held while the text says it, as extraction shows the text: at a version's add, a late add and the catch-up after a restore", async () => {
     const group = unique("g");
@@ -577,6 +587,59 @@ describe("a quote of what a source hides", () => {
       late,
       caughtUp: await endedOf(source, reader),
     }).toStrictEqual({ atAdd: 0, late: 0, caughtUp: 0 });
+  });
+
+  it("is held whether the text around it is written right to left or not, a direction mark in it shown or kept", async () => {
+    const group = unique("g");
+    const access: Access = { kind: "audience", group };
+    const reader: PersonReader = { person: unique("p"), groups: [group] };
+    /** Ended memories once `later` follows `first`, the memory quoting `quote`. */
+    const endedAfter = async (
+      first: (source: string) => string,
+      later: (source: string) => string,
+      quote: (source: string) => string
+    ) => {
+      const source = unique("doc");
+      const add = async (text: string) => {
+        const { version } = await shared().addSource({
+          source,
+          change: crypto.randomUUID(),
+          text,
+          access,
+        });
+        return version;
+      };
+      const version = await add(first(source));
+      await shared().addMemories({
+        change: crypto.randomUUID(),
+        access,
+        entities: [{ key: "c", kind: "customer", names: [`${source} Group`] }],
+        memories: [
+          {
+            about: "c",
+            type: "fact",
+            statement: `${source} pays monthly.`,
+            speaker: { kind: "outside" },
+            basis: { kind: "source", source, version, quote: quote(source) },
+          },
+        ],
+      });
+      await add(later(source));
+      return await endedOf(source, reader);
+    };
+
+    expect({
+      hebrewComes: await endedAfter(
+        (source) => `${sentence(source)}. Hello.`,
+        (source) => `${sentence(source)}. ${hebrew}`,
+        (source) => String.raw`${source} pays\u{200F} 40 EUR monthly`
+      ),
+      hebrewGoes: await endedAfter(
+        (source) => `${sentence(source)}. ${hebrew}`,
+        (source) => `${sentence(source)}. Hello.`,
+        sentence
+      ),
+    }).toStrictEqual({ hebrewComes: 0, hebrewGoes: 0 });
   });
 });
 

@@ -53,19 +53,19 @@ const trailing = /[\s"'`“”‘’„«».,;:!?…。！？、]+$/u;
 const emojis = /\p{Extended_Pictographic}|\u{200D}|\u{FE0F}/gu;
 const label = /^title\s*:\s*/iu;
 /**
- * An escape of a character nobody sees, which the model read in the
- * question shown (a paste that starts with a byte-order mark): never a
- * person's title.
+ * Escapes of characters nobody sees, which the model read in the question
+ * shown (a paste that starts with a byte-order mark): taken out of a
+ * title, as the title is asked for once.
  */
-const escape = new RegExp(shownEscape, "u");
+const escapes = new RegExp(shownEscape, "gu");
 /** How a model starts when it refuses, in English, as small models do. */
 const refusal = /^(?:i['’]?m sorry|i can(?:not|['’]t)|as an ai)\b/iu;
 
 /**
- * `answer` as a chat's title: one line, unquoted, without a label, emojis
- * or trailing punctuation, of at most {@link titleMaxWords} words and
- * {@link titleMaxChars} characters; `undefined` for an answer that is no
- * title (empty, several lines, too long, a refusal, an escape).
+ * `answer` as a chat's title: one line, unquoted, without a label, emojis,
+ * escapes or trailing punctuation, of at most {@link titleMaxWords} words
+ * and {@link titleMaxChars} characters; `undefined` for an answer that is
+ * no title (empty, several lines, too long, a refusal).
  */
 export const usableTitle = (answer: string): string | undefined => {
   const trimmed = answer.trim();
@@ -74,6 +74,7 @@ export const usableTitle = (answer: string): string | undefined => {
   }
   const title = trimmed
     .replaceAll(emojis, "")
+    .replaceAll(escapes, " ")
     .replace(leading, "")
     .replace(label, "")
     .replace(leading, "")
@@ -84,7 +85,6 @@ export const usableTitle = (answer: string): string | undefined => {
     title.length > titleMaxChars ||
     title.split(" ").length > titleMaxWords ||
     refusal.test(title) ||
-    escape.test(title) ||
     title.toLowerCase() === "title"
   ) {
     return undefined;

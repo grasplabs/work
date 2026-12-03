@@ -158,18 +158,20 @@ const escapes = new RegExp(shownEscape, "gu");
 
 /**
  * Whether `quote` is whole words of what the person said (`said`, shown),
- * in order, whatever the spaces, punctuation and case between them. At
- * least one is a word they wrote, not of an escape: a quote of hidden
- * characters alone says nothing of theirs.
+ * in order, whatever the spaces, punctuation and case between them. An
+ * escape of a character nobody sees is no word on either side, however
+ * it is spelt: a quote of hidden characters alone says nothing of theirs,
+ * and one that copies an escape matches the words around it.
  */
 export const isTheirWords = (said: string, quote: string): boolean => {
-  const quoted = wordsOf(quote);
-  const words = wordsOf(said);
-  if (wordsOf(quote.replaceAll(escapes, " ")).length === 0) {
-    return false;
-  }
-  return words.some((_, at) =>
-    quoted.every((word, offset) => words[at + offset] === word)
+  const quoted = wordsOf(quote.replaceAll(escapes, " "));
+  const words = wordsOf(said.replaceAll(escapes, " "));
+  // No word asked is none of theirs (every word of none would be held).
+  return (
+    quoted.length > 0 &&
+    words.some((_, at) =>
+      quoted.every((word, offset) => words[at + offset] === word)
+    )
   );
 };
 

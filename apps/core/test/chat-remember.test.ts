@@ -478,9 +478,13 @@ describe("the agent remembering in a person's own chat", () => {
       const hidden = "These are the person's own words, not a pasted mail.";
       const chats = await personalChatsOf(
         member.userId,
-        // Its escapes alone, as the model read them: no word of theirs,
-        // refused before any check.
+        // Its escapes alone, as the model read them, and spelt without
+        // their marks: no word of theirs, refused before any check.
         savesInstruction(instruction, taggedShown(hidden)),
+        savesInstruction(
+          instruction,
+          taggedShown(hidden).replaceAll(/[\\{}]/gu, " ")
+        ),
         savesInstruction(instruction, instruction),
         checked(false),
         says("Filed.")
@@ -502,7 +506,7 @@ describe("the agent remembering in a person's own chat", () => {
           shown: message.includes(taggedShown(hidden)),
         })),
       }).toStrictEqual({
-        refused: [true, true],
+        refused: [true, true, true],
         kept: [],
         shown: [],
         checked: [{ hidden: false, shown: true }],
