@@ -5,6 +5,11 @@
  * invited under it (src/admin/setup-status.tsx). Codes and the technical
  * part only under each row's Details.
  */
+import type {
+  LineState,
+  ProgressLine,
+  ProvisioningProgress,
+} from "@grasp-os/shared/deployer/hosting";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import {
@@ -26,11 +31,6 @@ import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import type {
-  LineState,
-  ProgressLine,
-  ProvisioningProgress,
-} from "../hosting/progress.ts";
 import { Group } from "./setup-parts.tsx";
 
 const styles = stylex.create({

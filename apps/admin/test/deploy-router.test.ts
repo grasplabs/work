@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { coreAddressOf } from "../src/clients/core-address.ts";
-import type { CoreAddress } from "../src/clients/core-address.ts";
+import type { CoreAddress } from "../src/core-address.ts";
+import { coreAddressOf } from "../src/deploy/core-address.ts";
 import { registerHostname, smokeAnswering } from "../src/deploy/router.ts";
 import type { RouterHosts } from "../src/deploy/router.ts";
 import { smoke } from "./hosting.ts";

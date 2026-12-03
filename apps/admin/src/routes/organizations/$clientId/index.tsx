@@ -1,11 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { fetchClientSetup } from "../../../admin/deployer-reads.ts";
 import { freshMs } from "../../../admin/org-reads.ts";
 import { Overview } from "../../../admin/overview.tsx";
-import {
-  fetchClientAiStatus,
-  fetchClientSetup,
-} from "../../../clients/functions.ts";
+import { fetchClientAiStatus } from "../../../clients/org-functions.ts";
 
 const OverviewPage = () => {
   const { setup, aiStatus } = Route.useLoaderData();

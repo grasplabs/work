@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { fetchOrganizationTrail } from "../../../admin/deployer-reads.ts";
 import { OrgLog } from "../../../admin/org-log.tsx";
 import { useOrganization } from "../../../admin/organization.tsx";
-import { fetchOrganizationTrail } from "../../../admin/trail.ts";
 
 const Log = () => (
   <OrgLog trail={Route.useLoaderData()} view={useOrganization().view} />

@@ -4,6 +4,11 @@
  * (src/alerts/channels.ts). A channel switched on that isn't set up says
  * so: nothing is sent there until it is.
  */
+import type {
+  AlertChannel,
+  AlertChannelState,
+  TestOutcome,
+} from "@grasp-os/shared/deployer/platform";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Field,
@@ -18,9 +23,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import type { AlertChannelState, TestOutcome } from "../alerts/channels.ts";
 import { sendTestAlertFn, switchAlertChannelFn } from "../alerts/functions.ts";
-import type { AlertChannel } from "../db/schema.ts";
 import { notThroughWords } from "../use-action.ts";
 import { PagePart } from "./page-part.tsx";
 import { addSecretStep } from "./words.ts";

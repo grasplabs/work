@@ -227,25 +227,35 @@ export const localD1 = (table: string): DatabaseSync => {
 };
 
 /**
- * The storage of the Durable Object of core's class `className` that has a
+ * The file of the Durable Object of core's class `className` that has a
  * row `id` in `table`: Miniflare names each object's file by its ID,
  * which the seed can't derive from the object's name, so it looks.
  */
+export const localObjectFile = (
+  className: string,
+  table: string,
+  id: string
+): string => {
+  const dir = path.join(stateDir, `v3/do/grasp-os-core-${className}`);
+  for (const file of sqliteFiles(dir)) {
+    const db = open(file);
+    try {
+      if (
+        hasTable(db, table) &&
+        db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) !== undefined
+      ) {
+        return file;
+      }
+    } finally {
+      db.close();
+    }
+  }
+  throw new Error(`No ${className} object under ${dir} holds ${table} ${id}`);
+};
+
+/** The storage of that Durable Object (`localObjectFile`). */
 export const localObject = (
   className: string,
   table: string,
   id: string
-): DatabaseSync => {
-  const dir = path.join(stateDir, `v3/do/grasp-os-core-${className}`);
-  for (const file of sqliteFiles(dir)) {
-    const db = open(file);
-    if (
-      hasTable(db, table) &&
-      db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) !== undefined
-    ) {
-      return db;
-    }
-    db.close();
-  }
-  throw new Error(`No ${className} object under ${dir} holds ${table} ${id}`);
-};
+): DatabaseSync => open(localObjectFile(className, table, id));

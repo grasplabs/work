@@ -42,12 +42,15 @@
 import "@tanstack/react-start/server-only";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type {
+  MaintenanceWindow,
+  Rollout,
+} from "@grasp-os/shared/deployer/rollout";
 
 import { failureKind } from "../failure-kind.ts";
 import { stateOf, targetOf } from "./desired.ts";
 import type { ChannelReleases, ClientFacts } from "./desired.ts";
 import { isWindowOpen } from "./windows.ts";
-import type { MaintenanceWindow } from "./windows.ts";
 
 /** The fleet's limits, in one place. */
 export const rolloutLimits = {
@@ -116,14 +119,6 @@ export interface Organization extends ClientFacts {
  * the channel supersedes it. Only `running` admits anyone.
  */
 export const liveRolloutStatuses = ["running", "halted"] as const;
-
-/** A channel's current rollout: its live one, else its latest done one of the channel's release. */
-export interface Rollout {
-  id: string;
-  channel: Channel;
-  releaseId: string;
-  status: "running" | "halted" | "done";
-}
 
 /** The deployer token's budget, as the API's last answers left it. */
 export interface Budget {

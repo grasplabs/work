@@ -37,6 +37,9 @@
  * it got anywhere.
  */
 import "@tanstack/react-start/server-only";
+import { operationPhases } from "@grasp-os/shared/deployer/hosting";
+import type { OperationPhase } from "@grasp-os/shared/deployer/hosting";
+import { steps } from "@grasp-os/shared/deployer/rollout";
 import { log } from "@grasp-os/shared/log";
 import { restoresFrom } from "@grasp-os/shared/release-apply";
 import type {
@@ -58,14 +61,13 @@ import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import {
   operationErrorCode,
-  operationPhases,
   provisionOf,
   recordUnstarted,
   runOperationPhase,
   startClientRelease,
   stepReached,
 } from "../hosting/operation.ts";
-import type { OperationPhase, Stopped } from "../hosting/operation.ts";
+import type { Stopped } from "../hosting/operation.ts";
 import { claimRun, takeAttempt } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import {
@@ -88,18 +90,7 @@ const orgRolloutParamsSchema = z.object({
   releaseId: z.string(),
 });
 export type OrgRolloutParams = z.infer<typeof orgRolloutParamsSchema>;
-
-/** The run's steps, in order: its start, then the operation's phases. */
-const steps = ["start", ...operationPhases] as const;
 type Step = (typeof steps)[number];
-
-/**
- * Every step a run takes the client for, by its ordinal less one
- * (`ordinalOf`): its steps, then the restore after them. What the status
- * screens name a deploy's step by (src/rollout/progress.ts).
- */
-export const runSteps = [...steps, "restore"] as const;
-export type RunStep = (typeof runSteps)[number];
 
 /**
  * Each step's place in the run, from 1, as it takes the client

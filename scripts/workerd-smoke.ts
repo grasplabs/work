@@ -38,6 +38,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { z } from "zod";
 
+import { bundleCore } from "../apps/core/bundle.ts";
 import { brotliTwinPath } from "../packages/compiler/src/brotli.ts";
 import { compilerAssets, kitFilePath } from "../packages/compiler/src/kit.ts";
 import {
@@ -92,18 +93,16 @@ const out = mkdtempSync(path.join(tmpdir(), "grasp-os-workerd-"));
 // Connect's bundle, in a directory of its own beside core's.
 const connectOut = path.join(out, "connect");
 
-// The same builds core's and connect's deploys run, so the bundles below
-// are what ships.
-for (const [cwd, outdir] of [
-  [core, out],
-  [connect, connectOut],
-] as const) {
-  execFileSync("vp", ["run", "build"], { cwd, stdio: "inherit" });
-  execFileSync("wrangler", ["deploy", "--dry-run", "--outdir", outdir], {
-    cwd,
-    stdio: "inherit",
-  });
-}
+// The same build and bundle core's release runs, so what's served below
+// is what ships. First: bundling core empties `out`.
+execFileSync("vp", ["run", "build"], { cwd: core, stdio: "inherit" });
+await bundleCore(out);
+// And connect's, which its release bundles with Wrangler's dry run.
+execFileSync("vp", ["run", "build"], { cwd: connect, stdio: "inherit" });
+execFileSync("wrangler", ["deploy", "--dry-run", "--outdir", connectOut], {
+  cwd: connect,
+  stdio: "inherit",
+});
 
 // A port nothing listens on now, picked by the OS and closed again for
 // workerd to take, so no other server answers the health check.
@@ -120,13 +119,13 @@ const freePort = async (): Promise<number> => {
 };
 const PORT = await freePort();
 
-// Durable Object migrations, the Grasp skills and oxc-parse.wasm are
-// bundled next to index.js (`bundledModules`).
+// Core's chunks, its Durable Object migrations, the Grasp skills and
+// oxc-parse.wasm are bundled next to index.js (`bundledModules`).
 const modules = [
   `(name = "index.js", esModule = embed "index.js")`,
   ...bundledModules(out),
 ];
-checkMinified(out);
+await checkMinified(out);
 
 // The on-prem profile's D1 service, and core's and connect's D1 migrations
 // for it.

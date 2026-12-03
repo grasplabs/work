@@ -5,18 +5,15 @@
  * adding the client has an entry there (`made`): its deploys and
  * settings are the setup's, not the onboarding's.
  */
+import "@tanstack/react-start/server-only";
 import type { TrailEntry } from "@grasp-os/shared/admin/trail";
-import { createServerFn } from "@tanstack/react-start";
-import { env } from "cloudflare:workers";
 import { and, asc, eq } from "drizzle-orm";
-import { z } from "zod";
 
-import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents } from "../db/schema.ts";
 
 /** Client `clientId`'s trail: when it was added, as the audit log recorded it. */
-const organizationTrail = async (
+export const organizationTrail = async (
   db: AdminDatabase,
   clientId: string
 ): Promise<TrailEntry[]> => {
@@ -33,11 +30,3 @@ const organizationTrail = async (
     .limit(1);
   return added.map(({ at }) => ({ at: at.getTime(), what: "made" }));
 };
-
-/** Client `clientId`'s trail, for its log. */
-export const fetchOrganizationTrail = createServerFn({ method: "GET" })
-  .validator(z.object({ clientId: z.string().min(1) }))
-  .handler(
-    async ({ data }) =>
-      await organizationTrail(adminDatabase(env.DB), data.clientId)
-  );

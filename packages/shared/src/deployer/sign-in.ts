@@ -1,14 +1,12 @@
 /**
- * How a client's people sign in, as its record keeps it, and the one check
- * of it the new-client form, the server functions and every deploy make
- * (src/deploy/core-config.ts derives core's config from it). Plain data
- * and checks, so the admin's pages load it without any of the deploy.
+ * How a client's people sign in, as its record keeps it, and the one check of
+ * it the new-client form, the server functions and every deploy make
+ * (apps/admin/src/deploy/core-config.ts derives core's config from it). Plain
+ * data and checks, so the admin's pages load it without any of the deploy.
  */
-import {
-  signInConfigSchema,
-  unreachableAdmins,
-} from "@grasp-os/shared/deployment-config";
 import { z } from "zod";
+
+import { signInConfigSchema, unreachableAdmins } from "../deployment-config.ts";
 
 const { domains, admins } = signInConfigSchema.shape;
 const { hostedDomain } = signInConfigSchema.shape.google.unwrap().shape;
@@ -67,40 +65,6 @@ export const clientSignInSchema = z
     }
   });
 
-/**
- * What staff read of a field that isn't right, by the field: never zod's
- * own words ("Invalid GUID"), which name the check, not the fix.
- */
-const fieldProblems: Readonly<Record<string, string>> = {
-  entraTenantId:
-    "The Entra tenant isn't a tenant ID: paste the GUID Entra shows.",
-  googleHostedDomain:
-    "The Google Workspace isn't a domain: give its primary domain, such as example.com.",
-  domains:
-    "Give the email domains its people sign in with, such as example.com.",
-  admins: "Give each first admin as an email address.",
-};
-
-/**
- * Why `signIn` isn't a client's sign-in, in words; null when it is.
- */
-export const signInProblem = (signIn: unknown): string | null => {
-  const parsed = clientSignInSchema.safeParse(signIn);
-  if (parsed.success) {
-    return null;
-  }
-  const [issue] = parsed.error.issues;
-  if (issue === undefined) {
-    return "The sign-in isn't complete.";
-  }
-  if (issue.code === "custom") {
-    return issue.message;
-  }
-  const field = String(issue.path[0] ?? "");
-  return Object.hasOwn(fieldProblems, field)
-    ? (fieldProblems[field] ?? "The sign-in isn't complete.")
-    : "The sign-in isn't complete.";
-};
 export type ClientSignIn = z.input<typeof clientSignInSchema>;
 /** A client's sign-in as its record keeps it, once checked. */
 export type ClientSignInRecord = z.output<typeof clientSignInSchema>;

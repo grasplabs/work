@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -8,91 +7,31 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { parseJsonc } from "../../scripts/wrangler-config-rules.ts";
+import { bundleCore } from "./bundle.ts";
 import { hostJsonSource } from "./src/host-json.ts";
 
-// The host's JSON module (src/host-json.ts) as Wrangler bundles core, in
-// Node (the root config's "scripts" project): esbuild with `keepNames`,
-// which renames a declaration whose name collides with another's, under
-// core's own compatibility settings, unminified as core ships and
-// minified as it might. The fixture is a Worker that imports the module
-// next to a function of the same name as the reader's, bundled by
-// Wrangler itself (a dry run). The source it hands an isolate must read
-// values with nothing in scope but the language's built-ins.
+// The host's JSON module (src/host-json.ts) as core is bundled
+// (bundle.ts), in Node (the root config's "scripts" project): esbuild with
+// `keepNames`, which renames a declaration whose name collides with
+// another's, under core's own settings, minified as core ships and
+// unminified. The fixture is a Worker that imports the module next to a
+// function of the same name as the reader's. The source it hands an
+// isolate must read values with nothing in scope but the language's
+// built-ins.
 
 const here = import.meta.dirname;
-/** Stops every process `run` started that is still running. */
-const stopping = new AbortController();
-/** Each process `run` started, settled once it closed. */
-const closing = new Set<Promise<unknown>>();
-
 /**
- * Runs `args` in Node to its end; failing with its output if it fails,
- * or once `stopping` stops it.
- */
-const run = async (
-  args: string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv }
-): Promise<void> => {
-  const child = spawn(process.execPath, args, {
-    ...options,
-    signal: stopping.signal,
-  });
-  // Settled once it closed, whatever it failed with first (stopped, an
-  // AbortError comes before its close), or once it never started.
-  const closed = Promise.withResolvers<null>();
-  let failure: Error | undefined;
-  child.once("close", () => {
-    closed.resolve(null);
-  });
-  child.once("error", (error) => {
-    failure = error;
-    if (child.pid === undefined) {
-      closed.resolve(null);
-    }
-  });
-  closing.add(closed.promise);
-  const [stdout, stderr] = await Promise.all([
-    text(child.stdout),
-    text(child.stderr),
-  ]);
-  await closed.promise;
-  if (failure !== undefined) {
-    throw failure;
-  }
-  if (child.exitCode !== 0) {
-    throw new Error(`${stdout}${stderr}`);
-  }
-};
-/**
- * How long the two bundles may take together. Each is a cold Wrangler CLI
- * (Node, Wrangler's own bundle, esbuild): about a second on an idle
- * machine, but several on a CI shard whose workers hold every core, past
- * a test's default five seconds. They run at once, off the event loop.
+ * How long the two bundles may take together: each bundles the fixture
+ * as core is bundled, about a second on an idle machine but several on a
+ * CI shard whose workers hold every core, past a test's default five
+ * seconds.
  */
 const bundlingTimeout = 120_000;
-const wrangler = path.join(here, "node_modules/wrangler/bin/wrangler.js");
-
-/** Core's own compatibility settings, from its wrangler.jsonc. */
-const coreSettings = (): Record<string, unknown> => {
-  const config = parseJsonc(
-    readFileSync(path.join(here, "wrangler.jsonc"), "utf-8")
-  );
-  const field = (name: string): unknown =>
-    typeof config === "object" && config !== null
-      ? Reflect.get(config, name)
-      : undefined;
-  return {
-    compatibility_date: field("compatibility_date"),
-    compatibility_flags: field("compatibility_flags"),
-  };
-};
 
 /** The function `name` that the module at `file` exports. */
 const exported = async (
@@ -133,10 +72,10 @@ globalThis.answers = (${cases}).map((value) => jsonAnswer(value));`,
     : [];
 };
 
-describe("the host's JSON module, bundled as Wrangler bundles core", () => {
+describe("the host's JSON module, bundled as core is bundled", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "host-json-bundle-"));
 
-  /** Bundles the fixture into `<dir>/<plain|minified>/out/entry.js`. */
+  /** Bundles the fixture into `<dir>/<plain|minified>/out/index.js`. */
   const bundled = async (minify: boolean): Promise<void> => {
     const fixture = path.join(dir, minify ? "minified" : "plain");
     mkdirSync(fixture, { recursive: true });
@@ -155,28 +94,10 @@ describe("the host's JSON module, bundled as Wrangler bundles core", () => {
         "",
       ].join("\n")
     );
-    writeFileSync(
-      path.join(fixture, "wrangler.jsonc"),
-      JSON.stringify({
-        name: "host-json-bundle",
-        main: "entry.ts",
-        ...coreSettings(),
-      })
-    );
-    await run(
-      [
-        wrangler,
-        "deploy",
-        "--dry-run",
-        "--outdir",
-        "out",
-        ...(minify ? ["--minify"] : []),
-      ],
-      {
-        cwd: fixture,
-        env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" },
-      }
-    );
+    await bundleCore(path.join(fixture, "out"), {
+      entry: path.join(fixture, "entry.ts"),
+      minify,
+    });
   };
 
   beforeAll(async () => {
@@ -188,22 +109,18 @@ describe("the host's JSON module, bundled as Wrangler bundles core", () => {
     }
   }, bundlingTimeout);
 
-  afterAll(async () => {
-    // One the setup's bound cut short is stopped, and closed, before its
-    // directory goes.
-    stopping.abort();
-    await Promise.allSettled(closing);
+  afterAll(() => {
     rmSync(dir, { recursive: true, force: true });
   });
 
   it.each([
-    ["unminified, as core ships", false],
-    ["minified", true],
+    ["unminified", false],
+    ["minified, as core ships", true],
   ])(
     "reads values the way the host does, %s, whatever names the bundler gave",
     async (label, minify) => {
       const fixture = path.join(dir, minify ? "minified" : "plain");
-      const bundle = path.join(fixture, "out/entry.js");
+      const bundle = path.join(fixture, "out/index.js");
       const source = String((await exported(bundle, "source"))());
       const answers = isolatedAnswers(
         source,

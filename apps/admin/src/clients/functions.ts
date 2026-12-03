@@ -6,22 +6,14 @@
  * answer a refusal as its code (`SettingsErrorCode`), which the page
  * words; anything else fails.
  */
+import type { SettingsErrorCode } from "@grasp-os/shared/deployer/organizations";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
 import { adminDatabase } from "../db/act.ts";
 import { rotateClientSecrets } from "../deploy/rotation.ts";
-import {
-  clientAdmins,
-  defaultAdminReadOptions,
-  pageReadOptions,
-} from "./admin.ts";
-import type { ClientAdmin } from "./admin.ts";
-import { clientAiStatus } from "./ai-status.ts";
 import { applySettings } from "./apply.ts";
-import { clientGrid, defaultLiveOptions, gridLive } from "./grid.ts";
-import type { LiveStatus } from "./grid.ts";
 import {
   sealedSecretInputSchema,
   setSealedSecret,
@@ -34,10 +26,6 @@ import {
   staffWindowInputSchema,
   teamsBotInputSchema,
 } from "./settings.ts";
-import type { SettingsErrorCode } from "./settings.ts";
-import { getClientSetup } from "./setup.ts";
-import { clientSummaries } from "./summary.ts";
-import { clientTeamsPackage } from "./teams-package.ts";
 
 const clientSchema = z.object({ clientId: z.string().min(1) });
 
@@ -59,98 +47,6 @@ const change = async (
     throw error;
   }
 };
-
-/** Every client, as the grid shows it at once: what the admin recorded. */
-export const fetchClientGrid = createServerFn({ method: "GET" }).handler(
-  async () => await clientGrid(env)
-);
-
-/**
- * Each active client's live columns, by id, read after the grid shows
- * (`gridLive`): a few at a time, each within a deadline, kept a minute
- * unless anything in them is unknown.
- */
-export const fetchGridLive = createServerFn({ method: "GET" }).handler(
-  async () => await gridLive(env)
-);
-
-/**
- * One active client's live columns, as the grid reads them (`gridLive`),
- * for its Setup in the admin; null for a client that isn't active.
- */
-export const fetchClientLive = createServerFn({ method: "GET" })
-  .validator(clientSchema)
-  .handler(async ({ data }): Promise<LiveStatus | null> => {
-    // Read anew each time, never from the grid's minute-old answer: its
-    // Setup asks again right after a deploy, when that answer is the one
-    // from before it.
-    const live = await gridLive(
-      env,
-      { ...defaultLiveOptions, cache: false },
-      data.clientId
-    );
-    return live[data.clientId] ?? null;
-  });
-
-/**
- * Every client's summary (`clientSummaries`): counts and dates only, for
- * the sidebar and the Inbox. No core audits it, as it names nobody; but a
- * core from before the summary is read in full instead, as staff, which its
- * audit log records, as before the summary: a POST, for the reasons
- * `fetchClientAdmins` is.
- */
-export const fetchClientSummaries = createServerFn({ method: "POST" }).handler(
-  async ({ context }) => await clientSummaries(env, context.staff)
-);
-
-/**
- * Every client's admin snapshot, as its core answers the verified staff
- * member asking (whom its audit log records), or as not reachable now
- * (`clientAdmins`): for the pages that show what only the snapshot holds
- * (Home, Apps asked for, Ask Grasp), never for the frame, which reads
- * summaries (`fetchClientSummaries`). A POST, though it reads: every
- * core's audit log records the read, as staff opening it, which a page
- * elsewhere mustn't make happen: Start's CSRF check (src/start.ts)
- * refuses any call another site could send, GET or POST.
- */
-export const fetchClientAdmins = createServerFn({ method: "POST" }).handler(
-  async ({ context }) =>
-    await clientAdmins(env, context.staff, defaultAdminReadOptions)
-);
-
-/**
- * One client's admin snapshot, as its core answers the verified staff
- * member asking, within an organization page's deadline
- * (`pageReadOptions`); null for a client the admin doesn't know, or has
- * offboarded. A POST for the reasons `fetchClientAdmins` is.
- */
-export const fetchClientAdmin = createServerFn({ method: "POST" })
-  .validator(clientSchema)
-  .handler(async ({ data, context }): Promise<ClientAdmin | null> => {
-    const [admin] = await clientAdmins(
-      env,
-      context.staff,
-      pageReadOptions,
-      data.clientId
-    );
-    return admin ?? null;
-  });
-
-/** A client's own Grasp as the admin runs it, for the admin's Setup; null for no such client. */
-export const fetchClientSetup = createServerFn({ method: "GET" })
-  .validator(clientSchema)
-  .handler(
-    async ({ data }) => await getClientSetup(env, data.clientId, new Date())
-  );
-
-/**
- * A client's AI as its core reports it, read live: the providers its
- * organization connected and how their calls last fared; null when
- * unknown.
- */
-export const fetchClientAiStatus = createServerFn({ method: "GET" })
-  .validator(clientSchema)
-  .handler(async ({ data }) => await clientAiStatus(env, data.clientId));
 
 /** Applies a client's settings now: a deploy of the release it runs, live at once. */
 export const applySettingsFn = createServerFn({ method: "POST" })
@@ -214,18 +110,6 @@ export const setTeamsBotFn = createServerFn({ method: "POST" })
   .handler(
     async ({ data, context }) =>
       await change(async () => await setTeamsBot(env, context.staff, data))
-  );
-
-/**
- * A client's Teams app package (src/clients/teams-package.ts), for its IT
- * to upload to Teams; null for a client without a bot. Nothing in it is
- * secret: the bot's id and the client's name.
- */
-export const fetchTeamsPackageFn = createServerFn({ method: "GET" })
-  .validator(clientSchema)
-  .handler(
-    async ({ data }) =>
-      await clientTeamsPackage(adminDatabase(env.DB), data.clientId)
   );
 
 /**

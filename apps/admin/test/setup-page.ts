@@ -1,17 +1,17 @@
 import { createElement } from "react";
 
+import {
+  fetchClientSetup,
+  fetchClientHosting,
+  fetchProvisioningProgress,
+} from "../src/admin/deployer-reads.ts";
 import { OrgReadScope } from "../src/admin/organization.tsx";
 import { OrgSetup } from "../src/admin/setup.tsx";
 import type { SetupTab } from "../src/admin/setup.tsx";
 import {
   fetchClientAdmin,
   fetchClientAiStatus,
-  fetchClientSetup,
-} from "../src/clients/functions.ts";
-import {
-  fetchClientHosting,
-  fetchProvisioningProgress,
-} from "../src/hosting/functions.ts";
+} from "../src/clients/org-functions.ts";
 import { callServerFn, readPart, rendered } from "./pages.ts";
 
 /**

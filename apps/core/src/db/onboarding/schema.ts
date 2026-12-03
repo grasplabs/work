@@ -443,8 +443,7 @@ export const kickoff = sqliteTable(
 /**
  * Documents the company's admin shared (onboarding/documents.ts), by their
  * file's upload in the Brain (brain-uploads.ts): Stephen's reading of each
- * (JSON, `DocumentReading`), and the admin's answer to its question. The
- * file itself is the Brain's.
+ * (JSON, `DocumentReading`). The file itself is the Brain's.
  */
 export const documents = sqliteTable("documents", {
   id: text().primaryKey(),
@@ -452,12 +451,6 @@ export const documents = sqliteTable("documents", {
   at: text().notNull(),
   by: text().notNull(),
   reading: text().notNull(),
-  /**
-   * No longer written or read: the admin's answer to a document's question,
-   * when documents still asked one. Dropped in a later release: expand,
-   * then contract.
-   */
-  answer: text(),
 });
 
 /**
@@ -709,24 +702,6 @@ export const voiceConversations = sqliteTable(
   },
   (table) => [index("voice_conversations_who").on(table.who)]
 );
-
-/**
- * The text each interview ran on, as its last turn had it: the text's
- * mark, who held it, and in which language. Nothing that was said. No
- * longer written or read since the interview runs on the ElevenLabs agent;
- * dropped in the release after the one that ships this (expand, then
- * contract). Goes with the interview until then.
- */
-export const interviewSettings = sqliteTable("interview_settings", {
-  person: text().primaryKey(),
-  mark: text().notNull(),
-  // Stephen holds every interview now: no new row says Claire, and the
-  // rows of the interviews she held still do.
-  interviewer: text({ enum: ["stephen", "claire"] }).notNull(),
-  locale: text().notNull(),
-  /** Which Stephen that was, as the turn-by-turn interview kept it; none for turns from before it was kept. */
-  version: text(),
-});
 
 /**
  * Audit events of changes here, each stored in the same transaction as its

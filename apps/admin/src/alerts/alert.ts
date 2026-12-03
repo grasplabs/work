@@ -27,6 +27,8 @@
  */
 import "@tanstack/react-start/server-only";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import { alertChannelIds } from "@grasp-os/shared/deployer/platform";
+import type { AlertChannel } from "@grasp-os/shared/deployer/platform";
 import { log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
 import { and, eq, ne, or, sql } from "drizzle-orm";
@@ -37,8 +39,7 @@ import { z } from "zod";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { invocationLeaseMs, withLease } from "../db/lease.ts";
-import { alertChannelIds, alerts, clients } from "../db/schema.ts";
-import type { AlertChannel } from "../db/schema.ts";
+import { alerts, clients } from "../db/schema.ts";
 import { importRefusals } from "../releases/import-refusals.ts";
 import { onChannels, setUpChannels, switchedOn } from "./channels.ts";
 import type { AlertFacts, AlertOrganization } from "./message.ts";

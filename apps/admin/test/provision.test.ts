@@ -3,7 +3,12 @@ import { env } from "cloudflare:workers";
 import { asc, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 
-import { auditEvents, clientProvisions, clients } from "../src/db/schema.ts";
+import {
+  auditEvents,
+  clientProvisions,
+  clients,
+  orgLinks,
+} from "../src/db/schema.ts";
 import { placeAndProvisionFn } from "../src/hosting/functions.ts";
 import {
   createClient,
@@ -186,7 +191,10 @@ describe("adding a client", () => {
 
   it("records it being provisioned with no account of its own, audited, as staff add it", async () => {
     const companyId = crypto.randomUUID();
-    const input = inputOf({ attioCompanyId: companyId.toUpperCase() });
+    const input = {
+      ...inputOf(),
+      attioCompanyId: companyId.toUpperCase(),
+    };
 
     // Nowhere to place it: only what adding it records.
     const result = await withoutStage(
@@ -197,6 +205,11 @@ describe("adding a client", () => {
     );
 
     const row = await clientRow(input.clientId);
+    const link = await db
+      .select({ attio: orgLinks.attioCompanyId })
+      .from(orgLinks)
+      .where(eq(orgLinks.clientId, input.clientId))
+      .get();
     const recordedSignIn: unknown = JSON.parse(row?.signIn ?? "null");
     expect({
       result,
@@ -204,7 +217,7 @@ describe("adding a client", () => {
         name: row?.name,
         status: row?.status,
         channel: row?.channel,
-        attio: row?.attioCompanyId,
+        attio: link?.attio,
         createdBy: row?.createdBy,
         signIn: recordedSignIn,
       },
@@ -219,7 +232,33 @@ describe("adding a client", () => {
         createdBy: staff.email,
         signIn,
       },
-      audited: ["client.create"],
+      audited: ["client.create", "client.attio_company"],
+    });
+  });
+
+  it("starts with no links to Stripe or Attio, whatever a client before it with its id left behind", async () => {
+    const input = inputOf();
+    // A link written for a discarded client with this id, as one saved
+    // while it was being discarded would be.
+    await db.insert(orgLinks).values({
+      clientId: input.clientId,
+      stripeCustomerId: "cus_leftover",
+      attioCompanyId: crypto.randomUUID(),
+    });
+
+    const result = await withoutStage(
+      async () => await callServerFn(startClient, input, { email: staff.email })
+    );
+
+    expect({
+      result,
+      links: await db
+        .select()
+        .from(orgLinks)
+        .where(eq(orgLinks.clientId, input.clientId)),
+    }).toStrictEqual({
+      result: { clientId: input.clientId, refused: null },
+      links: [],
     });
   });
 
@@ -323,10 +362,11 @@ describe("adding a client", () => {
       reserved: reserved.includes("a reserved name"),
       admins: admins.includes("ada@elsewhere.test can't sign in"),
       attio: await codeOf(
-        createClient(env, staff, {
-          ...input,
-          attioCompanyId: "Noordkade Finance",
-        })
+        callServerFn(
+          startClient,
+          { ...input, attioCompanyId: "Noordkade Finance" },
+          { email: staff.email }
+        )
       ),
       row: await clientRow(input.clientId),
       audited: await actions(input.clientId),

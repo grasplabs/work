@@ -29,11 +29,11 @@ import {
   mustWithhold,
   noticeKind,
   questionContent,
-  questionKind,
   withhold,
   withheldSummary,
 } from "../src/chat-agent.ts";
 import type { ChatAgent } from "../src/chat-agent.ts";
+import { questionKind } from "../src/chat-entries.ts";
 import { returnedText } from "./agent-chat.ts";
 
 // The chat agent as a pi-durable extension, on a Harness of its own with a

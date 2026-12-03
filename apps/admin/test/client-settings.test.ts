@@ -18,8 +18,8 @@ import { racingDb } from "./racing-db.ts";
 import { emptyStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 
 const db = adminDatabase(env.DB);
-const staff = { email: "staff@grasp.test", sub: "sub-staff" };
-const other = { email: "other@grasp.test", sub: "sub-other" };
+const staff = { email: "staff@grasp.test" };
+const other = { email: "other@grasp.test" };
 
 const signIn = {
   domains: ["acme.test"],

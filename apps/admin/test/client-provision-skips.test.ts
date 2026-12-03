@@ -166,6 +166,76 @@ describe("which Workers a run uploads", () => {
     });
   });
 
+  it("uploads a core split into modules as its release has them, and each release's own after a rollback to one file and forward again", async () => {
+    const oneFile = await importRelease();
+    const { account, clientId } = await liveClient(oneFile);
+    const { core } = await scriptsOf(clientId);
+    const split = await importRelease({
+      notes: "perf(core): split",
+      core: 'import { a } from "./chunk-A.js";\nexport default { a, load: () => import("./chunk-B.js") };\n',
+      coreModules: {
+        "chunk-A.js": "export const a = 1;\n",
+        "chunk-A.js.map": '{"version":3,"sources":[],"names":[],"mappings":""}',
+        "chunk-B.js": "export const b = 2;\n",
+      },
+    });
+    /** What core's script runs now: its entry and each module, by name and type. */
+    const running = () => {
+      const version = clientScripts(account).get(core)?.versions.at(-1);
+      return {
+        main: version?.metadata.main_module,
+        modules: version?.modules
+          .map(({ name, type }) => `${name} ${type}`)
+          .toSorted(),
+      };
+    };
+    const release = async (releaseId: string): Promise<void> => {
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        staff,
+        await attempt(clientId),
+        {
+          releaseId,
+        }
+      );
+      await runClientProvision(context, await attempt(clientId));
+    };
+    const splitModules = {
+      main: "index.js",
+      modules: [
+        "chunk-A.js application/javascript+module",
+        "chunk-A.js.map application/source-map",
+        "chunk-B.js application/javascript+module",
+        "index.js application/javascript+module",
+      ],
+    };
+
+    await release(split.releaseId);
+    const onSplit = running();
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+      rollback: true,
+    });
+    await runClientProvision(context, await attempt(clientId));
+    const rolledBack = running();
+    await release(split.releaseId);
+
+    expect({
+      onSplit,
+      rolledBack,
+      forwardAgain: running(),
+      status: await statusOf(clientId),
+    }).toStrictEqual({
+      onSplit: splitModules,
+      rolledBack: {
+        main: "index.js",
+        modules: ["index.js application/javascript+module"],
+      },
+      forwardAgain: splitModules,
+      status: "done",
+    });
+  });
+
   it("uploads a Worker again on a release when its secrets changed: a rotation", async () => {
     const first = await importRelease();
     const { account, clientId } = await liveClient(first);

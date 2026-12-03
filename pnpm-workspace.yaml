@@ -93,6 +93,13 @@ catalog:
   # Runs a connector's bundle on workerd at connect's build, to replay its
   # recorded vendor answers (apps/connect/build.ts): the one Wrangler runs.
   miniflare: 5.20261113.0-beta
+  # Bundle core's release as Wrangler bundles a Worker, split into modules
+  # (apps/core/bundle.ts): the esbuild, unenv and Cloudflare unenv preset
+  # Wrangler runs: Renovate moves them with it (its "cloudflare toolchain"
+  # group), and scripts/release/core-toolchain.test.ts fails when they differ.
+  esbuild: 0.28.2
+  unenv: 2.0.0-rc.24
+  "@cloudflare/unenv-preset": 2.16.2
 
   # Workers runtime and data
   "@cloudflare/vite-plugin": 1.66.0

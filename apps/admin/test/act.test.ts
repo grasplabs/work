@@ -7,7 +7,7 @@ import { act, actIfChanged, adminDatabase } from "../src/db/act.ts";
 import { auditEvents, clients, clientSealedSecrets } from "../src/db/schema.ts";
 
 const db = adminDatabase(env.DB);
-const staff = { email: "staff@grasp.test", sub: "sub-staff" };
+const staff = { email: "staff@grasp.test" };
 
 /** A new client's row, with a unique slug. */
 const newClient = () => {

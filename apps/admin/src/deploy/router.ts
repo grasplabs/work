@@ -17,7 +17,7 @@ import {
 import type { RouterHost } from "@grasp-os/shared/router";
 import { z } from "zod";
 
-import type { CoreAddress } from "../clients/core-address.ts";
+import type { CoreAddress } from "../core-address.ts";
 import { DeployError } from "./errors.ts";
 
 /** The router's hostname map, as the admin uses it (the router's `HOSTS`, a KV namespace). */
@@ -31,7 +31,7 @@ export interface RouterHosts {
  * How long the smoke check goes on trying, how long it waits between
  * tries, and how long each may take. Core itself is reached only as its
  * `CoreAddress` says: through the dispatch namespace
- * (src/clients/core-address.ts).
+ * (src/core-address.ts).
  */
 export interface SmokeOptions {
   /** How long it goes on trying; tests pass less. */

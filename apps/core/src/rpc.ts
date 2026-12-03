@@ -451,19 +451,37 @@ export const serveRpc = (
   requestId: string
 ): void => {
   // Cap'n Web also passes the reason a session ended through onSendError.
-  // A closed socket is how sessions normally end, so that isn't logged
-  // there: here, once, with how it closed and how long it was open, which
-  // say who closed it. Not its reason, which is the closer's own text.
+  // A connection's end is how sessions normally end, so that isn't logged
+  // there: here, once, with how it ended and how long it was open, which
+  // say who ended it. Not a close's reason, which is the closer's own text.
+  // A socket that drops (the tab killed, its network gone) fires `error`,
+  // and maybe never `close`: whichever comes first ends the connection.
+  // Cap'n Web then ends the session with "WebSocket connection failed.",
+  // and a call that answers after that fails to go out with "owned
+  // payload shouldn't contain raw RpcTargets" once its answer holds a
+  // target or a function, as the session let go of it. Neither is a
+  // failure of the call, and nobody is left to answer. Both reach
+  // onSendError after the event, never during it: Cap'n Web's own `error`
+  // listener only rejects the read it is waiting on, and the session ends
+  // in that rejection's callback, by when the connection has ended here.
   let open = true;
   const openedAt = Date.now();
-  server.addEventListener("close", ({ code, wasClean }) => {
+  const ended = (how: Record<string, string | number>): void => {
+    if (!open) {
+      return;
+    }
     open = false;
     log.info("rpc.closed", {
       connectionRequestId: requestId,
-      code,
-      wasClean: String(wasClean),
+      ...how,
       ageMs: Date.now() - openedAt,
     });
+  };
+  server.addEventListener("error", () => {
+    ended({ ended: "failed" });
+  });
+  server.addEventListener("close", ({ code, wasClean }) => {
+    ended({ ended: "closed", code, wasClean: String(wasClean) });
   });
   const transport = accountedTransport(
     new WebSocketTransport(server),

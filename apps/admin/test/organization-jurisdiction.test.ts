@@ -1,9 +1,11 @@
+import type { Jurisdiction } from "@grasp-os/shared/deployer/hosting";
 import { clientsNamespace } from "@grasp-os/shared/names";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { fetchClientHosting } from "../src/admin/deployer-reads.ts";
 import { cloudflareApi } from "../src/cloudflare/api.ts";
 import {
   clientPlacements,
@@ -13,15 +15,11 @@ import {
 } from "../src/db/schema.ts";
 import { signInApps } from "../src/deploy/context.ts";
 import type { DeploySecrets } from "../src/deploy/secrets.ts";
-import {
-  fetchClientHosting,
-  placeAndProvisionFn,
-} from "../src/hosting/functions.ts";
+import { placeAndProvisionFn } from "../src/hosting/functions.ts";
 import {
   runClientProvision,
   startClientProvision,
 } from "../src/hosting/operation.ts";
-import type { Jurisdiction } from "../src/hosting/organization.ts";
 import { startClient } from "../src/provision/functions.ts";
 import { claimRun } from "../src/runners.ts";
 import { mockAccess } from "./access.ts";

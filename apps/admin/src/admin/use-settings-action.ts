@@ -1,5 +1,6 @@
+import type { SettingsErrorCode } from "@grasp-os/shared/deployer/organizations";
+
 import { useAction } from "../use-action.ts";
-import type { SettingsErrorCode } from "./settings.ts";
 
 /** What staff read when the admin refuses a settings change, by its code. */
 const refusals: Readonly<Record<SettingsErrorCode, string>> = {

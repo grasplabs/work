@@ -18,6 +18,10 @@
  * same bytes.
  */
 import "@tanstack/react-start/server-only";
+import type {
+  TeamsBot,
+  TeamsPackageDownload,
+} from "@grasp-os/shared/deployer/organizations";
 import { toBase64Url } from "@grasp-os/shared/encoding";
 import { eq } from "drizzle-orm";
 import { strToU8, zipSync, zlibSync } from "fflate";
@@ -25,7 +29,6 @@ import { strToU8, zipSync, zlibSync } from "fflate";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
 import { teamsBotOf } from "./teams-bot.ts";
-import type { TeamsBot } from "./teams-bot.ts";
 
 /** The manifest schema the package is written to. */
 export const teamsManifestVersion = "1.19";
@@ -300,13 +303,6 @@ export const teamsPackage = (bot: TeamsBot, clientName: string): Uint8Array =>
     },
     { mtime: packageTime }
   );
-
-/** A client's Teams app package, as its page downloads it. */
-export interface TeamsPackageDownload {
-  fileName: string;
-  /** The zip, base64url. */
-  zip: string;
-}
 
 /**
  * Client `clientId`'s Teams app package, from its bot and its name as the

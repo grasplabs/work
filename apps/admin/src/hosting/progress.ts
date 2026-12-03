@@ -12,11 +12,18 @@
  * GRA-1291: until then they wait, and say so.
  */
 import "@tanstack/react-start/server-only";
+import type {
+  Jurisdiction,
+  LineState,
+  ProgressLine,
+  ProvisioningProgress,
+} from "@grasp-os/shared/deployer/hosting";
+import { clientSignInSchema } from "@grasp-os/shared/deployer/sign-in";
 import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { clientSignInSchema } from "../clients/sign-in-schema.ts";
+import { clientDomain } from "../client-domain.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {
@@ -25,7 +32,6 @@ import {
   clientRuns,
   clients,
 } from "../db/schema.ts";
-import { clientDomain } from "../deploy/context.ts";
 import { currentRun, hasEnded } from "../runners.ts";
 import { needsAttentionOf } from "./attention.ts";
 import {
@@ -37,24 +43,6 @@ import {
 } from "./operation.ts";
 import type { ProvisionStep } from "./operation.ts";
 import { clientHostingOf } from "./organization.ts";
-import type { Jurisdiction } from "./organization.ts";
-
-/** Where one line stands. */
-export type LineState =
-  | "waiting"
-  | "doing"
-  | "done"
-  | "retrying"
-  | "failed"
-  | "needs_attention";
-
-export interface ProgressLine {
-  id: string;
-  label: string;
-  state: LineState;
-  /** What's technical about it, for staff who open its details. */
-  details: string[];
-}
 
 /** What a line's words are made from. */
 interface LineContext {
@@ -176,24 +164,6 @@ const onPremProgress = (
   readyAt: null,
   admins,
 });
-
-/** The organization's setting up, as its progress view shows it. */
-export interface ProvisioningProgress {
-  hosting: "grasp_cloud" | "on_prem";
-  /** `<id>.<domain>`; null while the admin has no domain. */
-  hostname: string | null;
-  lines: ProgressLine[];
-  /** Where it all stands: still going, live, or waiting on someone. */
-  state: "working" | "ready" | "needs_attention" | "waiting";
-  /** Why it waits, or needs a look, in a sentence; null while it goes. */
-  notice: string | null;
-  /** The code it stopped with, for its details. */
-  code: string | null;
-  startedAt: Date;
-  /** When it went live; null until then. */
-  readyAt: Date | null;
-  admins: string[];
-}
 
 /**
  * The sign-in providers its sign-in config names, in words, as the create

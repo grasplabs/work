@@ -1,10 +1,10 @@
 import "@tanstack/react-start/server-only";
 import type { DeployErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 
+import { ClientDomainUnsetError } from "../client-domain.ts";
 import { CloudflareApiError, isRefusalStatus } from "../cloudflare/api.ts";
 import type { StartupLimit } from "../cloudflare/api.ts";
-import { ClientDomainUnsetError } from "./client-domain.ts";
-import { MissingStoreSecretError } from "./context.ts";
+import { failureCode } from "../failure-code.ts";
 
 /** A deploy step that stopped, with the code the deploy records. */
 export class DeployError extends Error {
@@ -40,40 +40,15 @@ export const startupRefusal = (error: unknown): DeployError | undefined =>
       )
     : undefined;
 
-/** What a secret missing from Secrets Store is recorded as, before its name. */
-export const storeSecretMissing = "store_secret_missing";
-
-/**
- * What D1 says when a database took on more than it can for a moment, as
- * its error's message starts, or a query's error wrapping it does
- * (`D1_ERROR: `), reached as the cause of Drizzle's.
- */
-const d1Overloaded = /^(?:D1_ERROR: )?D1 DB is overloaded\b/u;
-
-/** Whether `error`, or one it was caused by, is the admin's D1 database overloaded. */
-const isD1Overloaded = (error: unknown): boolean => {
-  for (let at = error; at instanceof Error; at = at.cause) {
-    if (d1Overloaded.test(at.message)) {
-      return true;
-    }
-  }
-  return false;
-};
-
 /**
  * A failure as the admin records it: a code, never a message. A step's own
- * failure has its `DeployError` code; a secret missing from Secrets Store
- * is `store_secret_missing: <its name>`, no client domain
- * `client_domain_unset`; the API's is `cloudflare_<status>`
- * and its error codes; the admin's own database busy for a moment is
- * `d1_overloaded`; anything else is `unexpected`.
+ * failure has its `DeployError` code; no client domain is
+ * `client_domain_unset`; the API's is `cloudflare_<status>` and its error
+ * codes; anything else as any failure (src/failure-code.ts).
  */
 export const errorCode = (error: unknown): string => {
   if (error instanceof DeployError) {
     return error.code;
-  }
-  if (error instanceof MissingStoreSecretError) {
-    return `${storeSecretMissing}: ${error.secret}`;
   }
   if (error instanceof ClientDomainUnsetError) {
     return "client_domain_unset";
@@ -81,7 +56,7 @@ export const errorCode = (error: unknown): string => {
   if (error instanceof CloudflareApiError) {
     return ["cloudflare", error.status, ...error.codes].join("_");
   }
-  return isD1Overloaded(error) ? "d1_overloaded" : "unexpected";
+  return failureCode(error);
 };
 
 /** A Cloudflare failure as `errorCode` records it: its status, then its codes. */
