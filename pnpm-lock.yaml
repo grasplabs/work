@@ -466,6 +466,15 @@ importers:
       '@commitlint/config-conventional':
         specifier: 'catalog:'
         version: 21.2.3
+      '@earendil-works/chord':
+        specifier: 'catalog:'
+        version: 1.6.1(esbuild@0.28.2)(react@19.3.0)(ws@8.21.3)
+      '@earendil-works/pi-ai':
+        specifier: 'catalog:'
+        version: 1.6.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.13.1)(ws@8.21.3)(zod@4.6.7)
+      '@earendil-works/pi-durable':
+        specifier: 'catalog:'
+        version: 1.6.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2)(undici@8.13.1)(ws@8.21.3)(zod@4.6.7)
       '@grasp-os/embed':
         specifier: workspace:*
         version: link:packages/embed

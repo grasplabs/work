@@ -65,6 +65,7 @@ import type {
   RunOutput,
 } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
+import { piTablePrefix } from "./chat-entries.ts";
 import type {
   ChatHarness,
   ChatHost,
@@ -513,7 +514,7 @@ export class AgentConversation {
     this.#host = {
       storage: async () =>
         await openDurableObjectSqliteStorage(this.#ctx.storage, {
-          prefix: "pi_",
+          prefix: piTablePrefix,
         }),
       arm: (wake) => {
         this.#ctx.waitUntil(
