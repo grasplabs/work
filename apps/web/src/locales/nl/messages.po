@@ -16209,6 +16209,10 @@ msgstr "Chats doorzoeken"
 msgid "Search connectors"
 msgstr "Connectoren doorzoeken"
 
+#: src/chat/search-short-line.tsx
+msgid "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
+msgstr "Je nieuwste berichten zijn nog niet doorzoekbaar. Verwijder chats die je niet meer nodig hebt om ruimte te maken."
+
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
 msgstr "Gebeurtenissen zoeken op persoon of ID"
@@ -19285,10 +19289,6 @@ msgstr "Er staat niemand in deze lijst."
 #: src/error-words.ts
 msgid "There's no more room for files here. Delete files you no longer need."
 msgstr "Er is hier geen ruimte meer voor bestanden. Verwijder bestanden die je niet meer nodig hebt."
-
-#: src/error-words.ts
-msgid "There's no room for a new chat. Delete chats you no longer need, then try again."
-msgstr "Er is geen ruimte voor een nieuwe chat. Verwijder chats die je niet meer nodig hebt en probeer het daarna opnieuw."
 
 #: src/error-words.ts
 msgid "There's no text in this to save."

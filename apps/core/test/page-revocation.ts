@@ -404,9 +404,9 @@ export const nothingToUndo = (): void => {
 };
 
 /**
- * Has the opened App's host take each connection on as followers of its
- * revocations only `followDelayMs` late, as a busy host would. Answers
- * how to undo it.
+ * Has the opened App's host take each connection's socket on as a
+ * follower of its revocations (app-followers.ts) only `followDelayMs`
+ * late, as a busy host would. Answers how to undo it.
  */
 export const slowToFollow = async (opened: Opened) => {
   let undo = nothingToUndo;
@@ -415,59 +415,183 @@ export const slowToFollow = async (opened: Opened) => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const methods = Object.getPrototypeOf(instance) as Record<
       string,
-      (...args: unknown[]) => Promise<unknown>
+      (...args: unknown[]) => unknown
     >;
-    const original = methods.followAccess;
+    const original = methods.fetch;
     if (original === undefined) {
-      throw new Error("An App's object follows access");
+      throw new Error("An App's object takes followers' sockets");
     }
-    methods.followAccess = async function followAccess(this: unknown, ...args) {
+    methods.fetch = async function fetch(this: unknown, ...args) {
       await scheduler.wait(followDelayMs);
-      return await original.apply(this, args);
+      return original.apply(this, args);
     };
     undo = () => {
-      methods.followAccess = original;
+      methods.fetch = original;
     };
   });
   return undo;
 };
 
 /**
- * Has the opened App's host let go of the first connection it takes on
- * as a follower of its revocations right away, as a host that restarted
- * would, and take the next one on only `followDelayMs` late. Answers how
- * to undo it.
+ * Has the opened App's host close the first follower's socket it takes on
+ * right away, as a host that restarted would, and take the next one on
+ * only `followDelayMs` late. Answers how to undo it.
  */
 export const lettingGoEarly = async (opened: Opened) => {
+  let undo = nothingToUndo;
+  await runInDurableObject(appHost(env, opened.app), (instance, state) => {
+    // SAFETY: an App's object's prototype holds its methods.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const methods = Object.getPrototypeOf(instance) as Record<
+      string,
+      (...args: unknown[]) => unknown
+    >;
+    const original = methods.fetch;
+    if (original === undefined) {
+      throw new Error("An App's object takes followers' sockets");
+    }
+    let calls = 0;
+    methods.fetch = async function fetch(this: unknown, ...args) {
+      calls += 1;
+      if (calls > 1) {
+        await scheduler.wait(followDelayMs);
+        return original.apply(this, args);
+      }
+      const answer = original.apply(this, args);
+      for (const socket of state.getWebSockets()) {
+        socket.close(1012, "Restarted");
+      }
+      return await Promise.resolve(answer);
+    };
+    undo = () => {
+      methods.fetch = original;
+    };
+  });
+  return undo;
+};
+
+/**
+ * Has the opened App's host stay away: its followers' sockets closed, as
+ * its reset closes them, and every new one refused as unreachable, its
+ * tellings of revocations lost too if `losesTellings`. Answers how to
+ * undo it.
+ */
+export const hostAway = async (opened: Opened, losesTellings = false) => {
   let undo = nothingToUndo;
   await runInDurableObject(appHost(env, opened.app), (instance) => {
     // SAFETY: an App's object's prototype holds its methods.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const methods = Object.getPrototypeOf(instance) as Record<
       string,
-      (...args: unknown[]) => Promise<unknown>
+      (...args: unknown[]) => unknown
     >;
-    const original = methods.followAccess;
-    const letGo = methods.unfollowAccess;
-    if (original === undefined || letGo === undefined) {
-      throw new Error("An App's object follows access");
+    const { fetch: original, accessRevoked: tells } = methods;
+    if (original === undefined || tells === undefined) {
+      throw new Error("An App's object takes followers and tells them");
     }
-    let calls = 0;
-    methods.followAccess = async function followAccess(this: unknown, ...args) {
-      calls += 1;
-      if (calls > 1) {
-        await scheduler.wait(followDelayMs);
-        return await original.apply(this, args);
+    /** Whether `self` is the opened App's host: others answer as ever. */
+    const isAway = (self: unknown): boolean =>
+      // SAFETY: an App's object holds its state as `ctx`.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      (self as { ctx: DurableObjectState }).ctx.id.name === opened.app;
+    methods.fetch = function fetch(this: unknown, ...args) {
+      if (isAway(this)) {
+        throw new Error("The App's host can't be reached.");
       }
-      const id = await original.apply(this, args);
-      await Reflect.apply(letGo, this, [id]);
-      return id;
+      return original.apply(this, args);
     };
+    if (losesTellings) {
+      methods.accessRevoked = function accessRevoked(this: unknown, ...args) {
+        return isAway(this) ? 0 : tells.apply(this, args);
+      };
+    }
     undo = () => {
-      methods.followAccess = original;
+      methods.fetch = original;
+      methods.accessRevoked = tells;
     };
   });
-  return undo;
+  return {
+    undo: () => {
+      undo();
+    },
+    /** Closes the host's followers' sockets, as its reset does. */
+    reset: async () => {
+      await runInDurableObject(appHost(env, opened.app), (_app, state) => {
+        for (const socket of state.getWebSockets()) {
+          socket.close(1012, "Restarted");
+        }
+      });
+    },
+  };
+};
+
+/**
+ * Holds the next socket `object` (named `name`) takes on until `release`,
+ * as a slow object would: `held` says once one is held. The objects of
+ * one class share their methods, so only `name`'s is held. Answers how to
+ * undo it.
+ */
+export const holdNextSocket = async (
+  object: DurableObjectStub,
+  name: string
+) => {
+  const gate = { armed: true, held: false, released: false };
+  let undo = nothingToUndo;
+  await runInDurableObject(object, (instance) => {
+    // SAFETY: an object's prototype holds its methods.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const methods = Object.getPrototypeOf(instance) as Record<
+      string,
+      (...args: unknown[]) => unknown
+    >;
+    const original = methods.fetch;
+    if (original === undefined) {
+      throw new Error("The object takes sockets");
+    }
+    methods.fetch = async function fetch(this: unknown, ...args) {
+      // SAFETY: an object holds its state as `ctx`.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      const self = this as { ctx: DurableObjectState };
+      if (gate.armed && self.ctx.id.name === name) {
+        gate.armed = false;
+        gate.held = true;
+        // A flag, not a promise: one settled in the test can't be awaited
+        // in the object.
+        while (!gate.released) {
+          // oxlint-disable-next-line no-await-in-loop -- until the test lets it
+          await scheduler.wait(20);
+        }
+      }
+      return await Promise.resolve(original.apply(this, args));
+    };
+    undo = () => {
+      methods.fetch = original;
+    };
+  });
+  return {
+    held: () => gate.held,
+    release: () => {
+      gate.released = true;
+    },
+    undo: () => {
+      gate.released = true;
+      undo();
+    },
+  };
+};
+
+/** A watcher's place in the order its object took watchers on. */
+const orderOf = (socket: WebSocket): number =>
+  z.object({ order: z.int() }).parse(socket.deserializeAttachment()).order;
+
+/** Closes the oldest socket `object` holds: the first watcher it took on. */
+export const closeOldestSocket = async (object: DurableObjectStub) => {
+  await runInDurableObject(object, (_instance, state) => {
+    const [oldest] = state
+      .getWebSockets()
+      .toSorted((a, b) => orderOf(a) - orderOf(b));
+    oldest?.close(1012, "Restarted");
+  });
 };
 
 /**

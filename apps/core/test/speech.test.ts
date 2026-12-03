@@ -171,7 +171,7 @@ describe("speech through the model gateway", { timeout: 30_000 }, () => {
     ]);
     await expect(sentWith(line)).resolves.toStrictEqual([
       {
-        host: "api.eu.residency.elevenlabs.io",
+        host: "api.elevenlabs.io",
         // Kept by neither side.
         path: `/v1/text-to-speech/${voice}/with-timestamps?enable_logging=false&output_format=mp3_44100_128`,
         body: {
@@ -231,7 +231,7 @@ describe("speech through the model gateway", { timeout: 30_000 }, () => {
     const events = await auditedFor(person.userId, 2);
     await expect(keyPlaces(said, platformElevenLabsKey)).resolves.toStrictEqual(
       {
-        hosts: ["api.eu.residency.elevenlabs.io"],
+        hosts: ["api.elevenlabs.io"],
         headers: ["xi-api-key"],
         inBody: false,
         placeholder: false,
@@ -273,7 +273,7 @@ describe("speech through the model gateway", { timeout: 30_000 }, () => {
         characters: line.length,
         transport: "connect",
         credential: "platform",
-        region: "eu",
+        region: "us",
       },
     });
     // Never the line itself.

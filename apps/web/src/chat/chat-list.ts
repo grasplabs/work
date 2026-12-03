@@ -31,6 +31,11 @@ export interface ChatList {
   chats: ChatSummary[];
   /** How many they archived. */
   archived: number;
+  /**
+   * Whether search covers all they said: not while what was said as their
+   * storage held its most waits to be indexed.
+   */
+  searchComplete: boolean;
   /** Whether core sent the list yet. */
   loaded: boolean;
   /** Whether older chats come after the last of `chats`, a page at a time (`useMoreChats`). */
@@ -60,6 +65,7 @@ export interface ChatList {
 const notLoaded: ChatList = {
   chats: [],
   archived: 0,
+  searchComplete: true,
   loaded: false,
   more: false,
   loadingMore: false,
@@ -111,6 +117,7 @@ export const applyListUpdate = (
     return {
       chats: update.chats.toSorted(listOrder),
       archived: update.archived,
+      searchComplete: update.searchComplete,
       loaded: true,
       loadingMore: false,
       gone: new Set(),
@@ -122,6 +129,7 @@ export const applyListUpdate = (
     ...list,
     chats: withChats(list, update.chats, update.removed),
     archived: update.archived,
+    searchComplete: update.searchComplete,
     gone: new Set(
       [...list.gone, ...update.removed].filter((id) => !back.has(id))
     ),
@@ -143,6 +151,7 @@ export const applyPage = (
   const read: ChatList = {
     chats: list.chats,
     archived: list.archived,
+    searchComplete: list.searchComplete,
     loaded: list.loaded,
     loadingMore: false,
     gone: list.gone,
