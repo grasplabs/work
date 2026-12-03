@@ -46,12 +46,14 @@ import type { NativeConnector } from "./bundled-connectors.ts";
 // - What is given up is fresh memory per call: every call of a connector
 //   in the organization, every person's, shares the isolate's module
 //   state. That is safe only while the code that runs here keeps nothing
-//   of a call there, which is held by construction, not by review: lint
-//   rule grasp/no-module-state refuses module-scope state in our connector
+//   of a call there, which two tools hold it to: lint rule
+//   grasp/no-module-state refuses module-scope state in our connector
 //   code, its runtime, kit and what they import, and a scan of the built
 //   bundles, libraries included (apps/connect/connector-state.test.ts),
 //   fails on any state but what its list names with why it holds nothing
-//   of a call's. The intrinsic prototypes are frozen before any connector
+//   of a call's. What both miss, state written through an alias, a
+//   parameter or `Reflect`, is for review of the connector code, all of
+//   it ours. The intrinsic prototypes are frozen before any connector
 //   code runs (`egressSource`), so a call can't change a built-in for the
 //   next; all but `Error.prototype`, whose `name` both our `ToolError` and
 //   zod set on their own instances, which a frozen one refuses. Only our
