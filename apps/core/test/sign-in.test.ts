@@ -11,12 +11,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import worker from "../src/index.ts";
-import { createIdp } from "./fake-idp.ts";
+import { neverAnswered } from "./app-files.ts";
+import { createIdp, microsoftOrigin } from "./fake-idp.ts";
 import { mockIdp } from "./idp.ts";
 import type { Claims } from "./idp.ts";
 import {
   acmeTenant,
   clientOrigin,
+  entraClient,
   otherTenant,
   signInConfig,
 } from "./sign-in-config.ts";
@@ -152,6 +154,31 @@ describe("signing in", () => {
       access_token: null,
       refresh_token: null,
       id_token: null,
+    });
+  });
+
+  it("signs in on the IdP's keys it fetched before while the IdP's key endpoint doesn't answer", async () => {
+    // A tenant of this test's own: the keys core holds for its endpoint
+    // come from this test's first sign-in, not from another test's.
+    const tenant = "44444444-4444-4444-8444-444444444444";
+    const coreEnv = withSignIn({
+      entra: { tenantId: tenant, clientId: entraClient.id },
+    });
+    await signedIn(idp, "microsoft", entraPerson(tenant), { coreEnv });
+    // From here the key endpoint never answers, as when Microsoft is slow
+    // or core's isolate is too busy to read the answer: a fetch of it
+    // fails only once its caller gives up.
+    const keys = `${microsoftOrigin}/${tenant}/discovery/v2.0/keys`;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      return url === keys
+        ? await neverAnswered(init ?? {})
+        : await idp.fetch(input, init);
+    });
+    const person = entraPerson(tenant);
+    const session = await signedIn(idp, "microsoft", person, { coreEnv });
+    await expect(whoami(session)).resolves.toMatchObject({
+      email: person.email,
     });
   });
 

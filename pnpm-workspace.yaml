@@ -179,6 +179,8 @@ catalog:
   # Better Auth's core, for its IP normalisation in the router; same release
   # as better-auth.
   "@better-auth/core": 1.7.14
+  # Patched to keep the IdP's keys between sign-ins (patchedDependencies
+  # below): a new release takes the patch along until it does so itself.
   "@better-auth/sso": 1.7.14
   "@earendil-works/pi-ai": 1.6.1
   # pi's durable agent runtime (MIT, marked experimental: pinned exactly,
@@ -364,5 +366,6 @@ peerDependencyRules:
     "@typescript-eslint/typescript-estree>typescript": "7"
 
 patchedDependencies:
+  "@better-auth/sso@1.7.14": patches/@better-auth__sso@1.7.14.patch
   esbuild-wasm@0.28.2: patches/esbuild-wasm@0.28.2.patch
   miniflare@5.20261113.0-beta: patches/miniflare@5.20261113.0-beta.patch

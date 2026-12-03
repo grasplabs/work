@@ -9,6 +9,8 @@
  * tenants, spoofed emails). No test runner imports here: it also runs as a
  * Worker of its own.
  */
+import { calculateJwkThumbprint } from "jose";
+
 import { entraClient, googleClient } from "./sign-in-config.ts";
 
 export type Claims = Record<string, unknown>;
@@ -32,7 +34,6 @@ const base64url = (data: ArrayBuffer | string): string => {
     .replaceAll("=", "");
 };
 
-const keyId = "test-signing-key";
 const generated = await crypto.subtle.generateKey(
   {
     name: "RSASSA-PKCS1-v1_5",
@@ -51,6 +52,16 @@ const publicJwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
 if (publicJwk instanceof ArrayBuffer) {
   throw new TypeError("Expected a JSON Web Key");
 }
+/**
+ * The key's own ID, its thumbprint (RFC 7638), as a real IdP gives each key
+ * one of its own: core keeps the keys it fetched, and fetches again only
+ * for an ID it doesn't know, so a restarted IdP's new key needs a new one.
+ */
+const keyId = await calculateJwkThumbprint({
+  kty: "RSA",
+  n: publicJwk.n,
+  e: publicJwk.e,
+});
 
 const signIdToken = async (claims: Claims): Promise<string> => {
   const header = base64url(
