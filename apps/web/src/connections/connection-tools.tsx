@@ -398,10 +398,11 @@ export const useConnectionTools = ({
   const connection = choosable.find(({ id }) => id === current);
   // Only a connection that works is read: one signed out says so instead.
   const reading = connection?.status === "active" ? connection.id : undefined;
-  const [read, setRead] = useState<{
-    id: string;
-    tools: Loaded<ConnectionToolChoice[]>;
-  }>();
+  // What was read of each connection, by its ID: a read that lands late,
+  // after another connection was picked, keeps to its own.
+  const [read, setRead] = useState<
+    Readonly<Record<string, Loaded<ConnectionToolChoice[]>>>
+  >({});
   // The changes made, in turn: each made once the one before it is done.
   const queue = useRef(Promise.resolve());
   useEffect(() => {
@@ -410,7 +411,7 @@ export const useConnectionTools = ({
       void (async () => {
         const tools = await readChoices(core, reading, left.signal);
         if (!left.signal.aborted) {
-          setRead({ id: reading, tools });
+          setRead((had) => ({ ...had, [reading]: tools }));
         }
       })();
     }
@@ -433,7 +434,8 @@ export const useConnectionTools = ({
         toast.error(reason);
       });
       if (reading !== undefined) {
-        setRead({ id: reading, tools: await readChoices(core, reading) });
+        const tools = await readChoices(core, reading);
+        setRead((had) => ({ ...had, [reading]: tools }));
       }
     })();
   };
@@ -498,7 +500,7 @@ export const useConnectionTools = ({
   if (connection.status !== "active") {
     return { ...shown, notes: <UnreadNote account={account} /> };
   }
-  const choices = read?.id === reading ? read?.tools : undefined;
+  const choices = reading === undefined ? undefined : read[reading];
   if (choices === undefined) {
     return shown;
   }

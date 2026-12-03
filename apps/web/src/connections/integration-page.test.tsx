@@ -990,6 +990,38 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
+  it("keeps showing the connection picked while a change made on another one is saved and read again", async () => {
+    await shown(`/connectors/connector:${linear.id}`, [
+      ownLinear,
+      sharedLinear,
+    ]);
+    const save = Promise.withResolvers<null>();
+    choiceAsks.saving = save.promise;
+    const issues = () =>
+      control("What Grasp may do: Issues") === null
+        ? "no choice shown"
+        : wordsOf(control("What Grasp may do: Issues") ?? document.body);
+    await pick("What Grasp may do: Issues", "Write");
+    await pick("Connection shown", "acme · For the company");
+    const picked = issues();
+    await act(async () => {
+      save.resolve(null);
+      await save.promise;
+    });
+    await settled();
+
+    expect({
+      picked,
+      // The first connection's read, after its change, lands now.
+      after: issues(),
+      sets: choiceAsks.sets.map(({ connectionId }) => connectionId),
+    }).toStrictEqual({
+      picked: "Never",
+      after: "Never",
+      sets: ["c-linear"],
+    });
+  });
+
   it("shows a blocked tool and one whose kind of access is off with no choice, says why for a group with nothing to choose, and tells only an admin where to turn the kind on", async () => {
     await shown(
       `/connectors/connector:${linear.id}`,
