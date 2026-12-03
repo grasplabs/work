@@ -995,6 +995,7 @@ const ElsewhereItem = ({ frame }: { frame: Frame }) => {
   const labels: Partial<Record<InboxSource["type"], string>> = {
     reconnect: t`Sign in again`,
     stoppedEvents: t`Open the connection`,
+    droppedEvents: t`Open the connection`,
     appMessage: t`Open the App`,
   };
   const label = labels[item.source.type] ?? t`Review`;

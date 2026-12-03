@@ -95,6 +95,27 @@ export interface EventsStoppedNotification {
 }
 
 /**
+ * Connect began leaving out records where the person's triggers listen,
+ * as they don't fit what the connection's connector says the event holds
+ * (connect's events.ts `keepRead`): their triggers start nothing for
+ * those, and connect never reads them again. It goes on reading the rest.
+ * Told once each time it begins, after a poll kept every record it read.
+ */
+export interface EventsDroppedNotification {
+  id: string;
+  type: "events_dropped";
+  /** The connection's ID. */
+  connection: string;
+  /** The event type whose records are left out, such as `sample-deals/deal.won`. */
+  event: string;
+  /** The part of the connection the event is of; null for the account's own. */
+  resource: string | null;
+  /** When connect began leaving them out (ISO 8601). */
+  at: string;
+  read: boolean;
+}
+
+/**
  * What core's rescan found of the approved packages of an App the person
  * builds (core's packages/rescan.ts): `package_revoked`, one was reported
  * as malware, so they were revoked and nothing of them is built or served
@@ -140,7 +161,8 @@ export type Notification =
   | TriggerStoppedNotification
   | TriggerWorkflowChangedNotification
   | PackageNotification
-  | EventsStoppedNotification;
+  | EventsStoppedNotification
+  | EventsDroppedNotification;
 
 /** Most notifications `list` returns: the latest. */
 export const listedNotifications = 50;

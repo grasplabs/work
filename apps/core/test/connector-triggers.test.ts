@@ -15,9 +15,12 @@ import { z } from "zod";
 
 import {
   drainAuditOutboxesNoticing,
-  noticeStoppedSources,
+  noticeSources,
 } from "../src/connector-source-notices.ts";
-import { listNotifications } from "../src/notifications.ts";
+import {
+  listNotifications,
+  markNotificationsRead,
+} from "../src/notifications.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
@@ -331,6 +334,28 @@ const stopsToldTo = async (who: Identity) => {
   );
 };
 
+/** The sources whose records connect began leaving out that `who` is told of, as listed. */
+const dropsToldTo = async (who: Identity) => {
+  const { notifications } = await listNotifications(env, who);
+  return notifications.flatMap((notification) =>
+    notification.type === "events_dropped"
+      ? [{ ...notification, id: "", at: "" }]
+      : []
+  );
+};
+
+/** In connect's outbox, as the clock drains it into the log. */
+const inConnectOutbox = async (
+  event: ReturnType<typeof createAuditEvent>
+): Promise<void> => {
+  await connectDb()
+    .prepare(
+      "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)"
+    )
+    .bind(event.id, JSON.stringify(event), Date.now())
+    .run();
+};
+
 describe("connector triggers", { timeout: 120_000 }, () => {
   it("start one run per event with the mapped input, however often it is delivered, and never again once cancelled", async () => {
     const admin = await person("admin");
@@ -452,18 +477,12 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       },
       "connect"
     );
-    // In connect's outbox, as the clock drains it into the log.
-    await connectDb()
-      .prepare(
-        "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)"
-      )
-      .bind(stopped.id, JSON.stringify(stopped), Date.now())
-      .run();
+    await inConnectOutbox(stopped);
     await drainAuditOutboxesNoticing(env);
     // A drain cut short hands the same event over again.
-    await noticeStoppedSources(env, [stopped]);
+    await noticeSources(env, [stopped]);
     // The same action recorded by anyone but connect tells nobody.
-    await noticeStoppedSources(env, [
+    await noticeSources(env, [
       createAuditEvent(
         {
           actor: { type: "system" },
@@ -493,6 +512,79 @@ describe("connector triggers", { timeout: 120_000 }, () => {
           at: "",
           read: false,
         },
+      ],
+      other: [],
+    });
+  });
+
+  it("tell their owners once when connect begins leaving out records where they listen, not on each poll that does, nor again while that notice is unread", async () => {
+    const admin = await person("admin");
+    const other = await person("admin");
+    const workflow = await filing(admin);
+    const shared = await connection();
+    await connectorTrigger(admin, workflow.id, shared, {
+      resource: "mailbox-ben",
+    });
+    const othersWorkflow = await filing(other);
+    await connectorTrigger(other, othersWorkflow.id, shared, {
+      resource: "mailbox-ann",
+    });
+    // A poll's one audit event, as connect records it (events.ts
+    // `keepRead`): whether the source began leaving records out with it.
+    const poll = (droppingBegan: boolean, kept = 0, source = "connect") =>
+      createAuditEvent(
+        {
+          actor: { type: "system" },
+          action:
+            kept > 0 ? "connection.events.read" : "connection.events.dropped",
+          target: { type: "connection", id: shared },
+          detail: {
+            type: "m365.mail.received",
+            resource: "mailbox-ben",
+            ...(kept > 0
+              ? { count: kept, dropped: 2 }
+              : { reason: "not_declared", count: 2 }),
+            droppingBegan,
+          },
+        },
+        source === "connect" ? "connect" : "core"
+      );
+    const began = poll(true, 1);
+    await inConnectOutbox(began);
+    await inConnectOutbox(poll(false));
+    await drainAuditOutboxesNoticing(env);
+    // A drain cut short hands the same event over again; a source whose
+    // records fit and don't by turns begins again while it is unread; and
+    // the same event recorded by anyone but connect tells nobody.
+    await noticeSources(env, [began, poll(true), poll(true, 0, "core")]);
+    const unread = await dropsToldTo(admin);
+    const { notifications: shown } = await listNotifications(env, admin);
+    await markNotificationsRead(
+      env,
+      admin,
+      shown.map(({ id }) => id),
+      new Date().toISOString()
+    );
+    // Once they read it, the next beginning tells them again.
+    await noticeSources(env, [poll(true)]);
+    const told = {
+      id: "",
+      type: "events_dropped",
+      connection: shared,
+      event: "m365.mail.received",
+      resource: "mailbox-ben",
+      at: "",
+    };
+
+    expect({
+      unread,
+      afterRead: await dropsToldTo(admin),
+      other: await dropsToldTo(other),
+    }).toStrictEqual({
+      unread: [{ ...told, read: false }],
+      afterRead: [
+        { ...told, read: false },
+        { ...told, read: true },
       ],
       other: [],
     });

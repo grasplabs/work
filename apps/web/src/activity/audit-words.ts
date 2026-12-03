@@ -1,6 +1,7 @@
+import type { AuditEvent } from "@grasp-os/shared/audit";
 import { actionHasPrefix } from "@grasp-os/shared/audit-log";
 import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { msg, plural, t } from "@lingui/core/macro";
 
 // What each audit entry did, in words, as the prototype's audit trail says
 // it (`routes/settings/audit.tsx`): a sentence per action, read under who
@@ -613,6 +614,60 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
  * it that has words, or none for an action nothing here names, which the
  * page then shows as core recorded it.
  */
+/** `detail[key]`, where it is a whole number above 0. */
+const countIn = (
+  detail: AuditEvent["detail"],
+  key: string
+): number | undefined => {
+  const value = detail[key];
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : undefined;
+};
+
+/**
+ * What an entry whose words depend on its detail did, in words, read as
+ * it is shown: connect's events left out of a poll, or dropped, by why
+ * and how many (connect's events.ts). Undefined for any other: its
+ * action's words say it (`actionWords`).
+ */
+export const detailWords = ({
+  action,
+  detail,
+}: Pick<AuditEvent, "action" | "detail">): string | undefined => {
+  if (action === "connection.events.read") {
+    const dropped = countIn(detail, "dropped");
+    return dropped === undefined
+      ? undefined
+      : plural(dropped, {
+          one: "Read what changed at a connection, and left out # event that didn't fit its connector",
+          other:
+            "Read what changed at a connection, and left out # events that didn't fit its connector",
+        });
+  }
+  if (action !== "connection.events.dropped") {
+    return undefined;
+  }
+  const count = countIn(detail, "count");
+  if (detail.reason === "not_declared" && count !== undefined) {
+    return plural(count, {
+      one: "Left out # event at a connection that didn't fit its connector",
+      other: "Left out # events at a connection that didn't fit its connector",
+    });
+  }
+  if (detail.reason === "disconnected" && count !== undefined) {
+    return plural(count, {
+      one: "Dropped # event of a connection disconnected before a workflow took it",
+      other:
+        "Dropped # events of a connection disconnected before a workflow took them",
+    });
+  }
+  if (countIn(detail, "attempts") !== undefined) {
+    return t`Dropped an event after delivering it kept failing`;
+  }
+  return undefined;
+};
+
 export const actionWords = (action: string): MessageDescriptor | undefined =>
   words
     .filter((entry) => actionHasPrefix(action, entry.action))

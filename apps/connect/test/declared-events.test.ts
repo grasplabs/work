@@ -631,7 +631,7 @@ describe("events a connector declares", () => {
     });
   });
 
-  it("pass on the deals won beside one whose event doesn't fit, poll on past it, and record each poll's left-out count in its one audit event", async () => {
+  it("pass on the deals won beside one whose event doesn't fit, poll on past it, and record each poll's left-out count in its one audit event, saying when its source began leaving them out", async () => {
     const crm = await connected();
     await sync([listener(crm)]);
     later();
@@ -641,6 +641,9 @@ describe("events a connector declares", () => {
     const firstAt = iso();
     await sync([listener(crm)]);
     const first = await theSource();
+    // A quiet poll says nothing of whether deals fit again.
+    later();
+    await sync([listener(crm)]);
     later();
     // A poll whose every deal doesn't fit keeps nothing, and moves on.
     deals.push(won(4, unfit));
@@ -650,6 +653,10 @@ describe("events a connector declares", () => {
     const lastAt = iso();
     await sync([listener(crm)]);
     const last = await theSource();
+    // Kept with none left out: the next one left out begins again.
+    later();
+    deals.push(won(6, unfit));
+    await sync([listener(crm)]);
     const recorded = await listening(
       "connection.events.read",
       "connection.events.dropped"
@@ -669,7 +676,7 @@ describe("events a connector declares", () => {
       recorded: [
         {
           action: "connection.events.read",
-          detail: { type: dealWon, count: 2, dropped: 1 },
+          detail: { type: dealWon, count: 2, dropped: 1, droppingBegan: true },
           provenance: [
             `1@${encodeURIComponent(firstAt)}`,
             `3@${encodeURIComponent(firstAt)}`,
@@ -677,13 +684,74 @@ describe("events a connector declares", () => {
         },
         {
           action: "connection.events.dropped",
-          detail: { type: dealWon, reason: "not_declared", count: 1 },
+          detail: {
+            type: dealWon,
+            reason: "not_declared",
+            count: 1,
+            droppingBegan: false,
+          },
           provenance: [],
         },
         {
           action: "connection.events.read",
           detail: { type: dealWon, count: 1 },
           provenance: [`5@${encodeURIComponent(lastAt)}`],
+        },
+        {
+          action: "connection.events.dropped",
+          detail: {
+            type: dealWon,
+            reason: "not_declared",
+            count: 1,
+            droppingBegan: true,
+          },
+          provenance: [],
+        },
+      ],
+    });
+  });
+
+  it("record a poll's reads and what it left out once, when two syncs poll one cursor after the first's lease ran out", async () => {
+    const { listeners } = await primedRelay();
+    const answer = answered({
+      events: [occurrence("1@a")],
+      _meta: { [droppedEventsMetaKey]: 2 },
+    });
+    relayAnswers = [answer, answer];
+    relayHold.holding = true;
+    const slow = sync(listeners);
+    while (relayPolls.length < 1) {
+      // oxlint-disable-next-line no-await-in-loop -- waiting on the poll
+      await scheduler.wait(5);
+    }
+    // The first sync's lease on the source runs out while it polls.
+    later(3 * pollIntervalMs);
+    const next = sync(listeners);
+    while (relayPolls.length < 2) {
+      // oxlint-disable-next-line no-await-in-loop -- waiting on the poll
+      await scheduler.wait(5);
+    }
+    relayHold.letGo = true;
+    await Promise.all([slow, next]);
+    const source = await theSource();
+
+    expect({
+      polled: relayPolls.map(({ cursor }) => cursor),
+      source: [source.cursor, source.failures],
+      outbox: await outboxedIds(),
+      recorded: await listening(
+        "connection.events.read",
+        "connection.events.dropped"
+      ),
+    }).toStrictEqual({
+      polled: ["relay-cursor", "relay-cursor"],
+      source: ["relay-next", 0],
+      outbox: ["1@a"],
+      recorded: [
+        {
+          action: "connection.events.read",
+          detail: { type: relayWon, count: 1, dropped: 2, droppingBegan: true },
+          provenance: ["1@a"],
         },
       ],
     });
@@ -726,7 +794,10 @@ describe("events a connector declares", () => {
       source: ["relay-fresh", 2],
       outbox: ["1@a"],
       recorded: [
-        ["connection.events.read", { type: relayWon, count: 1, dropped: 2 }],
+        [
+          "connection.events.read",
+          { type: relayWon, count: 1, dropped: 2, droppingBegan: true },
+        ],
         [
           "connection.events.dropped",
           {
@@ -734,6 +805,7 @@ describe("events a connector declares", () => {
             reason: "not_declared",
             count: 1,
             truncated: true,
+            droppingBegan: false,
           },
         ],
       ],

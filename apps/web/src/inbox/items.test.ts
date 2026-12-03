@@ -214,6 +214,15 @@ const waiting = (ranOut = true) =>
               at: "2026-10-12T10:00:00.000Z",
               read: false,
             },
+            {
+              id: "dropped-1",
+              type: "events_dropped",
+              connection: "connection-2",
+              event: "sample-deals/deal.won",
+              resource: null,
+              at: "2026-10-12T11:00:00.000Z",
+              read: false,
+            },
           ],
           unread: 4,
         },
@@ -221,6 +230,10 @@ const waiting = (ranOut = true) =>
           [
             "connection-1",
             { name: "Acme mail", source: "native", provider: "microsoft" },
+          ],
+          [
+            "connection-2",
+            { name: "Acme CRM", source: "native", provider: "sample-deals" },
           ],
         ]),
       },
@@ -290,6 +303,7 @@ describe(inboxItems, () => {
         "signIn:connection-1",
         "stopped:stopped-1",
         "stoppedEvents:deaf-1",
+        "droppedEvents:dropped-1",
         "workflowChanged:changed-1",
       ].toSorted()
     );
@@ -330,6 +344,25 @@ describe(inboxItems, () => {
       title: "Your triggers stopped hearing new mail at Acme mail",
       facts: [{ label: "Mailbox", value: "invoices@acme.test" }],
       about: { kind: "integration", integration: "native:microsoft" },
+      urgent: true,
+    });
+  });
+
+  it("tells of a source whose events connect began leaving out as urgent, by its account, with the event and a way to the connection", () => {
+    const dropped = inboxItems(waiting(), member, readAt).find(
+      ({ id }) => id === "droppedEvents:dropped-1"
+    );
+    expect({
+      kind: dropped?.kind,
+      title: dropped?.title,
+      facts: dropped?.facts.slice(0, 1),
+      about: dropped?.about,
+      urgent: dropped?.urgent,
+    }).toStrictEqual({
+      kind: "droppedEvents",
+      title: "Your triggers missed events at Acme CRM",
+      facts: [{ label: "Event", value: "sample-deals/deal.won" }],
+      about: { kind: "integration", integration: "native:sample-deals" },
       urgent: true,
     });
   });

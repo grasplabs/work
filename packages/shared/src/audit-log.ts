@@ -135,9 +135,11 @@ const typeRules: readonly {
   { action: "connection.events.read", type: "read" },
   // Connect dropping events no workflow will start on: a poll's events its
   // connector left out, each not what its event declares (`not_declared`,
-  // with their `count`); a connection's events not taken before it was
-  // disconnected (`disconnected`, with their `count`); and one event core
-  // refused (`invalid`) or that ran out of deliveries (`attempts`).
+  // with their `count`, and `droppingBegan`, as a read's `dropped` has it:
+  // whether its source began leaving them out with that poll, which tells
+  // the owners of its triggers); a connection's events not taken before it
+  // was disconnected (`disconnected`, with their `count`); and one event
+  // core refused (`invalid`) or that ran out of deliveries (`attempts`).
   { action: "connection.events.dropped", type: "action" },
   { action: "connection.events", type: "config" },
   // Event sources (core's src/event-sources.ts): an admin reading the
