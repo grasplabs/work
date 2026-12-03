@@ -147,7 +147,7 @@ const lookSchema = z.object({
 const pollMs = 10;
 
 /** The bridges still looking, stopped when the next starts or the file ends. */
-const running = new Set<() => void>();
+const running = new Set<() => Promise<void>>();
 
 /** The provider started last (`answeringProvider`): the one answering now, if any. */
 let latest: FakeProvider | undefined;
@@ -159,11 +159,14 @@ export const latestProvider = (): FakeProvider | undefined => latest;
  * Stops every bridge still looking: when a provider starts
  * (`answeringProvider`), and at a file's end (test/start-each-file.ts).
  */
-export const stopModelProviders = (): void => {
-  for (const stop of running) {
-    stop();
-  }
+export const stopModelProviders = async (): Promise<void> => {
+  const stops = [...running];
   running.clear();
+  await Promise.all(
+    stops.map(async (stop) => {
+      await stop();
+    })
+  );
 };
 
 /**
@@ -389,7 +392,7 @@ export const answeringProvider = async (
     platformKeys?: readonly string[];
   } = {}
 ): Promise<FakeProvider> => {
-  stopModelProviders();
+  await stopModelProviders();
   const key = `test-model-key-${crypto.randomUUID()}`;
   for (const each of [key, ...platformKeys]) {
     // oxlint-disable-next-line no-await-in-loop -- one key at a time
@@ -421,8 +424,18 @@ export const answeringProvider = async (
   // both new and gone: its controller is aborted as it is made.
   const cancelled = new Set<string>();
   const state = { stopped: false };
-  const stop = () => {
+  // Stopped, the organization's key is refused from then on: a call still
+  // on its way with it (an object's alarm a restart freed from a test's
+  // hold, say) failed at once, where it had waited out its own timeout,
+  // with whatever it holds up, into the next test. Grasp's keys go on:
+  // the next provider takes what is left on them.
+  const stop = async (): Promise<void> => {
     state.stopped = true;
+    const response = await internet().fetch(bridgeUrl, {
+      method: "POST",
+      body: JSON.stringify({ stop: key }),
+    });
+    await response.body?.cancel();
   };
   running.add(stop);
   const answered: (string | undefined)[] = [];
