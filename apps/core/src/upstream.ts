@@ -80,6 +80,8 @@ export interface UpstreamWatch<T> {
   maxQueued: number;
   /** The socket opened: the first time, or again after it closed. */
   opened?: () => void;
+  /** The socket closed, and is to be opened again (`opened` says when). */
+  closed?: () => void;
   /** The watch ended for good, with this code (`watchEnds`). */
   ended: (code: number) => void;
   /** Named in the log lines of the watch. */
@@ -237,6 +239,7 @@ export const followObject = async <T>(
       return;
     }
     closeOpen(1000, "Catching up");
+    watch.closed?.();
     // oxlint-disable-next-line no-use-before-define -- each starts the other
     void reopen();
   };
@@ -292,6 +295,7 @@ export const followObject = async <T>(
         end(code);
         return;
       }
+      watch.closed?.();
       // oxlint-disable-next-line no-use-before-define -- each starts the other
       void reopen();
     };

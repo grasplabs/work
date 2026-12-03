@@ -331,10 +331,11 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
     // The host takes the connection on as usual, then lets go of it (as a
     // restart does), and holds its following again until the test lets
     // it: the run changes in between, with no connection to tell.
-    const ids: string[] = [];
+    // How many follower sockets the host took on, and whether it takes on
+    // any after the first.
     const gate = {
       open: false,
-      ids,
+      taken: 0,
       undo: (): void => {
         // Nothing patched yet.
       },
@@ -349,28 +350,24 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
             const methods = Object.getPrototypeOf(instance) as Record<
               string,
-              (...args: unknown[]) => Promise<unknown>
+              (...args: unknown[]) => unknown
             >;
-            const original = methods.followAccess;
+            const original = methods.fetch;
             if (original === undefined) {
-              throw new Error("An App's object follows access");
+              throw new Error("An App's object takes followers' sockets");
             }
-            methods.followAccess = async function followAccess(
-              this: unknown,
-              ...args
-            ) {
-              if (gate.ids.length > 0) {
+            methods.fetch = async function fetch(this: unknown, ...args) {
+              if (gate.taken > 0) {
                 while (!gate.open) {
                   // oxlint-disable-next-line no-await-in-loop -- until the test lets it
                   await scheduler.wait(20);
                 }
               }
-              const id = z.string().parse(await original.apply(this, args));
-              gate.ids.push(id);
-              return id;
+              gate.taken += 1;
+              return await Promise.resolve(original.apply(this, args));
             };
             gate.undo = () => {
-              methods.followAccess = original;
+              methods.fetch = original;
             };
           }
         );
@@ -379,13 +376,14 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       stopFollowing = async () => {
         await subscription.release();
       };
-      // Let go of by the host: the connection follows again, held.
+      // Let go of by the host, as a reset does: the connection opens its
+      // socket again, held.
       await runInDurableObject(
         appHost(env, appIdSchema.parse(app)),
-        (instance) => {
-          Reflect.apply(Reflect.get(instance, "unfollowAccess"), instance, [
-            gate.ids[0],
-          ]);
+        (_instance, state) => {
+          for (const socket of state.getWebSockets()) {
+            socket.close(1012, "Restarted");
+          }
         }
       );
       const runId = await kickOff(builder, app);

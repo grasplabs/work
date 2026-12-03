@@ -1,5 +1,5 @@
 import { GraspClient } from "@grasp-os/runtime/host";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -56,6 +56,18 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
 
     await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
     await expect(afterACommit(opened, follower)).resolves.toStrictEqual([]);
+  });
+
+  it("clears a page as soon as the person is unshared after the App's host slept, its socket kept", async () => {
+    const opened = await openedApp();
+    const { them, lease, member } = await memberOf(opened);
+    const follower = await followedList(opened, member.api.pages, lease);
+
+    // Hibernated, as an idle host is: its memory gone, the sockets kept.
+    await evictDurableObject(appHost(env, opened.app));
+    await opened.builder.api.apps.members.remove(opened.app, them);
+
+    await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
   });
 
   it("clears the page of someone who leaves the team the App is shared with", async () => {

@@ -115,15 +115,15 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     }
   });
 
-  it("reads nothing of an App until the host that let go of it early takes the connection on again", async () => {
+  it("clears a page of a demotion made while its socket to the App's host was down, once it opens again", async () => {
     const opened = await openedApp();
     const admin = await personApi("admin");
     const demoted = await personApi("admin");
     const { lease } = await demoted.api.pages.open(opened.app);
     const { core } = await openRpc(demoted.session);
     const tab = core.authenticate().pages;
-    // The host lets go of the connection's first following at once, and
-    // takes the next one on only `followDelayMs` later.
+    // The host closes the connection's first socket at once, as a reset
+    // would, and takes the next one on only `followDelayMs` later.
     const undo = await lettingGoEarly(opened);
     try {
       const follower = pageFollower();
@@ -134,7 +134,8 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
           follower.callback
         );
       await scheduler.wait(500);
-      // Before the next following: no host tells the connection of this.
+      const beforeDemotion = follower.received.length;
+      // While the socket is down: no host tells the connection of this.
       await admin.api.members.setRole(demoted.userId, "user");
 
       await vi.waitFor(
@@ -143,9 +144,11 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
         },
         { ...deliveryWait, timeout: deliveryWait.timeout + followDelayMs }
       );
-      expect(follower.received.map(({ result }) => result.ok)).toStrictEqual([
-        false,
-      ]);
+      // Read while their access held, or nothing; after it, only the
+      // refusal that clears the page.
+      expect(
+        follower.received.slice(beforeDemotion).map(({ result }) => result.ok)
+      ).toStrictEqual([false]);
     } finally {
       undo();
     }

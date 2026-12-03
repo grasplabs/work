@@ -404,9 +404,9 @@ export const nothingToUndo = (): void => {
 };
 
 /**
- * Has the opened App's host take each connection on as followers of its
- * revocations only `followDelayMs` late, as a busy host would. Answers
- * how to undo it.
+ * Has the opened App's host take each connection's socket on as a
+ * follower of its revocations (app-followers.ts) only `followDelayMs`
+ * late, as a busy host would. Answers how to undo it.
  */
 export const slowToFollow = async (opened: Opened) => {
   let undo = nothingToUndo;
@@ -415,56 +415,56 @@ export const slowToFollow = async (opened: Opened) => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const methods = Object.getPrototypeOf(instance) as Record<
       string,
-      (...args: unknown[]) => Promise<unknown>
+      (...args: unknown[]) => unknown
     >;
-    const original = methods.followAccess;
+    const original = methods.fetch;
     if (original === undefined) {
-      throw new Error("An App's object follows access");
+      throw new Error("An App's object takes followers' sockets");
     }
-    methods.followAccess = async function followAccess(this: unknown, ...args) {
+    methods.fetch = async function fetch(this: unknown, ...args) {
       await scheduler.wait(followDelayMs);
-      return await original.apply(this, args);
+      return original.apply(this, args);
     };
     undo = () => {
-      methods.followAccess = original;
+      methods.fetch = original;
     };
   });
   return undo;
 };
 
 /**
- * Has the opened App's host let go of the first connection it takes on
- * as a follower of its revocations right away, as a host that restarted
- * would, and take the next one on only `followDelayMs` late. Answers how
- * to undo it.
+ * Has the opened App's host close the first follower's socket it takes on
+ * right away, as a host that restarted would, and take the next one on
+ * only `followDelayMs` late. Answers how to undo it.
  */
 export const lettingGoEarly = async (opened: Opened) => {
   let undo = nothingToUndo;
-  await runInDurableObject(appHost(env, opened.app), (instance) => {
+  await runInDurableObject(appHost(env, opened.app), (instance, state) => {
     // SAFETY: an App's object's prototype holds its methods.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const methods = Object.getPrototypeOf(instance) as Record<
       string,
-      (...args: unknown[]) => Promise<unknown>
+      (...args: unknown[]) => unknown
     >;
-    const original = methods.followAccess;
-    const letGo = methods.unfollowAccess;
-    if (original === undefined || letGo === undefined) {
-      throw new Error("An App's object follows access");
+    const original = methods.fetch;
+    if (original === undefined) {
+      throw new Error("An App's object takes followers' sockets");
     }
     let calls = 0;
-    methods.followAccess = async function followAccess(this: unknown, ...args) {
+    methods.fetch = async function fetch(this: unknown, ...args) {
       calls += 1;
       if (calls > 1) {
         await scheduler.wait(followDelayMs);
-        return await original.apply(this, args);
+        return original.apply(this, args);
       }
-      const id = await original.apply(this, args);
-      await Reflect.apply(letGo, this, [id]);
-      return id;
+      const answer = original.apply(this, args);
+      for (const socket of state.getWebSockets()) {
+        socket.close(1012, "Restarted");
+      }
+      return await Promise.resolve(answer);
     };
     undo = () => {
-      methods.followAccess = original;
+      methods.fetch = original;
     };
   });
   return undo;
