@@ -108,15 +108,33 @@ export const chatMentionsSchema = z
 export const chatTitleMaxLength = 200;
 export const chatTitleSchema = z.string().trim().min(1).max(chatTitleMaxLength);
 
+/** The longest seed (`seedTitleOf`), in UTF-16 units, its ellipsis included. */
+const seedMaxLength = 80;
+
 /**
  * A new chat's first title, its seed: the start of its first question,
  * which the page names the chat with as it makes it. Core names it anew
  * from that question in the background, only while it is still this
- * (core's chat-titles.ts).
+ * (core's chat-titles.ts), so the page and core must make the same seed,
+ * and it must be the title the chat keeps of it:
+ * - its first line trimmed, as `chatTitleSchema` keeps it (a space before
+ *   the next line, the `\r` of a `\r\n`);
+ * - well-formed: SQLite keeps a lone half of a two-unit character as
+ *   bytes it reads back as three replacement characters;
+ * - past {@link seedMaxLength} units, its first 79 with "…", or 78 when
+ *   the 79th is the first half of a pair: cut between code points, the
+ *   same on every engine, as a cut between graphemes (Unicode's version
+ *   of each engine's ICU) is not. A flag or a family at the cut shows in
+ *   part until the title replaces it.
  */
 export const seedTitleOf = (question: string): string => {
-  const line = question.trim().split("\n")[0] ?? "";
-  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+  const line = (question.trim().split("\n")[0] ?? "").trim().toWellFormed();
+  if (line.length <= seedMaxLength) {
+    return line;
+  }
+  const last = seedMaxLength - 2;
+  const end = (line.codePointAt(last) ?? 0) > 0xff_ff ? last : last + 1;
+  return `${line.slice(0, end)}…`;
 };
 
 /** A chat in the person's list. */
