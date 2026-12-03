@@ -1,3 +1,5 @@
+import { domainToASCII, domainToUnicode } from "node:url";
+
 // What the receiving server found of a message's SPF, DKIM and DMARC: what
 // a reply to a run's mail carries for the workflow to check who sent it
 // (`emailReplyData`, release-contracts.ts). Core refuses no mail on it; it
@@ -28,8 +30,8 @@
 // up to CFWS or `;`, since receiving servers write values the grammar
 // doesn't allow unquoted (`header.b=/Gj4+R==`, `smtp.remote-ip=2a00::1`,
 // `smtp.mailfrom=<>`); a value is only reported as a domain once it is one
-// (`domainOf`). And one deliberate narrowing: no `;` inside a comment or
-// quoted string (`delimited`).
+// (`domainOf`, below), as its A-labels. And one deliberate narrowing: no
+// `;` inside a comment or quoted string (`delimited`).
 
 /** The authserv-id Email Routing writes its results under. */
 export const trustedAuthservId = "mx.cloudflare.net";
@@ -439,19 +441,73 @@ const trustedResults = (headers: readonly Header[]): ResultInfo[] => {
   return authservId === trustedAuthservId ? results : [];
 };
 
+// Mail domains. Every domain inbound mail compares (the From's with the
+// one DMARC judged, the envelope sender's with the one SPF checked, a
+// DKIM signature's with the From's, a sender's with the deployment's own)
+// is read by one rule, `domainOf`, and compared as the string it gives.
+//
+// Who controls which string: the sender writes the From header and the
+// envelope sender; Email Routing copies them into its results
+// (`header.from`, `smtp.mailfrom`), as U-labels or A-labels, which we
+// can't know, and adds only its verdict, which it reached for a name in
+// DNS. DNS holds names in ASCII alone, so a mail domain is its A-labels
+// (RFC 8616): `bücher.test` is `xn--bcher-kva.test`. The one failure
+// that matters: two different names in DNS read as the same string, so a
+// verdict for one is reported of a From that names the other.
+//
+// IDNA's mapping (UTS 46, as WHATWG's URL host parser runs it) makes
+// exactly that of lookalike forms: full-width letters, a Kelvin sign, a
+// percent-encoding or a port all become a plain ASCII domain. So a
+// domain counts only as mail may write it (RFC 6532 3.2, RFC 5890
+// 2.3.2.1): in ASCII, read as written in any case, or in U-labels, the
+// Unicode its own A-labels decode to. Anything the mapping would have to
+// rewrite on the way is none. A domain in ASCII is never decoded, its
+// `xn--` labels included, so two strings are equal only where DNS, which
+// folds ASCII case alone (RFC 4343), holds one name. A lookalike in
+// another script keeps its own A-labels (`аcme.test`, its `а` Cyrillic,
+// is `xn--cme-5cd.test`), so it stays another domain. And a domain
+// written with a deviation character (UTS 46 6: ß, ς, ZWJ, ZWNJ) is none:
+// IDNA2008 keeps it (`straße.test` is `xn--strae-oqa.test`), the older
+// transitional processing maps it away (`strasse.test`), so it names two
+// domains, and a verdict written of it may be of either.
+
+/** UTS 46's deviation characters: ß, final sigma, ZWNJ and ZWJ. */
+const deviationPattern = /[ßς‌‍]/u;
+
+/** Printable ASCII: a domain in it is read as written, never decoded. */
+const asciiPattern = /^[ -~]*$/u;
+
+/** `text` with its ASCII letters lower case, and only those. */
+const asciiLowerCase = (text: string): string =>
+  text.replaceAll(/[A-Z]+/gu, (letters) => letters.toLowerCase());
+
 /**
- * The domain of `address` (a domain, or `local@domain`), lower case, when
- * it is RFC 6376 3.5's `domain-name`: two or more Keywords by dots.
+ * The domain of `address` (a domain, or `local@domain`) as its A-labels,
+ * lower case (see above), when it is written in ASCII or U-labels and is
+ * RFC 6376 3.5's `domain-name`: two or more Keywords by dots, each of at
+ * most 63 octets and 253 in all (RFC 1035 2.3.4), the last not all digits
+ * (RFC 3696 2), so never an IP address. Null otherwise.
  */
 export const domainOf = (address: string | undefined): string | null => {
-  // Checked before it is lower-cased: some non-ASCII letters lower-case
-  // to ASCII ones (U+212A KELVIN SIGN to `k`).
-  const domain = address?.slice(address.lastIndexOf("@") + 1);
-  const labels = domain?.split(".") ?? [];
-  return domain !== undefined &&
+  if (address === undefined) {
+    return null;
+  }
+  const written = asciiLowerCase(address.slice(address.lastIndexOf("@") + 1));
+  if (deviationPattern.test(written)) {
+    return null;
+  }
+  // WHATWG's domain to ASCII; empty for what isn't a domain.
+  const aLabels = domainToASCII(written);
+  const asWritten = asciiPattern.test(written)
+    ? aLabels
+    : domainToUnicode(aLabels);
+  const labels = aLabels.split(".");
+  return asWritten === written &&
+    aLabels.length <= 253 &&
     labels.length > 1 &&
-    labels.every((label) => keywordPattern.test(label))
-    ? domain.toLowerCase()
+    labels.every((label) => label.length <= 63 && keywordPattern.test(label)) &&
+    !digitsPattern.test(labels.at(-1) ?? "")
+    ? aLabels
     : null;
 };
 

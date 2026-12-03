@@ -61,11 +61,11 @@ const mailbox = v.object({ name: v.string(), address: v.string() });
 /**
  * What one authentication method said of a message, as Email Routing's
  * own ARC set records it (`ARC-Authentication-Results`, RFC 8617, its
- * results RFC 8601 2.7's), and
- * of which domain: SPF's of the envelope sender (`smtp.mailfrom`), DKIM's
- * of the signature (`header.d`), DMARC's of the From header
- * (`header.from`). A pass vouches only for that domain: SPF and DKIM may
- * pass for any domain the sender owns, while DMARC's is reported only
+ * results RFC 8601 2.7's), and of which domain: SPF's of the envelope
+ * sender (`smtp.mailfrom`), DKIM's of the signature (`header.d`), DMARC's
+ * of the From header (`header.from`), each as its A-labels, lower case
+ * (`xn--bcher-kva.test` for mail from `bücher.test`). A pass vouches only
+ * for that domain: SPF and DKIM may pass for any domain the sender owns, while DMARC's is reported only
  * when `from` is the message's one From mailbox at the domain it judged
  * (`dmarcOfFrom` in inbound-email.ts), so a DMARC pass means `from`'s
  * domain is verified; which address at it may send stays the domain's
@@ -73,7 +73,9 @@ const mailbox = v.object({ name: v.string(), address: v.string() });
  * (authentication-results.ts) records none, or none core can trust, and
  * DMARC's also when its verdict isn't of `from` (several From headers or
  * mailboxes, a group, a From RFC 5322's grammar doesn't read, another
- * domain, or an address with several `@` or cut to fit).
+ * domain, one written in a form IDNA would have to map (full-width
+ * letters, a Kelvin sign) or with a character IDNA reads two ways (ß, ς,
+ * ZWJ, ZWNJ), or an address with several `@` or cut to fit).
  */
 const methodResult = v
   .object({
