@@ -46,10 +46,13 @@ import {
   join,
   moveCard,
   outsOf,
+  overSlot,
   removeCard,
   removeLink,
+  seat,
   setFails,
   setTrigger,
+  slotOf,
   swapWay,
   tailOf,
   tidy,
@@ -254,12 +257,19 @@ const styles = stylex.create({
       ":focus-visible": `${size.ringWidth} solid ${colors.ring}`,
     },
     outlineOffset: size.ringOffset,
-    transitionProperty: "background-color, border-color, color",
+    transitionProperty: "background-color, border-color, color, scale",
     transitionDuration: {
       default: duration.hover,
       [media.reducedMotion]: "0s",
     },
     transitionTimingFunction: motion.easeOut,
+  },
+  // A carried card over the slot: the slot answers that it will take it.
+  slotCatching: {
+    borderColor: colors.foreground,
+    color: colors.foreground,
+    backgroundColor: `color-mix(in oklab, ${flowVars.flow} 18%, transparent)`,
+    scale: 1.03,
   },
   slotLine: { display: "flex", alignItems: "center", gap: space["2"] },
   // Where a line may start: the out port's reach, wider than its dot.
@@ -1145,9 +1155,18 @@ const snappingOf = (draft: Draft | null): string | null =>
     ? null
     : `${draft.snap.card}:${draft.snap.side}`;
 
-/** The slot under the flow's end, where a pressed step goes. */
-const slotOf = (tail: ReturnType<typeof tailOf>) =>
-  tail === null ? null : { x: tail.card.x, y: tail.card.y + CARD_H + GAP };
+/** Whether a card covers the slot at `slot`, so the slot would show through behind it. */
+const covers = (cards: BoardCard[], slot: { x: number; y: number }) =>
+  cards.some(
+    (card) =>
+      Math.abs(card.x - slot.x) < CARD_W && Math.abs(card.y - slot.y) < CARD_H
+  );
+
+/** The slot as drawn: never under a card, so one left over it hides it until it moves away. */
+const shownSlot = (board: Board, holding: boolean) => {
+  const free = slotOf(board);
+  return free === null || (!holding && covers(board.cards, free)) ? null : free;
+};
 
 /** The build canvas: a trigger, the steps a person adds, and the lines between them. */
 export const BuildCanvas = () => {
@@ -1167,6 +1186,8 @@ export const BuildCanvas = () => {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [askedAt, setAskedAt] = useState<Asked | null>(null);
+  // A loose card or a step from the panel carried over the slot, which will take it.
+  const [catching, setCatching] = useState(false);
   const [chat, setChat] = useState(false);
   const { drawing, flaws } = treeOf(board);
   const order = runOrder(drawing);
@@ -1351,10 +1372,12 @@ export const BuildCanvas = () => {
     }
     if (hold !== null) {
       setHold({ ...hold, at: [x, y] });
+      setCatching(flaws.get(hold.id) === "loose" && overSlot(board, x, y));
       return;
     }
     if (carry !== null) {
       setCarry({ ...carry, x: event.clientX, y: event.clientY });
+      setCatching(overSlot(board, x, y));
       return;
     }
     if (draft !== null) {
@@ -1375,9 +1398,12 @@ export const BuildCanvas = () => {
   const handleUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     press.current = null;
     grab.current = null;
+    setCatching(false);
     if (hold !== null) {
-      // A card stays where it is let go.
-      if (shown !== board) {
+      // A loose card let go over the slot takes its place; any other stays where it is let go.
+      if (catching) {
+        commit(seat(board, hold.id));
+      } else if (shown !== board) {
         commit(shown);
       }
       setHold(null);
@@ -1388,7 +1414,12 @@ export const BuildCanvas = () => {
         event.target instanceof Element &&
         event.target.closest("[data-build-palette]") !== null;
       const [x, y] = inWorld(event.clientX, event.clientY);
-      if (!overPanel) {
+      if (catching && !triggerOffers.has(carry.step.id)) {
+        // Let go over the slot: the step takes its place, joined on.
+        const [next, card] = addCard(board, carry.step.id, x, y);
+        commit(seat(next, card.id));
+        setChoice({ card: card.id });
+      } else if (!overPanel) {
         // Let go on the canvas, joined to nothing.
         add(carry.step.id, x, y - CARD_H / 2, null);
       }
@@ -1511,7 +1542,7 @@ export const BuildCanvas = () => {
       ? cardOf(board, chosenCard)
       : undefined;
   const snapping = snappingOf(draft);
-  const slot = hold === null ? slotOf(tail) : null;
+  const slot = shownSlot(board, hold !== null);
   return (
     <div {...stylex.props(styles.page)}>
       <div
@@ -1552,6 +1583,7 @@ export const BuildCanvas = () => {
               {...stylex.props(
                 styles.slot,
                 styles.slotButton,
+                catching && styles.slotCatching,
                 place.box(CARD_W, CARD_H),
                 place.at(slot.x, slot.y)
               )}

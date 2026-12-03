@@ -434,6 +434,39 @@ export const tailOf = (board: Board): { card: BoardCard; out: Out } | null => {
   return null;
 };
 
+// Between the flow's last card and the slot under it.
+const SLOT_GAP = 56;
+
+/** The "Add a step" slot under the end of the flow: its middle and top, if the flow has a free way on. */
+export const slotOf = (board: Board): { x: number; y: number } | null => {
+  const tail = tailOf(board);
+  return tail === null
+    ? null
+    : { x: tail.card.x, y: tail.card.y + CARD_H + SLOT_GAP };
+};
+
+/** Whether `[x, y]` on the board is over the slot's block. */
+export const overSlot = (board: Board, x: number, y: number): boolean => {
+  const slot = slotOf(board);
+  return (
+    slot !== null &&
+    Math.abs(x - slot.x) <= CARD_W / 2 &&
+    y >= slot.y &&
+    y <= slot.y + CARD_H
+  );
+};
+
+/** Card `id` seated in the slot: in its place and joined on from the end of the flow. */
+export const seat = (board: Board, id: string): Board => {
+  const tail = tailOf(board);
+  const slot = slotOf(board);
+  if (tail === null || slot === null || tail.card.id === id) {
+    return board;
+  }
+  const moved = moveCard(board, id, slot.x, slot.y);
+  return join(moved, tail.card.id, tail.out, "bottom", id, "top");
+};
+
 /** Whether `value` is an object with a string at each of `keys`. */
 const hasStrings = (value: unknown, keys: string[]): boolean =>
   typeof value === "object" &&

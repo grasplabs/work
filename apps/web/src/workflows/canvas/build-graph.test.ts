@@ -5,7 +5,10 @@ import {
   addCard,
   freshBoard,
   join,
+  overSlot,
   removeCard,
+  seat,
+  slotOf,
   swapWay,
   tidy,
   treeOf,
@@ -153,6 +156,30 @@ describe("the board read as a workflow", () => {
     joined = join(joined, b, "next", "bottom", a, "left");
     expect(treeOf(joined).flaws.get(a)).toBe("loop");
     expect(join(joined, b, "next", "bottom", b, "top")).toBe(joined);
+  });
+
+  test("the slot catches a card let go anywhere over its block; elsewhere it stays loose", () => {
+    const [board, [mail = ""]] = boardOf("send-mail");
+    const slot = slotOf(board);
+    expect(slot).not.toBeNull();
+    const { x = 0, y = 0 } = slot ?? {};
+    // The slot catches anywhere on its block, not only at its middle.
+    expect(overSlot(board, x + 120, y + 60)).toBeTruthy();
+    expect(overSlot(board, x + 400, y + 60)).toBeFalsy();
+    expect(treeOf(board).flaws.get(mail)).toBe("loose");
+  });
+
+  test("a card seated in the slot takes its place and is joined on", () => {
+    const [board, [mail = ""]] = boardOf("send-mail");
+    const { x = 0, y = 0 } = slotOf(board) ?? {};
+    const seated = seat(board, mail);
+    expect(seated.cards.find((card) => card.id === mail)).toMatchObject({
+      x,
+      y,
+    });
+    expect(treeOf(seated).drawing.steps.map((step) => step.id)).toStrictEqual([
+      mail,
+    ]);
   });
 
   test("one line per way out: a new one replaces the old", () => {
