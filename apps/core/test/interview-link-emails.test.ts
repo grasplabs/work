@@ -5,6 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import noSenderDropped from "../src/db/onboarding/migrations/0053_no_sender_mail_dropped.sql";
 import {
   linkMail,
   reminderMail,
@@ -745,6 +746,86 @@ describe("the interview link emails", () => {
         sam: "none_failed",
         sent: [["sid@acme.test", "link"]],
         after: ["lea", "pia"],
+      });
+    } finally {
+      await setStoreEnv(store, was);
+    }
+  });
+
+  it("email a link whose old mail was never tried for want of a sender, once the migration took that row away: exactly one mail, and it reads sent", async () => {
+    const start = startMonday();
+    const store = await plannedStore(start);
+    const by = { type: "system" } as const;
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    try {
+      await store.releaseDue(morning(start));
+      // As a deployment kept it before: Lea's link mail queued and ended
+      // failed for want of a sender, under the key her link mail takes.
+      await runInDurableObject(store, (_instance, state) => {
+        const [link] = state.storage.sql
+          .exec<{ sentAt: string }>(
+            "SELECT sent_at AS sentAt FROM links WHERE person = 'lea'"
+          )
+          .toArray();
+        state.storage.sql.exec(
+          "INSERT INTO mail_outbox (key, about, to_address, mail, fill, state, attempts, next_at, queued_at, settled_at, reason) VALUES (?, 'lea', 'lea@acme.test', '{}', 'lea', 'failed', 1, 0, ?, ?, 'mail.no_sender')",
+          `link/lea/${link?.sentAt ?? ""}`,
+          morning(start),
+          morning(start)
+        );
+        state.storage.sql.exec(noSenderDropped);
+      });
+      /** Lea's link as the admin is told of it: still to send, and failed. */
+      const leaNow = async () => {
+        const links = await store.linksToSend();
+        const lea = links.find((link) => link.person === "lea");
+        return [lea?.fresh, lea?.mailFailed];
+      };
+      const before = await leaNow();
+      const mail = await captureMail(store);
+      const sent = await store.correctAddress("lea", "lea@acme.test", by);
+      await store.deliverMail(Date.parse(morning(start)));
+      expect({
+        // To send, not a mail that didn't arrive.
+        before,
+        sent,
+        mails: mail.sent.map(whichTo),
+        lea: await leaNow(),
+      }).toStrictEqual({
+        before: [true, false],
+        sent: "sent",
+        mails: [["lea@acme.test", "link"]],
+        // Neither still to send nor failed: it reads sent.
+        lea: [false, false],
+      });
+    } finally {
+      await setStoreEnv(store, was);
+    }
+  });
+
+  it("leave a link whose mail bounced while there was a sender the admin's to send once the sender is gone and they correct the address", async () => {
+    const start = startMonday();
+    const store = await plannedStore(start);
+    const mail = await captureMail(store, "E_RECIPIENT_SUPPRESSED");
+    await store.releaseDue(morning(start));
+    await store.deliverMail(Date.parse(morning(start)));
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    try {
+      const corrected = await store.correctAddress(
+        "lea",
+        "lea@acme-mail.test",
+        { type: "system" }
+      );
+      const links = await store.linksToSend();
+      const lea = links.find((link) => link.person === "lea");
+      expect({
+        corrected,
+        lea: [lea?.email, lea?.fresh, lea?.mailFailed],
+        tried: mail.tried.length,
+      }).toStrictEqual({
+        corrected: "sent",
+        lea: ["lea@acme-mail.test", true, false],
+        tried: 1,
       });
     } finally {
       await setStoreEnv(store, was);

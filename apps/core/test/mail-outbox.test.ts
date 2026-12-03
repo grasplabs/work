@@ -134,21 +134,29 @@ describe("the mail outbox", () => {
     });
   });
 
-  it("sends nothing, and says why, with no sender or nobody to send from, and names the sending domain only while a sender is set", async () => {
+  it("queues and tries nothing with no sender, keeps what waits for one, says why with nobody to send from, and names the sending domain only while a sender is set", async () => {
     const store = newStore();
-    await captureMail(store);
+    // Queued while a sender is bound, and held back by a quota.
+    const mail = await captureMail(store, "E_RATE_LIMIT_EXCEEDED");
     const bound = await store.view();
+    await store.sendMail(note("note/waits"));
+    await store.deliverMail();
+    const tried = mail.tried.length;
     const was = await setStoreEnv(store, {
       EMAIL: undefined,
       MAIL_FROM: env.MAIL_FROM,
     });
     let unbound: Awaited<ReturnType<typeof store.view>> | undefined;
     let unsent: Awaited<ReturnType<typeof store.view>> | undefined;
+    let queuedWithout = true;
+    let waiting: Awaited<ReturnType<typeof store.mailOf>> = null;
     try {
-      // As where mail isn't available yet: its admin is told so.
+      // As where mail isn't available: its admin is told so, and nothing
+      // is queued or tried, so no mail ends failed for want of a sender.
       unbound = await store.view();
-      await store.sendMail(note("note/no-sender"));
-      await store.deliverMail();
+      queuedWithout = await store.sendMail(note("note/no-sender"));
+      await store.deliverMail(Date.now() + 60 * minuteMs);
+      waiting = await store.mailOf("note/waits");
       await setStoreEnv(store, { MAIL_FROM: undefined });
       await captureMail(store);
       // Bound, with no sender set: it sends where it runs, once set.
@@ -158,7 +166,6 @@ describe("the mail outbox", () => {
     } finally {
       await setStoreEnv(store, was);
     }
-    const noSender = await store.mailOf("note/no-sender");
     const noFrom = await store.mailOf("note/no-from");
     const log = await mailLog(store);
     expect({
@@ -168,7 +175,9 @@ describe("the mail outbox", () => {
       // The domain its admin lets through, from MAIL_FROM, never guessed.
       domain: bound.mailDomain,
       noDomain: unsent?.mailDomain,
-      noSender: noSender?.reason,
+      queuedWithout,
+      noSender: await store.mailOf("note/no-sender"),
+      waiting: [waiting?.state, waiting?.reason, tried],
       noFrom: noFrom?.reason,
       log: log.map(({ what }) => what),
     }).toStrictEqual({
@@ -177,9 +186,12 @@ describe("the mail outbox", () => {
       noSenderSet: true,
       domain: "mail.grasp.test",
       noDomain: null,
-      noSender: "mail.no_sender",
+      queuedWithout: false,
+      noSender: null,
+      // Still the quota's, tried once: it goes once a sender is back.
+      waiting: ["queued", "E_RATE_LIMIT_EXCEEDED", 1],
       noFrom: "mail.no_from",
-      log: ["mail.note.failed.no_sender", "mail.note.failed.no_from"],
+      log: ["mail.note.failed.no_from"],
     });
   });
 

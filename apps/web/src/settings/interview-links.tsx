@@ -131,6 +131,8 @@ const AddressDialog = ({
   let explanation = t`Grasp puts it on the staff list and emails their link to it.`;
   if (!mailSends) {
     explanation = t`Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you.`;
+  } else if (row.status === "send" && !adding) {
+    explanation = t`Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead.`;
   } else if (row.status === "failed") {
     explanation = t`Grasp puts it on the staff list and emails their link again.`;
   } else if (row.path === null) {
@@ -448,7 +450,8 @@ export const InterviewLinks = ({
   return (
     <SettingsGroup
       actions={
-        mailSends ? undefined : (
+        // Links still to send, whatever Grasp sends now: chosen, marked sent, or taken as a list.
+        toSend.length === 0 ? undefined : (
           <>
             {selection.length === 0 ? null : (
               <Button
@@ -462,27 +465,25 @@ export const InterviewLinks = ({
                 {t`Mark selected as sent`}
               </Button>
             )}
-            {toSend.length === 0 ? null : (
-              <Button
-                onClick={() => {
-                  downloadCsv(
-                    linksCsv(
-                      links.filter((link) =>
-                        toSend.some(({ person }) => person === link.person)
-                      ),
-                      window.location.origin,
-                      [t`Name`, t`Email`, t`Team`, t`Link`]
+            <Button
+              onClick={() => {
+                downloadCsv(
+                  linksCsv(
+                    links.filter((link) =>
+                      toSend.some(({ person }) => person === link.person)
                     ),
-                    "grasp-links.csv"
-                  );
-                }}
-                size="sm"
-                variant="ghost"
-              >
-                <Icon icon={DownloadIcon} />
-                {t`Download CSV`}
-              </Button>
-            )}
+                    window.location.origin,
+                    [t`Name`, t`Email`, t`Team`, t`Link`]
+                  ),
+                  "grasp-links.csv"
+                );
+              }}
+              size="sm"
+              variant="ghost"
+            >
+              <Icon icon={DownloadIcon} />
+              {t`Download CSV`}
+            </Button>
           </>
         )
       }
@@ -525,7 +526,7 @@ export const InterviewLinks = ({
           query={query}
           rowActions={actionsOf}
           rows={shown}
-          selectable={!mailSends}
+          selectable={toSend.length > 0}
           selection={selection}
           unit={{ one: t`link`, other: t`links` }}
         />

@@ -8712,6 +8712,10 @@ msgstr "Grasp gebruikt deze niet"
 msgid "Grasp emails everyone their own link. Here is what still needs you."
 msgstr "Grasp mailt iedereen een eigen link. Hier staat wat jij nog moet doen."
 
+#: src/settings/interview-links.tsx
+msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
+msgstr "Grasp mailt de link naar dit adres. Heb je hem al zelf gestuurd? Markeer hem dan als verstuurd."
+
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"
 msgstr "Grasp is aan het bouwen"

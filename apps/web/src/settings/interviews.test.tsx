@@ -821,6 +821,9 @@ describe("Settings › Interviews", () => {
     await shown(fake);
     await click(found("button", "All"));
     const statuses = rowsOf("Links");
+    // Still to send, so it can be ticked and marked sent, as without mail.
+    const tick = tickOf("Choose Ada Lund") instanceof HTMLElement;
+    const csv = hasButton("Download CSV");
 
     await chosen("Ada Lund", "Email their link");
     const said = wordsOf(
@@ -831,15 +834,19 @@ describe("Settings › Interviews", () => {
 
     expect({
       statuses,
+      tick,
+      csv,
       said: said.includes(
-        "Grasp puts it on the staff list and emails their link to it."
+        "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
       ),
       asked: fake.asked,
     }).toStrictEqual({
       statuses: [
-        "Ada LundSalesada@acme.testTo send",
-        "Dee KochSalesdee@acme.testSent",
+        "Choose Ada LundAda LundSalesada@acme.testTo send",
+        "Choose Dee KochDee KochSalesdee@acme.testSent",
       ],
+      tick: true,
+      csv: true,
       said: true,
       asked: ["correct ada ada@acme.test"],
     });

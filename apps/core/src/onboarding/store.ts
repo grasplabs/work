@@ -216,7 +216,7 @@ import {
   queueMail,
 } from "../mail-outbox.ts";
 import type { MailState, MailToQueue } from "../mail-outbox.ts";
-import { mailDomain, mailSends, noSender, sendMail } from "../mail.ts";
+import { mailDomain, mailSends, sendMail } from "../mail.ts";
 import { platformAi } from "../platform-ai.ts";
 import { forgetStored } from "../speech-cache.ts";
 import {
@@ -4522,7 +4522,7 @@ export class Onboarding extends CoreObject {
     person: string,
     by: AuditActor
   ): "sent" | "none_failed" | "no_address" | "not_owed" {
-    const failed = this.#mailsAbout(person).filter(
+    const failed = mailAbout(this.ctx.storage.sql, person).filter(
       ({ state }) => state === "failed"
     );
     // Where the deployment sends no mail, there is nothing to send again.
@@ -4617,11 +4617,19 @@ export class Onboarding extends CoreObject {
         return "kept_out";
       }
       this.#db.update(people).set({ email }).where(eq(people.id, person)).run();
-      if (failed) {
+      if (failed && !mailSends(this.env)) {
+        // Failed while a sender was there, which is gone: Grasp sends it
+        // no more, so the mail that failed goes and the link is the
+        // admin's to send to the address now on the list.
+        this.ctx.storage.sql.exec(
+          "DELETE FROM mail_outbox WHERE about = ? AND state = 'failed'",
+          person
+        );
+      } else if (failed) {
         const owed = this.#reminderOwed(person);
         this.#queueFailedAgain(
           person,
-          this.#mailsAbout(person).filter(
+          mailAbout(this.ctx.storage.sql, person).filter(
             ({ key, state }) =>
               state === "failed" && (owed || !key.startsWith("reminder/"))
           ),
@@ -6773,7 +6781,7 @@ export class Onboarding extends CoreObject {
    * again, though a reminder reached them since.
    */
   #failedMail(person: string): FailedMail | null {
-    const mails = this.#mailsAbout(person);
+    const mails = mailAbout(this.ctx.storage.sql, person);
     const [latest] = mails;
     const link = mails.find(({ key }) => key.startsWith("link/"));
     let failed: MailState | undefined;
@@ -6806,20 +6814,11 @@ export class Onboarding extends CoreObject {
     return this.#linkMail(person)?.state === "failed";
   }
 
-  /**
-   * Someone's mails, the newest first, but for those never tried because
-   * the deployment had no sender (`mail.no_sender`): they never went out,
-   * so they neither failed nor carried anything.
-   */
-  #mailsAbout(person: string): MailState[] {
-    return mailAbout(this.ctx.storage.sql, person).filter(
-      ({ reason }) => reason !== noSender
-    );
-  }
-
-  /** Someone's latest link mail that counts (`#mailsAbout`); undefined for none. */
+  /** Someone's latest link mail; undefined for none. */
   #linkMail(person: string): MailState | undefined {
-    return this.#mailsAbout(person).find(({ key }) => key.startsWith("link/"));
+    return mailAbout(this.ctx.storage.sql, person).find(({ key }) =>
+      key.startsWith("link/")
+    );
   }
 
   /**
@@ -7595,9 +7594,13 @@ export class Onboarding extends CoreObject {
   /**
    * Queues a mail (mail-outbox.ts) and sends it in the background: once
    * by its key, which starts with its kind (`link/…`), so queuing it again
-   * sends nothing. False when its key was queued already.
+   * sends nothing. False when its key was queued already, and where the
+   * deployment sends no mail: nothing is queued then.
    */
   sendMail(mail: MailToQueue): boolean {
+    if (!mailSends(this.env)) {
+      return false;
+    }
     const queued = this.ctx.storage.transactionSync(() =>
       queueMail(this.ctx.storage.sql, mail)
     );
@@ -7613,8 +7616,13 @@ export class Onboarding extends CoreObject {
   /**
    * Sends the mail due by `now`, after any delivery already running, and
    * sets the alarm for the next mail due. Returns when that is, or null.
+   * Where the deployment has no sender (any more), nothing is tried: what
+   * is queued waits for one, and no mail ends failed for its want.
    */
   async deliverMail(now: number = Date.now()): Promise<number | null> {
+    if (!mailSends(this.env)) {
+      return null;
+    }
     const before = this.#mailing;
     const run = (async () => {
       await before;
