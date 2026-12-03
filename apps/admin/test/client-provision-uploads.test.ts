@@ -854,7 +854,7 @@ describe("provisioning a placed client", () => {
     }
   );
 
-  it("takes the real release live in Workers for Platforms with no AI Gateway or AI binding, Grasp's AI key on its connect alone, and without mail", async () => {
+  it("takes the real release live in Workers for Platforms with no AI Gateway or AI binding, Grasp's AI key on its connect alone, and its mail through the gateway", async () => {
     const real = await importRealRelease();
     const { account, clientId, held } = await setUp(
       real,
@@ -900,7 +900,8 @@ describe("provisioning a placed client", () => {
       modelGateway: coreBindings.some(({ name }) => name === "MODEL_GATEWAY"),
       // Grasp's key goes to connect, which makes every provider call, never core.
       keys: { core: aiKeys(core), connect: aiKeys(connect) },
-      // Its core goes live without `EMAIL`, so it sends nothing and says so.
+      // Its core's `EMAIL` is the gateway's mail, for this client alone: no
+      // sender of its own.
       mail: coreBindings.filter(
         ({ type, name }) => type === "send_email" || name === "EMAIL"
       ),
@@ -911,7 +912,15 @@ describe("provisioning a placed client", () => {
       gatewayCalls: 0,
       modelGateway: false,
       keys: { core: [], connect: ["OPENAI_API_KEY"] },
-      mail: [],
+      mail: [
+        {
+          type: "service",
+          name: "EMAIL",
+          service: platformWorkerName("connect-gateway", "production"),
+          entrypoint: "Mail",
+          props: { organization: clientId },
+        },
+      ],
       routed: true,
     });
   });

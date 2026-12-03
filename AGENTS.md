@@ -16,7 +16,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `apps/docs` | SDK docs, for people and the agent; every deployment serves them at `/docs` |
 | `apps/admin` | Grasp's admin (TanStack Start): provisions clients, rolls out releases, manages every client |
 | `apps/router` | Stateless router: `*.<domain>` to each client's core, plus the OAuth relay and inbound mail |
-| `apps/gateway` | Connect gateway: how a client's core reaches its own connect inside the namespace |
+| `apps/gateway` | The gateway: how a client's core reaches its own connect inside the namespace, and sends its mail (`Mail`), holding no secret of either |
 | `packages/sdk` | `@grasp-os/sdk`: the server, page, workflow and connector SDK, the only API App code sees |
 | `packages/runtime` | `@grasp-os/runtime`: what the SDK re-exports, and the hosts, pages and checks only platform code imports |
 | `packages/compiler` | `@grasp-os/compiler`: builds and checks App code and pages, in its own isolate |
@@ -29,6 +29,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages (the registry's default components, Tailwind v4) and its SDK-bound parts |
 | `packages/connectors/*` | Native connectors, each loaded by connect into its own isolate. The built-ins serving a vendor's own MCP server use `@grasp-os/sdk/connector` |
 | `packages/connector-kit` | `@grasp-os/connector-kit`: the old Zod tool definitions, kept until Google Workspace and Microsoft 365 move to `@grasp-os/sdk/connector` |
+| `packages/mail` | `@grasp-os/mail`: the one mail sender (what an organization's mail may be) and its transport, Cloudflare's Email Sending |
 | `packages/shared` | `@grasp-os/shared`: types and Zod schemas |
 | `e2e` | Playwright journeys (`*.e2e.ts`; the admin's in `e2e/admin`) |
 | `scripts` | Repo tooling, run by Node directly (TypeScript, no build step) |

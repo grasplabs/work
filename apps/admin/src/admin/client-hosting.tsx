@@ -167,12 +167,6 @@ const Offboarding = ({ view }: { view: ClientHostingView }) => {
   );
 };
 
-/** That its core sends no mail, where its hosting gives it none yet. */
-const mailNotice = (view: ClientHostingView): string | null =>
-  view.hosting.hosting === "grasp_cloud"
-    ? "Not available on this hosting yet (GRA-965). Its core sends none, so its people get their interview links by hand."
-    : null;
-
 /**
  * Discarding it: only for a client never placed, with nothing anywhere
  * (src/hosting/discard.ts). Its record goes, audited, and its id is free;
@@ -273,7 +267,6 @@ export const ClientHosting = ({ view }: { view: ClientHostingView }) => {
     view.hosting.hosting === "grasp_cloud" &&
     !view.going &&
     view.operation?.status !== "done";
-  const mail = mailNotice(view);
   return (
     <>
       <Facts
@@ -286,7 +279,6 @@ export const ClientHosting = ({ view }: { view: ClientHostingView }) => {
                 ? destinationWords(view)
                 : `Placed in ${view.placement.destinationId} by ${view.placement.placedBy} on ${formatTime(view.placement.placedAt)} UTC. It stays there: moving it is a migration.`,
           },
-          ...(mail === null ? [] : [{ label: "Mail", value: mail }]),
           ...(view.operation === null
             ? []
             : operationFacts(view.operation, view.run)),

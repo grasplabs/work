@@ -109,6 +109,24 @@ export const authRelayHost = (stage: Stage): string =>
 export const platformZone = productionDomain;
 
 /**
+ * Who every organization's mail is from in `stage`: one sender for all of
+ * them, on a sending domain onboarded to Cloudflare's Email Sending in
+ * Grasp's account (message preview off). The gateway sends it
+ * (apps/gateway, its `Mail` entrypoint), and refuses any other sender;
+ * each mail's own reply-to says whom answers go to. Each organization's
+ * core is told it as its `MAIL_FROM` (the admin's src/deploy/core-config.ts).
+ */
+export const platformMailSender = (
+  stage: Stage
+): { name: string; address: string } => ({
+  name: "Grasp",
+  address:
+    stage === "staging"
+      ? "onboarding@mail.staging.joingrasp.app"
+      : "onboarding@mail.joingrasp.app",
+});
+
+/**
  * Where a platform Worker answers in `stage`, as its wrangler.jsonc
  * declares it (`routes`), so every deploy applies it:
  *

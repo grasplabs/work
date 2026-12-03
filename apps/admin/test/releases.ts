@@ -65,11 +65,6 @@ export interface ReleaseSpec {
   /** core's Durable Object migration tags, in order: `v1` by default. */
   durableObjectMigrations?: string[];
   /**
-   * Whether core sends mail, binding `EMAIL` (`send_email`) as the real
-   * one does; without it, a deploy sets up no sending domain.
-   */
-  sendsMail?: boolean;
-  /**
    * The model files it names, by name, and their contents: given at all
    * (none, too, as a release built before a model shipped), core binds
    * `MODEL_FILES` to `grasp-os-models`, as the real one does.
@@ -276,9 +271,6 @@ export const buildRelease = async (
             bucket_name: "grasp-os-audit-archive",
             jurisdiction: "eu",
           },
-          ...(spec.sendsMail === true
-            ? [{ type: "send_email", name: "EMAIL" }]
-            : []),
           ...(spec.modelFiles === undefined
             ? []
             : [
