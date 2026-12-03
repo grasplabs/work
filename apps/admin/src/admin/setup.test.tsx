@@ -62,6 +62,7 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
   newestReleaseId: null,
   moreReleases: false,
   target: null,
+  targetWaitsForAdmin: false,
   standing: null,
   movingFrom: null,
   readAt: new Date(Date.UTC(2026, 10, 30, 12, 0)),
@@ -1102,6 +1103,24 @@ describe("where an organization's release stands", () => {
         "Where it isDeploying: checking it works, since 10:31 UTC"
       ),
     }).toStrictEqual({ runs: true, should: true, where: true });
+  });
+
+  it("says the release it should run waits for the admin to be updated, when that release needs a newer admin", async () => {
+    const page = await openReleases(
+      {
+        window: null,
+        open: true,
+        opensAt: null,
+        closesAt: null,
+        outsideWindowReleaseId: null,
+        secretsBehind: false,
+      },
+      { target: "26.11.40", targetWaitsForAdmin: true }
+    );
+
+    expect(page.main()).toContain(
+      "Should run26.11.40. Waits for the admin to be updated."
+    );
   });
 
   it("says why its deploy was set aside, as needing a look, and adds nothing to a failure the last deploy already names", async () => {

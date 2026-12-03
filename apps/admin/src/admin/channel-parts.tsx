@@ -459,10 +459,13 @@ const RolloutLines = ({
   );
 };
 
-/** How a channel stands, when that's more than going: halted, rolling out or done. */
+/** How a channel stands, when that's more than going: halted, waiting for the admin, rolling out or done. */
 const ChannelBadge = ({ channel }: { channel: ChannelProgress }) => {
   if (channel.halted) {
     return <Badge variant="destructive">Halted</Badge>;
+  }
+  if (channel.waitsForAdmin) {
+    return <Badge variant="warning">Waits for the admin to be updated.</Badge>;
   }
   if (channel.rollout?.status === "running") {
     return (

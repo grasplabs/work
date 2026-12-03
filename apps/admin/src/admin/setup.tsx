@@ -119,6 +119,16 @@ const wherePlaces: ReadonlySet<ClientProgress["state"]> = new Set([
   "set_aside",
 ]);
 
+/** The release it should run, and whether that waits for the admin to be updated. */
+const shouldRunFact = ({ target, targetWaitsForAdmin }: ClientSetup): Fact => ({
+  label: "Should run",
+  value:
+    target !== null && targetWaitsForAdmin
+      ? `${target}. Waits for the admin to be updated.`
+      : (target ?? "No release on its channel yet"),
+  attention: target === null || targetWaitsForAdmin,
+});
+
 /** Where it gets its releases: its channel and pin, what it runs and should, and changing either. */
 const WhereReleases = ({
   clientId,
@@ -131,7 +141,7 @@ const WhereReleases = ({
   imported: readonly { id: string; notes: string }[];
   refresh: Refresh;
 }) => {
-  const { provisioning, deploy, target } = setup;
+  const { provisioning, deploy } = setup;
   const { client } = provisioning;
   const runs = releaseOf(setup);
   const pinned = client?.pinnedReleaseId ?? null;
@@ -163,11 +173,7 @@ const WhereReleases = ({
                 ? (setup.movingFrom ?? runs ?? "–")
                 : (runs ?? "–"),
           },
-          {
-            label: "Should run",
-            value: target ?? "No release on its channel yet",
-            attention: target === null,
-          },
+          shouldRunFact(setup),
           // Only while it says more than the facts around it: a failure is
           // the last deploy's, a pin the release's.
           ...(setup.standing === null || !wherePlaces.has(setup.standing.state)

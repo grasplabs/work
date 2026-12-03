@@ -7,7 +7,9 @@
  * the import.
  */
 import "@tanstack/react-start/server-only";
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { toHex } from "@grasp-os/shared/encoding";
+import { errorName, log } from "@grasp-os/shared/log";
 import {
   assetKey,
   encodeAsset,
@@ -118,6 +120,30 @@ export const importedManifest = async (
   return row === undefined
     ? null
     : await storedManifest(store, { id, manifestSha256: row.manifestSha256 });
+};
+
+/**
+ * Whether release `id`'s core reads a newer shape of the config than this
+ * admin writes (deployment-config.ts `coreConfigShape`): it waits for the
+ * admin to be updated (`admin_older_than_release`, src/hosting/operation.ts).
+ * False for one not imported, or whose manifest can't be read: what waits
+ * on it is told by the operation that meets it.
+ */
+export const needsNewerAdmin = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  id: string
+): Promise<boolean> => {
+  try {
+    const manifest = await importedManifest(db, store, id);
+    return manifest !== null && manifest.coreConfigShape > coreConfigShape;
+  } catch (error) {
+    log.warn("release.manifest_unread", {
+      releaseId: id,
+      error: errorName(error),
+    });
+    return false;
+  }
 };
 
 /** How many manifests `importedAfter` reads at once. */

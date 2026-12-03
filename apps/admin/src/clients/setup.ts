@@ -25,7 +25,7 @@ import {
   clientSealedSecrets,
   clientWorkers,
 } from "../db/schema.ts";
-import { importedManifest } from "../deploy/release.ts";
+import { importedManifest, needsNewerAdmin } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import { bucketNames, databaseNames } from "../deploy/resources.ts";
 import { getProvisioning } from "../provision/queries.ts";
@@ -155,6 +155,14 @@ const resourcesOf = async (
   };
 };
 
+/** Whether release `releaseId`, the one a client should run, waits for the admin to be updated. */
+const waitsOf = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  releaseId: string | null
+): Promise<boolean> =>
+  releaseId !== null && (await needsNewerAdmin(db, store, releaseId));
+
 /** Client `clientId`'s last deploy by the rollout pass. */
 const deployOf = async (
   db: AdminDatabase,
@@ -202,7 +210,8 @@ export const getClientSetup = async (
       deployOf(db, clientId),
       clientHistory(db, clientId),
     ]);
-  const target = await targetReleaseOf(db, clientId);
+  const targeted = await targetReleaseOf(db, clientId);
+  const target = targeted?.releaseId ?? null;
   // Core's release is the one its people meet.
   const runs =
     workers.find(({ worker }) => worker === "core")?.releaseId ?? null;
@@ -234,7 +243,8 @@ export const getClientSetup = async (
     newestReleaseId: listed.releases[0]?.id ?? null,
     moreReleases:
       listed.releases.length > setupReleaseLimit || listed.older !== null,
-    target: target?.releaseId ?? null,
+    target,
+    targetWaitsForAdmin: await waitsOf(db, env.RELEASES, target),
     ...(await standingOf(env, provisioning, deploy, now)),
     readAt: now,
     maintenance: maintenanceOf(

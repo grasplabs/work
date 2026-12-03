@@ -9,6 +9,7 @@ import { and, eq, inArray, like } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { getClientSetup } from "../src/clients/setup.ts";
 import {
   alerts,
   apiBudget,
@@ -23,6 +24,7 @@ import {
 } from "../src/db/schema.ts";
 import { retryClient } from "../src/rollout/channels.ts";
 import { rolloutLimits } from "../src/rollout/plan.ts";
+import { channelsProgress } from "../src/rollout/progress.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { checkRevocation } from "../src/rollout/shared-secrets.ts";
 import { deliveredShared } from "../src/rollout/targets.ts";
@@ -343,7 +345,17 @@ describe("a client's deploy", () => {
       // oxlint-disable-next-line no-await-in-loop -- one pass at a time
       await runs.converge();
     }
+    const shown = async () => {
+      const progress = await channelsProgress(env);
+      const setup = await getClientSetup(env, client.clientId, new Date());
+      return {
+        channel: progress.channels.find(({ channel }) => channel === "edge")
+          ?.waitsForAdmin,
+        setup: setup?.targetWaitsForAdmin,
+      };
+    };
     const held = {
+      shown: await shown(),
       deploy: await deployOf(client.clientId),
       runs: await releasesOf(client.clientId),
       alerts: await db
@@ -359,9 +371,16 @@ describe("a client's deploy", () => {
     expect({
       held,
       after: await releasesOf(client.clientId),
+      shownAfter: await shown(),
     }).toStrictEqual({
-      held: { deploy: null, runs: on(before), alerts: [] },
+      held: {
+        shown: { channel: true, setup: true },
+        deploy: null,
+        runs: on(before),
+        alerts: [],
+      },
       after: on(newer),
+      shownAfter: { channel: false, setup: false },
     });
   });
 

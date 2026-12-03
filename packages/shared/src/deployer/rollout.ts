@@ -248,6 +248,12 @@ export interface ChannelProgress {
   following: number;
   /** Whether its rollout halted: nothing new starts until staff resume it. */
   halted: boolean;
+  /**
+   * Whether its release needs a newer admin (its core reads a newer shape
+   * of the config than the admin writes): its rollout waits, starting
+   * nothing, until the admin is updated.
+   */
+  waitsForAdmin: boolean;
   clients: ClientProgress[];
   /** The releases it may be set to, newest first; `back` for one it had before. */
   promotable: { releaseId: string; back: boolean }[];

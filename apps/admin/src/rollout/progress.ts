@@ -32,6 +32,7 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clientDeploys, clientRuns, clients, rollouts } from "../db/schema.ts";
+import { needsNewerAdmin } from "../deploy/release.ts";
 import { listEveryRelease } from "../releases/queries.ts";
 import { channelsOfReleases, promotionHistory } from "./channels.ts";
 import { deployLengthOf, measuredDeploys } from "./deploy-length.ts";
@@ -360,7 +361,7 @@ const progressOf = (
     imported: readonly string[];
     notes: ReadonlyMap<string, string>;
   }
-): ChannelProgress => {
+): Omit<ChannelProgress, "waitsForAdmin"> => {
   const { releases } = read;
   const { rows, rollout } = channelView(read, channel, organizations, {
     names,
@@ -440,13 +441,23 @@ export const channelsProgress = async (
     imported,
     notes: new Map(every.map(({ id, notes }) => [id, notes])),
   };
+  const waiting = await Promise.all(
+    channelIds.map(async (channel) => {
+      const releaseId = releases[channel];
+      return (
+        releaseId !== null &&
+        (await needsNewerAdmin(db, env.RELEASES, releaseId))
+      );
+    })
+  );
   return {
-    channels: channelIds.map((channel) =>
-      progressOf(read, channel, byChannel.get(channel) ?? [], {
+    channels: channelIds.map((channel, at) => ({
+      ...progressOf(read, channel, byChannel.get(channel) ?? [], {
         ...page,
         started: started.get(channel) ?? null,
-      })
-    ),
+      }),
+      waitsForAdmin: waiting[at] === true,
+    })),
     history: await promotionHistory(db, { limit: historyShown }),
   };
 };
