@@ -112,6 +112,9 @@ catalogs:
     '@noble/ciphers':
       specifier: 2.4.0
       version: 2.4.0
+    '@noble/hashes':
+      specifier: 2.4.0
+      version: 2.4.0
     '@orama/orama':
       specifier: 3.1.18
       version: 3.1.18
@@ -1567,6 +1570,9 @@ importers:
 
   packages/shared:
     dependencies:
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 2.4.0
       capnweb:
         specifier: 'catalog:'
         version: 0.12.0
