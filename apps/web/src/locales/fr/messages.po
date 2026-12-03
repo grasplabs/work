@@ -17274,10 +17274,6 @@ msgid "Someone else changed this at the same time. Reload the page, then try aga
 msgstr "Quelqu’un d’autre a modifié ceci en même temps. Rechargez la page, puis réessayez."
 
 #: src/error-words.ts
-msgid "Someone else changed this connection's tools at the same time. Reload the page, then make your change again."
-msgstr "Quelqu’un d’autre a modifié les outils de cette connexion en même temps. Rechargez la page, puis refaites votre modification."
-
-#: src/error-words.ts
 msgid "Someone else changed who can use this connection. Reload the page, then make your change."
 msgstr "Quelqu’un d’autre a modifié qui peut utiliser cette connexion. Rechargez la page, puis faites votre modification."
 
@@ -19784,6 +19780,10 @@ msgstr "Ce paquet de code est trop volumineux pour Grasp."
 #: src/error-words.ts
 msgid "This connection attempt can't be finished. Try connecting again."
 msgstr "Cette tentative de connexion ne peut pas aboutir. Réessayez de vous connecter."
+
+#: src/error-words.ts
+msgid "This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again."
+msgstr "Cette connexion a changé pendant que vous faisiez votre modification, donc rien n’a été enregistré. Rechargez la page pour voir où elle en est, puis réessayez."
 
 #: src/error-words.ts
 msgid "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening."

@@ -3344,7 +3344,7 @@ export const connectionErrors = defineErrorFamily({
   "connection.http_origin_refused":
     "This web address can't be used. Use a public address that starts with https://.",
   "connection.tools_changed":
-    "Someone else changed this connection's tools at the same time. Reload the page, then make your change again.",
+    "This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again.",
   "connection.no_tools":
     "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.",
   "connection.tool_not_read_only":

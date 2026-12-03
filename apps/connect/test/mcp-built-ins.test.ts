@@ -859,18 +859,22 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     const anna = someone();
     const annas = await connectLinear("linear", anna, "personal", linearItself);
     await madeForAnotherUrl();
+    const request = {
+      person: anna,
+      connectionId: annas,
+      choices: [{ tool: "list_issues", choice: "read" as const }],
+    };
 
     const chosen = await outcome(
-      setToolChoices(movingBeforeTheWrite(), {
-        person: anna,
-        connectionId: annas,
-        choices: [{ tool: "list_issues", choice: "read" }],
-      })
+      setToolChoices(movingBeforeTheWrite(), request)
     );
+    // Her page, read before the move, still shows its tools.
+    const again = await outcome(setToolChoices(env, request));
     const after = await exports.default.toolChoices([annas]);
 
-    expect({ chosen, after: after[annas] }).toStrictEqual({
+    expect({ chosen, again, after: after[annas] }).toStrictEqual({
       chosen: "connection.tools_changed",
+      again: "connection.tools_changed",
       after: {},
     });
   });

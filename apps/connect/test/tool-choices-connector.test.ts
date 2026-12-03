@@ -2,7 +2,13 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { auditEvents, callAsIs, outcome, someone } from "./connect.ts";
+import {
+  auditEvents,
+  callAsIs,
+  connectWith,
+  outcome,
+  someone,
+} from "./connect.ts";
 import type { LinearTool } from "./linear-mcp-fake.ts";
 import {
   addLinear,
@@ -13,6 +19,7 @@ import {
   linear,
   mcpInternet,
 } from "./mcp-connectors-harness.ts";
+import { racingDb } from "./racing-db.ts";
 
 // What each tool of a connection to a connector may do when the chat's
 // agent calls it (GRA-2383), as its admin or owner chose, under the
@@ -37,6 +44,35 @@ const set = async (
       choices: [{ tool, choice }],
     })
   );
+
+/** The choices stored for `connectionId`, by tool. */
+const storedChoices = async (
+  connectionId: string
+): Promise<Record<string, string>> => {
+  const { results } = await env.DB.prepare(
+    "SELECT tool, choice FROM connection_tool_choices WHERE connection_id = ?"
+  )
+    .bind(connectionId)
+    .all<{ tool: string; choice: string }>();
+  return Object.fromEntries(results.map(({ tool, choice }) => [tool, choice]));
+};
+
+/**
+ * Connect with `tool` dropped from `connectionId`'s kept list just before
+ * the next batch lands, as a read of its list that no longer has it would:
+ * between the checks of a change and its write.
+ */
+const droppingBeforeTheWrite = (connectionId: string, tool: string) =>
+  connectWith({
+    DB: racingDb(async (db) => {
+      await db
+        .prepare(
+          "DELETE FROM connection_tools WHERE connection_id = ? AND name = ?"
+        )
+        .bind(connectionId, tool)
+        .run();
+    }),
+  });
 
 /** The calls Linear's server was sent so far. */
 const toolCalls = (): number =>
@@ -358,5 +394,65 @@ describe("a connector's tool chosen as Read", () => {
       call: "connect.tool_off",
       sent: 0,
     });
+  });
+});
+
+describe("a connector's tool's choice, as its list changes", () => {
+  it("is written only for tools its connection's list holds as it is written, all or none, refused saying its tools changed", async () => {
+    const ada = admin();
+    const connectionId = await connectLinear(await addLinear(), ada, "shared");
+    await set(ada, connectionId, "list_issues", "read");
+
+    // Its list read again without `save_issue` as the change is written.
+    const raced = await outcome(
+      droppingBeforeTheWrite(connectionId, "save_issue").setToolChoices({
+        person: ada,
+        connectionId,
+        choices: [
+          { tool: "list_issues", choice: "never" },
+          { tool: "save_issue", choice: "write" },
+        ],
+      })
+    );
+    // The page still shows it, read before its list dropped it.
+    const gone = await set(ada, connectionId, "save_issue", "write");
+    const events = await audit.events();
+
+    expect({
+      raced,
+      gone,
+      stored: await storedChoices(connectionId),
+      refused: events
+        .filter(
+          ({ action, target, detail }) =>
+            action === "connection.tool.chosen" &&
+            target?.id === connectionId &&
+            detail.outcome === "refused"
+        )
+        .map(({ detail }) => detail.reason),
+    }).toStrictEqual({
+      raced: "connection.tools_changed",
+      gone: "connection.tools_changed",
+      stored: { list_issues: "read" },
+      refused: ["connection.tools_changed", "connection.tools_changed"],
+    });
+  });
+
+  it("is Read in one go only for reads its connection's list holds as it is written", async () => {
+    const ada = admin();
+    const connectionId = await connectLinear(await addLinear(), ada, "shared");
+
+    const { allowed } = await droppingBeforeTheWrite(
+      connectionId,
+      "list_issues"
+    ).allowReadTools({ person: ada, connectionId, except: [] });
+    const stored = await storedChoices(connectionId);
+    const written = Object.keys(stored).length;
+
+    expect({
+      some: written > 0,
+      allowed,
+      dropped: stored.list_issues,
+    }).toStrictEqual({ some: true, allowed: written, dropped: undefined });
   });
 });
