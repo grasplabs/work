@@ -2,10 +2,10 @@
  * Holds the runtime's import boundaries (GRA-1374), so a change that
  * breaks one fails CI rather than a review:
  *
- * - From `@grasp-os/runtime/connector`, the one entry of the runtime connect
- *   and every connector reach, and from each connector package's entry,
- *   nothing reaches the runtime's App or workflow code, React, TanStack or
- *   the design system's packages.
+ * - From `@grasp-os/runtime/connector` and its reader of mail addresses,
+ *   the entries of the runtime connect and every connector reach, and
+ *   from each connector package's entry, nothing reaches the runtime's App
+ *   or workflow code, React, TanStack or the design system's packages.
  * - Each of the runtime's folders imports only its own files and common's.
  *
  * It walks the imports a module runs, read with oxc's parser: static
@@ -33,8 +33,8 @@ const notForConnectors = new Set(["app", "workflow"]);
 const forbiddenPackage =
   /^(?:react|react-dom)(?:\/|$)|^@tanstack\/|^@grasp-os\/(?:app-kit|ui)(?:\/|$)/u;
 
-/** The one entry of the runtime connect imports. */
-const connectorEntry = "@grasp-os/runtime/connector";
+/** The entries of the runtime connect imports, by their export keys. */
+const connectorEntries = ["./connector", "./connector/mail-addresses"];
 
 /**
  * An `import()` of a computed value: no walk can follow it, so it is a
@@ -328,9 +328,11 @@ export const runtimeBoundaryViolations = (root: string): Violation[] => {
       : forbiddenPackage.test(reached.external) ||
         reached.external.startsWith(computedImport);
 
-  const fromEntry = reach(entryOf("./connector"), forbids)
-    .filter(({ reached }) => forbids(reached))
-    .map(({ chain }): Violation => ({ rule: "connector-entry", chain }));
+  const fromEntry = connectorEntries.flatMap((entry) =>
+    reach(entryOf(entry), forbids)
+      .filter(({ reached }) => forbids(reached))
+      .map(({ chain }): Violation => ({ rule: "connector-entry", chain }))
+  );
 
   const connectors = path.join(root, "packages/connectors");
   const fromConnectors = (existsSync(connectors) ? readdirSync(connectors) : [])
@@ -373,7 +375,8 @@ export const runtimeBoundaryViolations = (root: string): Violation[] => {
 
 /** What each rule holds, for the report. */
 const rules: Record<Violation["rule"], string> = {
-  "connector-entry": `${connectorEntry} reaches no App or workflow code, React, TanStack or design system`,
+  "connector-entry":
+    "@grasp-os/runtime/connector and its reader of mail addresses reach no App or workflow code, React, TanStack or design system",
   "connector-package":
     "A connector reaches no App or workflow code, React, TanStack or design system",
   "runtime-folders":

@@ -1,5 +1,8 @@
-import { addressesOf, mailboxOf } from "@grasp-os/runtime/connector";
-import type { Address } from "@grasp-os/runtime/connector";
+import {
+  addressesOf,
+  mailboxOf,
+} from "@grasp-os/runtime/connector/mail-addresses";
+import type { Address } from "@grasp-os/runtime/connector/mail-addresses";
 import PostalMime from "postal-mime";
 import type { Email } from "postal-mime";
 

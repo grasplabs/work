@@ -1,5 +1,5 @@
 import { stampHeader, stampPattern } from "@grasp-os/runtime/connector";
-import type { Address } from "@grasp-os/runtime/connector";
+import type { Address } from "@grasp-os/runtime/connector/mail-addresses";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
@@ -76,7 +76,10 @@ import type { StartFiles } from "./start-files.ts";
 // a connector trigger maps its event), bounded to fit a run's input: at
 // most 100 each of To and Cc, names, subject and file names cut,
 // attachments listed, and as much plain text as fits (a message with
-// only HTML, its text). Its `id` is the SHA-256 of its bytes.
+// only HTML, its text). Its `id` is the SHA-256 of its bytes. Who it is
+// from and to is read by RFC 5322's grammar alone (mail-reading.ts): a
+// message whose From isn't one mailbox gives its run the envelope sender,
+// and a To or Cc header the grammar doesn't read names nobody.
 //
 // Anyone can send mail, and its headers say what its sender wrote: the
 // message is untrusted data for the run, its From address included.
