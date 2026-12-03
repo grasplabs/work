@@ -548,6 +548,7 @@ describe("an independent workflow's triggers over /rpc", () => {
     // Another person's own mailbox, by its owner, who asked: never by its
     // account.
     const owners = { kind: "personal", ownerUserId: owner.userId } as const;
+    const someone = { kind: "personal", ownerUserId: null } as const;
     const gone = { kind: "disconnected" } as const;
 
     const before = {
@@ -562,6 +563,22 @@ describe("an independent workflow's triggers over /rpc", () => {
       .run();
     const disconnected = {
       owner: await seenBy(owner),
+      admin: await seenBy(admin),
+    };
+    // The mailbox now the co-builder's own, who didn't ask: a reader other
+    // than its owner reads it as someone's, never by who owns it. And the
+    // shared one gone from connect: an ID connect doesn't know.
+    await connectDb()
+      .prepare("UPDATE connections SET owner_user_id = ? WHERE id = ?")
+      .bind(coBuilder.userId, own)
+      .run();
+    await connectDb()
+      .prepare("DELETE FROM connections WHERE id = ?")
+      .bind(shared)
+      .run();
+    const elsewhere = {
+      owner: await seenBy(owner),
+      coBuilder: await seenBy(coBuilder),
       admin: await seenBy(admin),
     };
     // Connect down: the requests list, unlabelled, and are decided.
@@ -595,6 +612,7 @@ describe("an independent workflow's triggers over /rpc", () => {
     expect({
       before,
       disconnected,
+      elsewhere,
       unreached,
       granted: granted.status,
     }).toStrictEqual({
@@ -607,6 +625,11 @@ describe("an independent workflow's triggers over /rpc", () => {
       disconnected: {
         owner: both(namedAs(ownAccount), gone),
         admin: both(owners, gone),
+      },
+      elsewhere: {
+        owner: both(someone, gone),
+        coBuilder: both(namedAs(ownAccount), gone),
+        admin: both(someone, gone),
       },
       unreached: both(),
       granted: "active",

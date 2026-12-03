@@ -263,7 +263,6 @@ msgstr "{company} vraagt iedereen om een gesprek met {who}, onze AI‑interviewe
 msgid "{connection} ({tool})"
 msgstr "{connection} ({tool})"
 
-#: src/activity/pending.tsx
 #: src/chat/held-writes.tsx
 #: src/inbox/outcome-details.tsx
 msgid "{connection}, {resource}"
@@ -659,8 +658,8 @@ msgid "{each, plural, one {# hour a week} other {# hours a week}}"
 msgstr "{each, plural, one {# uur per week} other {# uur per week}}"
 
 #: src/workflows/trigger-description.ts
-msgid "{event}, at {account}"
-msgstr "{event}, bij {account}"
+msgid "{event}, at {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}"
+msgstr "{event}, bij {where, select, named {{account}} asker {het eigen account van {person}} someone {iemands eigen account} disconnected {een koppeling die is losgekoppeld} other {een koppeling}}"
 
 #: src/settings/interviews.tsx
 msgid "{failed, plural, one {# email didn’t arrive} other {# emails didn’t arrive}}"
@@ -1336,10 +1335,6 @@ msgstr "{person} heeft versie {version} gepubliceerd"
 msgid "{person} revoked {alias} for version {version}"
 msgstr "{person} heeft {alias} ingetrokken voor versie {version}"
 
-#: src/activity/pending.tsx
-msgid "{person}'s own account"
-msgstr "het eigen account van {person}"
-
 #: src/frame/ui-words.tsx
 msgid "{place, selectordinal, one {sorted #st} two {sorted #nd} few {sorted #rd} other {sorted #th}}"
 msgstr "{place, selectordinal, other {als #e gesorteerd}}"
@@ -1583,6 +1578,14 @@ msgstr "{steps, plural, one {# stap, getekend als flow. Versie {live} is live.} 
 #: src/activity/pending.tsx
 msgid "{subject}: {actions} on {object}"
 msgstr "{subject}: {actions} op {object}"
+
+#: src/activity/pending.tsx
+msgid "{subject}: {actions} on {where, select, named {Connection {account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}"
+msgstr "{subject}: {actions} op {where, select, named {Koppeling {account}} asker {het eigen account van {person}} someone {iemands eigen account} disconnected {een koppeling die is losgekoppeld} other {een koppeling}}"
+
+#: src/activity/pending.tsx
+msgid "{subject}: {actions} on {where, select, named {Connection {account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}, {resource}"
+msgstr "{subject}: {actions} op {where, select, named {Koppeling {account}} asker {het eigen account van {person}} someone {iemands eigen account} disconnected {een koppeling die is losgekoppeld} other {een koppeling}}, {resource}"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "a system and a step taken in it"
@@ -1923,10 +1926,6 @@ msgstr "Een wijziging in de bestaande gegevens van de app kwam niet door de cont
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "Een codepakket dat deze app gebruikt, blijkt schadelijk en is nu geblokkeerd. Vraag Grasp in de chat om het te vervangen."
 
-#: src/activity/pending.tsx
-msgid "a connection"
-msgstr "een koppeling"
-
 #: src/apps/app-access-requests.tsx
 #: src/apps/draft-changes.tsx
 #: src/chat/approvals.tsx
@@ -1949,10 +1948,6 @@ msgstr "Alleen een koppeling"
 #: src/activity/audit-words.ts
 msgid "A connection refused to say what changed"
 msgstr "Een verbinding weigerde te zeggen wat er veranderd is"
-
-#: src/activity/pending.tsx
-msgid "a connection that was disconnected"
-msgstr "een koppeling die is losgekoppeld"
 
 #: src/connections/connection-list.tsx
 msgid "A connection that works has taken its place, so this one can be disconnected now."
@@ -5380,10 +5375,6 @@ msgstr "Verbinding"
 msgctxt "inbox item kind"
 msgid "Connection"
 msgstr "Koppeling"
-
-#: src/activity/pending.tsx
-msgid "Connection {connection}"
-msgstr "Koppeling {connection}"
 
 #: src/apps/resource-bindings.tsx
 msgid "Connection {connectionId}"
@@ -17320,10 +17311,6 @@ msgstr "Iemand heeft een nieuwe {label}-sleutel opgeslagen sinds je deze opende,
 msgid "Someone saved this file since you started. Put your changes aside to see their version, then make yours again."
 msgstr "Iemand heeft dit bestand opgeslagen sinds je begon. Zet je wijzigingen opzij om die versie te zien en breng de jouwe daarna opnieuw aan."
 
-#: src/activity/pending.tsx
-msgid "someone's own account"
-msgstr "iemands eigen account"
-
 #: src/brain/memories-page.tsx
 msgid "Someone's own word"
 msgstr "Iemands eigen woord"
@@ -22368,8 +22355,8 @@ msgid "When"
 msgstr "Wanneer"
 
 #: src/workflows/trigger-description.ts
-msgid "When {account} reports an event"
-msgstr "Wanneer {account} een gebeurtenis meldt"
+msgid "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
+msgstr "Wanneer {where, select, named {{account}} asker {het eigen account van {person}} someone {iemands eigen account} disconnected {een koppeling die is losgekoppeld} other {een koppeling}} een gebeurtenis meldt"
 
 #: src/workflows/workflow-rows.tsx
 msgid "When an admin allows it"

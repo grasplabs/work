@@ -133,12 +133,13 @@ const ownersOf = async (
   env: Env,
   ids: readonly string[]
 ): Promise<Map<string, ConnectionOwner> | undefined> => {
+  const unique = [...new Set(ids)];
   try {
-    const owners = await connectionOwnersOf(env, [...new Set(ids)]);
+    const owners = await connectionOwnersOf(env, unique);
     return new Map(owners.map((owner) => [owner.id, owner]));
   } catch (error) {
     log.warn("permissions.connections_unlabelled", {
-      connections: ids.length,
+      connections: unique.length,
       ...errorFields(error),
     });
     return undefined;
@@ -239,7 +240,8 @@ export const permissionsOpenTo = async (
       of.type === "trigger" ? triggers.get(of.triggerId) : undefined;
     return trigger === undefined ? permission : { ...permission, trigger };
   });
-  const owners = await ownersOf(
+  // Connect is asked while the App registry is: neither waits on the other.
+  const ownersAsked = ownersOf(
     env,
     described.flatMap((permission) => connectionsOf(permission))
   );
@@ -255,13 +257,15 @@ export const permissionsOpenTo = async (
       )
     ),
   ];
-  const functionNames = new Map(
-    await Promise.all(
+  const [owners, ofApps] = await Promise.all([
+    ownersAsked,
+    Promise.all(
       functionApps.map(
         async (app) => [app, await currentFunctionNames(env, app)] as const
       )
-    )
-  );
+    ),
+  ]);
+  const functionNames = new Map(ofApps);
   return described.map((permission) => {
     const { object } = permission;
     const functionName =

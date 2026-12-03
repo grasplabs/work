@@ -1,13 +1,14 @@
 import { appErrors } from "@grasp-os/shared/apps";
 import type {
   Permission,
+  PermissionObject,
   PermissionSubject,
 } from "@grasp-os/shared/permissions";
 import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
-import { msg, ph, plural } from "@lingui/core/macro";
+import { msg, ph, plural, select } from "@lingui/core/macro";
 
 import type { Session } from "../core.ts";
 import {
@@ -21,8 +22,10 @@ import type { Directory } from "../directory.ts";
 import { formatList, formatZone } from "../format.ts";
 import {
   kindLabels,
+  placeValues,
   triggerDescription,
 } from "../workflows/trigger-description.ts";
+import type { ConnectionPlace } from "../workflows/trigger-description.ts";
 
 // Pending approvals: the permissions Apps and agents asked for, which an
 // admin grants or rejects in the Inbox (`inbox/item-detail.tsx`). Core
@@ -85,24 +88,24 @@ export const holderName = (
 };
 
 /**
- * Connection `id` in words, as core labelled it for the reader in
+ * Where connection `id` is, as core labelled it for the reader in
  * `labels`: by its account; as another person's own, by that person where
- * core named them and the directory knows them; as disconnected; or as a
- * connection, where core gave no label (connect didn't answer). Never by
- * its ID, which means nothing to whoever decides.
+ * core named them (the one who asked) and the directory knows them; as
+ * disconnected; or unknown, where core gave no label (connect didn't
+ * answer).
  */
-const connectionWords = (
+const placeOf = (
   id: string,
   labels: Permission["connectionLabels"],
   directory: Directory
-): string => {
+): ConnectionPlace => {
   const label = labels?.[id];
   if (label === undefined) {
-    return i18n._(msg`a connection`);
+    return { where: "unknown" };
   }
   switch (label.kind) {
     case "named": {
-      return label.name;
+      return { where: "named", account: label.name };
     }
     case "personal": {
       const person =
@@ -110,11 +113,11 @@ const connectionWords = (
           ? undefined
           : directory.people.get(label.ownerUserId);
       return person === undefined
-        ? i18n._(msg`someone's own account`)
-        : i18n._(msg`${ph({ person })}'s own account`);
+        ? { where: "someone" }
+        : { where: "asker", person };
     }
     case "disconnected": {
-      return i18n._(msg`a connection that was disconnected`);
+      return { where: "disconnected" };
     }
     default: {
       return label satisfies never;
@@ -138,41 +141,29 @@ export const subjectOf = (
   }
   const kind = i18n._(kindLabels[trigger.kind]);
   const id = trigger.connection?.connectionId;
-  const what = triggerDescription(trigger, {
-    accountName:
-      id === undefined
-        ? undefined
-        : connectionWords(id, connectionLabels, directory),
-  });
+  const what = triggerDescription(
+    trigger,
+    id === undefined
+      ? {}
+      : { connection: placeOf(id, connectionLabels, directory) }
+  );
   return i18n._(msg`${kind} (${what})`);
 };
 
+/** A request on anything but a connection, which `objectOf` names. */
+export type NotOnConnection = Omit<Permission, "object"> & {
+  object: Exclude<PermissionObject, { type: "connection" }>;
+};
+
 /**
- * What it asks for: a workflow by its name; a connection by its account,
- * or as core labelled it where the reader may not see that
- * (`connectionWords`), and the part of it asked for.
+ * What it asks for, other than a connection (`requestWords` asks about a
+ * connection in one whole sentence): a workflow by its name, an App's
+ * functions, the Brain or the platform's statistics.
  */
 export const objectOf = (
-  {
-    object,
-    actions,
-    workflowNames,
-    connectionLabels,
-    functionName,
-  }: Permission,
+  { object, actions, workflowNames, functionName }: NotOnConnection,
   directory: Directory
 ): string => {
-  if (object.type === "connection") {
-    const { connectionId, resource } = object;
-    const words = connectionWords(connectionId, connectionLabels, directory);
-    const connection =
-      connectionLabels?.[connectionId]?.kind === "named"
-        ? i18n._(msg`Connection ${ph({ connection: words })}`)
-        : words;
-    return resource === undefined
-      ? connection
-      : i18n._(msg`${ph({ connection })}, ${ph({ resource })}`);
-  }
   if (object.type === "app" && object.function !== undefined) {
     // A workflow's permission on one function, by its ID, named by its
     // path now. Consent in plain words: it reads or changes what that
@@ -437,10 +428,39 @@ export const requestWords = (
     return requestAsker(request, directory, now);
   }
   const subject = subjectOf(request, directory);
-  const object = objectOf(request, directory);
   const actions = formatList(request.actions);
+  const { object } = request;
+  if (object.type === "connection") {
+    // Where the connection is, as core labelled it (`placeOf`), worded
+    // in the one sentence, as each language needs it there.
+    const { connectionId, resource } = object;
+    const { where, account, person } = placeValues(
+      placeOf(connectionId, request.connectionLabels, directory)
+    );
+    return resource === undefined
+      ? i18n._(
+          msg`${ph({ subject })}: ${ph({ actions })} on ${select(where, {
+            named: `Connection ${account}`,
+            asker: `${person}'s own account`,
+            someone: "someone's own account",
+            disconnected: "a connection that was disconnected",
+            other: "a connection",
+          })}`
+        )
+      : i18n._(
+          msg`${ph({ subject })}: ${ph({ actions })} on ${select(where, {
+            named: `Connection ${account}`,
+            asker: `${person}'s own account`,
+            someone: "someone's own account",
+            disconnected: "a connection that was disconnected",
+            other: "a connection",
+          })}, ${ph({ resource })}`
+        );
+  }
   return i18n._(
-    msg`${ph({ subject })}: ${ph({ actions })} on ${ph({ object })}`
+    msg`${ph({ subject })}: ${ph({ actions })} on ${ph({
+      object: objectOf({ ...request, object }, directory),
+    })}`
   );
 };
 
