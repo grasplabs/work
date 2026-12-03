@@ -115,8 +115,7 @@ const hour = 60 * 60 * 1000;
  * offboarded person keeps access for at most this long without a
  * revocation). Members, and someone in for their interview alone, sign in
  * with their IdP; staff end sooner, after a working day; a guest signs in
- * with a code mailed to them, at most `guestCodesPerDay` a day
- * (guest-codes.ts).
+ * with a code mailed to them (guest-codes.ts).
  */
 const sessionLifetimeMs = {
   member: 12 * hour,

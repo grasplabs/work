@@ -27,7 +27,8 @@ import { guestNow } from "./membership-sql.ts";
 //   every refusal alike (routes.ts), a wrong, used-up or run-out code as
 //   an address that is no guest's.
 // - Mail bombing, or guessing by asking again and again: at most
-//   `guestCodesPerDay` codes go to one address in a day, counted and
+//   `guestCodesPerWindow` codes go to one address in `guestCodeWindowMs`,
+//   counted and
 //   recorded in one statement in Better Auth's own `verifications` table,
 //   so the count holds across isolates and on plain workerd. Better
 //   Auth's own limiter is off (auth.ts): it counts per isolate and per
@@ -56,14 +57,14 @@ export const guestCodeLifetimeS = 5 * 60;
 /** Tries a code takes before it is used up. */
 export const guestCodeTries = 3;
 /**
- * Codes one address is sent in a day, at most: a session lasts a day
- * (auth.ts), and the organization's mail sends sign-in codes past its
- * daily limit up to a reserve (the gateway's src/mail-quota.ts), which no
- * handful of guests may use up alone.
+ * Codes one address is sent in `guestCodeWindowMs`, at most: the
+ * organization's mail sends sign-in codes past its daily limit up to a
+ * reserve (the gateway's src/mail-quota.ts), which no handful of guests
+ * may use up alone.
  */
-export const guestCodesPerDay = 5;
-
-const dayMs = 24 * 60 * 60 * 1000;
+export const guestCodesPerWindow = 5;
+/** How long a code sent counts towards `guestCodesPerWindow`: six hours. */
+export const guestCodeWindowMs = 6 * 60 * 60 * 1000;
 
 /** The most bytes a request for a code may carry: an address, and its type. */
 const askMaxBytes = 1024;
@@ -184,17 +185,17 @@ const sendGuestCode = async (
   const db = drizzle(env.DB);
   // Counted and recorded in one statement, only for a guest now and under
   // the limit, so asks at the same time can't go past it. Each send's row
-  // lasts a day. Better Auth deletes these rows once they expire, as all
+  // lasts the window. Better Auth deletes these rows once they expire, as all
   // of its own.
   const counted = await db
     .insert(verifications)
     .select(
-      sql`SELECT ${uuidSql}, ${sendsOf(users.id)}, ${users.id}, ${now + dayMs}, ${now}, ${now}
+      sql`SELECT ${uuidSql}, ${sendsOf(users.id)}, ${users.id}, ${now + guestCodeWindowMs}, ${now}, ${now}
         FROM ${users}
         WHERE ${users.email} = ${address} AND ${guestNow(users.id)}
           AND (SELECT count(*) FROM ${verifications}
             WHERE ${verifications.identifier} = ${sendsOf(users.id)}
-              AND ${verifications.expiresAt} > ${now}) < ${guestCodesPerDay}`
+              AND ${verifications.expiresAt} > ${now}) < ${guestCodesPerWindow}`
     )
     .returning({ userId: verifications.value });
   const guest = counted[0]?.userId;

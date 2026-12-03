@@ -14,7 +14,8 @@ import {
   guestCodeLifetimeS,
   guestCodePath,
   guestCodeTries,
-  guestCodesPerDay,
+  guestCodeWindowMs,
+  guestCodesPerWindow,
   guestSignInPath,
 } from "../src/auth/guest-codes.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
@@ -533,7 +534,7 @@ describe("a guest signing in with a code", () => {
     });
   });
 
-  it("sends one address at most the day's codes, more only once a day has passed, and another address its own", async () => {
+  it("sends one address at most its codes in six hours, more only once they have passed, and another address its own", async () => {
     const mail = await mailbox();
     const { address } = await invited();
     const other = await invited();
@@ -541,16 +542,16 @@ describe("a guest signing in with a code", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: start });
     const sent: number[] = [];
     try {
-      for (let ask = 0; ask <= guestCodesPerDay; ask += 1) {
+      for (let ask = 0; ask <= guestCodesPerWindow; ask += 1) {
         // oxlint-disable-next-line no-await-in-loop -- one ask after another
         await askCode(address);
       }
       await askCode(other.address);
       sent.push(mailsTo(mail, address).length);
-      vi.setSystemTime(start + 23 * 60 * 60 * 1000);
+      vi.setSystemTime(start + guestCodeWindowMs - 60 * 1000);
       await askCode(address);
       sent.push(mailsTo(mail, address).length);
-      vi.setSystemTime(start + 24 * 60 * 60 * 1000 + 60 * 1000);
+      vi.setSystemTime(start + guestCodeWindowMs + 60 * 1000);
       await askCode(address);
       sent.push(mailsTo(mail, address).length);
     } finally {
@@ -558,7 +559,7 @@ describe("a guest signing in with a code", () => {
     }
 
     expect({ sent, other: mailsTo(mail, other.address).length }).toStrictEqual({
-      sent: [guestCodesPerDay, guestCodesPerDay, guestCodesPerDay + 1],
+      sent: [guestCodesPerWindow, guestCodesPerWindow, guestCodesPerWindow + 1],
       other: 1,
     });
   });
