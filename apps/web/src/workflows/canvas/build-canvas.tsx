@@ -120,6 +120,8 @@ const GAP = 56;
 // Two ways out on one side stand this far apart: along a long side, along a short one.
 const SPREAD_LONG = 64;
 const SPREAD_SHORT = 20;
+// What the toolbar and composer island cover of the stage's foot: cards stay above it.
+const ISLAND_ROOM = 200;
 // A line's name sits on the line, this far along it from its start.
 const NAME_AT = 48;
 
@@ -270,8 +272,15 @@ const styles = stylex.create({
     borderRadius: radius.full,
     cursor: "crosshair",
   },
-  // Above the card's top edge, clear of its port.
+  // Above the card's top edge, past where lines come in at its top (they
+  // spread SPREAD_LONG apart from its middle).
   flaw: {
+    position: "absolute",
+    insetBlockEnd: `calc(100% + ${space["1"]})`,
+    insetInlineStart: "calc(50% + 80px)",
+  },
+  // A card no line reaches has its badge at its top-right edge.
+  flawEnd: {
     position: "absolute",
     insetBlockEnd: `calc(100% + ${space["1"]})`,
     insetInlineEnd: space["3"],
@@ -815,7 +824,7 @@ const Card = ({
     badge = (
       <Badge
         size="sm"
-        style={styles.flaw}
+        style={flaw === "loose" ? styles.flawEnd : styles.flaw}
         variant={flaw === "loose" ? "secondary" : "warning"}
       >
         {flawWords[flaw]}
@@ -1187,6 +1196,30 @@ export const BuildCanvas = () => {
     return [(x - box.left) / zoom, (y - box.top) / zoom];
   };
 
+  /** The view panned up when `foot` (a place on the board) would sit under the island. */
+  const keepAbove = (foot: number) => {
+    const box = world.current?.getBoundingClientRect();
+    const stage = world.current?.parentElement?.getBoundingClientRect();
+    if (box === undefined || stage === undefined) {
+      return;
+    }
+    const over = box.top + foot * zoom - (stage.bottom - ISLAND_ROOM);
+    if (over > 0) {
+      setPan(([px, py]) => [px, py - over]);
+    }
+  };
+
+  /** The view zoomed out so a board whose foot is at `foot` stands above the island. */
+  const fitTo = (foot: number) => {
+    const box = world.current?.parentElement?.getBoundingClientRect();
+    const fit =
+      box === undefined
+        ? 1
+        : Math.min(1, (box.height - ISLAND_ROOM) / Math.max(1, foot - 160));
+    setZoom(Math.max(0.4, Math.floor(fit * 10) / 10));
+    setPan([0, 0]);
+  };
+
   /** A new card of `offer` at `[x, y]`, joined from `from` when a way asked for it. */
   const add = (offer: string, x: number, y: number, from: Asked | null) => {
     if (triggerOffers.has(offer)) {
@@ -1208,6 +1241,7 @@ export const BuildCanvas = () => {
           )
     );
     setChoice({ card: card.id });
+    keepAbove(card.y + CARD_H);
   };
 
   const tools: Tools = {
@@ -1220,13 +1254,7 @@ export const BuildCanvas = () => {
       );
     },
     handleFit: () => {
-      const box = world.current?.parentElement?.getBoundingClientRect();
-      const fit =
-        box === undefined
-          ? 1
-          : Math.min(1, (box.height - 200) / Math.max(1, bottom - 160));
-      setZoom(Math.max(0.4, Math.round(fit * 10) / 10));
-      setPan([0, 0]);
+      fitTo(bottom);
     },
     run,
     handlePlay: () => {
@@ -1245,8 +1273,9 @@ export const BuildCanvas = () => {
       setPaletteOpen((now) => !now);
     },
     handleLayout: () => {
-      commit(tidy(board));
-      setPan([0, 0]);
+      const tidied = tidy(board);
+      commit(tidied);
+      fitTo(Math.max(...tidied.cards.map((card) => card.y + CARD_H)));
     },
   };
   useKeys(true, tools);

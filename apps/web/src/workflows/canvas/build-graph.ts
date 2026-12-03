@@ -216,6 +216,64 @@ export const swapWay = (board: Board, id: string): Board => {
   };
 };
 
+/**
+ * Where each If's lanes meet again: the card that the end of its Yes lane and the end of its No
+ * lane both lead into, and nothing else does. The format runs it after the If, whichever lane ran.
+ */
+const rejoinsOf = (
+  board: Board,
+  into: Map<string, number>
+): Map<string, string> => {
+  const target = (from: string, out: Out) => linkOut(board, from, out)?.to;
+  const rejoins = new Map<string, string>();
+  // The two lean on each other: a lane's end lies past the nested Ifs it meets.
+  const find = {
+    /** The card with more than one line in that the steps from `start` run into, if they do. */
+    endOf: (
+      start: string | undefined,
+      seen: Set<string>
+    ): string | undefined => {
+      let at = start;
+      let through = false;
+      while (at !== undefined && !seen.has(at)) {
+        if (!through && (into.get(at) ?? 0) > 1) {
+          return at;
+        }
+        seen.add(at);
+        const card = cardOf(board, at);
+        if (card?.offer === "if") {
+          // A nested If's lanes meet again first; the lane runs on from there.
+          at = find.rejoinOf(card, seen);
+          through = true;
+        } else {
+          at = card === undefined ? undefined : target(at, "next");
+          through = false;
+        }
+      }
+      return undefined;
+    },
+    rejoinOf: (card: BoardCard, seen: Set<string>): string | undefined => {
+      const known = rejoins.get(card.id);
+      if (known !== undefined) {
+        return known;
+      }
+      const yes = find.endOf(target(card.id, "yes"), new Set(seen));
+      const no = find.endOf(target(card.id, "no"), new Set(seen));
+      if (yes === undefined || yes !== no || into.get(yes) !== 2) {
+        return undefined;
+      }
+      rejoins.set(card.id, yes);
+      return yes;
+    },
+  };
+  for (const card of board.cards) {
+    if (card.offer === "if") {
+      find.rejoinOf(card, new Set([card.id]));
+    }
+  }
+  return rejoins;
+};
+
 /** The board read as the format reads it: a tree of steps from the trigger, the rest loose, and what is wrong. */
 export const treeOf = (
   board: Board
@@ -225,13 +283,15 @@ export const treeOf = (
   for (const link of board.links) {
     into.set(link.to, (into.get(link.to) ?? 0) + 1);
   }
+  const met = new Set<string>();
+  const target = (from: string, out: Out) => linkOut(board, from, out)?.to;
+  const rejoins = rejoinsOf(board, into);
+  const after = new Set(rejoins.values());
   for (const [id, count] of into) {
-    if (count > 1) {
+    if (count > 1 && !after.has(id)) {
       flaws.set(id, "merge");
     }
   }
-  const met = new Set<string>();
-  const target = (from: string, out: Out) => linkOut(board, from, out)?.to;
   /** The steps from `start` on, following each card's way on to the next. */
   const listFrom = (
     start: string | undefined,
@@ -240,9 +300,11 @@ export const treeOf = (
     const steps: BuildNode[] = [];
     const here = new Set(path);
     let at = start;
+    // The card both an If's lanes lead into is met after the If, not at the end of a lane.
+    let passing: string | undefined;
     while (at !== undefined) {
       const card = cardOf(board, at);
-      if (card === undefined) {
+      if (card === undefined || (after.has(at) && at !== passing)) {
         break;
       }
       if (here.has(at)) {
@@ -274,7 +336,8 @@ export const treeOf = (
         node.fail = listFrom(target(at, "fail"), here);
       }
       steps.push(node);
-      at = card.offer === "if" ? undefined : target(at, "next");
+      passing = card.offer === "if" ? rejoins.get(at) : undefined;
+      at = card.offer === "if" ? passing : target(at, "next");
     }
     return steps;
   };

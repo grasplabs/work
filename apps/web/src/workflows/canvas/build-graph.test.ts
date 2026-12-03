@@ -5,6 +5,7 @@ import {
   addCard,
   freshBoard,
   join,
+  removeCard,
   swapWay,
   tidy,
   treeOf,
@@ -82,7 +83,7 @@ describe("the board read as a workflow", () => {
     expect(lanesOf(swapWay(joined, yesLine))).toStrictEqual([[no], [yes]]);
   });
 
-  test("a card two lines lead into is named", () => {
+  test("a card both an If's lanes lead into runs after the If, whichever ran", () => {
     const [board, [branch = "", a = "", b = "", c = ""]] = boardOf(
       "if",
       "send-mail",
@@ -91,7 +92,55 @@ describe("the board read as a workflow", () => {
     );
     let joined = join(board, TRIGGER, "next", "bottom", branch, "top");
     joined = join(joined, branch, "yes", "bottom", a, "top");
-    joined = join(joined, branch, "no", "bottom", b, "top");
+    joined = join(joined, branch, "no", "right", b, "left");
+    joined = join(joined, a, "next", "bottom", c, "top");
+    joined = join(joined, b, "next", "bottom", c, "right");
+    const { drawing, flaws } = treeOf(joined);
+    expect(drawing.steps.map((step) => step.id)).toStrictEqual([branch, c]);
+    expect(lanesOf(joined)).toStrictEqual([[a], [b]]);
+    expect(flaws.size).toBe(0);
+    // A lane may lead straight into it, too.
+    const straight = join(
+      removeCard(joined, b),
+      branch,
+      "no",
+      "right",
+      c,
+      "left"
+    );
+    expect(treeOf(straight).drawing.steps.map((step) => step.id)).toStrictEqual(
+      [branch, c]
+    );
+  });
+
+  test("tidied, the card both lanes lead into stands under the If, both lines in at its top", () => {
+    const [board, [branch = "", a = "", b = "", c = ""]] = boardOf(
+      "if",
+      "send-mail",
+      "ai",
+      "wait"
+    );
+    let joined = join(board, TRIGGER, "next", "bottom", branch, "top");
+    joined = join(joined, branch, "yes", "bottom", a, "top");
+    joined = join(joined, branch, "no", "right", b, "left");
+    joined = join(joined, a, "next", "right", c, "left");
+    joined = join(joined, b, "next", "left", c, "right");
+    const tidied = tidy(joined);
+    const at = (id: string) => tidied.cards.find((card) => card.id === id);
+    expect(at(c)?.x).toBe(at(branch)?.x);
+    expect(at(c)?.y).toBeGreaterThan(Math.max(at(a)?.y ?? 0, at(b)?.y ?? 0));
+    expect(
+      tidied.links.filter((link) => link.to === c).map((link) => link.toSide)
+    ).toStrictEqual(["top", "top"]);
+  });
+
+  test("a card two lines lead into, not an If's lanes meeting, is named", () => {
+    const [board, [a = "", b = "", c = ""]] = boardOf(
+      "send-mail",
+      "ai",
+      "wait"
+    );
+    let joined = join(board, TRIGGER, "next", "bottom", a, "top");
     joined = join(joined, a, "next", "bottom", c, "top");
     joined = join(joined, b, "next", "bottom", c, "left");
     expect(treeOf(joined).flaws.get(c)).toBe("merge");
