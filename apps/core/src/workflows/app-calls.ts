@@ -12,7 +12,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { callAppFunctionById, functionById } from "../app-functions.ts";
-import { heldBy, outsideHeld } from "../app-provenance.ts";
+import { heldOnceAnswered, outsideHeld } from "../app-provenance.ts";
 import { usableApp } from "../apps.ts";
 import { memberOf } from "../auth/identity.ts";
 import { teamBrainOfAppSql } from "../permissions.ts";
@@ -203,18 +203,6 @@ export const callApp = async (
     }
     throw error;
   }
-  // An App that may hold what came from outside the company hands it on
-  // in what it answers: the run is marked before it calls, so it hands
-  // the Brain only how it ended (run-evidence.ts). A run marked already
-  // needs no walk of the App. Its call itself reads nothing outside: a
-  // run calls only queries and mutations, which get no connection and no
-  // Brain (run-function.ts), and an action is refused below.
-  if (
-    !(await outsideMarked(env, run.runId)) &&
-    outsideHeld(await heldBy(env, appId))
-  ) {
-    await markOutsideData(env, run.runId);
-  }
   const answer = await callAppFunctionById(
     env,
     person,
@@ -240,6 +228,20 @@ export const callApp = async (
   requested(answer.requestId);
   if (refusedBy !== undefined) {
     throw refusedBy;
+  }
+  // An App that may hold what came from outside the company hands it on
+  // in what it answers, a failure's message too: the run is marked before
+  // the answer reaches it, so it hands the Brain only how it ended
+  // (run-evidence.ts). Read once the App answered, so a share with a
+  // guest that landed while it ran counts (`heldOnceAnswered`); a run
+  // marked already needs no walk. Its call itself reads nothing outside:
+  // a run calls only queries and mutations, which get no connection and
+  // no Brain (run-function.ts), and an action is refused.
+  if (
+    !(await outsideMarked(env, run.runId)) &&
+    outsideHeld(await heldOnceAnswered(env, appId))
+  ) {
+    await markOutsideData(env, run.runId);
   }
   const { result } = answer;
   if (result.ok) {

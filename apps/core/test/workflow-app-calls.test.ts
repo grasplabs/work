@@ -25,6 +25,7 @@ import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { holdingFirst } from "./brain-writing-app.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive, restoredAndPublished } from "./live-version.ts";
 import { keptOnceHandedOver } from "./run-hand-overs.ts";
@@ -33,6 +34,7 @@ import {
   newerEngine,
   ranAs,
   refusedAs,
+  serving,
 } from "./sealed-run-harness.ts";
 import { refusal, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
@@ -461,6 +463,72 @@ describe("a workflow calling an App's functions", () => {
       read: true,
       kept: "Workflow run completed.",
     });
+  });
+
+  it("takes what an App answers as outside data once a guest it was shared with while the run's call ran wrote what it read", async () => {
+    const set = await waitingRun();
+    await requestGranted(
+      idp,
+      set.builder,
+      callRequest(set.workflow.id, set.app, set.titles)
+    );
+    // Someone outside the company, not yet sharing the App.
+    const guest = await signedInApi(idp, "user");
+    await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
+      .bind(guestRole, guest.userId)
+      .run();
+    // The run's call of `titles` held as the App's query reads its store:
+    // the App resolved and run, what it holds asked before if at all.
+    const reached = Promise.withResolvers<null>();
+    const held = Promise.withResolvers<null>();
+    const holding = holdingFirst(
+      serving.DATA_STORES,
+      "read",
+      async () => {
+        reached.resolve(null);
+        await held.promise;
+      },
+      () => true
+    );
+    const during = ranAs(
+      set.runId,
+      moduleOf(
+        `return await step.do("listed", { key: "task", description: "listed" }, async () => ({ output: await env.notes.call(${JSON.stringify(set.titles)}, {}) }));`
+      ),
+      { on: { ...serving, DATA_STORES: holding } }
+    );
+    await reached.promise;
+    // Shared with the guest, who writes through its page, as it runs.
+    await set.builder.api.apps.members.add(set.app, {
+      type: "person",
+      id: guest.userId,
+      role: "user",
+    });
+    const written = `From outside ${unique()}`;
+    const { result } = await callAppFunction(
+      env,
+      { userId: guest.userId, role: "user", teams: [] },
+      set.app,
+      JSON.stringify({
+        reference: { name: "notes.create", kind: "mutation" },
+        args: { title: written },
+      })
+    );
+    held.resolve(null);
+    const ran = await during;
+    // What decides what the run hands the Brain (run-evidence.ts): a run
+    // marked hands it only how it ended.
+    const row = await env.DB.prepare(
+      "SELECT outside_data_at IS NOT NULL AS marked FROM workflow_resource_runs WHERE id = ?"
+    )
+      .bind(set.runId)
+      .first<{ marked: number }>();
+
+    expect({
+      written: result.ok,
+      read: JSON.stringify(ran.ended).includes(written),
+      marked: row?.marked,
+    }).toStrictEqual({ written: true, read: true, marked: 1 });
   });
 
   it("keeps calling the same function after the App renamed it", async () => {

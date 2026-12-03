@@ -15,8 +15,12 @@ import {
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { callAppFunction } from "./app-functions.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
-import { sourcesOf, unresolvedConnectionOf } from "./app-provenance.ts";
-import type { AppSources } from "./app-provenance.ts";
+import {
+  heldOnceAnswered,
+  sourcesOf,
+  unresolvedConnectionOf,
+} from "./app-provenance.ts";
+import type { AppSources, Held as AppHeld } from "./app-provenance.ts";
 import { cancelRequest, requestText } from "./app-requests.ts";
 import { appFor, listApps, listVersions, readFiles } from "./apps.ts";
 import { callsApp, holdAppCall } from "./held-app-calls.ts";
@@ -99,7 +103,8 @@ const byId = (ids: readonly string[]): string[] =>
  */
 const appNotesOf = (
   { connections, unresolved, outside }: AppSources,
-  read: readonly (string | null)[]
+  read: readonly (string | null)[],
+  held: AppHeld
 ): OutsideTextNote[] => {
   const connectionIds = new Set([
     ...read,
@@ -107,6 +112,17 @@ const appNotesOf = (
     ...byId(unresolved).map((source) => unresolvedConnectionOf(source)),
     ...(outside.length > 0 ? [null] : []),
   ]);
+  // What the walk before the call didn't see and the read once it
+  // answered did (`heldOnceAnswered`), such as a share with a guest that
+  // landed while it ran: naming no connection.
+  if (
+    held.unplaced ||
+    held.outside ||
+    held.guest ||
+    (held.connection && connectionIds.size === 0)
+  ) {
+    connectionIds.add(null);
+  }
   return [...connectionIds].map((connectionId) => ({
     connectionId,
     told: "app",
@@ -305,10 +321,11 @@ export class AppsApi extends RunApi {
               await noteOutsideText(
                 this.env,
                 scope,
-                appNotesOf(sources, [
-                  ...byId(readNow),
-                  ...(answer.provenance?.recalled ?? []),
-                ])
+                appNotesOf(
+                  sources,
+                  [...byId(readNow), ...(answer.provenance?.recalled ?? [])],
+                  await heldOnceAnswered(this.env, appId)
+                )
               );
               return answer;
             }

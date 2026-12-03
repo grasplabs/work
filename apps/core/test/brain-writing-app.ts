@@ -379,15 +379,19 @@ export const grant = (
   );
 
 /**
- * `namespace` with the shared store's `method` waiting for `before` the
- * first time it is called, then answering as it would: a call held
- * between two of its requests, for a test to change what it runs on.
+ * `namespace` with `method` of the object `named` picks (the Brain's
+ * shared store, unless told) waiting for `before` the first time it is
+ * called, then answering as it would: a call held between two of its
+ * requests, for a test to change what it runs on.
  */
-export const holdingFirst = (
-  namespace: Env["BRAIN_STORE"],
+export const holdingFirst = <
+  Namespace extends Env["BRAIN_STORE"] | Env["DATA_STORES"],
+>(
+  namespace: Namespace,
   method: string,
-  before: () => Promise<void>
-): Env["BRAIN_STORE"] => {
+  before: () => Promise<void>,
+  named: (name: string) => boolean = (name) => name === "brain"
+): Namespace => {
   let first = true;
   const stubOf = (stub: object): object =>
     new Proxy(stub, {
@@ -406,21 +410,32 @@ export const holdingFirst = (
         };
       },
     });
-  const namespaceOf = (of: Env["BRAIN_STORE"]): Env["BRAIN_STORE"] =>
+  const namespaceOf = <Of extends object>(of: Of): Of =>
     new Proxy(of, {
       get: (target, property): unknown => {
-        if (property === "jurisdiction") {
-          return (jurisdiction: DurableObjectJurisdiction) =>
-            namespaceOf(target.jurisdiction(jurisdiction));
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") {
+          return value;
         }
-        if (property === "getByName") {
-          return (name: string) => {
-            const stub = target.getByName(name);
-            return name === "brain" ? stubOf(stub) : stub;
+        if (property === "jurisdiction") {
+          return (jurisdiction: DurableObjectJurisdiction): unknown => {
+            const scoped: unknown = Reflect.apply(value, target, [
+              jurisdiction,
+            ]);
+            return typeof scoped === "object" && scoped !== null
+              ? namespaceOf(scoped)
+              : scoped;
           };
         }
-        const value: unknown = Reflect.get(target, property);
-        return typeof value === "function" ? value.bind(target) : value;
+        if (property === "getByName") {
+          return (name: string): unknown => {
+            const stub: unknown = Reflect.apply(value, target, [name]);
+            return named(name) && typeof stub === "object" && stub !== null
+              ? stubOf(stub)
+              : stub;
+          };
+        }
+        return value.bind(target);
       },
     });
   return namespaceOf(namespace);

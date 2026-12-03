@@ -4,6 +4,7 @@ import type {
 } from "@grasp-os/shared/connect";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
@@ -801,6 +802,15 @@ export interface Held {
   guest: boolean;
 }
 
+/** What an App holds when the walk can't place it. */
+const unplacedHeld: Held = {
+  unplaced: true,
+  connection: false,
+  brain: false,
+  outside: false,
+  guest: false,
+};
+
 /**
  * What App `app` holds, itself or through the workflows, triggers and
  * Apps whose data it may hold (`reachedThroughCalls`): a source once
@@ -813,13 +823,7 @@ export const heldBy = async (env: Env, app: AppId): Promise<Held> => {
   const walked = await reachedThroughCalls(env, [app]);
   const reach = walked.get(app);
   if (reach === undefined || reach.unresolved.size > 0) {
-    return {
-      unplaced: true,
-      connection: false,
-      brain: false,
-      outside: false,
-      guest: false,
-    };
+    return unplacedHeld;
   }
   const nodes = [...reach.nodes];
   const reachedApps = nodes.filter(isAppNode);
@@ -898,6 +902,27 @@ export const guestRefusalOf = (
  */
 export const outsideHeld = (held: Held): boolean =>
   held.unplaced || held.connection || held.outside || held.guest;
+
+/**
+ * What App `app` holds (`heldBy`), read once it answered a call: for
+ * what the answer may hand on. A read before the call misses a fact
+ * that lands while the App runs, such as a share with a guest whose
+ * text the App's query then reads; each fact is written before what it
+ * lets in, and none is ever cleared, so a read after the answer sees
+ * every one the answer may hold. A failure of the walk can't undo a
+ * call that ran, so it counts as what the walk can't place.
+ */
+export const heldOnceAnswered = async (env: Env, app: AppId): Promise<Held> => {
+  try {
+    return await heldBy(env, app);
+  } catch (error) {
+    log.warn("app.held_once_answered_failed", {
+      app,
+      ...errorFields(error),
+    });
+    return unplacedHeld;
+  }
+};
 
 /**
  * Whether any grant to read the Brain naming teams was ever granted, as a

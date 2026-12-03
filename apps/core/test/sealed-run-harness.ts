@@ -700,6 +700,7 @@ export const ranAs = async (
     calling,
     maxSleepMs,
     sealed = (loaded) => loaded,
+    on = serving,
   }: {
     /** How its attempts are admitted, from the run; at once if not given. */
     admitAttempt?: (
@@ -714,6 +715,8 @@ export const ranAs = async (
     maxSleepMs?: number;
     /** The run as loaded, changed: its build's table in place, say. */
     sealed?: (run: HostedSealedRun) => HostedSealedRun;
+    /** What its calls are served on: a binding held, say. */
+    on?: Env;
   } = {}
 ) => {
   const loaded = sealed(await sealedRunOf(runId));
@@ -727,10 +730,10 @@ export const ranAs = async (
   const tampered: string[] = [];
   let kind: SealedRunKind | undefined;
   const host = new RunHost(
-    serving,
+    on,
     step,
     (controls) => {
-      kind = sealedRun(serving, run, memoryOfTest())(controls);
+      kind = sealedRun(on, run, memoryOfTest())(controls);
       return kind;
     },
     {
