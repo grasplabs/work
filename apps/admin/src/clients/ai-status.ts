@@ -17,7 +17,7 @@ import {
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 
 import { askClientCore, signedCoreReport } from "./core-report.ts";
-import { organizationOf } from "./directory.ts";
+import { directoryEntryOf } from "./directory.ts";
 
 /** Client `clientId`'s AI, as its core reports it now; null when it doesn't answer. */
 export const readAiStatus = async (
@@ -41,7 +41,7 @@ export const clientAiStatus = async (
   env: Env,
   clientId: string
 ): Promise<AiStatusReport | null> => {
-  const client = await organizationOf(env, clientId);
+  const client = await directoryEntryOf(env, clientId);
   if (client?.status !== "active") {
     return null;
   }

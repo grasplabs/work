@@ -27,7 +27,7 @@ const cloudflare = mockCloudflareApi(token);
 mockAccess();
 
 const db = adminDatabase(env.DB);
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const staff = { email: "ops@grasp.test" };
 
 /**
  * An active client running a new release, as a deploy made it live, whose

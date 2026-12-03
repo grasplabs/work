@@ -16,7 +16,7 @@ import { log } from "@grasp-os/shared/log";
 import type { WorkflowDefinition } from "@grasp-os/workerflow/contracts";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { deployContext } from "../deploy/context.ts";

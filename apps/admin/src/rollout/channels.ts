@@ -50,7 +50,7 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { noticeAlert } from "../alerts/notice.ts";
 import type { NoticeEvent } from "../alerts/notice.ts";
 import { actIfChanged, adminDatabase, auditIfChanged } from "../db/act.ts";

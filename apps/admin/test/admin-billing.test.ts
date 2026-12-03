@@ -30,7 +30,7 @@ mockAccess();
 const stripe = fakeStripeMcp(stripeKey);
 
 const db = adminDatabase(env.DB);
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const staff = { email: "ops@grasp.test" };
 
 /**
  * Before each test: only its own clients are read (an earlier test's

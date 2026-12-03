@@ -1,5 +1,6 @@
 import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
 import type { MaintenanceWindow } from "@grasp-os/shared/deployer/rollout";
+import { minutesOf } from "@grasp-os/shared/deployer/rollout";
 import { weekdays } from "@grasp-os/shared/deployer/weekdays";
 import type { Weekday } from "@grasp-os/shared/deployer/weekdays";
 import {
@@ -201,10 +202,6 @@ const chosenWindow = (
         timeZone: custom.timeZone,
       };
 };
-
-/** `clock`, `HH:MM`, in minutes after midnight. */
-const minutesOf = (clock: string): number =>
-  Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
 
 /**
  * Whether `window` is open at least an hour, as the admin requires

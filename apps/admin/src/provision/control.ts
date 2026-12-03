@@ -13,7 +13,7 @@ import { newClientIdSchema } from "@grasp-os/shared/router";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { clientDomain } from "../client-domain.ts";
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";

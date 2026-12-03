@@ -18,13 +18,13 @@ import {
 import type { Stage } from "@grasp-os/shared/names";
 
 import { clientDomain, ClientDomainUnsetError } from "../client-domain.ts";
-import type { ClientDispatcher } from "../clients/core-address.ts";
 import { cloudflareApi } from "../cloudflare/api.ts";
 import type { CloudflareApi, CloudflareApiOptions } from "../cloudflare/api.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import type { ReleaseStore } from "../releases/import.ts";
 import { MissingStoreSecretError, storeSecret } from "../secrets-store.ts";
+import type { ClientDispatcher } from "./core-address.ts";
 import type { SignInApps } from "./core-config.ts";
 import type { RouterHosts, SmokeOptions } from "./router.ts";
 import type { DeploySecrets } from "./secrets.ts";

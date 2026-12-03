@@ -10,7 +10,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { notifyChange } from "../live.ts";
 import { auditEvents } from "./schema.ts";
 

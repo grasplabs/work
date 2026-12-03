@@ -28,7 +28,7 @@ import type {
 } from "@grasp-os/shared/brain-report";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { askClientCore, signedCoreReport } from "./core-report.ts";
 
 /** What staff ask of one client's Brain. */

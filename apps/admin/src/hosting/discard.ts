@@ -21,7 +21,7 @@ import type { DiscardErrorCode } from "@grasp-os/shared/deployer/hosting";
 import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { adminDatabase, auditIfChanged } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {

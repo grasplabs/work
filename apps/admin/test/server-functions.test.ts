@@ -37,7 +37,7 @@ mockAccess();
 const db = adminDatabase(env.DB);
 
 /** Who sets each test up, acting on the admin directly. */
-const setup = { email: "setup@grasp.test", sub: "sub-setup" };
+const setup = { email: "setup@grasp.test" };
 
 /** Who makes each change, through the admin's entry: the staff member Access vouches for. */
 const caller = "ops@grasp.test";

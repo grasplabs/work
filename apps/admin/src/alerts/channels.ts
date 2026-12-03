@@ -14,7 +14,7 @@ import type {
 } from "@grasp-os/shared/deployer/platform";
 import { and, eq } from "drizzle-orm";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { actIfChanged, adminDatabase, audit } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { alertChannels } from "../db/schema.ts";

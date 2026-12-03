@@ -42,8 +42,8 @@ const cloudflare = mockCloudflareApi(token);
 mockAccess();
 
 const db = adminDatabase(env.DB);
-const setup = { email: "setup@grasp.test", sub: "sub-setup" };
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const setup = { email: "setup@grasp.test" };
+const staff = { email: "ops@grasp.test" };
 
 /** A bot as Entra shows one: a fresh app id, in a fresh tenant. */
 const newBot = () => ({

@@ -47,18 +47,17 @@ import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
 import type { Billing } from "../billing/billing.ts";
+import type { CoreAddress } from "../core-address.ts";
 import { attioKey, attioLinks, crmOf } from "../crm/crm.ts";
 import type { Crm } from "../crm/crm.ts";
 import { adminDatabase } from "../db/act.ts";
 import { failureCode } from "../failure-code.ts";
 import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
-import { adminCaller } from "./admin-call.ts";
 import type { AdminCaller } from "./admin-call.ts";
 import { answeredByCore } from "./core-address.ts";
-import type { CoreAddress } from "./core-address.ts";
 import { healthTimeoutMs } from "./org-live.ts";
 
 const encoder = new TextEncoder();
@@ -274,6 +273,7 @@ export const clientAdmins = async (
   env: Env,
   staff: Staff,
   rows: readonly GridRow[],
+  coreOf: AdminCaller | null,
   options: AdminReadOptions = defaultAdminReadOptions
 ): Promise<ClientAdmin[]> => {
   if (staff.email === "") {
@@ -281,12 +281,11 @@ export const clientAdmins = async (
   }
   const db = adminDatabase(env.DB);
   const known = rows.filter(({ status }) => status !== "offboarded");
-  const [key, links, attio, companyLinks, coreOf] = await Promise.all([
+  const [key, links, attio, companyLinks] = await Promise.all([
     stripeKey(env),
     stripeLinks(db),
     attioKey(env),
     attioLinks(db),
-    adminCaller(env, known.length === 1 ? known[0]?.id : undefined),
   ]);
   const sources: ReadSources = {
     coreOf,

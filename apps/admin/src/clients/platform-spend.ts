@@ -12,7 +12,7 @@ import { monthSpendOf } from "../admin/platform-spend-sums.ts";
 import type { PlatformSpend } from "../admin/platform-spend-sums.ts";
 import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
 import { readAiStatus } from "./ai-status.ts";
-import { organizationsOf } from "./directory.ts";
+import { directoryOf } from "./directory.ts";
 
 /** The UTC month `monthsBack` before `now`'s, such as `2026-09`. */
 const periodOf = (now: Date, monthsBack: number): string =>
@@ -31,7 +31,7 @@ export const platformSpend = async (
   env: Env,
   now = new Date()
 ): Promise<PlatformSpend> => {
-  const organizations = await organizationsOf(env);
+  const organizations = await directoryOf(env);
   const active = organizations.filter(({ status }) => status === "active");
   const reports = await eachLimited(
     active,

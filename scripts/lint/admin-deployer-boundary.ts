@@ -9,10 +9,12 @@
  * Each file of apps/admin/src is on one side. The pipeline's are listed
  * here (`pipelinePaths`); so are the few both sides use until the
  * pipeline moves out, which each Worker then gets its own of
- * (`neutralPaths`). Every other file is the admin's, and the rule refuses
- * its import of a pipeline file, static, dynamic or re-exported, but for
- * the interface itself and the act server functions (`actFunctions`),
- * which staff's changes still call until the interface takes acts too.
+ * (`neutralPaths`). Every other file is the admin's. The rule refuses an
+ * import across, static, dynamic or re-exported, either way: the admin's
+ * of a pipeline file, but for the interface itself and the act server
+ * functions (`actFunctions`), which staff's changes still call until the
+ * interface takes acts too; and the pipeline's of an admin file, but for
+ * those act server functions, which still do the admin's part of an act.
  */
 
 interface Node {
@@ -58,7 +60,9 @@ const pipelinePaths: readonly string[] = [
 /** What both sides use until the pipeline is a Worker of its own: neither side's. */
 const neutralPaths: readonly string[] = [
   "db/",
+  "access-token.ts",
   "client-domain.ts",
+  "core-address.ts",
   "env.d.ts",
   "failure-code.ts",
   "live-reads.ts",
@@ -130,6 +134,8 @@ export const adminDeployerBoundary = {
     messages: {
       crossed:
         "The admin's side doesn't import the deploy pipeline's modules: read through `deployer(env)` (src/deployer.ts), and take its answers' types from `@grasp-os/shared/deployer`.",
+      crossedBack:
+        "The deploy pipeline doesn't import the admin's modules: what both use belongs in a file both may (`neutralPaths`), or in `@grasp-os/shared/deployer`.",
     },
     schema: [],
   },
@@ -139,21 +145,32 @@ export const adminDeployerBoundary = {
       at === -1
         ? null
         : context.filename.replaceAll("\\", "/").slice(at + adminSource.length);
+    const side = file === null ? null : sideOf(file);
     const check = (node: Node): void => {
       const specifier = node.source?.value;
       if (file === null || typeof specifier !== "string") {
         return;
       }
       const target = targetOf(file, specifier);
+      if (target === null) {
+        return;
+      }
       if (
-        target !== null &&
+        side === "admin" &&
         sideOf(target) === "pipeline" &&
         !allowed.has(target)
       ) {
         context.report({ node, messageId: "crossed" });
       }
+      if (
+        side === "pipeline" &&
+        sideOf(target) === "admin" &&
+        !actFunctions.includes(file)
+      ) {
+        context.report({ node, messageId: "crossedBack" });
+      }
     };
-    if (file === null || sideOf(file) !== "admin") {
+    if (side === null || side === "neutral") {
       return {};
     }
     return {

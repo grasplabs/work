@@ -8,13 +8,14 @@
  * health and onboarding).
  */
 import "@tanstack/react-start/server-only";
+import type { DirectoryEntry } from "@grasp-os/shared/deployer";
 import { adminCallSecretOf } from "@grasp-os/shared/deployer/admin-call";
 
 import { clientDomain } from "../client-domain.ts";
+import type { CoreAddress } from "../core-address.ts";
 import { ifStored, storeSecret } from "../secrets-store.ts";
 import { routedCore } from "./core-address.ts";
-import type { CoreAddress } from "./core-address.ts";
-import { organizationsOf } from "./directory.ts";
+import { directoryEntryOf } from "./directory.ts";
 
 /** One client's core, and the secret to sign for it with. */
 export interface ClientCore {
@@ -27,15 +28,15 @@ export interface ClientCore {
 export type AdminCaller = (clientId: string) => Promise<ClientCore | null>;
 
 /**
- * The cores of the active clients one request calls, each signed for at
- * the generation it runs, as the deployer lists it (src/clients/
- * directory.ts): the client domain, `ADMIN_KEY` and the directory read
- * once, here, whatever the number of calls. With `only`, that client alone. Null when no core
- * can be called: no client domain, or no `ADMIN_KEY` in Secrets Store.
+ * The cores of `organizations` (as the deployer lists them, src/clients/
+ * directory.ts) one request calls, each active one signed for at the
+ * generation it runs: the client domain and `ADMIN_KEY` read once, here,
+ * whatever the number of calls. Null when no core can be called: no
+ * client domain, or no `ADMIN_KEY` in Secrets Store.
  */
 export const adminCaller = async (
   env: Env,
-  only?: string
+  organizations: readonly DirectoryEntry[]
 ): Promise<AdminCaller | null> => {
   const domain = clientDomain(env);
   if (domain === null) {
@@ -47,13 +48,9 @@ export const adminCaller = async (
   if (adminKey === null) {
     return null;
   }
-  const organizations = await organizationsOf(env);
   const generations = new Map(
     organizations
-      .filter(
-        ({ id, status }) =>
-          status === "active" && (only === undefined || id === only)
-      )
+      .filter(({ status }) => status === "active")
       .map(({ id, generation }) => [id, generation])
   );
   const coreOf: AdminCaller = async (clientId) => {
@@ -75,6 +72,10 @@ export const adminCallOf = async (
   env: Env,
   clientId: string
 ): Promise<ClientCore | null> => {
-  const caller = await adminCaller(env, clientId);
+  const organization = await directoryEntryOf(env, clientId);
+  const caller = await adminCaller(
+    env,
+    organization === null ? [] : [organization]
+  );
   return caller === null ? null : await caller(clientId);
 };

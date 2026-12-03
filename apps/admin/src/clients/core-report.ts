@@ -11,10 +11,10 @@ import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import type { z } from "zod";
 
+import type { CoreAddress } from "../core-address.ts";
 import { failureCode } from "../failure-code.ts";
 import { within } from "../live-reads.ts";
 import { adminCallOf } from "./admin-call.ts";
-import type { CoreAddress } from "./core-address.ts";
 import { healthTimeoutMs } from "./org-live.ts";
 
 const encoder = new TextEncoder();

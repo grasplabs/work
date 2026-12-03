@@ -34,8 +34,8 @@ import { log } from "@grasp-os/shared/log";
 import handler from "@tanstack/react-start/server-entry";
 import { env as workerEnv } from "cloudflare:workers";
 
+import type { Staff } from "./access-token.ts";
 import { withAccess } from "./access.ts";
-import type { Staff } from "./access.ts";
 import { adminHostRedirect } from "./admin-host.ts";
 import { adminMcp, adminMcpPath } from "./admin/mcp.ts";
 import { deliverAlerts } from "./alerts/alert.ts";

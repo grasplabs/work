@@ -50,6 +50,12 @@ tester.run("grasp/admin-deployer-boundary", rule, {
       filename: admin("admin/words.ts"),
       errors: [{ messageId: "crossed" }, { messageId: "crossed" }],
     },
+    {
+      name: "the pipeline importing a type of the admin's",
+      code: 'import type { Staff } from "../access.ts";',
+      filename: admin("rollout/channels.ts"),
+      errors: [{ messageId: "crossedBack" }],
+    },
   ],
   valid: [
     {
@@ -71,6 +77,16 @@ tester.run("grasp/admin-deployer-boundary", rule, {
       name: "the pipeline's own modules, one importing another",
       code: 'import { driftOf } from "../rollout/drift.ts";',
       filename: admin("clients/grid.ts"),
+    },
+    {
+      name: "the pipeline importing what both sides use",
+      code: 'import type { Staff } from "../access-token.ts";\nimport type { CoreAddress } from "../core-address.ts";',
+      filename: admin("rollout/drift.ts"),
+    },
+    {
+      name: "an act server function doing the admin's part of an act, until the interface takes acts",
+      code: 'import { setAttioCompany } from "../crm/link.ts";',
+      filename: admin("provision/functions.ts"),
     },
     {
       name: "a file both sides use",

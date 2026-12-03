@@ -11,6 +11,7 @@
  * so it shows whether or not the company's core answers.
  */
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+import type { DriftCheck } from "@grasp-os/shared/deployer";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import type {
   ClientHostingView,
@@ -69,7 +70,6 @@ import { overBars, signalsOf } from "../clients/stephen-signals.ts";
 import type { StephenSignals } from "../clients/stephen-signals.ts";
 import { retryProvisioningFn } from "../hosting/functions.ts";
 import { retryClientFn } from "../rollout/functions.ts";
-import type { DriftCheck } from "../rollout/functions.ts";
 import { thenRefresh, useAction } from "../use-action.ts";
 import { aiStatusLine, graspAiLine } from "./ai-status-words.ts";
 import { fetchDrift } from "./deployer-reads.ts";

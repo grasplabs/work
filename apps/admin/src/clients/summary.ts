@@ -34,13 +34,12 @@ import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
 import type { Billing } from "../billing/billing.ts";
 import { adminDatabase } from "../db/act.ts";
 import { failureCode } from "../failure-code.ts";
 import { eachLimited, within } from "../live-reads.ts";
-import { adminCaller } from "./admin-call.ts";
 import type { AdminCaller } from "./admin-call.ts";
 import { clientAdmins, defaultAdminReadOptions } from "./admin.ts";
 import type { AdminReadOptions, ClientAdmin } from "./admin.ts";
@@ -277,15 +276,12 @@ export const clientSummaries = async (
   env: Env,
   staff: Staff,
   rows: readonly GridRow[],
+  coreOf: AdminCaller | null,
   options: AdminReadOptions = defaultAdminReadOptions
 ): Promise<ClientSummary[]> => {
   const db = adminDatabase(env.DB);
   const known = rows.filter(({ status }) => status !== "offboarded");
-  const [key, links, coreOf] = await Promise.all([
-    stripeKey(env),
-    stripeLinks(db),
-    adminCaller(env),
-  ]);
+  const [key, links] = await Promise.all([stripeKey(env), stripeLinks(db)]);
   // Each client's deadline starts inside its turn, not here.
   return await eachLimited(
     known,
@@ -307,7 +303,13 @@ export const clientSummaries = async (
         // As before the summary: its full snapshot, read as `staff`, whom
         // its audit log records, for this client alone. Not read either, it
         // is a client whose core didn't answer.
-        const [admin] = await clientAdmins(env, staff, [client], options);
+        const [admin] = await clientAdmins(
+          env,
+          staff,
+          [client],
+          coreOf,
+          options
+        );
         return admin?.state === "answered"
           ? { client, state: "older", admin }
           : { client, state: "unreachable" };

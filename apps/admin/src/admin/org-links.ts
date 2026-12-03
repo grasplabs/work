@@ -7,7 +7,7 @@
 import "@tanstack/react-start/server-only";
 import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { actIfChanged } from "../db/act.ts";
 import type { AdminDatabase, AdminEvent } from "../db/act.ts";
 import { orgLinks } from "../db/schema.ts";

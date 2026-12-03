@@ -13,7 +13,7 @@ import { callServerFn } from "./pages.ts";
 mockAccess();
 
 const db = adminDatabase(env.DB);
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const staff = { email: "ops@grasp.test" };
 
 /** A client staff added at `at`. */
 const added = async (at: Date): Promise<string> => {

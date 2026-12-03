@@ -1161,7 +1161,7 @@ CREATE TABLE t (id TEXT);`,
   });
 
   it("sends a test as a real alert looks, marked as a test, and records no alert or failure", async () => {
-    const tester = { email: "sample-tester@grasp.test", sub: "sub-tester" };
+    const tester = { email: "sample-tester@grasp.test" };
     const mail = mailbox();
     await withWebhook();
     const hosted = { ...mail.env, ADMIN_HOST: "admin.grasp.test" };

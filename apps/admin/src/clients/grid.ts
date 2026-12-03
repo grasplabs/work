@@ -4,7 +4,7 @@
  * for each active one, what its account shows now (`deployedLive`): drift,
  * and whether it runs the shared secrets in Secrets Store. A few clients
  * at a time, each within a deadline, with what every client needs
- * (Secrets Store, release manifests) read once. Whatever doesn't answer
+ * (Secrets Store) read once. Whatever doesn't answer
  * in time is unknown. What the admin reads of each client's core, and
  * keeps a minute, it reads itself (src/clients/org-live.ts).
  */

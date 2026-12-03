@@ -15,6 +15,7 @@ import { log } from "@grasp-os/shared/log";
 import { onboardingSummarySchema } from "@grasp-os/shared/onboarding-summary";
 import { z } from "zod";
 
+import { pipelineRead } from "../admin/pipeline-read.ts";
 import { deployer } from "../deployer.ts";
 import { failureCode } from "../failure-code.ts";
 import { defaultLiveReadLimits, eachLimited, within } from "../live-reads.ts";
@@ -250,14 +251,21 @@ export const gridLive = async (
   }
   const toRead = active.map(({ id }) => id).filter((id) => !answers.has(id));
   if (toRead.length > 0) {
-    const coreOf = await adminCaller(env, only);
+    const coreOf = await adminCaller(env, active);
+    // Each settles on its own: what one can't read never blanks the other.
     const [accounts, cores] = await Promise.all([
-      pipeline.read(token, {
-        kind: "live",
-        clientIds: toRead,
-        concurrency: options.concurrency,
-        rowDeadlineMs: options.rowDeadlineMs,
-      }),
+      orElse(
+        async () =>
+          await pipelineRead(env, token, {
+            kind: "live",
+            clientIds: toRead,
+            concurrency: options.concurrency,
+            rowDeadlineMs: options.rowDeadlineMs,
+          }),
+        {},
+        "grid.accounts_unread",
+        only ?? "all"
+      ),
       eachLimited(
         toRead,
         options.concurrency,

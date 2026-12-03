@@ -13,11 +13,12 @@ import type {
   ReadAnswer,
   ReadAnswers,
   ReadQuery,
+  ReadRefused,
 } from "@grasp-os/shared/deployer";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { and, eq } from "drizzle-orm";
 
-import { staffOfToken } from "./access.ts";
+import { staffOfToken } from "./access-token.ts";
 import { alertChannelStates } from "./alerts/channels.ts";
 import { clientGrid, deployedLive } from "./clients/grid.ts";
 import { getClientSetup } from "./clients/setup.ts";
@@ -28,7 +29,6 @@ import { clients, clientWorkers } from "./db/schema.ts";
 import { deploySecrets } from "./deploy/context.ts";
 import { readinessOf } from "./deploy/readiness.ts";
 import { liveGeneration } from "./deploy/secrets.ts";
-import type { DeploySecrets } from "./deploy/secrets.ts";
 import { offboardedClients } from "./hosting/offboarding.ts";
 import { getClientHosting } from "./hosting/placement.ts";
 import { provisioningProgress } from "./hosting/progress.ts";
@@ -49,27 +49,7 @@ import {
   sharedSecretsStatus,
   storeCheck,
 } from "./rollout/shared-secrets.ts";
-import { MissingStoreSecretError } from "./secrets-store.ts";
-
-/** A read the token didn't let through: Access vouches for no staff member by it. */
-export class ReadRefusedError extends Error {
-  constructor() {
-    super("The deployer refused a read for a token Access doesn't vouch for");
-    this.name = "ReadRefusedError";
-  }
-}
-
-/** The store's secrets, or null while Secrets Store doesn't have them. */
-const storedSecrets = async (env: Env): Promise<DeploySecrets | null> => {
-  try {
-    return await deploySecrets(env);
-  } catch (error) {
-    if (error instanceof MissingStoreSecretError) {
-      return null;
-    }
-    throw error;
-  }
-};
+import { ifStored } from "./secrets-store.ts";
 
 /** How each kind of read is answered. */
 const readers: {
@@ -156,7 +136,7 @@ const readers: {
   },
   drift: async (env, { clientId }) => {
     const db = adminDatabase(env.DB);
-    const store = await storedSecrets(env);
+    const store = await ifStored(async () => await deploySecrets(env));
     const drift = await driftOf(
       db,
       clientId,
@@ -189,9 +169,9 @@ export const deployer = (env: Env): Deployer => ({
   read: async <Query extends ReadQuery>(
     token: string,
     query: Query
-  ): Promise<ReadAnswer<Query>> => {
+  ): Promise<{ answer: ReadAnswer<Query> } | ReadRefused> => {
     if ((await staffOfToken(token, env)) === null) {
-      throw new ReadRefusedError();
+      return { refused: "unverified_token" };
     }
     // SAFETY: `readers` has a reader for each kind, taking a query of
     // that kind (its type says so); TypeScript can't carry a generic
@@ -200,7 +180,7 @@ export const deployer = (env: Env): Deployer => ({
     const answer: unknown = await readers[query.kind](env, query as never);
     // SAFETY: the reader of the query's own kind answers that kind's answer.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    return answer as ReadAnswer<Query>;
+    return { answer: answer as ReadAnswer<Query> };
   },
   directory: async (): Promise<DirectoryEntry[]> => {
     const rows = await adminDatabase(env.DB)

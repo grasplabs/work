@@ -26,7 +26,7 @@ mockAccess();
 const attio = fakeAttio(attioKey);
 
 const db = adminDatabase(env.DB);
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const staff = { email: "ops@grasp.test" };
 
 /**
  * Before each test: only its own clients are read, and with `withKey`,

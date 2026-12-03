@@ -31,7 +31,7 @@ mockAccess();
 
 const db = adminDatabase(env.DB);
 const origin = "https://ops.grasp.test";
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const staff = { email: "ops@grasp.test" };
 
 /** An active client running a new release, as a deploy made it live. */
 const liveClient = async () => {

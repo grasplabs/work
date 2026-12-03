@@ -10,14 +10,14 @@ import type { DirectoryEntry } from "@grasp-os/shared/deployer";
 import { deployer } from "../deployer.ts";
 
 /** Every organization, as everyone may know it. */
-export const organizationsOf = async (env: Env): Promise<DirectoryEntry[]> =>
+export const directoryOf = async (env: Env): Promise<DirectoryEntry[]> =>
   await deployer(env).directory();
 
 /** Organization `clientId` as everyone may know it; null when there is none. */
-export const organizationOf = async (
+export const directoryEntryOf = async (
   env: Env,
   clientId: string
 ): Promise<DirectoryEntry | null> => {
-  const organizations = await organizationsOf(env);
+  const organizations = await directoryOf(env);
   return organizations.find(({ id }) => id === clientId) ?? null;
 };

@@ -26,7 +26,7 @@ const token = "test-deployer-token-grid-4b7d21";
 const cloudflare = mockCloudflareApi(token);
 mockAccess();
 const db = adminDatabase(env.DB);
-const staff = { email: "staff@grasp.test", sub: "sub-staff" };
+const staff = { email: "staff@grasp.test" };
 
 /** A release a placed client runs, imported. */
 const importedRelease = async (notes: string): Promise<string> =>

@@ -3,8 +3,8 @@
  * and chat read the deploy pipeline, the shape it will have as its own
  * Worker's interface. Each read takes the staff member's Access token,
  * which the deployer verifies itself; `directory` takes none and only
- * reads. Every answer is plain data, and a read that finds nothing says
- * so as null, never as an error.
+ * reads. Every answer is plain data: a read that finds nothing says so as
+ * null, and one refused says so as a value, never as an error.
  */
 import type { TrailEntry } from "../admin/trail.ts";
 import type { Change } from "./change.ts";
@@ -122,13 +122,18 @@ export interface DirectoryEntry {
   generation: number;
 }
 
+/** A read the deployer refused: Access vouches for no staff member by its token. */
+export interface ReadRefused {
+  refused: "unverified_token";
+}
+
 /** The deployer, as the admin reaches it. */
 export interface Deployer {
   /** What `query` asks, for the staff member Access token `token` names; refused for a token that doesn't verify. */
   read: <Query extends ReadQuery>(
     token: string,
     query: Query
-  ) => Promise<ReadAnswer<Query>>;
+  ) => Promise<{ answer: ReadAnswer<Query> } | ReadRefused>;
   /** Every organization, as everyone may know it. */
   directory: () => Promise<DirectoryEntry[]>;
 }

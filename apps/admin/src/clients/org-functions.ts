@@ -7,7 +7,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { deployer } from "../deployer.ts";
+import { pipelineRead } from "../admin/pipeline-read.ts";
+import { adminCaller } from "./admin-call.ts";
 import {
   clientAdmins,
   defaultAdminReadOptions,
@@ -15,6 +16,7 @@ import {
 } from "./admin.ts";
 import type { ClientAdmin } from "./admin.ts";
 import { clientAiStatus } from "./ai-status.ts";
+import { directoryOf } from "./directory.ts";
 import { clientSummaries } from "./summary.ts";
 
 const clientSchema = z.object({ clientId: z.string().min(1) });
@@ -31,7 +33,8 @@ export const fetchClientSummaries = createServerFn({ method: "POST" }).handler(
     await clientSummaries(
       env,
       context.staff,
-      await deployer(env).read(context.accessToken, { kind: "grid" })
+      await pipelineRead(env, context.accessToken, { kind: "grid" }),
+      await adminCaller(env, await directoryOf(env))
     )
 );
 
@@ -50,7 +53,8 @@ export const fetchClientAdmins = createServerFn({ method: "POST" }).handler(
     await clientAdmins(
       env,
       context.staff,
-      await deployer(env).read(context.accessToken, { kind: "grid" }),
+      await pipelineRead(env, context.accessToken, { kind: "grid" }),
+      await adminCaller(env, await directoryOf(env)),
       defaultAdminReadOptions
     )
 );
@@ -67,10 +71,11 @@ export const fetchClientAdmin = createServerFn({ method: "POST" })
     const [admin] = await clientAdmins(
       env,
       context.staff,
-      await deployer(env).read(context.accessToken, {
+      await pipelineRead(env, context.accessToken, {
         kind: "grid",
         clientId: data.clientId,
       }),
+      await adminCaller(env, await directoryOf(env)),
       pageReadOptions
     );
     return admin ?? null;

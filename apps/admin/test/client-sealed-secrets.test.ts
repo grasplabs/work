@@ -56,8 +56,8 @@ const cloudflare = mockCloudflareApi(token);
 mockAccess();
 
 const db = adminDatabase(env.DB);
-const setup = { email: "setup@grasp.test", sub: "sub-setup" };
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const setup = { email: "setup@grasp.test" };
+const staff = { email: "ops@grasp.test" };
 
 /** A client secret as Entra mints one: 40 characters. */
 const botSecret = (): string =>

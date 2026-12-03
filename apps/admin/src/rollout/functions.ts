@@ -4,10 +4,7 @@
  * request comes from, and answer a refusal as its code
  * (`RolloutErrorCode`), which the page words; anything else fails.
  */
-import type {
-  ClientDrift,
-  RolloutErrorCode,
-} from "@grasp-os/shared/deployer/rollout";
+import type { RolloutErrorCode } from "@grasp-os/shared/deployer/rollout";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 
@@ -122,4 +119,3 @@ export const deployOutsideWindowFn = createServerFn({ method: "POST" })
  * store unreadable or, as `sharedSecretsStatus` finds it, the client's
  * drift unknown.
  */
-export type DriftCheck = ClientDrift & { sharedSecretsCurrent: boolean | null };

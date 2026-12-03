@@ -10,9 +10,9 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { setOrgLink } from "../admin/org-links.ts";
-import { organizationOf } from "../clients/directory.ts";
+import { directoryEntryOf } from "../clients/directory.ts";
 import { adminDatabase } from "../db/act.ts";
 
 /** Why linking was refused, as the page words it. */
@@ -55,7 +55,7 @@ export const setAttioCompany = async (
       `Not an Attio record id for ${clientId}`
     );
   }
-  if ((await organizationOf(env, clientId)) === null) {
+  if ((await directoryEntryOf(env, clientId)) === null) {
     throw new AttioLinkError("unknown_client", `No client ${clientId}`);
   }
   return await setOrgLink(

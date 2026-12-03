@@ -68,13 +68,15 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
+import { adminCaller } from "../clients/admin-call.ts";
 import { clientAdmins } from "../clients/admin.ts";
 import type { AdminReadOptions } from "../clients/admin.ts";
+import { directoryOf } from "../clients/directory.ts";
 import { audit, adminDatabase } from "../db/act.ts";
-import { deployer } from "../deployer.ts";
 import { boundedText } from "../request-body.ts";
 import { appsAsked } from "./integrations-asked.ts";
+import { pipelineRead } from "./pipeline-read.ts";
 import { organizationsOf } from "./views.ts";
 
 /** Where the admin's MCP is served. */
@@ -160,8 +162,14 @@ const viewsNow = async (
   apps: AskedApp[];
   unanswered: number;
 }> => {
-  const rows = await deployer(env).read(token, { kind: "grid" });
-  const admins = await clientAdmins(env, staff, rows, reads);
+  const rows = await pipelineRead(env, token, { kind: "grid" });
+  const admins = await clientAdmins(
+    env,
+    staff,
+    rows,
+    await adminCaller(env, await directoryOf(env)),
+    reads
+  );
   const organizations = organizationsOf(admins);
   const views = organizations.flatMap(({ view }) =>
     view === null ? [] : [view]

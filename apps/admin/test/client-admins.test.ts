@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { adminCaller } from "../src/clients/admin-call.ts";
 import { clientAdmins, defaultAdminReadOptions } from "../src/clients/admin.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
 import { commandFn } from "../src/clients/command-functions.ts";
@@ -14,6 +15,7 @@ import {
 import { clientSummaries } from "../src/clients/summary.ts";
 import { act, adminDatabase } from "../src/db/act.ts";
 import { clients } from "../src/db/schema.ts";
+import { deployer } from "../src/deployer.ts";
 import { mockAccess } from "./access.ts";
 import type { CoreState } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
@@ -28,7 +30,7 @@ const cloudflare = mockCloudflareApi(token);
 mockAccess();
 
 const db = adminDatabase(env.DB);
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const staff = { email: "ops@grasp.test" };
 
 /** A release a placed client runs, imported. */
 const importedRelease = async (notes: string): Promise<string> =>
@@ -79,6 +81,10 @@ const entryOf = (
   clientId: string
 ): ClientAdmin | undefined => read.find(({ client }) => client.id === clientId);
 
+/** Every active client's core, as the admin calls them in one request. */
+const callers = async () =>
+  await adminCaller(env, await deployer(env).directory());
+
 describe("every client's admin snapshot", () => {
   useStoreSecrets({ deployer: token });
   // Only each test's own clients have a core: an earlier test's accounts
@@ -101,11 +107,26 @@ describe("every client's admin snapshot", () => {
     };
     down.core.unhealthy = 1000;
 
-    const first = await clientAdmins(env, staff, await clientGrid(env));
+    const first = await clientAdmins(
+      env,
+      staff,
+      await clientGrid(env),
+      await callers()
+    );
     down.core.unhealthy = 0;
-    const second = await clientAdmins(env, staff, await clientGrid(env));
+    const second = await clientAdmins(
+      env,
+      staff,
+      await clientGrid(env),
+      await callers()
+    );
     down.core.unhealthy = 1000;
-    const third = await clientAdmins(env, staff, await clientGrid(env));
+    const third = await clientAdmins(
+      env,
+      staff,
+      await clientGrid(env),
+      await callers()
+    );
 
     expect({
       first: {
@@ -145,10 +166,16 @@ describe("every client's admin snapshot", () => {
       await held.promise;
     };
 
-    const read = await clientAdmins(env, staff, await clientGrid(env), {
-      ...defaultAdminReadOptions,
-      timeoutMs: 200,
-    });
+    const read = await clientAdmins(
+      env,
+      staff,
+      await clientGrid(env),
+      await callers(),
+      {
+        ...defaultAdminReadOptions,
+        timeoutMs: 200,
+      }
+    );
     held.resolve(true);
 
     expect({
@@ -181,10 +208,16 @@ describe("every client's admin snapshot", () => {
       await scheduler.wait(50);
     };
 
-    const read = await clientAdmins(env, staff, await clientGrid(env), {
-      concurrency: slow.length,
-      timeoutMs: 250,
-    });
+    const read = await clientAdmins(
+      env,
+      staff,
+      await clientGrid(env),
+      await callers(),
+      {
+        concurrency: slow.length,
+        timeoutMs: 250,
+      }
+    );
     held.resolve(true);
 
     expect({
@@ -211,7 +244,12 @@ describe("every client's admin snapshot", () => {
     moved.core.admin = emptyAdminSnapshot("Moved");
     moved.core.redirectsTo = "https://elsewhere.example";
 
-    const read = await clientAdmins(env, staff, await clientGrid(env));
+    const read = await clientAdmins(
+      env,
+      staff,
+      await clientGrid(env),
+      await callers()
+    );
 
     expect({
       ended: entryOf(read, ended.clientId),
@@ -233,7 +271,12 @@ describe("every client's admin snapshot", () => {
     older.core.admin = "absent";
     const waiting = await recordClient("provisioning");
 
-    const read = await clientAdmins(env, staff, await clientGrid(env));
+    const read = await clientAdmins(
+      env,
+      staff,
+      await clientGrid(env),
+      await callers()
+    );
 
     expect({
       older: entryOf(read, older.clientId),
@@ -499,7 +542,12 @@ describe("every client's summary", () => {
       await released.promise;
     };
     // Read here, in the test's own request, as the frame's read would be.
-    const slow = clientSummaries(env, staff, await clientGrid(env));
+    const slow = clientSummaries(
+      env,
+      staff,
+      await clientGrid(env),
+      await callers()
+    );
     await arrived.promise;
     acme.core.summaryHeld = undefined;
 

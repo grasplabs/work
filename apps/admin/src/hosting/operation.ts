@@ -111,8 +111,6 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
 import { alertStatements, safeText } from "../alerts/alert.ts";
-import { coreAddressOf } from "../clients/core-address.ts";
-import type { ClientDispatcher, CoreAddress } from "../clients/core-address.ts";
 import { teamsBotOf, teamsBotVars } from "../clients/teams-bot.ts";
 import { findD1Database } from "../cloudflare/accounts.ts";
 import { CloudflareApiError, isRefusedOutright } from "../cloudflare/api.ts";
@@ -133,9 +131,12 @@ import type {
   TargetState,
   WorkerUpload,
 } from "../cloudflare/workers.ts";
+import type { CoreAddress } from "../core-address.ts";
 import { actIfChanged } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
 import { clientProvisions, clients, clientWorkers } from "../db/schema.ts";
+import { coreAddressOf } from "../deploy/core-address.ts";
+import type { ClientDispatcher } from "../deploy/core-address.ts";
 import { derivedCoreConfig } from "../deploy/core-config.ts";
 import type { SignInApps } from "../deploy/core-config.ts";
 import { configuredCoreVars, mailSenderOf } from "../deploy/core-vars.ts";

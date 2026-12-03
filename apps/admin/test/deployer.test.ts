@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { adminDatabase } from "../src/db/act.ts";
 import { auditEvents, clients } from "../src/db/schema.ts";
-import { deployer, ReadRefusedError } from "../src/deployer.ts";
+import { deployer } from "../src/deployer.ts";
 import { accessJwt, mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { livePlacedClient, placedRelease } from "./placed.ts";
@@ -49,12 +49,12 @@ describe("the deployer's interface", () => {
   it("reads for a token Access signed for a staff member, as the account says now", async () => {
     const acme = await liveClient();
 
-    const drift = await deployer(env).read(await accessJwt(email), {
+    const read = await deployer(env).read(await accessJwt(email), {
       kind: "drift",
       clientId: acme.clientId,
     });
 
-    expect(drift?.state).toBe("in_sync");
+    expect("answer" in read ? read.answer?.state : read).toBe("in_sync");
   });
 
   it("refuses a read for a token another team signed, for another application, expired, naming no person, or none, reading nothing first", async () => {
@@ -70,17 +70,13 @@ describe("the deployer's interface", () => {
     const dispatchedBefore = cloudflare.dispatched().length;
 
     const outcomes = await Promise.all(
-      tokens.map(async (token) => {
-        try {
+      tokens.map(
+        async (token) =>
           await deployer(env).read(token, {
             kind: "drift",
             clientId: acme.clientId,
-          });
-          return "read";
-        } catch (error) {
-          return error instanceof ReadRefusedError ? "refused" : "thrown";
-        }
-      })
+          })
+      )
     );
 
     expect({
@@ -88,7 +84,7 @@ describe("the deployer's interface", () => {
       asked: cloudflare.coreRequests().length - askedBefore,
       dispatched: cloudflare.dispatched().length - dispatchedBefore,
     }).toStrictEqual({
-      outcomes: ["refused", "refused", "refused", "refused", "refused"],
+      outcomes: tokens.map(() => ({ refused: "unverified_token" })),
       asked: 0,
       dispatched: 0,
     });

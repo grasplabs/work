@@ -39,7 +39,7 @@ import { deploymentPrefix } from "@grasp-os/shared/names";
 import { and, asc, count, eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { clientDomain } from "../client-domain.ts";
 import {
   deleteD1Database,

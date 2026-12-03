@@ -14,14 +14,14 @@ import { z } from "zod";
 
 import { defaultLiveOptions, gridLive } from "../clients/org-live.ts";
 import type { LiveStatus } from "../clients/org-live.ts";
-import { deployer } from "../deployer.ts";
+import { pipelineRead } from "./pipeline-read.ts";
 
 const clientSchema = z.object({ clientId: z.string().min(1) });
 
 /** Every client, as the deployer recorded it. */
 export const fetchClientGrid = createServerFn({ method: "GET" }).handler(
   async ({ context }) =>
-    await deployer(env).read(context.accessToken, { kind: "grid" })
+    await pipelineRead(env, context.accessToken, { kind: "grid" })
 );
 
 /** Each active client's live columns, read after the grid shows. */
@@ -47,7 +47,7 @@ export const fetchClientSetup = createServerFn({ method: "GET" })
   .validator(clientSchema)
   .handler(
     async ({ data, context }) =>
-      await deployer(env).read(context.accessToken, {
+      await pipelineRead(env, context.accessToken, {
         kind: "setup",
         clientId: data.clientId,
       })
@@ -58,7 +58,7 @@ export const fetchTeamsPackageFn = createServerFn({ method: "GET" })
   .validator(clientSchema)
   .handler(
     async ({ data, context }) =>
-      await deployer(env).read(context.accessToken, {
+      await pipelineRead(env, context.accessToken, {
         kind: "teamsPackage",
         clientId: data.clientId,
       })
@@ -69,7 +69,7 @@ export const fetchClientHosting = createServerFn({ method: "GET" })
   .validator(clientSchema)
   .handler(
     async ({ data, context }) =>
-      await deployer(env).read(context.accessToken, {
+      await pipelineRead(env, context.accessToken, {
         kind: "hosting",
         clientId: data.clientId,
       })
@@ -80,7 +80,7 @@ export const fetchProvisioningProgress = createServerFn({ method: "GET" })
   .validator(clientSchema)
   .handler(
     async ({ data, context }) =>
-      await deployer(env).read(context.accessToken, {
+      await pipelineRead(env, context.accessToken, {
         kind: "provisioning",
         clientId: data.clientId,
       })
@@ -89,13 +89,13 @@ export const fetchProvisioningProgress = createServerFn({ method: "GET" })
 /** The clients offboarded, while their resources are kept. */
 export const fetchOffboardedClients = createServerFn({ method: "GET" }).handler(
   async ({ context }) =>
-    await deployer(env).read(context.accessToken, { kind: "offboarded" })
+    await pipelineRead(env, context.accessToken, { kind: "offboarded" })
 );
 
 /** The releases imported, with the channels each is on and what didn't import. */
 export const fetchReleases = createServerFn({ method: "GET" }).handler(
   async ({ context }) =>
-    await deployer(env).read(context.accessToken, { kind: "releases" })
+    await pipelineRead(env, context.accessToken, { kind: "releases" })
 );
 
 /** Release `id`, with its history and the companies whose core runs it. */
@@ -103,7 +103,7 @@ export const fetchRelease = createServerFn({ method: "GET" })
   .validator(z.object({ id: releaseIdSchema }))
   .handler(
     async ({ data, context }) =>
-      await deployer(env).read(context.accessToken, {
+      await pipelineRead(env, context.accessToken, {
         kind: "release",
         id: data.id,
       })
@@ -112,13 +112,13 @@ export const fetchRelease = createServerFn({ method: "GET" })
 /** Each channel and where its rollout stands. */
 export const fetchChannels = createServerFn({ method: "GET" }).handler(
   async ({ context }) =>
-    await deployer(env).read(context.accessToken, { kind: "channels" })
+    await pipelineRead(env, context.accessToken, { kind: "channels" })
 );
 
 /** The Platform page: channels, history, what staff did, and what didn't import. */
 export const fetchPlatform = createServerFn({ method: "GET" }).handler(
   async ({ context }) =>
-    await deployer(env).read(context.accessToken, { kind: "platform" })
+    await pipelineRead(env, context.accessToken, { kind: "platform" })
 );
 
 /** What a change would do; null for one that can't be made as asked. */
@@ -126,7 +126,7 @@ export const previewChangeFn = createServerFn({ method: "GET" })
   .validator(changeSchema)
   .handler(
     async ({ data, context }) =>
-      await deployer(env).read(context.accessToken, {
+      await pipelineRead(env, context.accessToken, {
         kind: "changePreview",
         change: data,
       })
@@ -137,7 +137,7 @@ export const fetchDrift = createServerFn({ method: "GET" })
   .validator(clientSchema)
   .handler(
     async ({ data, context }) =>
-      await deployer(env).read(context.accessToken, {
+      await pipelineRead(env, context.accessToken, {
         kind: "drift",
         clientId: data.clientId,
       })
@@ -146,19 +146,19 @@ export const fetchDrift = createServerFn({ method: "GET" })
 /** Whether every client runs the shared secrets the store holds now. */
 export const checkRevocationFn = createServerFn({ method: "GET" }).handler(
   async ({ context }) =>
-    await deployer(env).read(context.accessToken, { kind: "revocation" })
+    await pipelineRead(env, context.accessToken, { kind: "revocation" })
 );
 
 /** Where the admin alerts staff, and whether each is on. */
 export const fetchAlertChannelsFn = createServerFn({ method: "GET" }).handler(
   async ({ context }) =>
-    await deployer(env).read(context.accessToken, { kind: "alertChannels" })
+    await pipelineRead(env, context.accessToken, { kind: "alertChannels" })
 );
 
 /** Whether this stage can onboard an organization, check by check. */
 export const fetchReadiness = createServerFn({ method: "GET" }).handler(
   async ({ context }) =>
-    await deployer(env).read(context.accessToken, { kind: "readiness" })
+    await pipelineRead(env, context.accessToken, { kind: "readiness" })
 );
 
 /** Client `clientId`'s trail, for its log. */
@@ -166,7 +166,7 @@ export const fetchOrganizationTrail = createServerFn({ method: "GET" })
   .validator(clientSchema)
   .handler(
     async ({ data, context }) =>
-      await deployer(env).read(context.accessToken, {
+      await pipelineRead(env, context.accessToken, {
         kind: "trail",
         clientId: data.clientId,
       })
@@ -177,7 +177,7 @@ export const checkClientIdFn = createServerFn({ method: "GET" })
   .validator(z.object({ clientId: z.string().max(100) }))
   .handler(
     async ({ data, context }) =>
-      await deployer(env).read(context.accessToken, {
+      await pipelineRead(env, context.accessToken, {
         kind: "clientIdAvailable",
         clientId: data.clientId,
       })

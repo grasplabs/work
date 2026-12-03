@@ -16,8 +16,6 @@ import { deriveRouterSecret } from "@grasp-os/shared/router";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { coreAddressOf } from "../clients/core-address.ts";
-import type { ClientDispatcher } from "../clients/core-address.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {
   clientPlacements,
@@ -25,8 +23,9 @@ import {
   clients,
   clientWorkers,
 } from "../db/schema.ts";
+import { coreAddressOf } from "../deploy/core-address.ts";
+import type { ClientDispatcher } from "../deploy/core-address.ts";
 import { errorCode } from "../deploy/errors.ts";
-import type { importedManifest } from "../deploy/release.ts";
 import { answeringVersion } from "../deploy/router.ts";
 import { clientAuthSecret } from "../deploy/secrets.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
@@ -45,21 +44,13 @@ const severity: readonly ClientDriftState[] = [
 ];
 
 /**
- * A release's manifest, as the admin imported it: `importedManifest`,
- * or one read once for many clients (the grid).
- */
-export type ManifestOf = (
-  releaseId: string
-) => ReturnType<typeof importedManifest>;
-
-/**
  * How drift reads a Worker's version where only core tells it: in a
  * namespace, whose versions Cloudflare's API doesn't list.
  */
 export interface HealthReads {
   /**
    * The dispatch namespace the router binds (`DISPATCHER`): core is asked
-   * through it, never over the internet (src/clients/core-address.ts).
+   * through it, never over the internet (src/core-address.ts).
    * Without it, every Worker is `unknown`.
    */
   dispatcher: ClientDispatcher | undefined;
