@@ -666,8 +666,8 @@ msgid "{each, plural, one {# hour a week} other {# hours a week}}"
 msgstr "{each, plural, one {# uur per week} other {# uur per week}}"
 
 #: src/workflows/trigger-description.ts
-msgid "{event}, at {account}"
-msgstr "{event}, bij {account}"
+msgid "{event}, at {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}"
+msgstr "{event}, bij {where, select, named {{account}} asker {het eigen account van {person}} someone {iemands eigen account} disconnected {een koppeling die is losgekoppeld} other {een koppeling}}"
 
 #: src/settings/interviews.tsx
 msgid "{failed, plural, one {# email didn’t arrive} other {# emails didn’t arrive}}"
@@ -1586,6 +1586,14 @@ msgstr "{steps, plural, one {# stap, getekend als flow. Versie {live} is live.} 
 #: src/activity/pending.tsx
 msgid "{subject}: {actions} on {object}"
 msgstr "{subject}: {actions} op {object}"
+
+#: src/activity/pending.tsx
+msgid "{subject}: {actions} on {where, select, named {Connection {account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}"
+msgstr "{subject}: {actions} op {where, select, named {Koppeling {account}} asker {het eigen account van {person}} someone {iemands eigen account} disconnected {een koppeling die is losgekoppeld} other {een koppeling}}"
+
+#: src/activity/pending.tsx
+msgid "{subject}: {actions} on {where, select, named {Connection {account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}, {resource}"
+msgstr "{subject}: {actions} op {where, select, named {Koppeling {account}} asker {het eigen account van {person}} someone {iemands eigen account} disconnected {een koppeling die is losgekoppeld} other {een koppeling}}, {resource}"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "a system and a step taken in it"
@@ -5382,14 +5390,9 @@ msgctxt "inbox item kind"
 msgid "Connection"
 msgstr "Koppeling"
 
-#: src/activity/pending.tsx
 #: src/apps/resource-bindings.tsx
 msgid "Connection {connectionId}"
 msgstr "Koppeling {connectionId}"
-
-#: src/activity/pending.tsx
-msgid "Connection {connectionId}, {resource}"
-msgstr "Koppeling {connectionId}, {resource}"
 
 #: src/chat/connection-requests.tsx
 msgid "Connection requests"
@@ -22444,8 +22447,8 @@ msgid "When"
 msgstr "Wanneer"
 
 #: src/workflows/trigger-description.ts
-msgid "When {account} reports an event"
-msgstr "Wanneer {account} een gebeurtenis meldt"
+msgid "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
+msgstr "Wanneer {where, select, named {{account}} asker {het eigen account van {person}} someone {iemands eigen account} disconnected {een koppeling die is losgekoppeld} other {een koppeling}} een gebeurtenis meldt"
 
 #: src/workflows/workflow-rows.tsx
 msgid "When an admin allows it"

@@ -366,23 +366,29 @@ describe(inboxItems, () => {
             eventAction: null,
             eventDescription: null,
           }),
-          triggerAsks(
-            "mail-1",
-            {
-              type: "connection",
-              connectionId: connectionIdSchema.parse("connection-1"),
+          {
+            ...triggerAsks(
+              "mail-1",
+              {
+                type: "connection",
+                connectionId: connectionIdSchema.parse("connection-1"),
+              },
+              ["users.messages.list"],
+              {
+                kind: "connector",
+                schedule: null,
+                event: "m365.mail.received",
+                connection: { connectionId: "connection-1", resource: null },
+                source: null,
+                eventAction: "users.messages.list",
+                eventDescription: "New mail arrives in a mailbox",
+              }
+            ),
+            // Its connection as core labelled it for the admin.
+            connectionLabels: {
+              "connection-1": { kind: "named", name: "sales@acme.test" },
             },
-            ["users.messages.list"],
-            {
-              kind: "connector",
-              schedule: null,
-              event: "m365.mail.received",
-              connection: { connectionId: "connection-1", resource: null },
-              source: null,
-              eventAction: "users.messages.list",
-              eventDescription: "New mail arrives in a mailbox",
-            }
-          ),
+          },
           triggerAsks("email-1", workflow, ["start"], {
             kind: "email",
             schedule: null,
@@ -424,7 +430,7 @@ describe(inboxItems, () => {
       scheduled: 1,
       cron: false,
       others: [
-        "Grant Connection trigger (New mail arrives in a mailbox, at connection-1): users.messages.list on Connection connection-1?",
+        "Grant Connection trigger (New mail arrives in a mailbox, at sales@acme.test): users.messages.list on Connection sales@acme.test?",
         "Let workflow-1 start when an email arrives?",
         "Let workflow-1 start when its webhook is called?",
         "Grant Trigger unknown-1: start on Workflow workflow-1?",
