@@ -29,6 +29,7 @@ import {
   mcpProtocolVersion,
   notPerformedMetaKey,
   outcomeUnknownMetaKey,
+  providerReasonIn,
   stampMetaKey,
   stampPattern,
   syncMethod,
@@ -118,8 +119,9 @@ export const invalidCode: ToolErrorCode = "invalid";
  * action's failure. An error can't say both.
  *
  * `reason` is the provider's own code for refusing (`accessNotConfigured`),
- * as `providerFetch` read it (`providerReason`): for connect's and
- * core's logs of a failed sync or address read, never a caller's details.
+ * as `providerFetch` read it: for connect's and core's logs of a failed
+ * sync or address read, never a caller's details. Only one that matches
+ * `providerReason` leaves the isolate.
  */
 export class ToolError extends Error {
   readonly details: ToolErrorDetails | undefined;
@@ -617,13 +619,13 @@ export const serveConnector = (
     } catch (error) {
       // Never what the vendor said: its answer may name addresses. Only
       // its reason, a code, for connect's log of the failure.
+      const reason =
+        error instanceof ToolError ? providerReasonIn(error) : undefined;
       return refusal(
         id,
         internalError,
         "The addresses couldn't be read",
-        error instanceof ToolError && error.reason !== undefined
-          ? { reason: error.reason }
-          : undefined
+        reason === undefined ? undefined : { reason }
       );
     }
   };

@@ -29,8 +29,11 @@ import {
   syncPlacesParamsSchema,
 } from "./manifest.ts";
 import type { Route, SyncManifest } from "./manifest.ts";
-import { egressTooLargeMessage } from "./protocol.ts";
-import { providerReason } from "./provider.ts";
+import {
+  egressTooLargeMessage,
+  providerReason,
+  providerReasonIn,
+} from "./protocol.ts";
 import { ToolError } from "./server.ts";
 
 // How a native connector reads a source for native sync (GRA-1758): one
@@ -180,7 +183,10 @@ const failureOf = (error: unknown): SyncFailure => {
     return { code: "failed" };
   }
   const { code, retryAfterSeconds } = error.details;
-  const reason = error.reason === undefined ? {} : { reason: error.reason };
+  // Only a reason that is a code leaves the isolate: one a connector set
+  // itself in words is dropped, never the failure it came with.
+  const named = providerReasonIn(error);
+  const reason = named === undefined ? {} : { reason: named };
   if (code === "throttled" || code === "unavailable") {
     return retryAfterSeconds === undefined
       ? { code: "throttled", ...reason }

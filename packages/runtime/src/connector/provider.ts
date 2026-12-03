@@ -1,6 +1,11 @@
 import type { z } from "zod";
 
-import { egressHeader, egressKind, maxRetryAfterSeconds } from "./protocol.ts";
+import {
+  egressHeader,
+  egressKind,
+  maxRetryAfterSeconds,
+  providerReasonIn,
+} from "./protocol.ts";
 import { invalidCode, isWriteMethod as isWrite, ToolError } from "./server.ts";
 
 // How a connector's tools reach their provider: plain `fetch` through
@@ -89,28 +94,6 @@ export const retryAfterOf = (response: Response): number | undefined => {
 };
 
 /**
- * Providers' error codes and reasons are identifiers, such as `notFound`
- * or `accessNotConfigured`: never their words, which can repeat what was
- * sent. No Zod here: it would load in every connector's isolate.
- */
-export const providerReason = /^[A-Za-z][\w.]{0,63}$/u;
-
-/** `value` if it is a provider's code or reason (`providerReason`). */
-const reasonOr = (value: unknown): string | undefined =>
-  typeof value === "string" && providerReason.test(value) ? value : undefined;
-
-/**
- * The provider's reason `holder` carries as its `reason` (an error's
- * details, a refusal's data), if it is one: for a log of the failure.
- */
-export const providerReasonIn = (holder: unknown): string | undefined =>
-  reasonOr(
-    typeof holder === "object" && holder !== null
-      ? Reflect.get(holder, "reason")
-      : undefined
-  );
-
-/**
  * The error connect's egress's own answer stands for. A refused request
  * never left; one whose answer the egress withheld (the provider was
  * unreachable, timed out, or redirected) may have reached the provider, so
@@ -164,7 +147,7 @@ const failureOf = async (
   const retryAfterSeconds = retryAfterOf(response);
   let code: string | undefined;
   try {
-    code = reasonOr(errorCodeOf(await response.json()));
+    code = providerReasonIn({ reason: errorCodeOf(await response.json()) });
   } catch {
     code = undefined;
   }
