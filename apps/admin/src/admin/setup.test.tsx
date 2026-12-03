@@ -1105,22 +1105,36 @@ describe("where an organization's release stands", () => {
     }).toStrictEqual({ runs: true, should: true, where: true });
   });
 
-  it("says the release it should run waits for the admin to be updated, when that release needs a newer admin", async () => {
-    const page = await openReleases(
-      {
-        window: null,
-        open: true,
-        opensAt: null,
-        closesAt: null,
-        outsideWindowReleaseId: null,
-        secretsBehind: false,
-      },
-      { target: "26.11.40", targetWaitsForAdmin: true }
-    );
+  it("says, apart from the release it should run, that it waits for the admin to be updated, and nothing of it once it doesn't", async () => {
+    const shown = async (targetWaitsForAdmin: boolean) => {
+      const page = await openReleases(
+        {
+          window: null,
+          open: true,
+          opensAt: null,
+          closesAt: null,
+          outsideWindowReleaseId: null,
+          secretsBehind: false,
+        },
+        { target: "26.11.40", targetWaitsForAdmin }
+      );
+      const words = page.main();
+      return {
+        apart: words.includes(
+          "Should run26.11.40Waits for the admin to be updated."
+        ),
+        said: words.includes("Waits for the admin to be updated."),
+        release: words.includes("Should run26.11.40"),
+      };
+    };
 
-    expect(page.main()).toContain(
-      "Should run26.11.40. Waits for the admin to be updated."
-    );
+    expect({
+      waiting: await shown(true),
+      notWaiting: await shown(false),
+    }).toStrictEqual({
+      waiting: { apart: true, said: true, release: true },
+      notWaiting: { apart: false, said: false, release: true },
+    });
   });
 
   it("says why its deploy was set aside, as needing a look, and adds nothing to a failure the last deploy already names", async () => {

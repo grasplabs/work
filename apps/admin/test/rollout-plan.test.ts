@@ -525,30 +525,32 @@ describe("when a rollout halts", () => {
     });
   });
 
-  it("never sets aside an organization whose deploys only wait for the admin, however often, and tries it again each pass", () => {
-    // As the claim keeps it: a wait for the admin counts no fault.
-    const waiting = org("a-waits", {
-      platformFaults: 0,
-      deploy: {
-        releaseId: release,
-        status: "failed",
-        error: "admin_older_than_release",
-        rolloutId: "r-stable",
-      },
-    });
-    const passes = Array.from({ length: 5 }, () =>
-      planPass(factsOf([{ ...waiting, platformFaults: 7 }]))
+  it("never sets aside an organization whose deploy only waited for the admin, where a platform fault as often would, and tries it again", () => {
+    // Each at the count of faults in a row that sets one aside.
+    const failedWith = (id: string, error: string) =>
+      org(id, {
+        platformFaults: rolloutLimits.platformFaultsToSetAside - 1,
+        deploy: {
+          releaseId: release,
+          status: "failed",
+          error,
+          rolloutId: "r-stable",
+        },
+      });
+    const plan = planPass(
+      factsOf([
+        failedWith("a-waits", "admin_older_than_release"),
+        failedWith("b-faults", "cloudflare_429_10000"),
+      ])
     );
 
     expect({
-      setAside: passes.flatMap(({ setAside }) => setAside),
-      admitted: passes.map(({ admit }) =>
-        admit.map(({ clientId }) => clientId)
-      ),
-      halted: passes.some(({ halt }) => halt.length > 0),
+      setAside: plan.setAside.map(({ clientId }) => clientId),
+      admitted: plan.admit.map(({ clientId }) => clientId),
+      halted: plan.halt.length > 0,
     }).toStrictEqual({
-      setAside: [],
-      admitted: Array.from({ length: 5 }, () => ["a-waits"]),
+      setAside: ["b-faults"],
+      admitted: ["a-waits"],
       halted: false,
     });
   });

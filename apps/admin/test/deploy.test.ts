@@ -347,7 +347,11 @@ describe("a client's deploy", () => {
     }
     const shown = async () => {
       const progress = await channelsProgress(env);
-      const setup = await getClientSetup(env, client.clientId, new Date());
+      const setup = await getClientSetup(
+        env,
+        client.clientId,
+        new Date(Date.UTC(2026, 11, 3, 12, 0))
+      );
       return {
         channel: progress.channels.find(({ channel }) => channel === "edge")
           ?.waitsForAdmin,

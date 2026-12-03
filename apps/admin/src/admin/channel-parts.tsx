@@ -465,7 +465,7 @@ const ChannelBadge = ({ channel }: { channel: ChannelProgress }) => {
     return <Badge variant="destructive">Halted</Badge>;
   }
   if (channel.waitsForAdmin) {
-    return <Badge variant="warning">Waits for the admin to be updated.</Badge>;
+    return <Badge variant="warning">Waits for admin update</Badge>;
   }
   if (channel.rollout?.status === "running") {
     return (
