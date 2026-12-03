@@ -508,7 +508,7 @@ msgstr "{count, plural, one {Company Brain, alleen lezen. Deze App kan oproepen 
 
 #: src/activity/audit-words.ts
 msgid "{count, plural, one {Dropped # event of a connection disconnected before a workflow took it} other {Dropped # events of a connection disconnected before a workflow took them}}"
-msgstr "{count, plural, one {# gebeurtenis laten vallen van een verbinding die werd verbroken voordat een workflow ze aannam} other {# gebeurtenissen laten vallen van een verbinding die werd verbroken voordat een workflow ze aannam}}"
+msgstr "{count, plural, one {# gebeurtenis laten vallen van een verbinding die werd verbroken voordat een workflow de gebeurtenis aannam} other {# gebeurtenissen laten vallen van een verbinding die werd verbroken voordat een workflow ze aannam}}"
 
 #: src/brain/skills-page.tsx
 msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
@@ -519,8 +519,8 @@ msgid "{count, plural, one {It can't be published yet: # problem} other {It can'
 msgstr "{count, plural, one {De app kan nog niet worden gepubliceerd: # probleem} other {De app kan nog niet worden gepubliceerd: # problemen}}"
 
 #: src/activity/audit-words.ts
-msgid "{count, plural, one {Left out # event at a connection that didn't fit its connector} other {Left out # events at a connection that didn't fit its connector}}"
-msgstr "{count, plural, one {# gebeurtenis weggelaten bij een verbinding, omdat die niet paste bij de connector} other {# gebeurtenissen weggelaten bij een verbinding, omdat ze niet pasten bij de connector}}"
+msgid "{count, plural, one {Left out # event that didn't fit the connection's connector} other {Left out # events that didn't fit the connection's connector}}"
+msgstr "{count, plural, one {# gebeurtenis weggelaten die niet paste bij de connector van de verbinding} other {# gebeurtenissen weggelaten die niet pasten bij de connector van de verbinding}}"
 
 #: src/chat/approvals.tsx
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
@@ -662,8 +662,8 @@ msgid "{dropped, plural, one {# event wasn't sent: too many were waiting for thi
 msgstr "{dropped, plural, one {# gebeurtenis is niet verstuurd: er wachtten te veel voor dit adres.} other {# gebeurtenissen zijn niet verstuurd: er wachtten te veel voor dit adres.}}"
 
 #: src/activity/audit-words.ts
-msgid "{dropped, plural, one {Read what changed at a connection, and left out # event that didn't fit its connector} other {Read what changed at a connection, and left out # events that didn't fit its connector}}"
-msgstr "{dropped, plural, one {Gelezen wat er bij een verbinding is veranderd, en # gebeurtenis weggelaten die niet paste bij de connector} other {Gelezen wat er bij een verbinding is veranderd, en # gebeurtenissen weggelaten die niet pasten bij de connector}}"
+msgid "{dropped, plural, one {Read what changed at a connection, and left out # event that didn't fit the connection's connector} other {Read what changed at a connection, and left out # events that didn't fit the connection's connector}}"
+msgstr "{dropped, plural, one {Gelezen wat er bij een verbinding is veranderd, en # gebeurtenis weggelaten die niet paste bij de connector van de verbinding} other {Gelezen wat er bij een verbinding is veranderd, en # gebeurtenissen weggelaten die niet pasten bij de connector van de verbinding}}"
 
 #: src/brain/thinking/work-hours.tsx
 msgid "{each, plural, one {# hour a week} other {# hours a week}}"

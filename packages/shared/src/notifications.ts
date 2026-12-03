@@ -108,6 +108,11 @@ export interface EventsDroppedNotification {
   connection: string;
   /** The event type whose records are left out, such as `sample-deals/deal.won`. */
   event: string;
+  /**
+   * What the event is, as the connector words it on the person's trigger
+   * there (`Deal won`); null once they have none there.
+   */
+  description: string | null;
   /** The part of the connection the event is of; null for the account's own. */
   resource: string | null;
   /** When connect began leaving them out (ISO 8601). */

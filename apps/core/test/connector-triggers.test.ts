@@ -517,7 +517,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     });
   });
 
-  it("tell their owners once when connect begins leaving out records where they listen, not on each poll that does, nor again while that notice is unread", async () => {
+  it("tell their owners once when connect begins leaving out records where they listen, however often it is handed over, and not again while that notice is unread", async () => {
     const admin = await person("admin");
     const other = await person("admin");
     const workflow = await filing(admin);
@@ -553,10 +553,9 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     await inConnectOutbox(began);
     await inConnectOutbox(poll(false));
     await drainAuditOutboxesNoticing(env);
-    // A drain cut short hands the same event over again; a source whose
-    // records fit and don't by turns begins again while it is unread; and
-    // the same event recorded by anyone but connect tells nobody.
-    await noticeSources(env, [began, poll(true), poll(true, 0, "core")]);
+    // A source whose records fit and don't by turns begins again while it
+    // is unread.
+    await noticeSources(env, [poll(true)]);
     const unread = await dropsToldTo(admin);
     const { notifications: shown } = await listNotifications(env, admin);
     await markNotificationsRead(
@@ -565,23 +564,30 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       shown.map(({ id }) => id),
       new Date().toISOString()
     );
-    // Once they read it, the next beginning tells them again.
+    // Once they read it, a drain cut short hands the same event over
+    // again, and the same event recorded by anyone but connect, neither
+    // telling them again; the next beginning does.
+    await noticeSources(env, [began, poll(true, 0, "core")]);
+    const afterRepeat = await dropsToldTo(admin);
     await noticeSources(env, [poll(true)]);
     const told = {
       id: "",
       type: "events_dropped",
       connection: shared,
       event: "m365.mail.received",
+      description: "New mail arrives in a mailbox",
       resource: "mailbox-ben",
       at: "",
     };
 
     expect({
       unread,
+      afterRepeat,
       afterRead: await dropsToldTo(admin),
       other: await dropsToldTo(other),
     }).toStrictEqual({
       unread: [{ ...told, read: false }],
+      afterRepeat: [{ ...told, read: true }],
       afterRead: [
         { ...told, read: false },
         { ...told, read: true },

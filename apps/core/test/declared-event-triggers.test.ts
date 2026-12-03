@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { personOf } from "../src/connections.ts";
+import { drainAuditOutboxesNoticing } from "../src/connector-source-notices.ts";
 import {
   deliverConnectorEvent,
   listenersOf,
@@ -203,6 +204,19 @@ const readByConnect = async (connectionId: string) => {
   return await outboxed(connectionId);
 };
 
+/**
+ * What `person`'s notifications say of sources whose deals connect leaves
+ * out, and since when.
+ */
+const leftOutToldTo = async (person: Person) => {
+  const { notifications } = await person.api.notifications.list();
+  return notifications.flatMap((notice) =>
+    notice.type === "events_dropped"
+      ? [{ connection: notice.connection, event: notice.event, at: notice.at }]
+      : []
+  );
+};
+
 describe("connector triggers on a connector's declared events", () => {
   it("start one run with the mapped input for a deal won, however often its event is delivered", async () => {
     const at = await crm();
@@ -391,6 +405,53 @@ describe("connector triggers on a connector's declared events", () => {
         },
       ],
       deaf: [],
+    });
+  });
+
+  it("tell whoever makes one where connect is leaving out deals that don't fit as they make it, and nobody who makes one once deals fit again", async () => {
+    const at = await crm();
+    const ann = await signedIn("builder");
+    await granted(at, ann);
+    await setDeals(at.key, []);
+    await runMinuteTasks();
+    // A title longer than a deal's event may carry: the deal is left out.
+    const unfit = { ...won(5), title: "x".repeat(17 * 1024) };
+    await setDeals(at.key, [unfit]);
+    await aMinuteLater();
+    await readByConnect(at.connectionId);
+    await drainAuditOutboxesNoticing(env);
+    const began = await connectDb()
+      .prepare(
+        "SELECT dropping_since AS since FROM event_sources WHERE connection_id = ?"
+      )
+      .bind(at.connectionId)
+      .first<{ since: number }>();
+    const ben = await signedIn("builder");
+    await granted(at, ben);
+    // A poll that keeps a deal and leaves none out: deals fit again.
+    await setDeals(at.key, [unfit, won(6)]);
+    await aMinuteLater();
+    await readByConnect(at.connectionId);
+    const cleo = await signedIn("builder");
+    await granted(at, cleo);
+    const toldAnn = await leftOutToldTo(ann);
+
+    expect({
+      ann: toldAnn.map(({ connection, event }) => ({ connection, event })),
+      ben: await leftOutToldTo(ben),
+      cleo: await leftOutToldTo(cleo),
+    }).toStrictEqual({
+      ann: [{ connection: at.connectionId, event: dealWon }],
+      // Told since when connect has been leaving them out, not since Ben
+      // joined.
+      ben: [
+        {
+          connection: at.connectionId,
+          event: dealWon,
+          at: began === null ? null : new Date(began.since).toISOString(),
+        },
+      ],
+      cleo: [],
     });
   });
 

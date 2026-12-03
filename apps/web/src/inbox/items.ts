@@ -518,7 +518,10 @@ const droppedEventsItems = (
     if (notification.type !== "events_dropped") {
       return [];
     }
-    const { at, event, resource } = notification;
+    const { at, resource } = notification;
+    // The connector's words for it, as the person's trigger keeps them;
+    // its type once they have none there.
+    const event = notification.description ?? notification.event;
     const account = notifications.accounts?.get(notification.connection);
     const name = account?.name ?? undefined;
     return [

@@ -4,6 +4,7 @@ import {
   connectorEventsAckSchema,
   connectorEventsTakeMax,
   eventListenersSchema,
+  eventSourceKeySchema,
 } from "@grasp-os/shared/connect";
 import type {
   ConnectionEvent,
@@ -74,8 +75,9 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // it hear its event (`syncEventSources`); connect listens exactly there,
 // reads what changed at the sources that are due, and keeps the events it
 // read in its outbox; core then takes them, delivers them, and settles
-// them. Which events a connection reports, core reads as a trigger is
-// created (`connectionEvents`).
+// them. Which events a connection reports, and whether its source is
+// leaving records out, core reads as a trigger is created
+// (`connectionEvents`, `eventsLeftOutSince`).
 //
 // Where connect listens is only ever what a listener's permission
 // covers: the mailbox or drive the permission names, or the account's own
@@ -431,6 +433,34 @@ export const connectionEvents = async (
   );
 };
 
+/**
+ * Since when connect has been leaving out records of `source` that don't
+ * fit what its connector declares (`ConnectApi.eventsLeftOutSince`): its
+ * `dropping_since`, null while it leaves none out, or for a source connect
+ * doesn't read.
+ */
+export const eventsLeftOutSince = async (
+  env: Env,
+  source: unknown
+): Promise<Date | null> => {
+  const key = eventSourceKeySchema.safeParse(source);
+  if (!key.success) {
+    return null;
+  }
+  const found = await drizzle(env.DB)
+    .select({ since: eventSources.droppingSince })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.connectionId, key.data.connection),
+        eq(eventSources.type, key.data.type),
+        eq(eventSources.resource, key.data.resource ?? "")
+      )
+    )
+    .get();
+  return found?.since ?? null;
+};
+
 type SourceKey = Pick<EventSource, "connectionId" | "type" | "resource">;
 
 /** What the audit log says of a source: its connection, type and resource. */
@@ -677,6 +707,9 @@ const keepRead = async (
     .where(sameCursor(source));
   // Never for a connection whose owner's erasure began: a read that was
   // out as it began keeps nothing of theirs after it (person-erasure.ts).
+  // Only while the read's cursor is kept, read before the update that
+  // moves it: a read another sync overtook keeps nothing, and the sync
+  // that keeps the cursor reads its events again.
   const inserts: BatchItem<"sqlite">[] = events.map((event) =>
     db
       .insert(connectorEvents)
@@ -694,7 +727,8 @@ const keepRead = async (
             ...(event.stamp === undefined ? {} : { stamp: event.stamp }),
           })},
           0, ${done.getTime()}, ${done.getTime()}
-          WHERE NOT ${ownerErased(connection.id)}`
+          WHERE NOT ${ownerErased(connection.id)}
+            AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${sameCursor(source) ?? sql`0`})`
       )
       .onConflictDoNothing()
   );

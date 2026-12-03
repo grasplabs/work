@@ -40,6 +40,7 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
+  uuidFromHash,
 } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
@@ -50,7 +51,8 @@ import {
   workflowResources,
 } from "./db/core/schema.ts";
 import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
-import { triggerWorkflowNoticed } from "./notifications.ts";
+import { eventsDropNoticed, triggerWorkflowNoticed } from "./notifications.ts";
+import type { EventsDropNotice } from "./notifications.ts";
 import { revokedWith, triggerRequests } from "./permissions.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import { acceptedInput, pinned } from "./workflow-starts.ts";
@@ -359,6 +361,39 @@ const chosenAddressOf = (
     ? emailTriggerConfigSchema.safeParse(config).data?.address
     : undefined;
 
+/**
+ * What tells `personId`, creating a trigger with `fields`, that connect is
+ * leaving out records of the source it will listen to: the source's
+ * listeners were told as it began (connector-source-notices.ts), and one
+ * who joins after is told as they join, once a beginning (by its ID).
+ * Nothing for a source that leaves none out, or another kind of trigger.
+ */
+const leftOutNotice = async (
+  env: Env,
+  fields: KindFields,
+  personId: string
+): Promise<EventsDropNotice | undefined> => {
+  if (fields.connectionId === null || fields.eventType === null) {
+    return undefined;
+  }
+  const source = {
+    connection: fields.connectionId,
+    type: fields.eventType,
+    resource: fields.connectionResource,
+  };
+  const since = await env.CONNECT.eventsLeftOutSince(source);
+  if (since === null) {
+    return undefined;
+  }
+  const began = `${canonicalJson(source)}:${since.getTime()}`;
+  return {
+    ...source,
+    id: uuidFromHash(await sha256Hex(`left-out:${began}:${personId}`)),
+    personId,
+    at: since,
+  };
+};
+
 /** A trigger, as its registry answers it. */
 export interface TriggerResource {
   id: TriggerId;
@@ -419,7 +454,8 @@ const creationRefusal = async (
  * `start` on the workflow, which it asks for as it is created, in the same
  * batch (`triggerRequests`); a connector trigger hears nothing until an
  * admin grants it its event's read on its connection, which it asks for
- * beside it. A person has at most the quota limits'
+ * beside it, and its owner is told as it lands if connect is leaving out
+ * records of the source it listens to. A person has at most the quota limits'
  * `triggerResourcesPerPerson` live triggers (`workflow.trigger_limit`),
  * counted in the insert; the workflow must be live as it lands. One a
  * Grasp staff member adds runs as them while the organization lets staff
@@ -453,6 +489,7 @@ export const createTriggerResource = async (
   if (chosen !== undefined) {
     await requireFreeAddresses(env, [chosen]);
   }
+  const leftOut = await leftOutNotice(env, fields, by.userId);
   const id = triggerIdSchema.parse(crypto.randomUUID());
   const configHash = await sha256Hex(canonicalJson(config));
   const cap = quotaLimits(env).triggerResourcesPerPerson;
@@ -496,6 +533,8 @@ export const createTriggerResource = async (
       principalBinding: by.userId,
       ...fields,
     }),
+    // Told with the trigger, so a trigger refused tells nothing.
+    ...(leftOut === undefined ? [] : [eventsDropNoticed(env, db, leftOut)]),
     // A schedule trigger's first occurrence: the next after now.
     ...(fields.scheduleCron === null || fields.scheduleTimeZone === null
       ? []

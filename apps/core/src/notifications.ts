@@ -303,6 +303,7 @@ interface ListedRow {
   eventType: string | null;
   eventResource: string | null;
   stopReason: "refused" | "failed" | null;
+  eventDescription: string | null;
   title: string | null;
   body: string | null;
   updatedAt: Date;
@@ -403,7 +404,7 @@ const notificationOf = (row: ListedRow): Notification[] => {
         ];
   }
   if (row.type === "events_dropped") {
-    const { connection, eventType, eventResource } = row;
+    const { connection, eventType, eventResource, eventDescription } = row;
     return connection === null || eventType === null
       ? []
       : [
@@ -412,6 +413,7 @@ const notificationOf = (row: ListedRow): Notification[] => {
             type: "events_dropped",
             connection,
             event: eventType,
+            description: eventDescription,
             resource: eventResource,
             at,
             read,
@@ -489,6 +491,19 @@ export const listNotifications = async (
         eventType: notifications.eventType,
         eventResource: notifications.eventResource,
         stopReason: notifications.stopReason,
+        // What the person's own trigger at the source says its event is,
+        // as the connector words it (`trigger_resources.event_description`):
+        // named, as the joined trigger has the column too.
+        eventDescription: sql<
+          string | null
+        >`CASE WHEN ${notifications.type} = 'events_dropped' THEN (
+          SELECT own.event_description FROM trigger_resources own
+          WHERE own.principal_binding = ${notifications.personId}
+            AND own.connection_id = ${notifications.connectionId}
+            AND own.event_type = ${notifications.eventType}
+            AND own.connection_resource IS ${notifications.eventResource}
+            AND own.deleted_at IS NULL
+          ORDER BY own.created_at, own.id LIMIT 1) END`.as("event_description"),
         // Named, as the workflow's: `body` is the gap's record's too.
         title: sql<string | null>`${notifications.title}`.as("message_title"),
         body: sql<string | null>`${notifications.body}`.as("message_body"),

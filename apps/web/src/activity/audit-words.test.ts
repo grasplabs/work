@@ -65,10 +65,9 @@ describe("an audit entry's words", () => {
       refused: reads(dropped, { type: "a/b", reason: "invalid" }),
     }).toStrictEqual({
       readLeftOut:
-        "Read what changed at a connection, and left out 1 event that didn't fit its connector",
+        "Read what changed at a connection, and left out 1 event that didn't fit the connection's connector",
       readAll: "Read what changed at a connection",
-      leftOut:
-        "Left out 100 events at a connection that didn't fit its connector",
+      leftOut: "Left out 100 events that didn't fit the connection's connector",
       disconnected:
         "Dropped 1 event of a connection disconnected before a workflow took it",
       attempts: "Dropped an event after delivering it kept failing",

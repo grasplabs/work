@@ -609,11 +609,6 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   { action: "version.rolled_back", text: msg`Went back to an earlier version` },
 ];
 
-/**
- * What `action` did, in words: those of the longest action or prefix of
- * it that has words, or none for an action nothing here names, which the
- * page then shows as core recorded it.
- */
 /** `detail[key]`, where it is a whole number above 0. */
 const countIn = (
   detail: AuditEvent["detail"],
@@ -640,9 +635,9 @@ export const detailWords = ({
     return dropped === undefined
       ? undefined
       : plural(dropped, {
-          one: "Read what changed at a connection, and left out # event that didn't fit its connector",
+          one: "Read what changed at a connection, and left out # event that didn't fit the connection's connector",
           other:
-            "Read what changed at a connection, and left out # events that didn't fit its connector",
+            "Read what changed at a connection, and left out # events that didn't fit the connection's connector",
         });
   }
   if (action !== "connection.events.dropped") {
@@ -651,8 +646,8 @@ export const detailWords = ({
   const count = countIn(detail, "count");
   if (detail.reason === "not_declared" && count !== undefined) {
     return plural(count, {
-      one: "Left out # event at a connection that didn't fit its connector",
-      other: "Left out # events at a connection that didn't fit its connector",
+      one: "Left out # event that didn't fit the connection's connector",
+      other: "Left out # events that didn't fit the connection's connector",
     });
   }
   if (detail.reason === "disconnected" && count !== undefined) {
@@ -668,6 +663,11 @@ export const detailWords = ({
   return undefined;
 };
 
+/**
+ * What `action` did, in words: those of the longest action or prefix of
+ * it that has words, or none for an action nothing here names, which the
+ * page then shows as core recorded it.
+ */
 export const actionWords = (action: string): MessageDescriptor | undefined =>
   words
     .filter((entry) => actionHasPrefix(action, entry.action))

@@ -519,8 +519,8 @@ msgid "{count, plural, one {It can't be published yet: # problem} other {It can'
 msgstr "{count, plural, one {Aún no se puede publicar: # problema} other {Aún no se puede publicar: # problemas}}"
 
 #: src/activity/audit-words.ts
-msgid "{count, plural, one {Left out # event at a connection that didn't fit its connector} other {Left out # events at a connection that didn't fit its connector}}"
-msgstr "{count, plural, one {Omitió # evento en una conexión porque no encajaba con su conector} other {Omitió # eventos en una conexión porque no encajaban con su conector}}"
+msgid "{count, plural, one {Left out # event that didn't fit the connection's connector} other {Left out # events that didn't fit the connection's connector}}"
+msgstr "{count, plural, one {Omitió # evento que no encajaba con el conector de la conexión} other {Omitió # eventos que no encajaban con el conector de la conexión}}"
 
 #: src/chat/approvals.tsx
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
@@ -662,8 +662,8 @@ msgid "{dropped, plural, one {# event wasn't sent: too many were waiting for thi
 msgstr "{dropped, plural, one {# evento no se envió: había demasiados esperando para esta dirección.} other {# eventos no se enviaron: había demasiados esperando para esta dirección.}}"
 
 #: src/activity/audit-words.ts
-msgid "{dropped, plural, one {Read what changed at a connection, and left out # event that didn't fit its connector} other {Read what changed at a connection, and left out # events that didn't fit its connector}}"
-msgstr "{dropped, plural, one {Leyó lo que cambió en una conexión y omitió # evento que no encajaba con su conector} other {Leyó lo que cambió en una conexión y omitió # eventos que no encajaban con su conector}}"
+msgid "{dropped, plural, one {Read what changed at a connection, and left out # event that didn't fit the connection's connector} other {Read what changed at a connection, and left out # events that didn't fit the connection's connector}}"
+msgstr "{dropped, plural, one {Leyó lo que cambió en una conexión y omitió # evento que no encajaba con el conector de la conexión} other {Leyó lo que cambió en una conexión y omitió # eventos que no encajaban con el conector de la conexión}}"
 
 #: src/brain/thinking/work-hours.tsx
 msgid "{each, plural, one {# hour a week} other {# hours a week}}"

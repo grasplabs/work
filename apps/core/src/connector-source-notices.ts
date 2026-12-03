@@ -30,6 +30,9 @@ import { listenersOf } from "./workflows/connector-events.ts";
 //   once, not once a minute. One whose records fit and don't by turns
 //   (someone outside making their own unfit, say) tells a person once
 //   while their last such notice of the source is unread.
+// - Never told, for joining late: a person who creates a trigger on a
+//   source already leaving records out is told as it lands
+//   (trigger-resources.ts), with the same notice and guard.
 // - Telling someone of a source that isn't theirs: only owners of
 //   triggers that listen at that very connection, type and part are told,
 //   and on a personal connection only its owner listens. Each is told only
