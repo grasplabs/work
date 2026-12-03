@@ -1530,6 +1530,7 @@ export const admitWorkflowStart = async (
           ? {}
           : { lineage: authorization.lineage }),
         outsideData,
+        state: authorization.state,
       }),
       ...account.aged,
       // The files its start handed its run: theirs once it is admitted.

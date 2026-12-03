@@ -1,6 +1,6 @@
 import type { PermissionId } from "@grasp-os/shared/ids";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -196,6 +196,19 @@ export const erasedChatPin = {
 } as const;
 
 /**
+ * Whether any of the runs `runs` (a query of their IDs) took in what came
+ * from outside the company, as SQL: marked as it came in
+ * (`markOutsideData`), or started by a trigger that isn't a schedule (a
+ * mail to an email trigger's address, a webhook's body, a connector's
+ * event: its receipt names the trigger, which keeps its kind once
+ * deleted; one no longer found counts too).
+ */
+export const outsideTakenSql = (runs: SQL): SQL =>
+  sql`(EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} IN (${runs}) AND ${workflowResourceRuns.outsideDataAt} IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM ${workflowStartReceipts} WHERE ${workflowStartReceipts.id} IN (${runs}) AND ${workflowStartReceipts.invokerType} = 'trigger'
+      AND NOT EXISTS (SELECT 1 FROM ${triggerResources} WHERE ${triggerResources.id} = ${workflowStartReceipts.invokerId} AND ${triggerResources.kind} = 'schedule')))`;
+
+/**
  * Whether run `runId` keeps any evidence of what it read: a version its
  * recalls were handed, a memory its entity reads rested on (GRA-1985),
  * what the chat that started it had read (`runChatSources`), or so does a
@@ -204,13 +217,12 @@ export const erasedChatPin = {
  * (`markCaptured`, GRA-1828). What it returned may then copy what can
  * later be erased or narrowed, so the Brain keeps only how it ended
  * (brain-sources.ts, GRA-1996). So too when it, or a run whose kept
- * state it started from, took in what came from outside the company:
- * marked as it came in (`markOutsideData`), or started by a trigger that
- * isn't a schedule (a mail to an email trigger's address, a webhook's
- * body, a connector's event: its receipt names the trigger, which keeps
- * its kind once deleted; one no longer found counts too). Its result may
- * then carry a third party's words, which the Brain would hand on to its
- * person's chats as the company's own. One statement.
+ * state it started from, took in what came from outside the company
+ * (`outsideTakenSql`). A run is admitted marked when a run whose kept
+ * state it starts from took such in (resource-runs.ts `runAdmitted`), so
+ * the mark follows kept state from run to run however long the chain.
+ * Its result may then carry a third party's words, which the Brain would
+ * hand on to its person's chats as the company's own. One statement.
  */
 export const readAnything = async (
   env: Env,
@@ -223,9 +235,7 @@ export const readAnything = async (
       OR EXISTS (SELECT 1 FROM run_brain_memories WHERE run_id IN (SELECT id FROM read_by))
       OR EXISTS (SELECT 1 FROM run_chat_sources WHERE run_id IN (SELECT id FROM read_by))
       OR EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} = ${runId} AND ${workflowResourceRuns.capturedAt} IS NOT NULL)
-      OR EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} IN (SELECT id FROM read_by) AND ${workflowResourceRuns.outsideDataAt} IS NOT NULL)
-      OR EXISTS (SELECT 1 FROM ${workflowStartReceipts} WHERE ${workflowStartReceipts.id} IN (SELECT id FROM read_by) AND ${workflowStartReceipts.invokerType} = 'trigger'
-        AND NOT EXISTS (SELECT 1 FROM ${triggerResources} WHERE ${triggerResources.id} = ${workflowStartReceipts.invokerId} AND ${triggerResources.kind} = 'schedule'))) AS read`
+      OR ${outsideTakenSql(sql`SELECT id FROM read_by`)}) AS read`
   );
   return row?.read === 1;
 };
@@ -266,8 +276,8 @@ export const markCaptured = async (env: Env, runId: string): Promise<void> => {
  * company (`readAnything`): before a read through a connection is made,
  * and before an App's answer or an event from outside reaches it, so
  * the mark is kept before anything it brought can be. Set once, by this
- * act alone; a run whose row takes no change (it ended) takes in nothing
- * more either.
+ * act alone. A run that ended is left as it is, in the same statement (an
+ * ended run's row takes no change): it takes in nothing more either.
  */
 export const markOutsideData = async (
   env: Env,
@@ -278,5 +288,10 @@ export const markOutsideData = async (
     .set({
       outsideDataAt: sql`coalesce(${workflowResourceRuns.outsideDataAt}, ${Date.now()})`,
     })
-    .where(eq(workflowResourceRuns.id, runId));
+    .where(
+      and(
+        eq(workflowResourceRuns.id, runId),
+        inArray(workflowResourceRuns.status, ["starting", "running"])
+      )
+    );
 };

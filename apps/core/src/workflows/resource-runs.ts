@@ -85,6 +85,7 @@ import {
 } from "./resource-reads.ts";
 import { detailsRemoved, removedText } from "./retention.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
+import { outsideTakenSql } from "./run-evidence.ts";
 import { compensationFailedError } from "./runs.ts";
 import type { EngineStatus } from "./runs.ts";
 import {
@@ -215,6 +216,13 @@ export interface RunAdmission {
    * marked so as it is admitted.
    */
   outsideData?: boolean;
+  /**
+   * The kept state it starts from, with the runs that set it
+   * (`runStateWriters`): it is admitted marked when any of them took in
+   * what came from outside the company (run-evidence.ts
+   * `outsideTakenSql`), read in its own insert.
+   */
+  state?: { writers: readonly string[] } | null;
 }
 
 /**
@@ -227,6 +235,22 @@ const accountOfAdmitted = (run: RunAdmission): SQL =>
   run.lineage === undefined
     ? sql`NULL`
     : triggeredAccountOf(run.lineage.rootRunId, run.workflowId);
+
+/**
+ * When a start's run took in what came from outside the company, as SQL:
+ * as it is admitted, when what started it may hold such or a run whose
+ * kept state it starts from took such in (each such run marked so in
+ * turn); otherwise not yet.
+ */
+const outsideDataOfAdmitted = (run: RunAdmission): SQL => {
+  if (run.outsideData === true) {
+    return sql`${run.createdAt}`;
+  }
+  const writers = run.state?.writers ?? [];
+  return writers.length === 0
+    ? sql`NULL`
+    : sql`CASE WHEN ${outsideTakenSql(sql`SELECT value FROM json_each(${JSON.stringify(writers)})`)} THEN ${run.createdAt} END`;
+};
 
 /**
  * The statement that admits a start's run, for the receipt's own batch:
@@ -267,9 +291,7 @@ export const runAdmitted = (db: DrizzleD1Database, run: RunAdmission) =>
         ),
         failedTask: sql<null>`NULL`.as("failed_task"),
         capturedAt: sql<null>`NULL`.as("captured"),
-        outsideDataAt: sql<
-          number | null
-        >`${run.outsideData === true ? run.createdAt : null}`.as(
+        outsideDataAt: sql<number | null>`${outsideDataOfAdmitted(run)}`.as(
           "outside_data"
         ),
       })

@@ -22,6 +22,7 @@ import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
+import { markOutsideData } from "../src/workflows/run-evidence.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -662,17 +663,25 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       `${marker} password=${secret}`
     );
     const end = endOf(await ended(ada, workflow.id, runId));
+    // A call it began as it ended marks it only now: an ended run takes
+    // nothing more in, so the mark leaves it as it is, and says nothing.
+    const lateMark = await markOutsideData(env, runId).then(
+      () => "left as it ended",
+      String
+    );
     await handedOver();
     const handed = (await keptOf(ada.userId, runId)) ?? "";
 
     expect({
       end: end.status,
+      lateMark,
       handedOver: {
         result: handed.includes(marker),
         secret: handed.includes(secret),
       },
     }).toStrictEqual({
       end: "completed",
+      lateMark: "left as it ended",
       // Nothing from outside reached this run: what it returned is handed
       // over, redacted, whatever its workflow may read in other runs.
       handedOver: { result: true, secret: false },
