@@ -45,6 +45,7 @@ describe("the compiler's build", { timeout: 120_000 }, () => {
         compilerAssets.kitCode,
         compilerAssets.workflowSdkModules,
         compilerAssets.serverSdkModules,
+        compilerAssets.callRuntime,
         compilerAssets.packageBuilder,
         compilerAssets.ultracite,
         compilerAssets.oxcWasm,
