@@ -326,7 +326,6 @@ const kitServed = async (origin: string): Promise<void> => {
 /** A task's row in a clock's own database (@grasp-os/workerflow/clock). */
 const clockTaskSchema = z.object({
   name: z.string(),
-  runs: z.number(),
   outcome: z.string().nullable(),
 });
 
@@ -346,7 +345,7 @@ const connectClockTasks = (): z.infer<typeof clockTaskSchema>[] => {
   try {
     return z
       .array(clockTaskSchema)
-      .parse(db.prepare("SELECT name, runs, outcome FROM clock_tasks").all());
+      .parse(db.prepare("SELECT name, outcome FROM clock_tasks").all());
   } catch {
     // Not written yet: the clock's table comes with its first alarm.
     return [];
