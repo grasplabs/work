@@ -19,6 +19,7 @@ import { isBatchSegment } from "../common/value-formats.ts";
 import { isClosed } from "./closed-schema.ts";
 import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
+  droppedEventsMetaKey,
   httpMethods,
   isEventTimestamp,
   maxEventCursorBytes,
@@ -459,29 +460,44 @@ const eventCursorSchema = z
  * `truncated: true` may come with events: those after the skip, which it
  * passes on, recording the gap. Each event's `data` is checked against
  * the payload the event declares by the connector's own server
- * (event.ts), not again by connect.
+ * (event.ts), not again by connect. That server leaves out an occurrence
+ * that isn't what its event declares, alone, and says in `_meta` how many
+ * it left out (`droppedEventsMetaKey`), always: no more than the poll
+ * answered with those it kept, which connect records.
  */
-export const eventPollResultSchema = z.strictObject({
-  resultType: z.literal("complete"),
-  events: z
-    .array(
-      z.strictObject({
-        eventId: z.string().min(1).max(maxEventIdLength),
-        name: eventNameSchema,
-        timestamp: z.string().refine(isEventTimestamp, "Not an RFC 3339 time"),
-        data: z
-          .record(z.string(), z.json())
-          .refine(
-            (data) => utf8Bytes(JSON.stringify(data)) <= maxEventDataBytes,
-            `At most ${maxEventDataBytes} bytes of JSON`
-          ),
-      })
-    )
-    .max(maxPollEvents),
-  cursor: eventCursorSchema,
-  hasMore: z.boolean(),
-  truncated: z.boolean(),
-});
+export const eventPollResultSchema = z
+  .strictObject({
+    resultType: z.literal("complete"),
+    events: z
+      .array(
+        z.strictObject({
+          eventId: z.string().min(1).max(maxEventIdLength),
+          name: eventNameSchema,
+          timestamp: z
+            .string()
+            .refine(isEventTimestamp, "Not an RFC 3339 time"),
+          data: z
+            .record(z.string(), z.json())
+            .refine(
+              (data) => utf8Bytes(JSON.stringify(data)) <= maxEventDataBytes,
+              `At most ${maxEventDataBytes} bytes of JSON`
+            ),
+        })
+      )
+      .max(maxPollEvents),
+    cursor: eventCursorSchema,
+    hasMore: z.boolean(),
+    truncated: z.boolean(),
+    _meta: z.strictObject({
+      [droppedEventsMetaKey]: z.number().int().nonnegative(),
+    }),
+  })
+  .refine(
+    (result) =>
+      result.events.length + result._meta[droppedEventsMetaKey] <=
+      maxPollEvents,
+    `At most ${maxPollEvents} events, those left out with those kept`
+  );
 export type EventPollResult = z.infer<typeof eventPollResultSchema>;
 
 /**

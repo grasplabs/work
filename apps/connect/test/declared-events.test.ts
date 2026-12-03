@@ -1,4 +1,7 @@
-import { maxEventCursorBytes } from "@grasp-os/runtime/connector";
+import {
+  droppedEventsMetaKey,
+  maxEventCursorBytes,
+} from "@grasp-os/runtime/connector";
 import type { EventListener } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -125,6 +128,7 @@ const nothingNew = {
     cursor: "relay-cursor",
     hasMore: false,
     truncated: false,
+    _meta: { [droppedEventsMetaKey]: 0 },
   },
 };
 
@@ -303,6 +307,7 @@ const answered = (
     cursor: "relay-next",
     hasMore: false,
     truncated: false,
+    _meta: { [droppedEventsMetaKey]: 0 },
     ...fields,
   },
 });
@@ -621,6 +626,115 @@ describe("events a connector declares", () => {
         [
           "connection.events.read",
           { type: relayWon, count: 1, truncated: true },
+        ],
+      ],
+    });
+  });
+
+  it("pass on the deals won beside one whose event doesn't fit, poll on past it, and record each poll's left-out count in its one audit event", async () => {
+    const crm = await connected();
+    await sync([listener(crm)]);
+    later();
+    // Deal 2's title makes its event more than an event may say.
+    const unfit = { title: "x".repeat(17 * 1024) };
+    deals.push(won(1), won(2, unfit), won(3));
+    const firstAt = iso();
+    await sync([listener(crm)]);
+    const first = await theSource();
+    later();
+    // A poll whose every deal doesn't fit keeps nothing, and moves on.
+    deals.push(won(4, unfit));
+    await sync([listener(crm)]);
+    later();
+    deals.push(won(5));
+    const lastAt = iso();
+    await sync([listener(crm)]);
+    const last = await theSource();
+    const recorded = await listening(
+      "connection.events.read",
+      "connection.events.dropped"
+    );
+
+    expect({
+      failures: [first.failures, last.failures],
+      outbox: await outboxedIds(),
+      recorded,
+    }).toStrictEqual({
+      failures: [0, 0],
+      outbox: [
+        `1@${encodeURIComponent(firstAt)}`,
+        `3@${encodeURIComponent(firstAt)}`,
+        `5@${encodeURIComponent(lastAt)}`,
+      ],
+      recorded: [
+        {
+          action: "connection.events.read",
+          detail: { type: dealWon, count: 2, dropped: 1 },
+          provenance: [
+            `1@${encodeURIComponent(firstAt)}`,
+            `3@${encodeURIComponent(firstAt)}`,
+          ],
+        },
+        {
+          action: "connection.events.dropped",
+          detail: { type: dealWon, reason: "not_declared", count: 1 },
+          provenance: [],
+        },
+        {
+          action: "connection.events.read",
+          detail: { type: dealWon, count: 1 },
+          provenance: [`5@${encodeURIComponent(lastAt)}`],
+        },
+      ],
+    });
+  });
+
+  it("take the count of what a poll left out only as its server always says it, within what a poll answers", async () => {
+    const { listeners } = await primedRelay();
+    relayAnswers = [
+      answered({
+        cursor: "relay-on",
+        events: [occurrence("1@a")],
+        _meta: { [droppedEventsMetaKey]: 2 },
+      }),
+      answered({
+        truncated: true,
+        cursor: "relay-fresh",
+        _meta: { [droppedEventsMetaKey]: 1 },
+      }),
+      // No count, and one past what a poll answers: refused whole.
+      answered({ cursor: "relay-silent", _meta: {} }),
+      answered({
+        cursor: "relay-over",
+        events: [occurrence("2@b")],
+        _meta: { [droppedEventsMetaKey]: 100 },
+      }),
+    ];
+    await syncWhenDue(listeners, 4);
+    const refused = await theSource();
+    const recorded = await listening(
+      "connection.events.read",
+      "connection.events.dropped",
+      "connection.events.truncated"
+    );
+
+    expect({
+      source: [refused.cursor, refused.failures],
+      outbox: await outboxedIds(),
+      recorded: recorded.map(({ action, detail }) => [action, detail]),
+    }).toStrictEqual({
+      source: ["relay-fresh", 2],
+      outbox: ["1@a"],
+      recorded: [
+        ["connection.events.read", { type: relayWon, count: 1, dropped: 2 }],
+        [
+          "connection.events.dropped",
+          {
+            type: relayWon,
+            reason: "not_declared",
+            count: 1,
+            truncated: true,
+          },
         ],
       ],
     });

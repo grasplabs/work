@@ -100,7 +100,10 @@ export interface PollRequest {
  *
  * Connect's own types answer in typed code, so their answers aren't
  * checked. An answer from an isolate is outside input, checked before
- * events.ts reads it (declared-events.ts).
+ * events.ts reads it (declared-events.ts). Only such an answer has
+ * `dropped`: how many occurrences the connector's server left out, each
+ * not what its event declares; the rest of the answer is kept as any
+ * other's, and events.ts records the count in the audit log.
  */
 export type PollAnswer =
   | {
@@ -108,6 +111,7 @@ export type PollAnswer =
       cursor: string;
       hasMore: boolean;
       truncated?: false;
+      dropped?: number;
     }
   | {
       events: ReadEvent[];
@@ -115,6 +119,7 @@ export type PollAnswer =
       hasMore: boolean;
       truncated: true;
       reason?: string;
+      dropped?: number;
     };
 
 /** What a poll that runs in connect reaches its provider with. */

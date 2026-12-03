@@ -250,6 +250,17 @@ export const eventErrorCodes = {
 export const eventActionMetaKey = "grasp-os/action";
 
 /**
+ * Poll result `_meta` key (`events/poll`): how many occurrences the
+ * connector's server left out of its answer because each, alone, isn't
+ * what its event declares (its payload, its size, its ID). Its server
+ * counts them, never the connector's poll, and always says it, `0` too.
+ * Connect records the count in the audit log; the rest of the answer, its
+ * cursor too, is taken as any other's, so one record that doesn't fit
+ * never stops its source.
+ */
+export const droppedEventsMetaKey = "grasp-os/dropped";
+
+/**
  * Most bytes (UTF-8) of an event's cursor: room for a serialised
  * checkpoint, the same bound a sync's will have (GRA-2311). Opaque to
  * everyone but its connector, which reads it back on the next poll.
