@@ -451,6 +451,7 @@ export const startAppCompiler = (
   loader
     .kept(
       appCompilerName(whose),
+      version,
       isolateSettings,
       async () => await compilerWorker(assets)
     )
@@ -576,6 +577,7 @@ export const startTypeChecker = (
   loader
     .kept(
       typeCheckerName,
+      version,
       checkerSettings,
       async () => await typeCheckerWorker(assets)
     )
@@ -729,6 +731,7 @@ export const startUltracite = (
   loader
     .kept(
       `ultracite:${version}`,
+      version,
       isolateSettings,
       async () => await ultraciteWorker(assets)
     )

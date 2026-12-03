@@ -6,8 +6,9 @@ import { describe, expect, it } from "vite-plus/test";
 // An isolate the quiet Loader keeps by name (@grasp-os/shared/quiet-loader,
 // `kept`), through the real Loader. A Loader serves a warm isolate's code
 // under an unchanged name, so what reaches a kept isolate again must be
-// what it was started with: the same settings reach the warm one, and a
-// changed setting starts another, under the same name the caller gives.
+// what it was started with: the same modules and settings reach the warm
+// one, and changed modules (their content hash) or a changed setting start
+// another, under the same name the caller gives.
 
 /** The kept program's modules: one entrypoint that answers a constant. */
 const modules = {
@@ -56,14 +57,20 @@ const countingStarts = (): {
   };
 };
 
-/** What the kept isolate under `name` with `settings` answers. */
+/** What the kept isolate under `name`, of modules `contentHash`, with `settings` answers. */
 const answerOf = async (
   loader: WorkerLoader,
   name: string,
-  settings: ReturnType<typeof settingsAt>
+  settings: ReturnType<typeof settingsAt>,
+  contentHash = "answer-1"
 ): Promise<unknown> => {
   const entry: unknown = quietLoader(loader)
-    .kept(name, settings, async () => await Promise.resolve(modules))
+    .kept(
+      name,
+      contentHash,
+      settings,
+      async () => await Promise.resolve(modules)
+    )
     .getEntrypoint("Answer");
   const answer: unknown =
     typeof entry === "object" && entry !== null
@@ -76,7 +83,7 @@ const answerOf = async (
 };
 
 describe("an isolate the quiet Loader keeps", () => {
-  it("is reached again with the same settings, and started again once one changes", async () => {
+  it("is reached again with the same modules and settings, and started again once either changes", async () => {
     const { loader, started } = countingStarts();
     const name = "kept-isolates-test";
 
@@ -85,17 +92,21 @@ describe("an isolate the quiet Loader keeps", () => {
     answers.push(await answerOf(loader, name, settingsAt(1000)));
     const again = started();
     answers.push(await answerOf(loader, name, settingsAt(2000)));
+    const changedSettings = started();
+    answers.push(await answerOf(loader, name, settingsAt(1000), "answer-2"));
 
     expect({
       answers,
       first: first <= 1,
       again: again - first,
-      changed: started() - again,
+      changedSettings: changedSettings - again,
+      changedModules: started() - changedSettings,
     }).toStrictEqual({
-      answers: ["answer", "answer", "answer"],
+      answers: ["answer", "answer", "answer", "answer"],
       first: true,
       again: 0,
-      changed: 1,
+      changedSettings: 1,
+      changedModules: 1,
     });
   });
 
@@ -103,6 +114,7 @@ describe("an isolate the quiet Loader keeps", () => {
     expect(() =>
       quietLoader(env.LOADER).kept(
         "kept-isolates-test",
+        "answer-1",
         { ...settingsAt(1000), env: { DB: env.DB } },
         async () => await Promise.resolve(modules)
       )

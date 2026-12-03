@@ -543,11 +543,15 @@ const answerOfThrown = async (
     const key = `thrown-${crypto.randomUUID()}`;
     const first = await thrownBy(
       async () =>
-        await runApp(quietLoader(env.LOADER).kept(key, settings, modules))
+        await runApp(
+          quietLoader(env.LOADER).kept(key, "thrown-1", settings, modules)
+        )
     );
     const second = await thrownBy(
       async () =>
-        await runApp(quietLoader(env.LOADER).kept(key, settings, modules))
+        await runApp(
+          quietLoader(env.LOADER).kept(key, "thrown-1", settings, modules)
+        )
     );
     return { first, second };
   }

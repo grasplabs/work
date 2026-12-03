@@ -79,14 +79,16 @@ export interface QuietLoader<Code extends QuietableCode, Stub> {
   /** A fresh isolate of `getCode`'s code for every stub: none is kept. */
   readonly get: (name: null, getCode: () => Code | Promise<Code>) => Stub;
   /**
-   * The isolate the Loader keeps under `name` and a digest of everything
-   * else it is handed (`keptDigestOf`): `settings`, which are plain data,
-   * and the wrapper. `name` must change whenever the modules do (the
-   * compiler's names carry its release's content hash), as they are read
-   * only when the Loader starts the isolate.
+   * The isolate the Loader keeps under `name`, `contentHash` and a digest
+   * of everything else it is handed (`keptDigestOf`): `settings`, which
+   * are plain data, and the wrapper. `contentHash` is a hash of the
+   * modules `getModules` reads (the compiler's release `version`), asked
+   * for apart from the name so no caller keeps an isolate without one: the
+   * modules are read only when the Loader starts the isolate.
    */
   readonly kept: (
     name: string,
+    contentHash: string,
     settings: KeptSettings<Code>,
     getModules: () => Promise<KeptModules<Code>>
   ) => Stub;
@@ -1152,8 +1154,11 @@ export const quietLoader = <
           )
           .getDurableObjectClass?.(className)
     ),
-  kept: (name, settings, getModules) => {
+  kept: (name, contentHash, settings, getModules) => {
     refuseUnkeepable(settings);
+    if (contentHash === "") {
+      throw new TypeError("A kept isolate needs its modules' content hash.");
+    }
     // Only the settings named here reach the Loader, whatever else the
     // modules' reader hands back: the digest covers what it's handed.
     const codeOf = async (): Promise<Code> => {
@@ -1166,13 +1171,13 @@ export const quietLoader = <
     return quietStub(
       (entrypoint) =>
         loader.get(
-          `${name}\u0000quiet:${entrypoint}:${keptDigestOf(settings, entrypoint, "entrypoint")}`,
+          `${name}\u0000${contentHash}\u0000quiet:${entrypoint}:${keptDigestOf(settings, entrypoint, "entrypoint")}`,
           async () => quietCode(await codeOf(), entrypoint)
         ),
       (className) =>
         loader
           .get(
-            `${name}\u0000quiet-class:${className}:${keptDigestOf(settings, entrypointOf(className), "durableObject")}`,
+            `${name}\u0000${contentHash}\u0000quiet-class:${className}:${keptDigestOf(settings, entrypointOf(className), "durableObject")}`,
             async () =>
               quietCode(
                 await codeOf(),
