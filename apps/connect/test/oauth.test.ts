@@ -651,6 +651,91 @@ describe("whose account", () => {
     });
   });
 
+  it("connects nothing when Google refuses the first read of a grant that holds every scope, and connects one that lacks a scope", async () => {
+    const google = providerFor("google");
+    if (google?.kind !== "oauth") {
+      throw new Error("Google Workspace signs in with OAuth");
+    }
+    const ada = someone("admin");
+    // What Google answers when the client's project hasn't turned on the API.
+    providers.state.profile = async () =>
+      await Promise.resolve(
+        Response.json(
+          {
+            error: {
+              code: 403,
+              errors: [{ reason: "accessNotConfigured" }],
+              status: "PERMISSION_DENIED",
+            },
+          },
+          { status: 403 }
+        )
+      );
+    const every = google.scopes.join(" ");
+    const complete = mailboxAccount("google");
+    const lacking = mailboxAccount("google");
+    const warned: unknown[] = [];
+    const spy = vi.spyOn(console, "warn").mockImplementation((line) => {
+      warned.push(line);
+    });
+    let refused: string;
+    let connected: string;
+    try {
+      refused = await outcome(
+        connectAccount(
+          providers,
+          ada,
+          { ...complete, granted: every },
+          { scope: "shared" }
+        )
+      );
+      // Without the scope a read needs, Google refuses it for that: a
+      // connection as before, its addresses unread.
+      connected = await outcome(
+        connectAccount(
+          providers,
+          ada,
+          {
+            ...lacking,
+            granted: every.replace(
+              " https://www.googleapis.com/auth/gmail.modify",
+              ""
+            ),
+          },
+          { scope: "shared" }
+        )
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    const held = await env.DB.prepare(
+      "SELECT account_id AS account FROM connections WHERE account_id IN (?, ?)"
+    )
+      .bind(complete.subject, lacking.subject)
+      .all<{ account: string }>();
+    const logLine = z.object({
+      event: z.string(),
+      reason: z.string().optional(),
+    });
+
+    expect({
+      refused,
+      connected,
+      held: held.results.map(({ account }) => account),
+      reasons: warned.flatMap((line) => {
+        const read = logLine.safeParse(line).data;
+        return read?.event === "connection.addresses_unread"
+          ? [read.reason]
+          : [];
+      }),
+    }).toStrictEqual({
+      refused: "connection.provider_forbidden",
+      connected: "ok",
+      held: [lacking.subject],
+      reasons: ["accessNotConfigured", "accessNotConfigured"],
+    });
+  });
+
   it("logs the reason Google refuses reading an account's addresses for, and nothing of one that isn't a code", async () => {
     const google = providerFor("google");
     if (google?.kind !== "oauth") {

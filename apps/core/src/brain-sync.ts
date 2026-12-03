@@ -144,7 +144,7 @@ const leaseMs = clockLeaseMs;
 
 /**
  * When a source with nothing more, or one that failed, is read again: at
- * the clock's next run, its period.
+ * the clock's next run, its period (a failed one as `retryAt` says).
  */
 const pollMs = clockPeriods.minute;
 
@@ -1873,6 +1873,34 @@ const retryAfterOf = (error: unknown): number => {
 };
 
 /**
+ * When a source whose read failed with `error` at `now` is read again: as
+ * long as a rate limit asks; at its next daily time when the provider
+ * refused an active connection's read (connect's `refused`): Grasp's own
+ * access, an API the client's project hasn't turned on, say, which no
+ * read minutes later fixes, so it doesn't wake every run; else at the
+ * next run. A connection that isn't active is read at the next run, so
+ * one connected again goes on at once.
+ */
+const retryAt = async (
+  error: unknown,
+  source: Pick<Source, "connectionId" | "feed" | "place">,
+  now: number
+): Promise<number> => {
+  const code = syncErrors.codeOf(error);
+  if (code === "sync.throttled") {
+    return now + retryAfterOf(error);
+  }
+  const details = detailsOf(error);
+  const refused =
+    typeof details === "object" &&
+    details !== null &&
+    Reflect.get(details, "refused") === true;
+  return code === "sync.inactive" && refused
+    ? await nextRelistAt(source, now)
+    : now + pollMs;
+};
+
+/**
  * How long `source`'s relist is past its day at `now`: the one under way
  * by when it was due to start, else the next by when it is due; 0 while
  * within it.
@@ -2210,11 +2238,9 @@ const syncPage = async (
       connectionId: source.connectionId,
       ...readFailure(error),
     });
-    await release(
-      applying,
-      now + (code === "sync.throttled" ? retryAfterOf(error) : pollMs),
-      { lastError: code ?? "sync.failed" }
-    );
+    await release(applying, await retryAt(error, source, now), {
+      lastError: code ?? "sync.failed",
+    });
     return;
   }
   if (applying.mode === "names" && !namesOnly(page)) {
@@ -2370,7 +2396,7 @@ const listPlaces = async (
     // token): the listing starts over from no cursor at the next run,
     // under a new number, as a page read does. What the abandoned listing
     // named stays; only a listing that ends drops anything.
-    await release(applying, Date.now() + pollMs, {
+    await release(applying, await retryAt(error, listing, Date.now()), {
       lastError: code ?? "sync.failed",
       ...(code === "sync.restart" ? { cursor: null } : {}),
     });

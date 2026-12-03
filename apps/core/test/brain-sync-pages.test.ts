@@ -659,6 +659,62 @@ describe("native sync", () => {
   );
 
   it(
+    "reads a source whose provider refuses an active connection's reads once a day, not every run",
+    setUpTime,
+    async () => {
+      const person = await signedInApi(idp, "user");
+      const refused = await connectDrive(person);
+      await driveHolds(refused.subject, {
+        ...drive(refused.email, markerOf()),
+        refused: {
+          error: {
+            errors: [{ reason: "accessNotConfigured" }],
+            status: "PERMISSION_DENIED",
+          },
+        },
+      });
+      const logLine = z.object({
+        event: z.string(),
+        connectionId: z.string().optional(),
+        code: z.string().optional(),
+      });
+      // The Drive's refusals each run logs, a run an hour for a day.
+      const refusalsPerRun: number[] = [];
+      for (let hour = 0; hour <= 24; hour += 1) {
+        const warned: unknown[] = [];
+        const spy = vi.spyOn(console, "warn").mockImplementation((line) => {
+          warned.push(line);
+        });
+        later(hour === 0 ? pollMs : 60 * 60 * 1000);
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- one run after another, as the clock runs them
+          await sync();
+        } finally {
+          spy.mockRestore();
+        }
+        refusalsPerRun.push(
+          warned.filter((line) => {
+            const read = logLine.safeParse(line).data;
+            return (
+              read?.event === "brain.sync.read_failed" &&
+              read.connectionId === refused.connectionId &&
+              read.code === "sync.inactive"
+            );
+          }).length
+        );
+      }
+      const [first = 0, ...day] = refusalsPerRun;
+
+      // Read when it was first due, then once more within the day, at its
+      // daily time: never every run.
+      expect({
+        first,
+        runsThatRead: day.filter((count) => count > 0).length,
+      }).toStrictEqual({ first: 1, runsThatRead: 1 });
+    }
+  );
+
+  it(
     "logs the reason Google refuses a read for, and nothing of one that isn't a code",
     setUpTime,
     async () => {

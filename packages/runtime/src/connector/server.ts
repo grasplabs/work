@@ -618,14 +618,18 @@ export const serveConnector = (
       return answer(id, await addresses.read());
     } catch (error) {
       // Never what the vendor said: its answer may name addresses. Only
-      // its reason, a code, for connect's log of the failure.
+      // its code (`access_denied`: the provider refused the token) and
+      // reason, a code too, for connect to act on and log.
+      const code = error instanceof ToolError ? error.details?.code : undefined;
       const reason =
         error instanceof ToolError ? providerReasonIn(error) : undefined;
       return refusal(
         id,
         internalError,
         "The addresses couldn't be read",
-        reason === undefined ? undefined : { reason }
+        code === undefined
+          ? undefined
+          : { code, ...(reason === undefined ? {} : { reason }) }
       );
     }
   };

@@ -87,7 +87,12 @@ import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
 import { rightsFor } from "./provider-rights.ts";
-import { atHosts, grantedAsAsked, renewedAsGranted } from "./providers.ts";
+import {
+  atHosts,
+  grantedAsAsked,
+  renewedAsGranted,
+  scopesLacking,
+} from "./providers.ts";
 import type {
   ApiKeyProviderConfig,
   ConnectorServer,
@@ -860,6 +865,7 @@ type RefusalReason =
   | "connection.not_own_account"
   | "connection.already_connected"
   | "connection.provider_refused"
+  | "connection.provider_forbidden"
   | "connection.flow_invalid";
 
 /**
@@ -929,10 +935,26 @@ const keepAccount = async (
   // The account's own addresses, read with the token just issued where
   // its connector's sign-in declares a reader: core counts mail to and
   // from them as the account's (account-addresses.ts).
-  const addresses =
+  const read =
     provider.kind === "oauth" && "accessToken" in kept
       ? await accountAddressesOf(env, provider, kept)
       : undefined;
+  // The provider refused that first read with a token granted every scope
+  // it asks for (`markIfGrantLacks` tells them apart the same way): no
+  // missing right, so Grasp's own access is refused (its app's project
+  // hasn't turned the API on, a policy blocks it), which signing in again
+  // can't fix. Nothing is connected, rather than a connection every read
+  // of which fails. A grant without some scope is refused for that, and
+  // connects as before.
+  if (
+    read === "refused" &&
+    provider.kind === "oauth" &&
+    kept.scope !== undefined &&
+    scopesLacking(provider, kept.scope).length === 0
+  ) {
+    return await refusal("connection.provider_forbidden");
+  }
+  const addresses = read === "refused" ? undefined : read;
   try {
     // Stored as new when there is nothing to reconnect, or no longer:
     // disconnected at the same moment, the account connects as new;

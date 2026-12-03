@@ -171,7 +171,9 @@ const failureError = ({
       );
     }
     case "inactive": {
-      return syncErrors.create("sync.inactive", named);
+      // The provider refused an active connection's read: core waits a
+      // day before it reads again (brain-sync.ts `retryAt`).
+      return syncErrors.create("sync.inactive", { refused: true, ...named });
     }
     case "failed": {
       return syncErrors.create("sync.provider_failed", named);

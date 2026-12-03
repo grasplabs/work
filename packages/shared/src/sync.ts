@@ -322,6 +322,10 @@ export const syncErrors = defineErrorFamily({
   /** No such connection, or its connector has no such sync. */
   "sync.not_found":
     "This connection no longer exists, or can no longer be read this way.",
+  /**
+   * The connection isn't active, or (details `refused: true`) its
+   * provider refused the read of an active one.
+   */
   "sync.inactive":
     "This connection stopped working and needs to be connected again.",
   /** Not the connection's own account or a place picked on it. */

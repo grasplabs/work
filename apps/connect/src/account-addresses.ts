@@ -67,18 +67,22 @@ const addressesIn = (listed: readonly string[]): string[] => {
   return [...new Set(valid)].slice(0, accountAddressesMax);
 };
 
+/** A reader's refusal when the provider refused the token (401 or 403). */
+const tokenRefusedSchema = z.object({ code: z.literal("access_denied") });
+
 /**
  * The addresses of the account `tokens` were just issued for, as the
  * reader `provider`'s connector declares reads them: those it receives
  * mail at and those it sends as. Undefined where it declares none, and
  * when the read fails, so a reconnect keeps what was read before and a
- * new connection records that nothing was read.
+ * new connection records that nothing was read; `"refused"` when the
+ * provider refused the token just issued, which no sign-in again fixes.
  */
 export const accountAddressesOf = async (
   env: Env,
   provider: OAuthProviderConfig,
   { accessToken, hosts = {} }: Pick<TokenSet, "accessToken" | "hosts">
-): Promise<AccountAddresses | undefined> => {
+): Promise<AccountAddresses | "refused" | undefined> => {
   // The release's own connector for the provider, never one added from a
   // URL (`provider.connector`), and only one whose connections are this
   // provider's: a config that signs in as another's, with its server, has
@@ -108,14 +112,15 @@ export const accountAddressesOf = async (
     );
     return { receives: addressesIn(receives), sends: addressesIn(sends) };
   } catch (error) {
+    const refusal = error instanceof McpError ? error.refusal?.data : undefined;
     log.warn("connection.addresses_unread", {
       provider: provider.id,
       // Why the provider refused, as the reader's refusal names it.
-      reason: providerReasonIn(
-        error instanceof McpError ? error.refusal?.data : undefined
-      ),
+      reason: providerReasonIn(refusal),
       ...errorFields(error),
     });
-    return undefined;
+    return tokenRefusedSchema.safeParse(refusal).success
+      ? "refused"
+      : undefined;
   }
 };
