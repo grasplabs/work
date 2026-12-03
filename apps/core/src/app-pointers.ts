@@ -1,7 +1,7 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { connectionErrors, pointAppSchema } from "@grasp-os/shared/connect";
 import type { AppPointerSetting } from "@grasp-os/shared/connect";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -23,7 +23,7 @@ import { audienceOf, storedOf, storedTeamsSchema } from "./tool-classes.ts";
 // fail, which the tests start from: a read in an app not pointed at, or by
 // someone the pointer doesn't take in; a read of another resource; a
 // pointer at a native or unknown connection; a change made by someone who
-// isn't the company's own admin (Grasp staff included), or without a trace.
+// isn't the company's own admin, or without a trace.
 
 /** Off, for a row that can't be read: never more than the admin chose. */
 const nobody = { who: "nobody" } as const;
@@ -60,9 +60,8 @@ export const readAppPointers = async (
 };
 
 /**
- * Points Stephen at a company app (`PointApp`). Admins only, never Grasp
- * staff; each change audited, and one that changes nothing records
- * nothing. Throws `connection.invalid` for a request that isn't one, a
+ * Points Stephen at a company app (`PointApp`). Admins only; each change
+ * audited, and one that changes nothing records nothing. Throws `connection.invalid` for a request that isn't one, a
  * connection that isn't a company app's, or a team the company doesn't
  * have.
  */
@@ -72,9 +71,6 @@ export const pointApp = async (
   request: unknown
 ): Promise<void> => {
   requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const parsed = pointAppSchema.safeParse(request);
   if (!parsed.success) {
     throw connectionErrors.create("connection.invalid");

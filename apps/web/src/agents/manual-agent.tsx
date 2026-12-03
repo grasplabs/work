@@ -263,7 +263,7 @@ export const ManualAgent = ({
   taken: readonly string[];
   /** The person making it: a schedule chosen here works for them. */
   personId: string;
-  /** Whether they may make one for the company: its own admins. */
+  /** Whether they may make one for the company: its admins. */
   company: boolean;
   /** Whether the company lets people have agents of their own. */
   own: boolean;

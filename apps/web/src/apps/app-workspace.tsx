@@ -303,7 +303,6 @@ const WorkspaceBar = ({
   app,
   back,
   view,
-  identity,
   draft,
   members,
   running = false,
@@ -321,7 +320,6 @@ const WorkspaceBar = ({
   preview?: PreviewControlsProps | undefined;
   /** What the preview's frame is doing besides showing the App. */
   status?: FrameStatus | undefined;
-  identity: Pick<Identity, "staff">;
   /** The App's changes, as read last; none while they are read, or archived. */
   draft: Draft | undefined;
   /** Whom it is shared with; none while they are read. */
@@ -338,7 +336,7 @@ const WorkspaceBar = ({
   onShared?: () => void;
 }) => {
   const { archived } = app;
-  const shares = sharesApp(app, identity);
+  const shares = sharesApp(app);
   if (settingUp) {
     return <SettingUpBar back={back} name={app.name} />;
   }
@@ -1211,7 +1209,7 @@ const Building = ({
     app,
     draft,
     members: membersRead,
-    mine: !theirs && sharesApp(app, identity),
+    mine: !theirs && sharesApp(app),
   });
   const { controls, width, page, reloads } = usePreviewControls(
     app,
@@ -1229,7 +1227,6 @@ const Building = ({
           back={back}
           chatId={chatId}
           draft={draft}
-          identity={identity}
           members={members}
           onShared={() => {
             reread();
@@ -1325,7 +1322,6 @@ const Archived = ({
           app={app}
           back={back}
           draft={undefined}
-          identity={identity}
           members={undefined}
           view={view}
         />

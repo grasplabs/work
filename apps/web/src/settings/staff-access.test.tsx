@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import type { GateView } from "@grasp-os/shared/onboarding-gate";
+import type {
+  StaffAccessSettings,
+  StaffAccessView,
+} from "@grasp-os/shared/org-settings";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -13,46 +16,41 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { wordsOf } from "../test-words.ts";
 import { StaffAccessSection } from "./staff-access.tsx";
 
-// Settings › Workspace › Grasp staff access against core's onboarding gate
-// as the page reaches it over RPC (the boundary from the web app), faked:
-// ending staff access closes the window it reports, and the page's next
-// read answers with that, so what the page shows after is what core holds.
+// Settings › Workspace › Grasp staff access against core's org settings as
+// the page reaches them over RPC (the boundary from the web app), faked:
+// a change is kept, and the page's next read answers with it, so what the
+// page shows after is what core holds.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-const until = "2026-11-02T17:00:00.000Z";
-
-/** Core's gate, with the staff window `staff`, and each end asked; refusing to end it when `refuses`. */
-const fakeGate = (staff: GateView["staff"], refuses = false) => {
-  const asked: string[] = [];
-  let current = staff;
-  const onboardingGate = {
-    staff: async (): Promise<GateView["staff"]> => {
+/** Core's org settings, holding `access`, and each change asked. */
+const fakeSettings = (access: StaffAccessView) => {
+  const asked: StaffAccessSettings[] = [];
+  let current = access;
+  const orgSettings = {
+    staffAccess: async (): Promise<StaffAccessView> => {
       await Promise.resolve();
       return current;
     },
-    endStaffAccess: async (): Promise<void> => {
+    updateStaffAccess: async (
+      settings: StaffAccessSettings
+    ): Promise<StaffAccessView> => {
       await Promise.resolve();
-      asked.push("end");
-      if (refuses) {
-        throw new Error(
-          "Grasp's staff access could not be ended. Reference: req-42"
-        );
-      }
-      current = current === null ? null : { ...current, open: false };
+      asked.push(settings);
+      current = { ...current, ...settings };
+      return current;
     },
   };
-  return { session: { onboardingGate }, asked };
+  return { session: { orgSettings }, asked };
 };
 
 let root: Root | undefined;
 
-/** The section on what `session` holds, for the company's admin when `editable`. */
+/** The section on what `session` holds, for the company's own admin when `editable`. */
 const shown = async (
-  session: ReturnType<typeof fakeGate>["session"],
+  session: ReturnType<typeof fakeSettings>["session"],
   editable = true
 ): Promise<void> => {
   const core = {
@@ -61,11 +59,11 @@ const shown = async (
     ): Promise<T> => await action(session),
   };
   const rootRoute = createRootRoute({
-    loader: async () => await session.onboardingGate.staff(),
+    loader: async () => await session.orgSettings.staffAccess(),
     component: () => (
       <StaffAccessSection
+        access={rootRoute.useLoaderData()}
         editable={editable}
-        staff={rootRoute.useLoaderData()}
       />
     ),
   });
@@ -98,18 +96,14 @@ const settled = async (): Promise<void> => {
   });
 };
 
-const button = (name: string): HTMLButtonElement | undefined =>
-  [...document.querySelectorAll("button")].find(
-    (each) => wordsOf(each) === name
+const toggle = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>(
+    "[role='switch'][aria-label='Let Grasp staff sign in']"
   );
 
-const press = async (name: string) => {
-  const found = button(name);
-  if (found === undefined) {
-    throw new TypeError(`No button ${name}`);
-  }
+const flip = async (): Promise<void> => {
   await act(async () => {
-    found.click();
+    toggle()?.click();
     await Promise.resolve();
   });
   await settled();
@@ -126,68 +120,30 @@ describe("Settings › Workspace › Grasp staff access", () => {
     document.body.innerHTML = "";
   });
 
-  it("shows the admin that staff can sign in, and ends it only once they confirm", async () => {
-    const { session, asked } = fakeGate({
-      open: true,
-      scope: "onboarding",
-      until,
-    });
+  it("lets the company's admin keep Grasp's staff out, says so, and leads to what staff did", async () => {
+    const { session, asked } = fakeSettings({ offered: true, on: true });
     await shown(session);
-    expect(text()).toContain("Onboarding only");
-
-    await press("End now");
-    await press("Cancel");
-    const afterCancel = [...asked];
-    await press("End now");
-    await press("End access");
-
-    expect({ afterCancel, asked }).toStrictEqual({
-      afterCancel: [],
-      asked: ["end"],
-    });
-    // Ended, the card goes: nobody from Grasp can sign in.
-    expect({
-      card: text().includes("Grasp staff access"),
-      end: button("End now"),
-    }).toStrictEqual({ card: false, end: undefined });
-  });
-
-  it("says why when core doesn't end staff access, and still shows it open", async () => {
-    const { session, asked } = fakeGate(
-      { open: true, scope: "full", until },
-      true
+    const before = text().includes(
+      "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
     );
-    await shown(session);
 
-    await press("End now");
-    await press("End access");
+    await flip();
 
+    const link = [...document.querySelectorAll("a")].find(
+      (each) => each.textContent === "See what Grasp staff did"
+    );
     expect({
+      before,
       asked,
-      reason: text().includes(
-        "Grasp's staff access could not be ended. Reference: req-42"
-      ),
-      stillOpen: text().includes("Full access"),
-    }).toStrictEqual({ asked: ["end"], reason: true, stillOpen: true });
-  });
-
-  it("shows nothing of staff access while no window is open", async () => {
-    const { session } = fakeGate(null);
-    await shown(session);
-
-    expect({
-      card: text().includes("Grasp staff access"),
-      end: button("End now"),
-    }).toStrictEqual({ card: false, end: undefined });
-  });
-
-  it("shows Grasp staff their own access, with no way to end it", async () => {
-    const { session } = fakeGate({ open: true, scope: "full", until });
-    await shown(session, false);
-
-    expect({
-      reach: text().includes("Full access"),
-      end: button("End now"),
-    }).toStrictEqual({ reach: true, end: undefined });
+      after: text().includes("Grasp's team can't sign in."),
+      checked: toggle()?.getAttribute("aria-checked"),
+      link: link?.getAttribute("href"),
+    }).toStrictEqual({
+      before: true,
+      asked: [{ on: false }],
+      after: true,
+      checked: "false",
+      link: "/settings/audit?staff=true",
+    });
   });
 });

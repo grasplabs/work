@@ -1118,7 +1118,7 @@ const restartLimitOf = (
 
 /** The brain as `personId` may read it now: what a step of thinking may name. */
 const brainOf = async (env: Env, personId: string) => {
-  const person = await memberOf(env.DB, personId);
+  const person = await memberOf(env, personId);
   if (person === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }

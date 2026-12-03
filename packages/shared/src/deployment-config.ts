@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import { relayedClientOf } from "./oauth-relay.ts";
-import { roleSchema } from "./roles.ts";
 import { loopbackHosts } from "./router.ts";
 
 // The deployment config vars the admin sets on core, as core parses them
@@ -55,13 +54,13 @@ const googleWorkspaceSchema = z.object({
  * when the schema's structure changes and this number doesn't (see there
  * for what it can't see).
  */
-export const coreConfigShape = 1;
+export const coreConfigShape = 2;
 
 /**
  * How people sign in to a deployment: the `SIGN_IN` var. Its shape is
  * {@link coreConfigShape}: an incompatible change bumps it. A compromised
- * admin session can't add a tenant, widen the domains or open staff
- * access. Without it nobody can sign in.
+ * admin session can't add a tenant or widen the domains. Without it
+ * nobody can sign in.
  *
  * It names at least one IdP for the client's people: its Entra tenant, its
  * Google Workspace, or both. One that names neither isn't a sign-in config
@@ -102,33 +101,12 @@ export const signInConfigSchema = z
     /** The client's Google Workspace, pinned by its primary domain (`hd`). */
     google: googleWorkspaceSchema.optional(),
     /**
-     * Grasp staff access, off unless the admin opens a window. While it is
-     * open, Grasp's admin may act here; and when it names Grasp's Google
-     * Workspace, its people sign in with Google, get `role` without joining
-     * the organization, and lose access when `until` passes. A window
-     * longer than {@link staffWindowMaxMs} is closed (`staffWindowOpen`).
+     * How Grasp's staff sign in here, with Google: through Grasp's OAuth
+     * app, the people of its Workspace (pinned by its primary domain,
+     * `hd`). Whether they may is the organization's own setting, not this
+     * config (core's staff-access.ts). Absent, nobody signs in as staff.
      */
-    staff: z
-      .object({
-        /**
-         * Grasp's own Google Workspace, whose people sign in as Grasp's
-         * staff with Google. Without it the window still lets Grasp's
-         * admin act here (its kickoff and commands, signed with this
-         * company's key), but nobody signs in as staff.
-         */
-        google: googleWorkspaceSchema.optional(),
-        role: roleSchema,
-        /**
-         * What they reach: everything their role allows (`full`), or the
-         * onboarding alone (`onboarding`: only its own `/rpc` namespaces,
-         * until 7 days after Grasp's go).
-         */
-        scope: z.enum(["full", "onboarding"]).default("full"),
-        /** When the admin opened the window. */
-        opened: z.iso.datetime({ offset: true }),
-        until: z.iso.datetime({ offset: true }),
-      })
-      .optional(),
+    staff: googleWorkspaceSchema.optional(),
   })
   .refine(({ entra, google }) => entra !== undefined || google !== undefined, {
     message: "An Entra tenant or a Google Workspace",
@@ -170,28 +148,6 @@ export const unreachableAdmins = ({
     const domain = emailDomainOf(email);
     return domain === undefined || !domains.includes(domain);
   });
-
-/** The longest a staff window may be. */
-export const staffWindowMaxMs = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * Whether the staff window is open at `now`: between `opened` and `until`,
- * and seven days long at most. A longer window counts as closed for its
- * whole length, never only once its end draws near: the admin opens short
- * windows, and a longer one is a mistake rather than a reason to let staff
- * in.
- */
-export const staffWindowOpen = (
-  config: SignInConfig | undefined,
-  now: number
-): boolean => {
-  if (config?.staff === undefined) {
-    return false;
-  }
-  const opened = Date.parse(config.staff.opened);
-  const until = Date.parse(config.staff.until);
-  return opened <= now && now < until && until - opened <= staffWindowMaxMs;
-};
 
 // Model roles (core's src/models.ts)
 

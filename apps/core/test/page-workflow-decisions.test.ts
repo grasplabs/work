@@ -1256,7 +1256,7 @@ describe(
       });
     });
 
-    it("ask removed members and staff nothing", async () => {
+    it("ask removed members nothing", async () => {
       const { fixture, opened, reviewer, runAsking, ask } =
         await decisionInbox();
       const open = await runAsking(fixture.app, opened);
@@ -1276,18 +1276,7 @@ describe(
           runId: of.runId,
           decisionId: of.decisionId,
         });
-      // An admin with Grasp's staff flag, and a member of the App.
-      const staff = { ...(await person("admin")), staff: true };
-      await env.DB.prepare(
-        "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"
-      )
-        .bind(fixture.app, staff.userId, fixture.owner.userId, Date.now())
-        .run();
-      const before = {
-        listed: await listed(reviewer),
-        staffListed: await listed(staff),
-        staffDetail: await detail(staff, open),
-      };
+      const before = { listed: await listed(reviewer) };
       // The reviewer, removed from the organization: asked nothing more.
       const removed = await env.DB.prepare(
         "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
@@ -1302,8 +1291,6 @@ describe(
         removedDetail: await detail(reviewer, open),
       }).toStrictEqual({
         listed: [open.decisionId],
-        staffListed: [],
-        staffDetail: "workflow.decision_unavailable",
         removedWritten: true,
         removedListed: [],
         removedDetail: "workflow.decision_unavailable",
@@ -1669,7 +1656,6 @@ describe(
           : snapshot;
       };
       const asked = await runAsking(app, opened);
-      const staff = { ...(await person("admin")), staff: true };
       // A control asked of it by the reviewer: refused, as for no run.
       const cancelled = await callPageFunction(
         env,
@@ -1681,7 +1667,6 @@ describe(
       const before = {
         reviewer: await shownTo(reviewer, asked.runId),
         outsider: await watched(outsider, asked.runId),
-        staff: await watched(staff, asked.runId),
         cancel: answerOf(cancelled.result),
       };
       // Each way a decision stops asking the reviewer: answered, closed at
@@ -1747,7 +1732,6 @@ describe(
         },
         // Not seen, as a run that doesn't exist: no snapshot at all.
         outsider: null,
-        staff: null,
         cancel: "workflow.run_unavailable",
         ending: null,
         answered: null,
@@ -1953,7 +1937,7 @@ describe(
       ).resolves.toBe("answered");
     });
 
-    it("say a run's decision wait is answerable only by whom it asks, never staff", async () => {
+    it("say a run's decision wait is answerable only by whom it asks", async () => {
       const { fixture, opened, reviewer, starter, outsider, runAsking } =
         await decisionInbox();
       const asked = await runAsking(fixture.app, opened);
@@ -1994,10 +1978,6 @@ describe(
         outsider: await respond({
           userId: outsider.userId,
         }),
-        staff: await respond({
-          userId: reviewer.userId,
-          staff: true,
-        }),
       };
       await env.DB.prepare(
         "UPDATE workflow_decisions SET status = 'approved' WHERE id = ?"
@@ -2014,7 +1994,6 @@ describe(
         reviewer: [true, undefined],
         starter: [false, undefined],
         outsider: [false, undefined],
-        staff: [false, undefined],
         answered: [false, undefined],
       });
     });

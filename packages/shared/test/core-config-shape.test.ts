@@ -37,6 +37,9 @@ import { sha256HexOfBytes } from "../src/encoding.ts";
 /** The digest of each shape, by its number: the schemas as core parses them (their JSON Schema as input). */
 const shapes: Readonly<Record<number, string>> = {
   1: "0da79381c94362de5549b49d12960e5d067eca63caeb24b2ff24ec4a962c706c",
+  // `SIGN_IN.staff` flat, `{ hostedDomain, clientId }`, the window gone:
+  // a core before parses no staff config without its `role` and times.
+  2: "0202ee4600db5830301ba5fcda8985b662f19e291bc139dcaeb873ffd27ff97e",
 };
 
 describe("the shape of the config a core must parse to let people in", () => {

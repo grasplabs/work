@@ -16,8 +16,6 @@ import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import type {
-  StaffWindow,
-  StaffWindowSetup,
   TeamsBot,
   SealedSecretName,
 } from "@grasp-os/shared/deployer/organizations";
@@ -49,7 +47,6 @@ import {
   NativeSelectOption,
 } from "@grasp-os/ui/components/native-select";
 import { Text } from "@grasp-os/ui/components/text";
-import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
@@ -58,8 +55,6 @@ import { thenRefresh } from "../use-action.ts";
 import { ChangeDialog } from "./change-dialog.tsx";
 import {
   applySettingsFn,
-  closeStaffWindowFn,
-  openStaffWindowFn,
   rotateSecretsFn,
   setSealedSecretFn,
   setSignInFn,
@@ -68,18 +63,12 @@ import {
   setChannelFn,
 } from "./deployer-acts.ts";
 import { fetchClientLive, fetchTeamsPackageFn } from "./deployer-reads.ts";
-import { formatTime } from "./format.ts";
 import { Actions, Facts, Failure, FormStack, Group } from "./setup-parts.tsx";
 import type { Fact } from "./setup-parts.tsx";
 import { SignInFields, signInOf, textOf } from "./sign-in-fields.tsx";
 import { useRolloutAction } from "./use-rollout-action.ts";
 import { useSettingsAction } from "./use-settings-action.ts";
 import { releaseName } from "./version.ts";
-
-const styles = stylex.create({
-  // As wide as its longest choice, beside its buttons.
-  days: { width: "8rem" },
-});
 
 /** Reads the page again after a change: whatever it shows, read anew. */
 export type Refresh = () => Promise<void>;
@@ -360,126 +349,6 @@ export const SignInChange = ({
         <Failure failure={failure} />
       </Actions>
     </FormStack>
-  );
-};
-
-/** What a staff window reaches, in words. */
-const scopeWords = (window: StaffWindow): string =>
-  window.scope === "onboarding"
-    ? "The onboarding only"
-    : "Everything an admin can";
-
-/** Whether the staff window is open, in words. */
-const openWords = (setup: StaffWindowSetup): string => {
-  if (setup.window === null) {
-    return "No";
-  }
-  return setup.open
-    ? `Until ${formatTime(new Date(setup.window.until))}`
-    : "No, it ended";
-};
-
-/**
- * Grasp's staff window on the company: opened from here for 1 to 7 days,
- * in the onboarding's scope, so staff can bring in its kickoff and steer
- * its onboarding; closed from here too. Either reaches its core once its
- * settings are applied.
- */
-export const StaffWindowChange = ({
-  clientId,
-  setup,
-  canChange,
-  configPending,
-  refresh,
-}: {
-  clientId: string;
-  setup: StaffWindowSetup;
-  canChange: boolean;
-  configPending: boolean;
-  refresh: Refresh;
-}) => {
-  const { busy, failure, run } = useSettingsAction();
-  const [days, setDays] = useState("7");
-  const { window } = setup;
-  return (
-    <>
-      <Facts
-        rows={[
-          { label: "Open", value: openWords(setup) },
-          ...(window === null
-            ? []
-            : [{ label: "Reaches", value: scopeWords(window) }]),
-          ...(window !== null && configPending
-            ? [
-                {
-                  label: "Live",
-                  value: "Once its settings are applied",
-                  attention: true,
-                },
-              ]
-            : []),
-        ]}
-      />
-      {canChange ? (
-        <Actions>
-          <NativeSelect
-            aria-label="How long"
-            disabled={busy}
-            onChange={(event) => {
-              setDays(event.currentTarget.value);
-            }}
-            size="sm"
-            style={styles.days}
-            value={days}
-          >
-            {["1", "2", "3", "7"].map((each) => (
-              <NativeSelectOption key={each} value={each}>
-                {each === "1" ? "1 day" : `${each} days`}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void run(
-                async () =>
-                  await thenRefresh(
-                    async () =>
-                      await openStaffWindowFn({
-                        data: { clientId, days: Number(days) },
-                      }),
-                    refresh
-                  )
-              );
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {setup.open ? "Open it again from now" : "Open a staff window"}
-          </Button>
-          {window === null ? null : (
-            <Button
-              disabled={busy}
-              onClick={() => {
-                void run(
-                  async () =>
-                    await thenRefresh(
-                      async () =>
-                        await closeStaffWindowFn({ data: { clientId } }),
-                      refresh
-                    )
-                );
-              }}
-              size="sm"
-              variant="outline"
-            >
-              Close it
-            </Button>
-          )}
-          <Failure failure={failure} />
-        </Actions>
-      ) : null}
-    </>
   );
 };
 

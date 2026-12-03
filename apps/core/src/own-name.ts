@@ -22,7 +22,7 @@ import { users } from "./db/core/schema.ts";
 /** Whether `userId` is a member who may act now (`activeMember`). */
 const stillMember = async (env: Env, userId: string): Promise<boolean> => {
   const row = await drizzle(env.DB).get<{ member: number }>(
-    sql`SELECT ${activeMember(userId)} AS member`
+    sql`SELECT ${activeMember(env, userId)} AS member`
   );
   return row.member === 1;
 };
@@ -53,7 +53,7 @@ export const setOwnName = async (
         and(
           eq(users.id, person.userId),
           ne(users.name, parsed.data),
-          activeMember(person.userId)
+          activeMember(env, person.userId)
         )
       )
       .returning({ id: users.id }),

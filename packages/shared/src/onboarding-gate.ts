@@ -109,26 +109,9 @@ export interface GateView {
    * taken back since may be given again without waiting to be ready.
    */
   openedAt: string | null;
-  /**
-   * Grasp's staff access, as the company's admin sees it: whether staff
-   * may come in now, what they reach, and until when; null when the
-   * admin opened no window.
-   */
-  staff: {
-    open: boolean;
-    scope: "full" | "onboarding";
-    /** ISO 8601. */
-    until: string;
-  } | null;
 }
 
 /** The gate over `/rpc`: read by the company's admin and staff, moved by staff only. */
 export interface OnboardingGateApi {
   view: () => Promise<GateView>;
-  /**
-   * Ends Grasp's staff access, as the company's admin (never staff): every
-   * staff session ends now, and the window the admin opened lets nobody
-   * in again.
-   */
-  endStaffAccess: () => Promise<GateView>;
 }

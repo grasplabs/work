@@ -9,9 +9,8 @@ import type { ListedConnection } from "../src/connect.ts";
 
 type Shown = Pick<ListedConnection, "source" | "scope" | "suite">;
 
-const member = { role: "user", staff: false };
-const admin = { role: "admin", staff: false };
-const staff = { role: "admin", staff: true };
+const member = { role: "user" };
+const admin = { role: "admin" };
 
 const suite: Shown = { source: "native", scope: "personal", suite: true };
 
@@ -38,12 +37,11 @@ describe("signing in again to a connection", () => {
     ]).toStrictEqual([false, false]);
   });
 
-  it("is a shared connection's for admins alone, and never Grasp staff's", () => {
+  it("is a shared connection's for admins alone", () => {
     const shared: Shown = { ...suite, scope: "shared" };
     expect([
       canSignInAgain(shared, true, member),
       canSignInAgain(shared, true, admin),
-      canSignInAgain(suite, true, staff),
-    ]).toStrictEqual([false, true, false]);
+    ]).toStrictEqual([false, true]);
   });
 });

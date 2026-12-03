@@ -544,7 +544,7 @@ describe("a chat followed on its own object", () => {
         expect(listedNow()).toStrictEqual([held.id]);
       }, carried);
       await object.decideHeldAppCall(
-        userId,
+        { userId, staff: false },
         "web",
         held.id,
         { confirm: false },

@@ -153,9 +153,8 @@ describe(
   "exports of the Brain over core's routes",
   { timeout: 120_000 },
   () => {
-    // Staff reach no client's workspace by signing in (they act only as an
-    // added user): unauthenticated here, as anyone not signed in.
-    it("lets only an admin, never staff or a member, start the company's export or a restore, and only from core's own site (threat 1)", async () => {
+    // Grasp's staff are admins here: they get what an admin gets.
+    it("lets only an admin, Grasp staff among them, never a member, start the company's export or a restore, and only from core's own site (threat 1)", async () => {
       const admin = await signedInWithRole(idp, "admin");
       const member = await signedInWithRole(idp, "user");
       const staff = await signedIn(idp, "grasp-staff", staffPerson());
@@ -167,13 +166,13 @@ describe(
 
       const statuses = await Promise.all([
         request(member.session, brainExportsPath, startCompany),
-        request(staff, brainExportsPath, startCompany),
         request("", brainExportsPath, startCompany),
         request(admin.session, brainExportsPath, {
           ...startCompany,
           site: "cross-site",
         }),
         request(member.session, brainRestorePath, restore),
+        // Staff's restore of an export no one made, as the admin's below.
         request(staff, brainRestorePath, restore),
         request(
           member.session,
@@ -185,7 +184,7 @@ describe(
       ]);
 
       expect(statuses.map(({ status }) => status)).toStrictEqual([
-        403, 401, 401, 403, 403, 401, 403, 409,
+        403, 401, 403, 403, 409, 403, 409,
       ]);
     });
 
@@ -366,6 +365,21 @@ describe(
         });
       }
     });
+
+    // Grasp's staff are admins here: they start the company's export and
+    // download it, as an admin does.
+    it("lets Grasp's staff start the company's export and download it, as an admin", async () => {
+      const staff = await signedIn(idp, "grasp-staff", staffPerson());
+      const started = await request(staff, brainExportsPath, {
+        method: "POST",
+      });
+      const { id } = startedSchema.parse(await started.json());
+      const files = await writtenFiles(staff, id);
+
+      expect({ status: started.status, files: files.length > 0 }).toStrictEqual(
+        { status: 200, files: true }
+      );
+    });
   }
 );
 
@@ -506,7 +520,8 @@ describe(
         marker: true,
         company: false,
         adminSees: null,
-        others: [404, 404, 404, 401, 401, 401, 403, 403],
+        // Staff as an admin: their own export (none), and not found.
+        others: [404, 404, 404, 200, 404, 401, 403, 403],
         actions: [
           "brain.export.asked",
           "brain.export.answered",

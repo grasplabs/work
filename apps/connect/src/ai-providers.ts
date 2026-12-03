@@ -240,11 +240,14 @@ const keyOf = (row: typeof aiProviderKeys.$inferSelect): AiProviderKey => ({
 
 /**
  * Who changes a key, as core names them: only ever a person, one of the
- * organization's own admins (core checks that); never staff or code.
+ * organization's own admins or Grasp staff (core checks that); never code.
  */
 const changerOf = (by: unknown): AuditActor => {
   const parsed = auditActorSchema.safeParse(by);
-  if (!parsed.success || parsed.data.type !== "person") {
+  if (
+    !parsed.success ||
+    (parsed.data.type !== "person" && parsed.data.type !== "staff")
+  ) {
     throw aiKeyErrors.create("ai_key.invalid");
   }
   return parsed.data;

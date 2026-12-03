@@ -52,7 +52,6 @@ import {
 import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { triggerWorkflowNoticed } from "./notifications.ts";
 import { revokedWith, triggerRequests } from "./permissions.ts";
-import { requireNotStaff } from "./sharing.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import { acceptedInput, pinned } from "./workflow-starts.ts";
 import {
@@ -76,7 +75,8 @@ import { quotaLimits } from "./workflows/quotas.ts";
 // - A trigger acting as the workflow's owner. Its starts act for the
 //   person bound when it was created (`principal_binding`): whoever created
 //   it, never the workflow's owner, and only while they are still in the
-//   organization.
+//   organization; one of Grasp's staff's, only while the organization
+//   lets staff in.
 // - A trigger starting a version nobody made live. A trigger names its
 //   workflow, never a version: each start is of the version live as it
 //   is admitted (workflow-starts.ts), so what is published is what every
@@ -101,8 +101,6 @@ import { quotaLimits } from "./workflows/quotas.ts";
 // - Disabling or deleting it under a start. Every start reads the trigger
 //   live and enabled in the statement that admits it, so one admitted
 //   after either never lands. Runs already started go on (spec 15.3).
-// - Grasp staff deciding what starts a client's workflow: they never
-//   create, change or delete a trigger.
 // - A schedule trigger starting what its workflow doesn't take: its input
 //   is literal JSON, checked against the live version's input schema when
 //   the trigger is created, and by every start against the version it
@@ -423,7 +421,9 @@ const creationRefusal = async (
  * admin grants it its event's read on its connection, which it asks for
  * beside it. A person has at most the quota limits'
  * `triggerResourcesPerPerson` live triggers (`workflow.trigger_limit`),
- * counted in the insert; the workflow must be live as it lands.
+ * counted in the insert; the workflow must be live as it lands. One a
+ * Grasp staff member adds runs as them while the organization lets staff
+ * in (each start checks it), its runs on record as staff.
  */
 export const createTriggerResource = async (
   env: Env,
@@ -431,7 +431,6 @@ export const createTriggerResource = async (
   input: unknown
 ): Promise<TriggerResource> => {
   requireBuilder(by);
-  requireNotStaff(by);
   const { kind, workflowId, config } = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     workflowTriggerCreateSchema,
@@ -544,15 +543,14 @@ export const createTriggerResource = async (
 };
 
 /**
- * The live trigger `id`, if `by` may act on it as `as` says, never Grasp
- * staff: to `manage` it (see it, disable or delete it), its owner, an
- * admin, or a builder of the workflow it starts, so no trigger keeps a
- * workflow's builders from stopping it; to `own` it (enable it again), its
- * owner alone, whose person it acts for,
- * and only while they still build the workflow, read now, as creating one
- * needs: an owner demoted or unshared can't undo a builder's disable.
- * Anyone else gets `workflow.trigger_unavailable`, as for one that
- * doesn't exist.
+ * The live trigger `id`, if `by` may act on it as `as` says: to `manage`
+ * it (see it, disable or delete it), its owner, an admin, or a builder of
+ * the workflow it starts, so no trigger keeps a workflow's builders from
+ * stopping it; to `own` it (enable it again), its owner alone, whose
+ * person it acts for, and only while they still build the workflow, read
+ * now, as creating one needs: an owner demoted or unshared can't undo a
+ * builder's disable. Anyone else gets `workflow.trigger_unavailable`, as
+ * for one that doesn't exist.
  */
 export const requireTriggerManager = async (
   env: Env,
@@ -560,7 +558,6 @@ export const requireTriggerManager = async (
   id: unknown,
   as: "manage" | "own" = "manage"
 ): Promise<TriggerResource> => {
-  requireNotStaff(by);
   const parsed = triggerIdSchema.safeParse(id);
   if (!parsed.success) {
     throw unavailable();
@@ -688,7 +685,7 @@ export const triggersFollowing = async (
       );
     }),
     ...[...told].map(([owner, triggerId]) =>
-      triggerWorkflowNoticed(db, {
+      triggerWorkflowNoticed(env, db, {
         triggerId,
         workflowId,
         personId: owner,
@@ -1141,17 +1138,16 @@ export const workflowTrigger = async (
 };
 
 /**
- * The live triggers that start workflow `workflowId`, for `by`, never Grasp
- * staff: every one for the organization's admins and the workflow's
- * builders, who may disable any of them; `by`'s own for anyone else, so
- * nobody learns of a trigger they may not manage.
+ * The live triggers that start workflow `workflowId`, for `by`: every one
+ * for the organization's admins and the workflow's builders, who may
+ * disable any of them; `by`'s own for anyone else, so nobody learns of a
+ * trigger they may not manage.
  */
 export const listWorkflowTriggers = async (
   env: Env,
   by: Acting,
   workflowId: unknown
 ): Promise<WorkflowTrigger[]> => {
-  requireNotStaff(by);
   const id = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     z.string().min(1).max(128),

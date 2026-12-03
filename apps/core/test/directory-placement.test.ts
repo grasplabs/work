@@ -323,7 +323,7 @@ describe("whom the directory leaves for an admin to place", () => {
     ).toStrictEqual({ [kim.userId]: [{ id: ops.id, kept: true }] });
   });
 
-  it("is the client's admins' alone: a member and Grasp staff are refused", async () => {
+  it("is for the client's admins, Grasp staff among them: a member is refused", async () => {
     await connectedDirectory(idp);
     const member = await signedInApi(idp, "user");
     const staff = await openRpc(
@@ -335,6 +335,6 @@ describe("whom the directory leaves for an admin to place", () => {
       staff: await outcome(
         staff.core.authenticate().members.directoryPlacement()
       ),
-    }).toStrictEqual({ member: "role.forbidden", staff: "role.forbidden" });
+    }).toStrictEqual({ member: "role.forbidden", staff: "ok" });
   });
 });

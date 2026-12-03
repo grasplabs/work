@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { EventInspector } from "./audit-event.tsx";
 import { LogRecords } from "./audit-log.tsx";
+import type { LogSearch } from "./log-search.ts";
 
 // The audit trail's events as an admin pages through them: 25 a page,
 // Newer and Older, Older reading core's next page only once this one needs
@@ -61,7 +62,7 @@ let root: Root | undefined;
 const directory = { people: new Map(), teams: new Map(), apps: new Map() };
 
 /** The events, and the details of the one opened, as the audit trail's page holds them. */
-const Events = ({ first }: { first: AuditPage }) => {
+const Events = ({ first, search }: { first: AuditPage; search: LogSearch }) => {
   const [open, setOpen] = useState<AuditRecord>();
   return (
     <>
@@ -69,7 +70,7 @@ const Events = ({ first }: { first: AuditPage }) => {
         directory={directory}
         first={first}
         onDetails={setOpen}
-        search={{}}
+        search={search}
       />
       {open === undefined ? null : (
         <EventInspector directory={directory} framed record={open} />
@@ -78,16 +79,21 @@ const Events = ({ first }: { first: AuditPage }) => {
   );
 };
 
+/** Each filter the page asked core to search with. */
+let filters: (AuditFilter | undefined)[] = [];
+
 /** The events, core's first page `first`, and its older pages from `older`. */
 const shown = async (
   first: AuditPage,
-  older: (before: number) => AuditPage
+  older: (before: number) => AuditPage,
+  search: LogSearch = {}
 ): Promise<number[]> => {
   const asked: number[] = [];
   const session = {
     audit: {
-      search: async (_filter?: AuditFilter, before?: number) => {
+      search: async (filter?: AuditFilter, before?: number) => {
         await Promise.resolve();
+        filters.push(filter);
         if (before !== undefined) {
           asked.push(before);
         }
@@ -102,7 +108,7 @@ const shown = async (
   };
   const router = createRouter({
     routeTree: createRootRoute({
-      component: () => <Events first={first} />,
+      component: () => <Events first={first} search={search} />,
     }),
     history: createMemoryHistory(),
     context: { core },
@@ -169,6 +175,18 @@ describe(LogRecords, () => {
     });
     root = undefined;
     document.body.innerHTML = "";
+    filters = [];
+  });
+
+  it('asks core for Grasp staff\'s events alone under "Only Grasp staff"', async () => {
+    await shown(
+      { records: records(100, 91), next: 91 },
+      () => ({ records: records(90, 81), next: null }),
+      { staff: true }
+    );
+    await press("Older");
+
+    expect(filters.map((filter) => filter?.actorType)).toContain("staff");
   });
 
   it("shows 25 events a page, reading core's next page only once Older needs it", async () => {

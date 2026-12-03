@@ -53,8 +53,7 @@ import type { SessionCheck } from "./session-check.ts";
 // as the signed-in person, from what they may read alone (brain-next.ts,
 // brain-memories.ts): what they may not read answers as what doesn't
 // exist. Reads aren't audited per read, as the Sources page's aren't;
-// every change is (brain-memories.ts). Like the rest of
-// the workspace it refuses a Grasp staff session.
+// every change is (brain-memories.ts).
 
 /** The fields of the Brain's cursors that hold a moment. */
 const momentFields = new Set(["at", "learned", "learnedAt"]);

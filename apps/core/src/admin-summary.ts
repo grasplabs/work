@@ -25,7 +25,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { snapshotOf } from "./admin-snapshot.ts";
 import { auditLog } from "./audit-log.ts";
 import { organizationId } from "./auth/auth.ts";
-import { signInConfig } from "./auth/config.ts";
 import { adminSigned } from "./console-signed.ts";
 import {
   agents,
@@ -34,8 +33,8 @@ import {
   workflowResources,
 } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
-import { staffAccessEnded } from "./onboarding/gate.ts";
 import { summaryOf } from "./onboarding/summary.ts";
+import { staffAccessOn } from "./staff-access.ts";
 import { activityOf } from "./workflows/activity.ts";
 import { everyRun } from "./workflows/run-view.ts";
 
@@ -60,7 +59,7 @@ import { everyRun } from "./workflows/run-view.ts";
 // No read is put in the audit log, as none of the onboarding summary's or
 // the AI status report's is: the answer holds no personal data, so there is
 // nothing about anyone for the company to see read. For the same reason it
-// is answered after the company ended Grasp's staff access, as those are,
+// is answered while the company keeps Grasp's staff out, as those are,
 // but then only with what running the service needs: where the onboarding
 // stands, what needs Grasp, and how its connections stand; how it uses
 // Grasp (`activity`, `asked`) is sent as null. The snapshot, which names
@@ -219,12 +218,9 @@ export const adminSummaryOf = async (
   at: Date
 ): Promise<AdminSummary> => {
   const now = at.toISOString();
-  // Once the company ended Grasp's staff access, only what running the
+  // While the company keeps Grasp's staff out, only what running the
   // service needs: how it uses Grasp isn't read at all.
-  const shared = !(await staffAccessEnded(
-    env,
-    signInConfig(env)?.staff?.opened
-  ));
+  const shared = await staffAccessOn(env);
   const [snapshot, activity] = await Promise.all([
     // Read as the admin reads it: what the admin's view is worked out from.
     (async () => adminSnapshotSchema.parse(await snapshotOf(env, now)))(),
@@ -256,6 +252,7 @@ export const adminSummaryOf = async (
     },
     needs: needsOf(snapshot),
     connectors: connectorsOf(snapshot.integrations),
+    staffAccess: shared ? "on" : "off",
     asked: shared ? snapshot.asked.length : null,
     activity,
   };

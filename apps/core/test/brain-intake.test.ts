@@ -50,8 +50,8 @@ import {
 // - What a record rests on lost, so deleting an interview can't find it.
 // - Someone else adding, or squatting on, the onboarding's own records.
 // - What someone said, approved or not, on their team's interviews'
-//   source: it has no transcript, for members and admins alike, and
-//   Grasp's staff read no brain at all.
+//   source: it has no transcript, for members, admins and Grasp's staff
+//   alike.
 
 const idp = mockIdp();
 
@@ -528,7 +528,7 @@ describe(
       });
     });
 
-    it("gives its interviews' source no transcript and no statement, for members and admins alike, and nothing to staff or anyone outside", async () => {
+    it("gives its interviews' source no transcript and no statement, for members, admins and Grasp's staff alike, and nothing to anyone outside", async () => {
       const store = onboardingStore(env);
       // Seven tell their own work, as a team needs to have claims.
       const ids = await sevenTeam();
@@ -552,15 +552,15 @@ describe(
       await answering([ticketsReply(ids)], async () => await store.drawNext());
       await intake(ids);
       // Nick (GRA-529): members and admins see only what five or more
-      // people said, put together, and staff only numbers. Nothing core
-      // holds is that yet, so the source has no turns for anyone: only how
-      // many people it rests on.
+      // people said, put together. Nothing core holds is that yet, so the
+      // source has no turns for anyone: only how many people it rests on.
       const member = await signedInApi(idp, "user");
       const admin = await signedInApi(idp, "admin");
       const { core: staffCore } = await openRpc(
         await signedIn(idp, "grasp-staff", staffPerson())
       );
       const staff = staffCore.authenticate();
+      await staff.whoami();
       const { core: nobodyCore } = await openRpc();
       const teamId = ids.team;
       const records = await kept(ids);
@@ -594,14 +594,14 @@ describe(
       };
       expect({
         said: said.length > 2,
-        // Staff read no brain at all (staff-scope.test.ts).
-        staff: await outcome(staff.brain.read()),
+        // Grasp's staff read what an admin reads.
+        staff: await shownTo(staff),
         admin: await shownTo(admin.api),
         member: await shownTo(member.api),
         nobody: await outcome(nobodyCore.authenticate().brain.read()),
       }).toStrictEqual({
         said: true,
-        staff: "role.forbidden",
+        staff: safe,
         admin: safe,
         member: safe,
         nobody: "auth.unauthenticated",

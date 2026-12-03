@@ -1009,7 +1009,7 @@ const ElsewhereItem = ({ frame }: { frame: Frame }) => {
 };
 
 /**
- * Someone else's change whose answer was lost, for the organization's own
+ * Someone else's change whose answer was lost, for the organization's
  * admin to follow up with them: what it was, for whom, where and when, and
  * its receipt, by which its trail is found in the audit log. Read only:
  * only that person can say what became of it, and only they see what was

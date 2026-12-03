@@ -3,18 +3,11 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { mockIdp } from "./idp.ts";
 import { signInConfig } from "./sign-in-config.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // The organization's name and time zone: everyone in it reads them, only
-// its own admins change them. These tests start from the ways it can fail:
-// someone other than an admin (Grasp staff included) changing them, a name
+// its admins change them. These tests start from the ways it can fail:
+// someone other than an admin changing them, a name
 // or time zone that breaks what shows them, a change that leaves no
 // record, and a record that carries the name.
 
@@ -61,17 +54,10 @@ describe("the organization", () => {
     });
   });
 
-  it("can't be changed by anyone but its own admins", async () => {
+  it("can't be changed by anyone but its admins", async () => {
     const builder = await signedInApi(idp, "builder");
     await expect(
       outcome(builder.api.organization.update({ name: "Mine now" }))
-    ).resolves.toBe("role.forbidden");
-
-    const staff = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(staff);
-    using api = core.authenticate();
-    await expect(
-      outcome(api.organization.update({ timeZone: "Europe/London" }))
     ).resolves.toBe("role.forbidden");
 
     await expect(builder.api.organization.get()).resolves.toMatchObject({

@@ -2352,7 +2352,7 @@ describe("chats", () => {
       waiting: await deletesOf(kept),
       confirmed: await outcome(
         own.decideHeldAppCall(
-          ann.userId,
+          { userId: ann.userId, staff: false },
           "web",
           held.id,
           { confirm: true, requestHash: held.requestHash },

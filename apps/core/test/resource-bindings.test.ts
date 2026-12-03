@@ -251,22 +251,14 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     });
   });
 
-  it("are approved by admins only, never staff or builders", async () => {
+  it("are approved by admins only, never builders", async () => {
     const sealed = await sealedApp(modelFiles());
-    const staff = { ...(await person("admin")), staff: true };
     const approval = writerApproval(sealed);
-    const refused = {
-      builder: await failure(
+    await expect(
+      failure(
         async () => await approveResourceBinding(env, sealed.owner, approval)
-      ),
-      staff: await failure(
-        async () => await approveResourceBinding(env, staff, approval)
-      ),
-    };
-    expect(refused).toStrictEqual({
-      builder: "role.forbidden",
-      staff: "role.forbidden",
-    });
+      )
+    ).resolves.toBe("role.forbidden");
   });
 
   it("bind only what the reviewed version declares, to what may serve it", async () => {

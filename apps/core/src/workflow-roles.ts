@@ -20,10 +20,11 @@ import { viaProjectSql } from "./project-sql.ts";
  * holding one.
  */
 export const workflowRoleSql = (
+  env: Pick<Env, "SIGN_IN">,
   person: string | SQLiteColumn,
   id: string | SQLiteColumn
-): SQL => sql`(${activeMember(person)}
-  AND (${activeMember(person, ["admin"])}
+): SQL => sql`(${activeMember(env, person)}
+  AND (${activeMember(env, person, ["admin"])}
     OR EXISTS (SELECT 1 FROM workflow_resources AS owned
       WHERE owned.id = ${id} AND owned.owner_id = ${person})
     OR EXISTS (SELECT 1 FROM workflow_resource_members AS shared

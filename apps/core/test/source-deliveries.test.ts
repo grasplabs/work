@@ -20,15 +20,7 @@ import { sweepSourceDeliveries } from "../src/workflows/source-deliveries.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
-import {
-  openRpc,
-  outcome,
-  routed,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { openRpc, outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import { publishOverRpc } from "./workflow-publishing.ts";
 
 // Event sources and the webhook triggers on them (event-sources.ts,
@@ -856,10 +848,6 @@ describe("what an event source received", () => {
     const read = await sources.delivery(source.id, listed?.id ?? "");
     const activity = await activityOf(sources, source.id);
     const theirs = builder.api.workflowResources.sources;
-    const staffRpc = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = staffRpc.core.authenticate().workflowResources.sources;
     const refused = {
       builderLists: await outcome(theirs.deliveries(source.id)),
       builderReads: await outcome(theirs.delivery(source.id, listed?.id ?? "")),
@@ -870,13 +858,6 @@ describe("what an event source received", () => {
       ),
       memberLists: await outcome(
         member.api.workflowResources.sources.deliveries(source.id)
-      ),
-      staffLists: await outcome(staff.deliveries(source.id)),
-      staffReads: await outcome(staff.delivery(source.id, listed?.id ?? "")),
-      staffRefusals: await outcome(staff.refusals(source.id)),
-      staffTriggers: await outcome(staff.triggers(source.id)),
-      staffTests: await outcome(
-        staff.sendTest(source.id, { type: "invoice.paid", data: {} })
       ),
     };
     const forBuilder = await activityOf(theirs, source.id);
@@ -938,11 +919,6 @@ describe("what an event source received", () => {
         builderTriggers: "role.forbidden",
         builderTests: "role.forbidden",
         memberLists: "role.forbidden",
-        staffLists: "role.forbidden",
-        staffReads: "role.forbidden",
-        staffRefusals: "role.forbidden",
-        staffTriggers: "role.forbidden",
-        staffTests: "role.forbidden",
       },
       forBuilder: null,
       audited: [{ delivery: listed?.id }],

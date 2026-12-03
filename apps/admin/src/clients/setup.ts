@@ -13,7 +13,6 @@ import type {
   ClientSetup,
   SetupSealedSecret,
   SetupWorker,
-  StaffWindowSetup,
 } from "@grasp-os/shared/deployer/organizations";
 import { eq } from "drizzle-orm";
 
@@ -26,7 +25,6 @@ import {
   clientSealedSecrets,
   clientWorkers,
 } from "../db/schema.ts";
-import { staffWindowOf } from "../deploy/core-config.ts";
 import { importedManifest } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import { bucketNames, databaseNames } from "../deploy/resources.ts";
@@ -34,7 +32,7 @@ import { getProvisioning } from "../provision/queries.ts";
 import { listReleases } from "../releases/queries.ts";
 import { clientProgressOf } from "../rollout/progress.ts";
 import { secretsBehindOf } from "../rollout/shared-secrets.ts";
-import { isConfigPending, targetReleaseOf } from "../rollout/targets.ts";
+import { targetReleaseOf } from "../rollout/targets.ts";
 import {
   isWindowOpen,
   nextWindowOpening,
@@ -157,25 +155,6 @@ const resourcesOf = async (
   };
 };
 
-/** Client `clientId`'s staff window, read now. */
-const staffWindowSetupOf = async (
-  db: AdminDatabase,
-  clientId: string
-): Promise<StaffWindowSetup> => {
-  const [row] = await db
-    .select({ staffWindow: clients.staffWindow })
-    .from(clients)
-    .where(eq(clients.id, clientId));
-  const window = staffWindowOf(row?.staffWindow ?? null);
-  const open = window !== null && Date.parse(window.until) > Date.now();
-  return {
-    window,
-    open,
-    live:
-      open && !(await isConfigPending(db, clientId, new Date(window.opened))),
-  };
-};
-
 /** Client `clientId`'s last deploy by the rollout pass. */
 const deployOf = async (
   db: AdminDatabase,
@@ -214,23 +193,15 @@ export const getClientSetup = async (
     })
     .from(clients)
     .where(eq(clients.id, clientId));
-  const [
-    settings,
-    sealedSecrets,
-    workers,
-    listed,
-    deploy,
-    history,
-    staffWindow,
-  ] = await Promise.all([
-    clientSettings(db, clientId),
-    sealedSecretsOf(db, clientId),
-    workersOf(db, clientId),
-    listReleases(db),
-    deployOf(db, clientId),
-    clientHistory(db, clientId),
-    staffWindowSetupOf(db, clientId),
-  ]);
+  const [settings, sealedSecrets, workers, listed, deploy, history] =
+    await Promise.all([
+      clientSettings(db, clientId),
+      sealedSecretsOf(db, clientId),
+      workersOf(db, clientId),
+      listReleases(db),
+      deployOf(db, clientId),
+      clientHistory(db, clientId),
+    ]);
   const target = await targetReleaseOf(db, clientId);
   // Core's release is the one its people meet.
   const runs =
@@ -253,7 +224,6 @@ export const getClientSetup = async (
         ? null
         : daysUntil(settings.teamsBot.secretExpiresOn, new Date()),
     configPending: settings?.configPending ?? false,
-    staffWindow,
     sealedSecrets,
     workers,
     resources: await resourcesOf(db, env.RELEASES, runs),

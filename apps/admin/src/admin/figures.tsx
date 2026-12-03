@@ -5,7 +5,7 @@
  */
 import { Stat } from "@grasp-os/ui/components/stat";
 
-/** A figure its source doesn't give: `missing` in its place ("Not shared", "Not read"), and why. */
+/** A figure its source doesn't give: `missing` in its place ("Staff access off", "Not read"), and why. */
 export const MissingFigure = ({
   label,
   missing,

@@ -35,10 +35,10 @@ type AgreementsRead = AdminSnapshot["agreements"];
 // has to be in place before its admins get in and its people get their
 // interview links, in order, each with how it stands and, where it is
 // Grasp's to do, the way to do it right there. Each of them has a page of
-// its own (the staff window under Setup, the agreements under Details,
-// the gate at the last step), which is why nobody found them in order.
+// its own (the sign-in under Setup, the agreements under Details, the
+// gate at the last step), which is why nobody found them in order.
 
-/** The way to the Setup's settings, where the staff window and the sign-in are. */
+/** The way to the Setup's settings, where the sign-in is. */
 const ToSettings = ({
   clientId,
   children,
@@ -87,9 +87,6 @@ const ActionOf = ({
 }) => {
   if (item.state !== "todo") {
     return null;
-  }
-  if (item.id === "window") {
-    return <ToSettings clientId={clientId}>Open it under Setup</ToSettings>;
   }
   if (item.id === "admin") {
     return <ToSettings clientId={clientId}>Name its admin</ToSettings>;

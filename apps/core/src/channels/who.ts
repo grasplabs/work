@@ -3,12 +3,12 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { activeMember } from "../auth/auth.ts";
 import {
   directoryProviderId,
   providerIds,
   signInConfig,
 } from "../auth/config.ts";
+import { memberMayAct } from "../auth/membership-sql.ts";
 import { accounts } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { entraDirectoryOf } from "../onboarding/directory.ts";
@@ -46,7 +46,7 @@ const teamsWriter = async (env: Env, oid: string): Promise<Writer> => {
   const [row] = await drizzle(env.DB)
     .select({
       userId: accounts.userId,
-      active: sql<number>`${activeMember(accounts.userId)}`,
+      active: sql<number>`${memberMayAct(accounts.userId)}`,
       signedIn: sql<number>`${signedIn}`,
     })
     .from(accounts)
@@ -56,7 +56,7 @@ const teamsWriter = async (env: Env, oid: string): Promise<Writer> => {
         inArray(accounts.providerId, [providerIds.entra, directoryProviderId])
       )
     )
-    .orderBy(sql`${activeMember(accounts.userId)} DESC`, sql`${signedIn} DESC`)
+    .orderBy(sql`${memberMayAct(accounts.userId)} DESC`, sql`${signedIn} DESC`)
     .limit(1);
   if (row === undefined) {
     return { kind: "unknown" };
@@ -136,7 +136,7 @@ export const teamsMembers = async (
       and(
         inList(accounts.oid, oids),
         eq(accounts.providerId, providerIds.entra),
-        activeMember(accounts.userId)
+        memberMayAct(accounts.userId)
       )
     );
   return new Map(

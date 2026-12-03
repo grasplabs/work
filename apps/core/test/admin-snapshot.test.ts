@@ -12,7 +12,7 @@ import { onboardingSummaryPurpose } from "@grasp-os/shared/onboarding-summary";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
@@ -25,10 +25,11 @@ import {
   crmWorkflow,
 } from "./hubspot-workflow.ts";
 import { mockIdp } from "./idp.ts";
-import { acmeTenant, signInConfig } from "./sign-in-config.ts";
+import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
   coreOrigin,
+  keepStaffOut,
   openRpc,
   routed,
   signedIn,
@@ -36,7 +37,6 @@ import {
   signedInWithRole,
   staffPerson,
   unique,
-  withSignIn,
 } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
@@ -54,7 +54,7 @@ import { adminCallSecret } from "./test-env.ts";
 // - A read the company can't see in its audit log, or one served when the
 //   log can't take it.
 // - What someone said in their interview reaching the admin.
-// - Grasp reading on after the company's admin ended its staff access.
+// - Grasp reading on while the company's admins keep its staff out.
 
 const idp = mockIdp();
 
@@ -326,17 +326,11 @@ describe("who reads the admin snapshot", () => {
   });
 });
 
-describe("the admin snapshot once the company ended Grasp's staff access", () => {
-  afterEach(async () => {
-    await env.DB.prepare(
-      "UPDATE onboarding_gate SET staff_ended_at = NULL"
-    ).run();
-  });
-
-  it("is refused, and read again only through a staff window the console opens afterwards", async () => {
+describe("the admin snapshot while the company keeps Grasp's staff out", () => {
+  it("is refused, nobody's read on record, and answered again once it lets them in", async () => {
     await running();
     const { api: admin } = await signedInApi(idp, "admin");
-    await admin.onboardingGate.endStaffAccess();
+    await keepStaffOut(admin);
 
     const responses: Response[] = [];
     const events = await auditedDuring(async () => {
@@ -344,48 +338,16 @@ describe("the admin snapshot once the company ended Grasp's staff access", () =>
     });
     const [refused] = responses;
     const text = (await refused?.text()) ?? "";
-    // A window the admin opens a moment after the company said stop:
-    // after the end, and not in the future.
-    await scheduler.wait(5);
-    const later = withSignIn({
-      staff: { ...signInConfig.staff, opened: new Date().toISOString() },
-    });
-    const reopened = await askAsConsole(later);
-    await reopened.text();
+    await admin.orgSettings.updateStaffAccess({ on: true });
+    const again = await askAsConsole();
+    await again.text();
 
     expect({
       status: refused?.status,
       named: text.includes("Lea"),
       reads: snapshotReads(events),
-      reopened: reopened.status,
-    }).toStrictEqual({ status: 403, named: false, reads: [], reopened: 200 });
-  });
-
-  it("stays refused with no staff window at all, or one opened the moment it ended", async () => {
-    await running();
-    const { api: admin } = await signedInApi(idp, "admin");
-    await admin.onboardingGate.endStaffAccess();
-    const ended = await env.DB.prepare(
-      "SELECT staff_ended_at AS ended FROM onboarding_gate"
-    ).first<{ ended: number }>();
-    const noWindow = withSignIn({ staff: undefined });
-    const atTheEnd = withSignIn({
-      staff: {
-        ...signInConfig.staff,
-        opened: new Date(ended?.ended ?? 0).toISOString(),
-      },
-    });
-
-    const responses = await Promise.all([
-      askAsConsole(noWindow),
-      askAsConsole(atTheEnd),
-    ]);
-    await Promise.all(responses.map(async (each) => await each.text()));
-
-    expect({
-      ended: typeof ended?.ended,
-      statuses: responses.map(({ status }) => status),
-    }).toStrictEqual({ ended: "number", statuses: [403, 403] });
+      again: again.status,
+    }).toStrictEqual({ status: 403, named: false, reads: [], again: 200 });
   });
 });
 

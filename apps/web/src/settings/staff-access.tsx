@@ -1,166 +1,71 @@
-import type { GateView } from "@grasp-os/shared/onboarding-gate";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@grasp-os/ui/components/alert-dialog";
-import { Badge } from "@grasp-os/ui/components/badge";
+import type { StaffAccessView } from "@grasp-os/shared/org-settings";
 import { Button } from "@grasp-os/ui/components/button";
 import { FieldGroup } from "@grasp-os/ui/components/field";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@grasp-os/ui/components/input-group";
+import { Switch } from "@grasp-os/ui/components/switch";
 import { useLingui } from "@lingui/react/macro";
-import { useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { Link, useRouter } from "@tanstack/react-router";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import { formatDateTime } from "../format.ts";
-import { useCore } from "../use-core.ts";
-import { useHeldDialog } from "../workflows/held-dialog.ts";
-import { RowAlert, SettingRow, SettingsGroup } from "./section.tsx";
-import { controlStyles } from "./styles.ts";
+import { ErrorText } from "../error-text.tsx";
+import { useCoreAction } from "../use-core-action.ts";
+import { SettingRow, SettingsGroup } from "./section.tsx";
 
-// Settings › Workspace › Grasp staff access, for the company's admins,
-// only while Grasp's staff may sign in: what they reach and until when, as
-// core's onboarding gate tells it (`onboardingGate.view().staff`), and a
-// way to end it now, in the card's header. Closed, there is no card. Ending it signs every staff member out at once,
-// and the window the admin opened lets nobody in again; only a new window
-// does. Core takes it only from the company's own admins, never from staff
-// (who see the section but no button), and records it in the audit log.
+// Settings › Workspace › Grasp staff access, for the company's admins:
+// whether Grasp's staff may sign in (core's staff-access.ts), on until an
+// admin turns it off, and the way to what they did, the audit log with
+// only their events. Turning it off signs every staff member out at once.
+// Only the company's own admins change it, never Grasp staff, who see it
+// as it is. No card where Grasp's staff can't get in at all (on its own
+// premises, without staff sign-in).
 
-/**
- * Ends staff access now, once the admin confirms: when it fails, the
- * dialog stays open and says so, and `onFailure` hears core's reason.
- */
-const EndStaffAccess = ({
-  onFailure,
-}: {
-  onFailure: (reason?: string) => void;
-}) => {
-  const { t } = useLingui();
-  const core = useCore();
-  const router = useRouter();
-  const dialog = useHeldDialog();
-  const end = async (): Promise<void> => {
-    onFailure();
-    try {
-      await changeThenRefresh(
-        async () =>
-          await core.withSession(
-            async (session) => await session.onboardingGate.endStaffAccess()
-          ),
-        async () => {
-          await router.invalidate({ sync: true });
-        }
-      );
-    } catch (error) {
-      // Core's reason, with its reference to quote.
-      onFailure(changeFailureText(error));
-      throw error;
-    }
-  };
-  return (
-    <AlertDialog onOpenChange={dialog.handleOpenChange} open={dialog.open}>
-      <AlertDialogTrigger asChild>
-        <Button size="sm" variant="outline">
-          {t`End now`}
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t`End Grasp staff access now?`}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t`Everyone from Grasp is signed out at once, and nobody from Grasp can sign in again until a new window is opened.`}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel />
-          <Button
-            agentConfirm={t`Signs everyone from Grasp out of this workspace`}
-            errorText={t`Not ended`}
-            loadingText={t`Ending access`}
-            onClick={async () => {
-              await dialog.hold(end);
-            }}
-            variant="destructive"
-          >
-            {t`End access`}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-};
-
-/**
- * Grasp's staff access, as core answered the admin: a card only while a
- * window is open, saying until when and what staff reach, with the way to
- * end it now. While none is open, nothing: nobody from Grasp can sign in.
- */
+/** Grasp's staff access, as core answered an admin; `editable` for the company's own admins. */
 export const StaffAccessSection = ({
-  staff,
+  access,
   editable,
 }: {
-  staff: GateView["staff"];
-  /** The company's own admin, not Grasp staff: they may end it. */
+  access: StaffAccessView;
   editable: boolean;
 }) => {
   const { t } = useLingui();
-  const [failure, setFailure] = useState<string>();
-  if (staff?.open !== true) {
+  const router = useRouter();
+  const { busy, failure, run } = useCoreAction();
+  if (!access.offered) {
     return null;
   }
-  const until = formatDateTime(staff.until);
   return (
     <SettingsGroup
-      {...(editable
-        ? { actions: <EndStaffAccess onFailure={setFailure} /> }
-        : {})}
+      actions={
+        <Button asChild size="sm" variant="outline">
+          <Link search={{ staff: true }} to="/settings/audit">
+            {t`See what Grasp staff did`}
+          </Link>
+        </Button>
+      }
       flush
       title={t`Grasp staff access`}
     >
       <FieldGroup>
-        {failure === undefined ? null : (
-          <RowAlert variant="destructive">{failure}</RowAlert>
-        )}
-        {/* Until when, in a field that only reads, with what staff reach at its end. */}
         <SettingRow
-          help={t`Grasp's team can help here until then`}
-          label={t`Open until`}
+          help={
+            access.on
+              ? t`Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log.`
+              : t`Grasp's team can't sign in.`
+          }
+          label={t`Let Grasp staff sign in`}
         >
-          <InputGroup size="sm" style={controlStyles.fill}>
-            <InputGroupInput readOnly value={until} />
-            <InputGroupAddon align="inline-end">
-              {staff.scope === "onboarding" ? (
-                <Badge
-                  tooltip={t`They reach the onboarding alone, and lose access 7 days after Grasp's go.`}
-                  size="sm"
-                  variant="warning"
-                >
-                  {t`Onboarding only`}
-                </Badge>
-              ) : (
-                <Badge
-                  tooltip={t`They can do everything their role allows in the whole workspace, not only the onboarding.`}
-                  size="sm"
-                  variant="warning"
-                >
-                  {t`Full access`}
-                </Badge>
-              )}
-            </InputGroupAddon>
-          </InputGroup>
+          <Switch
+            aria-label={t`Let Grasp staff sign in`}
+            checked={access.on}
+            disabled={!editable || busy}
+            onCheckedChange={(on) => {
+              void run(async (session) => {
+                await session.orgSettings.updateStaffAccess({ on });
+                await router.invalidate({ sync: true });
+              });
+            }}
+          />
         </SettingRow>
       </FieldGroup>
+      <ErrorText>{failure}</ErrorText>
     </SettingsGroup>
   );
 };

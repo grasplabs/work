@@ -8,7 +8,7 @@ import type {
   HttpConnectionInput,
   HttpMethod,
 } from "@grasp-os/shared/http-connections";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import {
@@ -90,11 +90,10 @@ import { useChange } from "./use-change.ts";
 // https origin, the methods and path prefixes it allows, and a credential
 // connect keeps sealed. Listed apart from the catalog's apps, as connect
 // lists them (`connections.list`, with `http`): never the credential, only
-// the header it goes in. An admin who isn't Grasp staff approves one
-// (`connections.createHttp`), revokes one (`connections.disconnect`,
-// after asking) and chooses who may use it (connection-audience.tsx,
-// GRA-2322), under its row: until then nobody may, and no App holding it
-// can be shared. Core and connect decide all of it again. A connection is
+// the header it goes in. An admin approves one (`connections.createHttp`),
+// revokes one (`connections.disconnect`, after asking) and chooses who may
+// use it (connection-audience.tsx, GRA-2322), under its row: until then
+// nobody may, and no App holding it can be shared. Core and connect decide all of it again. A connection is
 // never edited, by design: another origin, scope or credential is another
 // connection, so a grant always covers exactly what an admin approved.
 
@@ -582,8 +581,8 @@ export const HttpConnections = ({
   search: string | undefined;
 }) => {
   const { t } = useLingui();
-  // Admins approve and revoke HTTP connections, never Grasp staff.
-  const manages = isMemberAdmin(identity);
+  // Admins approve and revoke HTTP connections.
+  const manages = isAdmin(identity.role);
   const shown =
     connections === undefined
       ? []

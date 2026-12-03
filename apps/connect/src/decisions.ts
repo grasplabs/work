@@ -63,7 +63,6 @@ const decides = (
     call.origin !== null &&
     claims.decision !== undefined &&
     canonicalJson(claims.decision) === canonicalJson(decision) &&
-    !person.staff &&
     authority.onBehalfOf === person.userId &&
     authority.onBehalfOf === call.onBehalfOf &&
     authority.subject.type === call.subjectType &&

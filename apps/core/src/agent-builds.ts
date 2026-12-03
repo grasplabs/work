@@ -1080,7 +1080,7 @@ export const turnCheck = async (
       kind === "app" ? [id] : []
     );
     const person =
-      written.length === 0 ? undefined : await memberOf(env.DB, scope.personId);
+      written.length === 0 ? undefined : await memberOf(env, scope.personId);
     if (person === undefined) {
       return undefined;
     }

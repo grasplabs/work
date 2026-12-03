@@ -16,12 +16,11 @@ import type { OpportunityMap } from "@grasp-os/shared/opportunity-map";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
-import { staffLetIn } from "../admin-kickoff.ts";
-import { signInConfig } from "../auth/config.ts";
 import { organizationName } from "../brain-rpc.ts";
 import { models } from "../models.ts";
 import { listOpportunities } from "../opportunities.ts";
 import { platformAi } from "../platform-ai.ts";
+import { staffAccessOn } from "../staff-access.ts";
 import { privateProblems } from "./opportunity-map-checks.ts";
 import type { MapInput, PlacedText } from "./opportunity-map-checks.ts";
 import {
@@ -753,26 +752,21 @@ export const makeOpportunityDeck = async (
 
 /**
  * The staff member `email` as Grasp's staff are in a staff session here
- * (auth/identity.ts), reaching the onboarding alone, in the role the
- * company's sign-in config gives them; none while the company keeps
- * Grasp's staff out.
+ * (auth/identity.ts): an admin in no team; none while the company keeps
+ * Grasp's staff out (staff-access.ts).
  */
-const staffOf = async (env: Env, email: string): Promise<Identity | null> => {
-  const config = signInConfig(env);
-  if (!(config?.staff && (await staffLetIn(env)))) {
-    return null;
-  }
-  return {
-    userId: `console:${email}`,
-    email,
-    name: email,
-    role: config.staff.role,
-    teams: [],
-    staff: true,
-    onboardingOnly: true,
-    expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-  };
-};
+const staffOf = async (env: Env, email: string): Promise<Identity | null> =>
+  (await staffAccessOn(env))
+    ? {
+        userId: `console:${email}`,
+        email,
+        name: email,
+        role: "admin",
+        teams: [],
+        staff: true,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      }
+    : null;
 
 /**
  * What a deck would be made from now for the staff member `email`
@@ -798,8 +792,7 @@ export const deckSourcesFor = async (
 /**
  * How the onboarding's alarm puts the deck together for the staff member
  * who asked from the admin (`email`): as Grasp's staff are in a staff
- * session here (auth/identity.ts), reaching the onboarding alone, in the
- * role the company's sign-in config gives them. Held back when the
+ * session here (auth/identity.ts), an admin in no team. Held back when the
  * company keeps Grasp's staff out now.
  */
 export const deckMakerOf =

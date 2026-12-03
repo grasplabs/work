@@ -2119,6 +2119,10 @@ msgstr "Une exécution de la version {version} a démarré pour vous"
 msgid "A schedule"
 msgstr "Une planification"
 
+#: src/error-words.ts
+msgid "A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff."
+msgstr "Un horaire agit au nom de la personne qu’il désigne : choisissez quelqu’un de cette organisation, pas un membre de l’équipe de Grasp."
+
 #: src/connections/http-connections.tsx
 msgid "A secret in a header"
 msgstr "Un secret dans un en-tête"
@@ -4577,6 +4581,10 @@ msgstr "A modifié ce qu’une connexion surveille"
 #: src/activity/audit-words.ts
 msgid "Changed whether an App's data goes to code outside Grasp"
 msgstr "A modifié si les données d’une application vont à du code hors de Grasp"
+
+#: src/activity/audit-words.ts
+msgid "Changed whether Grasp staff may sign in"
+msgstr "A modifié si le personnel de Grasp peut se connecter"
 
 #: src/activity/audit-words.ts
 msgid "Changed which connectors are offered"
@@ -7079,18 +7087,6 @@ msgstr "Employeur"
 msgid "Empty"
 msgstr "Vide"
 
-#: src/settings/staff-access.tsx
-msgid "End access"
-msgstr "Mettre fin à l'accès"
-
-#: src/settings/staff-access.tsx
-msgid "End Grasp staff access now?"
-msgstr "Mettre fin maintenant à l'accès du personnel de Grasp ?"
-
-#: src/settings/staff-access.tsx
-msgid "End now"
-msgstr "Terminer maintenant"
-
 #: src/workflows/resource-runs.tsx
 msgid "Ended"
 msgstr "Terminé"
@@ -7098,14 +7094,6 @@ msgstr "Terminé"
 #: src/activity/audit-words.ts
 msgid "Ended a held write to an App nobody confirmed within a day"
 msgstr "A mis fin à une modification retenue dans une application que personne n’a confirmée en un jour"
-
-#: src/activity/audit-words.ts
-msgid "Ended Grasp staff's access"
-msgstr "A mis fin à l’accès du personnel de Grasp"
-
-#: src/settings/staff-access.tsx
-msgid "Ending access"
-msgstr "Fin de l'accès en cours"
 
 #: src/workflows/workflow-diagram.tsx
 msgid "Ends the workflow"
@@ -7472,10 +7460,6 @@ msgstr "Tous les autres reçoivent leur propre lien dès que leur responsable m�
 #: src/onboarding/leads-step.tsx
 msgid "Everyone found"
 msgstr "Toutes les personnes trouvées"
-
-#: src/settings/staff-access.tsx
-msgid "Everyone from Grasp is signed out at once, and nobody from Grasp can sign in again until a new window is opened."
-msgstr "Toutes les personnes de Grasp sont déconnectées immédiatement, et personne de Grasp ne peut se reconnecter avant l'ouverture d'une nouvelle période."
 
 #. placeholder {0}: team.name
 #: src/onboarding/leads-step.tsx
@@ -8298,10 +8282,6 @@ msgstr "De votre entretien, version {version}"
 msgid "Fuji"
 msgstr "Fuji"
 
-#: src/settings/staff-access.tsx
-msgid "Full access"
-msgstr "Accès complet"
-
 #: src/frame/panels/head.tsx
 msgid "Full screen"
 msgstr "Plein écran"
@@ -8903,18 +8883,9 @@ msgstr "Équipe Grasp"
 msgid "Grasp staff access"
 msgstr "Accès du personnel de Grasp"
 
-#: src/connections/integration-facts.ts
-#: src/routes/_shell.connectors.index.tsx
-msgid "Grasp staff can't connect accounts or change what is offered here: that is for the organization's own people."
-msgstr "L’équipe Grasp ne peut pas connecter de comptes ni modifier ce qui est proposé ici : cela revient aux membres de l’organisation."
-
 #: src/activity/audit-words.ts
 msgid "Grasp staff signed in"
 msgstr "Le personnel de Grasp s’est connecté"
-
-#: src/routes/staff.tsx
-msgid "Grasp staff work from the admin dashboard"
-msgstr "L’équipe de Grasp travaille depuis le tableau de bord d’administration"
 
 #: src/apps/app-webhooks.tsx
 msgid "Grasp stops sending the App's events there. Its secret can't be used again."
@@ -8977,8 +8948,12 @@ msgid "Grasp's safety check for code packages is behind, so nothing can be added
 msgstr "La vérification de sécurité des paquets de code de Grasp a du retard : rien ne peut être ajouté pour le moment. Réessayez plus tard."
 
 #: src/settings/staff-access.tsx
-msgid "Grasp's team can help here until then"
-msgstr "L'équipe de Grasp peut aider ici jusque-là"
+msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
+msgstr "L’équipe de Grasp peut se connecter en tant qu’administrateur pour vous aider à la configuration et au support. Tout ce qu’elle fait figure dans votre journal d’audit."
+
+#: src/settings/staff-access.tsx
+msgid "Grasp's team can't sign in."
+msgstr "L’équipe de Grasp ne peut pas se connecter."
 
 #: src/interview/rating.tsx
 msgid "Great"
@@ -9796,6 +9771,10 @@ msgstr "Cela ne change aucun enregistrement de l’App."
 msgid "It changes the App's data: see What changes."
 msgstr "Il modifie les données de l’App : voir Ce qui change."
 
+#: src/agents/agent-page.tsx
+msgid "It couldn't be read. Load the page again."
+msgstr "Impossible de le lire. Rechargez la page."
+
 #: src/settings/ai-providers.tsx
 msgid "It didn't answer."
 msgstr "Il n’a pas répondu."
@@ -10041,10 +10020,6 @@ msgstr "Son accès a expiré. Un admin doit proposer à nouveau ce connecteur av
 #: src/connections/connection-list.tsx
 msgid "Its access ran out. An admin of your organization can reconnect it."
 msgstr "Son accès a expiré. Un admin de votre organisation peut la reconnecter."
-
-#: src/connections/connection-list.tsx
-msgid "Its access ran out. Grasp staff can't reconnect it: an admin of the organization can."
-msgstr "Son accès a expiré. L’équipe Grasp ne peut pas la reconnecter : un admin de l’organisation le peut."
 
 #: src/connections/connect-dialog.tsx
 msgid "Its access ran out. Sign in again to keep it working."
@@ -10586,6 +10561,10 @@ msgstr "A autorisé les données d'une application à aller vers un webhook"
 #: src/activity/audit-words.ts
 msgid "Let an erased member's old address in again"
 msgstr "A réadmis l'ancienne adresse d'un membre effacé"
+
+#: src/settings/staff-access.tsx
+msgid "Let Grasp staff sign in"
+msgstr "Autoriser le personnel de Grasp à se connecter"
 
 #: src/connections/connector-tools.tsx
 msgid "Let Grasp use {name}"
@@ -12610,10 +12589,6 @@ msgstr "À faire"
 msgid "Not drawn yet"
 msgstr "Pas encore cartographié"
 
-#: src/settings/staff-access.tsx
-msgid "Not ended"
-msgstr "Non terminé"
-
 #: src/apps/resource-bindings.tsx
 msgid "Not every choice could be checked, and none of those checked can serve it. Reload the page to check again."
 msgstr "Tous les choix n'ont pas pu être vérifiés, et aucun de ceux vérifiés ne peut la servir. Rechargez la page pour vérifier à nouveau."
@@ -13302,10 +13277,6 @@ msgstr "Accueillir une nouvelle recrue : ordinateur, comptes et un plan pour la 
 msgid "Onboarding interview"
 msgstr "Entretien d’intégration"
 
-#: src/settings/staff-access.tsx
-msgid "Onboarding only"
-msgstr "Onboarding uniquement"
-
 #: src/onboarding/plan-story.tsx
 msgid "Once Grasp’s team has planned the day with you, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
 msgstr "Dès que l’équipe Grasp aura fixé le jour avec vous, les responsables d’équipe commencent. Ils reçoivent un lien pour un court échange avec moi sur leur journée, les outils qu’ils utilisent et où passe leur temps."
@@ -13386,6 +13357,10 @@ msgstr "Seuls les créateurs voient ceci."
 msgid "Only for a server that doesn't register Grasp itself: the client its vendor issued for Grasp."
 msgstr "Seulement pour un serveur qui n’enregistre pas Grasp lui-même : le client que son éditeur a émis pour Grasp."
 
+#: src/activity/audit-log.tsx
+msgid "Only Grasp staff"
+msgstr "Uniquement le personnel de Grasp"
+
 #: src/workflows/workflow-diagram.tsx
 msgid "Only if its condition holds"
 msgstr "Seulement si sa condition s'applique"
@@ -13422,10 +13397,6 @@ msgstr "Seulement les créateurs de l’App"
 #: src/error-words.ts
 msgid "Only the App's owner or an admin can remove this App."
 msgstr "Seul le propriétaire de l’application ou un administrateur peut la supprimer."
-
-#: src/agents/agent-page.tsx
-msgid "Only the company's own admins see it. If that is you, load the page again."
-msgstr "Seuls les administrateurs de l'entreprise le voient. Si c'est vous, rechargez la page."
 
 #: src/workflows/resource-runs.tsx
 #: src/workflows/workflow-page.tsx
@@ -13666,10 +13637,6 @@ msgstr "Ouvrir l'exécution"
 #: src/connections/connection-audience.tsx
 msgid "Open to"
 msgstr "Ouverte à"
-
-#: src/settings/staff-access.tsx
-msgid "Open until"
-msgstr "Ouvert jusqu’au"
 
 #: src/inbox/decision-confirmation.tsx
 msgctxt "until when a decision can be answered"
@@ -16387,6 +16354,10 @@ msgstr "Le voir dans le cerveau"
 msgid "See this version"
 msgstr "Voir cette version"
 
+#: src/settings/staff-access.tsx
+msgid "See what Grasp staff did"
+msgstr "Voir ce qu’a fait le personnel de Grasp"
+
 #: src/workflows/workflow-flow.tsx
 msgid "See what starts it"
 msgstr "Voir ce qui le lance"
@@ -17035,7 +17006,6 @@ msgstr "Connectez-vous avec votre compte professionnel pour ouvrir votre entreti
 #: src/routes/_shell.settings.security.tsx
 #: src/routes/guest.tsx
 #: src/routes/interview.tsx
-#: src/routes/staff.tsx
 msgid "Sign out"
 msgstr "Déconnecter"
 
@@ -17109,10 +17079,6 @@ msgstr "A déconnecté un appareil"
 msgctxt "kind of app"
 msgid "Signing"
 msgstr "Signature électronique"
-
-#: src/settings/staff-access.tsx
-msgid "Signs everyone from Grasp out of this workspace"
-msgstr "Déconnecte toutes les personnes de Grasp de cet espace de travail"
 
 #: src/routes/_shell.settings.members.tsx
 msgid "Since"
@@ -17496,10 +17462,6 @@ msgstr "Repère les prospects devenus silencieux et rédige une relance."
 #: src/frame/ui-words.tsx
 msgid "Stack frames"
 msgstr "Cadres de pile"
-
-#: src/sign-in-errors.ts
-msgid "Staff access to this organization isn't open."
-msgstr "L’accès de l’équipe à cette organisation n’est pas ouvert."
 
 #: src/brain/brain.ts
 msgid "Stakeholder changed to the {role}"
@@ -19369,10 +19331,6 @@ msgstr "Ils sont déconnectés partout et ne peuvent plus se reconnecter."
 msgid "They are signed out everywhere, their personal connections are disconnected, and they cannot sign in again."
 msgstr "La personne est déconnectée partout, ses connexions personnelles sont coupées et elle ne peut plus se connecter."
 
-#: src/settings/staff-access.tsx
-msgid "They can do everything their role allows in the whole workspace, not only the onboarding."
-msgstr "Ils peuvent faire tout ce que leur rôle permet dans tout l’espace de travail, pas seulement l’onboarding."
-
 #: src/agents/agents-off.tsx
 msgid "They don't answer in chats or Teams for now. You can still set them up and change them here."
 msgstr "Pour l’instant, ils ne répondent ni dans les chats ni dans Teams. Vous pouvez quand même les configurer et les modifier ici."
@@ -19384,10 +19342,6 @@ msgstr "Elles disparaissent, pour tous ceux qui le construisent. Son historique 
 #: src/projects/project-people.tsx
 msgid "They lose access to what is shared with everyone in the project, unless it is also shared with them another way. Their open pages of it stop within seconds."
 msgstr "Ils perdent l'accès à ce qui est partagé avec tout le projet, sauf si c'est aussi partagé avec eux autrement. Leurs pages ouvertes s'arrêtent en quelques secondes."
-
-#: src/settings/staff-access.tsx
-msgid "They reach the onboarding alone, and lose access 7 days after Grasp's go."
-msgstr "Ils n’accèdent qu’à l’onboarding, et perdent l’accès 7 jours après le feu vert de Grasp."
 
 #: src/apps/app-workspace.tsx
 msgid "They see it once you share it with them."
@@ -20131,6 +20085,10 @@ msgstr "Cela ne fonctionne plus : son accès a été retiré, ou le modèle d’
 msgid "This one is right"
 msgstr "Celui-ci est juste"
 
+#: src/sign-in-errors.ts
+msgid "This organization doesn't let Grasp staff sign in right now."
+msgstr "Cette organisation n’autorise pas le personnel de Grasp à se connecter pour le moment."
+
 #: src/pages/frame-failure.tsx
 msgid "This page couldn't be checked"
 msgstr "Cette page n’a pas pu être vérifiée"
@@ -20687,10 +20645,6 @@ msgstr "À"
 msgctxt "an email's recipients"
 msgid "To"
 msgstr "À"
-
-#: src/routes/staff.tsx
-msgid "To act in this workspace, ask its admin to add you as a user, and sign in as one."
-msgstr "Pour agir dans cet espace de travail, demandez à son administrateur de vous ajouter comme utilisateur, puis connectez-vous en tant que tel."
 
 #: src/settings/interview-links.tsx
 msgid "To send"

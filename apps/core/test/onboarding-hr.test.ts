@@ -4,14 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { hibobControlUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 // Who leads which team from the company's HR platform (GRA-371), in core:
@@ -70,12 +63,6 @@ const serviceUser = async () => {
   return credentials;
 };
 
-const asStaff = async () => {
-  const session = await signedIn(idp, "grasp-staff", staffPerson());
-  const { core } = await openRpc(session);
-  return await core.authenticate();
-};
-
 describe("the onboarding's HR platform", () => {
   it("is connected by the client's admin with a service user HiBob takes, and read by them alone, on the record", async () => {
     const admin = await signedInApi(idp, "admin");
@@ -95,7 +82,6 @@ describe("the onboarding's HR platform", () => {
     });
     await hibobHolds({ employees: [lead, lisa] });
     const member = await signedInApi(idp, "user");
-    const staff = await asStaff();
     const attempts = {
       refused: await outcome(
         admin.api.onboarding.connectHrPlatform("hibob", {
@@ -118,9 +104,6 @@ describe("the onboarding's HR platform", () => {
       ),
       memberConnect: await outcome(
         member.api.onboarding.connectHrPlatform("hibob", credentials)
-      ),
-      staffConnect: await outcome(
-        staff.onboarding.connectHrPlatform("hibob", credentials)
       ),
     };
     let connected;
@@ -149,14 +132,12 @@ describe("the onboarding's HR platform", () => {
         })),
       memberHr: await outcome(member.api.onboarding.hrPlatform()),
       memberRead: await outcome(member.api.onboarding.readHrPlatform()),
-      staffRead: await outcome(staff.onboarding.readHrPlatform()),
     }).toStrictEqual({
       unconnected: { hr: null, read: "hr.not_connected" },
       refused: "hr.refused",
       notHibob: "hr.invalid",
       colon: "hr.invalid",
       memberConnect: "role.forbidden",
-      staffConnect: "role.forbidden",
       connected: { platform: "hibob", status: "active" },
       hr: { platform: "hibob", status: "active" },
       secretRecorded: false,
@@ -184,7 +165,6 @@ describe("the onboarding's HR platform", () => {
       recorded: [{ actor: "person", target: "connection" }],
       memberHr: "role.forbidden",
       memberRead: "role.forbidden",
-      staffRead: "role.forbidden",
     });
   });
 

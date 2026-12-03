@@ -1,4 +1,3 @@
-import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 /**
@@ -27,43 +26,11 @@ export const withPerson = async <T>(
 ): Promise<T> => await run(await check());
 
 /**
- * Whether `person` may act inside the client's workspace: a member, never
- * a Grasp staff session (`sessionIdentity`), which reaches the onboarding
- * alone. Asked of the staff mark itself too, so a staff identity that
- * somehow lacks `onboardingOnly` is still refused.
- */
-export const reachesWorkspace = (
-  person: Pick<Identity, "staff" | "onboardingOnly">
-): boolean => !(person.staff || person.onboardingOnly === true);
-
-/**
- * `check`, refusing Grasp staff with `role.forbidden`: what every
- * namespace but the onboarding's checks with. A staff session manages a
- * deployment and never acts inside the client's workspace
- * (`sessionIdentity`); a staff member added as a member signs in as one.
- */
-export const fullAccess = (check: SessionCheck): SessionCheck =>
-  Object.assign(
-    async (): Promise<Identity> => {
-      const person = await check();
-      if (!reachesWorkspace(person)) {
-        throw roleErrors.create("role.forbidden");
-      }
-      return person;
-    },
-    {
-      forget: (): void => {
-        check.forget?.();
-      },
-    }
-  );
-
-/**
  * How long one reading of who is behind a connection holds: a call, or a
  * push about to reach the page, reads again once the latest reading is
  * older than this, and nothing reads on a timer (rpc.ts). So a revoked or
- * expired session, a removal, a changed role or team, or a closed staff
- * window reaches whatever a connection still asks or is sent within this
+ * expired session, a removal, a changed role or team, or staff access
+ * turned off reaches whatever a connection still asks or is sent within this
  * long, even when the telling that makes it about a second
  * (identity-changes.ts) is lost; an idle connection reads nothing, and the
  * database's load follows the connections that are in use.

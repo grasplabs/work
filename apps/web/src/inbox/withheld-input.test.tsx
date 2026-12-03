@@ -139,11 +139,7 @@ const opened = async ({ lost = [] }: { lost?: UnknownOutcome[] }) => {
     heldStarts: { state: "ready", data: [] },
     bindings: { state: "ready", data: [] },
   } satisfies Waiting;
-  const [item] = inboxItems(
-    waiting,
-    { role: "user", staff: false, name: "Ada" },
-    readAt
-  );
+  const [item] = inboxItems(waiting, { role: "user", name: "Ada" }, readAt);
   if (item === undefined) {
     throw new Error("No item");
   }

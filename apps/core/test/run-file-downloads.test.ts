@@ -245,11 +245,12 @@ describe(
       });
     });
 
-    it("go to nobody else: not another member who sees the run, staff, someone signed out or another site", async () => {
-      const [ada, bob, carol] = await Promise.all([
+    it("go to nobody else: not another member who sees the run, someone signed out or another site; to an admin, Grasp's staff among them", async () => {
+      const [ada, bob, carol, dan] = await Promise.all([
         member("builder"),
         member("user"),
         member("builder"),
+        member("admin"),
       ]);
       const id = await filesWorkflow(ada);
       await shareWorkflowResource(env, ada.identity, id, {
@@ -277,8 +278,9 @@ describe(
         user: await statusOf(bob.session, path),
         // A builder who isn't an admin: sees the run, not its files.
         builder: await statusOf(carol.session, path),
-        // Staff aren't signed in to the workspace at all.
+        // Staff as the admin they are here.
         staff: await statusOf(staff, path),
+        admin: await statusOf(dan.session, path),
         signedOut: await statusOf(null, path),
         crossSite: await statusOf(ada.session, path, "cross-site"),
         sameSite: await statusOf(ada.session, path, "same-site"),
@@ -293,13 +295,14 @@ describe(
           })),
           carol: await carol.api.workflowResources.runFiles(id, run),
           bob: await outcome(bob.api.workflowResources.runFiles(id, run)),
-          // Staff reach nothing in the workspace, its runs' files included.
           staff: staffListed,
+          admin: await outcome(dan.api.workflowResources.runFiles(id, run)),
         },
       }).toStrictEqual({
         user: 404,
         builder: 404,
-        staff: 401,
+        staff: 200,
+        admin: 200,
         signedOut: 401,
         crossSite: 403,
         sameSite: 403,
@@ -308,7 +311,8 @@ describe(
           ada: [{ listedId: file, name: "notes.html", type: "text/markdown" }],
           carol: null,
           bob: "workflow.run_unavailable",
-          staff: "role.forbidden",
+          staff: "ok",
+          admin: "ok",
         },
       });
     });

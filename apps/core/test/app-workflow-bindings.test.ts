@@ -16,14 +16,7 @@ import {
   jsonWorkflowAppsOf,
   requestsApp,
 } from "./json-workflow-apps.ts";
-import {
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { publishDefinition, publishOverRpc } from "./workflow-publishing.ts";
 
 // Which workflows an App binds, and how an App and the workflows it binds
@@ -32,8 +25,7 @@ import { publishDefinition, publishOverRpc } from "./workflow-publishing.ts";
 // binds is what its starts run, and the bindings are read
 // (`workflowResources.appBindings`) by the App's builders alone, never by
 // someone who only uses the App, nor by anyone it isn't shared with (who
-// is told there is no such App), nor by Grasp staff, who never decide what
-// a client's App runs. What could go wrong: a workflow version that drops
+// is told there is no such App). What could go wrong: a workflow version that drops
 // what an App's pages name going live, or an App version declaring what
 // its workflow doesn't have; an App and its workflow each blocking the
 // other's change for good; an App's and a workflow's new version landing
@@ -100,7 +92,7 @@ describe("an App's workflow bindings, as its builders read them", () => {
     expect(listed.map(({ id }) => id)).toStrictEqual([bound?.id]);
   });
 
-  it("is read by its builders, and by nobody else, never Grasp staff", async () => {
+  it("is read by its builders, and by nobody else", async () => {
     const { builder, app, flow } = await setUp();
     await publishApp(
       builder.api,
@@ -122,10 +114,6 @@ describe("an App's workflow bindings, as its builders read them", () => {
       id: user.userId,
       role: "user",
     });
-    const { core } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = core.authenticate();
 
     const outcomes = {
       sharedBuilder: await outcome(
@@ -135,7 +123,6 @@ describe("an App's workflow bindings, as its builders read them", () => {
       // refused.
       user: await outcome(user.api.workflowResources.appBindings(app)),
       stranger: await outcome(stranger.api.workflowResources.appBindings(app)),
-      staff: await outcome(staff.workflowResources.appBindings(app)),
       invalid: await outcome(builder.api.workflowResources.appBindings("")),
     };
 
@@ -143,7 +130,6 @@ describe("an App's workflow bindings, as its builders read them", () => {
       sharedBuilder: "ok",
       user: "role.forbidden",
       stranger: "app.not_found",
-      staff: "role.forbidden",
       invalid: "app.not_found",
     });
   });

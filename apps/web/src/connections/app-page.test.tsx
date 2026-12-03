@@ -29,9 +29,9 @@ import { integrationsOf } from "./integrations.ts";
 // core's connections as the page reaches them over RPC, faked: a group's
 // or a tool's choice sends the whole new choice of tools with what the
 // page showed, a resource rule goes with it, the last tool allowed can't
-// be taken away, a tool no longer offered can still be, and members and
-// Grasp's staff read what Grasp may do without changing it. A change ends
-// with the page read again at the address it then has.
+// be taken away, a tool no longer offered can still be, and members read
+// what Grasp may do without changing it. A change ends with the page read
+// again at the address it then has.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -497,24 +497,14 @@ describe("changing what Grasp may do in a connected app", () => {
     expect(sent).toStrictEqual([]);
   });
 
-  it("shows members and Grasp's staff what Grasp may do, with nothing to change", async () => {
+  it("shows members what Grasp may do, with nothing to change", async () => {
     await shown(connection, { identity: person({ role: "user" }) });
-    const member = {
-      controls: document.querySelectorAll('[role="combobox"]').length,
-      text: document.body.textContent,
-    };
-    act(() => {
-      root?.unmount();
-    });
-    document.body.innerHTML = "";
-    await shown(connection, { identity: person({ staff: true }) });
-    const staff = document.querySelectorAll('[role="combobox"]').length;
+    const text = document.body.textContent;
 
     expect({
-      member: member.controls,
-      says: ["Mixed", "Read"].every((word) => member.text.includes(word)),
-      staff,
-    }).toStrictEqual({ member: 0, says: true, staff: 0 });
+      controls: document.querySelectorAll('[role="combobox"]').length,
+      says: ["Mixed", "Read"].every((word) => text.includes(word)),
+    }).toStrictEqual({ controls: 0, says: true });
   });
 
   it("keeps a search changed while a change is sent, and drops only the flow's notice", async () => {
@@ -673,7 +663,7 @@ describe("changing what Grasp may do in a connected app", () => {
     });
   });
 
-  it("leaves a row's buttons to who may use them: a member none on a shared account, Grasp staff none at all", async () => {
+  it("leaves a row's buttons to who may use them: a member none on a shared account", async () => {
     const microsoft: ListedConnection = {
       id: "connection-1",
       source: "native",
@@ -696,15 +686,8 @@ describe("changing what Grasp may do in a connected app", () => {
       name: "Microsoft 365",
     };
     await shown(microsoft, { app, identity: person({ role: "user" }) });
-    const member = rowOf();
-    act(() => {
-      root?.unmount();
-    });
-    document.body.innerHTML = "";
-    await shown(microsoft, { app, identity: person({ staff: true }) });
-    const staff = rowOf();
 
-    expect({ member, staff }).toStrictEqual({ member: 0, staff: 0 });
+    expect(rowOf()).toBe(0);
   });
 
   it("opens signing in again from the row of the account whose access ran out", async () => {

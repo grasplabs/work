@@ -5,7 +5,6 @@
  */
 import { z } from "zod";
 
-import { staffWindowMaxMs } from "../deployment-config.ts";
 import { flowPresetNames } from "../onboarding-flow.ts";
 import { newClientIdSchema } from "../router.ts";
 import type { Channel } from "./channel-ids.ts";
@@ -90,42 +89,6 @@ export interface GridRow {
   };
 }
 
-/**
- * A client's staff window as its record keeps it (`clients.staffWindow`,
- * JSON): when staff opened it, until when, and what Grasp's staff reach
- * in it (`onboarding`: the onboarding alone). Every deploy makes core's
- * `SIGN_IN.staff` from it.
- */
-export const staffWindowSchema = z
-  .object({
-    opened: z.iso.datetime({ offset: true }),
-    until: z.iso.datetime({ offset: true }),
-    scope: z.enum(["full", "onboarding"]),
-  })
-  .refine(
-    ({ opened, until }) => {
-      const span = Date.parse(until) - Date.parse(opened);
-      return span > 0 && span <= staffWindowMaxMs;
-    },
-    { message: "A window of at most seven days", path: ["until"] }
-  );
-
-export type StaffWindow = z.output<typeof staffWindowSchema>;
-
-/** Grasp's staff window on a client, as its Setup shows it. */
-export interface StaffWindowSetup {
-  /** As staff last opened it; null while none is kept. Its core has it once applied. */
-  window: StaffWindow | null;
-  /** Whether it is open now: kept, and not yet past its end. */
-  open: boolean;
-  /**
-   * Whether its core has it: open, and its core went live with its
-   * settings as read after the window was opened. A later change of
-   * another setting that still waits for a deploy doesn't take it back.
-   */
-  live: boolean;
-}
-
 /** A secret staff sealed for the client, as the Setup shows it: never its value. */
 export interface SetupSealedSecret {
   name: SealedSecretName;
@@ -200,10 +163,6 @@ export const settingsErrorCodes = [
   "secret_invalid",
   /** A Teams bot that isn't one: an app id or tenant that isn't a GUID, or no expiry day. */
   "teams_bot_invalid",
-  /** A staff window can't be opened: the client has no sign-in for core to keep it in. */
-  "staff_window_unavailable",
-  /** A staff window that isn't one: not 1 to 7 days, or another scope. */
-  "staff_window_invalid",
 ] as const;
 
 export type SettingsErrorCode = (typeof settingsErrorCodes)[number];
@@ -229,8 +188,6 @@ export interface ClientSetup {
   teamsBotSecretDays: number | null;
   /** Whether a change to what a deploy sets on its core waits for its next deploy. */
   configPending: boolean;
-  /** Grasp's staff window on it (`staffWindowSetupOf`). */
-  staffWindow: StaffWindowSetup;
   /**
    * The secrets of its own staff sealed for it, such as its Teams bot's
    * (apps/admin/src/deploy/sealed-secrets.ts): who set each and when, never the
@@ -321,18 +278,6 @@ export const signInInputSchema = organizationSchema.extend({
 });
 
 export type SignInInput = z.infer<typeof signInInputSchema>;
-
-/**
- * A staff window as the page asks for it: how many days from now, at most
- * seven, and what it lets Grasp's staff reach (the onboarding alone,
- * unless staff ask for everything).
- */
-export const staffWindowInputSchema = organizationSchema.extend({
-  days: z.unknown(),
-  scope: z.unknown().optional(),
-});
-
-export type StaffWindowInput = z.infer<typeof staffWindowInputSchema>;
 
 /**
  * A secret to seal as the page sends it: its value checked here rather

@@ -87,11 +87,10 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // Permission records and the one check every server path runs. A person
 // asks for a permission (it allows nothing yet), an admin grants it, their
-// own request included, and an admin can revoke it at any time. Grasp
-// staff do neither: a client's permissions are the client's to decide.
-// Checks read the records on every call, so a revoke applies to the next
-// call. Every change is audited with who made it and the permission's
-// subject, object, actions and binding.
+// own request included, and an admin can revoke it at any time. Checks
+// read the records on every call, so a revoke applies to the next call.
+// Every change is audited with who made it and the permission's subject,
+// object, actions and binding.
 //
 // Granting is one conditional update, from requested to active, in the
 // same batch as its audit event.
@@ -376,24 +375,12 @@ export const changeEntry = (
   permissionEntry(by.actor ?? actorOf(by), action, permission, extra);
 
 /**
- * Refuses anyone but one of the organization's own admins: who may grant
- * and revoke. Grasp staff are admins, but never decide a client's
- * permissions.
- */
-export const requireMemberAdmin = (by: Identity): void => {
-  requireAdmin(by);
-  if (by.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
-
-/**
  * That `by` is still an active admin of the organization, as SQL: part of
  * the very update that grants or revokes, so an admin demoted or removed
  * after their session was checked changes nothing.
  */
-export const stillAdminSql = (by: Identity): SQL =>
-  activeMember(by.userId, ["admin"]);
+export const stillAdminSql = (env: Pick<Env, "SIGN_IN">, by: Identity): SQL =>
+  activeMember(env, by.userId, ["admin"]);
 
 /**
  * After a grant or revoke changed nothing: refuses with `role.forbidden`
@@ -404,7 +391,7 @@ export const requireStillAdmin = async (
   by: Identity
 ): Promise<void> => {
   const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${stillAdminSql(by)} AS admin`
+    sql`SELECT ${stillAdminSql(env, by)} AS admin`
   );
   if (row.admin === 0) {
     throw roleErrors.create("role.forbidden");
@@ -941,10 +928,6 @@ export const requestPermission = async (
   admit?: () => Promise<void>
 ): Promise<Permission> => {
   requireBuilder(by);
-  if (by.staff) {
-    // Grasp staff neither ask for nor decide a client's permissions.
-    throw roleErrors.create("role.forbidden");
-  }
   const { subject, object, actions, binding } = permissionErrors.parse(
     "permission.invalid",
     permissionRequestSchema,
@@ -1294,7 +1277,7 @@ export const grantPermission = async (
   id: unknown,
   reviewed: unknown
 ): Promise<Permission> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const { version } = permissionErrors.parse(
     "permission.invalid",
     grantReviewSchema,
@@ -1352,7 +1335,7 @@ export const grantPermission = async (
         and(
           eq(permissions.id, found.id),
           eq(permissions.status, "requested"),
-          stillAdminSql(by),
+          stillAdminSql(env, by),
           stillReviewed,
           noBindingClash
         )
@@ -1460,7 +1443,7 @@ const endPermission = async (
   id: unknown,
   from: readonly ("requested" | "active")[]
 ): Promise<Permission> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const found = await findRow(env, parseId(id));
   // A chat's request for its person's own connection is theirs alone.
   if (!found || found.personal) {
@@ -1476,7 +1459,7 @@ const endPermission = async (
         and(
           eq(permissions.id, found.id),
           inArray(permissions.status, from),
-          stillAdminSql(by)
+          stillAdminSql(env, by)
         )
       )
       .returning(),
@@ -1614,7 +1597,7 @@ export const requireActivePerson = async (
   env: Env,
   authority: Authority
 ): Promise<void> => {
-  if ((await memberRole(env.DB, authority.onBehalfOf)) === undefined) {
+  if ((await memberRole(env, authority.onBehalfOf)) === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
 };

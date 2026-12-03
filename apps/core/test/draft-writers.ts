@@ -21,7 +21,7 @@ export const agentWriting = async (
     callId = null,
   }: { turnId?: string | null; callId?: string | null } = {}
 ): Promise<DraftWriter> => {
-  const by = await memberOf(env.DB, person.userId);
+  const by = await memberOf(env, person.userId);
   if (by === undefined) {
     throw new Error("No such member.");
   }
