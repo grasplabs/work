@@ -16,7 +16,7 @@ import {
   platformMistralKey,
 } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { onLink, openedFor } from "./interview-link.ts";
+import { noRegionsOwed, onLink, openedFor } from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
 import { carrying, plan, release } from "./platform-providers.ts";
 import {
@@ -214,8 +214,12 @@ const alarmSet = async (): Promise<number | null> =>
     async (_instance, state) => await state.storage.getAlarm()
   );
 
-/** Clears the store's alarm: every one set before has run. */
+/**
+ * Clears the store's alarm, and the arranging of the Brain's teams the
+ * interview's staff list owes, which would set it again half a second on.
+ */
 const noAlarm = async (): Promise<void> => {
+  await noRegionsOwed();
   await runInDurableObject(onboardingStore(env), async (_instance, state) => {
     await state.storage.deleteAlarm();
   });
@@ -334,6 +338,12 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
     const text = lineOf();
     const taken = await interviewSaying(text);
     await expect(sayOnLink(taken.link, text)).resolves.toBe(200);
+    // The staff list behind the interview owes the Brain's teams their
+    // arranging, so the store's alarm was set half a second on, and set so
+    // again by the take-out: on a slow runner it went off amid the test and
+    // took the line out itself. The alarm the test runs is the take-out's
+    // own retry.
+    await noAlarm();
     const key = await storedKeyOf(text);
     const store = onboardingStore(env);
 
@@ -394,6 +404,9 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
     const text = lineOf();
     const taken = await interviewSaying(text);
     await expect(sayOnLink(taken.link, text)).resolves.toBe(200);
+    // As above: no alarm of the store's own takes the line out amid the
+    // take-outs below.
+    await noAlarm();
     const key = await storedKeyOf(text);
     const store = onboardingStore(env);
     const keptAgain = async () => {
