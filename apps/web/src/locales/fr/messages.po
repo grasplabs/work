@@ -16242,7 +16242,7 @@ msgstr "Rechercher dans les chats"
 msgid "Search connectors"
 msgstr "Rechercher des connecteurs"
 
-#: src/chat/chat-window.tsx
+#: src/chat/search-short-line.tsx
 msgid "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
 msgstr "La recherche ne couvre pas vos messages les plus récents. Supprimez les chats dont vous n’avez plus besoin pour faire de la place."
 
