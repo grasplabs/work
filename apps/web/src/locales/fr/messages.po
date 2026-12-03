@@ -23141,6 +23141,10 @@ msgstr "Vous pouvez tout modifier ou supprimer jusqu’à 7 jours après l’ent
 msgid "You can choose places only on a connection shared with the company."
 msgstr "Vous ne pouvez choisir des emplacements que sur une connexion partagée avec l’entreprise."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows."
+msgstr "Vous n’êtes plus concepteur de ce workflow, vous ne pouvez donc pas y ajouter de déclencheur. Demandez à son propriétaire de le partager avec vous en tant que concepteur, ou demandez à un administrateur si vous ne pouvez plus concevoir aucun workflow."
+
 #: src/brain/memories-page.tsx
 msgid "You can no longer read this memory."
 msgstr "Vous ne pouvez plus lire ce souvenir."
@@ -23281,10 +23285,6 @@ msgstr "Vous ne l’avez pas encore lancé. Seules vos propres exécutions appar
 #: src/brain/memories-page.tsx
 msgid "You haven't shared any of your memories."
 msgstr "Vous n’avez encore partagé aucun de vos souvenirs."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "You no longer build this workflow, so you can't add a trigger to it. Ask its owner to make you a builder again."
-msgstr "Vous n’êtes plus concepteur de ce workflow, vous ne pouvez donc pas y ajouter de déclencheur. Demandez à son propriétaire de vous rendre à nouveau concepteur."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."

@@ -679,31 +679,52 @@ describe("a workflow's Triggers", () => {
         ],
       }
     );
-    // The reader stopped building the workflow meanwhile.
+    // The workflow was deleted or unshared, it was never published, or the
+    // reader stopped building it, each meanwhile.
+    refusedFor["connection-google"] = workflowResourceErrors.create(
+      "workflow.resource_unavailable"
+    );
+    refusedFor["connection-notion"] = workflowResourceErrors.create(
+      "workflow.version_not_found"
+    );
     refusedFor["connection-crm"] = roleErrors.create("role.forbidden");
+    const sentences = {
+      disconnected:
+        "You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection.",
+      gone: "This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows.",
+      unpublished:
+        "This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger.",
+      demoted:
+        "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows.",
+    };
+    const saidFor = async (name: string) => {
+      await choose("Connection", name);
+      const text = document.body.textContent;
+      return {
+        says: Object.entries(sentences)
+          .filter(([, sentence]) => text.includes(sentence))
+          .map(([cause]) => cause),
+        issue: text.includes("config.connection"),
+        tryAgain: buttons("Try again").length,
+        events: choice("Event"),
+      };
+    };
     await shown(true);
     await openAdd();
     await choose("What starts it", "An event at a connection");
-    await choose("Connection", "microsoft");
-    const disconnected = {
-      says: document.body.textContent.includes(
-        "You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection."
-      ),
-      issue: document.body.textContent.includes("config.connection"),
-      tryAgain: buttons("Try again").length,
-      events: choice("Event"),
-    };
-    await choose("Connection", "Acme CRM");
-    const demoted = {
-      says: document.body.textContent.includes(
-        "You no longer build this workflow, so you can't add a trigger to it. Ask its owner to make you a builder again."
-      ),
-      tryAgain: buttons("Try again").length,
+    const said = {
+      microsoft: await saidFor("microsoft"),
+      google: await saidFor("google"),
+      notion: await saidFor("Notion"),
+      crm: await saidFor("Acme CRM"),
     };
 
-    expect({ disconnected, demoted }).toStrictEqual({
-      disconnected: { says: true, issue: false, tryAgain: 0, events: null },
-      demoted: { says: true, tryAgain: 0 },
+    const refused = { issue: false, tryAgain: 0, events: null };
+    expect(said).toStrictEqual({
+      microsoft: { says: ["disconnected"], ...refused },
+      google: { says: ["gone"], ...refused },
+      notion: { says: ["unpublished"], ...refused },
+      crm: { says: ["demoted"], ...refused },
     });
   });
 

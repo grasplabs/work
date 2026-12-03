@@ -23141,6 +23141,10 @@ msgstr "You can change or delete everything up to 7 days after the conversation.
 msgid "You can choose places only on a connection shared with the company."
 msgstr "You can choose places only on a connection shared with the company."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows."
+msgstr "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows."
+
 #: src/brain/memories-page.tsx
 msgid "You can no longer read this memory."
 msgstr "You can no longer read this memory."
@@ -23281,10 +23285,6 @@ msgstr "You haven't run it yet. Only your own runs show here."
 #: src/brain/memories-page.tsx
 msgid "You haven't shared any of your memories."
 msgstr "You haven't shared any of your memories."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "You no longer build this workflow, so you can't add a trigger to it. Ask its owner to make you a builder again."
-msgstr "You no longer build this workflow, so you can't add a trigger to it. Ask its owner to make you a builder again."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."

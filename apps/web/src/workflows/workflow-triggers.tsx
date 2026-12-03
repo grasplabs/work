@@ -634,20 +634,22 @@ interface Offered {
 /**
  * What the picker says for each code core refuses to list a connection's
  * events with, for a reason reading again doesn't change. Here, where
- * all that is sent is the workflow and a connection, each code has one
- * cause, so the picker says it plainly instead of the page's words for
+ * all that is sent is the workflow and a connection, each code means
+ * one thing, so the picker says it plainly instead of the page's words for
  * the code, or core's issue line, which name no connection: the
  * connection was disconnected or isn't the reader's
  * (`workflow.resource_invalid`), the workflow was deleted or is no longer
  * shared with them (`workflow.resource_unavailable`), it was never
  * published (`workflow.version_not_found`), or they no longer build it
- * (`role.forbidden`).
+ * (`role.forbidden`: no longer shared with them as a builder, or no longer
+ * a builder in the company at all, so its sentence names who can help
+ * with each).
  */
 const refusalWords: Readonly<Partial<Record<string, MessageDescriptor>>> = {
   "workflow.resource_invalid": msg`You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection.`,
   "workflow.resource_unavailable": msg`This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows.`,
   "workflow.version_not_found": msg`This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger.`,
-  "role.forbidden": msg`You no longer build this workflow, so you can't add a trigger to it. Ask its owner to make you a builder again.`,
+  "role.forbidden": msg`You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows.`,
 };
 
 /**

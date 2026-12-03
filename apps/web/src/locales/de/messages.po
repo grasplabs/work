@@ -20565,7 +20565,7 @@ msgstr "Dieser Workflow ist pausiert und startet daher keine neuen Läufe. Jeman
 
 #: src/workflows/workflow-triggers.tsx
 msgid "This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows."
-msgstr "Dieser Workflow wurde gelöscht oder ist nicht mehr für Sie freigegeben, daher können Sie ihm keinen Auslöser hinzufügen. Schließen Sie dieses Fenster und kehren Sie zu Ihren Workflows zurück."
+msgstr "Dieser Workflow wurde gelöscht oder wird nicht mehr mit Ihnen geteilt, daher können Sie ihm keinen Auslöser hinzufügen. Schließen Sie dieses Fenster und kehren Sie zu Ihren Workflows zurück."
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's thinking, over"
@@ -23141,6 +23141,10 @@ msgstr "Du kannst bis 7 Tage nach dem Gespräch alles ändern oder löschen."
 msgid "You can choose places only on a connection shared with the company."
 msgstr "Orte können Sie nur bei einer Verbindung wählen, die mit dem Unternehmen geteilt ist."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows."
+msgstr "Sie können diesen Workflow nicht mehr bauen, daher können Sie ihm keinen Auslöser hinzufügen. Bitten Sie seinen Eigentümer, ihn als Builder mit Ihnen zu teilen, oder fragen Sie einen Admin, wenn Sie gar keine Workflows mehr bauen können."
+
 #: src/brain/memories-page.tsx
 msgid "You can no longer read this memory."
 msgstr "Sie können diese Erinnerung nicht mehr lesen."
@@ -23281,10 +23285,6 @@ msgstr "Sie haben ihn noch nicht ausgeführt. Hier erscheinen nur Ihre eigenen L
 #: src/brain/memories-page.tsx
 msgid "You haven't shared any of your memories."
 msgstr "Sie haben noch keine Ihrer Erinnerungen geteilt."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "You no longer build this workflow, so you can't add a trigger to it. Ask its owner to make you a builder again."
-msgstr "Sie sind nicht mehr Builder dieses Workflows, daher können Sie ihm keinen Auslöser hinzufügen. Bitten Sie seinen Eigentümer, Sie wieder zum Builder zu machen."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."
