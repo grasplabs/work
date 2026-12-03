@@ -65,12 +65,14 @@ import type { McpTool } from "./mcp.ts";
 // read, or its server or release says otherwise now; a tool an admin
 // blocked on its connector runs because its connection's owner chose it;
 // someone other than the admin of a shared connection, or the owner of a
-// personal one, sets a choice; a choice lands for a tool its connection's
-// list no longer holds, read again between the checks and the write, and
-// a Write so set holds for whatever tool its server lists again by that
-// name; a change, or a refused one, leaves no trace. Core asks the same choice before it signs a call
-// (tool-classes.ts), and connect asks it again at every call, so a choice
-// changed between the two is held to the one stored now.
+// personal one, sets a choice; a choice lands for a tool a read of its
+// connection's list dropped between the checks and the write, kept for a
+// tool its server lists again by that name (the write's guard closes this
+// race alone, not a choice made before its tool was dropped); a change,
+// or a refused one, leaves no trace. Core asks the same choice before it
+// signs a call (tool-classes.ts), and connect asks it again at every
+// call, so a choice changed between the two is held to the one stored
+// now.
 //
 // Composio's own choices stay in `connections.tools`, read by
 // connections.ts, until GRA-2329 deletes Composio: this covers
@@ -533,9 +535,10 @@ const connectionToChoose = async (
  * after connecting, as every tool starts with no choice. A choice someone
  * made, Never included, stays, and so does one made, or a block, landing
  * as this runs: each tool is written only where its row is still missing,
- * it is still unblocked and its connection's list still holds it. One event records how many it wrote, counted
- * right after its one write in the same transaction; none when it wrote
- * none. How many it allowed, as written.
+ * it is still unblocked and its connection's list still holds it. One
+ * event records how many it wrote, counted right after its one write in
+ * the same transaction; none when it wrote none. How many it allowed, as
+ * written.
  */
 export const allowReadTools = async (
   env: Env,

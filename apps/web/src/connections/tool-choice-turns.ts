@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
+import { reportError } from "../error-reports.ts";
 
 // Each connection's changes of its tools' choices, and the reads of them,
 // in turn, for the whole tab rather than one open page (GRA-2383): a page
@@ -46,7 +47,9 @@ const turnsFor = (core: CoreConnection): Turns => {
  * Runs `run` once all queued for connection `id` is done, in its place: a
  * connection's changes and reads in turn, so a read never overtakes a
  * change, nor one asked before a change answers after one asked after it.
- * Another connection's go meanwhile.
+ * Another connection's go meanwhile. A turn that fails is reported as the
+ * page's fault and the next goes all the same: the queue lasts as long as
+ * the tab, and one failed turn must never hold up those after it.
  */
 export const inTurn = (
   core: CoreConnection,
@@ -59,7 +62,11 @@ export const inTurn = (
     id,
     (async () => {
       await before;
-      await run();
+      try {
+        await run();
+      } catch (error) {
+        void reportError("uncaught", error);
+      }
     })()
   );
 };

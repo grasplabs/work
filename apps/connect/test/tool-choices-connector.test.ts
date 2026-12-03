@@ -45,16 +45,12 @@ const set = async (
     })
   );
 
-/** The choices stored for `connectionId`, by tool. */
+/** The choices connect holds for `connectionId`, by tool, as core asks them. */
 const storedChoices = async (
   connectionId: string
 ): Promise<Record<string, string>> => {
-  const { results } = await env.DB.prepare(
-    "SELECT tool, choice FROM connection_tool_choices WHERE connection_id = ?"
-  )
-    .bind(connectionId)
-    .all<{ tool: string; choice: string }>();
-  return Object.fromEntries(results.map(({ tool, choice }) => [tool, choice]));
+  const choices = await exports.default.toolChoices([connectionId]);
+  return choices[connectionId] ?? {};
 };
 
 /**
@@ -438,9 +434,10 @@ describe("a connector's tool's choice, as its list changes", () => {
     });
   });
 
-  it("is Read in one go only for reads its connection's list holds as it is written", async () => {
+  it("is Read in one go only for reads its connection's list holds as it is written, in one event counting those", async () => {
     const ada = admin();
-    const connectionId = await connectLinear(await addLinear(), ada, "shared");
+    const connector = await addLinear();
+    const connectionId = await connectLinear(connector, ada, "shared");
 
     const { allowed } = await droppingBeforeTheWrite(
       connectionId,
@@ -448,11 +445,33 @@ describe("a connector's tool's choice, as its list changes", () => {
     ).allowReadTools({ person: ada, connectionId, except: [] });
     const stored = await storedChoices(connectionId);
     const written = Object.keys(stored).length;
+    const events = await audit.events();
 
     expect({
       some: written > 0,
       allowed,
       dropped: stored.list_issues,
-    }).toStrictEqual({ some: true, allowed: written, dropped: undefined });
+      bulk: events
+        .filter(
+          ({ action, target, detail }) =>
+            action === "connection.tool.chosen" &&
+            target?.id === connectionId &&
+            detail.bulk === "reads"
+        )
+        .map(({ detail }) => detail),
+    }).toStrictEqual({
+      some: true,
+      allowed: written,
+      dropped: undefined,
+      bulk: [
+        {
+          choice: "read",
+          bulk: "reads",
+          provider: connector,
+          outcome: "ok",
+          tools: written,
+        },
+      ],
+    });
   });
 });
