@@ -174,8 +174,18 @@ interface Pinned {
 }
 
 /**
+ * Whether `row` may be the one held: drawn (a hidden row is not), and not one that stands beside
+ * what is read (MessageScroller's `aside`: a day line, a way to earlier messages), which rows drawn
+ * in under it leave where it was.
+ */
+const holdable = (row: Element | undefined): boolean =>
+  row !== undefined &&
+  row.getClientRects().length > 0 &&
+  !(row instanceof HTMLElement && row.dataset.aside !== undefined);
+
+/**
  * The first row in view, and where it starts. Found by halving: a few rows read whatever the
- * length; rows not drawn (hidden) are stepped over.
+ * length; rows not drawn (hidden), and rows beside what is read (`holdable`), are stepped over.
  */
 const firstInView = (element: HTMLElement): Pinned | undefined => {
   let rows = element.children;
@@ -189,7 +199,7 @@ const firstInView = (element: HTMLElement): Pinned | undefined => {
   while (low <= high) {
     const middle = Math.floor((low + high) / 2);
     let probe = middle;
-    while (probe <= high && rows[probe]?.getClientRects().length === 0) {
+    while (probe <= high && !holdable(rows[probe])) {
       probe += 1;
     }
     const row = rows[probe];

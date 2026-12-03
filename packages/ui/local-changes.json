@@ -31,6 +31,12 @@
     "since": "2026-11-28"
   },
   {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "MessageScrollerItem takes aside, for a row that stands beside what is read (a day line, a way to earlier messages): the follower never holds it while reading back, so an earlier page that comes in under a day line it keeps leaves the message being read where it was. The row keeps its own box, look and arrival, and is laid out always at its own size: drawn at its size only once in view, instead of a row's estimate, it moved what is read at the very top, where nothing can hold it.",
+    "since": "2026-12-03",
+    "pullRequest": "https://github.com/grasplabs/damsko/pull/111"
+  },
+  {
     "path": "src/components/prompt-input-voice-field.ts",
     "reason": "Its grade and the other voice's are exported: a product's own drawing of a voice (PromptInput's voiceField) is drawn in the same light.",
     "since": "2026-11-25"
@@ -63,7 +69,7 @@
   },
   {
     "path": "src/lib/stick-to-bottom.ts",
-    "reason": "Reading back, the row the follower holds stays the one held through the scroll its own hold makes, unless it has left the log (noting the row in view afresh then took a row just drawn above, still at its estimated size, whose measuring moved the reader by about 10 px); and a scroll that is not its own notes the row in view at once, so a jump to a row is never undone by the next size change.",
+    "reason": "Reading back, the row the follower holds stays the one held through the scroll its own hold makes, unless it has left the log (noting the row in view afresh then took a row just drawn above, still at its estimated size, whose measuring moved the reader by about 10 px); and a scroll that is not its own notes the row in view at once, so a jump to a row is never undone by the next size change. A row marked aside (MessageScrollerItem) is stepped over as one not drawn is.",
     "since": "2026-12-03",
     "pullRequest": "https://github.com/grasplabs/damsko/pull/111"
   }

@@ -165,26 +165,14 @@ const styles = stylex.create({
   dayRule: { flexGrow: 1, flexBasis: 0, alignSelf: "center" },
   // A loading pair: the person's question over Grasp's answer.
   pair: { display: "grid", gap: space["6"] },
-  // The earlier messages' row is no row of its own to the log, which keeps
-  // the first row in view in place as a page comes in over it
-  // (MessageScroller): at the very top that is the first message, never
-  // this row, which stays put.
-  olderRow: { display: "contents" },
-  // A day line is no row of its own to the log either: an earlier page of
-  // the same day comes in under it (its key stays, so React keeps it first
-  // and draws the new rows after it), and as the first row in view it held
-  // the log where it was, the message being read dropping by the page. Its
-  // line stands where a row's would, in a row's own room (MessageScrollerItem's
-  // padding).
-  dayRow: { display: "contents" },
-  dayPlace: {
-    boxSizing: "border-box",
-    width: "100%",
-    paddingInline: space["4"],
-    paddingBlock: space["2"],
+  // Its press, over the first message, in the middle. Over its row's room
+  // (MessageScrollerItem's padding), not in it: the press stands where it
+  // did when the row had no box of its own.
+  older: {
+    display: "flex",
+    justifyContent: "center",
+    marginBlock: `calc(-1 * ${space["2"]})`,
   },
-  // Its press, over the first message, in the middle.
-  older: { display: "flex", justifyContent: "center" },
   // An answer's foot, as #2503's: its actions, then when it was given, on one line.
   foot: {
     display: "flex",
@@ -1779,7 +1767,11 @@ const OlderRow = ({
   style?: LayoutStyle | undefined;
 }) =>
   older === undefined ? null : (
-    <MessageScrollerItem style={[styles.olderRow, style]}>
+    // Beside what is read (`aside`): an earlier page comes in under it, and
+    // the log holds the first message in place, never this row, which stays
+    // put. Laid out always, so its page is read as it comes within a screen
+    // of the view (`olderAhead`).
+    <MessageScrollerItem aside style={style}>
       <EarlierMessages first={rows[0]?.id} older={older} />
     </MessageScrollerItem>
   );
@@ -2029,57 +2021,49 @@ export const ChatThread = ({
                   {...column}
                 />
                 {loaded
-                  ? items.map((row) =>
-                      row.kind === "day" ? (
-                        <MessageScrollerItem
-                          key={row.id}
-                          messageId={row.id}
-                          style={styles.dayRow}
-                        >
-                          <div
-                            {...stylex.props(
-                              styles.dayPlace,
-                              !compact && styles.column
-                            )}
-                          >
-                            <DayLine
-                              ago={row.ago}
-                              day={row.day}
-                              sameYear={row.sameYear}
-                            />
-                          </div>
-                        </MessageScrollerItem>
-                      ) : (
-                        <MessageScrollerItem
-                          key={row.id}
-                          messageId={row.id}
-                          scrollAnchor={
-                            row.kind === "question" ||
-                            row.kind === "pending" ||
-                            (row.kind === "answer" && row.again === true)
-                          }
-                          {...column}
-                        >
-                          {row.kind === "question" ? (
-                            <Question asked={row.asked} message={row.message} />
-                          ) : null}
-                          {row.kind === "pending" ? (
-                            <Question
-                              asked={undefined}
-                              message={pendingMessage(row.question)}
-                            />
-                          ) : null}
-                          {row.kind === "answer" ? (
-                            <AnswerRow context={contextOf(row)} turn={row} />
-                          ) : null}
-                          {row.kind === "queued" ? (
-                            <QueuedQuestion row={row} />
-                          ) : null}
-                          {row.kind === "after" ? row.children : null}
-                          {row.kind === "new" ? <NewLine /> : null}
-                        </MessageScrollerItem>
-                      )
-                    )
+                  ? items.map((row) => (
+                      <MessageScrollerItem
+                        key={row.id}
+                        messageId={row.id}
+                        // A day line stands beside what is read: an earlier
+                        // page of its day comes in under it (its key stays,
+                        // so React keeps it first and draws the new rows
+                        // after it), and held, it held the log where it was
+                        // while the message being read dropped by the page.
+                        aside={row.kind === "day"}
+                        scrollAnchor={
+                          row.kind === "question" ||
+                          row.kind === "pending" ||
+                          (row.kind === "answer" && row.again === true)
+                        }
+                        {...column}
+                      >
+                        {row.kind === "question" ? (
+                          <Question asked={row.asked} message={row.message} />
+                        ) : null}
+                        {row.kind === "pending" ? (
+                          <Question
+                            asked={undefined}
+                            message={pendingMessage(row.question)}
+                          />
+                        ) : null}
+                        {row.kind === "answer" ? (
+                          <AnswerRow context={contextOf(row)} turn={row} />
+                        ) : null}
+                        {row.kind === "queued" ? (
+                          <QueuedQuestion row={row} />
+                        ) : null}
+                        {row.kind === "after" ? row.children : null}
+                        {row.kind === "new" ? <NewLine /> : null}
+                        {row.kind === "day" ? (
+                          <DayLine
+                            ago={row.ago}
+                            day={row.day}
+                            sameYear={row.sameYear}
+                          />
+                        ) : null}
+                      </MessageScrollerItem>
+                    ))
                   : loadingPairs.map((key) => (
                       <MessageScrollerItem key={key} {...column}>
                         <div {...stylex.props(styles.pair)}>

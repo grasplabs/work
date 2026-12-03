@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { execute } from "./connections-seed.ts";
 import { test } from "./csp.ts";
 import {
+  closeAsked,
   modelScripts,
   monthEndCloseLast,
   reviewAsked,
@@ -513,13 +514,14 @@ const readsBack = async (
           const rows = [
             ...log.querySelectorAll<HTMLElement>("[data-message-id]"),
           ];
-          // A message's row, never a day line's (thread.tsx `withDayLines`):
-          // the reader reads a message.
+          // What the reader reads, never a row beside it (a day line,
+          // MessageScrollerItem's `aside`), which a page that comes in
+          // under it moves up with what is above.
           const row =
             asked.id === null
               ? rows.find(
                   (each) =>
-                    !(each.dataset.messageId ?? "").startsWith("day-") &&
+                    each.dataset.aside === undefined &&
                     each.getBoundingClientRect().bottom > top + 40
                 )
               : rows.find((each) => each.dataset.messageId === asked.id);
@@ -589,10 +591,10 @@ const readsBack = async (
     const read = () => {
       const { top } = log.getBoundingClientRect();
       const rows = [...log.querySelectorAll<HTMLElement>("[data-message-id]")];
-      // The first message in view, never a day line's row (above).
+      // The first row read in view, never one beside it (above).
       const row = rows.find(
         (each) =>
-          !(each.dataset.messageId ?? "").startsWith("day-") &&
+          each.dataset.aside === undefined &&
           each.getBoundingClientRect().top >= top
       );
       return {
@@ -750,6 +752,84 @@ test("a person reads a long chat that started on an earlier day back to its firs
     core[Symbol.dispose]();
   }
   await readsBack(pageOf, user, chatId, turns);
+});
+
+test("a person opens a chat begun on an earlier day whose new answer fits the window, lands at its end, and follows the next answer as it comes", async ({
+  pageOf,
+}) => {
+  const { user } = peopleIn("chat");
+  const page = await pageOf(user);
+  const { opener } = modelScripts.answersAcrossDays;
+  const { core, api } = apiOf(user);
+  let chatId = "";
+  const answered = async (): Promise<void> => {
+    await expect
+      .poll(async () => await api.chats.summary(chatId), { timeout: 30_000 })
+      .toMatchObject({ running: false });
+  };
+  try {
+    // Begun at noon the day before, where the reader is: a day line over
+    // its first message, and Today over what was asked since.
+    const start = await page.evaluate(() => {
+      const now = new Date();
+      return new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() - 1,
+        12
+      ).getTime();
+    });
+    chatId = await chatFrom(
+      api,
+      "Budget from before",
+      [1, 2, 3].map((line) => ({
+        question: `Line ${line}`,
+        answer: `Noted: line ${line}.`,
+      })),
+      start
+    );
+    // Asked on since, elsewhere (their phone, say), and answered: read up
+    // to the day before, so that answer, a few paragraphs, is all that is
+    // new.
+    await api.chats.send(chatId, { text: opener, model: e2eModel });
+    await answered();
+    const { messages: kept } = await api.chats.history(
+      chatId,
+      Number.MAX_SAFE_INTEGER
+    );
+    const answers = kept.filter(({ role }) => role === "assistant");
+    await api.chats.markRead(chatId, answers.at(-2)?.id);
+  } finally {
+    core[Symbol.dispose]();
+  }
+
+  // What is new fits the window: the chat opens at its end, under the New
+  // line, with nothing below to jump to.
+  await page.goto(`/chats/${chatId}`);
+  const messages = page.getByRole("log", { name: "Messages" });
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  await expect(messages.getByRole("separator", { name: "New" })).toBeVisible();
+  await expect(messages.getByText("Today", { exact: true })).toBeVisible();
+  const toEnd = async () =>
+    await messages.evaluate(
+      (log) => log.scrollHeight - log.clientHeight - log.scrollTop
+    );
+  await expect.poll(toEnd).toBeLessThan(2);
+  await expect(jump).toBeHidden();
+
+  // Asked on elsewhere again: the log follows the answer as it comes in,
+  // taller than the window, down to its last line.
+  const again = apiOf(user);
+  try {
+    await again.api.chats.send(chatId, { text: closeAsked, model: e2eModel });
+  } finally {
+    again.core[Symbol.dispose]();
+  }
+  await expect(messages.getByText(monthEndCloseLast)).toBeInViewport({
+    timeout: 30_000,
+  });
+  await expect.poll(toEnd).toBeLessThan(2);
+  await expect(jump).toBeHidden();
 });
 
 test("a person's list follows what happens elsewhere: a chat answered in the background gets its dot, and a question from another tab moves its chat up, with no page change", async ({
