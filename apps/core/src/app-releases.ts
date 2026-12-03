@@ -273,10 +273,11 @@ const storedArtifacts = async (
 
 /**
  * The loads running now in this isolate, by manifest hash: loads of a
- * release asked for while one runs share it. A load whose request was
- * cancelled while it read never settles, so it is waited for only as long
- * as a load may take (`sharedRun`, `releaseReadMs`), never until the
- * release is evicted.
+ * release asked for while one runs share it. A load runs on past the
+ * request that started it, so a cancelled request leaves it to finish for
+ * the next; one that dies without settling (an object reset) is waited
+ * for only as long as a load may take (`sharedRun`, `releaseReadMs`),
+ * never until the release is evicted.
  */
 const verifying = new Map<string, SharedRun<Omit<Release, "manifestHash">>>();
 
