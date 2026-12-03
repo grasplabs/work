@@ -267,14 +267,20 @@ const nodeCompat = (
       });
       pluginBuild.onLoad(
         { filter: /.*/, namespace: "required-unenv-alias" },
-        (args) => ({
-          contents: `import * as esm from ${JSON.stringify(aliased.get(args.path) ?? args.path)};
+        (args) => {
+          // Imported by its name from its own folder, never by a path of
+          // this checkout's: esbuild hashes what a module says into its
+          // chunk's name, which must come out the same in every checkout.
+          const target = aliased.get(args.path) ?? args.path;
+          return {
+            contents: `import * as esm from ${JSON.stringify(`./${path.basename(target)}`)};
 module.exports = Object.entries(esm)
   .filter(([key]) => key !== "default")
   .reduce((cjs, [key, value]) => Object.defineProperty(cjs, key, { value, enumerable: true }), "default" in esm ? esm.default : {});`,
-          loader: "js",
-          resolveDir: coreDir,
-        })
+            loader: "js",
+            resolveDir: path.dirname(target),
+          };
+        }
       );
     }
 
