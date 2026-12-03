@@ -48,14 +48,6 @@ export const releases = sqliteTable(
     manifestSha256: text("manifest_sha256").notNull(),
     builtAt: timestamp("built_at").notNull(),
     importedAt: timestamp("imported_at").notNull(),
-    /**
-     * When its bundle files left the releases bucket, before the admin kept
-     * every release's: some never promoted past Edge lost theirs 14 days on.
-     * Nothing writes it any more; such a release is refused for a channel
-     * or a pin (src/rollout/channels.ts). Null for every other release; the
-     * record itself, and its manifest, are kept for good.
-     */
-    bundleDeletedAt: timestamp("bundle_deleted_at"),
   },
   (table) => [
     index("releases_built_at_idx").on(table.builtAt, table.id),

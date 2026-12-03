@@ -251,8 +251,8 @@ export interface ClientSetup {
     builtAt: Date;
   }[];
   /**
-   * The imported releases it can be pinned to, newest first: those whose
-   * bundle is kept, read with `releases` from the same list.
+   * The imported releases it can be pinned to, newest first: the same
+   * list `releases` is read from, before the limit.
    */
   pinChoices: { id: string; notes: string }[];
   /** The newest release of all, whether or not it is listed. */
