@@ -4827,6 +4827,8 @@ export class Onboarding extends CoreObject {
       });
     const teamName = new Map(roster.teams.map(({ id, name }) => [id, name]));
     const erased = this.#erasedPeople();
+    // Everyone's link mail read once.
+    const linkMails = this.#linkMails();
     return {
       start: plan.start,
       days: plan.days,
@@ -4852,7 +4854,7 @@ export class Onboarding extends CoreObject {
         ...roster.people
           .filter(
             (person) =>
-              !erased.has(person.id) && this.#linkMailFailed(person.id)
+              !erased.has(person.id) && linkMails.get(person.id) === "failed"
           )
           .map((person): CampaignAsk => ({
             kind: "mail",
@@ -4947,17 +4949,20 @@ export class Onboarding extends CoreObject {
         !erased.has(person.id) &&
         (takingPart(roster, person) || out.has(person.id))
     );
+    // Everyone's link mail read once: the list can be thousands.
+    const mails = this.#linkMails();
     return await Promise.all(
       listed.map(async (person) => {
         const taken = out.get(person.id);
+        const mail = mails.get(person.id);
         return {
           person: person.id,
           name: person.name,
           team: teamName.get(person.team) ?? "",
           email: person.email,
           path: taken === undefined ? null : await this.linkOf(person.id),
-          fresh: taken !== undefined && this.#linkUnsent(person.id),
-          mailFailed: this.#linkMailFailed(person.id),
+          fresh: taken !== undefined && Onboarding.#unsentLink(taken, mail),
+          mailFailed: mail === "failed",
         };
       })
     );
@@ -6813,34 +6818,58 @@ export class Onboarding extends CoreObject {
    * someone they can name.
    */
   #linkMailFailed(person: string): boolean {
-    return this.#linkMail(person)?.state === "failed";
-  }
-
-  /** Someone's latest link mail; undefined for none. */
-  #linkMail(person: string): MailState | undefined {
-    return mailAbout(this.ctx.storage.sql, person).find(({ key }) =>
-      key.startsWith("link/")
-    );
+    return this.#linkMails(person).get(person) === "failed";
   }
 
   /**
-   * Whether someone's link is out and still the admin's to send: no mail
-   * carried it or is about to (none queued or sent), and the admin never
-   * marked it sent (`linksTaken`). What a link handed over where no mail
-   * was sent stays, once a sender came: Grasp sends none by itself.
+   * Each person's latest link mail's state, by person, read in one
+   * statement: `person`'s alone, or everyone's for a list.
    */
+  #linkMails(person?: string): Map<string, MailState["state"]> {
+    const rows = this.ctx.storage.sql
+      .exec<{ about: string; state: string }>(
+        person === undefined
+          ? "SELECT about, state FROM mail_outbox WHERE key LIKE 'link/%' AND about IS NOT NULL ORDER BY rowid DESC"
+          : "SELECT about, state FROM mail_outbox WHERE key LIKE 'link/%' AND about = ? ORDER BY rowid DESC",
+        ...(person === undefined ? [] : [person])
+      )
+      .toArray();
+    const states = new Map<string, MailState["state"]>();
+    for (const { about, state } of rows) {
+      if (!states.has(about)) {
+        states.set(
+          about,
+          state === "sent" || state === "failed" ? state : "queued"
+        );
+      }
+    }
+    return states;
+  }
+
+  /**
+   * Whether a link out is still the admin's to send: no mail carried it
+   * or is about to (`mail`, its latest link mail's state: none queued or
+   * sent), and the admin never marked it sent (`takenAt`). What a link
+   * handed over where no mail was sent stays, once a sender came: Grasp
+   * sends none by itself.
+   */
+  static #unsentLink(
+    takenAt: string | null,
+    mail: MailState["state"] | undefined
+  ): boolean {
+    return takenAt === null && mail !== "queued" && mail !== "sent";
+  }
+
+  /** Whether `person`'s link is out and still the admin's to send (`#unsentLink`). */
   #linkUnsent(person: string): boolean {
     const [out] = this.#db
       .select({ takenAt: links.takenAt })
       .from(links)
       .where(eq(links.person, person))
       .all();
-    const mail = this.#linkMail(person)?.state;
     return (
       out !== undefined &&
-      out.takenAt === null &&
-      mail !== "queued" &&
-      mail !== "sent"
+      Onboarding.#unsentLink(out.takenAt, this.#linkMails(person).get(person))
     );
   }
 
@@ -7866,12 +7895,18 @@ export class Onboarding extends CoreObject {
     if (roster === null) {
       return [];
     }
+    // Only to whom their link reached: a link mail of Grasp's went (or
+    // bounced, which the admin is told of), or the admin marked it sent.
+    // A link still the admin's to send gets none by itself.
+    const mails = this.#linkMails();
     return this.#owedReminders(roster)
       .filter(
         (link) =>
           link.remindedAt === null &&
           dayOf(now) >=
-            addWorkingDays(dayOf(link.sentAt), remindAfterWorkingDays)
+            addWorkingDays(dayOf(link.sentAt), remindAfterWorkingDays) &&
+          (link.takenAt !== null ||
+            (mails.has(link.person) && mails.get(link.person) !== "queued"))
       )
       .map(({ person, sentAt }) => ({ person, sentAt }));
   }
@@ -7985,9 +8020,10 @@ export class Onboarding extends CoreObject {
   /**
    * Drops every mail still queued, where the deployment has no sender, in
    * the caller's transaction, and undoes what each marked: a link mail's
-   * address, so the link is the admin's to send (`#unsent`); Grasp's own
-   * reminder's mark, so it, or one by hand, can go later; an update goes
-   * with nothing to undo.
+   * address, and a reminder's, so the link follows the list's address
+   * unless a mail carried it (`#unsent`); Grasp's own reminder's mark, so
+   * it, or one by hand, can go later; an update goes with nothing to
+   * undo.
    */
   #dropQueued(): void {
     const queued = this.ctx.storage.sql
@@ -8000,9 +8036,10 @@ export class Onboarding extends CoreObject {
       if (about === null || person !== about) {
         continue;
       }
-      if (kind === "link") {
+      if (kind === "link" || kind === "reminder") {
         this.#unsent(person);
-      } else if (kind === "reminder") {
+      }
+      if (kind === "reminder") {
         // Grasp's own reminder is keyed by when the link went out.
         this.#db
           .update(links)
@@ -8014,11 +8051,21 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * `person`'s link, which no mail carried, follows the list's address
-   * while no account opened it (`#heldAt`): the address it would have
-   * gone to is no longer its own.
+   * `person`'s link follows the list's address while no account opened
+   * it (`#heldAt`), unless a mail of Grasp's carried it (a link mail or a
+   * reminder that went): the address a mail that never went would have
+   * reached is no longer its own.
    */
   #unsent(person: string): void {
+    const [carried] = this.ctx.storage.sql
+      .exec(
+        "SELECT 1 FROM mail_outbox WHERE about = ? AND state = 'sent' AND (key LIKE 'link/%' OR key LIKE 'reminder/%') LIMIT 1",
+        person
+      )
+      .toArray();
+    if (carried !== undefined) {
+      return;
+    }
     this.#db
       .update(links)
       .set({ sentTo: null })

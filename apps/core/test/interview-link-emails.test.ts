@@ -851,8 +851,8 @@ describe("the interview link emails", () => {
     const start = startMonday();
     const store = await plannedStore(start);
     const by = { type: "system" } as const;
-    // Lea's link mail is held back by a quota; her reminder and the
-    // admin's update wait for their day.
+    // Lea's link mail is held back by a quota, so no reminder follows it;
+    // the admin's update waits for its day.
     await captureMail(store, "E_RATE_LIMIT_EXCEEDED");
     await store.releaseDue(morning(start));
     await store.deliverMail(Date.parse(morning(start)));
@@ -866,7 +866,7 @@ describe("the interview link emails", () => {
       const links = await store.linksToSend();
       const link = links.find((each) => each.person === "lea");
       lea = [link?.fresh, link?.mailFailed];
-      // Grasp's reminder never went: one by hand can.
+      // Her link never reached her: one by hand can.
       byHand = await store.remind(["lea"], by, morning(start, 3));
     } finally {
       await setStoreEnv(store, was);
@@ -882,7 +882,7 @@ describe("the interview link emails", () => {
       sent: back.tried.length,
       log: await onboardingLog("mail", store),
     }).toStrictEqual({
-      reminded: ["lea"],
+      reminded: [],
       update: true,
       // To send, not a mail that went or failed.
       lea: [true, false],
@@ -890,6 +890,84 @@ describe("the interview link emails", () => {
       sent: 0,
       log: [],
     });
+  });
+
+  it("remind by themselves only those whose link reached them, by Grasp's mail or the admin's hand, once a sender came after the links went out", async () => {
+    const start = startMonday();
+    const store = await plannedStore(start);
+    const by = { type: "system" } as const;
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    try {
+      await store.releaseDue(morning(start));
+      await store.noteInterview({
+        person: "lea",
+        kind: "lead",
+        startedAt: morning(start, 1),
+        completedAt: morning(start, 1),
+      });
+      await store.releaseDue(morning(start, 3));
+      // The admin sent Sam's themselves; Sid's they never did.
+      await store.linksTaken(["sam"], by);
+    } finally {
+      await setStoreEnv(store, was);
+    }
+    const mail = await captureMail(store);
+    const reminded = await store.remindDue(morning(start, 8));
+    await store.deliverMail(Date.parse(morning(start, 8)));
+    expect({ reminded, sent: mail.sent.map(whichTo) }).toStrictEqual({
+      reminded: ["sam"],
+      sent: [["sam@acme.test", "reminder"]],
+    });
+  });
+
+  it("let a link the admin handed over follow the list's address again once a reminder that never went is dropped for want of a sender", async () => {
+    const start = startMonday();
+    const store = await plannedStore(start);
+    const by = { type: "system" } as const;
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    await store.releaseDue(morning(start));
+    await store.linksTaken(["lea"], by);
+    await setStoreEnv(store, was);
+    // A sender comes; Grasp's reminder to Lea is held back by a quota,
+    // then the sender is gone and the reminder with it.
+    await captureMail(store, "E_RATE_LIMIT_EXCEEDED");
+    const reminded = await store.remindDue(morning(start, 3));
+    await store.deliverMail(Date.parse(morning(start, 3)));
+    const gone = await setStoreEnv(store, { EMAIL: undefined });
+    try {
+      await store.deliverMail(Date.parse(morning(start, 3)));
+      await store.saveRoster(
+        {
+          teams: roster.teams.map((team) => ({
+            does: "",
+            off: false,
+            ...team,
+          })),
+          people: roster.people.map((one) => ({
+            email: "",
+            title: "",
+            away: false,
+            ...one,
+            ...(one.id === "lea" ? { email: "lea@acme-mail.test" } : {}),
+          })),
+        },
+        by
+      );
+      expect({
+        reminded,
+        corrected: await store.interviewInvites("lea@acme-mail.test"),
+        old: await store.interviewInvites("lea@acme.test"),
+        // Grasp's reminder never went: one by hand can.
+        byHand: await store.remind(["lea"], by, morning(start, 3)),
+      }).toStrictEqual({
+        reminded: ["lea"],
+        corrected: true,
+        old: false,
+        byHand: ["lea"],
+      });
+    } finally {
+      await setStoreEnv(store, gone);
+    }
   });
 
   it("remind a company of hundreds with work that grows with its size, not with its size squared", async () => {
@@ -918,7 +996,12 @@ describe("the interview link emails", () => {
       council: "none",
     });
     await store.releaseDue();
-    await store.deliverMail();
+    // Every link mail goes, fifty a delivery: a reminder follows only a
+    // link that reached its person.
+    for (let delivery = 0; delivery < size / 50; delivery += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one delivery after another
+      await store.deliverMail();
+    }
     // The rows the store's own database reads while it reminds them all.
     const cursors: { rowsRead: number }[] = [];
     await runInDurableObject(store, (_instance, state) => {
@@ -933,16 +1016,28 @@ describe("the interview link emails", () => {
     const reminded = await store.remindDue(
       `${addDays(today, 5)}T08:00:00.000Z`
     );
+    const rowsRead = cursors.reduce((sum, { rowsRead: n }) => sum + n, 0);
+    // And the links the admin reads, every one with its mail's state.
+    cursors.length = 0;
+    const links = await store.linksToSend();
+    const linkRows = cursors.reduce((sum, { rowsRead: n }) => sum + n, 0);
     await runInDurableObject(store, (_instance, state) => {
       Reflect.deleteProperty(state.storage.sql, "exec");
     });
-    const rowsRead = cursors.reduce((sum, { rowsRead: n }) => sum + n, 0);
     expect({
       reminded: reminded.length,
       // About 40 a person now; 640 a person when each one read the whole
       // roster and every interview again (2,000 people: millions of rows).
       withinBound: rowsRead < size * 100,
-    }).toStrictEqual({ reminded: size, withinBound: true });
+      links: links.length,
+      // A few a person: never everyone's mail again for each one.
+      linksWithinBound: linkRows < size * 20,
+    }).toStrictEqual({
+      reminded: size,
+      withinBound: true,
+      links: size,
+      linksWithinBound: true,
+    });
   });
 });
 
