@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { buildPages } from "../../src/pages.ts";
+import {
+  sandboxCallIdHeader,
+  sandboxProgramHeader,
+} from "../../src/sandbox-headers.ts";
+import { sandboxStopping } from "../sandbox-stopping.ts";
 import { onPrem, page } from "./builds-harness.ts";
 
 // The App compiler and the type checker on the sandbox host this project
@@ -40,8 +45,22 @@ const found = (build: Awaited<ReturnType<typeof buildPages>>) => ({
   diagnostics: build.ok ? [] : build.diagnostics.map(({ message }) => message),
 });
 
+/** How many type checks core logged as run on a checker that served one before. */
+const warmChecks = (calls: unknown[][]): number =>
+  calls.filter(([fields]) => {
+    const line = typeof fields === "object" && fields !== null ? fields : {};
+    return (
+      Reflect.get(line, "event") === "build.type_check" &&
+      Reflect.get(line, "checker") === "warm"
+    );
+  }).length;
+
 describe("the platform's programs kept loaded between Apps on-prem", () => {
-  it("builds App X, then App Y, then X again, each as it builds alone", async () => {
+  it("builds App X, then App Y, then X again, each as it builds alone, on the checker each kept", async () => {
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
     const x = found(await buildPages(uncached, builds, "app-x"));
     const y = found(await buildPages(uncached, refused, "app-y"));
     const xAgain = found(await buildPages(uncached, builds, "app-x"));
@@ -54,5 +73,48 @@ describe("the platform's programs kept loaded between Apps on-prem", () => {
     });
     expect(y.ok).toBeFalsy();
     expect(y.diagnostics.join("\n")).toContain("not assignable");
+    // Kept between them: the checker's process served the later checks
+    // with an earlier one's isolate.
+    expect(warmChecks(logged.mock.calls)).toBeGreaterThan(0);
+  }, 120_000);
+
+  it("tries a call stopped on a kept process again on a fresh one, as hosted tries a stop in a warm isolate again", async () => {
+    // The sandbox host stops every call on a process kept for a program,
+    // as one an earlier call left too large would; a fresh one is the
+    // supervisor's own.
+    const stopping = sandboxStopping({ verdict: "memory" });
+    const real = onPrem.SANDBOX_HOST;
+    if (real === undefined) {
+      throw new Error("The on-prem project binds SANDBOX_HOST.");
+    }
+    const stopped = new Set<string>();
+    const host: Fetcher = {
+      ...real,
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const id = request.headers.get(sandboxCallIdHeader);
+        const { pathname } = new URL(request.url);
+        const known = [...stopped].some((each) => pathname.endsWith(each));
+        if (request.headers.has(sandboxProgramHeader) && id !== null) {
+          stopped.add(id);
+          return await stopping.host.fetch(request);
+        }
+        return known
+          ? await stopping.host.fetch(request)
+          : await real.fetch(request);
+      },
+      connect: real.connect.bind(real),
+    };
+
+    const built = await buildPages(
+      { ...uncached, SANDBOX_HOST: host },
+      page(`// ${crypto.randomUUID()}\nconst total: number = 3;`),
+      "app-z"
+    );
+
+    expect({ ok: built.ok, stopped: stopping.sessions() > 0 }).toStrictEqual({
+      ok: true,
+      stopped: true,
+    });
   }, 120_000);
 });

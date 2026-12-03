@@ -51,10 +51,12 @@
  *   name a program (`programHeader`), whose key names its release and its
  *   bytes; its process serves that key's calls alone, never App code and
  *   never another program, which always get a fresh process. A call that
- *   ended any way but answered (a stop, a crash, its caller gone) takes the
- *   process with it. It is replaced after `programMaxCalls`, once a call
+ *   core didn't say was over (`POST /end/<id>`, sent once it has the
+ *   answer: a stop, a crash, core gone or giving up) takes the process
+ *   with it. It is replaced after `programMaxCalls`, once a call
  *   left it past `programMaxRssBytes`, or after `programIdleMs` idle; one
- *   process per program and release. Between two calls of one key it
+ *   process per program, the one of a release before going as the next
+ *   release's is kept. Between two calls of one key it
  *   keeps the program's own module state, as a warm isolate on Cloudflare
  *   does, which keeps nothing of an App's input (apps/core/src/
  *   platform-sandbox.ts, `programKey`).
@@ -140,6 +142,7 @@ const capabilitySource = path.join(
 );
 const quietSource = path.join(repo, "packages/shared/src/quiet-isolate.ts");
 const callLimitsSource = path.join(repo, "apps/core/src/call-limits.ts");
+const headersSource = path.join(repo, "apps/core/src/sandbox-headers.ts");
 /** capnweb, as workerd loads it: one module importing only the runtime's. */
 const capnwebSource = path.join(
   repo,
@@ -312,7 +315,13 @@ const defaults = {
    * Cloudflare's 128 MB isolate holds it to: about 400 MB for one page.
    * The builder's owner holds half the pool by default, so with four
    * processes, builds may hold up to 2 GiB together, beside App code's
-   * 256 MiB each: what GRA-367's cgroup must leave room for.
+   * 256 MiB each; and beside them, idle between their calls, at most one
+   * process per platform program kept loaded (the compiler, the type
+   * checker, Ultracite: a release's going as the next one's is kept),
+   * each at most `programMaxRssBytes` once its call ended, 1.5 GiB
+   * together. A kept process serving a call counts once, as one of the
+   * builds. So at most about 4 GiB with four processes: what GRA-367's
+   * cgroup must leave room for.
    */
   maxMemoryLimitBytes: 1024 * MIB,
   platformOwners: defaultPlatformOwners,
@@ -329,7 +338,7 @@ const defaults = {
    * A type check holds about 400 MB at its peak (above): a process that
    * kept more than this after a call is replaced rather than kept.
    */
-  programMaxRssBytes: 768 * MIB,
+  programMaxRssBytes: 512 * MIB,
   /** Kept a few minutes after its last call, then let go. */
   programIdleMs: 5 * 60_000,
 };
@@ -367,6 +376,7 @@ const sandbox :Workerd.Worker = (
     (name = "on-prem/sandbox-capability.ts", esModule = embed "sandbox-capability.js"),
     (name = "on-prem/sandbox-settings.ts", esModule = embed "sandbox-settings.js"),
     (name = "call-limits.ts", esModule = embed "call-limits.js"),
+    (name = "sandbox-headers.ts", esModule = embed "sandbox-headers.js"),
     # workerd resolves a bare specifier beside its importer: capnweb, and
     # the quiet module from @grasp-os/shared (packages/shared/src).
     (name = "on-prem/capnweb", esModule = embed "capnweb.js"),
@@ -407,6 +417,10 @@ const writeSandboxHost = (dir: string): string => {
   writeFileSync(
     path.join(dir, "call-limits.js"),
     stripTypeScriptTypes(readFileSync(callLimitsSource, "utf-8"))
+  );
+  writeFileSync(
+    path.join(dir, "sandbox-headers.js"),
+    stripTypeScriptTypes(readFileSync(headersSource, "utf-8"))
   );
   writeFileSync(path.join(dir, "capnweb.js"), readFileSync(capnwebSource));
   const config = path.join(dir, "sandbox-host.capnp");
@@ -834,6 +848,9 @@ const placeOf = (owner: string, subOwner: string): string =>
 
 /** A platform program's key as core names one (`programHeader`). */
 const programPattern = /^[A-Za-z0-9:_.-]{1,200}$/u;
+
+/** A program key's program, whatever its release: its name before the first `:`. */
+const programNameOf = (key: string): string => key.split(":", 1)[0] ?? key;
 
 /**
  * The program a session names (`programHeader`): undefined for none, null
@@ -1764,11 +1781,17 @@ class SandboxPool {
     const finished = new AbortController();
     // Set once the session's end is seen, until its verdict is kept.
     let ending = false;
+    // Whether core said the call is over (`POST /end/<id>`), which it says
+    // only once it has the call's answer: the one ending that keeps a
+    // program's process. A close frame, a dropped socket or core's end of
+    // the connection shut says nothing of the call, which may still run.
+    let endedByCore = false;
     this.#running.set(callId, {
       cancel: () => {
         cancelled.abort();
       },
       finish: () => {
+        endedByCore = true;
         finished.abort();
       },
       ending: () => ending || host.gone,
@@ -1781,8 +1804,9 @@ class SandboxPool {
     );
     const upstream = connect(host.socket);
     upstream.on("error", ignore);
-    // How it ended, once it did: a program's process that served its call
-    // as asked is kept for the program's next (`#afterProgramCall`).
+    // How it ended, once it did: a program's process whose call core said
+    // was over, with no bound passed, is kept for the program's next
+    // (`#afterProgramCall`).
     let endedWell = false;
     try {
       // The upgrade as core sent it, then the bytes both ways.
@@ -1824,11 +1848,25 @@ class SandboxPool {
       client.pipe(upstream, { end: false });
       upstream.pipe(client, { end: false });
       // A signal aborted already settles this at once: its event has fired.
-      await Promise.race([
-        closeOf(upstream),
-        abortOf(guard.signal),
-        abortOf(caller.signal),
-        abortOf(finished.signal),
+      // Which ended it: the host closing it, a bound, core's end of the
+      // connection gone or shut, or core's word that the call is over.
+      const endedBy = await Promise.race([
+        (async () => {
+          await closeOf(upstream);
+          return "host" as const;
+        })(),
+        (async () => {
+          await abortOf(guard.signal);
+          return "bound" as const;
+        })(),
+        (async () => {
+          await abortOf(caller.signal);
+          return "caller" as const;
+        })(),
+        (async () => {
+          await abortOf(finished.signal);
+          return endedByCore ? ("ended" as const) : ("caller" as const);
+        })(),
       ]);
       ending = true;
       // Over for core, whatever its process does now: its parent's child
@@ -1844,7 +1882,10 @@ class SandboxPool {
             endsAt
           );
       this.#judge(host, callId, endedAs, { deadlineMs, memoryLimitBytes });
-      endedWell = endedAs.kind === "answered" && !guard.signal.aborted;
+      endedWell =
+        endedBy === "ended" &&
+        endedAs.kind === "answered" &&
+        !guard.signal.aborted;
     } finally {
       this.#running.delete(callId);
       guard.stop();
@@ -2466,14 +2507,32 @@ class SandboxPool {
     this.#keepProgram(host, program);
   }
 
-  /** Keeps `host` idle with `program` loaded, until its next call or its idle time is up. */
+  /**
+   * Keeps `host` idle with `program` loaded, until its next call or its
+   * idle time is up. The same program of another release (its key's name
+   * before the first `:`, the release after it) goes as this one is kept:
+   * across a release, one process per program, not two.
+   */
   #keepProgram(host: HostProcess, program: string): void {
     if (!this.#live.has(host) || this.#programs.has(program)) {
       void this.#retire(host);
       return;
     }
+    const name = programNameOf(program);
+    for (const [kept, other] of this.#programs) {
+      if (programNameOf(kept) === name && this.#dropProgram(other)) {
+        this.#settings.log({
+          event: "sandbox.program_replaced",
+          pid: other.pid,
+          program: kept,
+          why: "release",
+        });
+        void this.#retire(other);
+      }
+    }
     this.#programs.set(program, host);
     const { programIdleMs, log } = this.#settings;
+    log({ event: "sandbox.program_kept", pid: host.pid, program });
     host.idleTimer = setTimeout(() => {
       if (this.#dropProgram(host)) {
         log({

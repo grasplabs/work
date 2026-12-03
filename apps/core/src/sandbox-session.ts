@@ -550,6 +550,14 @@ const endSession = async (
   }
 };
 /**
+ * How core tells the supervisor a call it didn't give up on is over: as
+ * ended, but a program's call that didn't answer as given up on, so the
+ * process the supervisor would keep for the program goes instead.
+ */
+const endingOf = (call: SessionCall, answered: boolean): "end" | "cancel" =>
+  call.program !== undefined && !answered ? "cancel" : "end";
+
+/**
  * Rejects with `error` after `ms`, unless `signal` aborts first: then it
  * resolves, with no rejection left for anyone to handle.
  */
@@ -1056,15 +1064,21 @@ export const runInSession = async (
     if (call.lingerMs !== undefined && !closed) {
       await scheduler.wait(call.lingerMs);
     }
+    // Told the call is over before the socket closes, as only core knows
+    // it has the answer: the supervisor keeps a program's process only on
+    // that word, never on a close it can't tell from core going away
+    // mid-call. A program's call that didn't answer (its program failed to
+    // load, or threw) is ended as given up on, so its process goes rather
+    // than serve the program's next call. Its close alone may never reach
+    // the supervisor either (the handshake waits on the sandbox host): it
+    // frees the process when told.
+    if (!told && !closed) {
+      await endSession(host, id, endingOf(call, answered !== undefined));
+    }
     try {
       socket.close(1000, "The call is over.");
     } catch {
       // Closed already.
-    }
-    // Its close alone may never reach the supervisor (the handshake waits
-    // on the sandbox host): it frees the process when told.
-    if (!told && !closed) {
-      await endSession(host, id, "end");
     }
   }
 };

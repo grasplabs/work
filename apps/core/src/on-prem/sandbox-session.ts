@@ -22,10 +22,11 @@
  * this module reads each through a reader core passed with the call, a
  * chunk at a time and in order, before the isolate loads; a call may
  * hand over only so many, and only so much. A call of a platform
- * program names it (`program`, its name and release): the process keeps
- * that program loaded, under that name, for the program's next call,
- * which the supervisor sends only here (scripts/workerd-sandbox.ts), and
- * which then reads none of its modules again. Capabilities arrive as the
+ * program names it (`program`, its key): the process keeps that program
+ * loaded, under that name, for the program's next call, which the
+ * supervisor sends only here (scripts/workerd-sandbox.ts), and which then
+ * reads none of its modules, as the Loader asks for a named isolate's
+ * code only to start it. Capabilities arrive as the
  * call's arguments only;
  * workerd refuses an RpcTarget in a loaded Worker's env ("Remote RPC
  * references can only be serialized for RPC").
@@ -46,6 +47,7 @@ import {
 import type { RpcTarget } from "cloudflare:workers";
 
 import { sessionMaxRuns } from "../call-limits.ts";
+import { sandboxProgramHeader } from "../sandbox-headers.ts";
 import {
   declaredMethodsOf,
   invoke,
@@ -133,12 +135,6 @@ const moduleTypes = new Set(["js", "json", "wasm", "data"]);
 
 /** A platform program's key, as core names one. */
 const programPattern = /^[A-Za-z0-9:_.-]{1,200}$/u;
-
-/**
- * The platform programs this process holds loaded, by key: from the first
- * call of each, for the process's life, which the supervisor bounds.
- */
-const loadedPrograms = new Set<string>();
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -425,12 +421,23 @@ const capabilityOf = (
 class Session extends CapnwebTarget {
   readonly #env: SessionEnv;
   readonly #settings: IsolateSettings;
+  /**
+   * The program the supervisor routed this session to a process for
+   * (`sandboxProgramHeader`): a call naming any other is refused, so no
+   * call loads a program on a process kept for another.
+   */
+  readonly #routed: string | undefined;
   #runs = 0;
 
-  constructor(env: SessionEnv, settings: IsolateSettings) {
+  constructor(
+    env: SessionEnv,
+    settings: IsolateSettings,
+    routed: string | undefined
+  ) {
     super();
     this.#env = env;
     this.#settings = settings;
+    this.#routed = routed;
   }
 
   /**
@@ -449,6 +456,11 @@ class Session extends CapnwebTarget {
     if (parsed === undefined || !isRecord(stubs)) {
       throw new TypeError("The call isn't in the expected shape.");
     }
+    if (parsed.program !== this.#routed) {
+      throw new TypeError(
+        "The call's program isn't the one its session was opened for."
+      );
+    }
     const given = (name: string) => {
       const spec = parsed.capabilities[name];
       if (spec === undefined || !(name in stubs)) {
@@ -463,14 +475,6 @@ class Session extends CapnwebTarget {
       parsed.moduleReader === undefined
         ? undefined
         : given(parsed.moduleReader);
-    // A program loaded already is called as it is: its modules aren't
-    // read again.
-    const loadedAlready =
-      parsed.program !== undefined && loadedPrograms.has(parsed.program);
-    const chunked =
-      typeof reader === "function" && !loadedAlready
-        ? await readChunkedModules(parsed.chunkedModules, reader)
-        : {};
     const { compatibilityFlags } = this.#settings;
     // Node.js on where the call asks for it: the flags that turn it off
     // (`isolateSettings`) dropped. The same list the isolate loads with is
@@ -490,32 +494,37 @@ class Session extends CapnwebTarget {
       compatibilityDate: this.#settings.compatibilityDate,
       compatibilityFlags: flags,
     });
-    const modules = { ...parsed.modules, ...chunked };
     // Printing nothing to the process's output, the deployment's logs;
     // recording what it writes instead for the sink core passed, if any.
     const sink =
       parsed.consoleSink === undefined ? undefined : given(parsed.consoleSink);
-    const loaded = () =>
-      sink === undefined
-        ? {
-            mainModule: parsed.mainModule,
-            modules: quietModules(parsed.mainModule, modules, {
-              nodejsCompat,
-            }),
-          }
-        : capturedModules(parsed.mainModule, modules, {
-            nodejsCompat,
-          });
-    // A platform program under its key, kept for its next call (its code
-    // made only the first time); anything else in an isolate of its own,
-    // never kept.
-    const isolate = this.#env.LOADER.get(parsed.program ?? null, () => ({
-      ...this.#settings,
-      compatibilityFlags: flags,
-      ...loaded(),
-      env: {},
-      globalOutbound: null,
-    }));
+    // A platform program under its key, kept for its next call; anything
+    // else in an isolate of its own, never kept. Its code is made, its
+    // chunked modules read, only when the Loader has no isolate of that
+    // key (as core's Loader starts a warm one, @grasp-os/compiler
+    // `startAppCompiler`): on a program's first call in this process, or
+    // again should the runtime have let its isolate go.
+    const isolate = this.#env.LOADER.get(parsed.program ?? null, async () => {
+      const chunked =
+        typeof reader === "function"
+          ? await readChunkedModules(parsed.chunkedModules, reader)
+          : {};
+      const modules = { ...parsed.modules, ...chunked };
+      return {
+        ...this.#settings,
+        compatibilityFlags: flags,
+        ...(sink === undefined
+          ? {
+              mainModule: parsed.mainModule,
+              modules: quietModules(parsed.mainModule, modules, {
+                nodejsCompat,
+              }),
+            }
+          : capturedModules(parsed.mainModule, modules, { nodejsCompat })),
+        env: {},
+        globalOutbound: null,
+      };
+    });
     if (sink !== undefined) {
       const captured: unknown = isolate.getEntrypoint(captureEntrypoint);
       return (
@@ -532,12 +541,7 @@ class Session extends CapnwebTarget {
       parsed.entrypoint === "default" ? undefined : parsed.entrypoint
     );
     // Never undefined, which capnweb would send as such: always a value.
-    const answer = (await invoke(entrypoint, parsed.method, args)) ?? null;
-    // Loaded, as its call answered: its next call reads none of its code.
-    if (parsed.program !== undefined) {
-      loadedPrograms.add(parsed.program);
-    }
-    return answer;
+    return (await invoke(entrypoint, parsed.method, args)) ?? null;
   }
 }
 
@@ -547,6 +551,14 @@ export const sessionResponse = (
   env: SessionEnv,
   settings: IsolateSettings
 ): Response =>
-  newWorkersWebSocketRpcResponse(request, new Session(env, settings), {
-    limits: { maxMessageSize: 16 * 1024 * 1024, maxDepth: 64 },
-  });
+  newWorkersWebSocketRpcResponse(
+    request,
+    new Session(
+      env,
+      settings,
+      request.headers.get(sandboxProgramHeader) ?? undefined
+    ),
+    {
+      limits: { maxMessageSize: 16 * 1024 * 1024, maxDepth: 64 },
+    }
+  );

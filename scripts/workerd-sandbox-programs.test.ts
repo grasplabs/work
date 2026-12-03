@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
+import { serveStandIn, serveStandInProcess } from "./workerd-stand-in.ts";
 import { cleanUp } from "./workerd-test-server.ts";
 
 const servedSchema = z.object({
@@ -33,6 +33,7 @@ const outcomeSchema = z.object({
 
 /** A supervisor and a stand-in core on it, with what the supervisor logged. */
 const stack = async (options: {
+  processes?: number;
   programMaxCalls?: number;
   programIdleMs?: number;
   programMaxRssBytes?: number;
@@ -48,17 +49,28 @@ const stack = async (options: {
   });
   const core = await serveStandIn("programs-worker.ts", supervisor.socket);
   /** A call of program `name` kept under `key`: `method` (`serve` by default). */
-  const program = async (name: string, key?: string, method = "serve") => {
+  const program = async (
+    name: string,
+    key?: string,
+    method = "serve",
+    { whose, signal }: { whose?: string; signal?: AbortSignal } = {}
+  ) => {
     const url = new URL("program", core);
     url.searchParams.set("name", name);
     url.searchParams.set("method", method);
+    if (whose !== undefined) {
+      url.searchParams.set("whose", whose);
+    }
     if (key !== undefined) {
       url.searchParams.set("key", key);
     }
     if (method === "spin") {
       url.searchParams.set("wallMs", "3000");
     }
-    const response = await fetch(url, { method: "POST" });
+    const response = await fetch(url, {
+      method: "POST",
+      ...(signal === undefined ? {} : { signal }),
+    });
     return outcomeSchema.parse(await response.json());
   };
   const served = async (name: string, key: string, method = "serve") =>
@@ -81,13 +93,25 @@ const stack = async (options: {
 
 /** A program's key of this test's own, so no two tests share a process. */
 const keyOf = (name: string): string =>
-  `test-program:${name}:${crypto.randomUUID().slice(0, 8)}`;
+  `test-${name}-${crypto.randomUUID().slice(0, 8)}:release`;
+
+/** Whether `logged` holds an event `event` with every field of `fields`. */
+const saw = (
+  logged: readonly Record<string, unknown>[],
+  event: string,
+  fields: Record<string, unknown>
+): boolean =>
+  logged.some(
+    (entry) =>
+      entry.event === event &&
+      Object.entries(fields).every(([name, value]) => entry[name] === value)
+  );
 
 describe("Grasp's own programs on the on-prem sandbox", () => {
   let on: Awaited<ReturnType<typeof stack>>;
 
   beforeAll(async () => {
-    on = await stack({ programMaxCalls: 3 });
+    on = await stack({ processes: 4, programMaxCalls: 3 });
   }, 120_000);
 
   afterAll(async () => {
@@ -145,6 +169,88 @@ describe("Grasp's own programs on the on-prem sandbox", () => {
     }
 
     expect(calls).toStrictEqual([1, 2, 3, 1]);
+  }, 60_000);
+
+  it("replaces a program's process whose caller went away mid-call, as the call may still run on it", async () => {
+    const key = keyOf("a");
+    // Another core, killed while its call runs: its end of the session
+    // drops, unended, as when core's host crashes or a deploy ends it.
+    const lost = await serveStandInProcess(
+      "programs-worker.ts",
+      on.supervisor.socket
+    );
+    const url = new URL("program", lost.url);
+    url.searchParams.set("name", "a");
+    url.searchParams.set("key", key);
+    url.searchParams.set("method", "slow");
+    const started = on.logged.length;
+    const call = fetch(url, { method: "POST" }).catch(() => "gone");
+    // Its process taken: the pool starts its successor.
+    await vi.waitFor(
+      () => {
+        expect(
+          on.logged
+            .slice(started)
+            .some(({ event }) => event === "sandbox.process_started")
+        ).toBeTruthy();
+      },
+      { timeout: 10_000 }
+    );
+    await lost.kill();
+    await call;
+    await vi.waitFor(
+      () => {
+        expect(on.supervisor.stats().inFlight).toBe(0);
+      },
+      { timeout: 10_000 }
+    );
+
+    const next = await on.served("a", key);
+
+    expect(next.served).toBe(1);
+  }, 60_000);
+
+  it("keeps one process of a program whose two calls ran at once, the other's going", async () => {
+    const key = keyOf("a");
+    await Promise.all([
+      on.program("a", key, "slow", { whose: "one" }),
+      on.program("a", key, "slow", { whose: "two" }),
+    ]);
+
+    const next = await on.served("a", key);
+
+    expect({
+      served: next.served,
+      kept: on.supervisor.stats().programProcesses >= 1,
+    }).toStrictEqual({ served: 2, kept: true });
+  }, 60_000);
+
+  it("loads a program afresh once its kept process died while idle", async () => {
+    const key = keyOf("a");
+    await on.served("a", key);
+    await vi.waitFor(
+      () => {
+        expect(
+          saw(on.logged, "sandbox.program_kept", { program: key })
+        ).toBeTruthy();
+      },
+      { timeout: 10_000 }
+    );
+    const kept = on.logged.find(
+      (entry) => entry.event === "sandbox.program_kept" && entry.program === key
+    );
+    const pid = Number(kept?.pid);
+    process.kill(-pid, "SIGKILL");
+    await vi.waitFor(
+      () => {
+        expect(saw(on.logged, "sandbox.process_exited", { pid })).toBeTruthy();
+      },
+      { timeout: 10_000 }
+    );
+
+    const after = await on.served("a", key);
+
+    expect(after.served).toBe(1);
   }, 60_000);
 
   it("refuses a program's key from a session that isn't a platform owner's", async () => {

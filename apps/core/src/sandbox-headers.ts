@@ -38,9 +38,10 @@ export const sandboxVerdictHeader = "x-grasp-sandbox-verdict";
 
 /**
  * The platform program a session of a platform owner runs, by its key
- * (its name and release, and for the compiler the App: `programKey`,
+ * (the program, its release and the hash of its bytes: `programKey`,
  * platform-sandbox.ts): the supervisor runs it on a process that holds
  * that program loaded, kept between calls, never on one that ran
- * anything else. Only core sets it, and only for its own programs.
+ * anything else, and the sandbox host refuses a call whose own key isn't
+ * this one. Only core sets it, and only for its own programs.
  */
 export const sandboxProgramHeader = "x-grasp-sandbox-program";

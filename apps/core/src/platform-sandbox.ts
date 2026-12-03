@@ -545,10 +545,13 @@ const askingForPlace = async <T>(build: () => Promise<T>): Promise<T> => {
  * another's CPU and memory limits; on-prem a process serves one call at a
  * time, so each call's limits are its own already, and the compiler is
  * shared as the type checker and Ultracite are on both (and as the
- * compiler is in core off Cloudflare). Stricter than hosted: no two calls
- * ever share a process at once; a call stopped at a bound, or that ended
- * any way but answered, takes its process with it, where hosted retries in
- * a fresh isolate and keeps the warm one; and the supervisor replaces a
+ * compiler is in core off Cloudflare). A stop on a kept process is tried
+ * once more on a fresh one (`onHost`), as hosted tries a stop in its warm
+ * isolate again in a fresh one. Stricter than hosted: no two calls ever
+ * share a process at once; a process is kept only once core said its call
+ * was over (it has the answer), so a call stopped at a bound, one whose
+ * caller went away, or one that didn't answer takes its process with it,
+ * where hosted keeps the warm isolate; and the supervisor replaces a
  * process after a number of calls, past a memory bound once a call ended,
  * or when idle (scripts/workerd-sandbox.ts). What survives between two
  * calls of one key is what survives in a warm isolate: the program's own
@@ -580,26 +583,48 @@ const onHost = (
   const wallMs = (program: PlatformProgram): number =>
     platformWallMs(env, programWallMs[program]);
   return {
-    run: async (program, method, args) => {
+    run: async (program, method, args, options) => {
       const code = await programCode[program](env.ASSETS);
       const passed = sessionArgs(args);
       const key = programKey(program, code);
-      return await askingForPlace(
-        async () =>
-          await runPlatformCode(host, code, {
-            method,
-            args: passed,
-            wallMs: wallMs(program),
-            owner: builderOwner,
-            subOwner: whose,
-            memoryMib: builderMemoryMib,
-            ...(key === undefined ? {} : { program: key }),
-          })
-      );
+      const call = async (kept?: string): Promise<unknown> =>
+        await askingForPlace(
+          async () =>
+            await runPlatformCode(host, code, {
+              method,
+              args: passed,
+              wallMs: wallMs(program),
+              owner: builderOwner,
+              subOwner: whose,
+              memoryMib: builderMemoryMib,
+              ...(kept === undefined ? {} : { program: kept }),
+            })
+        );
+      if (key === undefined) {
+        return await call();
+      }
+      try {
+        return await call(key);
+      } catch (error) {
+        // A stop on a process kept for the program may be an earlier
+        // call's doing (the memory it left): tried once more on a fresh
+        // process, whose stop is the call's alone, as hosted tries a stop
+        // in its warm isolate again in a fresh one (`inCore`). With
+        // `once`, a stop at the call's own CPU time is thrown as it is.
+        if (
+          !(error instanceof PlatformBoundError) ||
+          (options?.once === true && error.verdict === "cpu")
+        ) {
+          throw error;
+        }
+        return await call();
+      }
     },
-    // Its place waited for too, beyond one call's own bounds.
+    // Its place waited for too, beyond one call's own bounds; two calls at
+    // most for a program kept loaded (a stop tried again on a fresh one).
     callMs: (program) =>
-      platformCodeReadMs + placeWaitMs + sessionCallMs(wallMs(program)),
+      (program === "package-builder" ? 1 : 2) *
+      (platformCodeReadMs + placeWaitMs + sessionCallMs(wallMs(program))),
   };
 };
 

@@ -37,6 +37,11 @@ export default class Program extends WorkerEntrypoint {
   spin() {
     for (;;) {}
   }
+  async slow() {
+    served += 1;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return { program: ${JSON.stringify(name)}, served, poisoned: globalThis.poisoned === true };
+  }
 }
 `;
 
@@ -88,7 +93,7 @@ export default {
               args: [],
               wallMs: Number(searchParams.get("wallMs") ?? 10_000),
               owner: "platform:builder",
-              subOwner: "programs-test",
+              subOwner: searchParams.get("whose") ?? "programs-test",
               memoryMib: 512,
               ...(program === undefined ? {} : { program }),
             })

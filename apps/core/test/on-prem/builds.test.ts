@@ -308,11 +308,14 @@ export default class extends WorkerEntrypoint {
       await restore();
     }
 
+    // Tried once more on a fresh process, as a stop of a program kept
+    // loaded is (platform-sandbox.ts `onHost`, as hosted tries a stop in
+    // its warm isolate again), and never split.
     expect({
       status: linted.status,
       diagnostics: linted.diagnostics,
       sessions,
-    }).toStrictEqual({ status: "error", diagnostics: [], sessions: 1 });
+    }).toStrictEqual({ status: "error", diagnostics: [], sessions: 2 });
   }, 60_000);
 });
 
