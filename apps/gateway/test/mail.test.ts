@@ -6,15 +6,20 @@ import { Mail } from "../src/mail.ts";
 // The gateway's mail (src/mail.ts), with Cloudflare's Email Sending stood
 // in for: no `send_email` delivers locally. That a Workers for Platforms
 // user Worker reaches a named entrypoint with the props its binding sets
-// was tried on a real namespace (2026-12-03, a throwaway pair). The ways it
-// can fail, tried here:
+// was tried on a real namespace (2026-12-03, a throwaway pair). Cloudflare's
+// rate limiter is stood in for too, one window at a time. The ways it can
+// fail, tried here:
 // 1. A core sends as someone else: another sender, or a binding without
 //    props naming an organization.
 // 2. A mail reaches more than one person, or carries headers or a size the
-//    sender never sends.
-// 3. Email Sending's refusal loses its code on the way back to core, which
+//    sender never sends: a list or a line break in an address, the subject
+//    or a header value adds a recipient or a header.
+// 3. One organization floods the sending domain every organization shares,
+//    or its burst holds back another's mail; or a mail past the limit is
+//    refused for good rather than tried again.
+// 4. Email Sending's refusal loses its code on the way back to core, which
 //    sorts what is tried again by it.
-// 4. A log line names an address, a subject or a word of a mail.
+// 5. A log line names an address, a subject or a word of a mail.
 
 const staging = {
   name: "Grasp",
@@ -51,8 +56,33 @@ const emailSending = (refusal?: string) => {
   return { given, binding };
 };
 
+/**
+ * Cloudflare's rate limiter as the gateway's `MAIL_LIMIT`: `limit` calls
+ * a key passes per window, and `nextWindow` starts the next one.
+ */
+const rateLimiter = (limit: number) => {
+  const counts = new Map<string, number>();
+  return {
+    limit: async ({ key }: { key: string }) => {
+      const count = counts.get(key) ?? 0;
+      if (count >= limit) {
+        return await Promise.resolve({ success: false });
+      }
+      counts.set(key, count + 1);
+      return await Promise.resolve({ success: true });
+    },
+    nextWindow: () => {
+      counts.clear();
+    },
+  };
+};
+
 /** The entrypoint as a core's binding with `props` reaches it. */
-const mailFor = (props: unknown, binding: object) => {
+const mailFor = (
+  props: unknown,
+  binding: object,
+  limiter: object = rateLimiter(100)
+) => {
   const context = {
     props,
     waitUntil: () => {},
@@ -60,7 +90,7 @@ const mailFor = (props: unknown, binding: object) => {
   };
   const made: unknown = Reflect.construct(Mail, [
     context,
-    { STAGE: "staging", MAIL: binding },
+    { STAGE: "staging", MAIL: binding, MAIL_LIMIT: limiter },
   ]);
   if (!(made instanceof Mail)) {
     throw new TypeError("expected the mail entrypoint");
@@ -143,7 +173,7 @@ describe("the gateway's mail", () => {
     });
   });
 
-  it("sends to one person alone, with no header and no size it never sends", async () => {
+  it("sends to one address alone, with no header, line break or size it never sends, refusing each for good", async () => {
     const sending = emailSending();
     const send = async (more: Record<string, unknown>) =>
       await outcome(
@@ -155,10 +185,42 @@ describe("the gateway's mail", () => {
 
     expect({
       two: await send({ to: ["oli@acme.test", "ona@acme.test"] }),
+      list: await send({ to: "oli@acme.test, ona@acme.test" }),
+      named: await send({ to: "Oli <oli@acme.test>" }),
+      toLine: await send({ to: "oli@acme.test\r\nBcc: ona@acme.test" }),
+      replyToList: await send({ replyTo: "ada@acme.test, ona@acme.test" }),
+      longAddress: await send({ to: `${"o".repeat(250)}@acme.test` }),
       copy: await send({ cc: "ona@acme.test" }),
       blind: await send({ bcc: "ona@acme.test" }),
+      subjectLine: await send({ subject: "Hi\r\nBcc: ona@acme.test" }),
+      subjectSeparator: await send({ subject: "Hi\u2028Bcc: ona@acme.test" }),
+      longSubject: await send({ subject: "x".repeat(999) }),
       header: await send({ headers: { "X-Mailer": "anything" } }),
+      unsubscribeLine: await send({
+        headers: {
+          "List-Unsubscribe": "<mailto:ada@acme.test>\r\nBcc: ona@acme.test",
+        },
+      }),
+      unsubscribeTwo: await send({
+        headers: {
+          "List-Unsubscribe": "<mailto:ada@acme.test>, <https://acme.test/u>",
+        },
+      }),
+      unsubscribeOther: await send({
+        headers: { "List-Unsubscribe": "<javascript:alert(1)>" },
+      }),
+      languageLine: await send({
+        headers: { "Content-Language": "en\r\nBcc: ona@acme.test" },
+      }),
+      languageList: await send({ headers: { "Content-Language": "en, de" } }),
       large: await send({ html: "x".repeat(mailMaxBytes) }),
+      // Its addresses and headers count too: subject, text and HTML alone
+      // are just within it.
+      largeAll: await send({
+        subject: "",
+        text: "x".repeat(mailMaxBytes / 2),
+        html: "x".repeat(mailMaxBytes / 2),
+      }),
       notAMail: await outcome(
         async () =>
           await mailFor({ organization: "acme" }, sending.binding).send(
@@ -167,13 +229,59 @@ describe("the gateway's mail", () => {
       ),
       given: sending.given.length,
     }).toStrictEqual({
-      two: "E_TOO_MANY_RECIPIENTS",
-      copy: "E_TOO_MANY_RECIPIENTS",
-      blind: "E_TOO_MANY_RECIPIENTS",
-      header: "E_HEADER_NOT_ALLOWED",
+      two: "E_VALIDATION_ERROR",
+      list: "E_VALIDATION_ERROR",
+      named: "E_VALIDATION_ERROR",
+      toLine: "E_VALIDATION_ERROR",
+      replyToList: "E_VALIDATION_ERROR",
+      longAddress: "E_VALIDATION_ERROR",
+      copy: "E_VALIDATION_ERROR",
+      blind: "E_VALIDATION_ERROR",
+      subjectLine: "E_VALIDATION_ERROR",
+      subjectSeparator: "E_VALIDATION_ERROR",
+      longSubject: "E_VALIDATION_ERROR",
+      header: "E_VALIDATION_ERROR",
+      unsubscribeLine: "E_VALIDATION_ERROR",
+      unsubscribeTwo: "E_VALIDATION_ERROR",
+      unsubscribeOther: "E_VALIDATION_ERROR",
+      languageLine: "E_VALIDATION_ERROR",
+      languageList: "E_VALIDATION_ERROR",
       large: "E_CONTENT_TOO_LARGE",
+      largeAll: "E_CONTENT_TOO_LARGE",
       notAMail: "E_VALIDATION_ERROR",
       given: 0,
+    });
+  });
+
+  it("holds an organization to its mail a minute, to be tried again, and its burst holds back no other organization's", async () => {
+    const sending = emailSending();
+    const limiter = rateLimiter(2);
+    const send = async (organization: string, more = {}) =>
+      await outcome(
+        async () =>
+          await mailFor({ organization }, sending.binding, limiter).send(
+            handed(more)
+          )
+      );
+
+    const burst = [await send("acme"), await send("acme"), await send("acme")];
+    const refusedForGood = await send("acme", { to: "oli@acme.test, x@y.z" });
+    const other = await send("globex");
+    limiter.nextWindow();
+    const later = await send("acme");
+
+    expect({
+      burst,
+      refusedForGood,
+      other,
+      later,
+      given: sending.given.length,
+    }).toStrictEqual({
+      burst: ["sent", "sent", "E_RATE_LIMIT_EXCEEDED"],
+      refusedForGood: "E_VALIDATION_ERROR",
+      other: "sent",
+      later: "sent",
+      given: 4,
     });
   });
 
@@ -217,7 +325,11 @@ describe("the gateway's mail", () => {
       ),
     }).toStrictEqual({
       lines: [
-        { event: "gateway.mail_sent", organization: "acme" },
+        {
+          event: "gateway.mail_sent",
+          organization: "acme",
+          messageId: "<1@mail.test>",
+        },
         {
           event: "gateway.mail_not_sent",
           organization: "acme",
