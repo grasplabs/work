@@ -493,17 +493,18 @@ export const listNotifications = async (
         stopReason: notifications.stopReason,
         // What the person's own trigger at the source says its event is,
         // as the connector words it (`trigger_resources.event_description`):
-        // named, as the joined trigger has the column too.
+        // named, as the joined trigger has the column too. Of several, the
+        // least, an aggregate rather than an order, so the page reads in
+        // the person's index's order with no sort of its own.
         eventDescription: sql<
           string | null
         >`CASE WHEN ${notifications.type} = 'events_dropped' THEN (
-          SELECT own.event_description FROM trigger_resources own
+          SELECT min(own.event_description) FROM trigger_resources own
           WHERE own.principal_binding = ${notifications.personId}
             AND own.connection_id = ${notifications.connectionId}
             AND own.event_type = ${notifications.eventType}
             AND own.connection_resource IS ${notifications.eventResource}
-            AND own.deleted_at IS NULL
-          ORDER BY own.created_at, own.id LIMIT 1) END`.as("event_description"),
+            AND own.deleted_at IS NULL) END`.as("event_description"),
         // Named, as the workflow's: `body` is the gap's record's too.
         title: sql<string | null>`${notifications.title}`.as("message_title"),
         body: sql<string | null>`${notifications.body}`.as("message_body"),
