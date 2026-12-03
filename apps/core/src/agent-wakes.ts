@@ -166,8 +166,9 @@ export const makeAgentWake = async (
   if (person === undefined) {
     throw agentErrors.create("agent.wake_invalid");
   }
-  // It works for that person for as long as they are here: never one of
-  // Grasp's staff, who have no presence of their own in the company.
+  // It works as the person it names: one of the company's own members,
+  // never one of Grasp's staff, who are no member and are named for
+  // nothing (identity.ts `nameableRole`).
   if (person === "staff") {
     throw agentErrors.create("agent.wake_staff");
   }
