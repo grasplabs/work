@@ -60,7 +60,7 @@ export const signInAs = async (
     providerId = "microsoft",
     signal,
   }: {
-    /** Grasp's own tenant (`grasp-staff`) for the stack's staff member. */
+    /** Google through Grasp's Workspace (`grasp-staff`) for the stack's staff member. */
     providerId?: "microsoft" | "grasp-staff";
     /** Aborts each request of the sign-in, for a caller with a deadline. */
     signal?: AbortSignal;
@@ -140,7 +140,7 @@ export interface Session {
   close: () => void;
 }
 
-/** Signs `email` in and opens their API; through Grasp's tenant for the stack's staff member. */
+/** Signs `email` in and opens their API; through Grasp's Workspace for the stack's staff member. */
 export const sessionOf = async (
   email: string,
   { providerId }: { providerId?: "microsoft" | "grasp-staff" } = {}

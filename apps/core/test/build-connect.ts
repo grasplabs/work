@@ -21,19 +21,22 @@ const wrangler = path.join(connect, "node_modules/wrangler/bin/wrangler.js");
 export const connectBundle = path.join(testRun, "connect.js");
 
 /**
- * The native connectors core's tests bundle: the release's, and three of
+ * The native connectors core's tests bundle: the release's, and four of
  * connect's sample connectors (its test/fixtures): the one that syncs,
  * whose items name what they are part of, as a mailbox's attachments do
  * (brain-sync.test.ts); an app that signs in with an API key, written on
  * `@grasp-os/sdk/connector`, which an App calls
- * (resource-connectors-sdk.test.ts); and Pipedrive, generated from its
- * OpenAPI spec, which an App calls too (resource-connectors-openapi.test.ts).
+ * (resource-connectors-sdk.test.ts); Pipedrive, generated from its
+ * OpenAPI spec, which an App calls too (resource-connectors-openapi.test.ts);
+ * and a CRM that declares events, which workflows' triggers start on
+ * (declared-event-triggers.test.ts).
  */
 export const testConnectorEntries = (): string[] => [
   ...connectorEntries(),
   path.join(connect, "test/fixtures/sample-sync-connector.ts"),
   path.join(connect, "test/fixtures/sample-key/connector.ts"),
   path.join(connect, "test/fixtures/pipedrive/connector.ts"),
+  path.join(connect, "test/fixtures/sample-deals/connector.ts"),
 ];
 
 /** Their bundle, beside connect's, never over connect's own build output. */

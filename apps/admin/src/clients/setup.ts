@@ -19,7 +19,6 @@ import {
   clientSealedSecrets,
   clientWorkers,
 } from "../db/schema.ts";
-import { signInApps } from "../deploy/context.ts";
 import { staffWindowOf } from "../deploy/core-config.ts";
 import type { StaffWindow } from "../deploy/core-config.ts";
 import { importedManifest } from "../deploy/release.ts";
@@ -297,16 +296,10 @@ export interface StaffWindowSetup {
    * another setting that still waits for a deploy doesn't take it back.
    */
   live: boolean;
-  /**
-   * Whether the admin knows Grasp's staff and Entra app, so the staff it
-   * lists can also sign in to the company's site while it is open.
-   */
-  staffSignIn: boolean;
 }
 
 /** Client `clientId`'s staff window, read now. */
 const staffWindowSetupOf = async (
-  env: Env,
   db: AdminDatabase,
   clientId: string
 ): Promise<StaffWindowSetup> => {
@@ -315,14 +308,12 @@ const staffWindowSetupOf = async (
     .from(clients)
     .where(eq(clients.id, clientId));
   const window = staffWindowOf(row?.staffWindow ?? null);
-  const apps = signInApps(env);
   const open = window !== null && Date.parse(window.until) > Date.now();
   return {
     window,
     open,
     live:
       open && !(await isConfigPending(db, clientId, new Date(window.opened))),
-    staffSignIn: apps.staff !== undefined && apps.entraClientId !== undefined,
   };
 };
 
@@ -381,7 +372,7 @@ export const getClientSetup = async (
     deployOf(db, clientId),
     clientHistory(db, clientId),
     lastWatched(env, clientId),
-    staffWindowSetupOf(env, db, clientId),
+    staffWindowSetupOf(db, clientId),
   ]);
   const target = await targetReleaseOf(db, clientId);
   // Core's release is the one its people meet.

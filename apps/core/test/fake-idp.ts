@@ -2,7 +2,7 @@
  * A stand-in for Microsoft Entra ID and Google: the outside systems sign-in
  * talks to. It answers their token and key endpoints, and DNS for their
  * names: at their real URLs in
- * the workerd tests (idp.ts), and Entra's at a local address for local
+ * the workerd tests (idp.ts), and at a local address for local
  * development and the end-to-end tests (idp-worker.ts). A test plays the
  * person at the IdP with `authorize`, choosing the ID token's claims,
  * including ones a real IdP would never issue for this client (other
@@ -76,8 +76,18 @@ export const microsoftOrigin = "https://login.microsoftonline.com";
 /** Entra's endpoints under its origin, by tenant. */
 const entraPath =
   /^\/(?<tenant>[^/]+)\/(?<endpoint>oauth2\/v2\.0\/(?:authorize|token)|discovery\/v2\.0\/keys)$/u;
-const googleIssuer = "https://accounts.google.com";
-const googleToken = "https://oauth2.googleapis.com/token";
+
+/** Google's endpoints, at Google's own URLs or under a local stand-in's `/google`. */
+const googleAt = (local: string | undefined) => {
+  const base = local === undefined ? undefined : `${local}/google`;
+  const issuer = base ?? "https://accounts.google.com";
+  return {
+    issuer,
+    authorize: `${issuer}/o/oauth2/v2/auth`,
+    token: `${base ?? "https://oauth2.googleapis.com"}/token`,
+    keys: `${base ?? "https://www.googleapis.com"}/oauth2/v3/certs`,
+  };
+};
 
 /** Cloudflare's DNS resolver, which workerd's `node:dns` asks over HTTPS. */
 const dnsResolver = "https://cloudflare-dns.com/dns-query";
@@ -89,11 +99,14 @@ const oauthError = (error: string): Response =>
   Response.json({ error }, { status: 400 });
 
 /**
- * An IdP with Entra at `entraOrigin`, Microsoft's own unless it stands in
- * at a local address, and Google at Google's.
+ * An IdP with Entra and Google at their own URLs, unless it stands in for
+ * both at the local address `localOrigin`: Entra under the tenant's path,
+ * Google under `/google`, as core's config.ts points a local stack there.
  */
-export const createIdp = (entraOrigin = microsoftOrigin) => {
+export const createIdp = (localOrigin?: string) => {
   const grants = new Map<string, Grant>();
+  const entraOrigin = localOrigin ?? microsoftOrigin;
+  const google = googleAt(localOrigin);
 
   /** The tenant and endpoint of an Entra URL at this IdP's origin. */
   const entraEndpoint = (url: URL) =>
@@ -108,22 +121,21 @@ export const createIdp = (entraOrigin = microsoftOrigin) => {
       return `${entraOrigin}/${tenant}/v2.0`;
     }
     const endpoint = `${url.origin}${url.pathname}`;
-    return endpoint === googleToken ||
-      endpoint === `${googleIssuer}/o/oauth2/v2/auth`
-      ? googleIssuer
+    return endpoint === google.token || endpoint === google.authorize
+      ? google.issuer
       : undefined;
   };
 
   const isTokenEndpoint = (url: URL): boolean =>
-    `${url.origin}${url.pathname}` === googleToken ||
+    `${url.origin}${url.pathname}` === google.token ||
     entraEndpoint(url)?.endpoint === "oauth2/v2.0/token";
 
   /** The names the IdPs' endpoints are at. */
   const hosts = new Set([
     new URL(entraOrigin).hostname,
-    new URL(googleIssuer).hostname,
-    new URL(googleToken).hostname,
-    "www.googleapis.com",
+    new URL(google.authorize).hostname,
+    new URL(google.token).hostname,
+    new URL(google.keys).hostname,
   ]);
 
   /**
@@ -146,8 +158,7 @@ export const createIdp = (entraOrigin = microsoftOrigin) => {
   };
 
   const isKeysEndpoint = (url: URL): boolean =>
-    `${url.origin}${url.pathname}` ===
-      "https://www.googleapis.com/oauth2/v3/certs" ||
+    `${url.origin}${url.pathname}` === google.keys ||
     entraEndpoint(url)?.endpoint === "discovery/v2.0/keys";
 
   const token = async (request: Request, issuer: string) => {

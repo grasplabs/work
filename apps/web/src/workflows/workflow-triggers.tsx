@@ -355,19 +355,19 @@ const requestsAgain = (trigger: WorkflowTrigger): PermissionRequest[] =>
     if (what === "start") {
       return [triggerStartRequest(trigger.id, trigger.workflowId)];
     }
-    const { connection, event } = summaryOf(trigger);
-    const request =
-      connection === null || event === null
-        ? undefined
-        : triggerEventsRequest(
+    const { connection, eventAction } = summaryOf(trigger);
+    return connection === null || eventAction === null
+      ? []
+      : [
+          triggerEventsRequest(
             trigger.id,
             {
               connectionId: connection.connectionId,
               resource: connection.resource ?? undefined,
             },
-            event
-          );
-    return request === undefined ? [] : [request];
+            eventAction
+          ),
+        ];
   });
 
 /** What a row's change asks of core's triggers. */

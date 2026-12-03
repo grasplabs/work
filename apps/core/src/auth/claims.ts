@@ -60,6 +60,22 @@ const checkEntra = (
 };
 
 /**
+ * Google: the Workspace (`hd`) is the pinned one, and Google verified the
+ * address. `hd` is set only for accounts of a Google Workspace, its primary
+ * domain, and Google signs it; a consumer account with the same address
+ * has none, so the address's own domain never stands in for it.
+ */
+const checkGoogle = (
+  claims: Claims,
+  hostedDomain: string
+): ClaimsRefusal | undefined => {
+  if (claims.hd !== hostedDomain) {
+    return "tenant_mismatch";
+  }
+  return claims.email_verified === true ? undefined : "email_unverified";
+};
+
+/**
  * Checks the claims of a verified ID token against the deployment's config,
  * on every sign-in, before any user, account or session is written.
  *
@@ -77,33 +93,16 @@ export const checkClaims = (
     return checkEntra(claims, config.entra.tenantId, config.domains);
   }
   if (providerId === providerIds.google && config.google) {
-    // `hd` is only set for Google Workspace accounts of that organization;
-    // a consumer account with a company address has none.
-    if (claims.hd !== config.google.hostedDomain) {
-      return "tenant_mismatch";
-    }
-    if (claims.email_verified !== true) {
-      return "email_unverified";
-    }
-    return inDomains(claims, config.domains) ? undefined : "domain_not_allowed";
+    return (
+      checkGoogle(claims, config.google.hostedDomain) ??
+      (inDomains(claims, config.domains) ? undefined : "domain_not_allowed")
+    );
   }
-  if (providerId === providerIds.staff && config.staff) {
+  if (providerId === providerIds.staff && config.staff?.google) {
     if (!staffWindowOpen(config, now)) {
       return "staff_window_closed";
     }
-    const { tenantId, domains, oids } = config.staff;
-    if (tenantId === undefined || domains === undefined || oids === undefined) {
-      // A window for Grasp's admin alone: nobody signs in as staff.
-      return "staff_not_listed";
-    }
-    const refusal = checkEntra(claims, tenantId, domains);
-    if (refusal) {
-      return refusal;
-    }
-    const listed = oids.some(
-      (oid) => oid.toLowerCase() === String(claims.oid).toLowerCase()
-    );
-    return listed ? undefined : "staff_not_listed";
+    return checkGoogle(claims, config.staff.google.hostedDomain);
   }
   return "provider_unknown";
 };

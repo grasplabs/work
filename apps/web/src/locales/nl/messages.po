@@ -18331,10 +18331,6 @@ msgstr "Die sleutel werkte niet."
 msgid "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp."
 msgstr "Die server accepteert alleen clients die er geregistreerd zijn. Vul de client-ID in die de leverancier voor Grasp heeft uitgegeven."
 
-#: src/sign-in-errors.ts
-msgid "That staff account hasn't been given access here."
-msgstr "Dat medewerkersaccount heeft hier geen toegang gekregen."
-
 #: src/onboarding/document-visitors.tsx
 msgid "That training deck helps too"
 msgstr "Die trainingsslides helpen ook"

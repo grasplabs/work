@@ -3660,6 +3660,15 @@ export const triggerResources = sqliteTable(
     connectionResource: text("connection_resource"),
     inputMapping: text("input_mapping"),
     /**
+     * For a connector trigger: its event's read action, which it must be
+     * granted on its connection to hear the event, and what the event says
+     * happened, in English, both as the connection reported them when the
+     * trigger was created (`ConnectApi.connectionEvents`), never changed.
+     * Null for any other kind.
+     */
+    eventAction: text("event_action"),
+    eventDescription: text("event_description"),
+    /**
      * For a webhook trigger (GRA-1560): the event source whose events
      * start it (`event_sources`), of type `event_type`; each event's data
      * is its run's input. Null for any other kind.

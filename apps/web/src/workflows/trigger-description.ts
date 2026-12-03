@@ -14,7 +14,11 @@ import { msg } from "@lingui/core/macro";
 // Triggers tab and for an admin deciding what a trigger asked for
 // (activity/pending.tsx), from what the trigger is (`TriggerSummary`).
 
-/** Every event type a connection reports. */
+/**
+ * Connect's own event types, which the trigger picker lists until it lists
+ * a connection's events (`ConnectApi.connectionEvents`): GRA-2400 makes
+ * that change and removes `connectorEventActions`.
+ */
 export const eventTypes = Object.keys(connectorEventActions).filter(
   (type): type is ConnectorEventType =>
     Object.hasOwn(connectorEventActions, type)
@@ -54,6 +58,8 @@ export const summaryOf = ({
   kind,
   config,
   source,
+  eventAction,
+  eventDescription,
 }: WorkflowTrigger): TriggerSummary => {
   const cron = textAt(config, "schedule", "cron");
   const timeZone = textAt(config, "schedule", "timeZone");
@@ -71,6 +77,8 @@ export const summaryOf = ({
             resource: textAt(config, "connection", "resource") ?? null,
           },
     source,
+    eventAction,
+    eventDescription,
   };
 };
 

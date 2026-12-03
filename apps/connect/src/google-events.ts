@@ -335,6 +335,8 @@ const takeMessages = (
 const mailReceived: EventKind = {
   provider: "google",
   server: "google-workspace",
+  action: "gmail.users.messages.list",
+  description: "New mail arrives in a mailbox",
   isResource: isMailbox,
   wholeConnection: true,
   primed: true,
@@ -472,6 +474,8 @@ const changesFrom = (drive: string, pageToken: string): string =>
 const fileCreated: EventKind = {
   provider: "google",
   server: "google-workspace",
+  action: "drive.files.list",
+  description: "A new file is created in a shared drive",
   isResource: isDrive,
   wholeConnection: false,
   primed: true,
