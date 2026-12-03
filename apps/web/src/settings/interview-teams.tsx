@@ -454,9 +454,7 @@ export const InterviewTeams = ({
         (ask) => ask.kind === "quiet" && ask.team === team.id && ask.nudged
       );
     let refused: string | undefined;
-    if (!view.mailSends) {
-      refused = t`Grasp sends no email here, so it can't send a reminder.`;
-    } else if (!runs) {
+    if (!runs) {
       refused = t`A reminder goes only on the days the interviews run.`;
     } else if (team.asked === 0) {
       // Counted as of the start of today: a team asked today shows no one yet.
@@ -546,18 +544,21 @@ export const InterviewTeams = ({
       <Table aria-label={t`Teams`}>
         <TableHeader>
           <TableRow>
-            <TableHead>
-              <Checkbox
-                aria-label={t`Select every team a reminder can go to`}
-                checked={all}
-                disabled={open.length === 0}
-                onCheckedChange={(next) => {
-                  setTicked(
-                    next === true ? open.map(({ team }) => team.id) : []
-                  );
-                }}
-              />
-            </TableHead>
+            {/* Ticks choose whom Grasp's reminder goes to: none where it sends no email. */}
+            {view.mailSends ? (
+              <TableHead>
+                <Checkbox
+                  aria-label={t`Select every team a reminder can go to`}
+                  checked={all}
+                  disabled={open.length === 0}
+                  onCheckedChange={(next) => {
+                    setTicked(
+                      next === true ? open.map(({ team }) => team.id) : []
+                    );
+                  }}
+                />
+              </TableHead>
+            ) : null}
             <SortHead column="team" onSort={setSort} sort={sort}>
               {t`Team`}
             </SortHead>
@@ -588,19 +589,21 @@ export const InterviewTeams = ({
             const isTicked = row.refused === undefined && ticked.includes(id);
             return (
               <TableRow key={id} selected={isTicked}>
-                <TableCell>
-                  <TeamTick
-                    checked={isTicked}
-                    onChange={(next) => {
-                      setTicked(
-                        next
-                          ? [...ticked, id]
-                          : ticked.filter((each) => each !== id)
-                      );
-                    }}
-                    row={row}
-                  />
-                </TableCell>
+                {view.mailSends ? (
+                  <TableCell>
+                    <TeamTick
+                      checked={isTicked}
+                      onChange={(next) => {
+                        setTicked(
+                          next
+                            ? [...ticked, id]
+                            : ticked.filter((each) => each !== id)
+                        );
+                      }}
+                      row={row}
+                    />
+                  </TableCell>
+                ) : null}
                 <TableCell rowHeader>{row.name}</TableCell>
                 <TableCell>
                   <LeadCell onChanged={onChanged} row={row} />

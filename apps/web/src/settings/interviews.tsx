@@ -469,7 +469,7 @@ const Interviews = ({
   links: LinkToSend[];
   onChanged: () => Promise<void>;
 }) => {
-  const rows = linkRows(campaign, links, view.mailSends);
+  const rows = linkRows(campaign, links);
   // The links start on what needs the admin, when anything does.
   const [filter, setFilter] = useState<LinksFilter>(() =>
     rows.some(needsAdmin) ? "attention" : "all"

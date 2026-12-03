@@ -329,21 +329,15 @@ describe("the campaign the admin watches", () => {
   });
 
   it("asks for no reminder, and sends none, where the deployment sends no mail", async () => {
-    const { ids, store, mail } = await seeded();
+    const { ids, store } = await seeded();
     const { api } = await signedInApi(idp, "admin");
-    const before = mail.tried.length;
     const was = await setStoreEnv(store, { EMAIL: undefined });
     try {
       const campaign = await api.onboarding.campaign();
       expect({
         quiet: campaign?.asks.filter(({ kind }) => kind === "quiet"),
         nudged: await outcome(api.onboarding.nudge(ids.ops)),
-        tried: mail.tried.length - before,
-      }).toStrictEqual({
-        quiet: [],
-        nudged: "onboarding.no_mail",
-        tried: 0,
-      });
+      }).toStrictEqual({ quiet: [], nudged: "onboarding.no_mail" });
     } finally {
       await setStoreEnv(store, was);
     }

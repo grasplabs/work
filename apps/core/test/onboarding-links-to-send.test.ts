@@ -54,7 +54,7 @@ const started = async () => {
 const linkPath = /^\/interview#[A-Za-z0-9_-]{43}$/u;
 
 describe("the links the admin sends", () => {
-  it("list everyone who takes part, with their link once it is out, as new", async () => {
+  it("list everyone who takes part, with their link once it is out, new while no mail carried it", async () => {
     const { api } = await started();
     const listed = await api.onboarding.links();
     expect(
@@ -71,7 +71,8 @@ describe("the links the admin sends", () => {
         team: "Sales",
         email: "lea@acme.test",
         out: true,
-        fresh: true,
+        // Grasp emailed hers: not the admin's to send.
+        fresh: false,
       },
       // Sam's waits for Lea.
       {

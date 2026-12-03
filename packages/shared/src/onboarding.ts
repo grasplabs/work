@@ -419,7 +419,12 @@ export interface LinkToSend {
   email: string;
   /** The link's path, its secret after the `#`; null while it isn't out. */
   path: string | null;
-  /** Out, and not taken by the admin since: new since they last took links. */
+  /**
+   * Out, and still the admin's to send: no mail of Grasp's carried it (it
+   * went out where Grasp sent no email) and the admin never marked it
+   * sent. Grasp never emails such a link by itself once it can: the admin
+   * sends it (`correctAddress`) or marks it sent.
+   */
   fresh: boolean;
   /**
    * Grasp's email with their link failed for good, and hasn't gone since:
@@ -565,8 +570,10 @@ export interface OnboardingApi
    */
   nudge: (team: string) => Promise<Nudged>;
   /**
-   * Puts `person`'s address right on the staff list, theirs alone, and
-   * sends their link mail again.
+   * Puts `person`'s address on the staff list, theirs alone, and emails
+   * their link to it where Grasp sends email: for a link mail that failed,
+   * someone without an address, or a link out that no mail carried yet
+   * (`LinkToSend.fresh`). Refused for anyone else (`onboarding.no_failed_mail`).
    */
   correctAddress: (person: string, email: string) => Promise<void>;
   /**

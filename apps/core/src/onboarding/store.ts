@@ -216,7 +216,7 @@ import {
   queueMail,
 } from "../mail-outbox.ts";
 import type { MailState, MailToQueue } from "../mail-outbox.ts";
-import { mailDomain, mailSends, sendMail } from "../mail.ts";
+import { mailDomain, mailSends, noSender, sendMail } from "../mail.ts";
 import { platformAi } from "../platform-ai.ts";
 import { forgetStored } from "../speech-cache.ts";
 import {
@@ -4522,10 +4522,11 @@ export class Onboarding extends CoreObject {
     person: string,
     by: AuditActor
   ): "sent" | "none_failed" | "no_address" | "not_owed" {
-    const failed = mailAbout(this.ctx.storage.sql, person).filter(
+    const failed = this.#mailsAbout(person).filter(
       ({ state }) => state === "failed"
     );
-    if (failed.length === 0) {
+    // Where the deployment sends no mail, there is nothing to send again.
+    if (failed.length === 0 || !mailSends(this.env)) {
       return "none_failed";
     }
     const to = this.#roster()?.people.find(({ id }) => id === person)?.email;
@@ -4561,6 +4562,10 @@ export class Onboarding extends CoreObject {
     to: string,
     by: AuditActor
   ): void {
+    // None where the deployment sends no mail: the mail stays as it is.
+    if (!mailSends(this.env)) {
+      return;
+    }
     const now = new Date().toISOString();
     for (const { key } of failed) {
       const [kind = "mail"] = key.split("/");
@@ -4601,7 +4606,11 @@ export class Onboarding extends CoreObject {
       const missing =
         before?.people.find(({ id }) => id === person)?.email === "";
       const failed = this.#linkMailFailed(person);
-      if (!failed && !missing) {
+      // A link out that no mail carried and the admin never took: Grasp
+      // emails it now, where it sends mail (a sender that came after it
+      // went out), never by itself.
+      const unsent = mailSends(this.env) && this.#linkUnsent(person);
+      if (!failed && !missing && !unsent) {
         return "none_failed";
       }
       if (this.#keptOff([{ id: person, email }], hashes).has(person)) {
@@ -4612,7 +4621,7 @@ export class Onboarding extends CoreObject {
         const owed = this.#reminderOwed(person);
         this.#queueFailedAgain(
           person,
-          mailAbout(this.ctx.storage.sql, person).filter(
+          this.#mailsAbout(person).filter(
             ({ key, state }) =>
               state === "failed" && (owed || !key.startsWith("reminder/"))
           ),
@@ -4937,7 +4946,7 @@ export class Onboarding extends CoreObject {
           team: teamName.get(person.team) ?? "",
           email: person.email,
           path: taken === undefined ? null : await this.linkOf(person.id),
-          fresh: taken === null,
+          fresh: taken !== undefined && this.#linkUnsent(person.id),
           mailFailed: this.#linkMailFailed(person.id),
         };
       })
@@ -6764,7 +6773,7 @@ export class Onboarding extends CoreObject {
    * again, though a reminder reached them since.
    */
   #failedMail(person: string): FailedMail | null {
-    const mails = mailAbout(this.ctx.storage.sql, person);
+    const mails = this.#mailsAbout(person);
     const [latest] = mails;
     const link = mails.find(({ key }) => key.startsWith("link/"));
     let failed: MailState | undefined;
@@ -6794,10 +6803,44 @@ export class Onboarding extends CoreObject {
    * someone they can name.
    */
   #linkMailFailed(person: string): boolean {
-    const link = mailAbout(this.ctx.storage.sql, person).find(({ key }) =>
-      key.startsWith("link/")
+    return this.#linkMail(person)?.state === "failed";
+  }
+
+  /**
+   * Someone's mails, the newest first, but for those never tried because
+   * the deployment had no sender (`mail.no_sender`): they never went out,
+   * so they neither failed nor carried anything.
+   */
+  #mailsAbout(person: string): MailState[] {
+    return mailAbout(this.ctx.storage.sql, person).filter(
+      ({ reason }) => reason !== noSender
     );
-    return link?.state === "failed";
+  }
+
+  /** Someone's latest link mail that counts (`#mailsAbout`); undefined for none. */
+  #linkMail(person: string): MailState | undefined {
+    return this.#mailsAbout(person).find(({ key }) => key.startsWith("link/"));
+  }
+
+  /**
+   * Whether someone's link is out and still the admin's to send: no mail
+   * carried it or is about to (none queued or sent), and the admin never
+   * marked it sent (`linksTaken`). What a link handed over where no mail
+   * was sent stays, once a sender came: Grasp sends none by itself.
+   */
+  #linkUnsent(person: string): boolean {
+    const [out] = this.#db
+      .select({ takenAt: links.takenAt })
+      .from(links)
+      .where(eq(links.person, person))
+      .all();
+    const mail = this.#linkMail(person)?.state;
+    return (
+      out !== undefined &&
+      out.takenAt === null &&
+      mail !== "queued" &&
+      mail !== "sent"
+    );
   }
 
   /**

@@ -7033,6 +7033,14 @@ msgstr "M’envoyer un code par e-mail"
 msgid "Email payment receipts"
 msgstr "Reçus de paiement par e-mail"
 
+#: src/settings/interview-links.tsx
+msgid "Email the link to {name}"
+msgstr "Envoyer le lien à {name} par e-mail"
+
+#: src/settings/interview-links.tsx
+msgid "Email their link"
+msgstr "Envoyer son lien par e-mail"
+
 #: src/workflows/trigger-description.ts
 msgid "Email trigger"
 msgstr "Déclencheur d'e-mail"
@@ -8742,8 +8750,8 @@ msgid "Grasp is writing your export. It takes a minute or two; it shows here as 
 msgstr "Grasp écrit votre export. Cela prend une minute ou deux ; il s’affiche ici dès qu’il est prêt, et vous pouvez quitter cette page en attendant."
 
 #: src/sign-in-errors.ts
-msgid "Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, the link is in your email."
-msgstr "Grasp n’est pas encore ouvert à tous : les administrateurs de votre entreprise sont encore en train de le configurer. Si vous avez été invité à un entretien, le lien se trouve dans votre e-mail."
+msgid "Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, open the link you were sent."
+msgstr "Grasp n’est pas encore ouvert à tous : les administrateurs de votre entreprise sont encore en train de le configurer. Si vous avez été invité à un entretien, ouvrez le lien que vous avez reçu."
 
 #: src/guest-sign-in.tsx
 msgid "Grasp isn't open yet. Try again later."
@@ -8813,6 +8821,10 @@ msgstr "Grasp l’ajoute à la liste du personnel et envoie le lien dès qu’il
 msgid "Grasp puts it on the staff list and emails their link to it."
 msgstr "Grasp l’ajoute à la liste du personnel et y envoie le lien."
 
+#: src/settings/interview-links.tsx
+msgid "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
+msgstr "Grasp l’ajoute à la liste du personnel. Grasp n’envoie pas d’e-mail ici : c’est vous qui leur transmettez le lien."
+
 #: src/connections/connected-dialog.tsx
 msgid "Grasp reaches it at {address}, inside your network."
 msgstr "Grasp l’atteint à {address}, dans votre réseau."
@@ -8845,10 +8857,6 @@ msgstr "Grasp n’envoie pas d’e-mail ici, donc chaque lien part par vous : co
 #: src/error-words.ts
 msgid "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
 msgstr "Grasp n’envoie pas d’e-mail ici et ne peut donc pas vous envoyer de rappel. Ce lien reste ouvert : revenez quand cela vous convient."
-
-#: src/settings/interview-teams.tsx
-msgid "Grasp sends no email here, so it can't send a reminder."
-msgstr "Grasp n’envoie pas d’e-mail ici et ne peut donc pas envoyer de rappel."
 
 #: src/error-words.ts
 msgid "Grasp sends no email here, so it can't send this reminder."
@@ -12078,10 +12086,6 @@ msgstr "Pas de première ligne"
 #: src/brain/goals-editor.tsx
 msgid "No goals yet."
 msgstr "Pas encore d’objectifs."
-
-#: src/routes/_shell.settings.members.tsx
-msgid "No guests can be invited: they sign in with a code sent by email, and Grasp sends no email here."
-msgstr "Aucun invité ne peut être ajouté : les invités se connectent avec un code reçu par e-mail, et Grasp n’envoie pas d’e-mail ici."
 
 #: src/settings/interviews.tsx
 msgid "No interviews yet"
@@ -16422,6 +16426,7 @@ msgstr "Sélectionner toutes les équipes auxquelles un rappel peut partir"
 
 #: src/chat/draft-card.tsx
 #: src/interview/rating.tsx
+#: src/settings/interview-links.tsx
 msgid "Send"
 msgstr "Envoyer"
 
@@ -23571,8 +23576,8 @@ msgid "Your interview is already open in another window. Close it there, then tr
 msgstr "Votre entretien est déjà ouvert dans une autre fenêtre. Fermez-le là-bas, puis réessayez."
 
 #: src/error-words.ts
-msgid "Your interview isn't open yet. You'll get an email when it is."
-msgstr "Votre entretien n’est pas encore ouvert. Vous recevrez un e-mail dès qu’il le sera."
+msgid "Your interview isn't open yet. Come back to this link once it is."
+msgstr "Votre entretien n’est pas encore ouvert. Revenez sur ce lien dès qu’il le sera."
 
 #: src/onboarding/language-cards.tsx
 msgid "Your language"

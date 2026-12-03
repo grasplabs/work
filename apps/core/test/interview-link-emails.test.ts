@@ -436,7 +436,8 @@ describe("the interview link emails", () => {
       ({ action }) => action === "onboarding.mail.resent"
     );
     const afterAgain = await told();
-    const unfinished = { team: "Finance", fresh: true, out: true };
+    // Emailed links aren't the admin's to send (`fresh`); Ute's failed, so hers is.
+    const unfinished = { team: "Finance", out: true };
     expect({
       noAddress,
       // One event for both mails: no person, no kind, no count.
@@ -473,21 +474,21 @@ describe("the interview link emails", () => {
         ["ute@acme-mail.test", "reminder"],
       ],
       afterLinks: {
-        uli: { ...unfinished, mailFailed: false },
-        uma: { ...unfinished, mailFailed: false },
-        ute: { ...unfinished, mailFailed: true },
+        uli: { ...unfinished, fresh: false, mailFailed: false },
+        uma: { ...unfinished, fresh: false, mailFailed: false },
+        ute: { ...unfinished, fresh: true, mailFailed: true },
       },
       // Uma's reminder failed, Uli finished: to the admin, the same.
       afterReminder: {
-        uli: { ...unfinished, mailFailed: false },
-        uma: { ...unfinished, mailFailed: false },
-        ute: { ...unfinished, mailFailed: true },
+        uli: { ...unfinished, fresh: false, mailFailed: false },
+        uma: { ...unfinished, fresh: false, mailFailed: false },
+        ute: { ...unfinished, fresh: true, mailFailed: true },
       },
       staffSaw: [
         ["uma", "reminder"],
         ["ute", "reminder"],
       ],
-      afterAgain: { ...unfinished, mailFailed: false },
+      afterAgain: { ...unfinished, fresh: false, mailFailed: false },
     });
   });
 
@@ -699,6 +700,51 @@ describe("the interview link emails", () => {
         ],
         bounced: [],
         log: [],
+      });
+    } finally {
+      await setStoreEnv(store, was);
+    }
+  });
+
+  it("leave a link handed over without mail the admin's to send once a sender comes: Grasp emails it only at their word, and never one they marked sent", async () => {
+    const start = startMonday();
+    const store = await plannedStore(start);
+    const by = { type: "system" } as const;
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    try {
+      await store.releaseDue(morning(start));
+      await store.noteInterview({
+        person: "lea",
+        kind: "lead",
+        startedAt: morning(start, 1),
+        completedAt: morning(start, 1),
+      });
+      await store.releaseDue(morning(start, 3));
+      // The admin sent Sam's themselves; then the deployment gets a sender.
+      await store.linksTaken(["sam"], by);
+      const mail = await captureMail(store);
+      await store.deliverMail(Date.parse(morning(start, 3)));
+      /** Whose links are still the admin's to send. */
+      const toSend = async () => {
+        const links = await store.linksToSend();
+        return links.filter((link) => link.fresh).map((link) => link.person);
+      };
+      const before = await toSend();
+      const sid = await store.correctAddress("sid", "sid@acme.test", by);
+      const sam = await store.correctAddress("sam", "sam@acme.test", by);
+      await store.deliverMail(Date.parse(morning(start, 3)));
+      expect({
+        before,
+        sid,
+        sam,
+        sent: mail.sent.map(whichTo),
+        after: await toSend(),
+      }).toStrictEqual({
+        before: ["lea", "sid", "pia"],
+        sid: "sent",
+        sam: "none_failed",
+        sent: [["sid@acme.test", "link"]],
+        after: ["lea", "pia"],
       });
     } finally {
       await setStoreEnv(store, was);

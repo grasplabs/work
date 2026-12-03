@@ -138,7 +138,8 @@ const link = (
   team: "Sales",
   email: `${person}@acme.test`,
   path: `/interview/${person}#secret`,
-  fresh: true,
+  // Emailed by Grasp, unless a test says it went out without mail.
+  fresh: false,
   mailFailed: false,
   ...more,
 });
@@ -348,7 +349,9 @@ const menuItems = (): string[] =>
 /** Forty people whose links are out, to send by hand. */
 const manyLinks = (count: number): LinkToSend[] =>
   Array.from({ length: count }, (_, index) =>
-    link(`p${index}`, `Person ${String(index).padStart(2, "0")}`)
+    link(`p${index}`, `Person ${String(index).padStart(2, "0")}`, {
+      fresh: true,
+    })
   );
 
 /** A company that sends its links by hand, with nothing failed. */
@@ -652,7 +655,7 @@ describe("Settings › Interviews", () => {
       links: [
         link("ada", "Ada Lund", { team: "Ops" }),
         link("cas", "Cas Visser"),
-        link("eli", "Eli Maas", { path: null, fresh: false }),
+        link("eli", "Eli Maas", { path: null }),
       ],
     });
     await shown(fake);
@@ -727,8 +730,8 @@ describe("Settings › Interviews", () => {
 
   it("offers each link only what can be done with it", async () => {
     const fake = byHand([
-      link("ada", "Ada Lund"),
-      link("dee", "Dee Koch", { fresh: false }),
+      link("ada", "Ada Lund", { fresh: true }),
+      link("dee", "Dee Koch"),
     ]);
     await shown(fake);
     await click(found("button", "All"));
@@ -745,10 +748,10 @@ describe("Settings › Interviews", () => {
 
   it("lists the links to send by hand where Grasp sends no mail, and takes one off once marked as sent", async () => {
     const fake = byHand([
-      link("ada", "Ada Lund"),
-      link("cas", "Cas Visser"),
-      link("dee", "Dee Koch", { fresh: false }),
-      link("eli", "Eli Maas", { path: null, fresh: false }),
+      link("ada", "Ada Lund", { fresh: true }),
+      link("cas", "Cas Visser", { fresh: true }),
+      link("dee", "Dee Koch"),
+      link("eli", "Eli Maas", { path: null }),
     ]);
     await shown(fake);
     const before = namesOf("Links", 1);
@@ -772,9 +775,9 @@ describe("Settings › Interviews", () => {
 
   it("marks the links ticked as sent in one press", async () => {
     const fake = byHand([
-      link("ada", "Ada Lund"),
-      link("cas", "Cas Visser"),
-      link("fay", "Fay Smit"),
+      link("ada", "Ada Lund", { fresh: true }),
+      link("cas", "Cas Visser", { fresh: true }),
+      link("fay", "Fay Smit", { fresh: true }),
     ]);
     await shown(fake);
     const before = hasButton("Mark selected as sent");
@@ -794,28 +797,72 @@ describe("Settings › Interviews", () => {
     });
   });
 
-  it("offers no reminder where Grasp sends no email, and says the reminders are the admin's", async () => {
+  it("offers no reminder where Grasp sends no email: no ticks to choose teams, and says the reminders are the admin's", async () => {
     await shown(byHand(manyLinks(3)));
-    const why = found('[role="checkbox"]', "Select Sales").getAttribute(
-      "aria-describedby"
-    );
 
     expect({
       send: hasButton("Send reminder"),
+      ticks: tableOf("Teams").querySelectorAll('[role="checkbox"]').length,
       said: groupText("Teams").includes(
         "Grasp sends no email here, so you send any reminder yourself."
       ),
-      why:
-        why === null
-          ? null
-          : document.querySelector(`#${CSS.escape(why)}`)?.textContent,
       reminder: groupText("Activity").includes("Grasp’s reminder"),
-    }).toStrictEqual({
-      send: false,
-      said: true,
-      why: "Grasp sends no email here, so it can't send a reminder.",
-      reminder: false,
+    }).toStrictEqual({ send: false, ticks: 0, said: true, reminder: false });
+  });
+
+  it("keeps a link that went out without mail the admin's to send once Grasp sends email, and emails it at their word", async () => {
+    const fake = fakeOf({
+      campaign: { ...campaign, asks: [] },
+      links: [
+        link("ada", "Ada Lund", { fresh: true }),
+        link("dee", "Dee Koch"),
+      ],
     });
+    await shown(fake);
+    await click(found("button", "All"));
+    const statuses = rowsOf("Links");
+
+    await chosen("Ada Lund", "Email their link");
+    const said = wordsOf(
+      found("form", "Email the link to Ada Lund").closest('[role="dialog"]') ??
+        document.body
+    );
+    await click(found("button", "Send"));
+
+    expect({
+      statuses,
+      said: said.includes(
+        "Grasp puts it on the staff list and emails their link to it."
+      ),
+      asked: fake.asked,
+    }).toStrictEqual({
+      statuses: [
+        "Ada LundSalesada@acme.testTo send",
+        "Dee KochSalesdee@acme.testSent",
+      ],
+      said: true,
+      asked: ["correct ada ada@acme.test"],
+    });
+  });
+
+  it("says, where Grasp sends no email, that an address added is only saved and the link goes from the admin", async () => {
+    const fake = byHand([link("ada", "Ada Lund", { fresh: true, email: "" })]);
+    await shown(fake);
+
+    await chosen("Ada Lund", "Add an address");
+    const said = wordsOf(
+      found("form", "Add the address of Ada Lund").closest('[role="dialog"]') ??
+        document.body
+    );
+    const save = hasButton("Save");
+
+    expect({
+      said: said.includes(
+        "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
+      ),
+      save,
+      emails: said.includes("emails their link"),
+    }).toStrictEqual({ said: true, save: true, emails: false });
   });
 
   it("pages the links past 25 of them", async () => {

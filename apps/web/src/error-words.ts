@@ -427,7 +427,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "role.forbidden": msg`You don't have permission to do this.`,
   "permission.person_inactive": msg`The person this runs for no longer has access to Grasp.`,
   "interview.link_invalid": msg`This link doesn't work. Ask whoever sent it for a new one.`,
-  "interview.not_yet": msg`Your interview isn't open yet. You'll get an email when it is.`,
+  "interview.not_yet": msg`Your interview isn't open yet. Come back to this link once it is.`,
   "interview.paused": msg`The interviews are paused for now. Try again a little later.`,
   "interview.closed": msg`The interviews are over. Thank you for your time.`,
   "interview.sign_in": msg`Sign in with your work account to open your interview.`,
