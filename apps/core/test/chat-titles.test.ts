@@ -185,7 +185,7 @@ describe("a new chat's title", () => {
       .repeat(3)
       .slice(0, 78);
     const cases = [
-      // A seed keeps 79 units: the 79th is the first half of the parcel.
+      // The 79th unit is the first half of the parcel, so the seed keeps 78.
       {
         question: `${start}📦 and which crates go after it?`,
         seed: `${start}…`,
@@ -229,14 +229,21 @@ describe("a new chat's title", () => {
 
   it("is seeded with the first line trimmed and well-formed, cut between whole code points", () => {
     const start = "x".repeat(77);
-    expect({
+    const seeds = {
       fits: seedTitleOf(`  ${start}abc  \nAnd more.`),
       spaces: seedTitleOf("Where is the office?  \nAnd who runs it?"),
       windows: seedTitleOf("Where is the office?\r\nAnd who runs it?"),
       pairFits: seedTitleOf(`${start}📦 trip`),
       pairAtCut: seedTitleOf(`${start}x📦 trip`),
       half: seedTitleOf("Where is the \uD83D office?"),
-    }).toStrictEqual({
+    };
+    // Named, not shown: a lone half can't be reported, a name can.
+    expect(
+      Object.entries(seeds)
+        .filter(([, seed]) => !seed.isWellFormed())
+        .map(([name]) => name)
+    ).toStrictEqual([]);
+    expect(seeds).toStrictEqual({
       fits: `${start}abc`,
       spaces: "Where is the office?",
       windows: "Where is the office?",
