@@ -11,8 +11,9 @@ import { peopleIn } from "./people.ts";
 // admin adds a server like Linear's by its URL (Linear's own address is
 // the built-in Linear's, so it stands at `linearCopyOrigin`), a person
 // connects it by signing
-// in at Linear, and their chat reads their issues through it once they
-// granted it. Linear is connect's faithful fake, beside connect in the
+// in at Linear, allows its reads, and their chat reads their issues
+// through it once they granted it; the admin then blocks a tool over every
+// connection to it. Linear is connect's faithful fake, beside connect in the
 // stack (e2e/connect-entry.ts); its sign-in page is answered here with the
 // person's approval (e2e/linear-consent.ts).
 
@@ -63,6 +64,28 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   await expect(
     person.getByRole("dialog", { name: "Linear is connected" })
   ).toBeVisible();
+  await person.keyboard.press("Escape");
+
+  // Nothing of it is used in chats until they allow it (GRA-2383): in
+  // its "What Grasp may do" card, they allow every tool that only reads,
+  // in one go, and let it save an issue, each save waiting for their OK.
+  const noneAllowed = person.getByText(
+    /^Nothing here can be used in chats yet/u
+  );
+  await expect(noneAllowed).toBeVisible();
+  const allowReads = person.getByRole("button", {
+    name: /^Allow the \d+ tools? that only reads?$/u,
+  });
+  await allowReads.click();
+  await expect(allowReads).toBeHidden();
+  await expect(noneAllowed).toBeHidden();
+  await person.getByRole("button", { name: /^Issues/u }).click();
+  const saveIssue = person.getByRole("combobox", {
+    name: "What Grasp may do: Save issue",
+  });
+  await saveIssue.click();
+  await person.getByRole("option", { name: /^Write/u }).click();
+  await expect(saveIssue).toHaveText("Write");
 
   // Their chat asks for it, they grant it there, and it reads through it.
   const { opener } = modelScripts.readsLinear;
@@ -82,4 +105,25 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   await expect(messages.getByText(linearAnswer)).toBeVisible({
     timeout: 30_000,
   });
+
+  // The admin blocks listing issues over every connection to it; the
+  // person sees it can't be chosen on theirs.
+  await adminPage.goto(page);
+  await adminPage.getByRole("button", { name: /^Issues/u }).click();
+  const listIssues = adminPage.getByRole("switch", {
+    name: "Block List issues",
+  });
+  await expect(listIssues).not.toBeChecked();
+  await listIssues.click();
+  await expect(listIssues).toBeChecked();
+  await expect(
+    adminPage
+      .locator('[data-slot="app-tool"]')
+      .filter({ hasText: "List issues" })
+  ).toContainText("Blocked");
+  await person.goto(page);
+  await person.getByRole("button", { name: /^Issues/u }).click();
+  await expect(
+    person.locator('[data-slot="app-tool"]').filter({ hasText: "List issues" })
+  ).toContainText("Blocked for your company");
 });

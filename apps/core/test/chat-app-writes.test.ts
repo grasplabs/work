@@ -454,6 +454,11 @@ describe("a chat app's writes", setUpTime, () => {
         "connection"
       ) ?? "";
     await agentMayUse(connectionId);
+    // Its read allowed in chats by its admin (GRA-2383).
+    await admin.api.connections.setToolChoices({
+      connectionId,
+      choices: [{ tool: "list_issues", choice: "read" }],
+    });
     // Open to nobody until an admin chooses its audience (#2726).
     await chooseAudience(admin.api, connectionId, { kind: "everyone" });
     await requestGranted(idp, admin, {

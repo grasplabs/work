@@ -1,4 +1,4 @@
-import type { CatalogTool } from "@grasp-os/shared/connect";
+import type { CatalogTool, ConnectorToolView } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
@@ -15,11 +15,13 @@ import type { AppToolChoice } from "./app/model.ts";
 import { AppPage } from "./app/page.tsx";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { waitsForAdmin } from "./connect-dialog.tsx";
+import type { PageAudiences } from "./connection-audience.tsx";
 import {
   AccountActions,
   StoppedNotice,
   stoppedBesideWorking,
 } from "./connection-list.tsx";
+import { useConnectionTools } from "./connection-tools.tsx";
 import { FollowLinks } from "./follow-links.tsx";
 import type { Integration } from "./integrations.ts";
 import {
@@ -41,7 +43,8 @@ import { useChange } from "./use-change.ts";
 // core at once with what the page showed (connect refuses it when that
 // changed meanwhile, and the page is read again), and the last tool
 // allowed can't be taken away (disconnect instead). Everyone else reads
-// it; a native connector's tools are fixed.
+// it. A connector's or a suite's tools are chosen on each connection, and
+// blocked over all of them, in the same card (connection-tools.tsx).
 
 /** One app's page, its actions' dialogs beside it. */
 export const IntegrationAppPage = ({
@@ -49,12 +52,18 @@ export const IntegrationAppPage = ({
   identity,
   tools,
   uses,
+  blockable,
+  audiences,
   children,
 }: {
   integration: Integration;
   identity: Identity;
   /** The read of its tools; none for an app the catalog doesn't list. */
   tools: Loaded<CatalogTool[]> | undefined;
+  /** A connector's or a suite's tools as its admin blocks them; none for anyone else. */
+  blockable: Loaded<ConnectorToolView[]> | undefined;
+  /** The shared connections' audiences, read once for the page. */
+  audiences: PageAudiences;
   /** Which workflows use each connection, once read. */
   uses: Loaded<ConnectionWorkflows[]> | undefined;
   /** What the page shows under its own sections: its notices, each connection's access. */
@@ -72,6 +81,26 @@ export const IntegrationAppPage = ({
     uses: uses?.state === "ready" ? uses.data : undefined,
     toolsOf: changeable,
   });
+  // A connector's or a suite's: each connection's choices, in the card.
+  const chosen = useConnectionTools({
+    integration,
+    identity,
+    blockable,
+    audiences,
+  });
+  // In the catalog's order, as the card shows them before anything is
+  // picked, so the groups keep their places from one connection to the
+  // next; a tool the catalog doesn't list goes last.
+  const rank = new Map((app.tools ?? []).map(({ id }, index) => [id, index]));
+  const rankOf = (id: string): number => rank.get(id) ?? rank.size;
+  const shown =
+    chosen?.tools === undefined
+      ? app
+      : {
+          ...app,
+          tools: chosen.tools.toSorted((a, b) => rankOf(a.id) - rankOf(b.id)),
+          chosen: true,
+        };
   const { actions, dialogs } = useAppActions({
     integration,
     identity,
@@ -180,9 +209,16 @@ export const IntegrationAppPage = ({
   return (
     <FollowLinks>
       <AppPage
-        app={app}
-        editable={changeable !== undefined}
-        onToolsChange={changeTools}
+        app={shown}
+        editable={
+          chosen === undefined ? changeable !== undefined : chosen.editable
+        }
+        onToolsChange={
+          chosen === undefined ? changeTools : chosen.onToolsChange
+        }
+        toolsHead={chosen?.head}
+        toolsNotes={chosen?.notes}
+        onBlock={chosen?.onBlock}
         {...actions}
         accountActions={(row) => rowActions.get(row.id ?? "")}
         accountNote={(row) => rowNotes.get(row.id ?? "")}

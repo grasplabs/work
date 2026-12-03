@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "dde2858e-3a74-49ff-b8ad-dee5cff644f2",
+  "id": "54e2ef18-54ac-4ca8-9abf-24a82eeb982e",
   "prevId": "eee2fd7f-6fa1-4d31-b4fb-35a5a2b1bad4",
   "tables": {
     "access_revocations": {
@@ -1968,67 +1968,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "app_tool_classes": {
-      "name": "app_tool_classes",
-      "columns": {
-        "app": {
-          "name": "app",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "tool_class": {
-          "name": "tool_class",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "who": {
-          "name": "who",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "teams": {
-          "name": "teams",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "changed_by": {
-          "name": "changed_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "changed_at": {
-          "name": "changed_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "app_tool_classes_app_tool_class_pk": {
-          "columns": [
-            "app",
-            "tool_class"
-          ],
-          "name": "app_tool_classes_app_tool_class_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "app_versions": {
       "name": "app_versions",
       "columns": {
@@ -2720,13 +2659,6 @@
         },
         "draft_erase_tried_at": {
           "name": "draft_erase_tried_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "guest_shared_at": {
-          "name": "guest_shared_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
@@ -12634,13 +12566,6 @@
         },
         "captured_at": {
           "name": "captured_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "outside_data_at": {
-          "name": "outside_data_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

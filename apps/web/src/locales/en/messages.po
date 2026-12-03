@@ -88,6 +88,14 @@ msgstr "{0}–{1}, quiet to busy week"
 msgid "{accepted, plural, one {# event accepted in the last 24 hours.} other {# events accepted in the last 24 hours.}}"
 msgstr "{accepted, plural, one {# event accepted in the last 24 hours.} other {# events accepted in the last 24 hours.}}"
 
+#: src/connections/connection-tools.tsx
+msgid "{account} · For the company"
+msgstr "{account} · For the company"
+
+#: src/connections/connection-tools.tsx
+msgid "{account} · Only you"
+msgstr "{account} · Only you"
+
 #: src/apps/resource-bindings.tsx
 msgid "{account} on {name}"
 msgstr "{account} on {name}"
@@ -1053,10 +1061,6 @@ msgstr "{name} has something for you"
 msgid "{name} hasn’t been read yet."
 msgstr "{name} hasn’t been read yet."
 
-#: src/settings/stephen-settings.tsx
-msgid "{name} in {appName}"
-msgstr "{name} in {appName}"
-
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
 msgstr "{name} is connected"
@@ -1370,6 +1374,10 @@ msgstr "{read} actions, all view only"
 #: src/connections/permissions/parts.tsx
 msgid "{read} view, {asks} ask first"
 msgstr "{read} view, {asks} ask first"
+
+#: src/connections/connection-tools.tsx
+msgid "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
+msgstr "{reads, plural, one {Allow the # tool that only reads} other {Allow the # tools that only read}}"
 
 #. How many of an app's tools only read, and how many change something.
 #: src/connections/app/words.ts
@@ -1896,6 +1904,10 @@ msgstr "5 minutes left"
 #: src/connections/http-connections.tsx
 msgid "A bearer token"
 msgstr "A bearer token"
+
+#: src/connections/connection-tools.tsx
+msgid "A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it."
+msgstr "A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it."
 
 #: src/workflows/resource-params.tsx
 msgid "A change applies to runs that start after it."
@@ -2988,10 +3000,6 @@ msgid "An admin declined or withdrew this trigger's access to these events, so i
 msgstr "An admin declined or withdrew this trigger's access to these events, so it doesn't react to them."
 
 #: src/error-words.ts
-msgid "An admin has blocked this action, so it wasn't done."
-msgstr "An admin has blocked this action, so it wasn't done."
-
-#: src/error-words.ts
 msgid "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors."
 msgstr "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors."
 
@@ -3621,10 +3629,6 @@ msgstr "as {binding}"
 msgid "As for Stephen"
 msgstr "As for Stephen"
 
-#: src/settings/stephen-settings.tsx
-msgid "As for the whole company"
-msgstr "As for the whole company"
-
 #: src/apps/access-view.tsx
 msgid "As the App's code sets it"
 msgstr "As the App's code sets it"
@@ -3864,10 +3868,6 @@ msgstr "Asking failed: {reason}"
 msgid "Asking to connect {binding}"
 msgstr "Asking to connect {binding}"
 
-#: src/connections/app/words.ts
-msgid "Asks before each run"
-msgstr "Asks before each run"
-
 #: src/agents/setup/abilities-step.tsx
 msgid "Asks you first"
 msgstr "Asks you first"
@@ -4050,6 +4050,22 @@ msgstr "Bindings"
 #: src/workflows/files-and-apps.tsx
 msgid "Bindings of version {version}"
 msgstr "Bindings of version {version}"
+
+#: src/connections/app/words.ts
+msgid "Block {name}"
+msgstr "Block {name}"
+
+#: src/connections/connection-tools.tsx
+msgid "Block tools"
+msgstr "Block tools"
+
+#: src/connections/app/words.ts
+msgid "Blocked"
+msgstr "Blocked"
+
+#: src/connections/app/words.ts
+msgid "Blocked for your company"
+msgstr "Blocked for your company"
 
 #: src/brain/brain.ts
 msgid "Blocker"
@@ -4599,7 +4615,6 @@ msgid "Changed who reaches Stephen in a place"
 msgstr "Changed who reaches Stephen in a place"
 
 #: src/connections/app/words.ts
-#: src/connections/connector-tools.tsx
 msgid "Changes"
 msgstr "Changes"
 
@@ -4683,7 +4698,6 @@ msgid "Chat name"
 msgstr "Chat name"
 
 #: src/chat/chat-window.tsx
-#: src/connections/chat-reads.tsx
 #: src/frame/app-sidebar.tsx
 #: src/projects/project-view.tsx
 msgid "Chats"
@@ -5380,6 +5394,10 @@ msgstr "Connection {connectionId}, {resource}"
 #: src/chat/connection-requests.tsx
 msgid "Connection requests"
 msgstr "Connection requests"
+
+#: src/connections/connection-tools.tsx
+msgid "Connection shown"
+msgstr "Connection shown"
 
 #: src/workflows/trigger-description.ts
 msgid "Connection trigger"
@@ -7404,10 +7422,6 @@ msgstr "Every team's skills"
 msgid "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 msgstr "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 
-#: src/settings/stephen-settings.tsx
-msgid "Every tool he has is of one of these kinds. Each is on for whom you choose, in every app."
-msgstr "Every tool he has is of one of these kinds. Each is on for whom you choose, in every app."
-
 #: src/brain/sources-page.tsx
 msgid "Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used."
 msgstr "Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used."
@@ -7483,7 +7497,6 @@ msgid "Everyone in it · {shownRole}"
 msgstr "Everyone in it · {shownRole}"
 
 #: src/agents/new-agent.tsx
-#: src/connections/chat-reads.tsx
 #: src/connections/connection-audience.tsx
 msgid "Everyone in the company"
 msgstr "Everyone in the company"
@@ -8109,6 +8122,10 @@ msgstr "For each one left, draft a short, friendly reminder in the client's own 
 msgid "For each one, draft a short follow-up that picks up where the last message ended."
 msgstr "For each one, draft a short follow-up that picks up where the last message ended."
 
+#: src/connections/connection-tools.tsx
+msgid "For every connection, a person's own too"
+msgstr "For every connection, a person's own too"
+
 #: src/brain/skills-page.tsx
 msgid "For everyone in the company"
 msgstr "For everyone in the company"
@@ -8128,6 +8145,10 @@ msgstr "For example Sell & get paid"
 #: src/connections/request-app-dialog.tsx
 msgid "For example: read new hires and prepare their first day"
 msgstr "For example: read new hires and prepare their first day"
+
+#: src/settings/stephen-settings.tsx
+msgid "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors."
+msgstr "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors."
 
 #: src/settings/time-zone-field.tsx
 msgid "For schedules and the times Grasp shows"
@@ -8784,10 +8805,6 @@ msgstr "Grasp may use {app} only through the tools you allowed."
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
-
-#: src/connections/connector-tools.tsx
-msgid "Grasp never runs it"
-msgstr "Grasp never runs it"
 
 #: src/settings/interviews.tsx
 msgid "Grasp opens from {threshold}%"
@@ -10143,7 +10160,11 @@ msgstr "Its tables may say who sees and changes which rows."
 msgid "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
 msgstr "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
 
-#: src/connections/connector-tools.tsx
+#: src/connections/connection-tools.tsx
+msgid "Its tools show here once Grasp has loaded them."
+msgstr "Its tools show here once Grasp has loaded them."
+
+#: src/connections/connection-tools.tsx
 msgid "Its tools show here once someone connects it."
 msgstr "Its tools show here once someone connects it."
 
@@ -10565,10 +10586,6 @@ msgstr "Let an erased member's old address in again"
 #: src/settings/staff-access.tsx
 msgid "Let Grasp staff sign in"
 msgstr "Let Grasp staff sign in"
-
-#: src/connections/connector-tools.tsx
-msgid "Let Grasp use {name}"
-msgstr "Let Grasp use {name}"
 
 #: src/settings/erasures.tsx
 msgid "Let it in"
@@ -12101,6 +12118,7 @@ msgid "No longer held since {ended}"
 msgstr "No longer held since {ended}"
 
 #: src/connections/app-of.tsx
+#: src/connections/connection-tools.tsx
 msgid "No longer offered"
 msgstr "No longer offered"
 
@@ -12136,6 +12154,10 @@ msgstr "No more can be written"
 #: src/settings/team-members-dialog.tsx
 msgid "No one by that name"
 msgstr "No one by that name"
+
+#: src/connections/connection-tools.tsx
+msgid "No one can use this connection in chats yet: it's open to nobody. Choose who may use it below, under Who may use this connection."
+msgstr "No one can use this connection in chats yet: it's open to nobody. Choose who may use it below, under Who may use this connection."
 
 #: src/apps/apps-overview.tsx
 msgid "No one has shared an App with you yet."
@@ -12310,7 +12332,6 @@ msgid "No: it was changed, or doesn't link to the event before it."
 msgstr "No: it was changed, or doesn't link to the event before it."
 
 #: src/apps/access-view.tsx
-#: src/connections/chat-reads.tsx
 #: src/connections/connection-audience.tsx
 msgid "Nobody"
 msgstr "Nobody"
@@ -12520,9 +12541,17 @@ msgstr "Not answered yet"
 msgid "Not asked"
 msgstr "Not asked"
 
+#: src/connections/app/words.ts
+msgid "Not available yet"
+msgstr "Not available yet"
+
 #: src/workflows/kept-state.tsx
 msgid "Not available: it came from something that has since been removed, so later runs start without it."
 msgstr "Not available: it came from something that has since been removed, so later runs start without it."
+
+#: src/connections/app/words.ts
+msgid "Not blocked"
+msgstr "Not blocked"
 
 #: src/apps/resource-bindings.tsx
 msgid "Not bound"
@@ -12643,10 +12672,6 @@ msgstr "Not invited: {notInvited}. {sent, plural, one {The other invitation went
 #: src/brain/brain-source-contents.tsx
 msgid "Not listed"
 msgstr "Not listed"
-
-#: src/connections/connector-tools.tsx
-msgid "Not listed now"
-msgstr "Not listed now"
 
 #: src/drafts/share-with-team.tsx
 msgid "Not live"
@@ -12872,6 +12897,10 @@ msgstr "Nothing has run yet."
 #: src/onboarding/place-picker.tsx
 msgid "Nothing here"
 msgstr "Nothing here"
+
+#: src/connections/connection-tools.tsx
+msgid "Nothing here can be used in chats yet: every tool stays on Never until you allow it."
+msgstr "Nothing here can be used in chats yet: every tool stays on Never until you allow it."
 
 #: src/brain/sources-page.tsx
 msgid "Nothing in the Brain you may read yet"
@@ -14161,10 +14190,6 @@ msgstr "People in {name}"
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
 msgstr "People outside your organization, invited to what is shared with them. They reach nothing else."
 
-#: src/connections/connector-tools.tsx
-msgid "People sign in at {host}."
-msgstr "People sign in at {host}."
-
 #: src/connections/add-connector.tsx
 msgid "People sign in at the server"
 msgstr "People sign in at the server"
@@ -14672,10 +14697,6 @@ msgstr "Reached through your company network"
 msgid "Reached through your company network at {address}."
 msgstr "Reached through your company network at {address}."
 
-#: src/connections/connector-tools.tsx
-msgid "Reaches other people"
-msgstr "Reaches other people"
-
 #: src/activity/type-labels.ts
 msgid "Read"
 msgstr "Read"
@@ -14874,7 +14895,6 @@ msgid "Reading what changed at a connection failed"
 msgstr "Reading what changed at a connection failed"
 
 #: src/connections/app/words.ts
-#: src/connections/connector-tools.tsx
 msgid "Reads"
 msgstr "Reads"
 
@@ -14891,8 +14911,8 @@ msgid "Reads your organization's people: names, emails and teams."
 msgstr "Reads your organization's people: names, emails and teams."
 
 #: src/connections/app/words.ts
-msgid "Reads, and asks before each change"
-msgstr "Reads, and asks before each change"
+msgid "Reads; the person in the chat confirms each change"
+msgstr "Reads; the person in the chat confirms each change"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Ready right away, nothing to configure."
@@ -16573,6 +16593,10 @@ msgid "Set the link"
 msgstr "Set the link"
 
 #: src/connections/app/words.ts
+msgid "Set to Read, but it now changes something: choose Write or Never."
+msgstr "Set to Read, but it now changes something: choose Write or Never."
+
+#: src/connections/app/words.ts
 msgid "Set tool by tool"
 msgstr "Set tool by tool"
 
@@ -16959,6 +16983,10 @@ msgstr "Sign in again to go on."
 msgid "Sign in at {app} to connect it. It takes about a minute."
 msgstr "Sign in at {app} to connect it. It takes about a minute."
 
+#: src/connections/connection-tools.tsx
+msgid "Sign in to {account} again to choose what Grasp may do with it."
+msgstr "Sign in to {account} again to choose what Grasp may do with it."
+
 #: src/connections/connect-dialog.tsx
 msgid "Sign in to {app}"
 msgstr "Sign in to {app}"
@@ -17190,9 +17218,20 @@ msgid "Some of their connections are still being disconnected. Grasp finishes er
 msgstr "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 
 #: src/agents/setup/words.ts
-#: src/connections/chat-reads.tsx
 msgid "Some teams"
 msgstr "Some teams"
+
+#: src/connections/connection-tools.tsx
+msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
+msgstr "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
+
+#: src/connections/connection-tools.tsx
+msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need. You can turn it on under Agents, on the company's first agent's page, under Access."
+msgstr "Some tools aren't available yet: your company hasn't turned on the kind of access they need. You can turn it on under Agents, on the company's first agent's page, under Access."
+
+#: src/connections/connection-tools.tsx
+msgid "Some tools that only read aren't allowed yet."
+msgstr "Some tools that only read aren't allowed yet."
 
 #: src/error-words.ts
 msgid "Someone already answered this request."
@@ -18034,7 +18073,6 @@ msgstr "Team"
 
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/connections/chat-reads.tsx
 #: src/connections/connection-audience.tsx
 msgid "Team {name}"
 msgstr "Team {name}"
@@ -18983,6 +19021,10 @@ msgstr "the person in {field}"
 msgid "The person in {field}"
 msgstr "The person in {field}"
 
+#: src/connections/app/words.ts
+msgid "The person in the chat confirms each use"
+msgstr "The person in the chat confirms each use"
+
 #: src/agents/agent-overview.tsx
 msgid "The person its schedule works for is no longer in the company."
 msgstr "The person its schedule works for is no longer in the company."
@@ -19127,6 +19169,10 @@ msgstr "The step did its work, then failed. What it already did stays done."
 msgid "The step, as JSON"
 msgstr "The step, as JSON"
 
+#: src/settings/stephen-settings.tsx
+msgid "The systems he acts in, with each person's own sign-in, and how his actions there went."
+msgstr "The systems he acts in, with each person's own sign-in, and how his actions there went."
+
 #: src/settings/teams.tsx
 msgid "The team couldn't be created. Try again."
 msgstr "The team couldn't be created. Try again."
@@ -19214,10 +19260,6 @@ msgstr "The workflow stopped with an error of its own."
 #: src/settings/event-sources.tsx
 msgid "The workflows couldn't be loaded. Reload the page to try again."
 msgstr "The workflows couldn't be loaded. Reload the page to try again."
-
-#: src/connections/chat-reads.tsx
-msgid "Their assistant reads in all of {label} for them. Anything it changes there waits for them to confirm it."
-msgstr "Their assistant reads in all of {label} for them. Anything it changes there waits for them to confirm it."
 
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
@@ -19453,8 +19495,20 @@ msgid "This action expired at the end of the day, so nothing was done. Ask for i
 msgstr "This action expired at the end of the day, so nothing was done. Ask for it again."
 
 #: src/error-words.ts
+msgid "This action is blocked for your company, so it wasn't done."
+msgstr "This action is blocked for your company, so it wasn't done."
+
+#: src/error-words.ts
+msgid "This action is set to Read, but it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors."
+msgstr "This action is set to Read, but it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors."
+
+#: src/error-words.ts
 msgid "This action isn't allowed in Grasp, so it wasn't done. An admin can choose which actions are allowed on the service's page under Connectors."
 msgstr "This action isn't allowed in Grasp, so it wasn't done. An admin can choose which actions are allowed on the service's page under Connectors."
+
+#: src/error-words.ts
+msgid "This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one."
+msgstr "This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one."
 
 #: src/error-words.ts
 msgid "This action was declined or dropped, so it won't run."
@@ -20425,6 +20479,14 @@ msgid "This took too long to reach Grasp. Check your internet connection and try
 msgstr "This took too long to reach Grasp. Check your internet connection and try again."
 
 #: src/error-words.ts
+msgid "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
+msgstr "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
+
+#: src/error-words.ts
+msgid "This tool only reads, so on your own connection it can be set to Read or Never."
+msgstr "This tool only reads, so on your own connection it can be set to Read or Never."
+
+#: src/error-words.ts
 msgid "This trigger no longer exists or is turned off."
 msgstr "This trigger no longer exists or is turned off."
 
@@ -20809,10 +20871,6 @@ msgstr "Tools allowed: {tools}"
 msgid "Tools allowed: none recorded"
 msgstr "Tools allowed: none recorded"
 
-#: src/connections/connector-tools.tsx
-msgid "Tools its server lists"
-msgstr "Tools its server lists"
-
 #: src/frame/ui-words.tsx
 msgid "Total cost"
 msgstr "Total cost"
@@ -20913,10 +20971,6 @@ msgstr "Trying again…"
 #: src/agents/agent-templates.ts
 msgid "Turn a full inbox into a short list of what needs a person today."
 msgstr "Turn a full inbox into a short list of what needs a person today."
-
-#: src/connections/connector-tools.tsx
-msgid "Turn a tool off to block it: Grasp offers it to nobody and refuses every call to it."
-msgstr "Turn a tool off to block it: Grasp offers it to nobody and refuses every call to it."
 
 #: src/onboarding/calm-frame.tsx
 msgid "Turn my voice off"
@@ -21962,10 +22016,6 @@ msgstr "What happens next"
 msgid "What happens to your answers"
 msgstr "What happens to your answers"
 
-#: src/settings/stephen-settings.tsx
-msgid "What he can do in each system, as one pack, with each person's own sign-in."
-msgstr "What he can do in each system, as one pack, with each person's own sign-in."
-
 #: src/settings/stephen-card.tsx
 msgid "What he didn’t know"
 msgstr "What he didn’t know"
@@ -21973,10 +22023,6 @@ msgstr "What he didn’t know"
 #: src/settings/stephen-settings.tsx
 msgid "What he may do"
 msgstr "What he may do"
-
-#: src/settings/stephen-settings.tsx
-msgid "What he may do in {appName}, with each person's own sign-in: as for the whole company, or for fewer people."
-msgstr "What he may do in {appName}, with each person's own sign-in: as for the whole company, or for fewer people."
 
 #: src/brain/memories-page.tsx
 msgid "What is right"
@@ -22525,6 +22571,10 @@ msgstr "Which colours should it have?"
 msgid "Which links to show"
 msgstr "Which links to show"
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Which tools are blocked"
+msgstr "Which tools are blocked"
+
 #: src/activity/audit-event.tsx
 msgid "Who"
 msgstr "Who"
@@ -22654,10 +22704,6 @@ msgstr "whoever added the row"
 #: src/connections/sync-places.tsx
 msgid "Whoever you let use {label} will be able to read everything in the places you pick, whatever their permissions in {label}."
 msgstr "Whoever you let use {label} will be able to read everything in the places you pick, whatever their permissions in {label}."
-
-#: src/connections/chat-reads.tsx
-msgid "Whose chats read in it"
-msgstr "Whose chats read in it"
 
 #: src/apps/release-controls.tsx
 msgid "Why"
@@ -23231,10 +23277,6 @@ msgstr "You have too many tasks running in this App. Wait for one to finish."
 msgid "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
 msgstr "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
 
-#: src/error-words.ts
-msgid "You haven't been given access to this service through Grasp, so nothing was read. An admin can give you access on its page under Connectors."
-msgstr "You haven't been given access to this service through Grasp, so nothing was read. An admin can give you access on its page under Connectors."
-
 #: src/workflows/workflow-rows.tsx
 msgid "You haven't run it yet"
 msgstr "You haven't run it yet"
@@ -23471,8 +23513,12 @@ msgid "Your company has used this month's AI allowance from Grasp. It resets nex
 msgstr "Your company has used this month's AI allowance from Grasp. It resets next month, or an admin can connect your company's own AI provider in Settings › AI and spend."
 
 #: src/error-words.ts
-msgid "Your company hasn't allowed this kind of action for you, so it wasn't done. An admin can change what's allowed on the company's first agent's page, under Access."
-msgstr "Your company hasn't allowed this kind of action for you, so it wasn't done. An admin can change what's allowed on the company's first agent's page, under Access."
+msgid "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on under Agents, on the company's first agent's page, under Access."
+msgstr "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on under Agents, on the company's first agent's page, under Access."
+
+#: src/error-words.ts
+msgid "Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on under Agents, on the company's first agent's page, under Access."
+msgstr "Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on under Agents, on the company's first agent's page, under Access."
 
 #: src/error-words.ts
 msgid "Your company needs at least one admin. Make someone else an admin first."

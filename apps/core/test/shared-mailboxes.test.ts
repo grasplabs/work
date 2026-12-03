@@ -15,6 +15,7 @@ import { requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { consentCode } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
+import { suiteToolsChosen } from "./mail-connection.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
 
@@ -66,6 +67,8 @@ const connectShared = async (admin: Admin) => {
   // Opened to everyone in the company, as the chat uses no shared one
   // before an admin chooses who may (connection-audiences.ts).
   await chooseAudience(admin.api, connection.id, { kind: "everyone" });
+  // Each tool allowed in chats as what it is (GRA-2383).
+  await suiteToolsChosen(connection.id, "microsoft");
   return { id: connection.id, mailbox };
 };
 

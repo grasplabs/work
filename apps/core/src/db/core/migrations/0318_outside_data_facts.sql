@@ -1,7 +1,10 @@
 ALTER TABLE `apps` ADD `guest_shared_at` integer;--> statement-breakpoint
 ALTER TABLE `workflow_resource_runs` ADD `outside_data_at` integer;--> statement-breakpoint
--- An App already shared with a guest held what they wrote from that share
--- on: the earliest such share is when it was first shared with one.
+-- Keeps the new fact `apps.guest_shared_at` (set by each share with a guest
+-- from now on, app-members.ts `addMember`) true for rows already written:
+-- an App already shared with a guest held what they wrote from that share
+-- on, so it is set at the earliest such share. Not a fallback in code:
+-- nothing reads guests' shares in its place.
 UPDATE `apps` SET `guest_shared_at` = (
 	SELECT min(`shared`.`added_at`) FROM `app_members` AS `shared`
 	WHERE `shared`.`app_id` = `apps`.`id` AND `shared`.`member_type` = 'person'
