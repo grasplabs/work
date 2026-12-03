@@ -12,7 +12,14 @@ import {
 import { act, createContext, use } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { formatSince } from "../format.ts";
 import { AiKeyBanner, failingUpFront } from "./ai-key-banner.tsx";
@@ -105,6 +112,15 @@ const limiting = {
 const since = formatSince(failingSince);
 
 let root: Root | undefined;
+
+/** Whether the tab is shown, as the page reads it. */
+const showTab = (visible: boolean): void => {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => (visible ? "visible" : "hidden"),
+  });
+  document.dispatchEvent(new Event("visibilitychange"));
+};
 
 /** What the shell handed the banner, read as it was entered. */
 const Handed = createContext<FailingProvider[] | undefined>(undefined);
@@ -286,6 +302,61 @@ describe("the AI key banner", () => {
       reloaded: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
       reads: 0,
     });
+  });
+
+  it("asks again every minute while the tab is shown, nothing while it is hidden, and at once as it is shown again", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      showTab(true);
+      vi.useRealTimers();
+    });
+    let reads = 0;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: () => (
+          <AiKeyBanner
+            identity={personWith("admin")}
+            providers={async () => {
+              reads += 1;
+              return await Promise.resolve(listingWith(refused));
+            }}
+          />
+        ),
+      }),
+      history: createMemoryHistory(),
+    });
+    await act(async () => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      );
+      await router.load();
+    });
+    const counted: number[] = [];
+    /** `ms` pass, then how many reads there were. */
+    const after = async (ms: number): Promise<void> => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+      counted.push(reads);
+    };
+
+    await after(minute);
+    act(() => {
+      showTab(false);
+    });
+    await after(60 * minute);
+    act(() => {
+      showTab(true);
+    });
+    await after(0);
+    await after(minute);
+
+    expect(counted).toStrictEqual([2, 2, 3, 4]);
   });
 
   it("is read before the page only for the organization's admins, and otherwise left to the banner, as when core doesn't answer", async () => {

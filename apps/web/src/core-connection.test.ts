@@ -858,6 +858,106 @@ describe("the tab's one connection to core", () => {
     }
     expect(attempts).toStrictEqual([1, 3, 7, 15, 31]);
   });
+
+  it("keeps a hidden tab's open connection, connects no more once it drops there, however a followed chat or a frame asks, and connects again the moment the tab is shown, where they follow again", async () => {
+    const { core, page, opened, comeBack } = tab([one, one]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    let answered = 0;
+    core.onConnected(() => {
+      answered += 1;
+    });
+    const frame = frameOn(core);
+
+    // In the back for an hour, its connection open: left as it is.
+    page.visible = false;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    const keptOpen = { disposed: opened[0]?.disposed, reach: core.reach };
+
+    // The browser closes it; a followed chat asks again at once, with no
+    // deadline, and a frame waits for the next connection.
+    opened[0]?.break();
+    const stopping = new AbortController();
+    const followed = core.session(stopping.signal);
+    const waiting = frame.link.session();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    const whileHidden = { opened: opened.length, reach: core.reach, answered };
+
+    // Shown: it connects at once, and both are served there.
+    page.visible = true;
+    comeBack();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({
+      keptOpen,
+      whileHidden,
+      opened: opened.length,
+      reach: core.reach,
+      answered,
+      served: await Promise.all([followed, waiting]),
+    }).toStrictEqual({
+      keptOpen: { disposed: false, reach: "reachable" },
+      whileHidden: { opened: 1, reach: "unreachable", answered: 0 },
+      opened: 2,
+      reach: "reachable",
+      answered: 1,
+      served: [opened[1]?.session, opened[1]?.session],
+    });
+  });
+
+  it("stops trying while the tab is hidden when core was out of reach, and tries again at once as it is shown or the browser comes online", async () => {
+    const { core, page, opened, comeBack } = tab([one, "down", "down", one]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    opened[0]?.break();
+    // In front, it tries after its first pause, and core is down.
+    await vi.advanceTimersByTimeAsync(1000);
+    const inFront = opened.length;
+
+    page.visible = false;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    const hidden = opened.length;
+    // Online again while still hidden: one try, as asked, then it waits.
+    comeBack();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    const online = opened.length;
+
+    page.visible = true;
+    comeBack();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({ inFront, hidden, online, shown: opened.length }).toStrictEqual({
+      inFront: 2,
+      hidden: 2,
+      online: 3,
+      shown: 4,
+    });
+    await expect(core.session()).resolves.toBe(opened[3]?.session);
+  });
+
+  it("ends the page as the tab is shown again when the person's session ran out while it was hidden and its connection dropped", async () => {
+    const { core, page, opened, ended, comeBack } = tab([
+      one,
+      { userId: "one", gone: true },
+    ]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    const frame = frameOn(core);
+    page.visible = false;
+    opened[0]?.break();
+    await vi.advanceTimersByTimeAsync(8 * 3_600_000);
+    const hidden = { opened: opened.length, ended: [...ended] };
+
+    page.visible = true;
+    comeBack();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({ hidden, ended, told: frame.told }).toStrictEqual({
+      hidden: { opened: 1, ended: [] },
+      ended: ["page reloads"],
+      told: ["signed-out"],
+    });
+  });
 });
 
 // Who the shell knows is signed in, on every way to a page: asked of core
