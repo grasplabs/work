@@ -4,7 +4,6 @@ import {
   connectorEventsAckSchema,
   connectorEventsTakeMax,
   eventListenersSchema,
-  eventSourceKeySchema,
 } from "@grasp-os/shared/connect";
 import type {
   ConnectionEvent,
@@ -75,9 +74,8 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // it hear its event (`syncEventSources`); connect listens exactly there,
 // reads what changed at the sources that are due, and keeps the events it
 // read in its outbox; core then takes them, delivers them, and settles
-// them. Which events a connection reports, and whether its source is
-// leaving records out, core reads as a trigger is created
-// (`connectionEvents`, `eventsLeftOutSince`).
+// them. Which events a connection reports, core reads as a trigger is
+// created (`connectionEvents`).
 //
 // Where connect listens is only ever what a listener's permission
 // covers: the mailbox or drive the permission names, or the account's own
@@ -433,34 +431,6 @@ export const connectionEvents = async (
   );
 };
 
-/**
- * Since when connect has been leaving out records of `source` that don't
- * fit what its connector declares (`ConnectApi.eventsLeftOutSince`): its
- * `dropping_since`, null while it leaves none out, or for a source connect
- * doesn't read.
- */
-export const eventsLeftOutSince = async (
-  env: Env,
-  source: unknown
-): Promise<Date | null> => {
-  const key = eventSourceKeySchema.safeParse(source);
-  if (!key.success) {
-    return null;
-  }
-  const found = await drizzle(env.DB)
-    .select({ since: eventSources.droppingSince })
-    .from(eventSources)
-    .where(
-      and(
-        eq(eventSources.connectionId, key.data.connection),
-        eq(eventSources.type, key.data.type),
-        eq(eventSources.resource, key.data.resource ?? "")
-      )
-    )
-    .get();
-  return found?.since ?? null;
-};
-
 type SourceKey = Pick<EventSource, "connectionId" | "type" | "resource">;
 
 /** What the audit log says of a source: its connection, type and resource. */
@@ -654,12 +624,12 @@ const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
  * A read that left records out sets when its source began to
  * (`dropping_since`), unless it already had; one that kept events and
  * left none out clears it, and a read that found nothing leaves it. Its
- * audit event says whether it began leaving them out (`droppingBegan`),
- * read in the same transaction as it is set, so the owners of the
- * source's triggers are told once each time it begins (core's
- * connector-source-notices.ts), never once a poll: every record of a
- * connector that matches nothing is left out, poll after poll, and a
- * quiet poll in between says nothing of whether records fit again.
+ * audit event names it (`droppingSince`), read in the same transaction as
+ * it is set: the owners of the source's triggers are told once each time
+ * it is set, each by that time (core's connector-source-notices.ts), never
+ * once a poll: every record of a connector that matches nothing is left
+ * out, poll after poll, and a quiet poll in between says nothing of
+ * whether records fit again.
  *
  * `read_at` moves only with a read that reached the end of what the
  * provider had: a read that stopped with more to come leaves it, so the
@@ -686,11 +656,11 @@ const keepRead = async (
   const done = new Date();
   const truncated = found.truncated === true;
   const { dropped = 0 } = found;
+  // When the source began leaving records out, as this read leaves it.
+  const droppingSince = sql`coalesce(${eventSources.droppingSince}, ${done.getTime()})`;
   let dropping: { droppingSince?: SQL | null } = {};
   if (dropped > 0) {
-    dropping = {
-      droppingSince: sql`coalesce(${eventSources.droppingSince}, ${done.getTime()})`,
-    };
+    dropping = { droppingSince };
   } else if (events.length > 0) {
     dropping = { droppingSince: null };
   }
@@ -738,9 +708,7 @@ const keepRead = async (
     where: sameCursor(source) ?? sql`0`,
     ...(dropped > 0
       ? {
-          counted: {
-            droppingBegan: sql`json(CASE WHEN ${eventSources.droppingSince} IS NULL THEN 'true' ELSE 'false' END)`,
-          },
+          counted: { droppingSince },
         }
       : {}),
   };

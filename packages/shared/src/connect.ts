@@ -2559,18 +2559,6 @@ export const eventListenerSchema = z.strictObject({
 });
 export type EventListener = z.infer<typeof eventListenerSchema>;
 
-/**
- * A source of events connect reads (`ConnectApi.eventsLeftOutSince`): a
- * connection, an event type, and a part of the connection, or the whole
- * of it (`resource` null).
- */
-export const eventSourceKeySchema = eventListenerSchema.pick({
-  type: true,
-  connection: true,
-  resource: true,
-});
-export type EventSourceKey = z.infer<typeof eventSourceKeySchema>;
-
 export const eventListenersSchema = z
   .array(eventListenerSchema)
   .max(eventListenersMax);
@@ -3083,14 +3071,6 @@ export interface ConnectApi
    * the event's action and description on the trigger.
    */
   connectionEvents: (connectionId: string) => Promise<ConnectionEvent[]>;
-  /**
-   * Since when connect has been leaving out records of `source` that don't
-   * fit what its connector declares; null while it leaves none out, or
-   * doesn't read it. Core reads it as a connector trigger is created: the
-   * source's listeners were told as it began, and its new one is told as
-   * it joins.
-   */
-  eventsLeftOutSince: (source: EventSourceKey) => Promise<Date | null>;
   /**
    * The oldest connector events due for delivery, at most
    * `connectorEventsTakeMax`. Taking removes nothing: core settles them

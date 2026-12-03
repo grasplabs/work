@@ -632,7 +632,7 @@ describe("events a connector declares", () => {
     });
   });
 
-  it("pass on the deals won beside one whose event doesn't fit, poll on past it, and record each poll's left-out count in its one audit event, saying when its source began leaving them out", async () => {
+  it("pass on the deals won beside one whose event doesn't fit, poll on past it, and record each poll's left-out count in its one audit event, saying since when its source has been leaving them out", async () => {
     const crm = await connected();
     await sync([listener(crm)]);
     later();
@@ -640,6 +640,7 @@ describe("events a connector declares", () => {
     const unfit = { title: "x".repeat(17 * 1024) };
     deals.push(won(1), won(2, unfit), won(3));
     const firstAt = iso();
+    const began = Date.now();
     await sync([listener(crm)]);
     const first = await theSource();
     // A quiet poll says nothing of whether deals fit again.
@@ -656,6 +657,7 @@ describe("events a connector declares", () => {
     const last = await theSource();
     // Kept with none left out: the next one left out begins again.
     later();
+    const beganAgain = Date.now();
     deals.push(won(6, unfit));
     await sync([listener(crm)]);
     const recorded = await listening(
@@ -677,7 +679,12 @@ describe("events a connector declares", () => {
       recorded: [
         {
           action: "connection.events.read",
-          detail: { type: dealWon, count: 2, dropped: 1, droppingBegan: true },
+          detail: {
+            type: dealWon,
+            count: 2,
+            dropped: 1,
+            droppingSince: began,
+          },
           provenance: [
             `1@${encodeURIComponent(firstAt)}`,
             `3@${encodeURIComponent(firstAt)}`,
@@ -689,7 +696,7 @@ describe("events a connector declares", () => {
             type: dealWon,
             reason: "not_declared",
             count: 1,
-            droppingBegan: false,
+            droppingSince: began,
           },
           provenance: [],
         },
@@ -704,7 +711,7 @@ describe("events a connector declares", () => {
             type: dealWon,
             reason: "not_declared",
             count: 1,
-            droppingBegan: true,
+            droppingSince: beganAgain,
           },
           provenance: [],
         },
@@ -734,6 +741,7 @@ describe("events a connector declares", () => {
     }
     // The first sync's lease on the source runs out while it polls.
     later(3 * pollIntervalMs);
+    const began = Date.now();
     await sync(listeners);
     relayHold.letGo = true;
     await slow;
@@ -764,7 +772,12 @@ describe("events a connector declares", () => {
       recorded: [
         {
           action: "connection.events.read",
-          detail: { type: relayWon, count: 1, dropped: 2, droppingBegan: true },
+          detail: {
+            type: relayWon,
+            count: 1,
+            dropped: 2,
+            droppingSince: began,
+          },
           provenance: ["1@a"],
         },
         {
@@ -797,6 +810,7 @@ describe("events a connector declares", () => {
         _meta: { [droppedEventsMetaKey]: 100 },
       }),
     ];
+    const began = Date.now();
     await syncWhenDue(listeners, 4);
     const refused = await theSource();
     const recorded = await listening(
@@ -815,7 +829,7 @@ describe("events a connector declares", () => {
       recorded: [
         [
           "connection.events.read",
-          { type: relayWon, count: 1, dropped: 2, droppingBegan: true },
+          { type: relayWon, count: 1, dropped: 2, droppingSince: began },
         ],
         [
           "connection.events.dropped",
@@ -824,7 +838,7 @@ describe("events a connector declares", () => {
             reason: "not_declared",
             count: 1,
             truncated: true,
-            droppingBegan: false,
+            droppingSince: began,
           },
         ],
       ],

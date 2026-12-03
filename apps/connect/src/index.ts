@@ -151,7 +151,6 @@ import {
 import {
   ackConnectorEvents,
   connectionEvents,
-  eventsLeftOutSince,
   syncEventSources,
   takeConnectorEvents,
 } from "./events.ts";
@@ -412,10 +411,6 @@ export default class Connect
 
   async connectionEvents(connectionId: unknown): Promise<ConnectionEvent[]> {
     return await connectionEvents(this.env, connectionId);
-  }
-
-  async eventsLeftOutSince(source: unknown): Promise<Date | null> {
-    return await eventsLeftOutSince(this.env, source);
   }
 
   // Connecting accounts (src/oauth.ts). Core calls these for a signed-in

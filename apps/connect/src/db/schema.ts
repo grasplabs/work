@@ -937,9 +937,8 @@ export const callChanges = sqliteTable(
  * last lost its cursor, until it has one again. `dropping_since` is when
  * its polls began leaving out records that don't fit its event, until a
  * poll keeps what it reads with none left out: the owners of its triggers
- * are told once each time it is set (core's connector-source-notices.ts),
- * and whoever makes a trigger on it while it is set, as they make it,
- * that it has been since then (`eventsLeftOutSince`).
+ * are told once each time it is set, as they listen (core's
+ * connector-source-notices.ts, which names each notice by it).
  * Events are only of what the source got after `created_at`.
  */
 export const eventSources = sqliteTable(

@@ -1,5 +1,6 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { canonicalJson } from "@grasp-os/shared/json";
 import { drizzle } from "drizzle-orm/d1";
 
 import { drainAuditOutboxes } from "./audit-drains.ts";
@@ -9,30 +10,33 @@ import { listenersOf } from "./workflows/connector-events.ts";
 
 // Telling people that connect stopped hearing a source their triggers
 // listen to, a mailbox or drive whose provider refused access, or whose
-// reads kept failing; or that it began leaving out records of a source
-// that don't fit what its connector declares, so their triggers start
-// nothing for them. Connect records each once, as it happens
-// (`connection.events.refused` or `connection.events.failed`, or the
-// poll's `connection.events.read` or `connection.events.dropped` with
-// `droppingBegan`, connect's events.ts), and can't reach core; its audit
+// reads kept failing; or that it is leaving out records of a source that
+// don't fit what its connector declares, so their triggers start nothing
+// for them. Connect records each as it happens (`connection.events.refused`
+// or `connection.events.failed`, or each poll's `connection.events.read` or
+// `connection.events.dropped` with `droppingSince`, when its source began
+// leaving records out: connect's events.ts), and can't reach core; its audit
 // events reach core as the clock drains connect's outbox, and that is
 // where this tells the owners of the triggers listening there, as core
 // lists them for connect (`listenersOf`: the owners of the connector
 // triggers listening there). What could go wrong, and what stops it:
 //
 // - Told twice, or never: a drain cut short hands the same events over
-//   again, and each notice's ID comes from the event's and the person's,
-//   so it is written once. Written before the events leave the outbox, so
-//   a drain that stops first writes it the next time.
-// - Told on every poll: connect says a source began leaving records out
-//   only on the first poll that does since one kept every record it read
-//   (events.ts `keepRead`), so a connector that matches nothing tells
-//   once, not once a minute. One whose records fit and don't by turns
-//   (someone outside making their own unfit, say) tells a person once
-//   while their last such notice of the source is unread.
-// - Never told, for joining late: a person who creates a trigger on a
-//   source already leaving records out is told as it lands
-//   (trigger-resources.ts), with the same notice and guard.
+//   again, and each notice's ID comes from the stop's event, or from the
+//   source and when it began leaving records out, and the person's, so it
+//   is written once. Written before the events leave the outbox, so a
+//   drain that stops first writes it the next time.
+// - Told on every poll: every poll that leaves records out says since
+//   when its source has, which stays the same until a poll keeps every
+//   record it read (events.ts `keepRead`), so a connector that matches
+//   nothing tells each person once, not once a minute, even once they
+//   read it. One whose records fit and don't by turns (someone outside
+//   making their own unfit, say) tells a person once while their last
+//   such notice of the source is unread.
+// - Told of what their triggers didn't miss: a person is told by a poll
+//   that left records out while their trigger listened, never as they
+//   make a trigger or are granted to hear: one that joins while records
+//   are being left out is told by the next poll that leaves one out.
 // - Telling someone of a source that isn't theirs: only owners of
 //   triggers that listen at that very connection, type and part are told,
 //   and on a personal connection only its owner listens. Each is told only
@@ -56,7 +60,8 @@ const dropActions = new Set([
 
 /** What connect says of a source, as its audit event says it. */
 interface Heard {
-  eventId: string;
+  /** What names its notices, with each person: the same however often it is handed over. */
+  named: string;
   at: Date;
   connection: string;
   type: string;
@@ -67,14 +72,16 @@ interface Heard {
 
 /** What `event` says of a source that tells its listeners, if anything. */
 const heardOf = (event: AuditEvent): Heard | undefined => {
-  const { type, resource, droppingBegan } = event.detail ?? {};
+  const { type, resource, droppingSince } = event.detail ?? {};
+  const dropping =
+    dropActions.has(event.action) && typeof droppingSince === "number";
   let reason: Heard["reason"] | undefined = Object.hasOwn(
     stopReasons,
     event.action
   )
     ? stopReasons[event.action]
     : undefined;
-  if (dropActions.has(event.action) && droppingBegan === true) {
+  if (dropping) {
     reason = "dropping";
   }
   if (
@@ -85,20 +92,27 @@ const heardOf = (event: AuditEvent): Heard | undefined => {
   ) {
     return undefined;
   }
-  return {
-    eventId: event.id,
-    at: new Date(event.at),
+  const source = {
     connection: event.target.id,
     type,
     resource: typeof resource === "string" ? resource : null,
+  };
+  return {
+    ...source,
+    // One episode of a source's records left out is one notice a person.
+    named: dropping
+      ? `left-out:${canonicalJson(source)}:${droppingSince}`
+      : event.id,
+    at: new Date(event.at),
     reason,
   };
 };
 
 /**
  * Tells the owners of the triggers listening where `events` say connect
- * stopped hearing events, or began leaving them out: one notice each per
- * stop or beginning, however often the events are handed over.
+ * stopped hearing events, or left them out: one notice each per stop, or
+ * per time a source began leaving them out, however often the events are
+ * handed over.
  */
 export const noticeSources = async (
   env: Env,
@@ -110,7 +124,7 @@ export const noticeSources = async (
   }
   const listeners = await listenersOf(env);
   const notices = await Promise.all(
-    heard.flatMap((one) =>
+    heard.flatMap(({ named, ...one }) =>
       [
         ...new Set(
           listeners
@@ -125,7 +139,7 @@ export const noticeSources = async (
       ].map(async (personId) => ({
         ...one,
         personId,
-        id: uuidFromHash(await sha256Hex(`${one.eventId}:${personId}`)),
+        id: uuidFromHash(await sha256Hex(`${named}:${personId}`)),
       }))
     )
   );

@@ -517,7 +517,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     });
   });
 
-  it("tell their owners once when connect begins leaving out records where they listen, however often it is handed over, and not again while that notice is unread", async () => {
+  it("tell their owners once each time connect begins leaving out records where they listen, however many polls go on leaving them out, even once they read it, and not again while that notice is unread", async () => {
     const admin = await person("admin");
     const other = await person("admin");
     const workflow = await filing(admin);
@@ -530,8 +530,8 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       resource: "mailbox-ann",
     });
     // A poll's one audit event, as connect records it (events.ts
-    // `keepRead`): whether the source began leaving records out with it.
-    const poll = (droppingBegan: boolean, kept = 0, source = "connect") =>
+    // `keepRead`): since when the source has been leaving records out.
+    const poll = (droppingSince: number, kept = 0, source = "connect") =>
       createAuditEvent(
         {
           actor: { type: "system" },
@@ -544,18 +544,23 @@ describe("connector triggers", { timeout: 120_000 }, () => {
             ...(kept > 0
               ? { count: kept, dropped: 2 }
               : { reason: "not_declared", count: 2 }),
-            droppingBegan,
+            droppingSince,
           },
         },
         source === "connect" ? "connect" : "core"
       );
-    const began = poll(true, 1);
+    const [first, second, third] = [
+      Date.parse("2026-12-02T09:00:00Z"),
+      Date.parse("2026-12-02T10:00:00Z"),
+      Date.parse("2026-12-02T11:00:00Z"),
+    ];
+    const began = poll(first, 1);
     await inConnectOutbox(began);
-    await inConnectOutbox(poll(false));
+    await inConnectOutbox(poll(first));
     await drainAuditOutboxesNoticing(env);
     // A source whose records fit and don't by turns begins again while it
     // is unread.
-    await noticeSources(env, [poll(true)]);
+    await noticeSources(env, [poll(second)]);
     const unread = await dropsToldTo(admin);
     const { notifications: shown } = await listNotifications(env, admin);
     await markNotificationsRead(
@@ -565,11 +570,12 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       new Date().toISOString()
     );
     // Once they read it, a drain cut short hands the same event over
-    // again, and the same event recorded by anyone but connect, neither
-    // telling them again; the next beginning does.
-    await noticeSources(env, [began, poll(true, 0, "core")]);
+    // again, another poll goes on leaving records out since then, and a
+    // beginning is recorded by anyone but connect, none telling them
+    // again; the next beginning does.
+    await noticeSources(env, [began, poll(first), poll(third, 0, "core")]);
     const afterRepeat = await dropsToldTo(admin);
-    await noticeSources(env, [poll(true)]);
+    await noticeSources(env, [poll(third)]);
     const told = {
       id: "",
       type: "events_dropped",
