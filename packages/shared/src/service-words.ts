@@ -1,4 +1,4 @@
-import { graphemes } from "./graphemes.ts";
+import { lazy } from "./lazy.ts";
 
 // What a connection's service said in reporting that its tool failed
 // (`connect.action_failed`'s `details.output`): one cut, for the chat's
@@ -23,6 +23,11 @@ export const serviceWordsMaxUnits = serviceWordsMaxChars * 4;
  */
 export const serviceOutputMaxUnits = (serviceWordsMaxUnits + 1) * 6 + 2;
 
+// On first use: making the first segmenter of a kind loads its break rules.
+const characters = lazy(
+  () => new Intl.Segmenter(undefined, { granularity: "grapheme" })
+);
+
 /**
  * `text` past {@link serviceWordsMaxChars} characters or
  * {@link serviceWordsMaxUnits} units cut, with "…", never inside a
@@ -32,7 +37,7 @@ export const serviceOutputMaxUnits = (serviceWordsMaxUnits + 1) * 6 + 2;
 export const cutServiceWords = (text: string): string => {
   const head = text.slice(0, serviceWordsMaxUnits + 1);
   let kept = 0;
-  for (const { index, segment } of graphemes().segment(head)) {
+  for (const { index, segment } of characters().segment(head)) {
     if (
       kept === serviceWordsMaxChars ||
       index + segment.length > serviceWordsMaxUnits

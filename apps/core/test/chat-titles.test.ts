@@ -179,46 +179,69 @@ describe("a new chat's title", () => {
     });
   });
 
-  it("is seeded with the first line cut at a whole character, and replaced by the title all the same", async () => {
+  it("is seeded with its first line as the chat keeps it, never half a character, and replaced by the title all the same", async () => {
     const ann = await person();
-    const provider = await fakeProvider(says("Here it is."));
-    titlesAnswer(provider, says("Package shipping order"));
-    const list = await followList(ann);
     const start = "Which of these packages ships first? "
       .repeat(3)
       .slice(0, 78);
-    // A seed keeps 79 units: the 79th is the first half of the parcel.
-    const question = `${start}📦 and which crates go after it?`;
+    const cases = [
+      // A seed keeps 79 units: the 79th is the first half of the parcel.
+      {
+        question: `${start}📦 and which crates go after it?`,
+        seed: `${start}…`,
+      },
+      // A space typed before the next line.
+      {
+        question: "Which packages ship first? \nThe crates go after them.",
+        seed: "Which packages ship first?",
+      },
+      // Lines ended as Windows ends them.
+      {
+        question: "Which crates ship first?\r\nThe packages go after them.",
+        seed: "Which crates ship first?",
+      },
+    ];
+    const provider = await fakeProvider(
+      ...cases.map(() => says("Here it is."))
+    );
+    titlesAnswer(
+      provider,
+      ...cases.map((_, at) => says(`Shipping order ${at + 1}`))
+    );
+    const list = await followList(ann);
 
-    const chat = await askNew(ann, question);
+    const seeds = [];
+    for (const [at, { question }] of cases.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- each title its own reply, in order
+      const chat = await askNew(ann, question);
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await until(async () => {
+        expect(provider.titles).toHaveLength(at + 1);
+        await expect(listedTitle(ann, chat)).resolves.toBe(
+          `Shipping order ${at + 1}`
+        );
+      });
+      seeds.push(list.firstTitle(chat));
+    }
 
-    await until(() => {
-      expect(list.firstTitle(chat)).toBe(`${start}…`);
-    });
-    await until(async () => {
-      expect(provider.titles).toHaveLength(1);
-      await expect(listedTitle(ann, chat)).resolves.toBe(
-        "Package shipping order"
-      );
-    });
+    expect(seeds).toStrictEqual(cases.map(({ seed }) => seed));
   });
 
-  it("is seeded with whole characters as a person sees them, never half of one", () => {
+  it("is seeded with the first line trimmed and well-formed, cut between whole code points", () => {
     const start = "x".repeat(77);
     expect({
-      short: seedTitleOf("  Where is the 🇩🇪 office?\nAnd who runs it?"),
-      fits: seedTitleOf(`${start}abc`),
-      flag: seedTitleOf(`${start}🇩🇪 office`),
-      family: seedTitleOf(`${"x".repeat(75)}👨‍👩‍👧 trip`),
-      // An n and its acute accent: one character, two code points.
-      accented: seedTitleOf(`${start}xn\u0301 and more`),
+      fits: seedTitleOf(`  ${start}abc  \nAnd more.`),
+      spaces: seedTitleOf("Where is the office?  \nAnd who runs it?"),
+      windows: seedTitleOf("Where is the office?\r\nAnd who runs it?"),
+      pairFits: seedTitleOf(`${start}📦 trip`),
+      pairAtCut: seedTitleOf(`${start}x📦 trip`),
       half: seedTitleOf("Where is the \uD83D office?"),
     }).toStrictEqual({
-      short: "Where is the 🇩🇪 office?",
       fits: `${start}abc`,
-      flag: `${start}…`,
-      family: `${"x".repeat(75)}…`,
-      accented: `${start}x…`,
+      spaces: "Where is the office?",
+      windows: "Where is the office?",
+      pairFits: `${start}📦…`,
+      pairAtCut: `${start}x…`,
       half: "Where is the \uFFFD office?",
     });
   });

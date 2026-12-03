@@ -3,7 +3,6 @@ import { z } from "zod";
 import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
-import { graphemes } from "./graphemes.ts";
 import type { HeldStart } from "./held-starts.ts";
 import type {
   ModelEffort,
@@ -116,31 +115,25 @@ const seedMaxLength = 80;
  * A new chat's first title, its seed: the start of its first question,
  * which the page names the chat with as it makes it. Core names it anew
  * from that question in the background, only while it is still this
- * (core's chat-titles.ts).
- *
- * Cut at a whole character as a person sees one (a grapheme: an emoji, a
- * flag, a family), and well-formed: a lone half of a two-unit character
- * is kept by SQLite as bytes it reads back as three replacement
- * characters, and a seed that no longer reads as itself never gets its
- * title.
+ * (core's chat-titles.ts), so the page and core must make the same seed,
+ * and it must be the title the chat keeps of it:
+ * - its first line trimmed, as `chatTitleSchema` keeps it (a space before
+ *   the next line, the `\r` of a `\r\n`);
+ * - well-formed: SQLite keeps a lone half of a two-unit character as
+ *   bytes it reads back as three replacement characters;
+ * - past {@link seedMaxLength} units, its first 79 with "…", or 78 when
+ *   the 79th is the first half of a pair: cut between code points, the
+ *   same on every engine, as a cut between graphemes (Unicode's version
+ *   of each engine's ICU) is not. A flag or a family at the cut shows in
+ *   part until the title replaces it.
  */
 export const seedTitleOf = (question: string): string => {
-  const line = (question.trim().split("\n")[0] ?? "").toWellFormed();
+  const line = (question.trim().split("\n")[0] ?? "").trim().toWellFormed();
   if (line.length <= seedMaxLength) {
     return line;
   }
-  // Only as far as the cut, and the whole code point after it, which
-  // tells whether the character before it ends there: one that runs on
-  // past the cut is dropped whole.
-  let end = 0;
-  for (const { index, segment } of graphemes().segment(
-    line.slice(0, seedMaxLength + 1)
-  )) {
-    if (index + segment.length > seedMaxLength - 1) {
-      break;
-    }
-    end = index + segment.length;
-  }
+  const last = seedMaxLength - 2;
+  const end = (line.codePointAt(last) ?? 0) > 0xff_ff ? last : last + 1;
   return `${line.slice(0, end)}…`;
 };
 
