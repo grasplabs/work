@@ -24,7 +24,6 @@ import type {
   SealedSecretName,
 } from "@grasp-os/shared/deployer/organizations";
 import type { ClientProgress } from "@grasp-os/shared/deployer/rollout";
-import { mailCodeReserve } from "@grasp-os/shared/mail-limits";
 import type { MailLimits } from "@grasp-os/shared/mail-limits";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -501,12 +500,8 @@ const MailPart = ({
         rows={[
           {
             label: "Sent today",
-            value: counted.format(limits.sentToday),
+            value: `${counted.format(limits.sentToday)} of ${counted.format(limits.cap)}`,
             attention: limits.sentToday >= limits.cap,
-          },
-          {
-            label: "Limit",
-            value: `${counted.format(limits.cap)} a day, and ${counted.format(mailCodeReserve)} more for guests' sign-in codes`,
           },
           {
             label: "Status",

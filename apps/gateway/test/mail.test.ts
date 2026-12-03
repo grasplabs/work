@@ -1,5 +1,4 @@
 import { mailMaxBytes } from "@grasp-os/mail/sender";
-import { mailCodeReserve } from "@grasp-os/shared/mail-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -32,8 +31,9 @@ import { Mail } from "../src/mail.ts";
 //    or its day never ends, or another organization's count holds it back.
 //    The day is ended by moving the clock: its objects run in the tests'
 //    isolate. Or a roster that fills the day locks guests out of their
-//    sign-in codes; or a core that marks every mail a code sends past the
-//    reserve; or an unreadable record read as no limit and no stop.
+//    sign-in codes, or a stop lets codes through; or an unreadable record
+//    read as no limit and no stop. A core that marks every mail a code is
+//    held by the limit a minute and the stop alone: the owner accepts it.
 
 const staging = {
   name: "Grasp",
@@ -507,7 +507,7 @@ describe("an organization's day of mail", () => {
     });
   });
 
-  it("sends a guest's sign-in code past the day's limit, up to the reserve, whatever a core marks as a code", async () => {
+  it("sends a guest's sign-in code past the day's limit, uncounted, and none while stopped", async () => {
     const acme = crypto.randomUUID();
     await exports.MailControl.setCap(acme, 2);
     const code = { signInCode: true };
@@ -516,34 +516,50 @@ describe("an organization's day of mail", () => {
       roster: await dayOutcome(acme),
       code: await dayOutcome(acme, code),
     };
-    for (let sent = 1; sent < mailCodeReserve; sent += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one code after another
-      await dayOutcome(acme, code);
-    }
-    const pastReserve = await dayOutcome(acme, code);
-    // A core marking every mail a code sends the limit and the reserve, no more.
-    const globex = crypto.randomUUID();
-    await exports.MailControl.setCap(globex, 2);
-    const marked: unknown[] = [];
-    for (let sent = 0; sent <= 2 + mailCodeReserve; sent += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one mail after another
-      marked.push(await dayOutcome(globex, code));
+    const counted = await exports.MailControl.limitsOf(acme);
+    await exports.MailControl.setStopped(acme, true);
+    const stopped = await dayOutcome(acme, code);
+
+    expect({ roster, atLimit, counted, stopped }).toStrictEqual({
+      roster: ["sent", "sent"],
+      atLimit: { roster: "E_DAILY_LIMIT_EXCEEDED 2", code: "sent" },
+      counted: { cap: 2, stopped: false, sentToday: 2 },
+      stopped: "E_ACCOUNT_SUSPENDED",
+    });
+  });
+
+  it("holds a core that marks every mail a sign-in code only to the limit a minute, not the day's", async () => {
+    const acme = crypto.randomUUID();
+    await exports.MailControl.setCap(acme, 1);
+    // The limit a minute, three here, as Cloudflare counts it for one location.
+    const minute = rateLimiter(3);
+    const outcomes: string[] = [];
+    for (let sent = 0; sent < 5; sent += 1) {
+      outcomes.push(
+        // oxlint-disable-next-line no-await-in-loop -- one mail after another
+        await outcome(
+          async () =>
+            await mailFor(
+              { organization: acme },
+              emailSending().binding,
+              minute
+            ).send(handed({ signInCode: true }))
+        )
+      );
     }
 
     expect({
-      roster,
-      atLimit,
-      pastReserve,
-      acme: await exports.MailControl.limitsOf(acme),
-      markedSent: marked.filter((each) => each === "sent").length,
-      markedLast: marked.at(-1),
+      outcomes,
+      counted: await exports.MailControl.limitsOf(acme),
     }).toStrictEqual({
-      roster: ["sent", "sent"],
-      atLimit: { roster: "E_DAILY_LIMIT_EXCEEDED 2", code: "sent" },
-      pastReserve: "E_DAILY_LIMIT_EXCEEDED 2",
-      acme: { cap: 2, stopped: false, sentToday: 2 + mailCodeReserve },
-      markedSent: 2 + mailCodeReserve,
-      markedLast: "E_DAILY_LIMIT_EXCEEDED 2",
+      outcomes: [
+        "sent",
+        "sent",
+        "sent",
+        "E_RATE_LIMIT_EXCEEDED",
+        "E_RATE_LIMIT_EXCEEDED",
+      ],
+      counted: { cap: 1, stopped: false, sentToday: 0 },
     });
   });
 

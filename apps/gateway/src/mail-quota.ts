@@ -1,4 +1,4 @@
-import { mailCapSchema, mailCodeReserve } from "@grasp-os/shared/mail-limits";
+import { mailCapSchema } from "@grasp-os/shared/mail-limits";
 import type { MailLimits } from "@grasp-os/shared/mail-limits";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
@@ -18,7 +18,11 @@ import { z } from "zod";
 //   it, and the rest, to the next day.
 // - Stopped, every mail is refused as Email Sending refuses an account it
 //   paused (`E_ACCOUNT_SUSPENDED`), which core's outbox ends failed.
-// - Every mail it admits counts, whatever Email Sending then answers.
+// - Every mail it admits counts, whatever Email Sending then answers, but
+//   a guest's sign-in code, which core marks: never held to the limit nor
+//   counted, so a roster that fills the day never locks guests out. Core
+//   sends one guest few (its guest-codes.ts); a core that marks every mail
+//   a code is held only by the per-minute limit and the stop.
 //
 // It answers calls alone: no alarm, nothing left running, so it sleeps
 // between them, and an organization that sends no mail has none. Staff
@@ -26,8 +30,8 @@ import { z } from "zod";
 
 /**
  * Every organization's daily limit until staff set its own: a roster of a
- * few hundred people's links and reminders, its guests' sign-in codes and
- * its admin's updates go in a day well within it. A larger roster goes out
+ * few hundred people's links and reminders and its admin's updates go in
+ * a day well within it. A larger roster goes out
  * over more days (core's outbox holds the rest to the next), or staff
  * raise its limit first.
  */
@@ -104,19 +108,22 @@ export class MailQuota extends DurableObject<QuotaEnv> {
 
   /**
    * Counts one more mail today, unless it is stopped or the day's limit is
-   * reached: for a guest's sign-in code (`signInCode`), the limit and
-   * `mailCodeReserve` more, so a roster that fills the day never locks
-   * guests out. One count for both: whatever a core marks as a code, it
-   * sends no more than both together.
+   * reached. A guest's sign-in code (`signInCode`) is stopped as any mail,
+   * but never held to the limit nor counted: a roster that fills the day
+   * never locks guests out, and core sends one guest few (its
+   * guest-codes.ts).
    */
   admit(signInCode: boolean): Admission {
     const { cap = mailDailyCap, stopped } = this.#settings();
     if (stopped) {
       return { outcome: "stopped" };
     }
+    if (signInCode) {
+      return { outcome: "admitted" };
+    }
     const day = today();
     const sent = this.#sentOn(day);
-    if (sent >= cap + (signInCode ? mailCodeReserve : 0)) {
+    if (sent >= cap) {
       return { outcome: "capped", cap };
     }
     this.ctx.storage.kv.put(countKey, { day, sent: sent + 1 });

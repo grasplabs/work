@@ -57,10 +57,9 @@ export const guestCodeLifetimeS = 5 * 60;
 /** Tries a code takes before it is used up. */
 export const guestCodeTries = 3;
 /**
- * Codes one address is sent in `guestCodeWindowMs`, at most: the
- * organization's mail sends sign-in codes past its daily limit up to a
- * reserve (the gateway's src/mail-quota.ts), which no handful of guests
- * may use up alone.
+ * Codes one address is sent in `guestCodeWindowMs`, at most: the gateway
+ * sends sign-in codes past the organization's daily limit, uncounted (its
+ * src/mail-quota.ts), so this is what holds codes in.
  */
 export const guestCodesPerWindow = 5;
 /** How long a code sent counts towards `guestCodesPerWindow`: six hours. */

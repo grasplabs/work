@@ -34,8 +34,9 @@ export interface OutgoingMail {
   /** The mail's language (`Content-Language`). */
   language?: string;
   /**
-   * Whether it is a guest's sign-in code: the gateway sends those past the
-   * organization's daily limit, up to a reserve (its src/mail-quota.ts).
+   * Whether it is a guest's sign-in code: the gateway neither holds those
+   * to the organization's daily limit nor counts them (its
+   * src/mail-quota.ts).
    */
   signInCode?: true;
 }

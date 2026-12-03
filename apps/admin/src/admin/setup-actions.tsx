@@ -22,7 +22,7 @@ import type {
 import type { ClientDriftState } from "@grasp-os/shared/deployer/rollout";
 import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
-import { mailCapMax, mailCodeReserve } from "@grasp-os/shared/mail-limits";
+import { mailCapMax } from "@grasp-os/shared/mail-limits";
 import type { MailLimits } from "@grasp-os/shared/mail-limits";
 import {
   AlertDialog,
@@ -776,8 +776,8 @@ export const MailChange = ({
           The most mail it sends in a day (UTC), from 1 to{" "}
           {mailCapMax.toLocaleString("en")}: its people&apos;s links and
           reminders, its admin&apos;s updates. Its guests&apos; sign-in codes
-          count too, and may go {mailCodeReserve} past it. What is over it waits
-          for the next day, or goes out when the limit is raised.
+          aren&apos;t counted. What is over it waits for the next day, or goes
+          out when the limit is raised.
         </FieldDescription>
       </Field>
       <Actions>
