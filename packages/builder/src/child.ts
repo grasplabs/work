@@ -1,0 +1,225 @@
+/**
+ * One Rolldown build, in a process of its own (build.ts starts it, bounds
+ * its time and memory, and reads what it wrote): the entries an App takes
+ * of a lock's packages, laid out by the store, each built down to the
+ * names the App takes of it, the code they share split into chunks,
+ * written to `outDir`. Prints one line of JSON: what it built, the names
+ * an entry turned out not to export (to build again without), or why it
+ * can't build.
+ *
+ * Each entry starts from a module standing in for it that imports it and
+ * re-exports the names the App takes (`entryModuleOf`), so Rolldown's own
+ * tree shaking cuts the entry down; one taken whole is the entry itself,
+ * or for a CommonJS one, its namespace as `"*"`.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import {
+  entryLoads,
+  kitPeers,
+  packageFileName,
+  wholeEntry,
+} from "@grasp-os/shared/packages";
+import { build } from "rolldown";
+import type { Plugin } from "rolldown";
+import { esmExternalRequirePlugin } from "rolldown/plugins";
+import { parseSync } from "rolldown/utils";
+
+import { graspPlugin } from "./plugin.ts";
+import { conditionsOf } from "./settings.ts";
+import { childTaskSchema } from "./task.ts";
+import type { ChildAnswer, ChildTask } from "./task.ts";
+
+/** The id of the module standing in for entry `entry`. */
+const entryPrefix = "\0grasp-entry:";
+
+const quoted = (text: string): string => JSON.stringify(text);
+
+/** The module standing in for `entry`, taking `names` of it (CommonJS or not). */
+const entryModuleOf = (
+  entry: string,
+  names: readonly string[],
+  commonJs: boolean
+): string => {
+  const named = names.filter(
+    (name) => name !== wholeEntry && name !== entryLoads
+  );
+  return [
+    `import ${quoted(entry)};`,
+    ...(named.length > 0
+      ? [
+          `export { ${named.map((name) => `${quoted(name)} as ${quoted(name)}`).join(", ")} } from ${quoted(entry)};`,
+        ]
+      : []),
+    ...(names.includes(wholeEntry) && commonJs
+      ? [`export * as ${quoted(wholeEntry)} from ${quoted(entry)};`]
+      : []),
+  ].join("\n");
+};
+
+/** `value[key]` where `value` is an object, else undefined. */
+const field = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Reflect.get(value, key)
+    : undefined;
+
+/**
+ * Whether module `file` is CommonJS, as Rolldown tells (its
+ * `ModuleInfo.inputFormat`): by its extension, then the nearest
+ * package.json's `type`, then whether it has `import` or `export`
+ * statements. A JSON file is an ES module's default export.
+ */
+const isCommonJs = (file: string): boolean => {
+  if (/\.[cm]?ts$|\.json$/u.test(file) || file.endsWith(".mjs")) {
+    return false;
+  }
+  if (file.endsWith(".cjs")) {
+    return true;
+  }
+  for (
+    let dir = path.dirname(file);
+    dir !== path.dirname(dir);
+    dir = path.dirname(dir)
+  ) {
+    const manifest = path.join(dir, "package.json");
+    if (existsSync(manifest)) {
+      const parsed: unknown = JSON.parse(readFileSync(manifest, "utf-8"));
+      if (field(parsed, "type") === "module") {
+        return false;
+      }
+      break;
+    }
+  }
+  return !parseSync(file, readFileSync(file, "utf-8")).module.hasModuleSyntax;
+};
+
+/** `value[key]` where it is a string, else "". */
+const textOf = (value: unknown, key: string): string => {
+  const text = field(value, key);
+  return typeof text === "string" ? text : "";
+};
+
+/** Rolldown's text with its colours taken out. */
+const plain = (text: string): string =>
+  // oxlint-disable-next-line no-control-regex -- the escape that starts each colour
+  text.replaceAll(/\u001B\[[0-9;]*m/gu, "");
+
+const run = async (task: ChildTask): Promise<ChildAnswer> => {
+  const refusals: string[] = [];
+  const commonJs = new Set<string>();
+  const taken = new Map(task.entries);
+  const importer = path.join(task.appDir, "app.js");
+  const entries: Plugin = {
+    name: "grasp-entries",
+    resolveId: {
+      order: "pre",
+      async handler(source) {
+        if (!source.startsWith(entryPrefix)) {
+          return null;
+        }
+        const entry = source.slice(entryPrefix.length);
+        const resolved = await this.resolve(entry, importer, {
+          kind: "import-statement",
+          skipSelf: true,
+        });
+        if (resolved === null) {
+          return this.error(
+            `${entry} can't be found among the App's packages.`
+          );
+        }
+        const commonJsEntry =
+          !resolved.id.startsWith("\0") && isCommonJs(resolved.id);
+        if (commonJsEntry) {
+          commonJs.add(entry);
+        }
+        // Taken whole, an ES module is its own entry: its namespace is the entry's.
+        return (taken.get(entry) ?? []).includes(wholeEntry) && !commonJsEntry
+          ? resolved
+          : { id: source, moduleSideEffects: true };
+      },
+    },
+    load(id) {
+      if (!id.startsWith(entryPrefix)) {
+        return null;
+      }
+      const entry = id.slice(entryPrefix.length);
+      return entryModuleOf(entry, taken.get(entry) ?? [], commonJs.has(entry));
+    },
+  };
+  try {
+    await build({
+      input: Object.fromEntries(
+        task.entries.map(([entry]) => [
+          packageFileName(entry).slice(0, -".js".length),
+          `${entryPrefix}${entry}`,
+        ])
+      ),
+      cwd: task.appDir,
+      platform: "browser",
+      resolve: { conditionNames: conditionsOf[task.target] },
+      transform: { define: { "process.env.NODE_ENV": '"production"' } },
+      plugins: [
+        entries,
+        graspPlugin(path.dirname(task.appDir), task.target, refusals),
+        // A page's React is the kit's, never bundled; a CommonJS require
+        // of it becomes an import, as a page has no `require`.
+        ...(task.target === "browser"
+          ? [esmExternalRequirePlugin({ external: [...kitPeers] })]
+          : []),
+      ],
+      // An import Rolldown can't resolve is an error, never left to fail
+      // where the page runs; other warnings say nothing a person acts on.
+      onLog: (level, log, handler) => {
+        if (log.code === "UNRESOLVED_IMPORT") {
+          handler("error", log);
+        } else if (level !== "warn" && level !== "info" && level !== "debug") {
+          handler(level, log);
+        }
+      },
+      output: {
+        dir: task.outDir,
+        format: "esm",
+        entryFileNames: "[name].js",
+        chunkFileNames: "~[hash].js",
+        hashCharacters: "base36",
+        minify: true,
+      },
+      write: true,
+    });
+    return { ok: true, commonJs: [...commonJs].toSorted() };
+  } catch (error) {
+    const listed = field(error, "errors");
+    const logs: unknown[] = Array.isArray(listed) ? listed : [error];
+    const missing = logs.flatMap((log): [string, string][] => {
+      const id = textOf(log, "id");
+      const name = /^"(?<name>[^"]+)" is not exported by/u.exec(
+        plain(textOf(log, "message"))
+      )?.groups?.name;
+      return field(log, "code") === "MISSING_EXPORT" &&
+        id.startsWith(entryPrefix) &&
+        name !== undefined
+        ? [[id.slice(entryPrefix.length), name]]
+        : [];
+    });
+    if (missing.length > 0 && missing.length === logs.length) {
+      return { ok: false, missing };
+    }
+    const [first] = logs;
+    return {
+      ok: false,
+      refusal:
+        refusals[0] ??
+        plain(first instanceof Error ? first.message : textOf(first, "message"))
+          .split("\n")[0]
+          ?.replace(/^\[[A-Z_]+\] /u, "")
+          .slice(0, 500) ??
+        "The packages can't be built.",
+    };
+  }
+};
+
+const task = childTaskSchema.parse(
+  JSON.parse(readFileSync(process.argv[2] ?? "", "utf-8"))
+);
+process.stdout.write(`${JSON.stringify(await run(task))}\n`);
