@@ -165,10 +165,11 @@ export type ModelRole = (typeof modelRoles)[number];
 
 /**
  * `MAIL_FROM`: who the mail core sends is from, `"<name>" <<address>>`:
- * an address on the deployment's sending domain, set up for Email Sending
- * outside core (the admin's src/hosting/operation.ts, which also locks
- * the `EMAIL` binding to that address), and the name shown with it. The name is one line with no
- * quotes or angle brackets, so it can't change the header it goes in.
+ * an address on a sending domain, hosted the stage's one sender
+ * (./names.ts, `platformMailSender`), which the gateway sends from and
+ * refuses any other, and the name shown with it. The name is one line
+ * with no quotes or angle brackets, so it can't change the header it goes
+ * in.
  * Unset, core sends no mail: each one fails, and says why.
  */
 export const mailFromSchema = z.strictObject({

@@ -1,5 +1,6 @@
 import { linkErrors } from "@grasp-os/shared/app-links";
 import { decisionErrors } from "@grasp-os/shared/decisions";
+import type { DraftTold } from "@grasp-os/shared/drafts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,7 +40,7 @@ import { LeaveConfirmDialog } from "./leave-confirm-dialog.tsx";
 import { frameLocation, locationHold, pageAt } from "./location-hold.ts";
 import type { LocationHold } from "./location-hold.ts";
 import { runPreview, runPage } from "./page-host.ts";
-import type { DraftRevisions, FrameLocation, PageState } from "./page-host.ts";
+import type { DraftTellings, FrameLocation, PageState } from "./page-host.ts";
 
 /**
  * What a frame's page asks the person to confirm: a decision's answer,
@@ -261,7 +262,7 @@ const start = (
   confirmLink: (link: PendingLink) => Promise<boolean>,
   location: FrameLocation,
   leaveGuard: (guarded: boolean) => void,
-  revisions: DraftRevisions
+  tellings: DraftTellings
 ): (() => void) =>
   preview === undefined
     ? runPage(frame, core, app, onState, onOpened, confirm, confirmLink, {
@@ -279,7 +280,7 @@ const start = (
         location,
         onState,
         onOpened,
-        revisions
+        tellings
       );
 
 /**
@@ -298,7 +299,7 @@ const startAsking = (
   onAsk: (asked: Asked<FrameQuestion> | null) => void,
   location: LocationHold,
   leaveGuard: (guarded: boolean) => void,
-  revisions: DraftRevisions
+  tellings: DraftTellings
 ): (() => void) => {
   const questions = frameQuestions<FrameQuestion>(onAsk, Date.now, pausedFor);
   const stop = start(
@@ -316,7 +317,7 @@ const startAsking = (
     async (link) => await questions.confirm({ kind: "link", link }),
     frameLocation(location),
     leaveGuard,
-    revisions
+    tellings
   );
   return () => {
     questions.end();
@@ -335,6 +336,8 @@ interface FrameProps extends FrameSource {
    * again (page-host.ts `runPreview`).
    */
   revision?: number;
+  /** With `preview`: the newest build of its preview core pushed (`DraftTold`). */
+  built?: Required<DraftTold> | undefined;
   title: string;
   onState: (state: PageState) => void;
   onOpened: (appName: string) => void;
@@ -358,6 +361,7 @@ const Frame = ({
   point,
   version,
   revision,
+  built,
   title,
   onState,
   onOpened,
@@ -369,17 +373,25 @@ const Frame = ({
   const core = useCore();
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
   // Read by the start, not a reason to start again: one object for the
-  // frame's whole life, which each newer revision is passed on through.
-  const revisions = useRef<DraftRevisions>({
+  // frame's whole life, which each newer revision and build is passed on
+  // through.
+  const tellings = useRef<DraftTellings>({
     latest: revision,
+    built,
     listener: undefined,
   });
   useEffect(() => {
     if (revision !== undefined) {
-      revisions.current.latest = revision;
-      revisions.current.listener?.(revision);
+      tellings.current.latest = revision;
+      tellings.current.listener?.revised(revision);
     }
   }, [revision]);
+  useEffect(() => {
+    if (built !== undefined) {
+      tellings.current.built = built;
+      tellings.current.listener?.built(built);
+    }
+  }, [built]);
   useEffect(
     () =>
       frame
@@ -397,7 +409,7 @@ const Frame = ({
             onAsk,
             location.current,
             onGuard,
-            revisions.current
+            tellings.current
           )
         : undefined,
     [
@@ -551,6 +563,7 @@ const startingCover = (state: PageState, preview: boolean): ReactNode =>
 const FramedPage = ({
   source,
   revision,
+  built,
   title,
   bar,
   embedded,
@@ -567,6 +580,8 @@ const FramedPage = ({
   source: FrameSource;
   /** The App's preview's: the draft's newest revision (`FrameProps`). */
   revision?: number;
+  /** The App's preview's: the newest build core pushed (`FrameProps`). */
+  built?: Required<DraftTold> | undefined;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -818,6 +833,7 @@ const FramedPage = ({
           {...(source.point === undefined ? {} : { point: source.point })}
           {...(source.version === undefined ? {} : { version: source.version })}
           {...(revision === undefined ? {} : { revision })}
+          built={built}
         />
       </FrameCover>
     </div>
@@ -903,9 +919,10 @@ export const PageFrame = ({
  * preview: its server code changes nothing and reads no real data, and
  * what goes wrong goes to the agent. With `point`, of that checkpoint of
  * the draft, or with `version`, of that version of the App, read-only.
- * `onEnded` is told once it failed (`FrameProps`). Without either, `revision`, the draft's
- * newest, comes into the open frame as it changes: each write shows
- * without starting it again, at the route it shows. In the workspace,
+ * `onEnded` is told once it failed (`FrameProps`). Without either, the
+ * draft's newest `revision` says a write is on its way, and each `built`,
+ * its build as core pushed it, comes into the open frame: each write
+ * shows without starting it again, at the route it shows. In the workspace,
  * with no bar of its own (`bare`), what it is doing told to the
  * workspace's (`onStatus`); on the draft's full page
  * (apps.$app.draft.tsx), at `at` with the page's address following it
@@ -916,6 +933,7 @@ export const PreviewFrame = ({
   point,
   version,
   revision,
+  built,
   at,
   onMoved,
   ownPath,
@@ -930,6 +948,7 @@ export const PreviewFrame = ({
   point?: number | undefined;
   version?: number | undefined;
   revision?: number;
+  built?: Required<DraftTold> | undefined;
   at?: string | undefined;
   onMoved?: (href: string, push: boolean) => void;
   ownPath?: (pathname: string) => boolean;
@@ -963,6 +982,7 @@ export const PreviewFrame = ({
       }}
       title={t`Your version of the App`}
       {...(latest && revision !== undefined ? { revision } : {})}
+      built={latest ? built : undefined}
       {...(at === undefined ? {} : { at })}
       {...(onMoved === undefined ? {} : { onMoved })}
       {...(ownPath === undefined ? {} : { ownPath })}

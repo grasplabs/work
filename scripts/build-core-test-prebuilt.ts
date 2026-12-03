@@ -4,7 +4,7 @@
 // test-caches job saves it on main, for the test shards to restore.
 //
 //   node scripts/build-core-test-prebuilt.ts
-import setup from "../apps/core/test/global-setup.ts";
+import { buildForTests } from "../apps/core/test/global-setup.ts";
 
-const teardown = await setup();
+const teardown = await buildForTests();
 teardown();

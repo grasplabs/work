@@ -1,13 +1,16 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { usageRecorded } from "../src/model-usage.ts";
 import { answerAndJudge, bothArms } from "./brain-eval-arms.ts";
 import { judgeSystem } from "./fixtures/brain-eval/everything.ts";
 import { brainEvalSet } from "./fixtures/brain-eval/set.ts";
 import { answeringProvider, testModel } from "./model-provider.ts";
-import type { ProviderReply, SentRequest } from "./model-provider.ts";
-import { spentMicros } from "./model-usage.ts";
+import type {
+  FakeProvider,
+  ProviderReply,
+  SentRequest,
+} from "./model-provider.ts";
+import { answersRecorded, spentMicros } from "./model-usage.ts";
 
 // The two arms of one question in the Brain evaluation against a model
 // (brain-eval-arms.ts), through core's real model gateway to a scripted
@@ -77,16 +80,16 @@ const arms = async () =>
       )
   );
 
-/** What the gateway recorded as spent this month, once its records are written. */
-const spentNow = async (): Promise<number> => {
-  await usageRecorded();
+/** What the gateway recorded as spent this month, once it recorded every answer `provider` gave. */
+const spentNow = async (provider: FakeProvider): Promise<number> => {
+  await answersRecorded(provider);
   return await spentMicros(new Date().toISOString().slice(0, 7));
 };
 
 describe("a question's two arms", () => {
   it("ends only once the arm that answered was recorded, when the other's provider refuses, and names the one that failed", async () => {
     const provider = await scripted(["pack"]);
-    const before = await spentNow();
+    const before = await spentNow(provider);
     // The refused calls are logged as errors: that's what they are.
     const logged = vi.spyOn(console, "error").mockReturnValue();
     let said = "";
@@ -96,7 +99,7 @@ describe("a question's two arms", () => {
       said = error instanceof Error ? error.message : String(error);
     }
     logged.mockRestore();
-    const spent = (await spentNow()) - before;
+    const spent = (await spentNow(provider)) - before;
     const judged = provider.requests.filter(({ body }) =>
       JSON.stringify(body).includes(judgeSystem.slice(0, 40))
     ).length;

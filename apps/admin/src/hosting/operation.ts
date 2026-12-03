@@ -48,9 +48,7 @@
  * the client over, runs the operation from its first step, or a phase
  * again, and each step finds what an earlier run did. Resources are found by their recorded
  * names and ids; migrations skip what a database applied, and model
- * files what the bucket holds; the sending
- * domain's zone is found by its name, and sending turned on only where
- * it's off; an upload whose
+ * files what the bucket holds; an upload whose
  * fingerprint (everything that went into it) is recorded, and whose
  * script is observed at the release's migration tag and holding exactly
  * its secrets by name, isn't made again. Nothing here deletes: an
@@ -75,12 +73,10 @@
  * - A Workers for Platforms destination: its documented upload, secrets
  *   and script details calls are used, and any binding its documentation
  *   doesn't list for user Workers is refused before an upload
- *   (`wfp_binding_unqualified`). Mail is the exception: whether a user
- *   Worker can send through a `send_email` binding at all is a spike of
- *   its own (GRA-965), so there a release's `send_email` bindings are left
- *   out (`withoutMail`) rather than refused. Its core then sends no mail,
- *   and says so (core's src/mail.ts), and no sending domain is set up. The
- *   admin probes a user Worker in the
+ *   (`wfp_binding_unqualified`). A release's `send_email` binding is
+ *   rendered as a service binding to the gateway's `Mail` entrypoint
+ *   (src/hosting/inventory.ts), so no client holds a sending domain of its
+ *   own. The admin probes a user Worker in the
  *   namespace it and the router bind (`router.namespace`) through
  *   that binding, as the router then reaches it (GRA-283); one in any
  *   other namespace stops at the probe (`probe_unqualified`), its
@@ -140,7 +136,7 @@ import { coreAddressOf } from "../deploy/core-address.ts";
 import type { ClientDispatcher } from "../deploy/core-address.ts";
 import { derivedCoreConfig } from "../deploy/core-config.ts";
 import type { SignInApps } from "../deploy/core-config.ts";
-import { configuredCoreVars, mailSenderOf } from "../deploy/core-vars.ts";
+import { configuredCoreVars } from "../deploy/core-vars.ts";
 import { DeployError, errorCode, startupRefusal } from "../deploy/errors.ts";
 import { databaseMigrations, migrateDatabases } from "../deploy/migrations.ts";
 import { modelsBucketOf, syncModelFiles } from "../deploy/model-files.ts";
@@ -163,7 +159,6 @@ import type { DeploySecrets } from "../deploy/secrets.ts";
 import {
   checkBindingNames,
   liveDigest,
-  lockMailSender,
   renderedWorkerUpload,
   uploadFingerprint,
   workerAssets,
@@ -442,11 +437,12 @@ const appSchema = z.enum(apps);
  * Workers: D1, R2 and Durable Objects (configuration/bindings), and static assets
  * (configuration/static-assets), and what the GRA-430 run
  * on a real namespace (28 Oct) qualified: the Worker Loader, version
- * metadata and a service binding, which renders to the connect gateway (a
- * user Worker can't bind another, 10143; `renderOptionsOf`). A
- * `send_email` binding uploads, but whether it delivers is GRA-965's
- * spike, still open: it's left out there (`withoutMail`). The vars and
- * secrets the admin adds go in the upload's own metadata.
+ * metadata and a service binding, which renders to the gateway (a user
+ * Worker can't bind another, 10143; `renderOptionsOf`), with a named
+ * entrypoint and props too (qualified on a real namespace, 3 Dec, with a
+ * throwaway pair), and so does a `send_email` binding: to the gateway's
+ * `Mail`. The vars and secrets the admin adds go in the upload's own
+ * metadata.
  */
 const wfpBindings: ReadonlySet<string> = new Set([
   "d1",
@@ -456,42 +452,31 @@ const wfpBindings: ReadonlySet<string> = new Set([
   "worker_loader",
   "version_metadata",
   "service",
+  "send_email",
 ]);
 
-/**
- * `manifest` as a Workers for Platforms namespace runs it: every Worker
- * without its `send_email` bindings, as whether a user Worker can send
- * mail at all is GRA-965's spike, still open. Its core then has no `EMAIL`
- * and sends nothing, saying why (core's src/mail.ts), and the operation
- * sets up no sending domain.
- */
-const withoutMail = (manifest: ReleaseManifest): ReleaseManifest => ({
-  ...manifest,
-  workers: Object.fromEntries(
-    Object.entries(manifest.workers).map(([name, worker]) => [
-      name,
-      {
-        ...worker,
-        bindings: worker.bindings.filter(({ type }) => type !== "send_email"),
-      },
-    ])
-  ),
-});
+/** The stage of this admin's own namespace; an operation runs only with one (`stage_unset`). */
+const ownStageOf = (loaded: Loaded): Stage => {
+  const stage = stageOfNamespace(loaded.ownNamespace);
+  if (stage === undefined) {
+    throw new ProvisionOperationError(
+      "stage_unset",
+      "This admin's STAGE is neither staging nor production: it runs no operation"
+    );
+  }
+  return stage;
+};
 
 /**
  * How `loaded`'s destination takes a Worker's bindings: in a Workers for
- * Platforms namespace, a service binding binds the connect gateway, with
- * props naming the client's own script (GRA-1217).
+ * Platforms namespace, a service binding binds the gateway, with props
+ * naming the client's own connect (GRA-1217), and a `send_email` binding
+ * the gateway's `Mail`, with props naming the client.
  */
-const renderOptionsOf = (loaded: Loaded): RenderOptions => {
-  const stage = stageOfNamespace(loaded.ownNamespace);
-  return {
-    ...(stage === undefined
-      ? {}
-      : { connectGateway: platformWorkerName("connect-gateway", stage) }),
-    durableObjects: loaded.client.jurisdiction,
-  };
-};
+const renderOptionsOf = (loaded: Loaded): RenderOptions => ({
+  connectGateway: platformWorkerName("connect-gateway", ownStageOf(loaded)),
+  durableObjects: loaded.client.jurisdiction,
+});
 
 /** Throws `runner_replaced` unless `held` still holds its client. */
 const assertHolds = async (
@@ -1572,6 +1557,7 @@ const coreVarsOf = (
 ): Record<string, unknown> => {
   const derived = derivedCoreConfig({
     clientId: loaded.held.clientId,
+    stage: ownStageOf(loaded),
     signIn: loaded.client.signIn,
     startingFlow: loaded.client.startingFlow,
     closedFrom: loaded.client.closedFrom,
@@ -1702,7 +1688,7 @@ const load = async (
   return {
     operation,
     held,
-    manifest: withoutMail(manifest),
+    manifest,
     placement,
     destination,
     accountId: destination.accountId,
@@ -2596,7 +2582,7 @@ const upload = async (
   app: App
 ): Promise<void> => {
   const { api, db, store } = context;
-  const { manifest, held, placement } = loaded;
+  const { manifest, placement } = loaded;
   const worker = workerOf(manifest, app);
   const rendered = renderClientWorker(
     worker,
@@ -2604,12 +2590,6 @@ const upload = async (
     inventory,
     renderOptionsOf(loaded)
   );
-  // Its mail sends from the client's onboarding sender alone, as a
-  // deploy's does (`renderBindings`).
-  const mailSender = mailSenderOf(context, held.clientId);
-  for (const binding of rendered.bindings) {
-    lockMailSender(binding, mailSender);
-  }
   const target = targetOf(loaded, inventory, app);
   const vars = varsOf(
     context,
@@ -2622,6 +2602,7 @@ const upload = async (
   const prepared = renderedWorkerUpload(
     store,
     manifest,
+    app,
     worker,
     rendered.bindings,
     vars,

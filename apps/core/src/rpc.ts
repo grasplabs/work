@@ -320,9 +320,8 @@ const sessionApi = (
               }
             ),
           parse: (frame) => recheckFrameSchema.parse(frame),
-          deliver: async () => {
+          deliver: () => {
             readNow();
-            await Promise.resolve();
           },
           maxQueued: maxQueuedRechecks,
           // A telling may have come before the socket was there: whatever

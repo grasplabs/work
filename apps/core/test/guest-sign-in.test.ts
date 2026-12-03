@@ -19,7 +19,12 @@ import {
 } from "../src/auth/guest-codes.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
-import { captureMail } from "./mail-capture.ts";
+import {
+  captureMail,
+  deliverUntil,
+  limitMail,
+  releaseRoster,
+} from "./mail-capture.ts";
 import type { CapturedMail } from "./mail-capture.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
@@ -44,6 +49,8 @@ import {
 // - A code signing in a member, or making a user.
 // - Mail bombing and guessing: the hour's limit per address, the tries
 //   and the life of a code.
+// - A code not sent, sent once as it is, while other mail of the company
+//   fills the gateway's limit.
 // - Access outliving its reason: removing a guest.
 // - A guest's session reaching anything: nothing but their own session,
 //   on every route of sign-in core serves.
@@ -487,6 +494,22 @@ describe("a guest signing in with a code", () => {
       mailed: mailsTo(mail, address).length,
       other: mailsTo(mail, other.address).length,
     }).toStrictEqual({ mailed: guestCodesPerHour, other: 1 });
+  });
+
+  it("is mailed a code while a roster's links go out, under the gateway's limit", async () => {
+    const roster = env.ONBOARDING.getByName(`roster-${unique()}`);
+    const mail = await limitMail(roster, 200);
+    await releaseRoster(roster, 250);
+    // A minute of the roster going out, as the store's alarm sends it.
+    const from = Date.now();
+    await deliverUntil(roster, from, from + 60 * 1000, mail);
+    const { address } = await invited();
+    await askCode(address);
+
+    expect({
+      mailed: mailsTo(mail, address).length,
+      refused: mail.tried.length - mail.sent.length,
+    }).toStrictEqual({ mailed: 1, refused: 0 });
   });
 
   it("takes few tries per code, works only for a short time, and only the newest, refusing each exactly as an address that is no guest's", async () => {

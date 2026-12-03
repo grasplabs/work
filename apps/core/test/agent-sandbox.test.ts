@@ -358,18 +358,21 @@ describe("chat agent sandbox", () => {
   });
 
   it("keeps a run whose output is all characters JSON must escape, within its limits", async () => {
-    // Each \u0001 is six characters as JSON: the most a character grows.
+    // Each \u0001, a control character, shows as its escape `\u{1}`
+    // (unseen-shown.ts), six bytes as JSON.
     const result = await runEnded(
       "export default async () => { console.log('\\x01'.repeat(65_535)); return '\\x01'.repeat(65_536); };"
     );
 
     expect(result.status).toBe("completed");
-    // What it returned comes first, cut to fit, and says so.
+    // What it returned comes first, as much as fits, and says it was cut.
     const { returned, cut } = readResult(result.text);
     expect({
       returned:
         typeof returned === "string" &&
-        returned.startsWith("\u0001".repeat(100)),
+        /^(?:\\u\{1\})+$/u.test(returned) &&
+        // Nothing but its closing and a cut-short escape left out.
+        utf8Bytes(result.text ?? "") > codeLimits.outputBytes - 32,
       cut,
     }).toStrictEqual({ returned: true, cut: true });
   });

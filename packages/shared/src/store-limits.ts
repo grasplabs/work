@@ -38,8 +38,8 @@ export const indexMaxFields = 16;
 
 /**
  * The most tables a store may define. Every live query's read set names
- * the tables it read with their generations, and a store keeps up to
- * `storeMaxWatches` of them in memory (store-watches.ts): this bounds each.
+ * the tables it read with their generations, which its socket to the store
+ * carries in its 16 KiB attachment (store-watches.ts): this bounds each.
  */
 export const storeMaxTables = 64;
 

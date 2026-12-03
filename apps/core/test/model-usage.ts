@@ -1,6 +1,6 @@
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { vi } from "vite-plus/test";
@@ -14,7 +14,7 @@ import {
 // What the gateway recorded after each response (src/model-usage.ts), read
 // from core's D1 as the spend overview reads it. The gateway records in
 // the background, after the answer: a test that reads what a call it just
-// made recorded waits for it (`recordedUsage`).
+// made recorded waits for it (`recordedUsage`, `answersRecorded`).
 
 /** Whose usage a sum counts: whose key, and for whom. */
 export interface UsageFilter {
@@ -75,6 +75,47 @@ export const recordedUsage = async (
     },
     { timeout: 5000, interval: 20 }
   );
+
+/**
+ * Once the gateway recorded every answer `provider` gave in full
+ * (model-provider.ts): the usage row of each answered request's ID, which
+ * it writes in the background after the answer. Only those rows count:
+ * one for a stream cancelled after it began, which the provider never
+ * finished, is no answer of its count.
+ */
+export const answersRecorded = async (provider: {
+  readonly answered: () => readonly (string | undefined)[];
+}): Promise<void> => {
+  const answered = provider.answered();
+  const ids = answered.filter((id) => id !== undefined);
+  if (ids.length < answered.length) {
+    throw new Error("An answered request came without the gateway's ID");
+  }
+  // A query binds at most 100 values in D1: the IDs are read a part at a time.
+  const parts = Array.from({ length: Math.ceil(ids.length / 100) }, (_, at) =>
+    ids.slice(at * 100, at * 100 + 100)
+  );
+  await vi.waitFor(
+    async () => {
+      const found = await Promise.all(
+        parts.map(
+          async (part) =>
+            await drizzle(env.DB)
+              .select({ id: modelUsage.id })
+              .from(modelUsage)
+              .where(inArray(modelUsage.id, part))
+        )
+      );
+      const recorded = found.flat().length;
+      if (recorded < ids.length) {
+        throw new Error(
+          `${String(recorded)} of ${String(ids.length)} recorded`
+        );
+      }
+    },
+    { timeout: 5000, interval: 20 }
+  );
+};
 
 /** How each provider's requests fared last, by whose key. */
 export const providerHealthRows = async () =>

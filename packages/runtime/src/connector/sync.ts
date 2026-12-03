@@ -29,7 +29,11 @@ import {
   syncPlacesParamsSchema,
 } from "./manifest.ts";
 import type { Route, SyncManifest } from "./manifest.ts";
-import { egressTooLargeMessage } from "./protocol.ts";
+import {
+  egressTooLargeMessage,
+  providerReason,
+  providerReasonIn,
+} from "./protocol.ts";
 import { ToolError } from "./server.ts";
 
 // How a native connector reads a source for native sync (GRA-1758): one
@@ -40,10 +44,14 @@ import { ToolError } from "./server.ts";
 // egress, which adds the token and lets through only the sync's routes.
 // A route's `{place}` path parameter is bound to the place asked for.
 
-/** Why a page couldn't be read, as the connector says it. */
+/**
+ * Why a page couldn't be read, as the connector says it, with the
+ * provider's own reason where it named one, for core's log of it.
+ */
 export const syncFailureSchema = z.strictObject({
   code: z.enum(["restart", "throttled", "inactive", "failed"]),
   retryAfterSeconds: z.number().int().nonnegative().optional(),
+  reason: z.string().regex(providerReason).optional(),
 });
 export type SyncFailure = z.infer<typeof syncFailureSchema>;
 
@@ -175,12 +183,19 @@ const failureOf = (error: unknown): SyncFailure => {
     return { code: "failed" };
   }
   const { code, retryAfterSeconds } = error.details;
+  // Only a reason that is a code leaves the isolate: one a connector set
+  // itself in words is dropped, never the failure it came with.
+  const named = providerReasonIn(error);
+  const reason = named === undefined ? {} : { reason: named };
   if (code === "throttled" || code === "unavailable") {
     return retryAfterSeconds === undefined
-      ? { code: "throttled" }
-      : { code: "throttled", retryAfterSeconds };
+      ? { code: "throttled", ...reason }
+      : { code: "throttled", retryAfterSeconds, ...reason };
   }
-  return code === "access_denied" ? { code: "inactive" } : { code: "failed" };
+  return {
+    code: code === "access_denied" ? "inactive" : "failed",
+    ...reason,
+  };
 };
 
 /** `text` cut to at most `most` UTF-16 units, on a character's boundary. */

@@ -404,6 +404,12 @@ const addressAt = (
     : null;
 };
 
+/** The tokens of a header as written, unfolded; `null` as `tokensOf`. */
+const headerTokens = (value: string | undefined): Token[] | null =>
+  // Unfolding (2.2.3): a line break before whitespace is no part of the
+  // header; any other is outside the grammar.
+  tokensOf((value ?? "").replaceAll(/\r\n(?=[\t ])/gu, ""));
+
 /**
  * The mailboxes an address header names, in order, a group's members in
  * its place: `[]` when it names none (`undisclosed-recipients:;`), or when
@@ -411,9 +417,7 @@ const addressAt = (
  * all. Comments and folding are read past, never into the address.
  */
 export const addressesOf = (value: string | undefined): Address[] => {
-  // Unfolding (2.2.3): a line break before whitespace is no part of the
-  // header; any other is outside the grammar.
-  const tokens = tokensOf((value ?? "").replaceAll(/\r\n(?=[\t ])/gu, ""));
+  const tokens = headerTokens(value);
   if (tokens === null) {
     return [];
   }
@@ -439,4 +443,19 @@ export const addressesOf = (value: string | undefined): Address[] => {
     }
   }
   return addresses;
+};
+
+/**
+ * The mailbox a header names when it is exactly one `mailbox` (3.4):
+ * `null` when it names none, several, a group (whose members
+ * `addressesOf` would hand over as though they were the header's own), or
+ * isn't the grammar's. What a From must be for one domain to answer for
+ * it, as DMARC judges a message by its From's one domain (RFC 7489 6.6.1).
+ */
+export const mailboxOf = (value: string | undefined): Address | null => {
+  const tokens = headerTokens(value);
+  const mailbox = tokens === null ? null : mailboxAt(tokens, 0);
+  return mailbox !== null && mailbox.next === tokens?.length
+    ? mailbox.value
+    : null;
 };

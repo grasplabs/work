@@ -456,6 +456,60 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       // An address the run gets cut to 256 characters, its quoted local
       // part ending, once cut, at another domain.
       cut: { from: `"${"x".repeat(245)}@bank.test tail"@acme.test` },
+      // No From at all: the run gets the envelope sender, which DMARC
+      // never judges.
+      noFrom: { from: null, envelopeFrom: "ben@acme.test" },
+      // Headers RFC 5322's grammar doesn't read, which a lenient reader
+      // mends into one mailbox the run would get: DMARC names no one
+      // domain for them (RFC 7489 6.6.1), whatever a verifier read.
+      nameLikeAddress: { from: "boss@bank.test <ben@acme.test>" },
+      twoBare: { from: "ben@acme.test boss@bank.test" },
+      twoAngles: { from: "<ben@acme.test> <boss@bank.test>" },
+      unclosedAngle: { from: "Ben <ben@acme.test" },
+      // Among them some an honest sender's software may write: specials
+      // unquoted in the name, and the obsolete dotted local parts some
+      // old mobile carriers gave out.
+      unquotedComma: { from: "Doe, Ben <ben@acme.test>" },
+      unquotedBrackets: { from: "Acme [Support] <ben@acme.test>" },
+      unquotedAt: { from: "Ben @ Acme <ben@acme.test>" },
+      unquotedSemicolon: { from: "Ben; Acme <ben@acme.test>" },
+      unquotedBackslash: { from: String.raw`Ben \ Acme <ben@acme.test>` },
+      dotEndingLocalPart: { from: "ben.@acme.test" },
+      doubleDotLocalPart: { from: "ben..x@acme.test" },
+      // Read as written: what looks like an address in a name or comment
+      // never is the address.
+      quotedNameLikeAddress: { from: '"boss@bank.test" <ben@acme.test>' },
+      encodedNameLikeAddress: {
+        from: "=?UTF-8?Q?boss=40bank.test?= <ben@acme.test>",
+      },
+      encodedNameWithComma: {
+        from: "=?UTF-8?Q?M=C3=BCller=2C_Ben?= <ben@acme.test>",
+      },
+      utf8Name: { from: "Zoë Müller <ben@acme.test>" },
+      commented: { from: "Ben (CEO) <ben(desk)@acme.test(main)>" },
+      commentLikeAddress: { from: "boss@bank.test (ben@acme.test)" },
+      folded: { from: "Ben\r\n <ben@acme.test>" },
+      longName: { from: `"${"N".repeat(2000)}" <ben@acme.test>` },
+      // A quoted local part holding an `@`: its domain is acme.test, but a
+      // run reading `from` up to its first `@` would take bank.test.
+      quotedLocalPart: { from: '"boss@bank.test"@acme.test' },
+      trailingDot: { from: "Ben <ben@acme.test.>" },
+      // An international domain, which DMARC reports by its A-label: only
+      // a From written in A-labels compares.
+      aLabel: {
+        from: "Ben <ben@xn--bcher-kva.test>",
+        headers: arcSet(
+          1,
+          `${trustedAuthservId}; dmarc=pass header.from=xn--bcher-kva.test`
+        ),
+      },
+      uLabel: {
+        from: "Ben <ben@bücher.test>",
+        headers: arcSet(
+          1,
+          `${trustedAuthservId}; dmarc=pass header.from=xn--bcher-kva.test`
+        ),
+      },
     };
     await Promise.all(
       Object.entries(cases).map(
@@ -467,6 +521,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
     );
 
     const replies = await repliesIn(runId);
+    const pass = { result: "pass", domain: "acme.test" };
 
     expect(
       Object.fromEntries(
@@ -476,9 +531,9 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
         ])
       )
     ).toStrictEqual({
-      aligned: ["ben@acme.test", { result: "pass", domain: "acme.test" }],
-      cased: ["ben@ACME.Test", { result: "pass", domain: "acme.test" }],
-      sameDomain: ["boss@acme.test", { result: "pass", domain: "acme.test" }],
+      aligned: ["ben@acme.test", pass],
+      cased: ["ben@ACME.Test", pass],
+      sameDomain: ["boss@acme.test", pass],
       otherDomain: ["boss@bank.test", null],
       severalFrom: ["boss@acme.test", null],
       spacedFrom: ["ben@acme.test", null],
@@ -488,6 +543,33 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       spacedOnly: ["boss@acme.test", null],
       cut: [`"${"x".repeat(245)}@bank.test`, null],
       severalAt: ["boss@bank.test@acme.test", null],
+      noFrom: ["ben@acme.test", null],
+      nameLikeAddress: ["ben@acme.test", null],
+      twoBare: ["ben@acme.test", null],
+      twoAngles: ["ben@acme.test", null],
+      unclosedAngle: ["ben@acme.test", null],
+      unquotedComma: ["ben@acme.test", null],
+      unquotedBrackets: ["ben@acme.test", null],
+      unquotedAt: ["ben@acme.test", null],
+      unquotedSemicolon: ["ben@acme.test", null],
+      unquotedBackslash: ["ben@acme.test", null],
+      dotEndingLocalPart: ["ben.@acme.test", null],
+      doubleDotLocalPart: ["ben..x@acme.test", null],
+      quotedNameLikeAddress: ["ben@acme.test", pass],
+      encodedNameLikeAddress: ["ben@acme.test", pass],
+      encodedNameWithComma: ["ben@acme.test", pass],
+      utf8Name: ["ben@acme.test", pass],
+      commented: ["ben@acme.test", pass],
+      commentLikeAddress: ["boss@bank.test", null],
+      folded: ["ben@acme.test", pass],
+      longName: ["ben@acme.test", pass],
+      quotedLocalPart: ['"boss@bank.test"@acme.test', null],
+      trailingDot: ["ben@acme.test.", null],
+      aLabel: [
+        "ben@xn--bcher-kva.test",
+        { result: "pass", domain: "xn--bcher-kva.test" },
+      ],
+      uLabel: ["ben@bücher.test", null],
     });
   });
 

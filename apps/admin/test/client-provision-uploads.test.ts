@@ -854,7 +854,7 @@ describe("provisioning a placed client", () => {
     }
   );
 
-  it("takes the real release live in Workers for Platforms with no AI Gateway or AI binding, Grasp's AI key on its connect alone, and without mail", async () => {
+  it("takes the real release live in Workers for Platforms with no AI Gateway or AI binding, Grasp's AI key on its connect alone, and its mail through the gateway", async () => {
     const real = await importRealRelease();
     const { account, clientId, held } = await setUp(
       real,
@@ -900,7 +900,8 @@ describe("provisioning a placed client", () => {
       modelGateway: coreBindings.some(({ name }) => name === "MODEL_GATEWAY"),
       // Grasp's key goes to connect, which makes every provider call, never core.
       keys: { core: aiKeys(core), connect: aiKeys(connect) },
-      // Its core goes live without `EMAIL`, so it sends nothing and says so.
+      // Its core's `EMAIL` is the gateway's mail, for this client alone: no
+      // sender of its own.
       mail: coreBindings.filter(
         ({ type, name }) => type === "send_email" || name === "EMAIL"
       ),
@@ -911,7 +912,15 @@ describe("provisioning a placed client", () => {
       gatewayCalls: 0,
       modelGateway: false,
       keys: { core: [], connect: ["OPENAI_API_KEY"] },
-      mail: [],
+      mail: [
+        {
+          type: "service",
+          name: "EMAIL",
+          service: platformWorkerName("connect-gateway", "production"),
+          entrypoint: "Mail",
+          props: { organization: clientId },
+        },
+      ],
       routed: true,
     });
   });
@@ -1424,7 +1433,7 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("lets a deploy's busy Durable Objects finish on their code, and a long-lived connection make its subrequests, in every upload of core and connect, a rotation's again too", async () => {
+  it("lets a deploy's busy Durable Objects finish on their code, a long-lived connection make its subrequests, and core's last a day of CPU, in every upload, a rotation's again too", async () => {
     const manifest = await importRelease();
     const { account, clientId, held } = await setUp(manifest);
     await expect(failing(held, unbound)).resolves.toMatchObject({
@@ -1447,16 +1456,18 @@ describe("provisioning a placed client", () => {
         })
       );
 
-    const deferred = {
-      codeUpdate: { mode: "deferred", max_delay: 900 },
-      limits: { subrequests: 1_000_000 },
+    const codeUpdate = { mode: "deferred", max_delay: 900 };
+    const ofCore = {
+      codeUpdate,
+      limits: { subrequests: 1_000_000, cpu_ms: 90_000 },
     };
+    const ofConnect = { codeUpdate, limits: { subrequests: 1_000_000 } };
     expect({
       core: strategiesOf(core),
       connect: strategiesOf(connect),
     }).toStrictEqual({
-      core: [deferred, deferred],
-      connect: [deferred, deferred],
+      core: [ofCore, ofCore],
+      connect: [ofConnect, ofConnect],
     });
   });
 

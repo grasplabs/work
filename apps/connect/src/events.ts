@@ -436,9 +436,10 @@ const sourceEntry = (
     | "connection.events.refused"
     | "connection.events.failed"
     | "connection.events.primed_late"
-    | "connection.events.truncated",
+    | "connection.events.truncated"
+    | "connection.events.dropped",
   { connectionId, type, resource }: SourceKey,
-  detail: Record<string, number> = {}
+  detail: Record<string, number | string | boolean> = {}
 ): AuditEntry => ({
   actor: { type: "system" },
   action,
@@ -602,12 +603,15 @@ const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
 /**
  * What a read found, kept: the events in the outbox, where to read on
  * from and when, in one batch with its audit event, one per read: a
- * `connection.events.read` with how many events it found, and whether its
- * cursor was truncated, naming the items it read as far as one event
- * holds them (`provenanceGroups`), the rest in
- * `connection.events.read.provenance` events with the same request ID, as
- * a call's are (audit.ts `auditCall`). A truncated read that found nothing
- * records the possible gap alone (`connection.events.truncated`).
+ * `connection.events.read` with how many events it found, whether its
+ * cursor was truncated, and how many its connector's server left out
+ * (`dropped`), naming the items it read as far as one event holds them
+ * (`provenanceGroups`), the rest in `connection.events.read.provenance`
+ * events with the same request ID, as a call's are (audit.ts
+ * `auditCall`). A read that found nothing to keep records what it lost
+ * alone: what its server left out (`connection.events.dropped`, its
+ * `count`, and `truncated` with it), else the possible gap
+ * (`connection.events.truncated`).
  *
  * `read_at` moves only with a read that reached the end of what the
  * provider had: a read that stopped with more to come leaves it, so the
@@ -666,14 +670,25 @@ const keepRead = async (
       .onConflictDoNothing()
   );
   const truncated = found.truncated === true;
+  const { dropped = 0 } = found;
+  if (dropped > 0) {
+    // For Grasp's staff, as every lost event is (`events.dropped`): a
+    // connector whose vendor's records don't fit its event, by its type
+    // and how many, never what the records say.
+    log.error("events.left_out", { type: source.type, count: dropped });
+  }
   if (events.length === 0) {
-    await (truncated
-      ? recordEvents(
-          env,
-          [sourceEntry("connection.events.truncated", source)],
-          [update]
-        )
-      : update);
+    let lost: AuditEntry | undefined;
+    if (dropped > 0) {
+      lost = sourceEntry("connection.events.dropped", source, {
+        reason: "not_declared",
+        count: dropped,
+        ...(truncated ? { truncated: true } : {}),
+      });
+    } else if (truncated) {
+      lost = sourceEntry("connection.events.truncated", source);
+    }
+    await (lost === undefined ? update : recordEvents(env, [lost], [update]));
     return 0;
   }
   const [first = [], ...rest] = provenanceGroups(events.map(({ id }) => id));
@@ -697,6 +712,7 @@ const keepRead = async (
           ...where,
           count: events.length,
           ...(truncated ? { truncated: true } : {}),
+          ...(dropped > 0 ? { dropped } : {}),
         },
       },
       ...rest.map((group) => ({

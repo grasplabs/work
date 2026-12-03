@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { addressesOf } from "../../src/connector/mail-addresses.ts";
+import { addressesOf, mailboxOf } from "../../src/connector/mail-addresses.ts";
 
 // Address headers as senders write them, read by RFC 5322's grammar: the
 // mailboxes they name decide whose mail is a run's own and who a message
@@ -171,5 +171,44 @@ describe(addressesOf, () => {
         last: { name: null, address: "a@example.com" },
       },
     });
+  });
+});
+
+describe(mailboxOf, () => {
+  it("reads a header that is one mailbox, as addressesOf reads it", () => {
+    expect(
+      [
+        "Ben <ben@acme.test>",
+        "ben@acme.test",
+        '"boss@bank.test" <ben@acme.test>',
+        "=?UTF-8?Q?M=C3=BCller=2C_Ben?= <ben@acme.test>",
+        "Ben (CEO) <ben(desk)@acme.test(main)>",
+        "Ben\r\n <ben@acme.test>",
+      ].map(mailboxOf)
+    ).toStrictEqual([
+      { name: "Ben", address: "ben@acme.test" },
+      { name: null, address: "ben@acme.test" },
+      { name: "boss@bank.test", address: "ben@acme.test" },
+      { name: "Müller, Ben", address: "ben@acme.test" },
+      { name: "Ben", address: "ben@acme.test" },
+      { name: "Ben", address: "ben@acme.test" },
+    ]);
+  });
+
+  it("names no mailbox for none, several, a group, or a header that isn't the grammar's", () => {
+    expect(
+      [
+        undefined,
+        "",
+        "(nobody)",
+        "ben@acme.test, boss@acme.test",
+        "ben@acme.test,",
+        "Team: ben@acme.test;",
+        "undisclosed-recipients:;",
+        "mallory@evil.test <ben@acme.test>",
+        "ben@acme.test boss@bank.test",
+        "Ben <ben@acme.test",
+      ].map(mailboxOf)
+    ).toStrictEqual(Array.from({ length: 10 }, () => null));
   });
 });

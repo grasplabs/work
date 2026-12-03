@@ -1,8 +1,7 @@
 /**
  * The resources a release needs in a client's account, as its manifest
- * names them (the same in every account) and all in the EU, and whether
- * it sends mail: what provisioning (src/hosting/operation.ts) and Setup
- * read of a release.
+ * names them (the same in every account) and all in the EU: what
+ * provisioning (src/hosting/operation.ts) and Setup read of a release.
  */
 import "@tanstack/react-start/server-only";
 import type { ReleaseManifest } from "@grasp-os/shared/release";
@@ -42,9 +41,3 @@ export const bucketNames = (manifest: ReleaseManifest): string[] => {
   }
   return [...names];
 };
-
-/** Whether any of the release's Workers sends mail (a `send_email` binding). */
-export const sendsMail = (manifest: ReleaseManifest): boolean =>
-  Object.values(manifest.workers).some((worker) =>
-    worker.bindings.some(({ type }) => type === "send_email")
-  );

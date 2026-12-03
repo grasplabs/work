@@ -662,8 +662,8 @@ export const clientProvisions = sqliteTable("client_provisions", {
    * What its steps observed, to resume without repeating them: JSON
    * (`progressSchema`, src/hosting/operation.ts): each Worker's upload
    * fingerprint, its delivered secrets' fingerprint, the core origin its
-   * probe passed at, and its sending domain's zone. Fingerprints are keyed hashes: they tell nothing
-   * of a secret.
+   * probe passed at. Fingerprints are keyed hashes: they tell nothing of a
+   * secret.
    */
   progress: text(),
   /** The runner it was started for, then the one that last recorded a step: a run (src/runners.ts). */

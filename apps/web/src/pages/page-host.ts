@@ -5,6 +5,7 @@ import { appErrors } from "@grasp-os/shared/apps";
 import { shownAt } from "@grasp-os/shared/chat";
 import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import { decisionErrors } from "@grasp-os/shared/decisions";
+import type { DraftTold } from "@grasp-os/shared/drafts";
 import { authErrors, errorPayloadSchema } from "@grasp-os/shared/errors";
 import { isDraftFault } from "@grasp-os/shared/functions";
 import {
@@ -1491,13 +1492,20 @@ export const runPage = (
   );
 
 /**
- * The newest revision of an App's draft as the page hears of it, for the
- * preview open now to take (`runPreview`): `latest`, and who hears of
- * each newer one, while a preview takes them.
+ * What the page hears of an App's draft (`DraftTold`), for the preview
+ * open now to take (`runPreview`): the newest revision (`latest`), the
+ * newest build of its preview core pushed (`built`), and who hears of
+ * each newer one while a preview takes them.
  */
-export interface DraftRevisions {
+export interface DraftTellings {
   latest: number | undefined;
-  listener: ((revision: number) => void) | undefined;
+  built: Required<DraftTold> | undefined;
+  listener:
+    | {
+        revised: (revision: number) => void;
+        built: (told: Required<DraftTold>) => void;
+      }
+    | undefined;
 }
 
 /**
@@ -1509,7 +1517,7 @@ export const previewPage = (
   { app, point, version }: PreviewOpening,
   location: FrameLocation,
   onState: (state: PageState) => void,
-  revisions?: DraftRevisions
+  tellings?: DraftTellings
 ): {
   source: Omit<FrameSource<PreviewBundle>, "core">;
   stateOf: (state: PageState) => void;
@@ -1535,29 +1543,15 @@ export const previewPage = (
       openMs: pageLimits.previewOpenMs,
       // A preview reads no real data.
       connect: (link, bundle, _refused, cleanups) => {
-        if (bundle.refresh === undefined || revisions === undefined) {
+        if (bundle.refresh === undefined || tellings === undefined) {
           const target = previewTarget(link, bundle, location);
           cleanups.push(target.close);
           return { target };
         }
         const moves: { to?: (at: PreviewAt) => void } = {};
         const updates = new PreviewUpdates(
-          bundle.app,
           bundle.refresh,
           {
-            // What the frame shows: the App's version, if one. Asked
-            // again on the connection made after one that dropped:
-            // nothing may name this revision again, as when it was
-            // Grasp's last write.
-            fetch: async (revision, appVersion) =>
-              await link.retrying(
-                async ({ apps }) =>
-                  await apps.preview.update(
-                    bundle.app,
-                    revision,
-                    appVersion === undefined ? {} : { appVersion }
-                  )
-              ),
             health: (next) => {
               health = next;
               if (running) {
@@ -1582,16 +1576,6 @@ export const previewPage = (
           }
         );
         ({ health } = updates);
-        // The App's version, as the tab's one subscription of it pushes it
-        // (app-versions.ts): a frame showing a version of the App opens
-        // afresh on another committed since. Its first push too, which may
-        // tell of one committed while the frame opened: core answers
-        // `unchanged` for the one it shows.
-        const stopFollowing = link.followVersion(bundle.app, (push) => {
-          if (push.type === "current") {
-            updates.again();
-          }
-        });
         const target = previewTarget(link, bundle, location, {
           problem: () => {
             updates.problem();
@@ -1602,14 +1586,23 @@ export const previewPage = (
           runningAt: () => updates.runningAt(),
         });
         moves.to = target.moved;
-        revisions.listener = (next) => {
-          updates.revise(next);
+        // What the draft's watch tells from now on, after what it told
+        // while the frame opened: a build pushed then is taken now.
+        tellings.listener = {
+          revised: (next) => {
+            updates.revise(next);
+          },
+          built: ({ revision, preview }) => {
+            updates.built(revision, preview);
+          },
         };
-        updates.revise(revisions.latest ?? bundle.refresh.revision);
+        updates.revise(tellings.latest ?? bundle.refresh.revision);
+        if (tellings.built !== undefined) {
+          updates.built(tellings.built.revision, tellings.built.preview);
+        }
         cleanups.push(() => {
-          revisions.listener = undefined;
+          tellings.listener = undefined;
           updates.close();
-          stopFollowing();
           target.close();
         });
         return { target };
@@ -1650,8 +1643,8 @@ const reportStart = async (
  * Runs the pages of the draft of `app` in `frame`, as a preview
  * (`runFrame`), over the tab's connection `core`, at `location`: of the
  * draft's checkpoint `point`, or of the App's version `version`,
- * read-only. The draft as it is now takes each newer revision
- * `revisions` names in the frame it has open (preview-updates.ts); one
+ * read-only. The draft as it is now takes each build of a newer revision
+ * `tellings` pushes in the frame it has open (preview-updates.ts); one
  * that can't come in that way starts the frame afresh, as a new version
  * of an App does (`updated`). It starts on the open its route began as
  * the App became known (preview-opens.ts), if one is there for it, and
@@ -1664,14 +1657,9 @@ export const runPreview = (
   location: FrameLocation,
   onState: (state: PageState) => void,
   onOpened: (appName: string) => void,
-  revisions?: DraftRevisions
+  tellings?: DraftTellings
 ): (() => void) => {
-  const { source, stateOf } = previewPage(
-    opening,
-    location,
-    onState,
-    revisions
-  );
+  const { source, stateOf } = previewPage(opening, location, onState, tellings);
   // Taken by the frame's first open, never by a frame stopped before it
   // opened (as React's first mount of it in development is): its open
   // opens afresh when there was none, or it failed, and so does each try
