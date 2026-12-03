@@ -4,7 +4,7 @@ import { entryLoads, tooLargeSentence } from "@grasp-os/shared/packages";
 import type { PackageImports } from "@grasp-os/shared/packages";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../src/apps.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
@@ -81,14 +81,18 @@ const builtFor = async (
     approved: true,
     graphHash: request.graphHash,
   });
-  const build = async (on: typeof env = buildEnv, cached = false) =>
+  const build = async (
+    on: typeof env = buildEnv,
+    cached = false,
+    taken: PackageImports = imports
+  ) =>
     await buildPackages(
       on,
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
       target,
-      () => imports,
+      () => taken,
       cached
     );
   return { built: await build(), build };
@@ -756,7 +760,7 @@ describe("an App's packages, each built on its own", () => {
     });
   });
 
-  it("build a package that stopped a builder over memory once, in a fresh builder; refuse one that stops it there too as too large to use, kept, built no more", async () => {
+  it("build a package that stopped a builder over memory once, in a fresh builder; refuse one that stops it there too as too large to use, kept ten minutes, then built again", async () => {
     const [once, always] = [named("stopped-once"), named("stopped-always")];
     await publish(esm(once, { "index.js": "export const value = 1;" }));
     await publish(esm(always, { "index.js": "export const value = 2;" }));
@@ -783,17 +787,93 @@ describe("an App's packages, each built on its own", () => {
         built: 0,
       });
 
+    // Past the ten minutes, on a builder that no longer stops.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 11 * 60 * 1000 });
+    const quiet = stoppingBuilds(0);
+    const later = await second.build(quiet.stopping, true).finally(() => {
+      vi.useRealTimers();
+    });
+
     expect({
       retried: Object.keys(retried.modules),
       calls: stoppedOnce.counts.calls,
       refused: refused.refused,
       // Tried in the warm builder, then in a fresh one.
       stopped: calledBefore,
+      later: { built: Object.keys(later.modules), calls: quiet.counts.calls },
     }).toStrictEqual({
       retried: [once],
       calls: 2,
       refused: { [always]: [tooLargeSentence(always)] },
       stopped: 2,
+      later: { built: [always], calls: 1 },
+    });
+  });
+
+  it("keep a refusal of a package that stopped the builder only with the App's graph: built again once the App's imports change, never met by another App", async () => {
+    const [stopping, other] = [named("stops-here"), named("beside-it")];
+    await publish(esm(stopping, { "index.js": "export const value = 1;" }));
+    await publish(
+      esm(other, {
+        "index.js": "export const one = 1;\nexport const two = 2;",
+      })
+    );
+    const taking = (names: string[]) => ({
+      [stopping]: ["value"],
+      [other]: names,
+    });
+    const first = await builtFor(onThe(stopping, other), taking(["one"]));
+    const second = await builtFor(onThe(stopping, other), taking(["one"]));
+
+    const stopped = await first.build(
+      stoppingBuilds(Number.POSITIVE_INFINITY).stopping,
+      true
+    );
+    const quiet = stoppingBuilds(0);
+    // The same App, its imports changed: built again, the stop gone.
+    const changed = await first.build(quiet.stopping, true, taking(["two"]));
+    // Another App, the same graph and imports: never the first's stop.
+    const another = await second.build(stoppingBuilds(0).stopping, true);
+
+    expect({
+      stopped: stopped.refused,
+      changed: Object.keys(changed.modules),
+      another: Object.keys(another.modules),
+    }).toStrictEqual({
+      // Every build stops on that builder: both are refused.
+      stopped: {
+        [other]: [tooLargeSentence(other)],
+        [stopping]: [tooLargeSentence(stopping)],
+      },
+      changed: [other, stopping].toSorted(),
+      another: [other, stopping].toSorted(),
+    });
+  });
+
+  it("build a package whose require() of another, inside a try, can't be built here: the require fails as it is called, and its fallback runs", async () => {
+    const [nodeOnly, guarded] = [named("node-only"), named("falls-back")];
+    await publish(
+      esm(nodeOnly, {
+        "index.js":
+          'import { readFileSync } from "fs";\nexport const read = () => readFileSync("x");',
+      })
+    );
+    await publish(
+      commonJs(
+        guarded,
+        `let reader;\ntry { reader = require(${JSON.stringify(nodeOnly)}).read; } catch (error) { reader = () => "fallback: " + error.code; }\nexports.read = reader;`,
+        { dependencies: onThe(nodeOnly) }
+      )
+    );
+
+    const { built } = await builtFor(onThe(guarded), { [guarded]: ["read"] });
+
+    expect({
+      refused: built.refused,
+      ran: await ran(built, [guarded], "m0.read()"),
+    }).toStrictEqual({
+      refused: {},
+      ran: { value: "fallback: MODULE_NOT_FOUND" },
     });
   });
 
