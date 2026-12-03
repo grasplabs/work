@@ -275,7 +275,7 @@ export const rpcParamNames: ParamNames = {
     "get": ["subject"],
     "publish": ["subject","revision"],
     "restore": ["subject","checkpoint","revision"],
-    "watch": ["subject","onTold"],
+    "watch": ["subject","onTold","options"],
     "write": ["subject","revision","changes"],
   },
   "EventSourcesRpc": {
