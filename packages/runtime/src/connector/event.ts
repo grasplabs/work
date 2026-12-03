@@ -177,7 +177,7 @@ const detailsOf = ({ code, retryAfterSeconds }: ToolErrorDetails) =>
 /**
  * What a failed poll answers: the vendor's rate limit as SEP-3415's
  * ResourceExhausted, with how long it asks to wait; its refusal of the
- * connection's access as Forbidden; anything else as an internal error,
+ * connection's access, or of the whole service, as Forbidden; anything else as an internal error,
  * with the connector's message and code where it threw a `ToolError`.
  */
 const pollFailure = (error: unknown): { error: RpcError } => {
@@ -193,7 +193,7 @@ const pollFailure = (error: unknown): { error: RpcError } => {
     });
   }
   return refused(
-    details?.code === "access_denied"
+    details?.code === "access_denied" || details?.code === "service_off"
       ? eventErrorCodes.forbidden
       : internalError,
     error.message,

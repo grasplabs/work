@@ -20229,6 +20229,10 @@ msgid "This page was stopped"
 msgstr "Deze pagina is gestopt"
 
 #: src/error-words.ts
+msgid "This part of the service is switched off for Grasp, so it couldn't be read. Connecting again won't fix it: contact Grasp support."
+msgstr "Dit deel van de dienst staat uit voor Grasp, dus het kon niet worden gelezen. Opnieuw koppelen helpt niet: neem contact op met Grasp-support."
+
+#: src/error-words.ts
 msgid "This person is no longer on the list."
 msgstr "Deze persoon staat niet meer op de lijst."
 

@@ -21,6 +21,12 @@ export interface ProviderDefinition {
   errorCodeOf: (body: unknown) => string | undefined;
   /** Whether an answer other than a 429 is a rate limit, by its status and code. */
   isThrottled?: (status: number, code: string | undefined) => boolean;
+  /**
+   * Whether a 401 or 403 refuses a whole service to the app Grasp connects
+   * with (an API switched off for it), by its status and code: no
+   * connection fixes that, so it isn't `access_denied`.
+   */
+  isServiceOff?: (status: number, code: string | undefined) => boolean;
   /** The statuses by which it refuses a request as not valid. */
   invalidStatuses: readonly number[];
 }
@@ -120,6 +126,31 @@ const egressFailure = (
 };
 
 /**
+ * The error a 401 or 403 that isn't a rate limit stands for: the vendor
+ * refusing the connection's access (`access_denied`), or, where its
+ * `isServiceOff` says so, the whole service to the app Grasp connects
+ * with (`service_off`). That is the vendor's setting for the app, the same
+ * for every connection, so nobody is asked to connect again for it:
+ * whoever runs Grasp switches it on.
+ */
+const refusal = (
+  name: string,
+  code: string | undefined,
+  serviceOff: boolean
+): ToolError => {
+  const named = code === undefined ? "" : ` (${code})`;
+  return serviceOff
+    ? new ToolError(
+        `${name} has this service switched off for Grasp${named}, so nothing was done. Connecting again won't fix it: contact Grasp support.`,
+        { code: "service_off", reason: code }
+      )
+    : new ToolError(`${name} refused access${named}`, {
+        code: "access_denied",
+        reason: code,
+      });
+};
+
+/**
  * The error an answer that isn't a success stands for.
  *
  * Throttling (429, or what `isThrottled` says is a rate limit) means the
@@ -133,7 +164,13 @@ const egressFailure = (
  * that says nothing happened. A 4xx refuses the request before acting.
  */
 const failureOf = async (
-  { name, errorCodeOf, isThrottled, invalidStatuses }: ProviderDefinition,
+  {
+    name,
+    errorCodeOf,
+    isThrottled,
+    isServiceOff,
+    invalidStatuses,
+  }: ProviderDefinition,
   response: Response,
   method: string
 ): Promise<ToolError> => {
@@ -180,10 +217,7 @@ const failureOf = async (
     });
   }
   if (status === 401 || status === 403) {
-    return new ToolError(`${name} refused access${named}`, {
-      code: "access_denied",
-      reason: code,
-    });
+    return refusal(name, code, isServiceOff?.(status, code) === true);
   }
   if (status === 404) {
     return new ToolError(`${name} has no such item${named}`, {

@@ -712,13 +712,69 @@ describe("syncing a person's own Drive", () => {
     });
   });
 
-  it("asks for reconnecting when the connection's grant can't read the Drive", async () => {
+  it("asks for reconnecting when the connection's grant can't read the Drive, and never when Google switched the Drive off for Grasp", async () => {
     // Only what the classes on by default ask: no `drive.readonly`.
-    const connectionId = await connected(
+    const lacking = await connected(
       syncGrant.replace(" https://www.googleapis.com/auth/drive.readonly", "")
     );
-    await expect(read(connectionId, null)).rejects.toMatchObject({
-      code: "sync.inactive",
+    const lacks = await read(lacking, null).catch((error: unknown) => error);
+
+    // A grant that holds every right, refused because the Drive API isn't
+    // switched on in the OAuth client's project: as Drive says it, and as
+    // the newer APIs do, in the `ErrorInfo` alone.
+    const connectionId = await connected();
+    const legacy = {
+      error: {
+        code: 403,
+        message:
+          "Google Drive API has not been used in project 123 before or it is disabled.",
+        errors: [{ domain: "usageLimits", reason: "accessNotConfigured" }],
+        status: "PERMISSION_DENIED",
+      },
+    };
+    const newer = {
+      error: {
+        code: 403,
+        message: "Google Drive API has not been used in project 123.",
+        status: "PERMISSION_DENIED",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.Help",
+            links: [{ url: "https://console.developers.google.com/" }],
+          },
+          {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            reason: "SERVICE_DISABLED",
+            domain: "googleapis.com",
+          },
+        ],
+      },
+    };
+    const refusedWith = async (body: unknown) => {
+      drive.answer = () => Response.json(body, { status: 403 });
+      return await read(connectionId, null).catch((error: unknown) => error);
+    };
+    const switchedOff = [await refusedWith(legacy), await refusedWith(newer)];
+    // Switched on again: the connection reads on, never marked for it.
+    drive.answer = undefined;
+    drive.owned = [ownedFile("file-0")];
+    drive.contents = { "file-0": "f" };
+    const after = await read(connectionId, null);
+
+    expect({
+      lacks,
+      switchedOff,
+      readAfter: after.items.map(({ id }) => id),
+    }).toMatchObject({
+      lacks: { code: "sync.inactive" },
+      switchedOff: [
+        {
+          code: "sync.service_off",
+          details: { reason: "accessNotConfigured" },
+        },
+        { code: "sync.service_off", details: { reason: "SERVICE_DISABLED" } },
+      ],
+      readAfter: ["file-0"],
     });
   });
 

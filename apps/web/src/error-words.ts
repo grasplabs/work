@@ -382,6 +382,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connect.mailbox_not_pointed": msg`This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access.`,
   "sync.not_found": msg`This connection no longer exists, or can no longer be read this way.`,
   "sync.inactive": msg`This connection stopped working and needs to be connected again.`,
+  "sync.service_off": msg`This part of the service is switched off for Grasp, so it couldn't be read. Connecting again won't fix it: contact Grasp support.`,
   "sync.place_refused": msg`This isn't one of the places chosen for this connection.`,
   "sync.picks_changed": msg`Someone else changed the chosen places. Look at them again.`,
   "sync.unacknowledged": msg`Confirm who will be able to read everything in these places before you save.`,

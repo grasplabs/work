@@ -322,8 +322,20 @@ export const syncErrors = defineErrorFamily({
   /** No such connection, or its connector has no such sync. */
   "sync.not_found":
     "This connection no longer exists, or can no longer be read this way.",
+  /**
+   * The provider refused the connection's access, or connect holds it as
+   * needing connecting again: its person connects it again.
+   */
   "sync.inactive":
     "This connection stopped working and needs to be connected again.",
+  /**
+   * The provider refused the whole service to the app Grasp connects with
+   * (Google's API switched off in its OAuth client's project): the same
+   * for every connection, and fixed by whoever runs Grasp, never by
+   * connecting again (runtime/connector's `isServiceOff`).
+   */
+  "sync.service_off":
+    "This part of the service is switched off for Grasp, so it couldn't be read. Connecting again won't fix it: contact Grasp support.",
   /** Not the connection's own account or a place picked on it. */
   "sync.place_refused":
     "This isn't one of the places chosen for this connection.",
