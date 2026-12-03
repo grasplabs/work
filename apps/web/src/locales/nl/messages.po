@@ -11962,6 +11962,10 @@ msgstr "Zoekt iemand op naam of e-mail."
 msgid "Looks things up online."
 msgstr "Zoekt dingen online op."
 
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Loops back"
+msgstr "Loopt terug"
+
 #: src/agents/setup/words.ts
 msgid "Low"
 msgstr "Laag"
@@ -14432,10 +14436,6 @@ msgstr "Alleen beheerders kunnen teams wijzigen."
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Alleen een beheerder reset de gegevens van een App: alle records zijn voorgoed weg en de huidige versie draait opnieuw zonder records."
-
-#: src/workflows/canvas/build-canvas.tsx
-msgid "Only at the end"
-msgstr "Alleen aan het eind"
 
 #: src/interview/destination.tsx
 msgid "Only counted anonymously"
@@ -21455,6 +21455,10 @@ msgstr "Ticket"
 msgid "Ticket triage"
 msgstr "Ticket triage"
 
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Tidy up"
+msgstr "Opruimen"
+
 #: src/agents/agent-wakes.tsx
 #: src/agents/setup/schedule-step.tsx
 msgid "Time"
@@ -21859,6 +21863,10 @@ msgstr "Twintig minuten per stuk, makkelijk. Zo’n vijftien per week."
 msgctxt "inbox item kind: two sources disagree"
 msgid "Two answers"
 msgstr "Twee antwoorden"
+
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Two lines lead in"
+msgstr "Twee lijnen komen binnen"
 
 #: src/activity/audit-log.tsx
 #: src/apps/field-editor.tsx

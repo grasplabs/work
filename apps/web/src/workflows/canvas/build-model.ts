@@ -4,11 +4,10 @@
 // Wait (for a time, or until something happens), and an End. What happens
 // when a step fails is a setting of that step, not a step: try again, skip
 // it, or do something else, in a "when it fails" lane of its own. Underneath
-// each maps to today's step types (`documentOf`). Its steps are a tree: a
-// list, each `if` and `forEach` holding its own lists (its lanes), so
-// a line can only ever join two steps the format can say follow each other.
-// What the format can't hold yet is still drawn, and says so: a step no line
-// leads to (a loose chain), and an End anywhere but at the end of its list.
+// each maps to today's step types (`documentOf`). The board a person draws
+// on (build-graph.ts) is read into this tree: a list, each `if` and
+// `forEach` holding its own lists (its lanes), and the chains no line from
+// the trigger reaches, loose beside it.
 // Nothing here changes the SDK or the format; `documentOf` writes the shape,
 // with "…" where the step's panel fills a field in.
 
@@ -68,9 +67,6 @@ export interface Spot {
 
 export const MAIN = "main";
 
-/** The steps that hold lists, and how many each holds. */
-const laneCounts: Record<string, number> = { if: 2, each: 1 };
-
 /** A trigger's offers: they start the workflow, they are never a step. */
 export const triggerOffers = new Set([
   "schedule",
@@ -79,30 +75,6 @@ export const triggerOffers = new Set([
   "webhook",
   "hand",
 ]);
-
-/** A new step of `offer`, with its empty lanes. */
-export const nodeOf = (
-  drawing: Drawing,
-  offer: string
-): [Drawing, BuildNode] => {
-  const count = laneCounts[offer];
-  const node: BuildNode = {
-    id: `${offer}-${String(drawing.next)}`,
-    offer,
-    ...(count === undefined
-      ? {}
-      : { lanes: Array.from({ length: count }, () => []) }),
-  };
-  return [{ ...drawing, next: drawing.next + 1 }, node];
-};
-
-/** A fresh drawing: it starts by hand, and has no steps yet. */
-export const freshDrawing = (): Drawing => ({
-  trigger: "hand",
-  steps: [],
-  loose: [],
-  next: 1,
-});
 
 /** The lists `node` holds, each with its key: its lanes, then its "when it fails" lane. */
 export const listsOf = (node: BuildNode): [string, BuildNode[]][] => [
@@ -114,60 +86,6 @@ export const listsOf = (node: BuildNode): [string, BuildNode[]][] => [
     ? []
     : [[`${node.id}/fail`, node.fail] satisfies [string, BuildNode[]]]),
 ];
-
-/** Whether `id` is `node` or anywhere inside it. */
-export const holds = (node: BuildNode, id: string): boolean =>
-  node.id === id ||
-  listsOf(node).some(([, steps]) => steps.some((each) => holds(each, id)));
-
-/** `node` with each list it holds changed by `change`. */
-const withLists = (
-  node: BuildNode,
-  change: (key: string, steps: BuildNode[]) => BuildNode[]
-): BuildNode => ({
-  ...node,
-  ...(node.lanes === undefined
-    ? {}
-    : {
-        lanes: node.lanes.map((lane, index) =>
-          change(`${node.id}/${String(index)}`, lane)
-        ),
-      }),
-  ...(node.fail === undefined
-    ? {}
-    : { fail: change(`${node.id}/fail`, node.fail) }),
-});
-
-/** Every list key in `node`'s lists, its own and those nested in it. */
-const listsIn = (node: BuildNode): string[] =>
-  listsOf(node).flatMap(([key, steps]) => [key, ...steps.flatMap(listsIn)]);
-
-/** A list's steps changed by `change`, wherever the list is; every other list as it was. */
-const mapList = (
-  drawing: Drawing,
-  key: string,
-  change: (steps: BuildNode[]) => BuildNode[]
-): Drawing => {
-  const inside = (steps: BuildNode[]): BuildNode[] =>
-    steps.map((node) =>
-      withLists(node, (list, held) =>
-        list === key ? change(held) : inside(held)
-      )
-    );
-  return {
-    ...drawing,
-    steps: key === MAIN ? change(drawing.steps) : inside(drawing.steps),
-    loose: drawing.loose
-      .map((chain) => ({
-        ...chain,
-        steps:
-          key === `loose:${chain.id}`
-            ? change(chain.steps)
-            : inside(chain.steps),
-      }))
-      .filter((chain) => chain.steps.length > 0),
-  };
-};
 
 /** Where step `id` is: its list and its place, or null. */
 export const spotOf = (drawing: Drawing, id: string): Spot | null => {
@@ -225,144 +143,6 @@ export const findNode = (drawing: Drawing, id: string): BuildNode | null => {
     }
   }
   return null;
-};
-
-/** The drawing with step `id` changed by `change`, wherever it is. */
-export const changeNode = (
-  drawing: Drawing,
-  id: string,
-  change: (node: BuildNode) => BuildNode
-): Drawing => {
-  const inside = (steps: BuildNode[]): BuildNode[] =>
-    steps.map((node) =>
-      withLists(node.id === id ? change(node) : node, (_, held) => inside(held))
-    );
-  return {
-    ...drawing,
-    steps: inside(drawing.steps),
-    loose: drawing.loose.map((chain) => ({
-      ...chain,
-      steps: inside(chain.steps),
-    })),
-  };
-};
-
-/** What happens when step `id` fails: its lane comes with "other" and goes without it. */
-export const setFails = (
-  drawing: Drawing,
-  id: string,
-  fails: Fails | undefined
-): Drawing =>
-  changeNode(drawing, id, (node) => {
-    const { fails: _was, fail, ...rest } = node;
-    if (fails === undefined) {
-      return rest;
-    }
-    return fails === "other"
-      ? { ...rest, fails, fail: fail ?? [] }
-      : { ...rest, fails };
-  });
-
-/** The drawing without step `id` (and what it holds); the list closes up. */
-export const without = (drawing: Drawing, id: string): Drawing => {
-  const spot = spotOf(drawing, id);
-  if (spot === null) {
-    return drawing;
-  }
-  return mapList(drawing, spot.list, (steps) =>
-    steps.filter((node) => node.id !== id)
-  );
-};
-
-/** The drawing with `node` put at `spot`. */
-export const insert = (
-  drawing: Drawing,
-  spot: Spot,
-  node: BuildNode
-): Drawing =>
-  mapList(drawing, spot.list, (steps) => [
-    ...steps.slice(0, spot.index),
-    node,
-    ...steps.slice(spot.index),
-  ]);
-
-/** Whether `node` may go at `spot`: never inside itself. */
-export const fits = (node: BuildNode, spot: Spot): boolean =>
-  !listsIn(node).includes(spot.list);
-
-/**
- * Step `id` moved to `spot`, the spot read as the drawing stands now: a
- * step moved further down its own list lands where the line pointed.
- */
-export const move = (drawing: Drawing, id: string, spot: Spot): Drawing => {
-  const node = findNode(drawing, id);
-  const from = spotOf(drawing, id);
-  if (node === null || from === null || !fits(node, spot)) {
-    return drawing;
-  }
-  const index =
-    from.list === spot.list && from.index < spot.index
-      ? spot.index - 1
-      : spot.index;
-  return insert(without(drawing, id), { list: spot.list, index }, node);
-};
-
-/** Step `id` lifted out of the workflow, left where it stands as a chain of its own. */
-export const loosen = (
-  drawing: Drawing,
-  id: string,
-  x: number,
-  y: number
-): Drawing => {
-  const node = findNode(drawing, id);
-  if (node === null) {
-    return drawing;
-  }
-  return {
-    ...without(drawing, id),
-    loose: [
-      ...without(drawing, id).loose,
-      { id: node.id, x, y, steps: [node] },
-    ],
-  };
-};
-
-/** A loose chain of one, `node`, at `x`, `y`. */
-export const drop = (
-  drawing: Drawing,
-  node: BuildNode,
-  x: number,
-  y: number
-): Drawing => ({
-  ...drawing,
-  loose: [...drawing.loose, { id: node.id, x, y, steps: [node] }],
-});
-
-/** What is wrong with a step for the format, if anything: why it is not in the workflow. */
-export type Flaw = "loose" | "end";
-
-/** Every step the format can't hold as drawn, and why. */
-export const flawsOf = (drawing: Drawing): Map<string, Flaw> => {
-  const flaws = new Map<string, Flaw>();
-  const results = (steps: BuildNode[]) => {
-    for (const [index, node] of steps.entries()) {
-      if (node.offer === "end" && index !== steps.length - 1) {
-        flaws.set(node.id, "end");
-      }
-      for (const [, inner] of listsOf(node)) {
-        results(inner);
-      }
-    }
-  };
-  results(drawing.steps);
-  for (const chain of drawing.loose) {
-    results(chain.steps);
-    const [first] = chain.steps;
-    if (first !== undefined) {
-      flaws.set(first.id, "loose");
-    }
-  }
-  return flaws;
 };
 
 /** Steps in the order a run meets them, each branch's first lane first. */

@@ -11962,6 +11962,10 @@ msgstr "Cherche une personne par nom ou e-mail."
 msgid "Looks things up online."
 msgstr "Fait des recherches en ligne."
 
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Loops back"
+msgstr "Revient en arrière"
+
 #: src/agents/setup/words.ts
 msgid "Low"
 msgstr "Faible"
@@ -14432,10 +14436,6 @@ msgstr "Seuls les administrateurs peuvent modifier les équipes."
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Seul un administrateur réinitialise les données d'une App : tous les enregistrements disparaissent définitivement et sa version actuelle repart sans enregistrements."
-
-#: src/workflows/canvas/build-canvas.tsx
-msgid "Only at the end"
-msgstr "Seulement à la fin"
 
 #: src/interview/destination.tsx
 msgid "Only counted anonymously"
@@ -21455,6 +21455,10 @@ msgstr "Ticket"
 msgid "Ticket triage"
 msgstr "Tri des tickets"
 
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Tidy up"
+msgstr "Ranger"
+
 #: src/agents/agent-wakes.tsx
 #: src/agents/setup/schedule-step.tsx
 msgid "Time"
@@ -21859,6 +21863,10 @@ msgstr "Vingt minutes chacune, facilement. Une quinzaine par semaine."
 msgctxt "inbox item kind: two sources disagree"
 msgid "Two answers"
 msgstr "Deux réponses"
+
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Two lines lead in"
+msgstr "Deux lignes y mènent"
 
 #: src/activity/audit-log.tsx
 #: src/apps/field-editor.tsx

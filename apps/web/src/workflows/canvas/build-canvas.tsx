@@ -16,6 +16,7 @@ import {
   RedoIcon,
   TrashIcon,
   UndoIcon,
+  WorkflowIcon,
 } from "@grasp-os/ui/lib/icons";
 import {
   colors,
@@ -33,36 +34,39 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode, PointerEvent as ReactPointerEvent } from "react";
 
 import { motion } from "../../frame/motion.stylex.ts";
-import { AXIS_X, CARD_H, CARD_W, axesOf, layoutOf } from "./build-layout.ts";
-import type { Layout, Placed, Port } from "./build-layout.ts";
+import {
+  TRIGGER,
+  addCard,
+  cardOf,
+  changeCard,
+  facing,
+  freeOut,
+  freshBoard,
+  isBoard,
+  join,
+  moveCard,
+  outsOf,
+  removeCard,
+  removeLink,
+  setFails,
+  setTrigger,
+  swapWay,
+  tailOf,
+  tidy,
+  treeOf,
+} from "./build-graph.ts";
+import type { Board, BoardCard, Flaw, Link, Out } from "./build-graph.ts";
+import { AXIS_X, CARD_H, CARD_W } from "./build-layout.ts";
 import {
   MAIN,
   documentOf,
-  drop,
   failing,
   findNode,
-  fits,
-  flawsOf,
-  freshDrawing,
-  insert,
-  loosen,
-  move,
-  nodeOf,
   runOrder,
-  setFails,
-  changeNode,
   spotOf,
   triggerOffers,
-  without,
 } from "./build-model.ts";
-import type {
-  BuildNode,
-  Drawing,
-  Fails,
-  Flaw,
-  Spot,
-  WaitKind,
-} from "./build-model.ts";
+import type { Drawing, Fails, WaitKind } from "./build-model.ts";
 import { CommentLayer } from "./canvas-comments.tsx";
 import type { CommentThread } from "./canvas-comments.tsx";
 import {
@@ -82,21 +86,22 @@ import type {
 } from "./canvas-stage.tsx";
 import { flowVars } from "./canvas.stylex.ts";
 import { Ends, flowOf } from "./connectors.tsx";
-import type { End } from "./connectors.tsx";
+import type { End, Side } from "./connectors.tsx";
 import { NodesPanel, useStepGroups } from "./nodes-panel.tsx";
 
-// The build canvas (concept/workflow-canvas only): one real canvas a person
+// The build canvas (concept/workflow-canvas only): one free canvas a person
 // builds a workflow on. It starts from a trigger. Steps come from the steps
-// panel, by a press (at the end, or where a slot or a port asked for one) or
-// by a drag onto a line, a lane or the open canvas. A card is dragged to
-// another line, or let go loose beside the flow, its centre snapping to the
-// nearest column. A line is drawn from a card's foot to another card's top,
-// snapping to the nearest top as it comes close. Cards and lines are chosen
-// with a press and deleted with Delete; ⌘Z and ⇧⌘Z undo and redo. The
-// drawing is kept as grasp-workflow/2 keeps a workflow (build-model.ts), in
-// this browser, so a reload keeps it.
+// panel: a press puts one under the end of the flow and joins it, or where a
+// line let go on the open canvas asked for one; a drag lets one go wherever
+// the pointer is, joined to nothing. A card stays where it is let go. A line
+// is drawn from any side of a card to any side of another, snapping to the
+// nearest side as it comes close; an If's lines are its Yes and its No, and a
+// press on a line's name turns it the other way. "Tidy up" lays the board out
+// as the workflow reads. Cards and lines are chosen with a press and deleted
+// with Delete; ⌘Z and ⇧⌘Z undo and redo. The board is kept in this browser
+// (build-graph.ts), so a reload keeps it; the workflow is read from its lines.
 
-const STORE = "grasp.concept.canvas-build.v1";
+const STORE = "grasp.concept.canvas-build.v2";
 // Between a chosen card and its settings.
 const SETTINGS_GAP = 16;
 // The settings panel's width and height at most, to find the side with room.
@@ -104,20 +109,19 @@ const SETTINGS_W = 200;
 const SETTINGS_H = 220;
 // What the open Steps panel covers of the stage's start: its width and inset.
 const PALETTE_ROOM = 288;
-// How near a carried card or a line's end must come to snap.
-const PULL = 64;
+// How near a line's end must come to a side to snap to it.
+const PULL = 48;
 // How far a press must move before it carries the card.
 const SLOP = 5;
-// Where a lifted step goes: beside the flow, clear of its column.
-const ASIDE = CARD_W + 80;
-// A carried step over a spot: its slot in the drawing.
-const SLOT = "__slot";
-
-// A slot reaching for the step carried over it.
-const reaching = stylex.keyframes({
-  from: { transform: "scale(0.94)", opacity: 0.6 },
-  to: { transform: "scale(1)", opacity: 1 },
-});
+// A card's place snaps to this grid.
+const GRID = 8;
+// Between a card and the slot or the step put under it.
+const GAP = 56;
+// Two ways out on one side stand this far apart: along a long side, along a short one.
+const SPREAD_LONG = 64;
+const SPREAD_SHORT = 20;
+// A line's name sits on the line, this far along it from its start.
+const NAME_AT = 48;
 
 const styles = stylex.create({
   page: {
@@ -173,7 +177,6 @@ const styles = stylex.create({
     pointerEvents: "stroke",
     cursor: "pointer",
   },
-  join: { fill: flowVars.flow },
   card: {
     position: "absolute",
     zIndex: 1,
@@ -193,14 +196,24 @@ const styles = stylex.create({
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
     transitionTimingFunction: motion.easeOut,
   },
+  // Chosen: a quiet ring in the brand's tone, the card as it was.
   cardChosen: {
-    boxShadow: `${shadow.md}, 0 0 0 ${size.ringWidth} ${colors.ring}`,
+    boxShadow: `${shadow.md}, 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.primary} 55%, transparent)`,
+  },
+  // Carried: it follows the pointer at once, lifted.
+  cardCarried: {
+    zIndex: 7,
+    boxShadow: shadow.lg,
+    cursor: "grabbing",
+    transitionProperty: "box-shadow",
   },
   cardLive: {
     boxShadow: `${shadow.md}, 0 0 0 ${size.ringWidth} color-mix(in oklab, ${colors.mint} 55%, transparent)`,
   },
+  // Not joined: flatter, as if not yet set down.
   cardLoose: {
     boxShadow: `${shadow.sm}, inset 0 0 0 ${size.hairline} ${colors.border}`,
+    opacity: 0.85,
   },
   slot: {
     position: "absolute",
@@ -247,19 +260,6 @@ const styles = stylex.create({
     transitionTimingFunction: motion.easeOut,
   },
   slotLine: { display: "flex", alignItems: "center", gap: space["2"] },
-  // The place a carried step will land: chosen, reaching for it.
-  slotChosen: {
-    gap: space["2"],
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.primary,
-    borderStyle: "solid",
-    borderColor: colors.primary,
-    backgroundColor: `color-mix(in oklab, ${colors.primary} 8%, transparent)`,
-    animationName: { default: reaching, [media.reducedMotion]: "none" },
-    animationDuration: motion.snap,
-    animationTimingFunction: motion.easeOut,
-  },
   // Where a line may start: the out port's reach, wider than its dot.
   out: {
     position: "absolute",
@@ -270,7 +270,12 @@ const styles = stylex.create({
     borderRadius: radius.full,
     cursor: "crosshair",
   },
-  flaw: { position: "absolute", insetBlockStart: -10, insetInlineEnd: 12 },
+  // Above the card's top edge, clear of its port.
+  flaw: {
+    position: "absolute",
+    insetBlockEnd: `calc(100% + ${space["1"]})`,
+    insetInlineEnd: space["3"],
+  },
   // A chosen step's settings, beside its card.
   settings: {
     position: "absolute",
@@ -291,7 +296,18 @@ const styles = stylex.create({
     lineHeight: font.textXsLine,
     color: colors.mutedForeground,
   },
-  label: { position: "absolute", zIndex: 2 },
+  // On the line: the canvas's own ground behind it, so the line stops at its edge.
+  label: {
+    position: "absolute",
+    zIndex: 2,
+    translate: "-50% -50%",
+    padding: size.hairline,
+    borderRadius: radius.full,
+    backgroundColor: flowVars.ground,
+    pointerEvents: "none",
+  },
+  // An If's way: a press turns it the other way.
+  labelSwap: { pointerEvents: "auto", cursor: "pointer" },
   corner: {
     position: "absolute",
     zIndex: 5,
@@ -336,6 +352,7 @@ const styles = stylex.create({
 });
 
 // The layout's geometry comes in as values: StyleX reads only its own files' constants.
+
 const place = stylex.create({
   at: (x: number, y: number) => ({ left: x, top: y }),
   // A card's or a slot's box, centred on its x.
@@ -357,84 +374,42 @@ const place = stylex.create({
   }),
 });
 
-/** Whether `value` is a step as this page keeps it. */
-const isNode = (value: unknown): value is BuildNode =>
-  typeof value === "object" &&
-  value !== null &&
-  "id" in value &&
-  typeof value.id === "string" &&
-  "offer" in value &&
-  typeof value.offer === "string" &&
-  (!("lanes" in value) ||
-    (Array.isArray(value.lanes) &&
-      value.lanes.every(
-        (lane: unknown) => Array.isArray(lane) && lane.every(isNode)
-      )));
-
-/** Whether `value` is a drawing as this page keeps it. */
-const isDrawing = (value: unknown): value is Drawing =>
-  typeof value === "object" &&
-  value !== null &&
-  "trigger" in value &&
-  typeof value.trigger === "string" &&
-  "next" in value &&
-  typeof value.next === "number" &&
-  "steps" in value &&
-  Array.isArray(value.steps) &&
-  value.steps.every(isNode) &&
-  "loose" in value &&
-  Array.isArray(value.loose) &&
-  value.loose.every(
-    (chain: unknown) =>
-      typeof chain === "object" &&
-      chain !== null &&
-      "id" in chain &&
-      typeof chain.id === "string" &&
-      "x" in chain &&
-      typeof chain.x === "number" &&
-      "y" in chain &&
-      typeof chain.y === "number" &&
-      "steps" in chain &&
-      Array.isArray(chain.steps) &&
-      chain.steps.every(isNode)
-  );
-
-/** The drawing as this browser kept it, or a fresh one. */
-const kept = (): Drawing => {
+/** The board as this browser kept it, or a fresh one. */
+const kept = (): Board => {
   try {
     const text = localStorage.getItem(STORE);
     const read: unknown = text === null ? null : JSON.parse(text);
-    if (isDrawing(read)) {
+    if (isBoard(read)) {
       return read;
     }
   } catch {
     // Nothing kept, or not readable: start fresh.
   }
-  return freshDrawing();
+  return freshBoard();
 };
 
-const keep = (drawing: Drawing) => {
+const keep = (board: Board) => {
   try {
-    localStorage.setItem(STORE, JSON.stringify(drawing));
+    localStorage.setItem(STORE, JSON.stringify(board));
   } catch {
-    // Not kept: the drawing holds for this page only.
+    // Not kept: the board holds for this page only.
   }
 };
 
-/** The drawing with its history: every change can be undone, and redone. */
+/** The board with its history: every change can be undone, and redone. */
 const useHistory = () => {
   const [history, setHistory] = useState(() => {
-    const none: Drawing[] = [];
+    const none: Board[] = [];
     return { past: none, now: kept(), future: none };
   });
   useEffect(() => {
     keep(history.now);
   }, [history.now]);
   return {
-    drawing: history.now,
+    board: history.now,
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
-    commit: (next: Drawing) => {
+    commit: (next: Board) => {
       setHistory((all) =>
         next === all.now
           ? all
@@ -476,28 +451,168 @@ const useOffers = () => {
   return offers;
 };
 
-/** What a lane is called on its line. */
-const useLaneNames = () => {
+/** What a line is called by the way it leaves its card, when it has a name. */
+const useWayNames = () => {
   const { t } = useLingui();
-  return (offer: string, lane: number | "fail"): string => {
-    if (lane === "fail") {
-      return t`When it fails`;
-    }
-    if (offer === "if") {
-      return lane === 0 ? t`Yes` : t`No`;
-    }
-    return t`For each item`;
+  return (out: Out): string | null => {
+    const names: Record<Out, string | null> = {
+      yes: t`Yes`,
+      no: t`No`,
+      each: t`For each item`,
+      fail: t`When it fails`,
+      next: null,
+    };
+    return names[out];
   };
 };
 
 /** How a choice stands: a card, a line, or nothing. */
 type Choice = { card: string } | { line: string } | null;
 
-/** A line being drawn from an out port. */
+type Point = [number, number];
+
+/** A side's point on a card, `along` from its middle. */
+const sidePoint = (card: BoardCard, side: Side, along = 0): Point => {
+  const middle = card.y + CARD_H / 2;
+  const points: Record<Side, Point> = {
+    top: [card.x + along, card.y],
+    bottom: [card.x + along, card.y + CARD_H],
+    left: [card.x - CARD_W / 2, middle + along],
+    right: [card.x + CARD_W / 2, middle + along],
+  };
+  return points[side];
+};
+
+/** The way out from a side, as a unit step. */
+const normals: Record<Side, Point> = {
+  top: [0, -1],
+  bottom: [0, 1],
+  left: [-1, 0],
+  right: [1, 0],
+};
+
+/** A line from one side to another: out of the first side, into the second, curving between. */
+const curveOf = (
+  a: Point,
+  from: Side,
+  b: Point,
+  to: Side | null
+): [Point, Point, Point, Point] => {
+  const pull = Math.max(40, Math.hypot(b[0] - a[0], b[1] - a[1]) / 2.5);
+  const [ax, ay] = normals[from];
+  const [bx, by] = to === null ? [0, 0] : normals[to];
+  return [
+    a,
+    [a[0] + ax * pull, a[1] + ay * pull],
+    [b[0] + bx * pull, b[1] + by * pull],
+    b,
+  ];
+};
+
+/** A curve as a path. */
+const pathOf = (a: Point, from: Side, b: Point, to: Side | null): string => {
+  const [, c1, c2] = curveOf(a, from, b, to);
+  return `M ${String(a[0])} ${String(a[1])} C ${String(c1[0])} ${String(c1[1])}, ${String(c2[0])} ${String(c2[1])}, ${String(b[0])} ${String(b[1])}`;
+};
+
+/** The point `reach` along a curve from its start, or its middle on a short one. */
+const pointAlong = (
+  [p0, p1, p2, p3]: [Point, Point, Point, Point],
+  reach: number
+): Point => {
+  const at = (t: number): Point => {
+    const u = 1 - t;
+    const mix = (k: 0 | 1) =>
+      u * u * u * p0[k] +
+      3 * u * u * t * p1[k] +
+      3 * u * t * t * p2[k] +
+      t * t * t * p3[k];
+    return [mix(0), mix(1)];
+  };
+  let last = p0;
+  let gone = 0;
+  for (let step = 1; step <= 50; step += 1) {
+    const here = at(step / 100);
+    gone += Math.hypot(here[0] - last[0], here[1] - last[1]);
+    if (gone >= reach) {
+      return here;
+    }
+    last = here;
+  }
+  return at(0.5);
+};
+
+/** Where each line leaves its card: lines that leave by one side stand apart along it. */
+const startsOf = (board: Board): Map<string, number> => {
+  const starts = new Map<string, number>();
+  for (const card of board.cards) {
+    const outs = outsOf(card);
+    const leaving = board.links
+      .filter((link) => link.from === card.id)
+      .toSorted(
+        (one, other) => outs.indexOf(one.out) - outs.indexOf(other.out)
+      );
+    for (const side of ["top", "right", "bottom", "left"] as const) {
+      const here = leaving.filter((link) => link.fromSide === side);
+      const spread =
+        side === "top" || side === "bottom" ? SPREAD_LONG : SPREAD_SHORT;
+      for (const [index, link] of here.entries()) {
+        starts.set(link.id, (index - (here.length - 1) / 2) * spread);
+      }
+    }
+  }
+  return starts;
+};
+
+/** A line drawn on the board: its path and where it begins, for its name. */
+interface Drawn {
+  link: Link;
+  d: string;
+  /** Where its name sits, on the line near its start. */
+  name: Point;
+}
+
+/** Every line's path on `board`. */
+const drawnOf = (board: Board): Drawn[] => {
+  const starts = startsOf(board);
+  return board.links.flatMap((link) => {
+    const from = cardOf(board, link.from);
+    const to = cardOf(board, link.to);
+    if (from === undefined || to === undefined) {
+      return [];
+    }
+    const along = starts.get(link.id) ?? 0;
+    const start = sidePoint(from, link.fromSide, along);
+    const end = sidePoint(to, link.toSide);
+    return [
+      {
+        link,
+        d: pathOf(start, link.fromSide, end, link.toSide),
+        name: pointAlong(
+          curveOf(start, link.fromSide, end, link.toSide),
+          NAME_AT
+        ),
+      },
+    ];
+  });
+};
+
+/** A line being drawn from a card's side, to the pointer or the side it snaps to. */
 interface Draft {
-  port: Port;
-  at: [number, number];
-  snap: Port | null;
+  from: string;
+  out: Out;
+  side: Side;
+  start: Point;
+  at: Point;
+  snap: { card: string; side: Side } | null;
+}
+
+/** A card being carried: its id and where the pointer holds it, from its centre and top. */
+interface Hold {
+  id: string;
+  dx: number;
+  dy: number;
+  at: Point | null;
 }
 
 /** A pointer pressed on a card: it carries the card once it moves. */
@@ -507,39 +622,14 @@ interface Press {
   y: number;
 }
 
-/** The nearest of `places` to `[x, y]` within `reach`, or null. */
-const nearest = <T extends { x: number; y: number }>(
-  places: T[],
-  x: number,
-  y: number,
-  reach: number
-): T | null => {
-  let best: T | null = null;
-  let distance = reach;
-  for (const each of places) {
-    const here = Math.hypot(each.x - x, each.y - y);
-    if (here < distance) {
-      best = each;
-      distance = here;
-    }
-  }
-  return best;
-};
-
-/** Where a carried step may go in `layout`, with each spot's point. */
-const spotsOf = (layout: Layout): { x: number; y: number; spot: Spot }[] => [
-  ...layout.lines.flatMap((line) =>
-    line.drop === undefined
-      ? []
-      : [{ x: line.mid[0], y: line.mid[1], spot: line.drop }]
-  ),
-  ...layout.tails,
-  ...layout.slots.map((slot) => ({
-    x: slot.x,
-    y: slot.y + CARD_H / 2,
-    spot: slot.spot,
-  })),
-];
+/** Where the next step from the panel goes, when a line let go on the canvas asked for one. */
+interface Asked {
+  from: string;
+  out: Out;
+  side: Side;
+  x: number;
+  y: number;
+}
 
 /** The run's simulation: one step lit after another, along `order`. */
 const useRun = (count: number) => {
@@ -560,16 +650,18 @@ const useRun = (count: number) => {
   return [run, setRun] as const;
 };
 
-/** The corner's tools: undo, redo, the document, start over. */
+/** The corner's tools: undo, redo, tidy up, the document, start over. */
 const Corner = ({
   history,
   drawing,
   beside,
+  onTidy,
   onFresh,
 }: {
   history: ReturnType<typeof useHistory>;
   drawing: Drawing;
   beside: boolean;
+  onTidy: () => void;
   onFresh: () => void;
 }) => {
   const { t } = useLingui();
@@ -601,6 +693,15 @@ const Corner = ({
         variant="ghost"
       >
         <Icon icon={RedoIcon} />
+      </Button>
+      <Button
+        aria-label={t`Tidy up`}
+        onClick={onTidy}
+        size="icon-sm"
+        tooltip={t`Tidy up`}
+        variant="ghost"
+      >
+        <Icon icon={WorkflowIcon} />
       </Button>
       <Popover>
         <PopoverTrigger asChild>
@@ -635,90 +736,89 @@ const Corner = ({
   );
 };
 
-/** A line being drawn, from its port to the pointer or the top it snaps to. */
-const draftPathOf = (draft: Draft): string => {
-  const [x2, y2] =
-    draft.snap === null ? draft.at : [draft.snap.x, draft.snap.y];
-  const mid = (draft.port.y + y2) / 2;
-  return `M ${String(draft.port.x)} ${String(draft.port.y)} C ${String(draft.port.x)} ${String(mid)}, ${String(x2)} ${String(mid)}, ${String(x2)} ${String(y2)}`;
-};
-
-/** The lines, each a hit path to choose it by, their joins, and a line being drawn. */
+/** The lines, each a hit path to choose it by, and a line being drawn. */
 const Lines = ({
-  layout,
+  drawn,
   chosen,
   draft,
+  board,
 }: {
-  layout: Layout;
+  drawn: Drawn[];
   chosen: string | null;
   draft: Draft | null;
-}) => (
-  <svg aria-hidden="true" {...stylex.props(styles.svg)}>
-    {layout.lines.map((line) =>
-      line.d === "" ? null : (
-        <g key={line.id}>
+  board: Board;
+}) => {
+  let draftPath: string | null = null;
+  if (draft !== null) {
+    const snapped =
+      draft.snap === null ? undefined : cardOf(board, draft.snap.card);
+    draftPath =
+      draft.snap === null || snapped === undefined
+        ? pathOf(draft.start, draft.side, draft.at, null)
+        : pathOf(
+            draft.start,
+            draft.side,
+            sidePoint(snapped, draft.snap.side),
+            draft.snap.side
+          );
+  }
+  return (
+    <svg aria-hidden="true" {...stylex.props(styles.svg)}>
+      {drawn.map(({ link, d }) => (
+        <g key={link.id}>
           <path
-            d={line.d}
+            d={d}
             {...stylex.props(
               styles.line,
-              chosen === line.id && styles.lineChosen
+              chosen === link.id && styles.lineChosen
             )}
           />
-          {line.to === undefined ? null : (
-            <path
-              d={line.d}
-              data-build-line={line.id}
-              {...stylex.props(styles.hit)}
-            />
-          )}
+          <path d={d} data-build-line={link.id} {...stylex.props(styles.hit)} />
         </g>
-      )
-    )}
-    {layout.joins.map(([x, y]) => (
-      <circle
-        cx={x}
-        cy={y}
-        key={`${String(x)}:${String(y)}`}
-        r={3}
-        {...stylex.props(styles.join)}
-      />
-    ))}
-    {draft === null ? null : (
-      <path
-        d={draftPathOf(draft)}
-        {...stylex.props(styles.line, styles.lineDraft)}
-      />
-    )}
-  </svg>
-);
+      ))}
+      {draftPath === null ? null : (
+        <path d={draftPath} {...stylex.props(styles.line, styles.lineDraft)} />
+      )}
+    </svg>
+  );
+};
 
-/** A card on the canvas: its step, how it stands, and what the format can't hold of it. */
+/** A card on the canvas: its step, how it stands, and why the workflow leaves it out. */
 const Card = ({
   card,
   step,
   chosen,
+  carried,
   live,
   flaw,
   note,
-  onChoose,
   onHover,
 }: {
-  card: Placed;
+  card: BoardCard;
   step: StageStep;
   chosen: boolean;
+  carried: boolean;
   live: boolean;
   flaw: Flaw | undefined;
-  /** What it does when it fails, when that isn't a lane of its own. */
+  /** What it does when it fails, when that isn't a line of its own. */
   note: string | undefined;
-  onChoose: () => void;
   onHover: (id: string | null) => void;
 }) => {
   const { t } = useLingui();
+  const flawWords: Record<Flaw, string> = {
+    loose: t`Not joined`,
+    merge: t`Two lines lead in`,
+    loop: t`Loops back`,
+  };
   let badge: ReactNode = null;
   if (flaw !== undefined) {
     badge = (
-      <Badge size="sm" style={styles.flaw} variant="warning">
-        {flaw === "loose" ? t`Not joined` : t`Only at the end`}
+      <Badge
+        size="sm"
+        style={styles.flaw}
+        variant={flaw === "loose" ? "secondary" : "warning"}
+      >
+        {flawWords[flaw]}
       </Badge>
     );
   } else if (note !== undefined) {
@@ -732,7 +832,6 @@ const Card = ({
     <button
       aria-pressed={chosen}
       data-build-card={card.id}
-      onClick={onChoose}
       onPointerEnter={() => {
         onHover(card.id);
       }}
@@ -743,9 +842,10 @@ const Card = ({
       {...stylex.props(
         styles.card,
         place.box(CARD_W, CARD_H),
-        card.chain !== undefined && styles.cardLoose,
+        flaw === "loose" && styles.cardLoose,
         live && styles.cardLive,
         chosen && styles.cardChosen,
+        carried && styles.cardCarried,
         place.at(card.x, card.y)
       )}
     >
@@ -756,26 +856,33 @@ const Card = ({
 };
 
 /** What a card says as it stands: a Wait by its kind, an End by where it is, and what it does when it fails. */
-const useCardWords = (drawing: Drawing, view: (offer: string) => StageStep) => {
+const useCardWords = (
+  drawing: Drawing,
+  board: Board,
+  view: (offer: string) => StageStep
+) => {
   const { t } = useLingui();
   /** A card's step as it stands: a Wait by its kind, an End by where it is. */
-  const viewOf = (card: Placed): StageStep => {
+  const viewOf = (card: BoardCard): StageStep => {
     const step = view(card.offer);
-    const node = findNode(drawing, card.id);
-    if (node?.offer === "wait" && node.wait === "event") {
+    if (card.offer === "wait" && card.wait === "event") {
       return {
         ...step,
         subtitle: t`Wait · Until something happens, at most 2 days`,
       };
     }
-    if (node?.offer === "end" && spotOf(drawing, node.id)?.list !== MAIN) {
+    if (
+      card.offer === "end" &&
+      findNode(drawing, card.id) !== null &&
+      spotOf(drawing, card.id)?.list !== MAIN
+    ) {
       return { ...step, subtitle: t`End · Stops and says why` };
     }
     return step;
   };
-  /** What a card does when it fails, said on it, when that isn't a lane. */
-  const noteOf = (card: Placed): string | undefined => {
-    const fails = findNode(drawing, card.id)?.fails;
+  /** What a card does when it fails, said on it, when that isn't a line. */
+  const noteOf = (card: BoardCard): string | undefined => {
+    const fails = cardOf(board, card.id)?.fails;
     if (fails === "retry") {
       return t`Tries again`;
     }
@@ -785,28 +892,14 @@ const useCardWords = (drawing: Drawing, view: (offer: string) => StageStep) => {
   return { viewOf, noteOf };
 };
 
-/** A chosen step and where it stands, for its settings; none while a card is carried. */
-const settingsOf = (
-  layout: Layout,
-  drawing: Drawing,
-  chosen: string | null,
-  carrying: boolean
-): { card: Placed; node: BuildNode } | null => {
-  const card = carrying
-    ? undefined
-    : layout.cards.find((each) => each.id === chosen);
-  const node = chosen === null ? null : findNode(drawing, chosen);
-  return card === undefined || node === null ? null : { card, node };
-};
-
-/** Where the settings panel's start stands: right of the card, or left when a card or slot is there. */
-const sideOf = (layout: Layout, card: Placed): number => {
+/** Where the settings panel's start stands: right of the card, or left when another card is there. */
+const sideOf = (cards: BoardCard[], card: BoardCard): number => {
   const right = card.x + CARD_W / 2 + SETTINGS_GAP;
   const left = card.x - CARD_W / 2 - SETTINGS_GAP - SETTINGS_W;
   const taken = (start: number) =>
-    [...layout.cards, ...layout.slots].some(
+    cards.some(
       (each) =>
-        each !== card &&
+        each.id !== card.id &&
         each.x + CARD_W / 2 > start &&
         each.x - CARD_W / 2 < start + SETTINGS_W &&
         each.y + CARD_H > card.y &&
@@ -818,27 +911,25 @@ const sideOf = (layout: Layout, card: Placed): number => {
 /** A chosen step's settings beside its card: a Wait's kind, and what a step does when it fails. */
 const Settings = ({
   card,
-  layout,
-  node,
+  cards,
   onWait,
   onFails,
 }: {
-  card: Placed;
-  layout: Layout;
-  node: BuildNode;
+  card: BoardCard;
+  cards: BoardCard[];
   onWait: (wait: WaitKind) => void;
   onFails: (fails: Fails | undefined) => void;
 }) => {
   const { t } = useLingui();
-  const waits = node.offer === "wait";
-  const fails = failing.has(node.offer);
+  const waits = card.offer === "wait";
+  const fails = failing.has(card.offer);
   if (!waits && !fails) {
     return null;
   }
   return (
     <div
       data-build-settings=""
-      {...stylex.props(styles.settings, place.at(sideOf(layout, card), card.y))}
+      {...stylex.props(styles.settings, place.at(sideOf(cards, card), card.y))}
     >
       {waits ? (
         <div {...stylex.props(styles.setting)}>
@@ -849,7 +940,7 @@ const Settings = ({
             }}
             orientation="vertical"
             size="sm"
-            value={[node.wait ?? "time"]}
+            value={[card.wait ?? "time"]}
           >
             <ToggleGroupItem value="time">{t`For a time`}</ToggleGroupItem>
             <ToggleGroupItem value="event">
@@ -872,7 +963,7 @@ const Settings = ({
             }}
             orientation="vertical"
             size="sm"
-            value={[node.fails ?? "stop"]}
+            value={[card.fails ?? "stop"]}
           >
             <ToggleGroupItem value="stop">{t`Stop`}</ToggleGroupItem>
             <ToggleGroupItem value="retry">{t`Try again`}</ToggleGroupItem>
@@ -887,13 +978,174 @@ const Settings = ({
   );
 };
 
+const sides: Side[] = ["top", "right", "bottom", "left"];
+
+/** The side of a card nearest `[x, y]`, for a line let go near or on it, or null. */
+const snapFor = (
+  board: Board,
+  from: string,
+  x: number,
+  y: number
+): { card: string; side: Side } | null => {
+  let best: { card: string; side: Side } | null = null;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const card of board.cards) {
+    if (card.id === from || card.id === TRIGGER) {
+      continue;
+    }
+    const inside =
+      Math.abs(x - card.x) <= CARD_W / 2 && y >= card.y && y <= card.y + CARD_H;
+    for (const side of sides) {
+      const [px, py] = sidePoint(card, side);
+      const here = Math.hypot(px - x, py - y);
+      if ((inside || here < PULL) && here < distance) {
+        best = { card: card.id, side };
+        distance = here;
+      }
+    }
+  }
+  return best;
+};
+
+/** A value snapped to the grid. */
+const snapped = (value: number) => Math.round(value / GRID) * GRID;
+
+/** The board as drawn: a carried card where the pointer holds it. */
+const shownOf = (board: Board, hold: Hold | null): Board =>
+  hold === null || hold.at === null
+    ? board
+    : moveCard(
+        board,
+        hold.id,
+        snapped(hold.at[0] - hold.dx),
+        snapped(hold.at[1] - hold.dy)
+      );
+
+/** The ports on the cards' sides: where each line leaves and meets a card, and every side's
+ * middle of the card `near` (hovered) or, while a line is drawn (`near` "*"), of every card. */
+const endsOf = (board: Board, near: string | null): End[] => {
+  const starts = startsOf(board);
+  const ends = new Map<string, End>();
+  const put = (card: BoardCard, side: Side, along: number, joined: boolean) => {
+    const [x, y] = sidePoint(card, side, along);
+    const id = `${card.id}:${side}:${String(along)}`;
+    if (ends.get(id)?.joined !== true) {
+      ends.set(id, { id, x, y, side, step: card.id, dark: false, joined });
+    }
+  };
+  for (const link of board.links) {
+    const from = cardOf(board, link.from);
+    const to = cardOf(board, link.to);
+    if (from !== undefined && to !== undefined) {
+      put(from, link.fromSide, starts.get(link.id) ?? 0, true);
+      put(to, link.toSide, 0, true);
+    }
+  }
+  for (const card of board.cards) {
+    if (near === "*" || near === card.id) {
+      for (const side of sides) {
+        put(card, side, 0, false);
+      }
+    }
+  }
+  return [...ends.values()];
+};
+
+/** A line drawn from the grip `grip` names ("card:side"), by the card's first free way, or null. */
+const draftFrom = (board: Board, grip: string): Draft | null => {
+  const [id = "", side = ""] = grip.split(":");
+  const card = cardOf(board, id);
+  const out = card === undefined ? null : freeOut(board, card);
+  const way = sides.find((each) => each === side);
+  if (card === undefined || out === null || way === undefined) {
+    return null;
+  }
+  const start = sidePoint(card, way);
+  return { from: id, out, side: way, start, at: start, snap: null };
+};
+
+/** Each line's name by its start: an If's Yes and No (a press turns them), a For each's items, when it fails. */
+const WayNames = ({ drawn }: { drawn: Drawn[] }) => {
+  const wayName = useWayNames();
+  return drawn.map(({ link, name: [x, y] }) => {
+    const name = wayName(link.out);
+    if (name === null) {
+      return null;
+    }
+    const swaps = link.out === "yes" || link.out === "no";
+    // Placed by a span of its own: a Damsko part takes layout styles only, never a place
+    // worked out from the drawing.
+    return (
+      <span
+        data-build-swap={swaps ? link.id : undefined}
+        key={link.id}
+        {...stylex.props(
+          styles.label,
+          swaps && styles.labelSwap,
+          place.at(x, y)
+        )}
+      >
+        <Badge size="sm" variant="secondary">
+          {name}
+        </Badge>
+      </span>
+    );
+  });
+};
+
+/** Where a line may start: a grip on each side of each card with a way out. */
+const Grips = ({
+  board,
+  onHover,
+}: {
+  board: Board;
+  onHover: (id: string) => void;
+}) =>
+  board.cards
+    .filter((card) => outsOf(card).length > 0)
+    .flatMap((card) =>
+      sides.map((side) => {
+        const [x, y] = sidePoint(card, side);
+        return (
+          <span
+            aria-hidden="true"
+            data-build-grip={`${card.id}:${side}`}
+            key={`${card.id}:${side}`}
+            onPointerEnter={() => {
+              onHover(card.id);
+            }}
+            {...stylex.props(styles.out, place.at(x, y))}
+          />
+        );
+      })
+    );
+
+/** The card a run is on, if one runs. */
+const liveOf = (run: Run, order: string[]): string | null =>
+  run === null || run === "done" ? null : (order[run.at] ?? null);
+
+/** The chosen line and the chosen card, by their IDs. */
+const chosenOf = (choice: Choice) => ({
+  chosenLine: choice !== null && "line" in choice ? choice.line : null,
+  chosenCard: choice !== null && "card" in choice ? choice.card : null,
+});
+
+/** The port a line being drawn snaps to, by its ID. */
+const snappingOf = (draft: Draft | null): string | null =>
+  draft?.snap === undefined || draft.snap === null
+    ? null
+    : `${draft.snap.card}:${draft.snap.side}`;
+
+/** The slot under the flow's end, where a pressed step goes. */
+const slotOf = (tail: ReturnType<typeof tailOf>) =>
+  tail === null ? null : { x: tail.card.x, y: tail.card.y + CARD_H + GAP };
+
 /** The build canvas: a trigger, the steps a person adds, and the lines between them. */
 export const BuildCanvas = () => {
   const { t } = useLingui();
   const offers = useOffers();
-  const laneName = useLaneNames();
   const history = useHistory();
-  const { drawing, commit } = history;
+  const { board, commit } = history;
   const [choice, setChoice] = useState<Choice>(null);
   const [mode, setMode] = useState("select");
   const [zoom, setZoom] = useState(1);
@@ -902,14 +1154,12 @@ export const BuildCanvas = () => {
   const [openThread, setOpenThread] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [carry, setCarry] = useState<Carry | null>(null);
-  // The card a carry lifted from the drawing, if it is one.
-  const [lifted, setLifted] = useState<string | null>(null);
-  const [target, setTarget] = useState<Spot | null>(null);
+  const [hold, setHold] = useState<Hold | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
-  // Where the next step from the panel goes, when a slot or a port asked.
-  const [askedAt, setAskedAt] = useState<Spot | null>(null);
+  const [askedAt, setAskedAt] = useState<Asked | null>(null);
   const [chat, setChat] = useState(false);
+  const { drawing, flaws } = treeOf(board);
   const order = runOrder(drawing);
   const [run, setRun] = useRun(order.length);
   const world = useRef<HTMLDivElement | null>(null);
@@ -921,18 +1171,15 @@ export const BuildCanvas = () => {
 
   const view = (offer: string): StageStep =>
     offers.get(offer) ?? { id: offer, title: offer, subtitle: "" };
-  const { viewOf, noteOf } = useCardWords(drawing, view);
-  // What is drawn: the drawing without a lifted card, with the slot a carry is over.
-  const base = lifted === null ? drawing : without(drawing, lifted);
-  const shown =
-    carry !== null && target !== null
-      ? insert(base, target, { id: SLOT, offer: SLOT })
-      : base;
-  const layout = layoutOf(shown);
-  const flaws = flawsOf(drawing);
-  const live = run === null || run === "done" ? null : (order[run.at] ?? null);
+  const { viewOf, noteOf } = useCardWords(drawing, board, view);
+  // What is drawn: the board with a carried card where the pointer holds it.
+  const shown = shownOf(board, hold);
+  const drawn = drawnOf(shown);
+  const live = liveOf(run, order);
+  const bottom = Math.max(...shown.cards.map((card) => card.y + CARD_H));
+  const tail = tailOf(board);
 
-  const inWorld = (x: number, y: number): [number, number] => {
+  const inWorld = (x: number, y: number): Point => {
     const box = world.current?.getBoundingClientRect();
     if (box === undefined) {
       return [x, y];
@@ -940,15 +1187,27 @@ export const BuildCanvas = () => {
     return [(x - box.left) / zoom, (y - box.top) / zoom];
   };
 
-  /** A new step of `offer` put at `spot`, or the trigger changed. */
-  const add = (offer: string, spot: Spot) => {
+  /** A new card of `offer` at `[x, y]`, joined from `from` when a way asked for it. */
+  const add = (offer: string, x: number, y: number, from: Asked | null) => {
     if (triggerOffers.has(offer)) {
-      commit({ ...drawing, trigger: offer });
+      commit(setTrigger(board, offer));
       return;
     }
-    const [next, node] = nodeOf(drawing, offer);
-    commit(insert(next, spot, node));
-    setChoice({ card: node.id });
+    const [next, card] = addCard(board, offer, snapped(x), snapped(y));
+    const source = from === null ? undefined : cardOf(next, from.from);
+    commit(
+      from === null || source === undefined
+        ? next
+        : join(
+            next,
+            from.from,
+            from.out,
+            from.side,
+            card.id,
+            facing(source, card)
+          )
+    );
+    setChoice({ card: card.id });
   };
 
   const tools: Tools = {
@@ -965,7 +1224,7 @@ export const BuildCanvas = () => {
       const fit =
         box === undefined
           ? 1
-          : Math.min(1, (box.height - 200) / Math.max(1, layout.height - 160));
+          : Math.min(1, (box.height - 200) / Math.max(1, bottom - 160));
       setZoom(Math.max(0.4, Math.round(fit * 10) / 10));
       setPan([0, 0]);
     },
@@ -986,27 +1245,22 @@ export const BuildCanvas = () => {
       setPaletteOpen((now) => !now);
     },
     handleLayout: () => {
+      commit(tidy(board));
       setPan([0, 0]);
     },
   };
   useKeys(true, tools);
 
-  /** The chosen card or line, deleted: a line lifts the step it led into out, beside the flow. */
+  /** The chosen card or line, deleted. */
   const remove = () => {
     if (choice === null) {
       return;
     }
-    if ("card" in choice) {
-      if (choice.card !== "trigger") {
-        commit(without(drawing, choice.card));
-      }
-    } else {
-      const line = layout.lines.find((each) => each.id === choice.line);
-      const card = layout.cards.find((each) => each.id === line?.to);
-      if (line?.to !== undefined && card !== undefined) {
-        commit(loosen(drawing, line.to, card.x + ASIDE, card.y));
-      }
-    }
+    commit(
+      "card" in choice
+        ? removeCard(board, choice.card)
+        : removeLink(board, choice.line)
+    );
     setChoice(null);
   };
 
@@ -1050,67 +1304,36 @@ export const BuildCanvas = () => {
     };
   });
 
-  /** Where a carried step would go now: the slot it is over, held while the pointer stays near it. */
-  const spotFor = (x: number, y: number): Spot | null => {
-    const node = lifted === null ? null : findNode(drawing, lifted);
-    const slot = layout.cards.find((card) => card.id === SLOT);
-    if (
-      target !== null &&
-      slot !== undefined &&
-      Math.hypot(slot.x - x, slot.y + CARD_H / 2 - y) < PULL * 1.4
-    ) {
-      return target;
-    }
-    const spots = spotsOf(layoutOf(base)).filter(
-      (each) => node === null || fits(node, each.spot)
-    );
-    return nearest(spots, x, y, PULL)?.spot ?? null;
-  };
-
-  /** The top a line drawn from `port` snaps to near `[x, y]`: a card that may go where the port leads. */
-  const snapFor = (port: Port, x: number, y: number): Port | null => {
-    const tops = layout.ports.filter((each) => {
-      const node = each.side === "top" ? findNode(drawing, each.step) : null;
-      return (
-        node !== null &&
-        node.id !== port.step &&
-        port.spot !== undefined &&
-        fits(node, port.spot)
-      );
-    });
-    return nearest(tops, x, y, PULL);
-  };
-
   const handleMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const [x, y] = inWorld(event.clientX, event.clientY);
     const pressed = press.current;
     if (
       pressed !== null &&
-      carry === null &&
+      hold === null &&
       Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > SLOP
     ) {
-      const node = findNode(drawing, pressed.id);
-      if (node !== null) {
-        setLifted(node.id);
-        setCarry({
-          step: view(node.offer),
-          x: event.clientX,
-          y: event.clientY,
-          pointer: event.pointerId,
-        });
+      const card = cardOf(board, pressed.id);
+      if (card !== undefined) {
+        const [px, py] = inWorld(pressed.x, pressed.y);
+        setHold({ id: card.id, dx: px - card.x, dy: py - card.y, at: [x, y] });
       }
       press.current = null;
       return;
     }
+    if (hold !== null) {
+      setHold({ ...hold, at: [x, y] });
+      return;
+    }
     if (carry !== null) {
-      const trigger = triggerOffers.has(carry.step.id);
-      const spot = trigger ? null : spotFor(x, y);
-      setTarget(spot);
       setCarry({ ...carry, x: event.clientX, y: event.clientY });
       return;
     }
     if (draft !== null) {
-      setDraft({ ...draft, at: [x, y], snap: snapFor(draft.port, x, y) });
+      setDraft({
+        ...draft,
+        at: [x, y],
+        snap: snapFor(board, draft.from, x, y),
+      });
       return;
     }
     if (grab.current !== null) {
@@ -1123,67 +1346,49 @@ export const BuildCanvas = () => {
   const handleUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     press.current = null;
     grab.current = null;
+    if (hold !== null) {
+      // A card stays where it is let go.
+      if (shown !== board) {
+        commit(shown);
+      }
+      setHold(null);
+      return;
+    }
     if (carry !== null) {
       const overPanel =
         event.target instanceof Element &&
         event.target.closest("[data-build-palette]") !== null;
       const [x, y] = inWorld(event.clientX, event.clientY);
       if (!overPanel) {
-        if (lifted !== null) {
-          if (target === null) {
-            const axis = nearest(
-              axesOf(layoutOf(base)).map((each) => ({ x: each, y })),
-              x,
-              y,
-              PULL
-            );
-            commit(
-              loosen(
-                drawing,
-                lifted,
-                axis?.x ?? x,
-                Math.round((y - CARD_H / 2) / 8) * 8
-              )
-            );
-          } else {
-            commit(move(drawing, lifted, target));
-          }
-        } else if (triggerOffers.has(carry.step.id)) {
-          commit({ ...drawing, trigger: carry.step.id });
-        } else {
-          const [next, node] = nodeOf(drawing, carry.step.id);
-          if (target === null) {
-            const axis = nearest(
-              axesOf(layout).map((each) => ({ x: each, y })),
-              x,
-              y,
-              PULL
-            );
-            commit(
-              drop(
-                next,
-                node,
-                axis?.x ?? x,
-                Math.round((y - CARD_H / 2) / 8) * 8
-              )
-            );
-          } else {
-            commit(insert(next, target, node));
-          }
-          setChoice({ card: node.id });
-        }
+        // Let go on the canvas, joined to nothing.
+        add(carry.step.id, x, y - CARD_H / 2, null);
       }
       setCarry(null);
-      setLifted(null);
-      setTarget(null);
       return;
     }
     if (draft !== null) {
-      if (draft.snap !== null && draft.port.spot !== undefined) {
-        commit(move(drawing, draft.snap.step, draft.port.spot));
-      } else if (draft.port.spot !== undefined) {
-        setAskedAt(draft.port.spot);
+      const [x, y] = draft.at;
+      if (draft.snap === null) {
+        // Let go on the open canvas: the panel offers the step to put there.
+        setAskedAt({
+          from: draft.from,
+          out: draft.out,
+          side: draft.side,
+          x,
+          y,
+        });
         setPaletteOpen(true);
+      } else {
+        commit(
+          join(
+            board,
+            draft.from,
+            draft.out,
+            draft.side,
+            draft.snap.card,
+            draft.snap.side
+          )
+        );
       }
       setDraft(null);
     }
@@ -1193,14 +1398,17 @@ export const BuildCanvas = () => {
     if (!(event.target instanceof Element) || mode === "comment") {
       return;
     }
-    const out = event.target.closest<HTMLElement>("[data-build-out]");
-    if (out !== null && mode === "select") {
-      const port = layout.ports.find(
-        (each) => each.id === out.dataset.buildOut
-      );
-      if (port !== undefined) {
+    const swap = event.target.closest<HTMLElement>("[data-build-swap]");
+    if (swap !== null && mode === "select") {
+      commit(swapWay(board, swap.dataset.buildSwap ?? ""));
+      return;
+    }
+    const grip = event.target.closest<HTMLElement>("[data-build-grip]");
+    if (grip !== null && mode === "select") {
+      const next = draftFrom(board, grip.dataset.buildGrip ?? "");
+      if (next !== null) {
         event.currentTarget.setPointerCapture(event.pointerId);
-        setDraft({ port, at: [port.x, port.y], snap: null });
+        setDraft(next);
       }
       return;
     }
@@ -1210,10 +1418,8 @@ export const BuildCanvas = () => {
       setChoice({ card: id });
       // A chosen step's settings need the room the Steps panel takes.
       setPaletteOpen(false);
-      if (id !== "trigger") {
-        press.current = { id, x: event.clientX, y: event.clientY };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }
+      press.current = { id, x: event.clientX, y: event.clientY };
+      event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
     const line = event.target.closest<SVGElement>("[data-build-line]");
@@ -1232,6 +1438,23 @@ export const BuildCanvas = () => {
     }
   };
 
+  /** Where a pressed step goes: where a line asked, under the flow's end, or under everything. */
+  const pressedAt = (): [number, number, Asked | null] => {
+    if (askedAt !== null) {
+      return [askedAt.x, askedAt.y, askedAt];
+    }
+    if (tail !== null) {
+      const { x } = tail.card;
+      const y = tail.card.y + CARD_H + GAP;
+      return [
+        x,
+        y,
+        { from: tail.card.id, out: tail.out, side: "bottom", x, y },
+      ];
+    }
+    return [AXIS_X, bottom + GAP, null];
+  };
+
   const showPalette = paletteOpen;
   const paletteActs: PaletteProps = {
     handleClose: () => {
@@ -1239,11 +1462,11 @@ export const BuildCanvas = () => {
       setAskedAt(null);
     },
     handleCarry: (next) => {
-      setLifted(null);
       setCarry(next);
     },
     handleAdd: (step) => {
-      add(step.id, askedAt ?? { list: MAIN, index: drawing.steps.length });
+      const [x, y, from] = pressedAt();
+      add(step.id, x, y, from);
       setAskedAt(null);
     },
     handleAsk: () => {
@@ -1253,18 +1476,13 @@ export const BuildCanvas = () => {
     },
   };
 
-  const chosenLine = choice !== null && "line" in choice ? choice.line : null;
-  const chosenCard = choice !== null && "card" in choice ? choice.card : null;
-  const settingsFor = settingsOf(layout, drawing, chosenCard, carry !== null);
-  const ends: End[] = layout.ports.map((port) => ({
-    id: port.id,
-    x: port.x,
-    y: port.y,
-    side: port.side,
-    step: port.step,
-    dark: false,
-    joined: port.joined,
-  }));
+  const { chosenLine, chosenCard } = chosenOf(choice);
+  const settingsFor =
+    hold === null && chosenCard !== null
+      ? cardOf(board, chosenCard)
+      : undefined;
+  const snapping = snappingOf(draft);
+  const slot = hold === null ? slotOf(tail) : null;
   return (
     <div {...stylex.props(styles.page)}>
       <div
@@ -1283,32 +1501,22 @@ export const BuildCanvas = () => {
           ref={world}
           {...stylex.props(
             styles.world,
-            place.world(zoom, pan[0], pan[1], Math.max(layout.height, 1600)),
+            place.world(zoom, pan[0], pan[1], Math.max(bottom + 400, 1600)),
             place.aside(showPalette)
           )}
         >
-          <Lines chosen={chosenLine} draft={draft} layout={layout} />
-          {layout.labels.map((label) => (
-            // Placed by a span of its own: a Damsko part takes layout styles only, never a place
-            // worked out from the drawing.
-            <span
-              key={label.id}
-              {...stylex.props(
-                styles.label,
-                place.at(label.x + 12, label.y - 10)
-              )}
-            >
-              <Badge size="sm" variant="secondary">
-                {laneName(label.offer, label.lane)}
-              </Badge>
-            </span>
-          ))}
-          {layout.slots.map((slot) => (
+          <Lines
+            board={shown}
+            chosen={chosenLine}
+            draft={draft}
+            drawn={drawn}
+          />
+          <WayNames drawn={drawn} />
+          {slot === null ? null : (
             <button
-              data-build-slot={slot.id}
-              key={slot.id}
+              data-build-slot="tail"
               onClick={() => {
-                setAskedAt(slot.spot);
+                setAskedAt(null);
                 setPaletteOpen(true);
               }}
               type="button"
@@ -1324,53 +1532,31 @@ export const BuildCanvas = () => {
                 {t`Add a step`}
               </span>
             </button>
+          )}
+          {shown.cards.map((card) => (
+            <Card
+              card={card}
+              carried={hold?.id === card.id}
+              chosen={chosenCard === card.id}
+              flaw={flaws.get(card.id)}
+              key={card.id}
+              live={live === card.id}
+              note={noteOf(card)}
+              onHover={setHovered}
+              step={viewOf(card)}
+            />
           ))}
-          {layout.cards.map((card) => {
-            if (card.offer === SLOT) {
-              return (
-                <span
-                  aria-hidden="true"
-                  data-build-slot="carry"
-                  key={card.id}
-                  {...stylex.props(
-                    styles.slot,
-                    styles.slotChosen,
-                    place.box(CARD_W, CARD_H),
-                    place.at(card.x, card.y)
-                  )}
-                />
-              );
-            }
-            return (
-              <Card
-                card={card}
-                chosen={chosenCard === card.id}
-                flaw={flaws.get(card.id)}
-                key={card.id}
-                live={live === card.id}
-                note={noteOf(card)}
-                onChoose={() => {
-                  setChoice({ card: card.id });
-                  // A chosen step's settings need the room the Steps panel takes.
-                  setPaletteOpen(false);
-                }}
-                onHover={setHovered}
-                step={viewOf(card)}
-              />
-            );
-          })}
-          {settingsFor === null ? null : (
+          {settingsFor === undefined ? null : (
             <Settings
-              card={settingsFor.card}
-              layout={layout}
-              node={settingsFor.node}
+              card={settingsFor}
+              cards={board.cards}
               onFails={(fails) => {
-                commit(setFails(drawing, settingsFor.node.id, fails));
+                commit(setFails(board, settingsFor.id, fails));
               }}
               onWait={(wait) => {
                 commit(
-                  changeNode(drawing, settingsFor.node.id, (node) => ({
-                    ...node,
+                  changeCard(board, settingsFor.id, (card) => ({
+                    ...card,
                     wait,
                   }))
                 );
@@ -1378,21 +1564,14 @@ export const BuildCanvas = () => {
             />
           )}
           <Ends
-            ends={ends}
-            hovered={hovered}
+            ends={endsOf(shown, draft === null ? hovered : "*")}
+            hovered={draft === null ? hovered : null}
             kind="port"
-            snapping={draft?.snap?.id ?? null}
+            snapping={snapping === null ? null : `${snapping}:0`}
           />
-          {layout.ports
-            .filter((port) => port.spot !== undefined)
-            .map((port) => (
-              <span
-                aria-hidden="true"
-                data-build-out={port.id}
-                key={port.id}
-                {...stylex.props(styles.out, place.at(port.x, port.y))}
-              />
-            ))}
+          {hold === null && draft === null ? (
+            <Grips board={shown} onHover={setHovered} />
+          ) : null}
           <CommentLayer
             me="Sanne de Wit"
             onOpenChange={setOpenThread}
@@ -1411,9 +1590,10 @@ export const BuildCanvas = () => {
           drawing={drawing}
           history={history}
           onFresh={() => {
-            commit(freshDrawing());
+            commit(freshBoard());
             setChoice(null);
           }}
+          onTidy={tools.handleLayout}
         />
         <CommentsCorner onOpen={setOpenThread} threads={threads} />
         {showPalette ? (

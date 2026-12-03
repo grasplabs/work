@@ -11962,6 +11962,10 @@ msgstr "Looks a person up by name or email."
 msgid "Looks things up online."
 msgstr "Looks things up online."
 
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Loops back"
+msgstr "Loops back"
+
 #: src/agents/setup/words.ts
 msgid "Low"
 msgstr "Low"
@@ -14432,10 +14436,6 @@ msgstr "Only admins can change teams."
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
-
-#: src/workflows/canvas/build-canvas.tsx
-msgid "Only at the end"
-msgstr "Only at the end"
 
 #: src/interview/destination.tsx
 msgid "Only counted anonymously"
@@ -21455,6 +21455,10 @@ msgstr "Ticket"
 msgid "Ticket triage"
 msgstr "Ticket triage"
 
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Tidy up"
+msgstr "Tidy up"
+
 #: src/agents/agent-wakes.tsx
 #: src/agents/setup/schedule-step.tsx
 msgid "Time"
@@ -21859,6 +21863,10 @@ msgstr "Twenty minutes each, easily. About fifteen a week."
 msgctxt "inbox item kind: two sources disagree"
 msgid "Two answers"
 msgstr "Two answers"
+
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Two lines lead in"
+msgstr "Two lines lead in"
 
 #: src/activity/audit-log.tsx
 #: src/apps/field-editor.tsx
