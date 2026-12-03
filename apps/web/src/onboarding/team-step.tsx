@@ -52,6 +52,13 @@ const styles = stylex.create({
       [wide]: "calc((100% - min(68rem, calc(100vw - 4rem))) / 2)",
     },
   },
+  // The plan and Grasp's note over it, one column: beside the message, never pushed under it.
+  side: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space[4],
+    minWidth: 0,
+  },
   // Copy on the end edge of the message's foot, where the hand goes on.
   foot: { display: "flex", justifyContent: "flex-end" },
 });
@@ -220,27 +227,32 @@ export const TeamStep = ({
           }
           value={message}
         />
-        {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
-        {view.agreed ? null : (
-          <Text color="muted" size="sm">
-            {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
-          </Text>
-        )}
-        {planned ? (
-          <SendPlanForm
-            choice={choice}
-            onChange={choose}
-            onWrong={(field, now) => {
-              setWrong((before) => ({ ...before, [field]: now }));
-            }}
-            summary={
-              <output aria-live="polite">
-                <Text as="span">{next}</Text>
-              </output>
-            }
-            teams={teams}
-            today={today}
-          />
+        {/* The plan's column: Grasp's note over the plan, so the plan stays beside the message. */}
+        {planned || !view.agreed ? (
+          <div {...stylex.props(styles.side)}>
+            {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
+            {view.agreed ? null : (
+              <Text color="muted" size="sm">
+                {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
+              </Text>
+            )}
+            {planned ? (
+              <SendPlanForm
+                choice={choice}
+                onChange={choose}
+                onWrong={(field, now) => {
+                  setWrong((before) => ({ ...before, [field]: now }));
+                }}
+                summary={
+                  <output aria-live="polite">
+                    <Text as="span">{next}</Text>
+                  </output>
+                }
+                teams={teams}
+                today={today}
+              />
+            ) : null}
+          </div>
         ) : null}
         <TopError>{failure}</TopError>
       </div>
