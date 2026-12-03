@@ -46,6 +46,7 @@ const release = (
   },
   assets: {},
   modelFiles: [],
+  coreConfigShape: 1,
 });
 
 describe("moving a deployment between releases", () => {

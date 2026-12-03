@@ -187,6 +187,13 @@ export const settingsErrorCodes = [
   "nothing_deployed",
   /** Another runner (provisioning, a deploy) has the client. */
   "client_busy",
+  /**
+   * The release it runs reads an older shape of the config than the admin
+   * writes (deployment-config.ts `coreConfigShape`): it couldn't parse it.
+   */
+  "release_older_than_config",
+  /** The release it runs reads a newer shape of the config than the admin writes. */
+  "admin_older_than_release",
   /** Secrets Store has no `CLIENT_KEY` to fingerprint a sign-in's admins, or seal a secret, with. */
   "store_secret_missing",
   /** A secret to seal isn't one: empty, with spaces in it, or too long. */
