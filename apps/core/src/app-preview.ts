@@ -530,11 +530,14 @@ export class AppPreview extends CoreObject {
    * A page of the person the request names follows the App's draft
    * (draft-followers.ts): core's Worker's socket, once core checked they
    * build the App (drafts-rpc.ts). What it hears is brought up to the
-   * draft (`#resume`).
+   * draft (`#resume`), unless a pass pauses to build it again
+   * (`#buildsAgain`), which tells every page how it ended.
    */
   override fetch(request: Request): Response {
     const followed = this.#followers.follow(request);
-    this.ctx.waitUntil(this.#resume());
+    if (this.#landed === undefined) {
+      this.ctx.waitUntil(this.#resume());
+    }
     return followed;
   }
 

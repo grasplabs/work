@@ -3662,6 +3662,47 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ pushed: "page.build_slow", builds: 4 });
   });
 
+  it("builds a stopped build again once for every page, another page following in its pause hearing how it ended", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const first = await followBuilds(builder, app);
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
+    const builds = await withPageCompilesStopped(async () => {
+      const stopped = await writeDraftNow(builder, app, {
+        "src/routes/index.tsx": deskSaying("Stopped"),
+      });
+      // In the pause before it is built again, another page follows.
+      const second = await followBuilds(builder, app);
+      const told = failedWith(await second.at(stopped));
+      await first.release();
+      await second.release();
+      await vi.waitFor(async () => {
+        await expect(
+          runInDurableObject(
+            previewOf(app),
+            (_instance, state) => state.getWebSockets().length
+          )
+        ).resolves.toBe(0);
+      });
+      // Settled, nobody following: one more build, built once.
+      await previewOf(app).prepare();
+      return {
+        told,
+        count: linesOf(logged, {
+          event: "preview.prepare",
+          outcome: "unchecked",
+          appId: app,
+        }),
+      };
+    });
+
+    // The write's build and three more, then the one asked for.
+    expect(builds).toStrictEqual({ told: "page.build_slow", count: 5 });
+  });
+
   it("answers a write whose build stopped at a limit once that build ended, never waiting out the pauses before it is built again", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
