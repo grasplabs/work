@@ -6,7 +6,6 @@ import { z } from "zod";
 import {
   acceptWatcher,
   closeWatcher,
-  makeRoom,
   personWatcherSchema,
   sendFrame,
   setWatcherState,
@@ -40,13 +39,18 @@ import {
 //   told, so each write is told once. A telling a read already saw only
 //   reads the query again, whose answer is the same and pushes nothing
 //   (query-subscriptions.ts `#publish`).
+// - A table a query read is dropped or renamed while its socket is down:
+//   as core opens it again, a table it read that the store no longer
+//   holds is told, and the query read again.
 // - Pages gone without a word fill the object: a socket whose Worker is
 //   gone is closed by the runtime; this object holds each person to
-//   `querySubscriptionLimits.perPerson` sockets, their oldest let go of,
-//   and the store to `storeMaxWatches`, past which a page's watch is
-//   refused for core to try again later, with nothing let go of for it.
-// - Accepting costs what the object holds: a socket is read back only
-//   among its person's (by tag), and a write's only among its tables'.
+//   `querySubscriptionLimits.perPerson` sockets and the store to
+//   `storeMaxWatches`, past either of which a page's watch is refused for
+//   core to try again later, and nothing is let go of for it (letting a
+//   person's oldest go would have their tabs displace each other's
+//   queries for ever).
+// - Accepting costs what the object holds: it counts sockets by tag, and
+//   a write reads back only its tables' sockets.
 // - Telling leaks data: a telling carries table names only, to core,
 //   which reads the query again as its person before anything reaches a
 //   page.
@@ -109,15 +113,17 @@ const movedPast = (
   });
 
 /**
- * Tells `socket`, which carries `state`, of the tables `generations` moved
- * past its read, if any, and takes them as told.
+ * Tells `socket`, which carries `state`, of `tables`, if any: those a
+ * write moved past its read (`movedPast`), or, as it is accepted, those
+ * the store no longer holds. Takes the generations of `generations` as
+ * told.
  */
-const tellIfMoved = (
+const tell = (
   socket: WebSocket,
   state: z.infer<typeof storeWatcherSchema>,
+  tables: readonly string[],
   generations: Readonly<Record<string, number>>
 ): void => {
-  const tables = movedPast(state.readSet, generations);
   if (tables.length === 0) {
     return;
   }
@@ -134,8 +140,9 @@ const tellIfMoved = (
  * the tables its address names at those generations (`storeWatchUrl`),
  * and tells it at once of any that `current` (the store's generations now,
  * read with nothing awaited since; it throws for another store) moved
- * past. Answers the upgrade, or a 400 for a request that isn't one or
- * another store's, or a 429 at the store's bound.
+ * past, or no longer holds. Answers the upgrade, or a 400 for a request
+ * that isn't one or another store's, or a 429 at the person's bound or the
+ * store's.
  */
 export const acceptStoreWatch = (
   ctx: DurableObjectState,
@@ -173,17 +180,16 @@ export const acceptStoreWatch = (
   } catch {
     return new Response(null, { status: 400 });
   }
-  const theirs = watchersOf(ctx, storeWatcherSchema, principalTag(principal));
-  // A person at their own bound takes the place of their oldest, which
-  // leaves the store's count as it was; anyone else past the store's
-  // bound is refused, and lets go of nothing.
+  // Past the person's bound or the store's, the newcomer is refused and
+  // nothing is let go of for it: an established watch keeps telling, and
+  // core follows the refused query again later.
   if (
-    theirs.length < querySubscriptionLimits.perPerson &&
+    ctx.getWebSockets(principalTag(principal)).length >=
+      querySubscriptionLimits.perPerson ||
     ctx.getWebSockets().length >= storeMaxWatches
   ) {
     return new Response(null, { status: 429 });
   }
-  makeRoom(theirs, principal, querySubscriptionLimits.perPerson);
   const state = { personId: principal, readSet };
   const { socket, response } = acceptWatcher(
     ctx,
@@ -194,7 +200,17 @@ export const acceptStoreWatch = (
     ],
     principalTag(principal)
   );
-  tellIfMoved(socket, state, generations);
+  // A table it read that the store no longer holds (dropped or renamed
+  // while its socket was down) is told too: its query reads again.
+  tell(
+    socket,
+    state,
+    [
+      ...movedPast(readSet, generations),
+      ...tables.filter((table) => !Object.hasOwn(generations, table)),
+    ],
+    generations
+  );
   return response;
 };
 
@@ -212,7 +228,7 @@ export const tellStoreWatches = (
     for (const { socket, state } of watchersOf(ctx, storeWatcherSchema, tag)) {
       if (!seen.has(socket)) {
         seen.add(socket);
-        tellIfMoved(socket, state, moved);
+        tell(socket, state, movedPast(state.readSet, moved), moved);
       }
     }
   }

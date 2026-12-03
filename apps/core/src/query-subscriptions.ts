@@ -1083,11 +1083,12 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * Watches what `evaluation` read in its store (store-watches.ts): keeps
    * its socket when it read the same tables of the same store, from this
    * read should it open again, and opens one anew otherwise. A telling
-   * reads the query again; a watch the store ends for good (discarded, a
-   * newer one of the person's past their bound) lets go of the query, which
-   * the page follows again. False when the store won't take it now (core
-   * tries again later); a store that can't be reached now is opened later,
-   * from this read, and tells then what changed meanwhile.
+   * reads the query again; a watch the store ends for good (discarded)
+   * lets go of the query, which the page follows again. False when the
+   * store won't take it now (at the person's bound or its own: core tries
+   * again later, and lets go of none of the person's other queries); a
+   * store that can't be reached now is opened later, from this read, and
+   * tells then what changed meanwhile.
    */
   async #keepWatched(
     evaluation: Evaluation,

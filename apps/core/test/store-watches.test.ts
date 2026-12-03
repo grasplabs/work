@@ -4,7 +4,6 @@ import { querySubscriptionLimits } from "@grasp-os/shared/pages";
 import { evictDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { watchEnds } from "../src/socket-watchers.ts";
 import { storeMaxWatches } from "../src/store-watches.ts";
 import {
   commit,
@@ -15,7 +14,7 @@ import {
   v1,
   withCategory,
 } from "./notes-stores.ts";
-import { applied, newRecordId } from "./store-schemas.ts";
+import { applied, namedIds, newRecordId } from "./store-schemas.ts";
 import { watchStore } from "./store-watch-sockets.ts";
 
 /** The notes of v1, each read only by its owner now. */
@@ -23,6 +22,18 @@ const ownersOnly = manifestText(
   schemaManifest(
     defineSchema({
       notes: defineTable(noteFields).access({ read: "owner", write: "owner" }),
+    })
+  )
+);
+
+/** The notes of v1 under another name. */
+const memos = manifestText(
+  schemaManifest(
+    defineSchema({
+      memos: defineTable(noteFields).access({
+        read: "appMembers",
+        write: "appMembers",
+      }),
     })
   )
 );
@@ -225,65 +236,88 @@ describe("a store's live queries", { timeout: 120_000 }, () => {
     });
   });
 
-  it("refuses a watch past the store's bound, letting go of nothing for it, but still takes a person's newest in place of their oldest", async () => {
+  it("tells a reopened watch of a table it read that was renamed while its socket was down", async () => {
+    const { store } = await storeOfNotes(1);
+    const read = await generationsOf(store, ["notes"]);
+    const before = await watchStore(objectOf(store), store.id, "ada", read);
+    before.close();
+    await vi.waitFor(() => {
+      expect(before.closed).toHaveLength(1);
+    });
+
+    // The same table, by its ID, under another name.
+    const notesId = namedIds(v1).notes?.id ?? "";
+    await store.applySchema(
+      applied(memos, {
+        ids: { memos: { id: notesId, fields: { title: "title" } } },
+      })
+    );
+    const reopened = await watchStore(objectOf(store), store.id, "ada", read);
+
+    await vi.waitFor(() => {
+      expect(reopened.told).toStrictEqual([["notes"]]);
+    });
+  });
+
+  it("refuses a person's watch past their bound, letting go of none of theirs, which keep being told", async () => {
     const store = await newStore();
-    await store.applySchema(applied(v1));
+    const { schemaHash } = await store.applySchema(applied(v1));
+    const read = await generationsOf(store, ["notes"]);
+    const other = await watchStore(objectOf(store), store.id, "grace", read);
+    const theirs = await Promise.all(
+      Array.from(
+        { length: querySubscriptionLimits.perPerson },
+        async () => await watchStore(objectOf(store), store.id, "ada", read)
+      )
+    );
+
+    const refused = await watchStore(objectOf(store), store.id, "ada", read);
+    await addNote(store, schemaHash);
+
+    // Every watch was told of the write: had one been let go of, it would
+    // have closed before it was told.
+    const all = [other, ...theirs];
+    await vi.waitFor(() => {
+      expect(all.every(({ told }) => told.length === 1)).toBeTruthy();
+    });
+    expect({
+      refused: refused.status,
+      closed: all.filter(({ closed }) => closed.length > 0).length,
+    }).toStrictEqual({ refused: 429, closed: 0 });
+  });
+
+  it("refuses a watch past the store's bound, letting go of nothing for it", async () => {
+    const store = await newStore();
+    const { schemaHash } = await store.applySchema(applied(v1));
     const read = await generationsOf(store, ["notes"]);
     const people = Math.ceil(
       storeMaxWatches / querySubscriptionLimits.perPerson
     );
-    const held: Awaited<ReturnType<typeof watchStore>>[][] = [];
+    const held: Awaited<ReturnType<typeof watchStore>>[] = [];
     for (let person = 0; person < people; person += 1) {
-      // In order, one person's after the other's: each one's first is
-      // their oldest.
-      const theirs: Awaited<ReturnType<typeof watchStore>>[] = [];
-      for (let at = 0; at < querySubscriptionLimits.perPerson; at += 1) {
-        theirs.push(
-          // oxlint-disable-next-line no-await-in-loop -- see above
-          await watchStore(objectOf(store), store.id, `p${person}`, read)
-        );
-      }
-      held.push(theirs);
+      // oxlint-disable-next-line no-await-in-loop -- one person's at a time
+      const theirs = await Promise.all(
+        Array.from(
+          { length: querySubscriptionLimits.perPerson },
+          async () =>
+            await watchStore(objectOf(store), store.id, `p${person}`, read)
+        )
+      );
+      held.push(...theirs);
     }
 
     const newcomer = await watchStore(objectOf(store), store.id, "grace", read);
-    const atTheirBound = await watchStore(
-      objectOf(store),
-      store.id,
-      "p0",
-      read
-    );
+    await addNote(store, schemaHash);
 
-    await vi.waitFor(() => {
-      expect(held[0]?.[0]?.closed).toStrictEqual([watchEnds.displaced]);
-    });
+    await vi.waitFor(
+      () => {
+        expect(held.every(({ told }) => told.length === 1)).toBeTruthy();
+      },
+      { timeout: 30_000 }
+    );
     expect({
       newcomer: newcomer.status,
-      atTheirBound: atTheirBound.status,
-      closed: held.flat().filter(({ closed }) => closed.length > 0).length,
-    }).toStrictEqual({ newcomer: 429, atTheirBound: 101, closed: 1 });
-  });
-
-  it("lets go of a person's oldest watch past their bound, never another person's", async () => {
-    const store = await newStore();
-    await store.applySchema(applied(v1));
-    const read = await generationsOf(store, ["notes"]);
-    const other = await watchStore(objectOf(store), store.id, "grace", read);
-    const theirs: Awaited<ReturnType<typeof watchStore>>[] = [];
-    for (let at = 0; at < querySubscriptionLimits.perPerson; at += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- in order: the first is the oldest
-      theirs.push(await watchStore(objectOf(store), store.id, "ada", read));
-    }
-
-    const newest = await watchStore(objectOf(store), store.id, "ada", read);
-
-    await vi.waitFor(() => {
-      expect(theirs[0]?.closed).toStrictEqual([watchEnds.displaced]);
-    });
-    expect({
-      status: newest.status,
-      other: other.closed,
-      second: theirs[1]?.closed,
-    }).toStrictEqual({ status: 101, other: [], second: [] });
+      closed: held.filter(({ closed }) => closed.length > 0).length,
+    }).toStrictEqual({ newcomer: 429, closed: 0 });
   });
 });
