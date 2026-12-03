@@ -344,7 +344,8 @@ const limitRefusal = async (
  * The sign-in broker (./sign-in-broker.ts) of `stage`: its clients are the
  * map's, each with the router secret the map entry derives, and it alone
  * holds Grasp's Google and Entra apps' secrets and its signing keys, read
- * from Secrets Store when a request needs them.
+ * from Secrets Store when a request needs them: an app's secret only for
+ * the code exchange.
  */
 const brokerOf = (env: Env, stage: Stage): SignInBroker => ({
   stage,
@@ -352,14 +353,14 @@ const brokerOf = (env: Env, stage: Stage): SignInBroker => ({
     const route = await routeFor(`${label}.${clientDomain(stage)}`, env);
     return route?.secret ?? null;
   },
-  google: async () => ({
+  google: {
     clientId: env.GOOGLE_CLIENT_ID,
-    clientSecret: await env.GOOGLE_CLIENT_SECRET.get(),
-  }),
-  entra: async () => ({
+    clientSecret: async () => await env.GOOGLE_CLIENT_SECRET.get(),
+  },
+  entra: {
     clientId: env.ENTRA_CLIENT_ID,
-    clientSecret: await env.ENTRA_CLIENT_SECRET.get(),
-  }),
+    clientSecret: async () => await env.ENTRA_CLIENT_SECRET.get(),
+  },
   signingKeys: async () => await env.RELAY_SIGNING_KEY.get(),
 });
 

@@ -73,35 +73,56 @@ export const deriveClientSecret = async (
 };
 
 /**
+ * `bits` bits for one `purpose`, derived from `secret` (a string, as
+ * UTF-8, or bytes) with HKDF (SHA-256, no salt, the purpose as info):
+ * each purpose gets bits of its own, so what is derived for one never
+ * passes for another.
+ */
+export const hkdfBytes = async (
+  secret: string | Uint8Array<ArrayBuffer>,
+  purpose: string,
+  bits = 256
+): Promise<Uint8Array<ArrayBuffer>> => {
+  const material = await crypto.subtle.importKey(
+    "raw",
+    typeof secret === "string" ? encoder.encode(secret) : secret,
+    "HKDF",
+    false,
+    ["deriveBits"]
+  );
+  return new Uint8Array(
+    await crypto.subtle.deriveBits(
+      {
+        name: "HKDF",
+        hash: "SHA-256",
+        salt: new Uint8Array(),
+        info: encoder.encode(purpose),
+      },
+      material,
+      bits
+    )
+  );
+};
+
+/** An HMAC-SHA256 key's length when it is derived: SHA-256's block, as WebCrypto derives one. */
+const hmacKeyBits = 512;
+
+/**
  * An HMAC-SHA256 key for one `purpose`, derived from `secret` with HKDF
- * (SHA-256, no salt, the purpose as info): each purpose gets a key of its
- * own, so a MAC made for one never passes for another. Core derives its
- * own keys this way from its auth secret (core's src/derived-keys.ts);
- * the admin, which derives that secret, signs what it tells core with
- * one (@grasp-os/shared/platform-change).
+ * (`hkdfBytes`, a block's worth). Core derives its own keys this way
+ * from its auth secret (core's src/derived-keys.ts); the admin, which
+ * derives that secret, signs what it tells core with one
+ * (@grasp-os/shared/platform-change).
  */
 export const hkdfHmacKey = async (
   secret: string,
   purpose: string,
   usages: ("sign" | "verify")[]
-): Promise<CryptoKey> => {
-  const material = await crypto.subtle.importKey(
+): Promise<CryptoKey> =>
+  await crypto.subtle.importKey(
     "raw",
-    encoder.encode(secret),
-    "HKDF",
-    false,
-    ["deriveKey"]
-  );
-  return await crypto.subtle.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: new Uint8Array(),
-      info: encoder.encode(purpose),
-    },
-    material,
+    await hkdfBytes(secret, purpose, hmacKeyBits),
     { name: "HMAC", hash: "SHA-256" },
     false,
     usages
   );
-};

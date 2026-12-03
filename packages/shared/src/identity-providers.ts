@@ -12,12 +12,21 @@ export interface IdentityProviderEndpoints {
   jwksEndpoint: string;
 }
 
-/** Google's, for every Google account. */
-export const googleEndpoints: IdentityProviderEndpoints = {
-  issuer: "https://accounts.google.com",
-  authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
-  tokenEndpoint: "https://oauth2.googleapis.com/token",
-  jwksEndpoint: "https://www.googleapis.com/oauth2/v3/certs",
+/**
+ * Google's, for every Google account, at Google's own URLs, unless a
+ * local stand-in answers at `localOrigin`, under its `/google`.
+ */
+export const googleEndpoints = (
+  localOrigin?: string
+): IdentityProviderEndpoints => {
+  const base = localOrigin === undefined ? undefined : `${localOrigin}/google`;
+  const issuer = base ?? "https://accounts.google.com";
+  return {
+    issuer,
+    authorizationEndpoint: `${issuer}/o/oauth2/v2/auth`,
+    tokenEndpoint: `${base ?? "https://oauth2.googleapis.com"}/token`,
+    jwksEndpoint: `${base ?? "https://www.googleapis.com"}/oauth2/v3/certs`,
+  };
 };
 
 /** Where Microsoft Entra ID answers. */

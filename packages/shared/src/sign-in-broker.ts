@@ -1,3 +1,6 @@
+import { z } from "zod";
+
+import { hkdfBytes } from "./client-secrets.ts";
 import { toBase64Url } from "./encoding.ts";
 
 // The sign-in broker: on each stage's relay host (@grasp-os/shared/names,
@@ -30,7 +33,7 @@ import { toBase64Url } from "./encoding.ts";
 // token's `iss`.
 
 /** The path every broker endpoint is under, on the relay host. */
-export const brokerPath = "/oidc";
+const brokerPath = "/oidc";
 
 /** The IdP a sign-in goes through the broker to. */
 export type BrokerUpstream =
@@ -65,7 +68,7 @@ export const brokerIssuer = (
  * else (the relay's own paths forward theirs on to deployments) was
  * issued for another redirect URI, and the IdP refuses it here.
  */
-export const brokerCallbackPath = `${brokerPath}/callback`;
+const brokerCallbackPath = `${brokerPath}/callback`;
 
 /** The broker's redirect URI at the IdPs, at the relay origin `relayOrigin`. */
 export const brokerCallbackUri = (relayOrigin: string): string =>
@@ -86,35 +89,39 @@ export const brokerJwksEndpoint = (relayOrigin: string): string =>
 /** What the client secret is derived for, from a deployment's router secret. */
 const clientSecretPurpose = "grasp-os sign-in broker client secret";
 
-const encoder = new TextEncoder();
-
 /**
  * The broker's client secret of the deployment whose router secret is
- * `routerSecret`: 32 bytes of HKDF-SHA256 (no salt, its own purpose as
- * info), as base64url. The deployment derives it from its
- * `ROUTER_SECRET`, the router from the secret it derives for the
- * deployment's map entry, so it rotates with the router secret's
- * generation.
+ * `routerSecret`: 32 bytes of HKDF (`hkdfBytes`, its own purpose), as
+ * base64url. The deployment derives it from its `ROUTER_SECRET`, the
+ * router from the secret it derives for the deployment's map entry, so
+ * it rotates with the router secret's generation.
  */
 export const brokerClientSecret = async (
   routerSecret: string
-): Promise<string> => {
-  const material = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(routerSecret),
-    "HKDF",
-    false,
-    ["deriveBits"]
-  );
-  const bits = await crypto.subtle.deriveBits(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: new Uint8Array(),
-      info: encoder.encode(clientSecretPurpose),
-    },
-    material,
-    256
-  );
-  return toBase64Url(new Uint8Array(bits));
-};
+): Promise<string> =>
+  toBase64Url(await hkdfBytes(routerSecret, clientSecretPurpose));
+
+/**
+ * `RELAY_SIGNING_KEY`, the router's alone: a JSON Web Key Set of P-256
+ * private keys, each named by its RFC 7638 thumbprint. The first signs
+ * every ID token and seals every flow and code; all of them are
+ * published and open what they sealed. scripts/relay-signing-key.ts
+ * makes and rotates it.
+ */
+export const relaySigningKeySetSchema = z.object({
+  keys: z
+    .array(
+      z.object({
+        kty: z.literal("EC"),
+        crv: z.literal("P-256"),
+        alg: z.literal("ES256"),
+        kid: z.string().min(1),
+        x: z.string().min(1),
+        y: z.string().min(1),
+        d: z.string().min(1),
+      })
+    )
+    .min(1),
+});
+
+export type RelaySigningKeySet = z.infer<typeof relaySigningKeySetSchema>;

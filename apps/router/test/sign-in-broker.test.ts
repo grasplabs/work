@@ -1,4 +1,7 @@
-import { microsoftOrigin } from "@grasp-os/shared/identity-providers";
+import {
+  googleEndpoints,
+  microsoftOrigin,
+} from "@grasp-os/shared/identity-providers";
 import { authRelayHost, clientDomain } from "@grasp-os/shared/names";
 import { deriveRouterSecret } from "@grasp-os/shared/router";
 import {
@@ -10,7 +13,10 @@ import {
   brokerRedirectUri,
   brokerTokenEndpoint,
 } from "@grasp-os/shared/sign-in-broker";
-import type { BrokerUpstream } from "@grasp-os/shared/sign-in-broker";
+import type {
+  BrokerUpstream,
+  RelaySigningKeySet,
+} from "@grasp-os/shared/sign-in-broker";
 import { env } from "cloudflare:workers";
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
 import type { JSONWebKeySet } from "jose";
@@ -30,7 +36,6 @@ import {
 import { z } from "zod";
 
 import { rotate } from "../../../scripts/relay-signing-key-lib.ts";
-import type { SigningKeySet } from "../../../scripts/relay-signing-key-lib.ts";
 import { createIdp } from "../../core/test/fake-idp.ts";
 import type { Claims } from "../../core/test/fake-idp.ts";
 import worker from "../src/index.ts";
@@ -280,10 +285,10 @@ const person = {
 };
 
 /** The signing keys in the store: the set, and its id there. */
-let signingKeys: { set: SigningKeySet; id: string } | undefined;
+let signingKeys: { set: RelaySigningKeySet; id: string } | undefined;
 
 /** Puts `set` in the store as `RELAY_SIGNING_KEY`, in place of the one there. */
-const useSigningKeys = async (set: SigningKeySet): Promise<void> => {
+const useSigningKeys = async (set: RelaySigningKeySet): Promise<void> => {
   const admin = await secretAdmin(env.RELAY_SIGNING_KEY);
   if (signingKeys !== undefined) {
     await admin.delete(signingKeys.id);
@@ -292,7 +297,7 @@ const useSigningKeys = async (set: SigningKeySet): Promise<void> => {
 };
 
 describe("the sign-in broker", () => {
-  let firstKeys: SigningKeySet;
+  let firstKeys: RelaySigningKeySet;
 
   beforeAll(async () => {
     const [routerKey, googleSecret, entraSecret] = await Promise.all([
@@ -333,7 +338,7 @@ describe("the sign-in broker", () => {
   });
 
   it("signs a person in through Google for the deployment that asked, with what Google verified and nothing of the flow it started", async () => {
-    const start = await startAt("acme", { extra: { nonce: "acme-nonce" } });
+    const start = await startAt("acme");
     const { started, atIdp, back, onward } = await throughIdp(start.url, {
       ...person,
       at_hash: "google-own",
@@ -360,6 +365,8 @@ describe("the sign-in broker", () => {
       cookieEnded: back.headers.getSetCookie()[0]?.includes("Max-Age=0"),
       onward: `${onward?.origin}${onward?.pathname}`,
       state: onward?.searchParams.get("state"),
+      // The ID token's signature checked against Google's keys.
+      keysFetched: outbound.includes(googleEndpoints().jwksEndpoint),
     }).toStrictEqual({
       atIdp: "https://accounts.google.com/o/oauth2/v2/auth",
       client: apps.google.id,
@@ -371,10 +378,10 @@ describe("the sign-in broker", () => {
       cookieEnded: true,
       onward: callbackOf("acme"),
       state: start.state,
+      keysFetched: true,
     });
     expect(payload).toStrictEqual({
       ...person,
-      nonce: "acme-nonce",
       iss: brokerIssuer(relay, google),
       aud: "acme",
       iat: anyNumber,
@@ -382,7 +389,7 @@ describe("the sign-in broker", () => {
     });
   });
 
-  it("signs a person in through the deployment's own Entra tenant, naming the tenant in the issuer and passing on Entra's tenant and object ids", async () => {
+  it("signs a person in through the deployment's own Entra tenant, naming the tenant in the issuer and passing on Entra's tenant and object ids, never Google's claims", async () => {
     const claims = {
       sub: "entra-subject-1",
       tid: acmeTenant,
@@ -391,18 +398,23 @@ describe("the sign-in broker", () => {
       email: "ada@acme.test",
       name: "Ada",
     };
-    const { code, verifier } = await codeFor("acme", claims, {
-      upstream: entra,
-    });
+    const { code, verifier } = await codeFor(
+      "acme",
+      { ...claims, email_verified: true, hd: "acme.test" },
+      { upstream: entra }
+    );
     const response = await redeem("acme", code, {
       verifier,
       redirectUri: callbackOf("acme", "microsoft"),
     });
 
     const { payload } = await verified(response, "acme", entra);
-    expect(payload).toMatchObject({
+    expect(payload).toStrictEqual({
       ...claims,
       iss: `${relay}/oidc/microsoft/${acmeTenant}`,
+      aud: "acme",
+      iat: anyNumber,
+      exp: anyNumber,
     });
   });
 
@@ -411,6 +423,7 @@ describe("the sign-in broker", () => {
       "another tenant than the one the deployment asked for",
       { iss: `${microsoftOrigin}/${otherTenant}/v2.0`, tid: otherTenant },
     ],
+    ["the right issuer but another tenant's id", { tid: otherTenant }],
     ["another nonce than the broker's", { nonce: "someone-elses" }],
     ["another audience than Grasp's app", { aud: "another-app" }],
   ])("signs nobody in with an ID token from %s", async (_case, forged) => {
@@ -500,7 +513,10 @@ describe("the sign-in broker", () => {
       brokerRedirectUri(`https://acme.${clientDomain("staging")}`, "google"),
     ],
     ["plain http", callbackOf("acme").replace("https:", "http:")],
-    ["another port", callbackOf("acme").replace(".app/", ".app:8443/")],
+    [
+      "another port",
+      Object.assign(new URL(callbackOf("acme")), { port: "8443" }).href,
+    ],
     ["another path", `${originOf("acme")}/api/auth/elsewhere`],
     ["a query added", `${callbackOf("acme")}?next=${originOf("globex")}`],
     ["a fragment added", `${callbackOf("acme")}#x`],
@@ -729,33 +745,67 @@ describe("the sign-in broker", () => {
     ]);
   });
 
-  it("keeps what an older key sealed redeemable while the key is in the set, signing with the newest, and not once it is dropped", async () => {
-    const before = await codeFor("acme", person);
-    const after = await codeFor("acme", person);
+  it("rotates its key: an added key is published and signs nothing until promoted, what the older key sealed redeems until it is dropped", async () => {
+    const [first, second, third] = await Promise.all([
+      codeFor("acme", person),
+      codeFor("acme", person),
+      codeFor("acme", person),
+    ]);
     const added = await rotate("add", firstKeys);
+    await useSigningKeys(added);
+    const addedKeys = await brokerKeys();
+    const whileAdded = await verified(
+      await redeem("acme", first.code, { verifier: first.verifier }),
+      "acme",
+      google
+    );
     const promoted = await rotate("promote", added);
     await useSigningKeys(promoted);
-    const { keys: publishedKeys } = await brokerKeys();
-    const published = publishedKeys.map(({ kid }) => kid);
-    const redeemed = await verified(
-      await redeem("acme", before.code, { verifier: before.verifier }),
+    const whilePromoted = await verified(
+      await redeem("acme", second.code, { verifier: second.verifier }),
       "acme",
       google
     );
     await useSigningKeys(await rotate("drop", promoted));
-    const dropped = await redeem("acme", after.code, {
-      verifier: after.verifier,
+    const dropped = await redeem("acme", third.code, {
+      verifier: third.verifier,
     });
+    const [oldKey, newKey] = added.keys.map(({ kid }) => kid);
 
     expect({
-      published,
-      signedWith: redeemed.kid,
+      published: addedKeys.keys.map(({ kid }) => kid),
+      signedWhileAdded: whileAdded.kid,
+      signedWhilePromoted: whilePromoted.kid,
       dropped: await refusalOf(dropped),
     }).toStrictEqual({
-      published: promoted.keys.map(({ kid }) => kid),
-      signedWith: promoted.keys[0]?.kid,
+      published: [oldKey, newKey],
+      signedWhileAdded: oldKey,
+      signedWhilePromoted: newKey,
       dropped: { status: 400, error: "invalid_grant" },
     });
+  });
+
+  it("keeps a flow started since in another tab when an older one comes back, and signs that one in", async () => {
+    // Two tabs of one browser start: the second's flow replaces the
+    // first's in the browser's one cookie.
+    const tabA = await startAt("acme");
+    const tabB = await startAt("acme");
+    const startedA = await send(tabA.url.href);
+    const startedB = await send(tabB.url.href);
+    const cookie = cookiesOf(startedB);
+    const backA = await send(
+      idp.authorize(locationOf(startedA) ?? tabA.url, person).href,
+      { headers: { cookie } }
+    );
+    const backB = await send(
+      idp.authorize(locationOf(startedB) ?? tabB.url, person).href,
+      { headers: { cookie } }
+    );
+
+    expect({
+      a: [backA.status, backA.headers.getSetCookie()],
+      b: locationOf(backB)?.searchParams.has("code"),
+    }).toStrictEqual({ a: [400, []], b: true });
   });
 
   it("counts a browser's starts and returns against the sign-in limit, and never a deployment's own calls", async () => {

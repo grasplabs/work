@@ -1,3 +1,4 @@
+import { hkdfBytes } from "@grasp-os/shared/client-secrets";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import { readAtMost } from "@grasp-os/shared/http";
 import {
@@ -12,13 +13,15 @@ import type { Stage } from "@grasp-os/shared/names";
 import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
 import { newClientIdSchema } from "@grasp-os/shared/router";
 import {
-  brokerCallbackPath,
+  brokerAuthorizationEndpoint,
   brokerCallbackUri,
   brokerClientSecret,
   brokerIssuer,
-  brokerPath,
+  brokerJwksEndpoint,
   brokerRedirectUri,
+  brokerTokenEndpoint,
   providerPattern,
+  relaySigningKeySetSchema,
 } from "@grasp-os/shared/sign-in-broker";
 import type { BrokerUpstream } from "@grasp-os/shared/sign-in-broker";
 import { EncryptJWT, SignJWT, importJWK, jwtDecrypt } from "jose";
@@ -52,15 +55,17 @@ import { relayHeaders, relayPage } from "./relay-pages.ts";
 //   clear; nothing of a code, a claim or a secret is logged.
 //
 // Codes are stateless: sealed, a minute long, bound to their client, its
-// redirect URI and its PKCE challenge. Redeeming one twice takes that
-// client's secret and verifier, which only its own deployment has, and
-// whose Better Auth spends its state on the first callback; so a code is
-// not kept to refuse a second redemption.
+// redirect URI and its PKCE challenge, and not kept to refuse a second
+// redemption. What keeps anyone else from redeeming one in its minute is
+// the client secret and the PKCE verifier together, which only that
+// client's own deployment has; that deployment could redeem it twice,
+// and gains nothing it didn't have.
 
 /** One of Grasp's OAuth apps, as the IdP registered it. */
 export interface UpstreamApp {
   clientId: string;
-  clientSecret: string;
+  /** Read only for the code exchange, the one call that needs it. */
+  clientSecret: () => Promise<string>;
 }
 
 /** What the broker works with. */
@@ -73,10 +78,10 @@ export interface SignInBroker {
    */
   routerSecretOf: (label: string) => Promise<string | null>;
   /** Grasp's Google app. */
-  google: () => Promise<UpstreamApp>;
+  google: UpstreamApp;
   /** Grasp's multi-tenant Entra app. */
-  entra: () => Promise<UpstreamApp>;
-  /** The signing keys, as `RELAY_SIGNING_KEY` holds them (`signingKeySetSchema`). */
+  entra: UpstreamApp;
+  /** The signing keys, as `RELAY_SIGNING_KEY` holds them (`relaySigningKeySetSchema`). */
   signingKeys: () => Promise<string>;
 }
 
@@ -91,27 +96,38 @@ export type BrokerEndpoint =
 const tenantPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
-const entraPrefix = `${brokerPath}/microsoft/`;
-const authorizeSuffix = "/authorize";
+/** The path of `url`, an absolute URL one of the shared builders made. */
+const pathOf = (url: string): string => new URL(url).pathname;
 
-/** The broker endpoint `url` asks for, if any. */
+/** The broker endpoint `url` asks for, if any, by the shared builders' paths. */
 export const brokerEndpointOf = (url: URL): BrokerEndpoint | undefined => {
-  const { pathname } = url;
-  if (pathname === brokerCallbackPath) {
+  const { origin, pathname } = url;
+  if (pathname === pathOf(brokerCallbackUri(origin))) {
     return { kind: "callback" };
   }
-  if (pathname === `${brokerPath}/token`) {
+  if (pathname === pathOf(brokerTokenEndpoint(origin))) {
     return { kind: "token" };
   }
-  if (pathname === `${brokerPath}/jwks`) {
+  if (pathname === pathOf(brokerJwksEndpoint(origin))) {
     return { kind: "jwks" };
   }
-  if (pathname === `${brokerPath}/google${authorizeSuffix}`) {
-    return { kind: "authorize", upstream: { kind: "google" } };
+  const google: BrokerUpstream = { kind: "google" };
+  if (
+    pathname ===
+    pathOf(brokerAuthorizationEndpoint(brokerIssuer(origin, google)))
+  ) {
+    return { kind: "authorize", upstream: google };
   }
+  // Entra's path with the tenant marked, split around it.
+  const marker = "00000000-0000-0000-0000-000000000000";
+  const [before = "", after = ""] = pathOf(
+    brokerAuthorizationEndpoint(
+      brokerIssuer(origin, { kind: "microsoft", tenantId: marker })
+    )
+  ).split(marker);
   const tenantId =
-    pathname.startsWith(entraPrefix) && pathname.endsWith(authorizeSuffix)
-      ? pathname.slice(entraPrefix.length, -authorizeSuffix.length)
+    pathname.startsWith(before) && pathname.endsWith(after)
+      ? pathname.slice(before.length, pathname.length - after.length)
       : "";
   return tenantPattern.test(tenantId)
     ? { kind: "authorize", upstream: { kind: "microsoft", tenantId } }
@@ -130,10 +146,10 @@ const idTokenLifetimeS = 5 * 60;
 /** The longest token request the broker reads. */
 const maxTokenRequestBytes = 8192;
 
-/** The longest state, nonce or login hint a client may pass through: Better Auth's state is 32. */
+/** The longest state or login hint a client may pass through: Better Auth's state is 32. */
 const maxPassedLength = 256;
 
-/** A state, nonce or login hint as a client may pass it: printable ASCII. */
+/** A state or login hint as a client may pass it: printable ASCII. */
 const passedPattern = /^[!-~]+$/u;
 
 /** An S256 PKCE challenge: SHA-256, as unpadded base64url. */
@@ -149,46 +165,18 @@ const upstreamStatePattern = /^[A-Za-z0-9_-]{43}$/u;
 const errorCodePattern = /^[a-z_]{1,64}$/u;
 
 /**
- * The claims of an IdP's ID token a deployment gets, as the IdP verified
- * them: who the person is, their address and whether it is verified, and
- * the tenant facts core's checks read (Google's `hd`; Entra's `tid`, `oid`
- * and `acct`). The IdP's own protocol claims stay with the broker.
+ * The claims of an IdP's ID token a deployment gets, as that IdP verified
+ * them, by IdP: who the person is, and the facts core checks for that IdP
+ * alone. Google's `email_verified` and `hd`; Entra's `tid`, `oid` and
+ * `acct`, never `email_verified`, which Entra doesn't vouch for. The
+ * IdPs' own protocol claims stay with the broker.
  */
-const passedClaims = [
-  "sub",
-  "email",
-  "email_verified",
-  "name",
-  "picture",
-  "hd",
-  "tid",
-  "oid",
-  "acct",
-] as const;
-
-/**
- * `RELAY_SIGNING_KEY`: a JSON Web Key Set of P-256 private keys. The first
- * signs every ID token and seals every flow and code; all of them are
- * published and open what they sealed, so a key is rotated in by adding
- * it last, waiting out the JWKS's caching, then moving it first, and out
- * by dropping it once nothing it signed or sealed can still be in use
- * (`idTokenLifetimeS`, and `flowLifetimeS` for what it sealed).
- */
-const signingKeySetSchema = z.object({
-  keys: z
-    .array(
-      z.object({
-        kty: z.literal("EC"),
-        crv: z.literal("P-256"),
-        alg: z.literal("ES256"),
-        kid: z.string().min(1),
-        x: z.string().min(1),
-        y: z.string().min(1),
-        d: z.string().min(1),
-      })
-    )
-    .min(1),
-});
+const passedClaims: Readonly<
+  Record<BrokerUpstream["kind"], readonly string[]>
+> = {
+  google: ["sub", "email", "email_verified", "name", "picture", "hd"],
+  microsoft: ["sub", "email", "name", "tid", "oid", "acct"],
+};
 
 /** What a key seals: a flow at the IdP (in a cookie), or a code. */
 type SealPurpose = "flow" | "code";
@@ -208,40 +196,19 @@ interface KeySet {
   signer: CryptoKey;
 }
 
-const encoder = new TextEncoder();
-
 /**
- * The key `d` (a private key's scalar) seals `purpose` with: HKDF-SHA256
- * of it, the purpose as info. Each purpose gets a key of its own, so a
- * flow never opens as a code.
+ * The key `d` (a private key's scalar) seals `purpose` with (`hkdfBytes`).
+ * Each purpose gets a key of its own, so a flow never opens as a code.
  */
 const sealKeyOf = async (
   d: string,
   purpose: SealPurpose
-): Promise<Uint8Array<ArrayBuffer>> => {
-  const material = await crypto.subtle.importKey(
-    "raw",
-    fromBase64Url(d),
-    "HKDF",
-    false,
-    ["deriveBits"]
-  );
-  const bits = await crypto.subtle.deriveBits(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: new Uint8Array(),
-      info: encoder.encode(`grasp-os sign-in broker ${purpose}`),
-    },
-    material,
-    256
-  );
-  return new Uint8Array(bits);
-};
+): Promise<Uint8Array<ArrayBuffer>> =>
+  await hkdfBytes(fromBase64Url(d), `grasp-os sign-in broker ${purpose}`);
 
 /** The key set `raw` holds; throws for one that doesn't parse. */
 const parseKeySet = async (raw: string): Promise<KeySet> => {
-  const { keys } = signingKeySetSchema.parse(JSON.parse(raw));
+  const { keys } = relaySigningKeySetSchema.parse(JSON.parse(raw));
   const ready = await Promise.all(
     keys.map(async ({ kty, crv, alg, kid, x, y, d }): Promise<BrokerKey> => ({
       kid,
@@ -334,7 +301,6 @@ const flowSchema = z.object({
   redirectUri: z.string(),
   state: z.string(),
   challenge: z.string(),
-  nonce: z.string().optional(),
   upstream: upstreamSchema,
   upstreamState: z.string(),
   verifier: z.string(),
@@ -348,7 +314,6 @@ const codeSchema = z.object({
   redirectUri: z.string(),
   challenge: z.string(),
   issuer: z.string(),
-  nonce: z.string().optional(),
   claims: z.record(z.string(), z.unknown()),
 });
 
@@ -375,7 +340,7 @@ const cookieOf = (request: Request, name: string): string | undefined => {
 /** The IdP's endpoints for `upstream`. */
 const endpointsOf = (upstream: BrokerUpstream): IdentityProviderEndpoints =>
   upstream.kind === "google"
-    ? googleEndpoints
+    ? googleEndpoints()
     : entraEndpoints(microsoftOrigin, upstream.tenantId);
 
 /** The IdP as oauth4webapi takes it. */
@@ -391,11 +356,8 @@ const authorizationServerOf = (
   };
 };
 
-const appOf = async (
-  broker: SignInBroker,
-  upstream: BrokerUpstream
-): Promise<UpstreamApp> =>
-  upstream.kind === "google" ? await broker.google() : await broker.entra();
+const appOf = (broker: SignInBroker, upstream: BrokerUpstream): UpstreamApp =>
+  upstream.kind === "google" ? broker.google : broker.entra;
 
 /** `name`'s value in `params` when it is there exactly once. */
 const oneOf = (params: URLSearchParams, name: string): string | undefined => {
@@ -472,7 +434,6 @@ const authorize = async (
     return relayPage(url, "unknownClient");
   }
   const state = passedOf(params, "state");
-  const nonce = passedOf(params, "nonce");
   const loginHint = passedOf(params, "login_hint");
   const challenge = oneOf(params, "code_challenge");
   if (
@@ -483,7 +444,6 @@ const authorize = async (
     challenge === undefined ||
     !challengePattern.test(challenge) ||
     typeof state !== "string" ||
-    nonce === undefined ||
     loginHint === undefined
   ) {
     log.info("router.broker_refused", { host, reason: "bad_request" });
@@ -491,10 +451,8 @@ const authorize = async (
   }
   const now = Date.now();
   let keys: KeySet;
-  let app: UpstreamApp;
   try {
     keys = await keySetOf(broker);
-    app = await appOf(broker, upstream);
   } catch {
     log.error("router.broker_unconfigured", { host });
     return relayPage(url, "unavailable");
@@ -507,7 +465,6 @@ const authorize = async (
     redirectUri,
     state,
     challenge,
-    ...(nonce === null ? {} : { nonce }),
     upstream,
     upstreamState,
     verifier,
@@ -516,7 +473,7 @@ const authorize = async (
   const sealed = await seal(keys, "flow", flow, now, flowLifetimeS);
   const target = new URL(endpointsOf(upstream).authorizationEndpoint);
   for (const [name, value] of Object.entries({
-    client_id: app.clientId,
+    client_id: appOf(broker, upstream).clientId,
     redirect_uri: brokerCallbackUri(oauthRelayOrigin(broker.stage)),
     response_type: "code",
     scope: "openid email profile",
@@ -534,10 +491,13 @@ const authorize = async (
   return new Response(null, { status: 302, headers });
 };
 
-/** The claims of `claims` a deployment gets (`passedClaims`). */
-const passedClaimsOf = (claims: oauth.IDToken): Record<string, unknown> =>
+/** The claims of `claims` from `upstream` a deployment gets (`passedClaims`). */
+const passedClaimsOf = (
+  upstream: BrokerUpstream,
+  claims: oauth.IDToken
+): Record<string, unknown> =>
   Object.fromEntries(
-    passedClaims.flatMap((name) => {
+    passedClaims[upstream.kind].flatMap((name) => {
       const value: unknown = claims[name];
       return typeof value === "string" ||
         typeof value === "boolean" ||
@@ -580,11 +540,18 @@ const returnFromIdp = async (
     await unseal(keys, "flow", sealed, now)
   ).data;
   const ended = flowCookie("", 0);
-  if (flow === undefined || flow.upstreamState !== upstreamState) {
+  // A flow that doesn't open (run out, or changed) is cleared. One that
+  // opens but is another flow's, started since in another tab, stays for
+  // its own return.
+  if (flow === undefined) {
     log.info("router.broker_refused", { reason: "bad_flow" });
     const page = relayPage(url, "invalid");
     page.headers.append("set-cookie", ended);
     return page;
+  }
+  if (flow.upstreamState !== upstreamState) {
+    log.info("router.broker_refused", { reason: "other_flow" });
+    return relayPage(url, "invalid");
   }
   const host = `${flow.client}.${clientDomain(broker.stage)}`;
   const back = (params: Record<string, string>): Response => {
@@ -600,7 +567,7 @@ const returnFromIdp = async (
   };
   const as = authorizationServerOf(flow.upstream);
   try {
-    const app = await appOf(broker, flow.upstream);
+    const app = appOf(broker, flow.upstream);
     const client: oauth.Client = { client_id: app.clientId };
     const returned = oauth.validateAuthResponse(
       as,
@@ -611,7 +578,7 @@ const returnFromIdp = async (
     const response = await oauth.authorizationCodeGrantRequest(
       as,
       client,
-      oauth.ClientSecretPost(app.clientSecret),
+      oauth.ClientSecretPost(await app.clientSecret()),
       returned,
       brokerCallbackUri(oauthRelayOrigin(broker.stage)),
       flow.verifier
@@ -622,9 +589,20 @@ const returnFromIdp = async (
       response,
       { expectedNonce: flow.upstreamNonce, requireIdToken: true }
     );
+    // The ID token came straight from the IdP's token endpoint over TLS,
+    // which OpenID Connect lets stand for its signature; checked against
+    // the IdP's keys all the same.
+    await oauth.validateApplicationLevelSignature(as, response);
     const claims = oauth.getValidatedIdTokenClaims(result);
     if (claims === undefined) {
       throw new Error("No ID token");
+    }
+    // The issuer already names the tenant; its own claim must agree.
+    if (
+      flow.upstream.kind === "microsoft" &&
+      claims.tid !== flow.upstream.tenantId
+    ) {
+      throw new Error("Another tenant's ID token");
     }
     const code = await seal(
       keys,
@@ -634,8 +612,7 @@ const returnFromIdp = async (
         redirectUri: flow.redirectUri,
         challenge: flow.challenge,
         issuer: brokerIssuer(oauthRelayOrigin(broker.stage), flow.upstream),
-        ...(flow.nonce === undefined ? {} : { nonce: flow.nonce }),
-        claims: passedClaimsOf(claims),
+        claims: passedClaimsOf(flow.upstream, claims),
       },
       now,
       codeLifetimeS
@@ -676,6 +653,8 @@ const tokenError = (error: string, status = 400): Response =>
   tokenAnswer({ error }, status);
 
 /** Whether `given` is `expected`, in constant time. */
+const encoder = new TextEncoder();
+
 const sameSecret = async (
   expected: string,
   given: string
@@ -703,7 +682,8 @@ const pkceMatches = async (
 /**
  * Redeems the broker's code for an ID token, for the client it was
  * issued to alone (`client_secret_post`), with the redirect URI and PKCE
- * verifier its flow started with. Not limited per address: every
+ * verifier its flow started with: anyone else with the code lacks one or
+ * the other. Not limited per address: every
  * deployment's calls come from Cloudflare's own addresses, so a limit
  * there would hold all of them back at once; a client secret is 256
  * bits, and an unknown client costs one cached map read.
@@ -773,10 +753,7 @@ const token = async (
     return tokenError("invalid_grant");
   }
   const [signer] = keys.keys;
-  const idToken = await new SignJWT({
-    ...code.claims,
-    ...(code.nonce === undefined ? {} : { nonce: code.nonce }),
-  })
+  const idToken = await new SignJWT(code.claims)
     .setProtectedHeader({ alg: "ES256", kid: signer.kid, typ: "JWT" })
     .setIssuer(code.issuer)
     .setAudience(label)

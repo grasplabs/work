@@ -1,65 +1,35 @@
 /**
- * The sign-in broker's `RELAY_SIGNING_KEY` (apps/router/src/sign-in-broker.ts):
- * a JSON Web Key Set of P-256 private keys, each named by its RFC 7638
- * thumbprint. The first signs ID tokens and seals flows and codes; the
- * router publishes every key's public half and opens what any of them
- * sealed. scripts/relay-signing-key.ts makes and rotates it; the router's
+ * Rotating the sign-in broker's `RELAY_SIGNING_KEY`
+ * (`relaySigningKeySetSchema` in @grasp-os/shared/sign-in-broker says
+ * what it holds). scripts/relay-signing-key.ts runs a step; the router's
  * tests rotate with it too, so it runs on Node and workerd alike.
  */
-import { toBase64Url } from "@grasp-os/shared/encoding";
+import type { RelaySigningKeySet } from "@grasp-os/shared/sign-in-broker";
+import { calculateJwkThumbprint, exportJWK, generateKeyPair } from "jose";
 
-/** A P-256 private key as the set keeps it. */
-export interface SigningKey {
-  kty: "EC";
-  crv: "P-256";
-  alg: "ES256";
-  kid: string;
-  x: string;
-  y: string;
-  d: string;
-}
+type SigningKey = RelaySigningKeySet["keys"][number];
 
-export interface SigningKeySet {
-  keys: SigningKey[];
-}
-
-/** A new key, named by its thumbprint (RFC 7638: SHA-256 of its required members, in order). */
+/** A new P-256 key, named by its RFC 7638 thumbprint. */
 export const newSigningKey = async (): Promise<SigningKey> => {
-  const pair = await crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" },
-    true,
-    ["sign", "verify"]
-  );
-  const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
-  const { x, y, d } = jwk;
+  const { privateKey } = await generateKeyPair("ES256", { extractable: true });
+  const { x, y, d } = await exportJWK(privateKey);
   if (x === undefined || y === undefined || d === undefined) {
     throw new Error("A P-256 private key has x, y and d");
   }
-  const thumbprint = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(JSON.stringify({ crv: "P-256", kty: "EC", x, y }))
-  );
-  return {
-    kty: "EC",
-    crv: "P-256",
-    alg: "ES256",
-    kid: toBase64Url(new Uint8Array(thumbprint)),
-    x,
-    y,
-    d,
-  };
+  const kid = await calculateJwkThumbprint({ kty: "EC", crv: "P-256", x, y });
+  return { kty: "EC", crv: "P-256", alg: "ES256", kid, x, y, d };
 };
 
 /**
  * One step of a rotation, on the set as it is now:
  * - `new`: a set of one new key, for a stage that has none.
- * - `add`: a new key appended. It is published, and signs nothing yet, so
- *   every deployment can learn it before it signs (wait out the JWKS's
- *   five minutes of caching).
- * - `promote`: the last key moved first, so it signs; the others stay
- *   published and still open what they sealed.
- * - `drop`: every key but the first gone. Do it once nothing the others
- *   signed or sealed can still be in use: ten minutes after `promote`.
+ * - `add`: a new key appended, published and signing nothing yet.
+ *   Secrets Store's new value reaches the router's isolates one by one,
+ *   so the key is published everywhere before anything is signed with it.
+ * - `promote`: the last key moved first, so it signs and seals; the
+ *   others stay published and still open what they sealed.
+ * - `drop`: every key but the first gone, once nothing the others signed
+ *   or sealed can still be in use: ten minutes after `promote`.
  */
 export type RotationStep = "new" | "add" | "promote" | "drop";
 
@@ -72,8 +42,8 @@ export const rotationSteps: readonly RotationStep[] = [
 
 export const rotate = async (
   step: RotationStep,
-  current?: SigningKeySet
-): Promise<SigningKeySet> => {
+  current?: RelaySigningKeySet
+): Promise<RelaySigningKeySet> => {
   if (step === "new") {
     return { keys: [await newSigningKey()] };
   }
