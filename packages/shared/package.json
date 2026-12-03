@@ -211,6 +211,7 @@
     "./submissions": "./src/submissions.ts",
     "./sync": "./src/sync.ts",
     "./token-bucket": "./src/token-bucket.ts",
+    "./trace-sampling": "./src/trace-sampling.ts",
     "./transcripts": "./src/transcripts.ts",
     "./unseen-shown": "./src/unseen-shown.ts",
     "./uploads": "./src/uploads.ts",
