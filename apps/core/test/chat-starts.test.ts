@@ -8,6 +8,7 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { chatStoredBytesMax } from "../src/agent-conversation.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
@@ -499,6 +500,20 @@ const alarmNow = async (someone: Person) => {
   });
 };
 
+/** `someone`'s chat `chatId` by its ref. */
+const refOf = (someone: Person, chatId: string) => ({
+  workspaceId: personalWorkspaceId(someone.userId),
+  chatId: chatIdSchema.parse(chatId),
+});
+
+/** How many runs in a row read nothing into `someone`'s search index, each waiting longer (`searchCatchUpTries`). */
+const backOffSteps = async (someone: Person) =>
+  await runInDurableObject(
+    objectOf(someone),
+    (_instance, state) =>
+      z.int().safeParse(state.storage.kv.get("searchCatchUpTries")).data ?? 0
+  );
+
 /** Where the search index of `someone`'s chat `chatId` stops (`unindexed_after`); null when it doesn't. */
 const unindexedAfter = async (someone: Person, chatId: string) =>
   await runInDurableObject(
@@ -601,10 +616,7 @@ describe("a person's search past their storage's most", () => {
     // alarm runs between its telling and its noting.
     const after = await unindexedAfter(ann, kept.id);
     await runInDurableObject(
-      chatSession(env, {
-        workspaceId: personalWorkspaceId(ann.userId),
-        chatId: chatIdSchema.parse(kept.id),
-      }),
+      chatSession(env, refOf(ann, kept.id)),
       (_instance, state) => {
         state.storage.kv.put("listedThrough", after);
       }
@@ -648,42 +660,74 @@ describe("a person's search past their storage's most", () => {
       waited: true,
       alarm: null,
     });
-  }, 60_000);
+  });
 
-  it("waits longer for a chat that can't be read, never waking the person's object back to back, and reads the others meanwhile", async () => {
+  it("stops waiting for a chat whose own object holds it no more, search then covering all there is, and reads the others", async () => {
     const ann = await person();
     await fakeProvider(says("Noted."), says("Noted."));
-    const broken = await startedChat(ann, "Broken");
+    const gone = await startedChat(ann, "Gone");
     const fine = await startedChat(ann, "Fine");
     await filled(ann);
-    await askIn(ann, broken.id, "About apricots?");
+    await askIn(ann, gone.id, "About apricots?");
     await askIn(ann, fine.id, "About bananas?");
     await roomAgain(ann);
-    // The broken chat's own object holds nothing it can read any more.
-    await chatSession(env, {
-      workspaceId: personalWorkspaceId(ann.userId),
-      chatId: chatIdSchema.parse(broken.id),
-    }).erase();
+    await chatSession(env, refOf(ann, gone.id)).erase();
 
     await alarmNow(ann);
 
-    // The chat it can read is read; then, the broken one alone left, a
-    // run reads nothing and the next waits seconds, not a moment.
+    await until(async () => {
+      await expect(covers(ann)).resolves.toBeTruthy();
+    });
+    expect({
+      fine: await foundBy(ann, "bananas"),
+      gone: await unindexedAfter(ann, gone.id),
+      alarm: await alarmIn(ann),
+    }).toStrictEqual({ fine: ["Fine"], gone: null, alarm: null });
+  });
+
+  it("waits, later each time, for a chat that can't be read for now, and reads the others meanwhile", async () => {
+    const ann = await person();
+    await fakeProvider(says("Noted."), says("Noted."));
+    const stuck = await startedChat(ann, "Stuck");
+    const fine = await startedChat(ann, "Fine");
+    await filled(ann);
+    await askIn(ann, stuck.id, "About apricots?");
+    await askIn(ann, fine.id, "About bananas?");
+    await roomAgain(ann);
+    // Its object can't read what its messages said, for now.
+    await runInDurableObject(
+      chatSession(env, refOf(ann, stuck.id)),
+      (_instance, state) => {
+        state.storage.sql.exec(
+          "ALTER TABLE pi_entries RENAME TO pi_entries_away"
+        );
+      }
+    );
+
+    await alarmNow(ann);
+
+    // The fine chat read; then a run that read nothing, which waits its
+    // first step before the next.
     await until(async () => {
       await expect(foundBy(ann, "bananas")).resolves.toStrictEqual(["Fine"]);
-      await expect(alarmIn(ann)).resolves.toBeGreaterThan(1000);
+      await expect(backOffSteps(ann)).resolves.toBeGreaterThan(0);
     });
     const left = {
-      broken: await unindexedAfter(ann, broken.id),
+      stuck: (await unindexedAfter(ann, stuck.id)) !== null,
       covers: await covers(ann),
     };
-    // Leaves no alarm behind.
+    // Put back, and no alarm left behind.
+    await runInDurableObject(
+      chatSession(env, refOf(ann, stuck.id)),
+      (_instance, state) => {
+        state.storage.sql.exec(
+          "ALTER TABLE pi_entries_away RENAME TO pi_entries"
+        );
+      }
+    );
     await runInDurableObject(objectOf(ann), async (_instance, state) => {
       await state.storage.deleteAlarm();
     });
-    expect({
-      brokenWaits: left.broken !== null,
-      covers: left.covers,
-    }).toStrictEqual({ brokenWaits: true, covers: false });
+    expect(left).toStrictEqual({ stuck: true, covers: false });
   });
 });

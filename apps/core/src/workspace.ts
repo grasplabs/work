@@ -1305,7 +1305,8 @@ export class Workspace extends CoreObject {
    * of a few chats a run (`searchCatchUpChats`), read from the chat's own
    * object from where its index stops, in turn by chat ID from where the
    * last run left off (`searchCatchUpAfterKey`), so a chat that can't be
-   * read never holds up the rest. While any wait, the alarm goes again at
+   * read never holds up the rest; one whose own object holds it no more
+   * (`agent.chat_not_found`) has nothing left to index, and waits no more. While any wait, the alarm goes again at
    * once after a run that indexed something, and later each time after
    * one that couldn't (`searchCatchUpRetryMs`). Stops as the storage
    * holds its most again, which a told message or a finished deletion
@@ -1330,6 +1331,14 @@ export class Workspace extends CoreObject {
           async (session) => await session.saidAfter(after)
         );
       } catch (error) {
+        // Gone from its own object: nothing is left of it to index.
+        if (agentErrors.codeOf(error) === "agent.chat_not_found") {
+          indexed = true;
+          if (this.#keepCaughtUp(id, after, { said: [], through: after })) {
+            this.#listChanged(id);
+          }
+          continue;
+        }
         log.warn("chat.search_catch_up_failed", {
           chatId: id,
           ...errorFields(error),
