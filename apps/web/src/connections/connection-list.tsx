@@ -45,12 +45,9 @@ import { holderName } from "../activity/pending.tsx";
 import { formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { FactRow, RowAlert, SettingsRows } from "./app/rows.tsx";
-import { ChatReads } from "./chat-reads.tsx";
 import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
-import {
-  AudienceChoice,
-  useConnectionAudiences,
-} from "./connection-audience.tsx";
+import { AudienceChoice } from "./connection-audience.tsx";
+import type { PageAudiences } from "./connection-audience.tsx";
 import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import { SectionCard } from "./section-card.tsx";
@@ -412,7 +409,7 @@ export const DisconnectDialog = ({
  * (connection-audience.tsx): one of the company's admins, on a shared
  * connection still connected. Core checks it again.
  */
-const choosesAudience = (
+export const choosesAudience = (
   connection: ListedConnection,
   identity: Identity
 ): boolean =>
@@ -567,19 +564,17 @@ export const ConnectionsAccess = ({
   integration,
   held,
   identity,
+  audiences: audiencesRead,
 }: {
   integration: Integration;
   /** Undefined for someone who can't list permissions. */
   held: Loaded<HeldPermissions> | undefined;
   identity: Identity;
+  /** The audiences, read once for the page (`useConnectionAudiences`). */
+  audiences: PageAudiences;
 }) => {
   const { t } = useLingui();
-  // Read once for every card that chooses one, never a read a card.
-  const { read: audiences, onChanged } = useConnectionAudiences(
-    integration.connections.some((connection) =>
-      choosesAudience(connection, identity)
-    )
-  );
+  const { read: audiences, onChanged } = audiencesRead;
   const holders = held?.state === "ready" ? held.data : undefined;
   const several = integration.connections.length > 1;
   return integration.connections.map((connection) => {
@@ -589,8 +584,6 @@ export const ConnectionsAccess = ({
       !canReconnect(connection, integration.offered, identity);
     const consented = connection.source === "composio";
     const chooses = choosesAudience(connection, identity);
-    // A connector's shared connection: an admin chooses for whom chats read in it.
-    const points = chooses && connection.source === "connector";
     const holding =
       holders === undefined ? [] : holdingOf(holders, connection.id);
     if (!stuck && !consented && !chooses && holding.length === 0) {
@@ -625,7 +618,6 @@ export const ConnectionsAccess = ({
             onChanged={onChanged}
           />
         ) : null}
-        {points ? <ChatReads connection={connection} label={label} /> : null}
         {holders === undefined || holding.length === 0 ? null : (
           <Holders
             appNames={holders.appNames}

@@ -229,7 +229,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   "core.stephen_reach": { company: "settings an admin changed" },
   "core.stephen_places": { company: "settings an admin changed" },
-  "core.app_tool_classes": { company: "settings an admin changed" },
   // Their own agents (`owner_id`), with those agents' documents. The
   // company's agents, and what an admin gave them, stay the company's.
   "core.agents": { erased: "workspace" },
@@ -780,7 +779,6 @@ export const reviewedPersonColumns: Readonly<
   "core.app_resource_bindings": ["approved_by", "revoked_by"],
   "core.app_test_decisions": ["decided_by", "recipients"],
   "core.app_test_runs": ["deciders", "principal"],
-  "core.app_tool_classes": ["changed_by"],
   "core.app_versions": ["author_id"],
   "core.app_webhook_deliveries": ["person_id"],
   "core.app_webhooks": ["approved_by", "created_by"],

@@ -59,6 +59,25 @@ const rowActions = async (
   await window.getByRole("combobox").press("ArrowRight");
 };
 
+/**
+ * Sets the tool named `tool` (its name in words, as the card shows it) of
+ * the person's only connection on the app page they are on to Write, in
+ * "What Grasp may do", as they would (GRA-2383): nothing of a connection
+ * is used in chats until someone chose it. A search opens its group.
+ */
+const allowWrite = async (page: Page, tool: string): Promise<void> => {
+  const search = page.getByRole("searchbox", { name: "Search tools" });
+  await search.fill(tool);
+  const choice = page.getByRole("combobox", {
+    name: `What Grasp may do: ${tool}`,
+    exact: true,
+  });
+  await choice.click();
+  await page.getByRole("option", { name: /^Write/u }).click();
+  await expect(choice).toHaveText("Write");
+  await search.fill("");
+};
+
 /** A chat on its own page, where a question asked on Chat's start goes. */
 const chatPageOf = (page: Page) => page.getByRole("main");
 
@@ -199,6 +218,11 @@ test("a person grants their Microsoft 365 to a chat, reads the event and the tas
     `DELETE FROM connections WHERE owner_user_id = ${quoted(user.userId)} AND server = 'microsoft-365'`
   );
   await connectOffice(user, account);
+  // On its page, they let the chat make the event and the task, each use
+  // waiting for their OK.
+  await page.goto("/connectors/native:microsoft");
+  await allowWrite(page, "Users events create");
+  await allowWrite(page, "Me todo lists tasks create");
   await page.goto("/");
   await page
     .getByLabel("Your question")
