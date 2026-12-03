@@ -1,5 +1,3 @@
-import { changeSchema } from "@grasp-os/shared/deployer/change";
-import type { Change } from "@grasp-os/shared/deployer/change";
 /**
  * The confirmation before a change to what Stable's organizations run
  * (src/rollout/change.ts): it reads what the change does when it opens
@@ -8,6 +6,8 @@ import type { Change } from "@grasp-os/shared/deployer/change";
  * the release compared with what runs now, its first few changes. Cancel,
  * or the change itself, under a quiet line that it's recorded and alerted.
  */
+import { changeSchema } from "@grasp-os/shared/deployer/change";
+import type { Change } from "@grasp-os/shared/deployer/change";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import type { Caution, ChangePreview } from "@grasp-os/shared/deployer/rollout";
 import {

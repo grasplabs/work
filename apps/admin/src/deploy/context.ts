@@ -158,7 +158,7 @@ const isPlatformKey = (name: SharedSecret): name is PlatformKeySecret =>
  * connect then goes without it, and a platform feature whose provider has
  * no key says it isn't configured yet, never served by another provider.
  * A deploy never waits on one; Platform's Readiness names a key the
- * features staff chose still lack (src/admin/readiness.ts).
+ * features staff chose still lack (src/deploy/readiness.ts).
  */
 const sharedSecret = async (
   env: Env,

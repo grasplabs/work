@@ -95,7 +95,7 @@ export interface Readiness {
 }
 
 /**
- * Where the admin alerts staff (src/alerts/alert.ts): mail through
+ * Where the admin alerts staff (apps/admin/src/alerts/alert.ts): mail through
  * Cloudflare's Email Sending, and a Discord channel through its webhook.
  * Defined here, beside the table that stores them, for the alerts'
  * modules alike; pages take only the type.

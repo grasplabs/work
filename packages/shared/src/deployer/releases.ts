@@ -60,6 +60,6 @@ export interface ImportFailure {
   failedAt: Date;
   /** When it's tried again. */
   nextAttemptAt: Date;
-  /** Why, in plain words, as its alert said it (src/alerts/message.ts); its last try's failure when unknown. */
+  /** Why, in plain words, as its alert said it (apps/admin/src/alerts/message.ts); its last try's failure when unknown. */
   why: string;
 }

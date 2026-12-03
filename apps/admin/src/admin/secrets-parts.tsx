@@ -1,3 +1,9 @@
+/**
+ * The shared secrets on Platform: whether the old values can be revoked at
+ * their providers, read live when staff ask (src/rollout/shared-secrets.ts).
+ * What Secrets Store holds reaches every company by itself: the reconciler
+ * deploys it, as it deploys a release.
+ */
 import type {
   RevocationCheck,
   RevocationRefusal,
@@ -9,12 +15,6 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-/**
- * The shared secrets on Platform: whether the old values can be revoked at
- * their providers, read live when staff ask (src/rollout/shared-secrets.ts).
- * What Secrets Store holds reaches every company by itself: the reconciler
- * deploys it, as it deploys a release.
- */
 import { checkRevocationFn } from "./deployer-reads.ts";
 import { PagePart } from "./page-part.tsx";
 

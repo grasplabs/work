@@ -1,3 +1,8 @@
+/**
+ * What the deployer answers of each organization it deploys: its row on
+ * the grid, its settings and what changed them, and why a settings
+ * change was refused (apps/admin/src/clients/).
+ */
 import { z } from "zod";
 
 import { staffWindowMaxMs } from "../deployment-config.ts";
@@ -10,12 +15,6 @@ import type {
 import type { ClientProgress, MaintenanceWindow } from "./rollout.ts";
 import { adminUnreachable } from "./sign-in.ts";
 import type { ClientSignInRecord } from "./sign-in.ts";
-
-/**
- * What the deployer answers of each organization it deploys: its row on
- * the grid, its settings and what changed them, and why a settings
- * change was refused (apps/admin/src/clients/).
- */
 
 /** The secrets staff may seal for a client: each the Worker secret it becomes. */
 export const sealedSecretNames = [
@@ -35,7 +34,7 @@ export interface GridRow {
   id: string;
   name: string;
   status: "provisioning" | "active" | "offboarded";
-  /** The release channel it follows (src/rollout/channels.ts). */
+  /** The release channel it follows (apps/admin/src/rollout/channels.ts). */
   channel: Channel;
   /** `<id>.<domain>`; null while the admin has no domain. */
   hostname: string | null;
@@ -43,8 +42,8 @@ export interface GridRow {
   release: string | null;
   pinnedReleaseId: string | null;
   /**
-   * Its operation's latest run (src/hosting/operation.ts): the release, how
-   * it ended, and when it last changed; null before it has one.
+   * Its operation's latest run (apps/admin/src/hosting/operation.ts): the
+   * release, how it ended, and when it last changed; null before it has one.
    */
   lastDeploy: {
     releaseId: string;
@@ -52,10 +51,10 @@ export interface GridRow {
     at: Date;
   } | null;
   /**
-   * While it's being provisioned, what waits for staff: it hasn't started
-   * (and why, `notStartedOf`; null when nothing keeps it), or it stopped
-   * (its operation failed, or its attempt ended without saying why), which
-   * the admin resumes by itself (src/hosting/reconcile.ts), or it needs a
+   * While it's being provisioned, what waits for staff: it hasn't started (and
+   * why, `notStartedOf`; null when nothing keeps it), or it stopped (its
+   * operation failed, or its attempt ended without saying why), which the admin
+   * resumes by itself (apps/admin/src/hosting/reconcile.ts), or it needs a
    * person as the admin gave up. Null while it's going, and once it's live.
    */
   setup:
@@ -66,12 +65,12 @@ export interface GridRow {
     | null;
   /**
    * Where its rollout stands: its deploy that failed and waits for staff
-   * (src/rollout/deploy.ts, `deploy.fail`), classified as the pass will
-   * treat it (`standingOf`, src/rollout/plan.ts), and how many imported
-   * releases it is behind the one it should run (its pin, or its
-   * channel's), counted from the oldest any of its Workers runs, and why
-   * why nothing new deploys on its channel, if nothing does: its
-   * rollout halted (src/rollout/scheduler.ts).
+   * (apps/admin/src/rollout/deploy.ts, `deploy.fail`), classified as the pass
+   * will treat it (`standingOf`, apps/admin/src/rollout/plan.ts), and how many
+   * imported releases it is behind the one it should run (its pin, or its
+   * channel's), counted from the oldest any of its Workers runs, and why why
+   * nothing new deploys on its channel, if nothing does: its rollout halted
+   * (apps/admin/src/rollout/scheduler.ts).
    */
   rollout: {
     failed: { releaseId: string; error: string | null } | null;
@@ -209,7 +208,7 @@ export interface ClientSetup {
   } | null;
   /** How its people sign in, as its record has it; null without one. */
   signIn: ClientSignInRecord | null;
-  /** Its own Teams bot (src/clients/teams-bot.ts); null when it has none. */
+  /** Its own Teams bot (apps/admin/src/clients/teams-bot.ts); null when it has none. */
   teamsBot: TeamsBot | null;
   /**
    * Days until its Teams bot's secret expires, read now: negative once it
@@ -223,7 +222,7 @@ export interface ClientSetup {
   staffWindow: StaffWindowSetup;
   /**
    * The secrets of its own staff sealed for it, such as its Teams bot's
-   * (src/deploy/sealed-secrets.ts): who set each and when, never the
+   * (apps/admin/src/deploy/sealed-secrets.ts): who set each and when, never the
    * value, sealed or not, so nothing of it reaches the page.
    */
   sealedSecrets: SetupSealedSecret[];
@@ -249,7 +248,7 @@ export interface ClientSetup {
   newestReleaseId: string | null;
   /** Whether the admin has older releases than those. */
   moreReleases: boolean;
-  /** The release it should run (src/rollout/desired.ts); null while its channel has none. */
+  /** The release it should run (apps/admin/src/rollout/desired.ts); null while its channel has none. */
   target: string | null;
   /**
    * Where it stands in its channel's rollout, its row as Platform shows
@@ -265,7 +264,7 @@ export interface ClientSetup {
   /** When it was read: what its times are said against (today's or another day's). */
   readAt: Date;
   /**
-   * When it takes deploys (src/rollout/windows.ts): its maintenance
+   * When it takes deploys (apps/admin/src/rollout/windows.ts): its maintenance
    * window, null for any time; whether it's open now and when it next
    * opens; and the release staff let deploy outside it, if any.
    */
@@ -287,7 +286,7 @@ export interface ClientSetup {
      */
     secretsBehind: boolean;
   };
-  /** Its last deploy by the rollout pass (src/rollout/scheduler.ts); null before any. */
+  /** Its last deploy by the rollout pass (apps/admin/src/rollout/scheduler.ts); null before any. */
   deploy: {
     releaseId: string;
     status: (typeof deployStatuses)[number];
@@ -297,7 +296,7 @@ export interface ClientSetup {
   /**
    * Everything the audit log keeps of it, the newest first: staff's
    * changes and its provisioning and deploys, the latest
-   * `historyLimit` (src/clients/queries.ts).
+   * `historyLimit` (apps/admin/src/clients/queries.ts).
    */
   history: HistoryEntry[];
 }

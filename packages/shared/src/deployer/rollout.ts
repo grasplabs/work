@@ -1,10 +1,10 @@
-import { z } from "zod";
-
 /**
  * What the deployer answers of releases moving through the channels:
  * each channel's progress, an organization's drift and a change's
  * preview, and why a rollout change was refused (apps/admin/src/rollout/).
  */
+import { z } from "zod";
+
 import { isTimeZone } from "../workflows.ts";
 import type { Change } from "./change.ts";
 import type { Channel } from "./channel-ids.ts";
@@ -72,7 +72,7 @@ export interface ChangePreview {
   /**
    * For a move of a channel: whom it leaves out for now (waiting for
    * their window, set aside, failed) and how long a deploy usually takes
-   * (src/rollout/progress.ts, `moveEstimate`); null otherwise.
+   * (apps/admin/src/rollout/progress.ts, `moveEstimate`); null otherwise.
    */
   estimate: MoveEstimate | null;
 }
@@ -146,7 +146,7 @@ export const steps = ["start", ...operationPhases] as const;
 /**
  * Every step a run takes the client for, by its ordinal less one
  * (`ordinalOf`): its steps, then the restore after them. What the status
- * screens name a deploy's step by (src/rollout/progress.ts).
+ * screens name a deploy's step by (apps/admin/src/rollout/progress.ts).
  */
 export const runSteps = [...steps, "restore"] as const;
 
@@ -160,7 +160,7 @@ export interface Rollout {
   status: "running" | "halted" | "done";
 }
 
-/** A deploy's step, as the status screens name it: its run's (src/rollout/org-rollout.ts). */
+/** A deploy's step, as the status screens name it: its run's (apps/admin/src/rollout/org-rollout.ts). */
 export type DeployStep = RunStep;
 
 /** One client of a channel, as its progress shows it. */
@@ -178,7 +178,7 @@ export interface ClientProgress {
   place: number | null;
   /** Whether it waits for its halted rollout to resume: nothing starts it until then. */
   held: boolean;
-  /** The step its deploy is at (`runSteps`, src/rollout/org-rollout.ts), while it deploys; else null. */
+  /** The step its deploy is at (`runSteps`, apps/admin/src/rollout/org-rollout.ts), while it deploys; else null. */
   step: DeployStep | null;
   /** When its deploy started, while it deploys; else null. */
   since: Date | null;

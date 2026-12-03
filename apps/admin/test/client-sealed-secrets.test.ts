@@ -1,7 +1,3 @@
-import { env } from "cloudflare:workers";
-import { and, asc, eq, sql } from "drizzle-orm";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-
 /**
  * A client's Teams bot secret and Slack app secrets, sealed in the admin.
  * Written from how they could leak or land in the wrong place first:
@@ -10,6 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
  * Worker or to the wrong one of its own, pasted into the wrong field, or
  * deployed without the one staff set.
  */
+import { env } from "cloudflare:workers";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
 import {
   fetchPlatform,
   fetchClientGrid,

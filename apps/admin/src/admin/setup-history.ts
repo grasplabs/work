@@ -1,10 +1,10 @@
-import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
-import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 /**
  * What the admin's audit log keeps of a client, in sentences staff read:
  * what staff did by hand and what the admin did by itself. Its Setup's
  * History and its overview's recent activity both say it this way.
  */
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import type {
   HistoryEntry,
   SealedSecretName,

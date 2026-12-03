@@ -1,4 +1,3 @@
-import type { ProvisioningView } from "@grasp-os/shared/deployer/hosting";
 /**
  * A client's own Grasp as the admin runs it, read for the admin's Setup
  * section (src/admin/setup.tsx): its provisioning, its account and what
@@ -8,6 +7,7 @@ import type { ProvisioningView } from "@grasp-os/shared/deployer/hosting";
  * admin itself recorded in D1, read with the client pages' own queries
  * where they have one; nothing here asks its account or its core.
  */
+import type { ProvisioningView } from "@grasp-os/shared/deployer/hosting";
 import "@tanstack/react-start/server-only";
 import type {
   ClientSetup,

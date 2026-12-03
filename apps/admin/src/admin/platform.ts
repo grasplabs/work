@@ -1,7 +1,3 @@
-import type {
-  AttentionReason,
-  NotStarted,
-} from "@grasp-os/shared/deployer/hosting";
 /**
  * Every company on the Platform page as a model: what needs a look and
  * how each stands, the ones that need a look first. Pure: it works from
@@ -9,6 +5,10 @@ import type {
  * Where each stands against its channel is the channels' own
  * (src/rollout/progress.ts).
  */
+import type {
+  AttentionReason,
+  NotStarted,
+} from "@grasp-os/shared/deployer/hosting";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 
 import type { LiveStatus } from "../clients/org-live.ts";

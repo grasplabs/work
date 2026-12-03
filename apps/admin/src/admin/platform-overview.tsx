@@ -1,4 +1,3 @@
-import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 /**
  * Platform's overview, composed as the product composes a page: four
  * figures that say at a glance how every organization's own Grasp stands
@@ -10,6 +9,7 @@ import { channelWords } from "@grasp-os/shared/deployer/channel-words";
  * admin recorded and what each account answers live: names and counts,
  * no person and nothing anyone wrote.
  */
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import type {
   PlatformData,

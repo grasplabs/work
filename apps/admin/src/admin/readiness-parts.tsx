@@ -1,5 +1,5 @@
 /**
- * Platform's Readiness (src/admin/readiness.ts): a figure that says at a
+ * Platform's Readiness (src/deploy/readiness.ts): a figure that says at a
  * glance whether anything stops onboarding, the lines that aren't ready
  * while one isn't, and the one-line banner across the frame while a
  * required line isn't ready.

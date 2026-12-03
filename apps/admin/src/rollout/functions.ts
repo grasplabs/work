@@ -1,3 +1,9 @@
+/**
+ * The channels' server functions, behind the Access check every request
+ * passes (src/access.ts). The changes act as the verified staff member the
+ * request comes from, and answer a refusal as its code
+ * (`RolloutErrorCode`), which the page words; anything else fails.
+ */
 import type {
   ClientDrift,
   RolloutErrorCode,
@@ -5,12 +11,6 @@ import type {
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 
-/**
- * The channels' server functions, behind the Access check every request
- * passes (src/access.ts). The changes act as the verified staff member the
- * request comes from, and answer a refusal as its code
- * (`RolloutErrorCode`), which the page words; anything else fails.
- */
 import {
   channelSchema,
   deployOutsideWindow,

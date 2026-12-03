@@ -1,15 +1,15 @@
-import type { Readiness } from "@grasp-os/shared/deployer/platform";
-import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
-import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
-
 /**
- * Platform's Readiness (src/admin/readiness.ts), through the admin's
+ * Platform's Readiness (src/deploy/readiness.ts), through the admin's
  * entry, written from how onboarding fails when nobody looked first: a
  * stage or domain misset, no shared destination, no release, a
  * secret missing from Secrets Store, a deployer token that can't reach the
  * namespace.
  */
+import type { Readiness } from "@grasp-os/shared/deployer/platform";
+import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+
 import { fetchReadiness } from "../src/admin/deployer-reads.ts";
 import { releases } from "../src/db/schema.ts";
 import { deployerCheckFailure } from "../src/deploy/readiness.ts";

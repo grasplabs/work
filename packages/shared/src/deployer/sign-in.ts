@@ -1,11 +1,11 @@
+/**
+ * How a client's people sign in, as its record keeps it, and the one check of
+ * it the new-client form, the server functions and every deploy make
+ * (apps/admin/src/deploy/core-config.ts derives core's config from it). Plain
+ * data and checks, so the admin's pages load it without any of the deploy.
+ */
 import { z } from "zod";
 
-/**
- * How a client's people sign in, as its record keeps it, and the one check
- * of it the new-client form, the server functions and every deploy make
- * (src/deploy/core-config.ts derives core's config from it). Plain data
- * and checks, so the admin's pages load it without any of the deploy.
- */
 import { signInConfigSchema, unreachableAdmins } from "../deployment-config.ts";
 
 const { domains, admins } = signInConfigSchema.shape;
