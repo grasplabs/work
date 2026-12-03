@@ -180,16 +180,17 @@ export const durableObjectCodeUpdate = {
  * given, 30, 60 or 90 s). A tab on staging used 131 ms of CPU per 153 s
  * of connection, so the default 30 s ends its connection after about ten
  * hours of being open; 90 s gives about 29, a whole day's tab with a fifth
- * to spare. Past it the page connects again by itself (apps/web
- * core-connection.ts), as after any dropped connection. The cap is the
+ * to spare. That was a mostly idle tab: a busy one (its App frames share
+ * the socket) reaches the cap sooner. Past it the page connects again by
+ * itself (apps/web core-connection.ts), as after any dropped connection. The cap is the
  * Worker's, for every invocation of core and every event of its Durable
  * Objects: what one runaway or hostile request can burn goes from 30 s to
  * 90 s of CPU, $0.0018 at $0.02 a million CPU ms. What a person can make
  * core run is bounded far below it where it runs: App code, builds and
  * code runs in isolates of their own with their own CPU limits
  * (`platformLimits`), and an App's page requests by their rate
- * (`pageLimits.requests`). Connect keeps
- * Cloudflare's default 30 s: none of its invocations lives long.
+ * (`pageLimits.requests`). Connect keeps Cloudflare's default 30 s: none
+ * of its invocations lives long.
  */
 export const workerLimits = {
   core: { subrequests: 1_000_000, cpu_ms: 90_000 },
@@ -197,13 +198,13 @@ export const workerLimits = {
 } as const;
 
 /**
- * What `worker` of `manifest`, the client's `app`, is uploaded as, `bindings` rendered already:
- * a placed client's, mapped onto its inventory (src/hosting/inventory.ts),
- * its mail locked (`lockMailSender`). Its metadata on the release's
- * compatibility date and flags, `vars` added as JSON bindings, `secrets`
- * as secret bindings, and its modules, each read from `store` and checked
- * against the manifest as the upload sends it. Its static files go up
- * before it (`workerAssets`).
+ * What `worker` of `manifest`, the client's `app`, is uploaded as,
+ * `bindings` rendered already: a placed client's, mapped onto its
+ * inventory (src/hosting/inventory.ts), its mail locked
+ * (`lockMailSender`). Its metadata on the release's compatibility date and
+ * flags, `vars` added as JSON bindings, `secrets` as secret bindings, and
+ * its modules, each read from `store` and checked against the manifest as
+ * the upload sends it. Its static files go up before it (`workerAssets`).
  *
  * The secrets go in the upload itself, as the API takes them: one version
  * with all of them, and exactly them, so no version ever runs without one

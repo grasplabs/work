@@ -572,7 +572,7 @@ describe("the tab's one connection to core", () => {
     ]);
   });
 
-  it("connects again by itself when core's end of an idle connection is cut, as the runtime cuts one past its CPU time, back before the chat would say it is reconnecting", async () => {
+  it("connects again by itself when core's end of an idle connection is cut, back before the chat would say it is reconnecting, and the next call answers there", async () => {
     const { core, opened, ended } = tab([one, one]);
     await core.session();
     vi.spyOn(Math, "random").mockReturnValue(1);
