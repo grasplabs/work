@@ -179,6 +179,50 @@ describe("a new chat's title", () => {
     });
   });
 
+  it("is seeded with the first line cut at a whole character, and replaced by the title all the same", async () => {
+    const ann = await person();
+    const provider = await fakeProvider(says("Here it is."));
+    titlesAnswer(provider, says("Package shipping order"));
+    const list = await followList(ann);
+    const start = "Which of these packages ships first? "
+      .repeat(3)
+      .slice(0, 78);
+    // A seed keeps 79 units: the 79th is the first half of the parcel.
+    const question = `${start}📦 and which crates go after it?`;
+
+    const chat = await askNew(ann, question);
+
+    await until(() => {
+      expect(list.firstTitle(chat)).toBe(`${start}…`);
+    });
+    await until(async () => {
+      expect(provider.titles).toHaveLength(1);
+      await expect(listedTitle(ann, chat)).resolves.toBe(
+        "Package shipping order"
+      );
+    });
+  });
+
+  it("is seeded with whole characters as a person sees them, never half of one", () => {
+    const start = "x".repeat(77);
+    expect({
+      short: seedTitleOf("  Where is the 🇩🇪 office?\nAnd who runs it?"),
+      fits: seedTitleOf(`${start}abc`),
+      flag: seedTitleOf(`${start}🇩🇪 office`),
+      family: seedTitleOf(`${"x".repeat(75)}👨‍👩‍👧 trip`),
+      // An n and its acute accent: one character, two code points.
+      accented: seedTitleOf(`${start}xn\u0301 and more`),
+      half: seedTitleOf("Where is the \uD83D office?"),
+    }).toStrictEqual({
+      short: "Where is the 🇩🇪 office?",
+      fits: `${start}abc`,
+      flag: `${start}…`,
+      family: `${"x".repeat(75)}…`,
+      accented: `${start}x…`,
+      half: "Where is the \uFFFD office?",
+    });
+  });
+
   it("is asked of the question with every character nobody sees in it shown, as the chat's model reads it, and keeps none of their escapes", async () => {
     const ann = await person();
     const provider = await fakeProvider(says("Here it is."));

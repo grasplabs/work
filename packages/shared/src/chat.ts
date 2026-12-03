@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
+import { graphemes } from "./graphemes.ts";
 import type { HeldStart } from "./held-starts.ts";
 import type {
   ModelEffort,
@@ -108,15 +109,39 @@ export const chatMentionsSchema = z
 export const chatTitleMaxLength = 200;
 export const chatTitleSchema = z.string().trim().min(1).max(chatTitleMaxLength);
 
+/** The longest seed (`seedTitleOf`), in UTF-16 units, its ellipsis included. */
+const seedMaxLength = 80;
+
 /**
  * A new chat's first title, its seed: the start of its first question,
  * which the page names the chat with as it makes it. Core names it anew
  * from that question in the background, only while it is still this
  * (core's chat-titles.ts).
+ *
+ * Cut at a whole character as a person sees one (a grapheme: an emoji, a
+ * flag, a family), and well-formed: a lone half of a two-unit character
+ * is kept by SQLite as bytes it reads back as three replacement
+ * characters, and a seed that no longer reads as itself never gets its
+ * title.
  */
 export const seedTitleOf = (question: string): string => {
-  const line = question.trim().split("\n")[0] ?? "";
-  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+  const line = (question.trim().split("\n")[0] ?? "").toWellFormed();
+  if (line.length <= seedMaxLength) {
+    return line;
+  }
+  // Only as far as the cut, and the whole code point after it, which
+  // tells whether the character before it ends there: one that runs on
+  // past the cut is dropped whole.
+  let end = 0;
+  for (const { index, segment } of graphemes().segment(
+    line.slice(0, seedMaxLength + 1)
+  )) {
+    if (index + segment.length > seedMaxLength - 1) {
+      break;
+    }
+    end = index + segment.length;
+  }
+  return `${line.slice(0, end)}…`;
 };
 
 /** A chat in the person's list. */
