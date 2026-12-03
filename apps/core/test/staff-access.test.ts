@@ -7,7 +7,10 @@ import { z } from "zod";
 import { appendAuditEvent } from "../src/audit-outbox.ts";
 import { builtins, fingerprintOf, thisRelease } from "../src/builtins.ts";
 import endedStaysOff from "../src/db/core/migrations/0316_staff_access_ended_off.sql";
+import { grantPermission, listPermissions } from "../src/permissions.ts";
+import { retryErasures } from "../src/person-erasure.ts";
 import { approvalContract } from "../src/release-contracts.ts";
+import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { mockIdp } from "./idp.ts";
 import {
   definitionOf,
@@ -330,13 +333,13 @@ describe("Grasp's staff as admins", () => {
     });
   });
 
-  it("add no trigger of any kind, whose runs would act for them long after, while an admin of the company's own does", async () => {
+  it("add triggers of every kind as an admin does, and what one starts is on record as theirs, while they may be here", async () => {
     const admin = await signedInPerson("admin");
     const { workflow } = await sharedWorkflow(admin.userId);
     const { api: staff } = await staffOn();
     const kinds = {
       schedule: {
-        schedule: { cron: "0 2 * * *", timeZone: "Europe/Amsterdam" },
+        schedule: { cron: "* * * * *", timeZone: "UTC" },
         input: { who: "Ada" },
         missedOccurrences: "coalesce",
       },
@@ -365,24 +368,77 @@ describe("Grasp's staff as admins", () => {
           )
         )
       );
+    const byStaff = await adding(staff);
+    const byAdmin = await adding(admin.api);
+    // Staff's schedule, allowed to start the workflow, at its time.
+    const triggers = await admin.api.workflowResources.triggers.list(workflow);
+    const schedule = triggers.find(
+      (trigger) => trigger.kind === "schedule" && trigger.owner !== admin.userId
+    );
+    const adminIdentity = await admin.api.whoami();
+    const [asked] = await listPermissions(
+      env,
+      adminIdentity,
+      { type: "trigger", triggerId: schedule?.id ?? "" },
+      undefined,
+      "requested"
+    );
+    await grantPermission(env, adminIdentity, asked?.id ?? "", {
+      version: null,
+    });
+    await env.DB.prepare(
+      "UPDATE trigger_schedules SET next_at = ? WHERE trigger_id = ?"
+    )
+      .bind(Date.now() - 60_000, schedule?.id ?? "")
+      .run();
+    const started = await auditedDuring(async () => {
+      await startDueScheduleTriggers(env);
+    });
 
     expect({
-      staff: await adding(staff),
-      admin: await adding(admin.api),
+      byStaff,
+      sameAsAdmin: JSON.stringify(byStaff) === JSON.stringify(byAdmin),
+      startedAs: started
+        .filter(({ action }) => action === "workflow.start.admitted")
+        .map(({ actor }) => actor.type),
     }).toStrictEqual({
-      staff: {
-        schedule: "workflow.trigger_staff",
-        email: "workflow.trigger_staff",
-        webhook: "workflow.trigger_staff",
-        connector: "workflow.trigger_staff",
-      },
-      admin: {
+      byStaff: {
         schedule: "ok",
         email: "ok",
-        // Past the staff refusal: no event source or connection here.
+        // As for an admin: no event source or connection here.
         webhook: "workflow.resource_invalid",
         connector: "workflow.resource_invalid",
       },
+      sameAsAdmin: true,
+      startedAs: ["staff"],
+    });
+  });
+
+  it("erase a removed person and let an erased address in again as an admin does, each on record as staff", async () => {
+    const { api: admin } = await signedInApi(idp, "admin");
+    const { api: removedOne, userId } = await signedInApi(idp, "user");
+    const { name } = await removedOne.whoami();
+    await admin.members.remove(userId);
+    const { api: staff } = await staffOn();
+    const { userId: staffId } = await staff.whoami();
+    const events = await auditedDuring(async () => {
+      await staff.members.erase(userId, name);
+      // Its areas, as the clock finishes them.
+      await retryErasures(env);
+    });
+    const actorOfAction = (action: string) =>
+      events
+        .filter((event) => event.action === action)
+        .map(({ actor }) => actor);
+
+    expect({
+      requested: actorOfAction("member.erasure.requested"),
+      erased: actorOfAction("member.erased"),
+      released: await outcome(staff.members.releaseAddress("gone@acme.test")),
+    }).toStrictEqual({
+      requested: [{ type: "staff", userId: staffId }],
+      erased: [{ type: "staff", userId: staffId }],
+      released: "ok",
     });
   });
 

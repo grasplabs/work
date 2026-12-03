@@ -231,7 +231,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.start_denied": msg`You aren't allowed to start this workflow, or your access just changed. Reload the page, then try again.`,
   "workflow.trigger_unavailable": msg`This trigger no longer exists or is turned off.`,
   "workflow.trigger_limit": msg`You've reached the most active triggers you can have. Delete one first.`,
-  "workflow.trigger_staff": msg`Ask one of this organization's own admins to add the trigger: it runs as the person who adds it.`,
   "workflow.binding_invalid": msg`This can't be used here. Choose another option, and check that the workflow has the access it needs.`,
   "workflow.binding_unapproved": msg`This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › Files and apps.`,
   "workflow.binding_conflict": msg`Someone else changed this at the same time. Reload the page, then try again.`,

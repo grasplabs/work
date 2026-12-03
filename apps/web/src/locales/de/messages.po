@@ -3721,11 +3721,6 @@ msgstr "Grasp fragen"
 msgid "Ask more people"
 msgstr "Mehr Menschen fragen"
 
-#: src/error-words.ts
-#: src/workflows/workflow-triggers.tsx
-msgid "Ask one of this organization's own admins to add the trigger: it runs as the person who adds it."
-msgstr "Bitten Sie einen der eigenen Admins dieser Organisation, den Auslöser hinzuzufügen: Er läuft im Namen der Person, die ihn hinzufügt."
-
 #: src/brain/brain.ts
 #: src/settings/stephen-card.tsx
 msgid "Ask the {role}"

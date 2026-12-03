@@ -260,7 +260,7 @@ interface WorkflowPageRead {
   blocked: TriggerBlock | null;
   names: Names;
   /** Who reads it: what its History offers them. */
-  identity: Pick<Identity, "userId" | "role" | "staff">;
+  identity: Pick<Identity, "userId" | "role">;
   /** Whether the reader is one of the organization's admins, who approve its bindings. */
   admin: boolean;
 }

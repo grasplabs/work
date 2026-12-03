@@ -291,7 +291,7 @@ interface WorkflowRead {
   askable: Loaded<boolean>;
   names: Names;
   /** Who reads it: what History offers them. */
-  identity: Pick<Identity, "userId" | "role" | "staff">;
+  identity: Pick<Identity, "userId" | "role">;
   /** Whether the reader is one of the organization's admins, who approve its bindings. */
   admin: boolean;
 }
@@ -402,7 +402,6 @@ const SectionBody = ({
       <WorkflowTriggers
         builder={builder}
         me={names.me}
-        staff={identity.staff}
         workflow={resource.id}
       />
     );

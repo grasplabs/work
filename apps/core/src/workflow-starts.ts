@@ -35,6 +35,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
+import { isStaffUser } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   permissions,
@@ -785,7 +786,11 @@ const ruleOf = async (
         invoker: { type: "trigger", id: invoker.triggerId },
         originAppVersion: null,
         principal: trigger.principal,
-        actor: { type: "system" },
+        // The platform's, as its runs are; one of Grasp's staff's trigger
+        // on record as theirs, so "Only Grasp staff" finds what it starts.
+        actor: (await isStaffUser(env.DB, trigger.principal))
+          ? { type: "staff", userId: trigger.principal }
+          : { type: "system" },
         // Its principal must still have a role in the workflow: a trigger
         // never acts for someone the workflow is no longer shared with.
         holds: sql`(${workflowRoleSql(env, trigger.principal, id)}

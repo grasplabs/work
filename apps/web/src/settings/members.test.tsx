@@ -21,7 +21,7 @@ import { Route } from "../routes/_shell.settings.members.tsx";
 // faked: a role is changed from the member's row, and making someone an
 // admin, who may then change anyone's role and remove anyone, asks first;
 // turned down, nothing is sent; confirmed, core is asked once. Grasp's
-// staff see the page as an admin does, without the way to erase anyone.
+// staff see the page as an admin does, the way to erase someone included.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -234,7 +234,7 @@ describe("Settings › Members and roles", () => {
     );
   });
 
-  it("shows Grasp's staff the members and the people removed, as an admin sees them, with no way to erase anyone", async () => {
+  it("shows Grasp's staff the members and the people removed, and the way to erase them, as an admin sees them", async () => {
     const seen = async (staff: boolean) => {
       await shown({ staff });
       const text = document.body.textContent;
@@ -253,7 +253,7 @@ describe("Settings › Members and roles", () => {
     expect({ admin: await seen(false), staff: await seen(true) }).toStrictEqual(
       {
         admin: { ada: true, bo: true, erases: true },
-        staff: { ada: true, bo: true, erases: false },
+        staff: { ada: true, bo: true, erases: true },
       }
     );
   });

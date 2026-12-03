@@ -1015,15 +1015,12 @@ const TriggersRead = ({
   workflow,
   me,
   builder,
-  staff,
   generation,
   onChanged,
 }: {
   workflow: string;
   me: string;
   builder: boolean;
-  /** Whether the reader is one of Grasp's staff, who add no trigger: it runs as whoever adds it. */
-  staff: boolean;
   generation: number;
   onChanged: () => void;
 }) => {
@@ -1092,11 +1089,7 @@ const TriggersRead = ({
         flush
         {...(builder && read.live
           ? {
-              footer: staff ? (
-                <Text as="p" color="muted" size="sm">
-                  {t`Ask one of this organization's own admins to add the trigger: it runs as the person who adds it.`}
-                </Text>
-              ) : (
+              footer: (
                 <AddTrigger
                   connections={read.connections}
                   onAdded={changed}
@@ -1132,20 +1125,15 @@ const TriggersRead = ({
   );
 };
 
-/**
- * Workflow `workflow`'s triggers, in its Settings, for `me`, who builds it
- * when `builder`, and is one of Grasp's staff when `staff`.
- */
+/** Workflow `workflow`'s triggers, in its Settings, for `me`, who builds it when `builder`. */
 export const WorkflowTriggers = ({
   workflow,
   me,
   builder,
-  staff,
 }: {
   workflow: string;
   me: string;
   builder: boolean;
-  staff: boolean;
 }) => {
   // One more each time a change asks for the triggers to be read again.
   const [generation, setGeneration] = useState(0);
@@ -1153,7 +1141,6 @@ export const WorkflowTriggers = ({
     <div {...stylex.props(styles.triggers)}>
       <TriggersRead
         builder={builder}
-        staff={staff}
         // Read again, as core has them now, after each change.
         generation={generation}
         me={me}

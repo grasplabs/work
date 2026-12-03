@@ -75,8 +75,8 @@ import { quotaLimits } from "./workflows/quotas.ts";
 // - A trigger acting as the workflow's owner. Its starts act for the
 //   person bound when it was created (`principal_binding`): whoever created
 //   it, never the workflow's owner, and only while they are still in the
-//   organization. Never one of Grasp's staff, who may add none: their
-//   access is the organization's switch, not a person of its own.
+//   organization; one of Grasp's staff's, only while the organization
+//   lets staff in.
 // - A trigger starting a version nobody made live. A trigger names its
 //   workflow, never a version: each start is of the version live as it
 //   is admitted (workflow-starts.ts), so what is published is what every
@@ -421,9 +421,9 @@ const creationRefusal = async (
  * admin grants it its event's read on its connection, which it asks for
  * beside it. A person has at most the quota limits'
  * `triggerResourcesPerPerson` live triggers (`workflow.trigger_limit`),
- * counted in the insert; the workflow must be live as it lands. Grasp's
- * staff add none (`workflow.trigger_staff`): a trigger acts for its
- * person long after they added it, and staff are nobody's person here.
+ * counted in the insert; the workflow must be live as it lands. One a
+ * Grasp staff member adds runs as them while the organization lets staff
+ * in (each start checks it), its runs on record as staff.
  */
 export const createTriggerResource = async (
   env: Env,
@@ -431,11 +431,6 @@ export const createTriggerResource = async (
   input: unknown
 ): Promise<TriggerResource> => {
   requireBuilder(by);
-  // Its runs act for whoever adds it, for as long as they are here: never
-  // one of Grasp's staff, who have no presence of their own in the company.
-  if (by.staff) {
-    throw workflowResourceErrors.create("workflow.trigger_staff");
-  }
   const { kind, workflowId, config } = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     workflowTriggerCreateSchema,
