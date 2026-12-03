@@ -129,10 +129,10 @@ const kickoffWords = wordsOf(kickoffErrors);
 /** What staff read when the company's core didn't take it, by why. */
 const refusals: Readonly<Record<KickoffRefusal, string>> = {
   not_deployed:
-    "The company has no Grasp to bring it to yet: it isn’t deployed, or the admin can’t reach it.",
+    "This organization has no Grasp to bring it to yet: it isn’t deployed, or the admin can’t reach it.",
   shut_out:
     "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
-  refused: "The company’s Grasp turned the request away.",
+  refused: "This organization’s Grasp turned the request away.",
   // Core's own, in its English (@grasp-os/shared/kickoff): one wording.
   "kickoff.too_short": kickoffWords("kickoff.too_short"),
   "kickoff.too_long": kickoffWords("kickoff.too_long"),
@@ -140,7 +140,8 @@ const refusals: Readonly<Record<KickoffRefusal, string>> = {
   "kickoff.not_read": kickoffWords("kickoff.not_read"),
   "kickoff.invalid": kickoffWords("kickoff.invalid"),
   "kickoff.purged": kickoffWords("kickoff.purged"),
-  not_answered: "The company’s Grasp didn’t answer. Try again in a moment.",
+  not_answered:
+    "This organization’s Grasp didn’t answer. Try again in a moment.",
 };
 
 /** The languages the reading can be written in, as staff pick one. */

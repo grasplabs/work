@@ -148,7 +148,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.trigger_limit":
     "You've reached the most active triggers you can have. Delete one first.",
   "workflow.trigger_staff":
-    "Ask an admin of this organization to add the trigger: it runs as the person who adds it.",
+    "Ask one of this organization's own admins to add the trigger: it runs as the person who adds it.",
   "workflow.contract_invalid":
     "That isn't a contract the host catalog can hold.",
   "workflow.contract_exists":

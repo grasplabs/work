@@ -141,7 +141,8 @@ export const listAgentWakes = async (
  * agent the company doesn't have, and `agent.wake_invalid` for what isn't
  * a wake-up: a schedule that names no time to come or fires more often
  * than hourly, a person who isn't a member, no opening line, or one more
- * than an agent may have.
+ * than an agent may have; `agent.wake_staff` for one of Grasp's staff as
+ * the person it works for.
  */
 export const makeAgentWake = async (
   env: Env,
@@ -164,6 +165,11 @@ export const makeAgentWake = async (
   ]);
   if (person === undefined) {
     throw agentErrors.create("agent.wake_invalid");
+  }
+  // It works for that person for as long as they are here: never one of
+  // Grasp's staff, who have no presence of their own in the company.
+  if (person.staff) {
+    throw agentErrors.create("agent.wake_staff");
   }
   const row: WakeRow = {
     id: `wake-${crypto.randomUUID()}`,

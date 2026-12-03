@@ -2119,6 +2119,10 @@ msgstr "Une exécution de la version {version} a démarré pour vous"
 msgid "A schedule"
 msgstr "Une planification"
 
+#: src/error-words.ts
+msgid "A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff."
+msgstr "Un horaire agit au nom de la personne qu’il désigne : choisissez quelqu’un de cette organisation, pas un membre de l’équipe de Grasp."
+
 #: src/connections/http-connections.tsx
 msgid "A secret in a header"
 msgstr "Un secret dans un en-tête"
@@ -3676,10 +3680,6 @@ msgstr "Reposer la question"
 msgid "Ask an admin"
 msgstr "Demander à un administrateur"
 
-#: src/error-words.ts
-msgid "Ask an admin of this organization to add the trigger: it runs as the person who adds it."
-msgstr "Demandez à un administrateur de cette organisation d’ajouter le déclencheur : il s’exécute au nom de la personne qui l’ajoute."
-
 #: src/chat/backdrop/preview.tsx
 msgid "Ask anything"
 msgstr "Posez une question"
@@ -3720,6 +3720,11 @@ msgstr "Demander à Grasp"
 #: src/brain/work-knowledge.tsx
 msgid "Ask more people"
 msgstr "Interroger plus de personnes"
+
+#: src/error-words.ts
+#: src/workflows/workflow-triggers.tsx
+msgid "Ask one of this organization's own admins to add the trigger: it runs as the person who adds it."
+msgstr "Demandez à l’un des administrateurs de cette organisation d’ajouter le déclencheur : il s’exécute au nom de la personne qui l’ajoute."
 
 #: src/brain/brain.ts
 #: src/settings/stephen-card.tsx

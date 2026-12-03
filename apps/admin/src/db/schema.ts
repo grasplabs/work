@@ -238,10 +238,14 @@ export const clients = sqliteTable(
     // is the organization's own setting, core's src/staff-access.ts), is
     // still in the table but no longer declared here, so no statement of
     // this admin names it (Drizzle's select and insert name every declared
-    // column): the admin before reads it during the rollout, and the next
-    // can drop it. Follow-up: drop onboarding_gate.staff_ended_at and
-    // clients.staff_window once every organisation runs the
-    // staff-access-switch release.
+    // column): the admin before reads it during the rollout. Follow-up:
+    // drop onboarding_gate.staff_ended_at and clients.staff_window once
+    // every organisation runs the staff-access-switch release, in a
+    // hand-written migration: the snapshots already lack both, so
+    // `db:generate` won't produce the drop. Until then, no migration may
+    // rebuild this table (or `onboarding_gate`): a generated rebuild copies
+    // only the declared columns and would drop the column silently, under
+    // the code that still reads it.
     /**
      * When staff last changed what a deploy sets on its core: its sign-in
      * or a setting (src/clients/settings.ts). A rollout deploys a client

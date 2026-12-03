@@ -2119,6 +2119,10 @@ msgstr "Een run van versie {version} is voor jou gestart"
 msgid "A schedule"
 msgstr "Een schema"
 
+#: src/error-words.ts
+msgid "A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff."
+msgstr "Een schema werkt namens de persoon die het noemt: kies iemand van deze organisatie, niet iemand van het team van Grasp."
+
 #: src/connections/http-connections.tsx
 msgid "A secret in a header"
 msgstr "Een geheim in een header"
@@ -3676,10 +3680,6 @@ msgstr "Opnieuw vragen"
 msgid "Ask an admin"
 msgstr "Een beheerder vragen"
 
-#: src/error-words.ts
-msgid "Ask an admin of this organization to add the trigger: it runs as the person who adds it."
-msgstr "Vraag een beheerder van deze organisatie om de trigger toe te voegen: die draait namens degene die hem toevoegt."
-
 #: src/chat/backdrop/preview.tsx
 msgid "Ask anything"
 msgstr "Vraag wat je wilt"
@@ -3720,6 +3720,11 @@ msgstr "Vraag het Grasp"
 #: src/brain/work-knowledge.tsx
 msgid "Ask more people"
 msgstr "Vraag meer mensen"
+
+#: src/error-words.ts
+#: src/workflows/workflow-triggers.tsx
+msgid "Ask one of this organization's own admins to add the trigger: it runs as the person who adds it."
+msgstr "Vraag een van de eigen beheerders van deze organisatie om de trigger toe te voegen: die draait namens degene die hem toevoegt."
 
 #: src/brain/brain.ts
 #: src/settings/stephen-card.tsx

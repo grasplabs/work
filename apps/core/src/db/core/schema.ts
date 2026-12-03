@@ -2520,9 +2520,13 @@ export const onboardingGate = sqliteTable("onboarding_gate", {
   // (staff-access.ts), is still in the table but no longer declared here,
   // so no statement of this release names it (Drizzle's select and insert
   // name every declared column): the release before reads it during the
-  // rollout, and the next can drop it. Follow-up: drop
-  // onboarding_gate.staff_ended_at and clients.staff_window once every
-  // organisation runs the staff-access-switch release.
+  // rollout. Follow-up: drop onboarding_gate.staff_ended_at and
+  // clients.staff_window once every organisation runs the
+  // staff-access-switch release, in a hand-written migration: the
+  // snapshots already lack both, so `db:generate` won't produce the drop.
+  // Until then, no migration may rebuild this table (or `clients`): a
+  // generated rebuild copies only the declared columns and would drop the
+  // column silently, under the release that still reads it.
 });
 
 /**

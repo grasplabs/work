@@ -3,14 +3,21 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { mockIdp } from "./idp.ts";
-import { outcome, signedInApi } from "./sign-in.ts";
+import {
+  outcome,
+  signedIn,
+  signedInApi,
+  staffPerson,
+  whoami,
+} from "./sign-in.ts";
 
 // An agent's wake-ups, as an admin's page makes them over `/rpc`. Agents
 // don't work yet, so nothing fires them: they are settings the page keeps.
 // These start from the ways it can fail: someone who isn't the company's
 // own admin making one; one for someone who isn't a member, or for an
 // agent the company doesn't have; a schedule that fires every minute; more
-// than an agent may have.
+// than an agent may have; one working for one of Grasp's staff, who would
+// then act in the company long after their visit.
 
 const idp = mockIdp();
 
@@ -41,6 +48,20 @@ describe("an agent's wake-ups", setUpTime, () => {
       env.DB.prepare("DELETE FROM agent_reach"),
       env.DB.prepare("DELETE FROM agent_tool_classes"),
     ]);
+  });
+
+  it("work for someone of the company's own, never one of Grasp's staff", async () => {
+    const { person, wakes } = await setUp();
+    const { userId: staff } = await whoami(
+      await signedIn(idp, "grasp-staff", staffPerson())
+    );
+
+    expect({
+      member: await outcome(
+        wakes.makeAgentWake(chatAgentId, said(person.userId))
+      ),
+      staff: await outcome(wakes.makeAgentWake(chatAgentId, said(staff))),
+    }).toStrictEqual({ member: "ok", staff: "agent.wake_staff" });
   });
 
   it("are the company's admins' alone, never a member's", async () => {

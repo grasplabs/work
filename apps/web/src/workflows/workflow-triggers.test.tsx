@@ -153,7 +153,8 @@ const shown = async (
   connectFails = false,
   changeFails = false,
   listed: readonly WorkflowTrigger[] = [stoppedSchedule, othersMail],
-  sources: readonly EventSource[] = [shop]
+  sources: readonly EventSource[] = [shop],
+  staff = false
 ): Promise<unknown[]> => {
   const asked: unknown[] = [];
   listReads = 0;
@@ -237,7 +238,12 @@ const shown = async (
     getParentRoute: () => rootRoute,
     path: "/",
     component: () => (
-      <WorkflowTriggers builder={builder} me="me" workflow="workflow-1" />
+      <WorkflowTriggers
+        builder={builder}
+        me="me"
+        staff={staff}
+        workflow="workflow-1"
+      />
     ),
   });
   const router = createRouter({
@@ -547,6 +553,26 @@ describe("a workflow's Triggers", () => {
       turnOnAgain: buttons("Turn on again").length,
       deletes: buttons("Delete").length,
     }).toStrictEqual({ add: 0, turnOff: 1, turnOnAgain: 0, deletes: 1 });
+  });
+
+  it("tells one of Grasp's staff, who builds as an admin, to ask one of the organization's own admins instead of offering to add a trigger", async () => {
+    await shown(
+      true,
+      false,
+      false,
+      [stoppedSchedule, othersMail],
+      [shop],
+      true
+    );
+
+    expect({
+      add: buttons("Add a trigger").length,
+      told: document.body.textContent.includes(
+        "Ask one of this organization's own admins to add the trigger: it runs as the person who adds it."
+      ),
+      // Every trigger they still turn off, as a builder may.
+      turnOff: buttons("Turn off").length,
+    }).toStrictEqual({ add: 0, told: true, turnOff: 2 });
   });
 
   it("keeps what the builder typed to add while they change another trigger", async () => {

@@ -40,11 +40,12 @@ const pollMs = 15_000;
 /** What staff read when the company's Grasp didn't answer, by why. */
 const refusals: Readonly<Record<DeckRefusal | "no_deck", string>> = {
   not_deployed:
-    "The company has no Grasp to ask yet: it isn’t deployed, or the admin can’t reach it.",
+    "This organization has no Grasp to ask yet: it isn’t deployed, or the admin can’t reach it.",
   shut_out:
     "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
-  refused: "The company’s Grasp turned the request away.",
-  not_answered: "The company’s Grasp didn’t answer. Try again in a moment.",
+  refused: "This organization’s Grasp turned the request away.",
+  not_answered:
+    "This organization’s Grasp didn’t answer. Try again in a moment.",
   no_deck: "There is no deck yet: make one first.",
 };
 
@@ -56,7 +57,7 @@ const reasonWords: Readonly<Record<string, string>> = {
   nothing_drawn:
     "There is nothing to put in the deck yet: no work has been drawn.",
   staff_not_let_in:
-    "The company stopped letting Grasp’s staff in while it was being made.",
+    "This organization stopped letting Grasp staff in while it was being made.",
   failed: "Something went wrong while it was being made. Make it again.",
   cut_off: "It stopped before it was done, so it was given up. Make it again.",
   changed:
