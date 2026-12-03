@@ -1,4 +1,4 @@
-import { mailCapSchema } from "@grasp-os/shared/mail-limits";
+import { mailCapSchema, mailCodeReserve } from "@grasp-os/shared/mail-limits";
 import type { MailLimits } from "@grasp-os/shared/mail-limits";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
@@ -44,6 +44,20 @@ export interface QuotaEnv {
   DURABLE_OBJECT_JURISDICTION?: string;
 }
 
+/** What a stored value of its holds, or undefined for none: never a guess for one it can't read. */
+const storedOf = <T>(schema: z.ZodType<T>, stored: unknown): T | undefined => {
+  if (stored === undefined) {
+    return undefined;
+  }
+  const parsed = schema.safeParse(stored);
+  if (!parsed.success) {
+    // Nothing sent, nothing set: the mail is tried again once it is
+    // fixed, rather than sent past a limit or a stop it can't read.
+    throw new TypeError("Unreadable mail quota");
+  }
+  return parsed.data;
+};
+
 /** What asking to send one mail answers. */
 export type Admission =
   | { outcome: "admitted" }
@@ -71,15 +85,16 @@ const today = (): string => new Date().toISOString().slice(0, 10);
 /** One organization's mail quota: its count today, its limit, and whether it is stopped. */
 export class MailQuota extends DurableObject<QuotaEnv> {
   #settings(): Settings {
-    const parsed = settingsSchema.safeParse(
-      this.ctx.storage.kv.get(settingsKey)
+    return (
+      storedOf(settingsSchema, this.ctx.storage.kv.get(settingsKey)) ?? {
+        stopped: false,
+      }
     );
-    return parsed.success ? parsed.data : { stopped: false };
   }
 
   #sentOn(day: string): number {
-    const parsed = countSchema.safeParse(this.ctx.storage.kv.get(countKey));
-    return parsed.success && parsed.data.day === day ? parsed.data.sent : 0;
+    const count = storedOf(countSchema, this.ctx.storage.kv.get(countKey));
+    return count?.day === day ? count.sent : 0;
   }
 
   #limits(): MailLimits {
@@ -87,15 +102,21 @@ export class MailQuota extends DurableObject<QuotaEnv> {
     return { cap, stopped, sentToday: this.#sentOn(today()) };
   }
 
-  /** Counts one more mail today, unless it is stopped or the day's limit is reached. */
-  admit(): Admission {
+  /**
+   * Counts one more mail today, unless it is stopped or the day's limit is
+   * reached: for a guest's sign-in code (`signInCode`), the limit and
+   * `mailCodeReserve` more, so a roster that fills the day never locks
+   * guests out. One count for both: whatever a core marks as a code, it
+   * sends no more than both together.
+   */
+  admit(signInCode: boolean): Admission {
     const { cap = mailDailyCap, stopped } = this.#settings();
     if (stopped) {
       return { outcome: "stopped" };
     }
     const day = today();
     const sent = this.#sentOn(day);
-    if (sent >= cap) {
+    if (sent >= cap + (signInCode ? mailCodeReserve : 0)) {
       return { outcome: "capped", cap };
     }
     this.ctx.storage.kv.put(countKey, { day, sent: sent + 1 });

@@ -371,17 +371,17 @@ const kickoffChangesKey = "kickoff_changes";
  * many were asked today. A purge, and any erasure it may rest on, drops
  * all but the count (`#forgetDeck`).
  */
-/**
- * The day's mail limit the gateway last said it held the outbox's mail to
- * (mail.ts, `capped`), for the admin's notice; absent while it said none.
- */
-const mailLimitKey = "mail_limit";
-
 const deckKey = "opportunity_deck";
 const deckOwedKey = "opportunity_deck_owed";
 const deckHeldKey = "opportunity_deck_held";
 const deckSourcesKey = "opportunity_deck_sources";
 const deckAsksKey = "opportunity_deck_asks";
+
+/**
+ * The day's mail limit the gateway last said it held the outbox's mail to
+ * (mail.ts, `capped`), for the admin's notice; absent while it said none.
+ */
+const mailLimitKey = "mail_limit";
 
 /** The deck's ask, as the alarm owes it (`deckOwedKey`). */
 const deckOwedSchema = z.strictObject({
@@ -1680,13 +1680,13 @@ export class Onboarding extends CoreObject {
       waiting: roster === null ? 0 : this.#waiting(roster),
       mailSends: mailSends(this.env),
       mailDomain: mailDomain(this.env),
-      mailHeld: this.#mailHeld(Date.parse(now)),
+      mailHeld: this.#mailHeld(),
     };
   }
 
   /** What holds the outbox's mail back, with the day's limit when it is one. */
-  #mailHeld(now: number): MailHeld | null {
-    const held = mailHeld(this.ctx.storage.sql, now);
+  #mailHeld(): MailHeld | null {
+    const held = mailHeld(this.ctx.storage.sql);
     if (held === "limit") {
       const limit: unknown = this.ctx.storage.kv.get(mailLimitKey);
       return {

@@ -33,6 +33,11 @@ export interface OutgoingMail {
   unsubscribe?: string;
   /** The mail's language (`Content-Language`). */
   language?: string;
+  /**
+   * Whether it is a guest's sign-in code: the gateway sends those past the
+   * organization's daily limit, up to a reserve (its src/mail-quota.ts).
+   */
+  signInCode?: true;
 }
 
 /** What sends mail: the `EMAIL` binding's `send`, or on-prem's own. */
@@ -126,7 +131,9 @@ export const sendMail = async (
     headers["Content-Language"] = mail.language;
   }
   try {
-    const { messageId } = await transport.send({
+    // A sign-in code says so beside what Email Sending reads, which only
+    // the gateway's `Mail` takes.
+    const message: EmailMessageBuilder & { signInCode?: true } = {
       from: { name: from.name, email: from.address },
       to: mail.to,
       subject: mail.subject,
@@ -134,7 +141,9 @@ export const sendMail = async (
       html: mail.html,
       ...(mail.replyTo === undefined ? {} : { replyTo: mail.replyTo }),
       headers,
-    });
+      ...(mail.signInCode === true ? { signInCode: true } : {}),
+    };
+    const { messageId } = await transport.send(message);
     return { outcome: "sent", messageId };
   } catch (error) {
     const code = codeOf(error);

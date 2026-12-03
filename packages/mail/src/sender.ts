@@ -20,6 +20,8 @@ import { z } from "zod";
 //   invalid address or a malformed mail. Core's outbox ends a mail failed
 //   on that code: it is never tried again.
 // - At most `mailMaxBytes` together (`E_CONTENT_TOO_LARGE`).
+// - A guest's sign-in code may say so (`signInCode`), for whoever counts
+//   the organization's mail (the gateway's quota); no transport sends it on.
 
 /** Who a mail is from: a name, and an address on a sending domain. */
 export interface MailFrom {
@@ -37,6 +39,8 @@ export interface Mail {
   replyTo?: string;
   /** Only `List-Unsubscribe` and `Content-Language`. */
   headers: Record<string, string>;
+  /** Whether it is a guest's sign-in code, as core marks it: not sent on. */
+  signInCode: boolean;
 }
 
 /** What sends a mail: a mail service, behind one call. */
@@ -71,6 +75,7 @@ const handedSchema = z.object({
   text: z.string(),
   html: z.string(),
   replyTo: addressSchema.optional(),
+  signInCode: z.boolean().optional(),
   headers: z
     .strictObject({
       // One `mailto:` or `https:` address in angle brackets, as core's
@@ -116,7 +121,7 @@ export const mailOf = (handed: unknown, from: MailFrom): Mail => {
       headers[name] = value;
     }
   }
-  const { to, replyTo, subject, text, html } = message;
+  const { to, replyTo, subject, text, html, signInCode = false } = message;
   if (
     bytesOf([
       to,
@@ -137,5 +142,6 @@ export const mailOf = (handed: unknown, from: MailFrom): Mail => {
     html,
     ...(replyTo === undefined ? {} : { replyTo }),
     headers,
+    signInCode,
   };
 };

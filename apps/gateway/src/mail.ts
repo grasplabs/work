@@ -24,7 +24,8 @@ import type { QuotaEnv } from "./mail-quota.ts";
 // refused as Email Sending refuses a burst (`E_RATE_LIMIT_EXCEEDED`),
 // which core's outbox tries again a minute later. Then its day: the
 // organization's own quota (mail-quota.ts) refuses a mail past its daily
-// limit (`E_DAILY_LIMIT_EXCEEDED`, saying the `limit`) and every mail while
+// limit (`E_DAILY_LIMIT_EXCEEDED`, saying the `limit`; a guest's sign-in
+// code, which core marks, has a reserve past it) and every mail while
 // staff stopped it (`E_ACCOUNT_SUSPENDED`). A mail the sender refuses
 // counts towards neither; every one it hands Email Sending counts towards
 // both, whatever Email Sending answers. Logged: the organization, what became of the mail
@@ -89,7 +90,9 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
           "More mail than an organization sends a minute"
         );
       }
-      const admission = await quotaOf(this.env, organization).admit();
+      const admission = await quotaOf(this.env, organization).admit(
+        mail.signInCode
+      );
       if (admission.outcome === "stopped") {
         throw mailError("E_ACCOUNT_SUSPENDED", "Its mail is stopped");
       }

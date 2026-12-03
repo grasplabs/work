@@ -102,13 +102,13 @@ const MailHeldNotice = ({ held }: { held: MailHeld }) => {
   }
   if (held.limit === null) {
     return (
-      <Alert>{t`Today’s email limit is reached. The rest go out tomorrow.`}</Alert>
+      <Alert>{t`Today’s email limit is reached. The rest go out over the coming days.`}</Alert>
     );
   }
   const limit = formatNumber(held.limit);
   return (
     <Alert>
-      {t`Today’s email limit is reached. Grasp sends up to ${limit} emails a day for your organization. The rest go out tomorrow.`}
+      {t`Today’s email limit is reached. Grasp sends up to ${limit} emails a day for your organization. The rest go out over the coming days.`}
     </Alert>
   );
 };

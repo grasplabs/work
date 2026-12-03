@@ -20769,12 +20769,12 @@ msgid "Today's calendar."
 msgstr "Der heutige Kalender."
 
 #: src/settings/interviews.tsx
-msgid "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your organization. The rest go out tomorrow."
-msgstr "Das E-Mail-Limit für heute ist erreicht. Grasp versendet bis zu {limit} E-Mails pro Tag für Ihre Organisation. Der Rest geht morgen hinaus."
+msgid "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your organization. The rest go out over the coming days."
+msgstr "Das E-Mail-Limit für heute ist erreicht. Grasp versendet bis zu {limit} E-Mails pro Tag für Ihre Organisation. Der Rest geht in den kommenden Tagen hinaus."
 
 #: src/settings/interviews.tsx
-msgid "Today’s email limit is reached. The rest go out tomorrow."
-msgstr "Das E-Mail-Limit für heute ist erreicht. Der Rest geht morgen hinaus."
+msgid "Today’s email limit is reached. The rest go out over the coming days."
+msgstr "Das E-Mail-Limit für heute ist erreicht. Der Rest geht in den kommenden Tagen hinaus."
 
 #: src/agents/agent-templates.ts
 msgid "Today's meetings in the calendar."

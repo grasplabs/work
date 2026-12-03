@@ -956,7 +956,7 @@ describe("Settings › Interviews", () => {
         ),
         limit: text.includes("Today’s email limit is reached."),
         perDay: text.includes(
-          "Grasp sends up to 1,000 emails a day for your organization. The rest go out tomorrow."
+          "Grasp sends up to 1,000 emails a day for your organization. The rest go out over the coming days."
         ),
       };
     };

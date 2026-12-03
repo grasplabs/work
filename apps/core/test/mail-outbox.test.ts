@@ -189,12 +189,12 @@ describe("the mail outbox", () => {
   });
 
   it("sends what is over a day's limit on the next days (UTC), the limit a day, none counted as a try or ended late, and tells the admin while it waits", async () => {
-    // The store's clock on a Tuesday morning (UTC): its objects run in the
-    // tests' isolate, and no alarm of its own comes due meanwhile.
+    // The store's clock held on a Tuesday morning (UTC): its objects run in
+    // the tests' isolate, every delivery says its own time, and no alarm of
+    // its own comes due meanwhile.
     vi.useFakeTimers({
       toFake: ["Date"],
       now: Date.parse("2031-10-07T10:00:00.000Z"),
-      shouldAdvanceTime: true,
     });
     try {
       const store = newStore();
@@ -242,24 +242,30 @@ describe("the mail outbox", () => {
     }
   });
 
-  it("ends a mail failed at once while Grasp's staff stopped the company's mail, and tells its admin until mail goes again", async () => {
+  it("ends a mail failed at once while Grasp's staff stopped the company's mail, and tells its admin until a mail goes again", async () => {
     const store = newStore();
+    // Stopped for the first mail, started again before the next.
     const mail = await captureMail(store, "E_ACCOUNT_SUSPENDED");
     await store.sendMail(note("note/stopped"));
     await store.deliverMail();
     const stopped = await store.mailOf("note/stopped");
     const { mailHeld: told } = await store.view();
+    // However long nothing goes, it says so.
+    const later = new Date(Date.now() + 3 * 24 * 60 * minuteMs).toISOString();
+    const { mailHeld: toldLater } = await store.view(later);
     await store.sendMail(note("note/again"));
     await store.deliverMail();
     const { mailHeld: after } = await store.view();
     expect({
       stopped: [stopped?.state, stopped?.reason, stopped?.attempts],
       told,
+      toldLater,
       tried: mail.tried.length,
       after,
     }).toStrictEqual({
       stopped: ["failed", "E_ACCOUNT_SUSPENDED", 1],
       told: { kind: "stopped" },
+      toldLater: { kind: "stopped" },
       tried: 2,
       after: null,
     });

@@ -133,7 +133,8 @@ describe("an organization's Setup", () => {
       ),
       // Its mail as the gateway keeps it, and what staff do to it.
       mail: [
-        "Sent today0 of 1,000",
+        "Sent today0",
+        "Limit1,000 a day, and 200 more for guests' sign-in codes",
         "StatusSending",
         "Daily limit",
         "Set limit",
@@ -158,7 +159,7 @@ describe("an organization's Setup", () => {
         allReleases: true,
       },
       settings: true,
-      mail: [true, true, true, true, true],
+      mail: [true, true, true, true, true, true],
     });
   });
 

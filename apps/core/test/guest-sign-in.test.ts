@@ -14,6 +14,7 @@ import {
   guestCodeLifetimeS,
   guestCodePath,
   guestCodeTries,
+  guestCodesPerDay,
   guestCodesPerHour,
   guestSignInPath,
 } from "../src/auth/guest-codes.ts";
@@ -68,6 +69,10 @@ const toOf = (message: EmailMessageBuilder): string => {
   const [to] = [message.to].flat();
   return typeof to === "string" ? to : (to?.email ?? "");
 };
+
+/** Whether core marked `message` a sign-in code, as only the gateway reads. */
+const marked = (message: EmailMessageBuilder): unknown =>
+  Reflect.get(message, "signInCode");
 
 /** The mails sent so far to `address`. */
 const mailsTo = (mail: CapturedMail, address: string): EmailMessageBuilder[] =>
@@ -506,10 +511,40 @@ describe("a guest signing in with a code", () => {
     const { address } = await invited();
     await askCode(address);
 
+    // Marked a sign-in code for the gateway, which sends codes past the
+    // day's limit; the roster's mail isn't.
     expect({
-      mailed: mailsTo(mail, address).length,
+      mailed: mailsTo(mail, address).map(marked),
+      roster: new Set(
+        mail.sent.filter((message) => toOf(message) !== address).map(marked)
+      ),
       refused: mail.tried.length - mail.sent.length,
-    }).toStrictEqual({ mailed: 1, refused: 0 });
+    }).toStrictEqual({
+      mailed: [true],
+      roster: new Set([undefined]),
+      refused: 0,
+    });
+  });
+
+  it("sends one address at most the day's codes, over the hours as each hour allows", async () => {
+    const mail = await mailbox();
+    const { address } = await invited();
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    try {
+      // Every hour as many as an hour allows, three hours running.
+      for (const hour of [0, 1, 2]) {
+        vi.setSystemTime(start + hour * 61 * 60 * 1000);
+        for (let ask = 0; ask < guestCodesPerHour; ask += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one ask after another
+          await askCode(address);
+        }
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(mailsTo(mail, address)).toHaveLength(guestCodesPerDay);
   });
 
   it("takes few tries per code, works only for a short time, and only the newest, refusing each exactly as an address that is no guest's", async () => {

@@ -22,7 +22,7 @@ import type {
 import type { ClientDriftState } from "@grasp-os/shared/deployer/rollout";
 import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
-import { mailCapMax } from "@grasp-os/shared/mail-limits";
+import { mailCapMax, mailCodeReserve } from "@grasp-os/shared/mail-limits";
 import type { MailLimits } from "@grasp-os/shared/mail-limits";
 import {
   AlertDialog,
@@ -746,44 +746,44 @@ export const MailChange = ({
     );
   };
   return (
-    <>
-      <FormStack
-        onSubmit={(event) => {
-          event.preventDefault();
-          const cap = Number(textOf(new FormData(event.currentTarget), "cap"));
-          void run(
-            async () =>
-              await thenRefresh(
-                async () => await setMailCapFn({ data: { clientId, cap } }),
-                refresh
-              )
-          );
-        }}
-      >
-        {/* Keyed by what was read: the field starts again from it after a save. */}
-        <Field key={mail.cap}>
-          <FieldLabel>Daily limit</FieldLabel>
-          <Input
-            defaultValue={String(mail.cap)}
-            inputMode="numeric"
-            name="cap"
-            pattern="[0-9]+"
-            required
-          />
-          <FieldDescription>
-            The most mail it sends in a day (UTC), from 1 to{" "}
-            {mailCapMax.toLocaleString("en")}: its people&apos;s links and
-            reminders, its guests&apos; sign-in codes, its admin&apos;s updates.
-            What is over it goes the next day.
-          </FieldDescription>
-        </Field>
-        <Actions>
-          <Button disabled={busy} size="sm" type="submit" variant="outline">
-            Set limit
-          </Button>
-        </Actions>
-      </FormStack>
+    <FormStack
+      onSubmit={(event) => {
+        event.preventDefault();
+        // As the field shows it: digits, with the thousands marked.
+        const cap = Number(
+          textOf(new FormData(event.currentTarget), "cap").replaceAll(",", "")
+        );
+        void run(
+          async () =>
+            await thenRefresh(
+              async () => await setMailCapFn({ data: { clientId, cap } }),
+              refresh
+            )
+        );
+      }}
+    >
+      {/* Keyed by what was read: the field starts again from it after a save. */}
+      <Field key={mail.cap}>
+        <FieldLabel>Daily limit</FieldLabel>
+        <Input
+          defaultValue={mail.cap.toLocaleString("en")}
+          inputMode="numeric"
+          name="cap"
+          pattern="[0-9,]+"
+          required
+        />
+        <FieldDescription>
+          The most mail it sends in a day (UTC), from 1 to{" "}
+          {mailCapMax.toLocaleString("en")}: its people&apos;s links and
+          reminders, its admin&apos;s updates. Its guests&apos; sign-in codes
+          count too, and may go {mailCodeReserve} past it. What is over it goes
+          out on the following days.
+        </FieldDescription>
+      </Field>
       <Actions>
+        <Button disabled={busy} size="sm" type="submit" variant="outline">
+          Set limit
+        </Button>
         {mail.stopped ? (
           <Button
             disabled={busy}
@@ -791,6 +791,7 @@ export const MailChange = ({
               setStopped(false);
             }}
             size="sm"
+            type="button"
             variant="outline"
           >
             Start its mail again
@@ -798,7 +799,7 @@ export const MailChange = ({
         ) : (
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button disabled={busy} size="sm" variant="outline">
+              <Button disabled={busy} size="sm" type="button" variant="outline">
                 Stop its mail
               </Button>
             </AlertDialogTrigger>
@@ -828,7 +829,7 @@ export const MailChange = ({
         )}
         <Failure failure={failure} />
       </Actions>
-    </>
+    </FormStack>
   );
 };
 

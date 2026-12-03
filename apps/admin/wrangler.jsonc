@@ -168,7 +168,7 @@
     { "binding": "ROUTER", "service": "grasp-router" },
     // Each organization's mail quota in the gateway (its src/mail-quota.ts):
     // its daily limit and whether its mail is stopped, which staff read and
-    // set (src/hosting/mail-limits.ts). Only the admin binds `MailControl`.
+    // set (src/clients/settings.ts). Only the admin binds `MailControl`.
     {
       "binding": "MAIL_CONTROL",
       "service": "grasp-connect-gateway",

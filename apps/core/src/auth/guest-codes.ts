@@ -26,7 +26,8 @@ import { guestNow } from "./membership-sql.ts";
 //   every refusal alike (routes.ts), a wrong, used-up or run-out code as
 //   an address that is no guest's.
 // - Mail bombing, or guessing by asking again and again: at most
-//   `guestCodesPerHour` codes go to one address in an hour, counted and
+//   `guestCodesPerHour` codes go to one address in an hour, and
+//   `guestCodesPerDay` in a day, counted and
 //   recorded in one statement in Better Auth's own `verifications` table,
 //   so the count holds across isolates and on plain workerd. Better
 //   Auth's own limiter is off (auth.ts): it counts per isolate and per
@@ -56,8 +57,15 @@ export const guestCodeLifetimeS = 5 * 60;
 export const guestCodeTries = 3;
 /** Codes one address is sent in an hour, at most. */
 export const guestCodesPerHour = 5;
+/**
+ * Codes one address is sent in a day, at most: the organization's mail
+ * sends sign-in codes past its daily limit up to a reserve (the gateway's
+ * src/mail-quota.ts), which no handful of guests may use up alone.
+ */
+export const guestCodesPerDay = 10;
 
 const hourMs = 60 * 60 * 1000;
+const dayMs = 24 * hourMs;
 
 /** The most bytes a request for a code may carry: an address, and its type. */
 const askMaxBytes = 1024;
@@ -124,7 +132,13 @@ const codeMail = (to: string, code: string) => {
   const minutes = guestCodeLifetimeS / 60;
   const text = `Your code to sign in to Grasp is ${spaced}.\n\nIt works for ${minutes} minutes. If you didn't ask for it, ignore this mail: nobody can sign in without it.`;
   const html = `<p>Your code to sign in to Grasp is <strong>${spaced}</strong>.</p><p>It works for ${minutes} minutes. If you didn't ask for it, ignore this mail: nobody can sign in without it.</p>`;
-  return { to, subject: "Your sign-in code for Grasp", text, html };
+  return {
+    to,
+    subject: "Your sign-in code for Grasp",
+    text,
+    html,
+    signInCode: true as const,
+  };
 };
 
 /**
@@ -161,17 +175,21 @@ const sendGuestCode = async (
   const now = Date.now();
   const db = drizzle(env.DB);
   // Counted and recorded in one statement, only for a guest now and under
-  // the limit, so asks at the same time can't go past it. Better Auth
-  // deletes these rows once they expire, as all of its own.
+  // both limits, so asks at the same time can't go past them. Each send's
+  // row lasts a day; the hour's are those made in the last hour. Better
+  // Auth deletes these rows once they expire, as all of its own.
   const counted = await db
     .insert(verifications)
     .select(
-      sql`SELECT ${uuidSql}, ${sendsOf(users.id)}, ${users.id}, ${now + hourMs}, ${now}, ${now}
+      sql`SELECT ${uuidSql}, ${sendsOf(users.id)}, ${users.id}, ${now + dayMs}, ${now}, ${now}
         FROM ${users}
         WHERE ${users.email} = ${address} AND ${guestNow(users.id)}
           AND (SELECT count(*) FROM ${verifications}
             WHERE ${verifications.identifier} = ${sendsOf(users.id)}
-              AND ${verifications.expiresAt} > ${now}) < ${guestCodesPerHour}`
+              AND ${verifications.createdAt} > ${now - hourMs}) < ${guestCodesPerHour}
+          AND (SELECT count(*) FROM ${verifications}
+            WHERE ${verifications.identifier} = ${sendsOf(users.id)}
+              AND ${verifications.expiresAt} > ${now}) < ${guestCodesPerDay}`
     )
     .returning({ userId: verifications.value });
   const guest = counted[0]?.userId;

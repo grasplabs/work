@@ -10,6 +10,13 @@ import { z } from "zod";
 /** The most a daily limit may be set to. */
 export const mailCapMax = 100_000;
 
+/**
+ * How many guests' sign-in codes an organization still sends in a day
+ * once its daily limit is reached, counted in the same total: its most in
+ * a day is its limit and these. Fixed, not set per organization.
+ */
+export const mailCodeReserve = 200;
+
 /** A daily limit staff set: a whole number of mails, at least one. */
 export const mailCapSchema = z.int().min(1).max(mailCapMax);
 
@@ -19,7 +26,7 @@ export const mailLimitsSchema = z.strictObject({
   cap: mailCapSchema,
   /** Whether staff stopped its mail: none goes until they start it again. */
   stopped: z.boolean(),
-  /** How many it has sent today (UTC). */
+  /** How many it has sent today (UTC), guests' sign-in codes among them. */
   sentToday: z.int().nonnegative(),
 });
 export type MailLimits = z.infer<typeof mailLimitsSchema>;
