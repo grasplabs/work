@@ -54,7 +54,7 @@ const googleWorkspaceSchema = z.object({
  * when the schema's structure changes and this number doesn't (see there
  * for what it can't see).
  */
-export const coreConfigShape = 1;
+export const coreConfigShape = 2;
 
 /**
  * How people sign in to a deployment: the `SIGN_IN` var. Its shape is
