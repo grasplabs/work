@@ -32,7 +32,6 @@ import "@tanstack/react-start/server-only";
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import type { Rollout } from "@grasp-os/shared/deployer/rollout";
-import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { log } from "@grasp-os/shared/log";
 import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -54,7 +53,7 @@ import {
   rollouts,
 } from "../db/schema.ts";
 import { errorCode } from "../deploy/errors.ts";
-import { importedManifest } from "../deploy/release.ts";
+import { needsNewerAdmin } from "../deploy/release.ts";
 import {
   platformCodes,
   rateLimitedPrefix,
@@ -730,18 +729,7 @@ const aheadOfAdmin = (env: Env, db: AdminDatabase) => {
     if (known !== undefined) {
       return await known;
     }
-    const reading = (async () => {
-      try {
-        const manifest = await importedManifest(db, env.RELEASES, releaseId);
-        return manifest !== null && manifest.coreConfigShape > coreConfigShape;
-      } catch (error) {
-        log.warn("rollout.manifest_unread", {
-          releaseId,
-          error: errorCode(error),
-        });
-        return false;
-      }
-    })();
+    const reading = needsNewerAdmin(db, env.RELEASES, releaseId);
     shapes.set(releaseId, reading);
     return await reading;
   };

@@ -89,7 +89,7 @@ const apiOf = (
 };
 
 /** The host Grasp's ElevenLabs key goes to (`platformRouteOf`), as connect names it. */
-const elevenLabsHost = "api.eu.residency.elevenlabs.io";
+const elevenLabsHost = "api.elevenlabs.io";
 
 /** Each conversation opened, by its ID: the agent it was opened with, and when. */
 const conversations = new Map<string, { agent: string; at: number }>();

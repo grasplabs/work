@@ -75,6 +75,12 @@ const placeWords = (n: number): string => {
   return `${n}${suffixes[n % 10] ?? "th"}`;
 };
 
+/**
+ * What staff read wherever a release waits for the admin to be updated:
+ * an organization's row, its Setup.
+ */
+export const waitsForAdminWords = "Waits for the admin to be updated.";
+
 /** A retry the pass makes by itself, after the rest of a line: empty for none. */
 const retryWords = ({ retrying }: ClientProgress): string => {
   if (retrying === "platform_fault") {
@@ -99,6 +105,9 @@ const deployingWords = (client: ClientProgress, now: Date): string => {
 
 /** Where one organization stands, in one line. */
 export const clientWords = (client: ClientProgress, now: Date): string => {
+  if (client.retrying === "waits_for_admin") {
+    return waitsForAdminWords;
+  }
   switch (client.state) {
     case "waiting": {
       if (client.held) {
