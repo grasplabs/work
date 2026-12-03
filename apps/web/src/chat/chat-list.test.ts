@@ -37,6 +37,7 @@ const empty: ChatList = {
   more: false,
   loadingMore: false,
   gone: new Set(),
+  searchComplete: true,
 };
 
 const ids = (list: ChatList) => list.chats.map(({ id }) => id);
@@ -57,6 +58,7 @@ const firstOf = (chats: ChatSummary[], archived = 0): ChatListUpdate => ({
   kind: "first",
   chats: chats.slice(0, chatListPage),
   archived,
+  searchComplete: true,
 });
 
 const changes = (
@@ -67,6 +69,7 @@ const changes = (
   chats,
   removed,
   archived: 0,
+  searchComplete: true,
 });
 
 describe("the person's list as the tab puts it together", () => {
@@ -78,6 +81,7 @@ describe("the person's list as the tab puts it together", () => {
         chat("a", "2026-11-26T08:00:00.000Z"),
       ],
       archived: 2,
+      searchComplete: true,
     });
     // Chat a asked in: first now.
     const asked = applyListUpdate(
@@ -101,6 +105,7 @@ describe("the person's list as the tab puts it together", () => {
       kind: "first",
       chats: [chat("e", "2026-11-26T12:00:00.000Z")],
       archived: 3,
+      searchComplete: true,
     });
 
     expect({
@@ -274,6 +279,7 @@ describe("following the person's list across a dropped connection", () => {
           kind: "first",
           chats: [chat(`chat-${subscriptions.length}`, "2026-11-26T09:00:00Z")],
           archived: 0,
+          searchComplete: true,
         });
         const made = subscription();
         subscriptions.push(made);
@@ -352,7 +358,7 @@ const followedThrough = (
       if (failure !== undefined) {
         throw failure();
       }
-      onUpdate({ kind: "first", chats: [], archived: 0 });
+      onUpdate({ kind: "first", chats: [], archived: 0, searchComplete: true });
       return await Promise.resolve(subscription().stub);
     },
   };

@@ -287,7 +287,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.delete_under_way": msg`Your conversations are being deleted. If any remain, try again in a moment.`,
   "agent.invalid_question": msg`This message couldn't be sent. Reload the page and send it again.`,
   "agent.invalid_title": msg`Give the chat a name of 1 to 200 characters.`,
-  "agent.chats_full": msg`There's no room for a new chat. Delete chats you no longer need, then try again.`,
   "agent.too_many_watches": msg`Too much is open on this page at once. Reload the page.`,
   "agent.chat_full": msg`This chat has become too long. Start a new chat to continue.`,
   "agent.file_unsupported": msg`This file can't be attached. You can attach PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files, and PNG, JPEG, WebP and GIF images.`,

@@ -375,12 +375,6 @@ export const querySubscriptionLimits = {
   /** How long core waits before reading again past `liveReads`, at most. */
   liveReadWaitMs: 10_000,
   /**
-   * How often core checks that the store still holds a query's watch,
-   * when nothing else made it look: a watch the store lost without core
-   * hearing of it is then made again, and the query read afresh.
-   */
-  livenessMs: 60_000,
-  /**
    * Snapshot bytes core holds for one connection that the page hasn't
    * taken yet: past it, the snapshots in between are dropped, and each
    * query sends its latest once the page catches up.

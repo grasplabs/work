@@ -497,20 +497,22 @@ const suggestions = new Map<string, string | undefined>();
 
 /**
  * The nearest known class of `name` (`nearestOf`), kept by name; none once
- * `looked` (this build's names looked for) holds `suggestedPerBuild`.
+ * `looked` (this build's names looked for) holds `suggestedPerBuild`,
+ * whether or not an earlier build looked for it: a build's answer is the
+ * same whatever builds ran before it in this isolate.
  */
 const nearest = (
   design: DesignSystem,
   name: string,
   looked: Set<string>
 ): string | undefined => {
-  if (suggestions.has(name)) {
-    return suggestions.get(name);
-  }
-  if (looked.size >= suggestedPerBuild) {
+  if (!looked.has(name) && looked.size >= suggestedPerBuild) {
     return undefined;
   }
   looked.add(name);
+  if (suggestions.has(name)) {
+    return suggestions.get(name);
+  }
   const found = nearestOf(design, name);
   if (suggestions.size > 50_000) {
     suggestions.clear();
