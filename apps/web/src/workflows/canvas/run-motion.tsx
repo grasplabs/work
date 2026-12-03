@@ -14,6 +14,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
 import { motion } from "../../frame/motion.stylex.ts";
+import { TRIGGER } from "./build-graph.ts";
 import type { BoardCard, Link } from "./build-graph.ts";
 import { CARD_H, CARD_W } from "./build-layout.ts";
 import { cardAt, easeOut, lineAt } from "./run-script.ts";
@@ -402,8 +403,11 @@ export const fadedOf = (
 /** The close of a run in the focus look: how long it took, how many steps ran, how many it skipped. */
 export const RunSummary = ({ script }: { script: RunScript }) => {
   const { t, i18n } = useLingui();
-  const ran = script.order.length;
-  const skipped = script.cards.size - ran;
+  // The trigger starts the run; it is not one of its steps.
+  const ran = script.order.filter((id) => id !== TRIGGER).length;
+  const skipped = [...script.cards.values()].filter(
+    (run) => run.skipped
+  ).length;
   const seconds = new Intl.NumberFormat(i18n.locale, {
     style: "unit",
     unit: "second",

@@ -872,9 +872,12 @@ const Card = ({
     loop: t`Loops back`,
   };
   const pills: ReactNode[] = [];
-  if (runState !== null && runState.kind !== "waiting") {
-    // A run shows how the card stands in it, in place of what it says at rest.
-    pills.push(<RunPill key="run" state={runState} />);
+  if (runState !== null) {
+    // A run shows how the card stands in it, in place of what it says at
+    // rest: a card it has not reached yet says nothing.
+    if (runState.kind !== "waiting") {
+      pills.push(<RunPill key="run" state={runState} />);
+    }
   } else if (flaw !== undefined) {
     pills.push(
       <Badge
@@ -886,7 +889,7 @@ const Card = ({
       </Badge>
     );
   }
-  if (note !== undefined && pills.length === 0) {
+  if (note !== undefined && runState === null && pills.length === 0) {
     pills.push(
       <Badge key="note" size="sm" variant="secondary">
         {note}
@@ -1222,7 +1225,10 @@ const shownSlot = (board: Board, holding: boolean) => {
 // Where the focus look holds the step that runs, down from the stage's top.
 const CAMERA_Y = 260;
 
-/** The pan that holds `card` on the stage's axis, CAMERA_Y down. */
+/**
+ * The pan that holds `card` CAMERA_Y down the stage. The view only moves up
+ * and down, never sideways: a camera that swings to every lane is busy.
+ */
 const cameraOn = (
   card: BoardCard | undefined,
   zoom: number,
@@ -1230,7 +1236,7 @@ const cameraOn = (
 ): [number, number] =>
   card === undefined
     ? pan
-    : [-(card.x - AXIS_X) * zoom, CAMERA_Y - (card.y + CARD_H / 2) * zoom];
+    : [pan[0], Math.min(pan[1], CAMERA_Y - (card.y + CARD_H / 2) * zoom)];
 
 /** The run as the canvas shows it: its look (?run=a|b|c), its script and clock, the step it is on, and the toolbar's view of it. */
 const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
@@ -1245,9 +1251,13 @@ const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
         ? "done"
         : { at: Math.max(0, script.order.indexOf(focus ?? "")) };
   }
-  // The focus look's view follows the step that runs.
+  // The focus look's view follows the step that runs, and once the run is
+  // done goes back to where the person had it, to show the whole path lit.
   const following = look === "c" && focus !== null;
-  const eye = following ? cameraOn(cardOf(board, focus), zoom, pan) : pan;
+  const eye =
+    following && run !== "done"
+      ? cameraOn(cardOf(board, focus), zoom, pan)
+      : pan;
   return { look, script, clock, run, eye, following };
 };
 
@@ -1365,6 +1375,11 @@ export const BuildCanvas = () => {
     },
     run,
     handlePlay: () => {
+      // The focus look ends on the whole board above the island, where its
+      // summary has room, so it sets out from there too.
+      if (look === "c") {
+        fitTo(bottom);
+      }
       clock.start();
     },
     handleStop: () => {
