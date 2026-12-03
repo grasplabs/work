@@ -8,7 +8,6 @@ import { canonicalJson } from "@grasp-os/shared/json";
  * files read from R2 and checked against the manifest. Its secrets are in
  * src/deploy/secrets.ts.
  */
-import { d1IdPlaceholder } from "@grasp-os/shared/release";
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
 import mime from "mime";
 import { z } from "zod";
@@ -26,67 +25,6 @@ import type {
 import type { ReleaseStore } from "../releases/import.ts";
 import { DeployError } from "./errors.ts";
 import { readAssetBase64, streamBlob } from "./release.ts";
-
-const unknownPlaceholder = (worker: WorkerEntry, binding: string) =>
-  new DeployError(
-    "unknown_placeholder",
-    `${worker.name}'s binding ${binding} names a placeholder the admin doesn't fill`
-  );
-
-/**
- * `binding`, if it's a `send_email` binding, locked to send from
- * `mailSender` alone (`allowed_sender_addresses`), whatever it said.
- */
-export const lockMailSender = (
-  binding: Record<string, unknown>,
-  mailSender: string
-): void => {
-  if (binding.type === "send_email") {
-    binding.allowed_sender_addresses = [mailSender];
-  }
-};
-
-/**
- * `worker`'s bindings with each D1 binding's id filled in: a D1 binding's
- * `id` must be exactly its own placeholder (`d1IdPlaceholder`), for a
- * database the Worker lists, and is replaced by that database's id in the
- * account. The placeholder list is closed: any other `$` value is refused
- * (`unknown_placeholder`), so the manifest and this change together.
- *
- * Every `send_email` binding is locked to `mailSender`, the onboarding
- * sender's address (src/deploy/core-config.ts): it sends from that address
- * alone (`allowed_sender_addresses`), whatever the manifest says, so no
- * code that reaches the binding sends as anyone else from the client's
- * domain. Limits on whom it sends to, should a release set any, stay.
- */
-export const renderBindings = (
-  worker: WorkerEntry,
-  databases: ReadonlyMap<string, string>,
-  mailSender: string
-): Record<string, unknown>[] =>
-  worker.bindings.map((binding) => {
-    const rendered: Record<string, unknown> = { ...binding };
-    lockMailSender(rendered, mailSender);
-    if (binding.type === "d1") {
-      const database = worker.d1Databases.find(
-        (entry) => entry.binding === binding.name
-      );
-      const id =
-        database === undefined
-          ? undefined
-          : databases.get(database.databaseName);
-      if (binding.id !== d1IdPlaceholder(binding.name) || id === undefined) {
-        throw unknownPlaceholder(worker, binding.name);
-      }
-      rendered.id = id;
-    }
-    for (const value of Object.values(rendered)) {
-      if (typeof value === "string" && value.startsWith("$")) {
-        throw unknownPlaceholder(worker, binding.name);
-      }
-    }
-    return rendered;
-  });
 
 /**
  * The API's content type for each module type in the manifest. A source
@@ -200,11 +138,11 @@ export const workerLimits = {
 /**
  * What `worker` of `manifest`, the client's `app`, is uploaded as,
  * `bindings` rendered already: a placed client's, mapped onto its
- * inventory (src/hosting/inventory.ts), its mail locked
- * (`lockMailSender`). Its metadata on the release's compatibility date and
- * flags, `vars` added as JSON bindings, `secrets` as secret bindings, and
- * its modules, each read from `store` and checked against the manifest as
- * the upload sends it. Its static files go up before it (`workerAssets`).
+ * inventory (src/hosting/inventory.ts). Its metadata on the release's
+ * compatibility date and flags, `vars` added as JSON bindings, `secrets`
+ * as secret bindings, and its modules, each read from `store` and checked
+ * against the manifest as the upload sends it. Its static files go up
+ * before it (`workerAssets`).
  *
  * The secrets go in the upload itself, as the API takes them: one version
  * with all of them, and exactly them, so no version ever runs without one

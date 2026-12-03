@@ -4,11 +4,12 @@ import type { MailFrom } from "@grasp-os/shared/deployment-config";
 
 // Sending one email, as the mail outbox (mail-outbox.ts) hands it over:
 // from `MAIL_FROM`, through the `EMAIL` binding. The binding is the adapter
-// interface, as core's R2 bindings are (on-prem/r2.ts): on Cloudflare it is
-// Email Sending's `send_email`; on-prem it can be bound to a service of its
-// own that takes the same message and sends it another way. Where it is
-// unbound, as on plain workerd, or `MAIL_FROM` is unset, nothing is sent and
-// the mail fails with the reason: never silently.
+// interface, as core's R2 bindings are (on-prem/r2.ts): hosted, the admin
+// binds it to the gateway's `Mail` entrypoint (apps/gateway), which sends
+// from the stage's one sender through Email Sending and answers as
+// `send_email` does; in local dev it is Email Sending's own binding. Where
+// it is unbound, as on plain workerd, or `MAIL_FROM` is unset, nothing is
+// sent and the mail fails with the reason: never silently.
 //
 // What Email Sending answers, sorted here: a quota or a passing failure is
 // tried again later (`retry`); anything else ends the mail (`failed`), a
@@ -84,9 +85,9 @@ const transportOf = (
 
 /**
  * Whether the deployment can send mail where it runs: something is bound
- * to send it (`EMAIL`). Not where its hosting gives it none, as Workers
- * for Platforms doesn't yet (GRA-965). A sender left unset (`MAIL_FROM`)
- * is a setting to fix, not the hosting: each mail then fails, saying so.
+ * to send it (`EMAIL`), as nothing is on-prem without a sender. A sender
+ * left unset (`MAIL_FROM`) is a setting to fix, not the hosting: each mail
+ * then fails, saying so.
  */
 export const mailSends = (env: Partial<Pick<Env, "EMAIL">>): boolean =>
   transportOf(env) !== undefined;

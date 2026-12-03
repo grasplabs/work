@@ -1,3 +1,4 @@
+import { platformWorkerName } from "@grasp-os/shared/names";
 import type { ReleaseManifest } from "@grasp-os/shared/release";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -136,7 +137,9 @@ describe("provisioning a client's resources", () => {
     for (const [index, run] of runs.entries()) {
       for (const worker of Object.values(manifest.workers)) {
         expect(() =>
-          renderClientWorker(worker, run.placement, inventories[index] ?? [])
+          renderClientWorker(worker, run.placement, inventories[index] ?? [], {
+            connectGateway: platformWorkerName("connect-gateway", "production"),
+          })
         ).not.toThrow();
       }
     }

@@ -1,9 +1,10 @@
-// The connect gateway (@grasp-os/shared/connect-gateway, GRA-1217).
+// The gateway (src/index.ts): how a placed client's core reaches its own
+// connect (GRA-1217) and sends its mail, holding no secret of either.
 // Deployed with deploy-platform (staging's on every push to main, production's
 // only by hand) to Grasp's account, next to the router, in the account the
 // clients' dispatch namespace is in. It has no address of its own: only the
 // placed cores the admin binds to it reach it, each with props naming its own
-// connect.
+// connect, or its organization for mail.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "grasp-connect-gateway",
@@ -15,7 +16,8 @@
   // here, staging in `env.staging`.
   "vars": { "STAGE": "production" },
   // No platform line per invocation: the gateway logs nothing of what it
-  // forwards (threat model, GRA-1217).
+  // forwards (threat model, GRA-1217); of a mail, only whose it was and
+  // what became of it (src/mail.ts).
   "observability": {
     "enabled": true,
     "redact_query_string": true,
@@ -27,6 +29,15 @@
   "dispatch_namespaces": [
     { "binding": "CLIENTS", "namespace": "grasp-clients" },
   ],
+  // Cloudflare's Email Sending, from the stage's one sender alone
+  // (@grasp-os/shared/names, `platformMailSender`), its sending domain
+  // onboarded in this account.
+  "send_email": [
+    {
+      "name": "MAIL",
+      "allowed_sender_addresses": ["onboarding@mail.joingrasp.app"],
+    },
+  ],
   // Staging (`--stage staging`): grasp-connect-gateway-staging, reaching
   // only staging's clients' namespace.
   "env": {
@@ -35,6 +46,12 @@
       "vars": { "STAGE": "staging" },
       "dispatch_namespaces": [
         { "binding": "CLIENTS", "namespace": "grasp-clients-staging" },
+      ],
+      "send_email": [
+        {
+          "name": "MAIL",
+          "allowed_sender_addresses": ["onboarding@mail.staging.joingrasp.app"],
+        },
       ],
     },
   },
