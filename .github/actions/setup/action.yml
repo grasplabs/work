@@ -10,8 +10,8 @@
 #
 # The store is cached here, not by setup-vp's `cache` (setup-vp, which this
 # action used before, cached it), so it is saved with node_modules, by the
-# same install. setup-vp saved it after the job, and
-# only when the job passed, from whatever store the job had: a job that
+# same install. setup-vp saved it after the job, and only when the job
+# passed, from whatever store the job had: a job that
 # failed after saving node_modules left them without their store, and the
 # next run, restoring those, saved an older lockfile's store (its fallback)
 # under this lockfile's key, so tests installing offline from it failed
@@ -63,13 +63,16 @@ runs:
       with:
         node-version-file: .node-version
         package-manager-cache: false
-    # Vite+ by its own installer, as setup-vp runs it, each try bounded: it
-    # takes 2 to 6 s, but on 3 December 2026 it went quiet for 2.5 to 9.5
-    # minutes in 11 jobs of 60 runs (its downloads have no timeout, so
-    # setup-vp's retry never came), and two of them ran into their job's
-    # 10 minutes and were cancelled. A try past a minute is ended and made
-    # again, three at most. The version is the catalog's (pnpm-workspace.yaml);
-    # Node.js stays the one installed above (`vp env off node`).
+    # Vite+ by its own installer, as setup-vp ran it, each try bounded: it
+    # takes 2 to 6 s, but on 3 December 2026 it went quiet for 2 to more than
+    # 14 minutes in 11 jobs of 60 runs and in two more after (its downloads
+    # have no timeout, so setup-vp's retry never came), and four jobs ran
+    # into their limit and were cancelled. A try's fetch of the installer
+    # gets 15 s and its install 45 s (`-k 5`: a child that ignores the end is
+    # killed 5 s later); then another try, 2 s on, three at most: 3 minutes
+    # 19 s at worst, inside the tightest job that sets up (review-tier.yml, 5
+    # minutes). The version is the catalog's (pnpm-workspace.yaml); Node.js
+    # stays the one installed above (`vp env off node`).
     - shell: bash
       run: |
         version=$(sed -n 's/^  vite-plus: \([0-9][^ ]*\)$/\1/p' pnpm-workspace.yaml)
@@ -80,15 +83,26 @@ runs:
         installer="$RUNNER_TEMP/vite-plus-install.sh"
         bin="$RUNNER_TEMP/vite-plus-bin"
         for try in 1 2 3; do
-          if curl -fsSL --connect-timeout 5 --max-time 15 "https://raw.githubusercontent.com/voidzero-dev/vite-plus/v$version/packages/cli/install.sh" -o "$installer" &&
-            VP_VERSION="$version" INSTALLER="$installer" BIN="$bin" timeout 60 bash -c 'set -eo pipefail; source "$INSTALLER"; echo "${SHIM_DIR:-${INSTALL_DIR:-${VP_HOME:-$HOME/.vite-plus}}/bin}" > "$BIN"'; then
-            break
+          status=0
+          curl -fsSL --connect-timeout 5 --max-time 15 "https://raw.githubusercontent.com/voidzero-dev/vite-plus/v$version/packages/cli/install.sh" -o "$installer" || status=$?
+          if [ "$status" = 0 ]; then
+            VP_VERSION="$version" INSTALLER="$installer" BIN="$bin" timeout -k 5 45 bash -c 'set -eo pipefail; source "$INSTALLER"; echo "${SHIM_DIR:-${INSTALL_DIR:-${VP_HOME:-$HOME/.vite-plus}}/bin}" > "$BIN"' || status=$?
+            if [ "$status" = 0 ]; then
+              break
+            elif [ "$status" = 124 ] || [ "$status" = 137 ]; then
+              why="didn't install within 45 s"
+            else
+              why="failed to install (the installer's error is above, exit $status)"
+            fi
+          else
+            why="couldn't fetch its installer (curl exit $status)"
           fi
           if [ "$try" = 3 ]; then
-            echo "::error::Vite+ $version didn't install in three tries of a minute each."
+            echo "::error::Vite+ $version $why, in the last of three tries (3 minutes 19 s at most)."
             exit 1
           fi
-          echo "::warning::Vite+ $version didn't install within a minute (try $try of 3); trying again."
+          echo "::warning::Vite+ $version $why (try $try of 3); trying again in 2 s."
+          sleep 2
         done
         dir=$(cat "$bin")
         echo "$dir" >> "$GITHUB_PATH"
