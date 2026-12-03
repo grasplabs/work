@@ -3678,7 +3678,10 @@ export const connectErrors = defineErrorFamily({
    */
   "connect.class_unknown":
     "This action isn't allowed in Grasp, so it wasn't done. An admin can choose which actions are allowed on the service's page under Connectors.",
-  /** The app now describes it as another kind than when it was checked. */
+  /**
+   * The app now describes it as another kind than when it was checked, or
+   * its choice on the connection changed while the call was on its way.
+   */
   "connect.class_changed":
     "This action changed since Grasp checked it, so it wasn't done. Try again.",
   "connect.tool_blocked":

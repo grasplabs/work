@@ -21,6 +21,7 @@ import type {
   ToolChoice,
   ToolClass,
 } from "@grasp-os/shared/connect";
+import type { CodedError } from "@grasp-os/shared/errors";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -792,7 +793,7 @@ const choiceRefusal = (
   tools: readonly Omit<ConnectionToolChoice, "choice">[],
   { tool, choice }: { tool: string; choice: ToolChoice },
   classOff: CompanyToolClass | undefined
-): Error | undefined => {
+): CodedError | undefined => {
   if (choice !== "never" && classOff !== undefined) {
     return connectionErrors.create("connection.tool_class_off", {
       toolClass: classOff,
@@ -822,6 +823,34 @@ const choiceRefusal = (
     return connectionErrors.create("connection.tool_only_reads");
   }
   return undefined;
+};
+
+/**
+ * Refuses a change of choices with `refusal`, recorded as one refused
+ * `connection.tool.chosen` for the whole change, as its role's refusal is
+ * (`connectionToChoose`): an attempt to allow what an admin blocked, or
+ * what a tool can't take, is seen in the audit log too.
+ */
+const refuseChoices = async (
+  env: Env,
+  person: ConnectionPerson,
+  connection: Pick<Connection, "id" | "provider">,
+  detail: Record<string, string>,
+  refusal: CodedError
+): Promise<never> => {
+  await auditRefusal(
+    env,
+    person,
+    "connection.tool.chosen",
+    {
+      ...detail,
+      provider: connection.provider,
+      outcome: "refused",
+      reason: refusal.code,
+    },
+    connection.id
+  );
+  throw refusal;
 };
 
 /**
@@ -862,16 +891,18 @@ export const setToolChoices = async (
     detail
   );
   const tools = await choosableTools(env, connection);
-  for (const each of choices) {
-    const refusal = choiceRefusal(
-      connection,
-      tools,
-      each,
-      Object.hasOwn(classOff, each.tool) ? classOff[each.tool] : undefined
-    );
-    if (refusal !== undefined) {
-      throw refusal;
-    }
+  const refusal = choices
+    .map((each) =>
+      choiceRefusal(
+        connection,
+        tools,
+        each,
+        Object.hasOwn(classOff, each.tool) ? classOff[each.tool] : undefined
+      )
+    )
+    .find((each) => each !== undefined);
+  if (refusal !== undefined) {
+    await refuseChoices(env, person, connection, detail, refusal);
   }
   const allowed = choices
     .filter(({ choice }) => choice !== "never")
@@ -925,6 +956,12 @@ export const setToolChoices = async (
         stored[tool] !== choice
     )
   ) {
-    throw connectionErrors.create("connection.tools_changed");
+    await refuseChoices(
+      env,
+      person,
+      connection,
+      detail,
+      connectionErrors.create("connection.tools_changed")
+    );
   }
 };

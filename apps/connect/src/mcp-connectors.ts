@@ -921,7 +921,9 @@ const named = (
  * `connect.server_unavailable` when its list can't be read. `chosen`, the
  * call's choice for the tool (tool-choices.ts `requireChosen`), is asked
  * right after the admin's block, the last word, and before the list is
- * read, so a tool nobody chose sends nothing either.
+ * read, so a tool nobody chose sends nothing either; asked again last, a
+ * choice that changed since (Read set to Write, which its person confirms)
+ * is `connect.class_changed`: the call was prepared under the first.
  */
 export const connectorAction = async <Choice>(
   env: Env,
@@ -978,13 +980,16 @@ export const connectorAction = async <Choice>(
       return {
         call: async (name, input) => {
           // Checked again last, after its list and credential were read
-          // and a write's key claimed: a tool blocked by then, or set to
-          // Never, gets nothing (call.ts frees the key).
+          // and a write's key claimed: a tool blocked by then, set to
+          // Never, or chosen otherwise than the call was prepared under
+          // (held or not), gets nothing (call.ts frees the key).
           const blockedSince = await blockedToolsOf(env.DB, connection.server);
           if (blockedSince.has(action)) {
             throw connectErrors.create("connect.tool_blocked");
           }
-          await chosen();
+          if ((await chosen()) !== choice) {
+            throw connectErrors.create("connect.class_changed");
+          }
           const sent: Record<string, string> = {};
           for (const [property, header] of headers) {
             const value = input[property];

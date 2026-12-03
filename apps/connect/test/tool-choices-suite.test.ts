@@ -238,7 +238,7 @@ describe("a tool's choice", () => {
     });
   });
 
-  it("is set for several tools at once, all or none, in one event counting the choices it changed", async () => {
+  it("is set for several tools at once, all or none, in one event counting the choices it changed, and a refused change in one refused event", async () => {
     const connection = await connectionTo("sample");
     const owner = connection.person;
     /** Sets `choices` of the connection's tools at once, as a group's Select does. */
@@ -297,6 +297,12 @@ describe("a tool's choice", () => {
       oneChanged: "ok",
       stored: { "items.list": "read", "items.send": "never" },
       chosen: [
+        {
+          choice: "read",
+          provider: "microsoft",
+          outcome: "refused",
+          reason: "connection.tool_not_read_only",
+        },
         { choice: "mixed", provider: "microsoft", outcome: "ok", tools: 2 },
         { choice: "mixed", provider: "microsoft", outcome: "ok", tools: 1 },
       ],

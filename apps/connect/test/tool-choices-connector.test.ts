@@ -254,6 +254,39 @@ describe("a connector's tool chosen as Read", () => {
     });
   });
 
+  it("set to Write while its call is on its way, is refused unsent, never run as the Read it was prepared as", async () => {
+    const ada = admin();
+    const connectionId = await connectLinear(await addLinear(), ada, "shared");
+    await set(ada, connectionId, "list_issues", "read");
+    // Its list read again on the call, after its choice was first read:
+    // an admin sets it to Write while that read is on its way, so its
+    // person would confirm each use.
+    await env.DB.prepare(
+      "UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?"
+    )
+      .bind(connectionId)
+      .run();
+    let toWrite = "not asked";
+    linear.next = async (): Promise<undefined> => {
+      toWrite = await set(ada, connectionId, "list_issues", "write");
+    };
+    const before = toolCalls();
+
+    const call = await outcome(
+      callAsIs(chatAgent(ada), {
+        connectionId,
+        action: "list_issues",
+        input: {},
+      })
+    );
+
+    expect({ toWrite, call, sent: toolCalls() - before }).toStrictEqual({
+      toWrite: "ok",
+      call: "connect.class_changed",
+      sent: 0,
+    });
+  });
+
   it("is refused before anything goes out while nobody chose it", async () => {
     const anna = someone();
     const connectionId = await connectLinear(await addLinear(), anna);
