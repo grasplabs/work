@@ -1582,82 +1582,6 @@ const list = stylex.create({
     borderRadius: 0,
     backgroundColor: { default: "transparent", ":active": colors.accentActive },
   },
-  // Variant b: each thread a card of its own, the cards apart: the step in a band on top, who
-  // and the words, and the replies at the foot.
-  cards: { rowGap: space[3] },
-  card: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "stretch",
-    padding: 0,
-    overflow: "hidden",
-    borderWidth: size.hairline,
-    borderStyle: "solid",
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    backgroundColor: {
-      default: colors.card,
-      ":hover": { default: null, [HOVER]: colors.accent },
-      ":active": colors.accentActive,
-    },
-  },
-  cardHead: {
-    paddingInline: space[4],
-    paddingBlock: space[2],
-    height: "auto",
-    borderBlockEndWidth: size.hairline,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-  },
-  cardBody: {
-    display: "grid",
-    gridTemplateColumns: `${size.avatarXs} minmax(0, 1fr)`,
-    columnGap: space[3],
-    alignItems: "start",
-    padding: space[4],
-    paddingBlockEnd: space[3],
-  },
-  cardFoot: {
-    display: "flex",
-    alignItems: "center",
-    gap: space[2],
-    paddingInlineStart: `calc(${space[4]} + ${size.avatarXs} + ${space[3]})`,
-    paddingInlineEnd: space[4],
-    paddingBlockEnd: space[4],
-    color: colors.mutedForeground,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-  },
-  // Variant c: a timeline per step, the step's name over a rail its threads hang on.
-  group: {
-    display: "grid",
-    rowGap: "2px",
-    margin: 0,
-    marginInlineStart: `calc(${space[3]} + ${size.iconSm} / 2)`,
-    paddingBlock: space[1],
-    paddingInlineStart: space[2],
-    borderInlineStartWidth: "2px",
-    borderInlineStartStyle: "solid",
-    borderInlineStartColor: colors.border,
-    listStyle: "none",
-  },
-  groupName: {
-    display: "flex",
-    alignItems: "center",
-    gap: space[2],
-    minWidth: 0,
-    paddingInline: space[3],
-    paddingBlockStart: space[3],
-    paddingBlockEnd: space[1],
-    color: colors.foreground,
-    fontSize: font.textSm,
-    lineHeight: LINE,
-    fontWeight: font.weightMedium,
-    [iconVars.size]: size.iconSm,
-  },
-  // In the timeline a row has no face: who, when and the words, one line of them.
-  rowBare: { gridTemplateColumns: "minmax(0, 1fr)" },
-  wordsOne: { WebkitLineClamp: 1, lineClamp: 1 },
   row: {
     boxSizing: "border-box",
     display: "grid",
@@ -1780,16 +1704,6 @@ const list = stylex.create({
   },
 });
 
-/** Which list design the page shows: ?lijst=a, b or c. */
-type ListLook = "a" | "b" | "c";
-const lookOf = (): ListLook => {
-  const asked =
-    typeof window === "undefined"
-      ? null
-      : new URLSearchParams(window.location.search).get("lijst");
-  return asked === "b" || asked === "c" ? asked : "a";
-};
-
 /** How long ago `iso` was, as short as it goes: "18 min", "2 uur", "3 d". */
 const useShortAgo = () => {
   const { t, i18n } = useLingui();
@@ -1815,25 +1729,10 @@ const useShortAgo = () => {
 };
 
 /** A message's words in a row: two lines at most, the people named in it as quiet tokens. */
-const RowWords = ({
-  text,
-  done,
-  one = false,
-}: {
-  text: string;
-  done: boolean;
-  /** One line only (the timeline). */
-  one?: boolean;
-}) => {
+const RowWords = ({ text, done }: { text: string; done: boolean }) => {
   const pattern = new RegExp(`(@(?:${PEOPLE.join("|")}))`, "u");
   return (
-    <span
-      {...stylex.props(
-        list.words,
-        done && list.wordsDone,
-        one && list.wordsOne
-      )}
-    >
+    <span {...stylex.props(list.words, done && list.wordsDone)}>
       {text.split(pattern).map((part, index) =>
         pattern.test(part) ? (
           // A split string's parts never move: their place is their key.
@@ -1906,87 +1805,13 @@ const Replies = ({ thread }: { thread: CommentThread }) => {
   );
 };
 
-/** A thread as a card (variant b): the step in a band on top, who and the words, the replies at the foot. */
-const CardRow = ({
-  thread,
-  label,
-  open,
-  onOpen,
-}: {
-  thread: CommentThread;
-  label: string;
-  open: boolean;
-  onOpen: (id: string) => void;
-}) => {
-  const { t } = useLingui();
-  const ago = useShortAgo();
-  const [first] = thread.messages;
-  const last = thread.messages.at(-1);
-  if (first === undefined || last === undefined) {
-    return null;
-  }
-  const replies = thread.messages.length - 1;
-  let foot = null;
-  if (thread.resolved) {
-    foot = (
-      <span {...stylex.props(list.cardFoot)}>
-        <span {...stylex.props(styles.done)}>
-          <Icon icon={CheckIcon} />
-        </span>
-        {t`Resolved`}
-      </span>
-    );
-  } else if (replies > 0) {
-    foot = (
-      <span {...stylex.props(list.cardFoot)}>
-        <AnsweredFaces thread={thread} />
-        {t`${plural(replies, { one: "# reply", other: "# replies" })}`}
-      </span>
-    );
-  }
-  return (
-    <li>
-      <button
-        aria-current={open ? "true" : undefined}
-        aria-label={label}
-        onClick={() => {
-          onOpen(thread.id);
-        }}
-        type="button"
-        {...stylex.props(list.row, list.card, open && list.rowOpen)}
-      >
-        <span {...stylex.props(list.place, list.cardHead)}>
-          <Place step={thread.step} />
-        </span>
-        <span {...stylex.props(list.cardBody)}>
-          <span {...stylex.props(list.face)}>
-            <Face name={first.author} square />
-          </span>
-          <span {...stylex.props(list.body)}>
-            <span {...stylex.props(list.meta)}>
-              <span {...stylex.props(list.name)}>{first.author}</span>
-              <span {...stylex.props(list.time)}>
-                <time dateTime={last.time}>{ago(last.time)}</time>
-              </span>
-            </span>
-            <RowWords done={thread.resolved} text={first.text} />
-          </span>
-        </span>
-        {foot}
-      </button>
-    </li>
-  );
-};
-
 /** One thread as a row: its starter's face, who and when, the first words, and where it lives. */
 const Row = ({
   thread,
-  look,
   open,
   onOpen,
 }: {
   thread: CommentThread;
-  look: ListLook;
   open: boolean;
   onOpen: (id: string) => void;
 }) => {
@@ -2009,47 +1834,8 @@ const Row = ({
         one: `Comment by ${author} on ${where}, # reply`,
         other: `Comment by ${author} on ${where}, # replies`,
       })}`;
-  const meta = (
-    <span {...stylex.props(list.meta)}>
-      <span {...stylex.props(list.name)}>{author}</span>
-      <span {...stylex.props(list.time)}>
-        <time dateTime={last.time}>{ago(last.time)}</time>
-      </span>
-      <Replies thread={thread} />
-    </span>
-  );
-  const words = (
-    <RowWords done={thread.resolved} one={look === "c"} text={first.text} />
-  );
-  const place = (
-    <span {...stylex.props(list.place)}>
-      <Place step={thread.step} />
-    </span>
-  );
-  // a: face, who and when, the words, then the step. b: a card, the step on top.
-  // c: in its step's timeline, no face and one line of words.
-  let body = (
-    <>
-      {meta}
-      {words}
-      {place}
-    </>
-  );
-  if (look === "b") {
-    return (
-      <CardRow label={label} onOpen={onOpen} open={open} thread={thread} />
-    );
-  }
-  if (look === "c") {
-    body = (
-      <>
-        {meta}
-        {words}
-      </>
-    );
-  }
   return (
-    <li {...stylex.props(look === "a" && list.divided)}>
+    <li {...stylex.props(list.divided)}>
       <button
         aria-current={open ? "true" : undefined}
         aria-label={label}
@@ -2057,39 +1843,34 @@ const Row = ({
           onOpen(thread.id);
         }}
         type="button"
-        {...stylex.props(
-          list.row,
-          look === "a" && list.rowFlat,
-          look === "c" && list.rowBare,
-          open && list.rowOpen
-        )}
+        {...stylex.props(list.row, list.rowFlat, open && list.rowOpen)}
       >
-        {look === "c" ? null : (
-          <span {...stylex.props(list.face)}>
-            <Face name={author} square />
+        <span {...stylex.props(list.face)}>
+          <Face name={author} square />
+        </span>
+        <span {...stylex.props(list.body)}>
+          <span {...stylex.props(list.meta)}>
+            <span {...stylex.props(list.name)}>{author}</span>
+            <span {...stylex.props(list.time)}>
+              <time dateTime={last.time}>{ago(last.time)}</time>
+            </span>
+            <Replies thread={thread} />
           </span>
-        )}
-        <span {...stylex.props(list.body)}>{body}</span>
+          <RowWords done={thread.resolved} text={first.text} />
+          <span {...stylex.props(list.place)}>
+            <Place step={thread.step} />
+          </span>
+        </span>
       </button>
     </li>
   );
-};
-
-/** The threads grouped by the step they live on, in the order the steps first come (variant c). */
-const groupsOf = (threads: CommentThread[]) => {
-  const groups = new Map<string, CommentThread[]>();
-  for (const thread of threads) {
-    const key = thread.step?.title ?? "";
-    groups.set(key, [...(groups.get(key) ?? []), thread]);
-  }
-  return [...groups.values()];
 };
 
 /** When a thread last moved, in milliseconds. */
 const lastOf = (thread: CommentThread) =>
   new Date(thread.messages.at(-1)?.time ?? 0).getTime();
 
-/** All threads, open or resolved as the filter says, newest first. Each row: who started it, when it last moved, its first words, the step it lives on, and its replies; pressing one opens its thread on the canvas (onOpen(id)). Fits a ~20rem side panel whose padding is space 2. `?lijst=a|b|c` picks the design. */
+/** All threads, open or resolved as the filter says, newest first. Each row: who started it, when it last moved, its first words, the step it lives on, and its replies; pressing one opens its thread on the canvas (onOpen(id)). Fits a ~20rem side panel whose padding is space 2. */
 export const CommentsList = ({
   threads,
   onOpen,
@@ -2101,7 +1882,6 @@ export const CommentsList = ({
   openId?: string | null;
 }) => {
   const { t } = useLingui();
-  const look = lookOf();
   const [filter, setFilter] = useState<"open" | "resolved">("open");
   const shown = threads
     .filter(
@@ -2114,41 +1894,15 @@ export const CommentsList = ({
   const row = (thread: CommentThread) => (
     <Row
       key={thread.id}
-      look={look}
       onOpen={onOpen}
       open={thread.id === openId}
       thread={thread}
     />
   );
 
-  let rows = (
-    <ol
-      {...stylex.props(
-        list.rows,
-        look === "a" && list.rowsFlat,
-        look === "b" && list.cards
-      )}
-    >
-      {shown.map(row)}
-    </ol>
+  const rows = (
+    <ol {...stylex.props(list.rows, list.rowsFlat)}>{shown.map(row)}</ol>
   );
-  if (look === "c") {
-    rows = (
-      <ol {...stylex.props(list.rows)}>
-        {groupsOf(shown).map((group) => {
-          const step = group[0]?.step;
-          return (
-            <li key={step?.title ?? ""}>
-              <span {...stylex.props(list.groupName)}>
-                <Place step={step} />
-              </span>
-              <ol {...stylex.props(list.group)}>{group.map(row)}</ol>
-            </li>
-          );
-        })}
-      </ol>
-    );
-  }
 
   return (
     <>
