@@ -989,6 +989,60 @@ describe("the interview link emails", () => {
     }
   });
 
+  it("tell a link from the one someone had before they left the list: an old mail carried nothing of the new link", async () => {
+    const start = startMonday();
+    const store = await plannedStore(start);
+    const by = { type: "system" } as const;
+    /** The list, Lea on it at `email` or not at all. */
+    const listWith = (email: string | null) => ({
+      teams: roster.teams.map((team) => ({
+        does: "",
+        off: false,
+        ...team,
+        lead: email === null ? null : team.lead,
+      })),
+      people: roster.people
+        .filter((one) => email !== null || one.id !== "lea")
+        .map((one) => ({
+          email: "",
+          title: "",
+          away: false,
+          ...one,
+          ...(one.id === "lea" && email !== null ? { email } : {}),
+        })),
+    });
+    // Lea's first link is mailed; she leaves the list and comes back.
+    await captureMail(store);
+    await store.releaseDue(morning(start));
+    await store.deliverMail(Date.parse(morning(start)));
+    await store.saveRoster(listWith(null), by);
+    await store.saveRoster(listWith("lea@acme.test"), by);
+    // Her new link's mail is held back by a quota; then the sender goes.
+    await captureMail(store, "E_RATE_LIMIT_EXCEEDED");
+    await store.releaseDue(morning(start, 1));
+    await store.deliverMail(Date.parse(morning(start, 1)));
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    try {
+      await store.deliverMail(Date.parse(morning(start, 1)));
+      await store.saveRoster(listWith("lea@acme-mail.test"), by);
+      const links = await store.linksToSend();
+      const lea = links.find((link) => link.person === "lea");
+      expect({
+        out: lea?.path !== null,
+        fresh: lea?.fresh,
+        corrected: await store.interviewInvites("lea@acme-mail.test"),
+        old: await store.interviewInvites("lea@acme.test"),
+      }).toStrictEqual({
+        out: true,
+        fresh: true,
+        corrected: true,
+        old: false,
+      });
+    } finally {
+      await setStoreEnv(store, was);
+    }
+  });
+
   it("remind a company of hundreds with work that grows with its size, not with its size squared", async () => {
     const { api } = await signedInApi(idp, "admin");
     const store = onboardingStore(env);

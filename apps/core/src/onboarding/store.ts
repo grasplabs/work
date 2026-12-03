@@ -6822,15 +6822,18 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Each person's latest link mail's state, by person, read in one
-   * statement: `person`'s alone, or everyone's for a list.
+   * Each person's link mail's state, by person, read in one statement:
+   * `person`'s alone, or everyone's for a list. Only the mail of the link
+   * they have now, keyed by when it went out (`link/<person>/<sentAt>`):
+   * one of a link they had before they left the list is none of it.
    */
   #linkMails(person?: string): Map<string, MailState["state"]> {
+    const current = `SELECT mail_outbox.about AS about, mail_outbox.state AS state FROM mail_outbox JOIN links ON mail_outbox.key = 'link/' || links.person || '/' || links.sent_at`;
     const rows = this.ctx.storage.sql
       .exec<{ about: string; state: string }>(
         person === undefined
-          ? "SELECT about, state FROM mail_outbox WHERE key LIKE 'link/%' AND about IS NOT NULL ORDER BY rowid DESC"
-          : "SELECT about, state FROM mail_outbox WHERE key LIKE 'link/%' AND about = ? ORDER BY rowid DESC",
+          ? `${current} ORDER BY mail_outbox.rowid DESC`
+          : `${current} WHERE links.person = ? ORDER BY mail_outbox.rowid DESC`,
         ...(person === undefined ? [] : [person])
       )
       .toArray();
@@ -8053,14 +8056,17 @@ export class Onboarding extends CoreObject {
 
   /**
    * `person`'s link follows the list's address while no account opened
-   * it (`#heldAt`), unless a mail of Grasp's carried it (a link mail or a
-   * reminder that went): the address a mail that never went would have
-   * reached is no longer its own.
+   * it (`#heldAt`), unless a mail of Grasp's carried this link (its link
+   * mail or a reminder that went): the address a mail that never went
+   * would have reached is no longer its own.
    */
   #unsent(person: string): void {
+    // A mail of the link they have now: its link mail, keyed by when it
+    // went out, or a reminder queued since; never one of a link they had
+    // before they left the list.
     const [carried] = this.ctx.storage.sql
       .exec(
-        "SELECT 1 FROM mail_outbox WHERE about = ? AND state = 'sent' AND (key LIKE 'link/%' OR key LIKE 'reminder/%') LIMIT 1",
+        "SELECT 1 FROM mail_outbox JOIN links ON links.person = mail_outbox.about WHERE links.person = ? AND mail_outbox.state = 'sent' AND (mail_outbox.key = 'link/' || links.person || '/' || links.sent_at OR (mail_outbox.key LIKE 'reminder/%' AND mail_outbox.queued_at >= links.sent_at)) LIMIT 1",
         person
       )
       .toArray();
