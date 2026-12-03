@@ -100,7 +100,7 @@ export interface StephenFor {
   acts: boolean;
 }
 
-/** Settings › Stephen over `/rpc`, on `connections`: admins only, never Grasp staff for changes; every change audited. */
+/** Settings › Stephen over `/rpc`, on `connections`: admins only; every change audited. */
 export interface StephenReachApi {
   stephenReach: () => Promise<StephenReach>;
   /** Turns him on or off in every chat app, and says who may reach him. */

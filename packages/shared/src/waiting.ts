@@ -143,7 +143,7 @@ export interface AppMessageItem extends ItemBase {
 
 /**
  * A workflow's live version whose bindings no admin
- * approved, so its starts are refused: for the organization's own admins,
+ * approved, so its starts are refused: for the organization's admins,
  * who approve each binding on it (`WorkflowResourcesApi.approveBinding`).
  */
 export interface BindingApprovalItem extends ItemBase {
@@ -170,7 +170,7 @@ export interface DecisionItem extends ItemBase {
 
 /**
  * A person's ask to share one of their skills with the company or a team: for the
- * organization's own admins, who read its text and decide it on the
+ * organization's admins, who read its text and decide it on the
  * skills page (`SkillsApi.approve`, `decline`).
  */
 export interface SkillShareItem extends ItemBase {
@@ -283,7 +283,7 @@ export interface WaitingApi {
   /**
    * Everything that waits on the person now, each kind as Grasp lists
    * it for them: permission requests and apps to approve only for
-   * the organization's own admins. Reading it marks nothing read.
+   * the organization's admins. Reading it marks nothing read.
    */
   list: () => Promise<WaitingFeed>;
   /**

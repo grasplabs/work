@@ -210,12 +210,12 @@ export interface SessionApi {
   readonly directoryGroups: DirectoryGroupsApi;
   /**
    * The organization's name, time zone and where its data lives: everyone
-   * reads them, its own admins change them.
+   * reads them, its admins change them.
    */
   readonly organization: OrganizationApi;
   /**
-   * The organization's billing settings: its admins read them,
-   * its own admins (never Grasp staff) change them.
+   * The organization's settings: its admins read and change them, Grasp
+   * staff among them, but for whether Grasp's staff may sign in.
    */
   readonly orgSettings: OrgSettingsApi;
   /**
@@ -232,7 +232,7 @@ export interface SessionApi {
   readonly models: ModelsApi;
   /**
    * The organization's own AI provider keys, sealed in connect, and the
-   * models its calls use. Admins read them; its own admins change them.
+   * models its calls use. Admins read them; its admins change them.
    */
   readonly aiProviders: AiProvidersApi;
   /**

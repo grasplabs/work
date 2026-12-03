@@ -2480,7 +2480,7 @@ export interface UnknownOutcomesApi {
   list: (before?: UnknownOutcomeCursor) => Promise<UnknownOutcome[]>;
   /**
    * Every person's open calls of unknown outcome, newest first, paged as
-   * `list` is, for the organization's own admins only, to follow up with
+   * `list` is, for the organization's admins only, to follow up with
    * each call's person: read only, as `UnknownOutcomeListing` shows them. An admin resolves only their own,
    * with `resolve`.
    */
@@ -3010,7 +3010,7 @@ export interface ConnectApi
   /**
    * Every person's calls of unknown outcome, newest first, paged as
    * `listUnknownOutcomes` is, as an admin sees them: for `admin`, one of
-   * the organization's own admins as core read them now; refused to anyone
+   * the organization's admins as core read them now; refused to anyone
    * else.
    */
   listAllUnknownOutcomes: (

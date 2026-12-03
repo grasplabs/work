@@ -348,7 +348,7 @@ export const brainOwnExportResponse = async (
 
 /**
  * An admin's restore of the company's export: started with `POST`,
- * followed with `GET` (above). Never staff's, never a member's.
+ * followed with `GET` (above). Never a member's.
  */
 export const brainRestoreResponse = async (
   request: Request,
