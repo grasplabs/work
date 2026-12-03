@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
 
 import { defineConfig, devices } from "@playwright/test";
 import type { Project } from "@playwright/test";
@@ -21,9 +22,11 @@ import {
   idpInspectorPort,
   idpOrigin,
   idpPort,
+  makeOriginCertificate,
   migratedStateDir,
   modelFakePort,
   origin,
+  originCertificate,
   routedCorePort,
   stateDir,
   workersPerStack,
@@ -36,6 +39,17 @@ import {
  */
 const browserPolicyTests =
   /(?:page-attacks|product-page-scripts|card-pictures)\.e2e\.ts$/u;
+// The origin's certificate (e2e/stack.ts): made as the run starts, in
+// Playwright's own process, which loads this file first and passes it on
+// to every process it starts, the stack's servers and its workers among
+// them. Node trusts it in each, where the setup and the tests call the
+// stack, as a browser trusts a client's.
+makeOriginCertificate();
+setDefaultCACertificates([
+  ...getCACertificates("default"),
+  originCertificate().cert,
+]);
+
 /**
  * The Brain found by meaning (e2e/brain-meaning.e2e.ts): its stack runs the
  * model core ships, whose first loads (the question embedder, then each
@@ -273,6 +287,9 @@ export default defineConfig({
   reporter: ci ? "github" : "list",
   use: {
     baseURL: origin,
+    // The origin's certificate is the run's own, self-signed
+    // (e2e/stack.ts).
+    ignoreHTTPSErrors: true,
     trace: "on-first-retry",
   },
   projects: e2eProjects(),

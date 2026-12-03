@@ -3,8 +3,11 @@
  * checkout's, so a run always starts empty, as in CI, and never tests a
  * server another worktree started.
  */
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 const root = path.join(import.meta.dirname, "..");
@@ -80,9 +83,79 @@ export const routedCorePort = corePort + 6;
 /** The secret the router's stand-in and core share (apps/core/src/router-secret.ts). */
 export const coreRouterSecret = "e2e-router-secret";
 
-export const origin = `http://localhost:${corePort}`;
+/**
+ * The stack's origin, over HTTPS as a client's is: its router's stand-in
+ * (e2e/router-stand-in.ts) answers with HTTP/2, which browsers speak only
+ * over TLS.
+ */
+export const origin = `https://localhost:${corePort}`;
 export const idpOrigin = `http://localhost:${idpPort}`;
 export const modelFakeOrigin = `http://localhost:${modelFakePort}`;
+
+/**
+ * Where the origin's certificate is for a run, outside the checkout, so
+ * no key is ever committed: set by the run's first process
+ * (`makeOriginCertificate`), and so passed to every process it starts.
+ */
+const certificateDirVariable = "E2E_CERTIFICATE_DIR";
+
+/**
+ * The origin's certificate and its key, self-signed for `localhost`, made
+ * afresh as a run starts (playwright.config.ts, in Playwright's own
+ * process) and read by every process of it (`originCertificate`). Browsers
+ * take it as Playwright tells them to (`ignoreHTTPSErrors`); Node, which
+ * the tests and their setup reach the stack with too, trusts it
+ * (playwright.config.ts). By OpenSSL's command, which CI's runners and
+ * macOS have: Node makes keys but no certificates. A key of RSA, which
+ * LibreSSL's (macOS) writes as every TLS client reads it.
+ */
+export const makeOriginCertificate = (): void => {
+  if (process.env[certificateDirVariable] !== undefined) {
+    return;
+  }
+  const dir = path.join(
+    tmpdir(),
+    `grasp-e2e-certificate-${createHash("sha256").update(root).digest("hex").slice(0, 12)}`
+  );
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "2",
+      "-subj",
+      "/CN=localhost",
+      "-addext",
+      "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1",
+      "-keyout",
+      path.join(dir, "key.pem"),
+      "-out",
+      path.join(dir, "cert.pem"),
+    ],
+    { stdio: "ignore" }
+  );
+  process.env[certificateDirVariable] = dir;
+};
+
+/** The run's certificate for the origin, and its key (`makeOriginCertificate`). */
+export const originCertificate = (): { key: string; cert: string } => {
+  const dir = process.env[certificateDirVariable];
+  if (dir === undefined) {
+    throw new Error(
+      `${certificateDirVariable} isn't set: the origin's certificate is made as Playwright starts a run (playwright.config.ts)`
+    );
+  }
+  return {
+    key: readFileSync(path.join(dir, "key.pem"), "utf-8"),
+    cert: readFileSync(path.join(dir, "cert.pem"), "utf-8"),
+  };
+};
 
 /**
  * The stack's local state (D1, Durable Objects, R2, KV), for core and

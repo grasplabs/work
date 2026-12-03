@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -9,7 +9,7 @@ import { mapConcurrently } from "@grasp-os/shared/release";
 import type { Role } from "@grasp-os/shared/roles";
 import type { CoreApi } from "@grasp-os/shared/rpc";
 import { test } from "@playwright/test";
-import type { BrowserContext, Route } from "@playwright/test";
+import type { BrowserContext } from "@playwright/test";
 import { RpcSession, WebSocketTransport } from "capnweb";
 import type { RpcTransport } from "capnweb";
 import { z } from "zod";
@@ -278,7 +278,7 @@ export interface Person {
 /** A connection to `/rpc` from Node, with the person's session cookie. */
 const rpcSocket = (person: Pick<Person, "cookie">): WebSocket => {
   const url = new URL("/rpc", origin);
-  url.protocol = "ws:";
+  url.protocol = "wss:";
   const headers = {
     origin,
     cookie: `${sessionCookie}=${encodeURIComponent(person.cookie)}`,
@@ -353,7 +353,7 @@ export const teamMemberAddedBy = async (
 const upgradeAnswer = async (
   person: Pick<Person, "cookie">
 ): Promise<{ status: number; said: string }> => {
-  const asked = httpRequest(new URL("/rpc", origin), {
+  const asked = httpsRequest(new URL("/rpc", origin), {
     headers: {
       origin,
       cookie: `${sessionCookie}=${encodeURIComponent(person.cookie)}`,
@@ -799,77 +799,16 @@ export const peopleIn = <S extends Scene>(
   return people as Record<keyof (typeof cast)[S], Person>;
 };
 
-/**
- * Carries a page's `/rpc` connection, its pages' function calls
- * (`/api/app-functions/`) and the Apps' pictures (`/api/app-pictures/`),
- * plain requests, not the socket, through Node,
- * which adds the person's session cookie. Only for WebKit, which keeps a
- * Secure cookie from `http://localhost` where Chromium and Firefox send
- * it: the stack runs without TLS, so its pages would be signed out there.
- * Everything the page and core say to each other passes as it is.
- */
-const carrySession = async (
+/** Gives a browser context the person's session. */
+export const signInTo = async (
   context: BrowserContext,
   person: Person
 ): Promise<void> => {
-  const withSession = async (route: Route): Promise<void> => {
-    const response = await route.fetch({
-      headers: {
-        ...route.request().headers(),
-        cookie: `${sessionCookie}=${encodeURIComponent(person.cookie)}`,
-      },
-    });
-    await route.fulfill({ response });
-  };
-  await context.route("**/api/app-functions/**", withSession);
-  await context.route("**/api/app-pictures/**", withSession);
-  await context.routeWebSocket("**/rpc", (page) => {
-    const core = rpcSocket(person);
-    const waiting: string[] = [];
-    core.addEventListener("open", () => {
-      for (const message of waiting) {
-        core.send(message);
-      }
-      waiting.length = 0;
-    });
-    core.addEventListener("message", (event: MessageEvent<string>) => {
-      page.send(event.data);
-    });
-    core.addEventListener("close", (event) => {
-      void page.close({ code: event.code, reason: event.reason });
-    });
-    page.onMessage((message) => {
-      if (core.readyState === WebSocket.OPEN) {
-        core.send(String(message));
-      } else {
-        waiting.push(String(message));
-      }
-    });
-    page.onClose(() => {
-      core.close();
-    });
-  });
-};
-
-/**
- * Gives a browser context the person's session. A persistent context has
- * no browser to ask its engine of, so its opener names it (`engine`).
- */
-export const signInTo = async (
-  context: BrowserContext,
-  person: Person,
-  engine = context.browser()?.browserType().name()
-): Promise<void> => {
-  if (engine === "webkit") {
-    await carrySession(context, person);
-  }
   await context.addCookies([
     {
       name: sessionCookie,
       value: encodeURIComponent(person.cookie),
-      // Chrome sends Secure cookies to http://localhost too; the cookie
-      // store takes one only for a secure URL.
-      url: "https://localhost",
+      url: origin,
       secure: true,
       httpOnly: true,
       sameSite: "Lax",

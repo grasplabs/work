@@ -1180,9 +1180,9 @@ test("nothing a page's worker stores reaches another App's page, in the same bro
   const launched = async () => {
     const context = await playwright[browserName].launchPersistentContext(
       profile,
-      { baseURL }
+      { baseURL, ignoreHTTPSErrors: true }
     );
-    await signInTo(context, builder, browserName);
+    await signInTo(context, builder);
     return context;
   };
   const storedBy = async (
