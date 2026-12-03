@@ -3,8 +3,8 @@
  * the one way in to the deploy pipeline from the admin's screens, chat
  * and MCP, in this Worker for now, the shape it keeps as its own. Each
  * read verifies the staff member's forwarded Access token here, where the
- * reading happens (src/access.ts `staffOfToken`), and refuses one that
- * doesn't verify. `directory` takes no token and only reads.
+ * reading happens (src/access-token.ts `staffOfToken`), and refuses one
+ * that doesn't verify, as a value. `directory` takes no token and only reads.
  */
 import "@tanstack/react-start/server-only";
 import type {

@@ -66,9 +66,13 @@ const neutralPaths: readonly string[] = [
   "env.d.ts",
   "failure-code.ts",
   "live-reads.ts",
+  // The admin's `AdminLive` object, here only because the pipeline's
+  // writes call `notifyChange`: at the cut the deployer reaches it through
+  // a binding.
   "live.ts",
   "routeTree.gen.ts",
   "secrets-store.ts",
+  // The Worker's entry, wiring both sides: split at the cut.
   "server.ts",
 ];
 

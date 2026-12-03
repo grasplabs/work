@@ -16,13 +16,13 @@ import { onboardingSummarySchema } from "@grasp-os/shared/onboarding-summary";
 import { z } from "zod";
 
 import { pipelineRead } from "../admin/pipeline-read.ts";
-import { deployer } from "../deployer.ts";
 import { failureCode } from "../failure-code.ts";
 import { defaultLiveReadLimits, eachLimited, within } from "../live-reads.ts";
 import type { LiveReadLimits } from "../live-reads.ts";
 import { adminCaller } from "./admin-call.ts";
 import type { AdminCaller } from "./admin-call.ts";
 import { answeredByCore } from "./core-address.ts";
+import { directoryOf } from "./directory.ts";
 import { onboardingSummaryOf } from "./onboarding.ts";
 import type { OnboardingCell } from "./onboarding.ts";
 
@@ -232,8 +232,7 @@ export const gridLive = async (
   options: LiveOptions = defaultLiveOptions,
   only?: string
 ): Promise<Record<string, LiveStatus>> => {
-  const pipeline = deployer(env);
-  const organizations = await pipeline.directory();
+  const organizations = await directoryOf(env);
   const active = organizations.filter(
     ({ id, status }) =>
       status === "active" && (only === undefined || id === only)
