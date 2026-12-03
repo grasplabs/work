@@ -424,7 +424,7 @@ describe(inboxItems, () => {
       scheduled: 1,
       cron: false,
       others: [
-        "Grant Connection trigger (New mail in Microsoft 365, at connection-1): users.messages.list on Connection connection-1?",
+        "Grant Connection trigger (New mail arrives in a mailbox, at connection-1): users.messages.list on Connection connection-1?",
         "Let workflow-1 start when an email arrives?",
         "Let workflow-1 start when its webhook is called?",
         "Grant Trigger unknown-1: start on Workflow workflow-1?",

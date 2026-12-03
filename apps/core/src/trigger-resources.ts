@@ -1,12 +1,14 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
+import type { ConnectionEvent } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { EventSourceTrigger } from "@grasp-os/shared/event-sources";
-import { triggerIdSchema } from "@grasp-os/shared/ids";
+import { connectionIdSchema, triggerIdSchema } from "@grasp-os/shared/ids";
 import type { TriggerId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionStatusSchema } from "@grasp-os/shared/permissions";
 import { isAdmin, requireBuilder } from "@grasp-os/shared/roles";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
@@ -220,12 +222,37 @@ const scheduleInputFor = async (
 };
 
 /**
+ * Checks that `principal` may have a connector trigger hear connection
+ * `connectionId`: it exists in connect, isn't disconnected, and, if
+ * personal, is their own, whom the trigger's runs act for. One that
+ * doesn't exist is refused as one they may not use, so the refusal says
+ * nothing of connections they can't see. Creating a connector trigger
+ * and listing a connection's events for one (`listConnectionEvents`)
+ * both check it here, so the list never offers what creation refuses.
+ */
+const requireUsableConnection = async (
+  env: Env,
+  connectionId: string,
+  principal: string
+): Promise<void> => {
+  const [owner] = await env.CONNECT.connectionOwners([connectionId]);
+  if (
+    owner === undefined ||
+    owner.status === "disconnected" ||
+    (owner.ownerUserId !== null && owner.ownerUserId !== principal)
+  ) {
+    throw invalid(
+      "config.connection: Not a connection you may use: it must be connected, and a personal one your own."
+    );
+  }
+};
+
+/**
  * A connector trigger's fields, from `config`, checked: its connection
- * must exist in connect and not be disconnected, and, if personal, be
- * `principal`'s own, whom its runs act for; its event must be one the
- * connection reports, naming a part of the connection exactly where the
- * event takes one. It keeps the event's read action and description as
- * the connection reports them.
+ * must be one `principal` may use (`requireUsableConnection`); its event
+ * must be one the connection reports, naming a part of the connection
+ * exactly where the event takes one. It keeps the event's read action and
+ * description as the connection reports them.
  */
 const connectorFieldsOf = async (
   env: Env,
@@ -237,16 +264,7 @@ const connectorFieldsOf = async (
     connectorTriggerConfigSchema,
     config
   );
-  const [owner] = await env.CONNECT.connectionOwners([connection.connectionId]);
-  if (
-    owner === undefined ||
-    owner.status === "disconnected" ||
-    (owner.ownerUserId !== null && owner.ownerUserId !== principal)
-  ) {
-    throw invalid(
-      "config.connection: Not a connection you may use: it must be connected, and a personal one your own."
-    );
-  }
+  await requireUsableConnection(env, connection.connectionId, principal);
   const reported = await env.CONNECT.connectionEvents(connection.connectionId);
   const heard = reported.find(({ type }) => type === event);
   if (heard === undefined) {
@@ -541,6 +559,31 @@ export const createTriggerResource = async (
     principal: by.userId,
     enabled: true,
   };
+};
+
+/**
+ * The events connection `connectionId` reports, for `by` to create a
+ * connector trigger of workflow `workflowId` on: checked as creating one
+ * is, in the same order (`createTriggerResource`, `connectorFieldsOf`),
+ * so it lists exactly what `by` could create a trigger for, and refuses
+ * a connection they may not use as one that doesn't exist.
+ */
+export const listConnectionEvents = async (
+  env: Env,
+  by: Acting,
+  workflowId: unknown,
+  connectionId: unknown
+): Promise<ConnectionEvent[]> => {
+  requireBuilder(by);
+  requireNotStaff(by);
+  await requireWorkflowRole(env, by, workflowId, "builder");
+  const connection = workflowResourceErrors.parse(
+    "workflow.resource_invalid",
+    connectionIdSchema,
+    connectionId
+  );
+  await requireUsableConnection(env, connection, by.userId);
+  return await env.CONNECT.connectionEvents(connection);
 };
 
 /**
@@ -915,7 +958,7 @@ const configOf = (row: TriggerRow): Json | null => {
     : { source: row.eventSourceId, type: row.eventType };
 };
 
-const viewOf = (row: TriggerRow): WorkflowTrigger => ({
+const viewOf = (row: TriggerRow, eventChanged: boolean): WorkflowTrigger => ({
   id: row.id,
   kind: row.kind,
   owner: row.owner,
@@ -937,6 +980,7 @@ const viewOf = (row: TriggerRow): WorkflowTrigger => ({
   events: permissionStatusSchema.nullable().parse(row.events),
   eventAction: row.eventAction,
   eventDescription: row.eventDescription,
+  eventChanged,
 });
 
 /**
@@ -981,6 +1025,32 @@ const eventsStatusSql = heldStatusSql(
   sql` AND ${permissions.resource} IS ${triggerResources.connectionResource}`
 );
 
+/**
+ * The events each of `connectionIds` reports now, by connection, as
+ * connect lists them (`ConnectApi.connectionEvents`), one call each, side
+ * by side: none for one connect didn't answer for, so a trigger on it is
+ * never said to hear nothing because connect couldn't say.
+ */
+const reportedEvents = async (
+  env: Env,
+  connectionIds: readonly string[]
+): Promise<Map<string, ConnectionEvent[]>> => {
+  const read = await Promise.all(
+    [...new Set(connectionIds)].map(async (id) => {
+      try {
+        return [[id, await env.CONNECT.connectionEvents(id)] as const];
+      } catch (error) {
+        log.warn("trigger.connection_events_unread", {
+          connection: id,
+          ...errorFields(error),
+        });
+        return [];
+      }
+    })
+  );
+  return new Map(read.flat());
+};
+
 /** The live triggers `where` finds, oldest first. */
 const triggersWhere = async (
   env: Env,
@@ -1022,7 +1092,22 @@ const triggersWhere = async (
     .where(and(isNull(triggerResources.deletedAt), where))
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))
     .all();
-  return rows.map(viewOf);
+  const reported = await reportedEvents(
+    env,
+    rows.flatMap(({ kind, connectionId }) =>
+      kind === "connector" && connectionId !== null ? [connectionId] : []
+    )
+  );
+  return rows.map((row) => {
+    const events =
+      row.connectionId === null ? undefined : reported.get(row.connectionId);
+    const heard = events?.find(({ type }) => type === row.eventType);
+    return viewOf(
+      row,
+      // Unknown, as connect didn't answer, is never said to be changed.
+      events !== undefined && heard?.action !== row.eventAction
+    );
+  });
 };
 
 /**

@@ -80,6 +80,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     text: msg`Reading what changed at a connection failed`,
   },
   {
+    action: "connection.events.truncated",
+    text: msg`A connection sent only part of what changed, so some changes may have been missed`,
+  },
+  {
     action: "connection.events.primed_late",
     text: msg`Started following a connection late: changes before then weren't read`,
   },

@@ -247,7 +247,7 @@ describe("connector triggers on a connector's declared events", () => {
     });
   });
 
-  it("are made only for an event their connection reports, on a part of it exactly where the event takes one, and ask for its read action alone", async () => {
+  it("are offered and made only for the events their connection reports, on a part of it exactly where the event takes one, and ask for its read action alone", async () => {
     const at = await crm();
     const builder = await signedIn("builder");
     const workflow = await publishedWorkflow(builder, () => closing);
@@ -292,16 +292,37 @@ describe("connector triggers on a connector's declared events", () => {
     const listed = await builder.api.workflowResources.triggers.list(
       pipeline.workflow
     );
+    const offered =
+      await builder.api.workflowResources.triggers.connectionEvents(
+        workflow.id,
+        at.connectionId
+      );
 
     expect({
+      offered,
       refused,
       whole: hearsIn(whole.asked),
       pipeline: hearsIn(pipeline.asked),
-      heard: listed.map(({ eventAction, eventDescription }) => ({
+      heard: listed.map(({ eventAction, eventDescription, eventChanged }) => ({
         eventAction,
         eventDescription,
+        eventChanged,
       })),
     }).toStrictEqual({
+      offered: [
+        {
+          type: dealWon,
+          description: "A deal is won",
+          action: "deals.list",
+          resource: "none",
+        },
+        {
+          type: pipelineDealWon,
+          description: "A deal in a pipeline is won",
+          action: "pipelines.deals.list",
+          resource: "required",
+        },
+      ],
       refused: {
         notReported: "workflow.resource_invalid",
         anotherConnectors: "workflow.resource_invalid",
@@ -329,6 +350,7 @@ describe("connector triggers on a connector's declared events", () => {
         {
           eventAction: "pipelines.deals.list",
           eventDescription: "A deal in a pipeline is won",
+          eventChanged: false,
         },
       ],
     });
