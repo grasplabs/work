@@ -5723,6 +5723,10 @@ msgstr "No se pudo borrar"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "No se pudo borrar un archivo subido del Brain"
 
+#: src/chat/more-chats.tsx
+msgid "Couldn't load more. Try again"
+msgstr "No se pudieron cargar más. Vuelve a intentarlo"
+
 #: src/agents/new-agent.tsx
 msgid "Couldn't make it"
 msgstr "No se pudo crear"
@@ -10874,6 +10878,10 @@ msgstr "Cargando mensajes anteriores…"
 msgid "Loading more {many}"
 msgstr "Cargando más {many}"
 
+#: src/chat/more-chats.tsx
+msgid "Loading more chats"
+msgstr "Cargando más chats"
+
 #: src/connections/integrations-skeleton.tsx
 #: src/pages/page-frame.tsx
 msgid "Loading the app"
@@ -11987,11 +11995,8 @@ msgstr "Ningún proceso de negocio"
 msgid "No changes are kept for this record."
 msgstr "No se guardan cambios de este registro."
 
-#: src/projects/project-chats.tsx
-msgid "No chat by that name."
-msgstr "Ningún chat con ese nombre."
-
 #: src/chat/chat-window.tsx
+#: src/projects/project-chats.tsx
 msgid "No chat has that."
 msgstr "Ningún chat contiene eso."
 
@@ -19320,6 +19325,10 @@ msgid "There's no more room for files here. Delete files you no longer need."
 msgstr "Aquí ya no hay espacio para archivos. Elimina los archivos que ya no necesites."
 
 #: src/error-words.ts
+msgid "There's no room for a new chat. Delete chats you no longer need, then try again."
+msgstr "No hay espacio para un chat nuevo. Elimina los chats que ya no necesites y vuelve a intentarlo."
+
+#: src/error-words.ts
 msgid "There's no text in this to save."
 msgstr "Aquí no hay texto que guardar."
 
@@ -23345,10 +23354,6 @@ msgstr "Hoy ya has dictado todo lo que puedes."
 #: src/error-words.ts
 msgid "You've reached the limit of {agentsMax} agents. Delete one to create another."
 msgstr "Has llegado al límite de {agentsMax} agentes. Elimina uno para crear otro."
-
-#: src/error-words.ts
-msgid "You've reached the limit of 500 chats. Delete one to start a new chat."
-msgstr "Has llegado al límite de 500 chats. Elimina uno para empezar un chat nuevo."
 
 #: src/error-words.ts
 msgid "You've reached the most active triggers you can have. Delete one first."

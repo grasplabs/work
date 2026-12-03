@@ -5723,6 +5723,10 @@ msgstr "Wissen mislukt"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "Kon een upload niet uit het Brain wissen"
 
+#: src/chat/more-chats.tsx
+msgid "Couldn't load more. Try again"
+msgstr "Meer laden lukte niet. Probeer het opnieuw"
+
 #: src/agents/new-agent.tsx
 msgid "Couldn't make it"
 msgstr "Kon niet worden gemaakt"
@@ -10874,6 +10878,10 @@ msgstr "Eerdere berichten laden…"
 msgid "Loading more {many}"
 msgstr "Meer {many} laden"
 
+#: src/chat/more-chats.tsx
+msgid "Loading more chats"
+msgstr "Meer chats laden"
+
 #: src/connections/integrations-skeleton.tsx
 #: src/pages/page-frame.tsx
 msgid "Loading the app"
@@ -11987,11 +11995,8 @@ msgstr "Geen bedrijfsproces"
 msgid "No changes are kept for this record."
 msgstr "Voor dit record zijn geen wijzigingen bewaard."
 
-#: src/projects/project-chats.tsx
-msgid "No chat by that name."
-msgstr "Geen chat met die naam."
-
 #: src/chat/chat-window.tsx
+#: src/projects/project-chats.tsx
 msgid "No chat has that."
 msgstr "Geen chat bevat dat."
 
@@ -19320,6 +19325,10 @@ msgid "There's no more room for files here. Delete files you no longer need."
 msgstr "Er is hier geen ruimte meer voor bestanden. Verwijder bestanden die je niet meer nodig hebt."
 
 #: src/error-words.ts
+msgid "There's no room for a new chat. Delete chats you no longer need, then try again."
+msgstr "Er is geen ruimte voor een nieuwe chat. Verwijder chats die je niet meer nodig hebt en probeer het daarna opnieuw."
+
+#: src/error-words.ts
 msgid "There's no text in this to save."
 msgstr "Hier staat geen tekst in om op te slaan."
 
@@ -23345,10 +23354,6 @@ msgstr "Je hebt vandaag zoveel gedicteerd als kan."
 #: src/error-words.ts
 msgid "You've reached the limit of {agentsMax} agents. Delete one to create another."
 msgstr "Je hebt de limiet van {agentsMax} agents bereikt. Verwijder er een om een nieuwe te maken."
-
-#: src/error-words.ts
-msgid "You've reached the limit of 500 chats. Delete one to start a new chat."
-msgstr "Je hebt de limiet van 500 chats bereikt. Verwijder er een om een nieuwe chat te beginnen."
 
 #: src/error-words.ts
 msgid "You've reached the most active triggers you can have. Delete one first."

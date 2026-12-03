@@ -5723,6 +5723,10 @@ msgstr "Löschen fehlgeschlagen"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "Konnte einen Upload nicht aus dem Brain löschen"
 
+#: src/chat/more-chats.tsx
+msgid "Couldn't load more. Try again"
+msgstr "Weitere konnten nicht geladen werden. Erneut versuchen"
+
 #: src/agents/new-agent.tsx
 msgid "Couldn't make it"
 msgstr "Konnte nicht erstellt werden"
@@ -10874,6 +10878,10 @@ msgstr "Frühere Nachrichten werden geladen…"
 msgid "Loading more {many}"
 msgstr "Weitere {many} werden geladen"
 
+#: src/chat/more-chats.tsx
+msgid "Loading more chats"
+msgstr "Weitere Chats werden geladen"
+
 #: src/connections/integrations-skeleton.tsx
 #: src/pages/page-frame.tsx
 msgid "Loading the app"
@@ -11987,11 +11995,8 @@ msgstr "Kein Geschäftsprozess"
 msgid "No changes are kept for this record."
 msgstr "Für diesen Datensatz sind keine Änderungen gespeichert."
 
-#: src/projects/project-chats.tsx
-msgid "No chat by that name."
-msgstr "Kein Chat mit diesem Namen."
-
 #: src/chat/chat-window.tsx
+#: src/projects/project-chats.tsx
 msgid "No chat has that."
 msgstr "Kein Chat enthält das."
 
@@ -19320,6 +19325,10 @@ msgid "There's no more room for files here. Delete files you no longer need."
 msgstr "Hier ist kein Platz mehr für Dateien. Löschen Sie Dateien, die Sie nicht mehr brauchen."
 
 #: src/error-words.ts
+msgid "There's no room for a new chat. Delete chats you no longer need, then try again."
+msgstr "Für einen neuen Chat ist kein Platz mehr. Löschen Sie Chats, die Sie nicht mehr brauchen, und versuchen Sie es dann noch einmal."
+
+#: src/error-words.ts
 msgid "There's no text in this to save."
 msgstr "Hier gibt es keinen Text zum Speichern."
 
@@ -23345,10 +23354,6 @@ msgstr "Sie haben heute so viel diktiert, wie möglich ist."
 #: src/error-words.ts
 msgid "You've reached the limit of {agentsMax} agents. Delete one to create another."
 msgstr "Sie haben bereits die maximale Anzahl an Agenten ({agentsMax}). Löschen Sie einen, um einen neuen zu erstellen."
-
-#: src/error-words.ts
-msgid "You've reached the limit of 500 chats. Delete one to start a new chat."
-msgstr "Sie haben das Limit von 500 Chats erreicht. Löschen Sie einen, um einen neuen Chat zu starten."
 
 #: src/error-words.ts
 msgid "You've reached the most active triggers you can have. Delete one first."

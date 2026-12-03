@@ -43,6 +43,9 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { moreOf, useChatPages } from "../chat/chat-pages.ts";
+import { MoreChats } from "../chat/more-chats.tsx";
+import { useSaidSearch } from "../chat/said-search.ts";
 import { ErrorText } from "../error-text.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 
@@ -101,30 +104,20 @@ const ChatRow = ({
   );
 };
 
-/** Adding one of the person's chats that isn't in the project yet. */
-export const AddChat = ({
-  project,
-  filed,
-}: {
-  project: Project;
-  filed: readonly ChatSummary[];
-}) => {
+/**
+ * Adding one of the person's chats that isn't in the project yet: core
+ * reads only those (`notInProject`), a page at a time and in its search,
+ * so however many are in it, every other one can be found and none in it
+ * is offered.
+ */
+export const AddChat = ({ project }: { project: Project }) => {
   const { t } = useLingui();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [mine, setMine] = useState<ChatSummary[]>();
   const [query, setQuery] = useState("");
-  const listing = useCoreAction();
+  // Theirs not in it, a page at a time, read again for each opening.
+  const mine = useChatPages({ notInProject: project.id });
   const adding = useCoreAction();
-  const inIt = new Set(filed.map(({ id }) => id));
-  const readMine = async (): Promise<void> => {
-    const listed = await listing.run(
-      async (session) => await session.chats.list(),
-      undefined,
-      { repeatable: true }
-    );
-    setMine(listed ?? []);
-  };
   const add = async (chatId: string): Promise<void> => {
     const added = await adding.run(async (session) => {
       await session.chats.setProject(chatId, project.id);
@@ -137,17 +130,27 @@ export const AddChat = ({
     setOpen(false);
     await router.invalidate({ sync: true });
   };
-  const offered = mine?.filter(({ id }) => !inIt.has(id));
-  const found = (offered ?? []).filter((chat) => matches(chat, query));
+  // Typing finds any of theirs, by title and by what was said
+  // (`chats.search`): by title among those read at once, then as core
+  // found them, none archived or in the project.
+  const said = useSaidSearch({ notInProject: project.id, archived: false });
+  const typed = query.trim();
+  const answered = said.found?.query === typed ? said.found : undefined;
+  const offered = mine.chats;
+  const typedFor = (): ChatSummary[] =>
+    answered === undefined
+      ? (offered ?? []).filter((chat) => matches(chat, typed))
+      : answered.hits.map(({ chat }) => chat);
+  const found = typed === "" ? (offered ?? []) : typedFor();
   return (
     <>
       <Button
         onClick={() => {
           // What to offer is read for each opening.
-          setMine(undefined);
           setQuery("");
+          said.search("");
           setOpen(true);
-          void readMine();
+          mine.reload(true);
         }}
         variant="outline"
       >
@@ -174,7 +177,10 @@ export const AddChat = ({
                   </InputGroupAddon>
                   <InputGroupInput
                     aria-label={t`Find a chat`}
-                    onValueChange={setQuery}
+                    onValueChange={(value) => {
+                      setQuery(value);
+                      said.search(value);
+                    }}
                     placeholder={t`Find a chat`}
                     type="search"
                     value={query}
@@ -184,7 +190,7 @@ export const AddChat = ({
                   {offered !== undefined && found.length === 0 ? (
                     <Empty size="sm">
                       <EmptyHeader>
-                        <EmptyDescription>{t`No chat by that name.`}</EmptyDescription>
+                        <EmptyDescription>{t`No chat has that.`}</EmptyDescription>
                       </EmptyHeader>
                     </Empty>
                   ) : (
@@ -215,12 +221,19 @@ export const AddChat = ({
                           </ItemActions>
                         </Item>
                       ))}
+                      {typed === "" && moreOf(mine).more ? (
+                        <MoreChats state={moreOf(mine)} />
+                      ) : null}
                     </ItemGroup>
                   )}
                 </ScrollArea>
               </div>
             )}
-            <ErrorText>{listing.failure ?? adding.failure}</ErrorText>
+            <ErrorText>
+              {(moreOf(mine).more && typed === "" ? undefined : mine.failure) ??
+                said.failure ??
+                adding.failure}
+            </ErrorText>
           </DialogBody>
           <DialogFooter>
             <DialogClose>{t`Close`}</DialogClose>
@@ -231,19 +244,32 @@ export const AddChat = ({
   );
 };
 
-/** The person's own chats in the project, each with Take out. */
+/**
+ * The person's own chats in the project, each with Take out: from its
+ * first page, `chats`, the rest a page at a time as they scroll to its
+ * end.
+ */
 export const ProjectChatList = ({
-  chats,
+  project,
+  chats: first,
 }: {
+  project: Project;
   chats: readonly ChatSummary[];
 }) => {
   const { t } = useLingui();
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
+  const pages = useChatPages({ project: project.id }, first);
+  const chats = pages.chats ?? first;
   const takeOut = async (chatId: string): Promise<void> => {
-    await run(async (session) => {
+    const taken = await run(async (session) => {
       await session.chats.setProject(chatId, null);
+      return true;
     });
+    // Out of the list where it stands, the person's place in it kept.
+    if (taken === true) {
+      pages.drop(chatId);
+    }
     await router.invalidate({ sync: true });
   };
   return (
@@ -259,8 +285,12 @@ export const ProjectChatList = ({
             }}
           />
         ))}
+        {moreOf(pages).more ? <MoreChats state={moreOf(pages)} /> : null}
       </ItemGroup>
-      <ErrorText>{failure}</ErrorText>
+      {/* A page that couldn't be read says so on the last row alone. */}
+      <ErrorText>
+        {failure ?? (moreOf(pages).more ? undefined : pages.failure)}
+      </ErrorText>
     </>
   );
 };

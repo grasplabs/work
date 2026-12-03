@@ -147,6 +147,40 @@ export interface ChatSummary {
   archived: boolean;
 }
 
+/**
+ * The most chats a page of the person's list holds (`ChatsApi.list`, and
+ * `ChatsApi.watchList`'s first update): a shorter page is the last.
+ */
+export const chatListPage = 50;
+
+/**
+ * Where a chat stands in the person's list (`ChatSummary`'s `lastAt` and
+ * `id`): the list goes by when each was last active, the most recent
+ * first, and by ID, the higher first, between two active in the same
+ * millisecond, so every chat has a place of its own.
+ */
+export const chatListPlaceSchema = z.strictObject({
+  lastAt: z.iso.datetime(),
+  id: z.string(),
+});
+
+export type ChatListPlace = z.infer<typeof chatListPlaceSchema>;
+
+/**
+ * Whether `a` comes before `b` in the person's list (`ChatListPlace`):
+ * below 0 if it does, above if it comes after, as `toSorted` takes it.
+ * ISO 8601 times of one form order as their text does.
+ */
+export const listOrder = (a: ChatListPlace, b: ChatListPlace): number => {
+  if (a.lastAt !== b.lastAt) {
+    return a.lastAt > b.lastAt ? -1 : 1;
+  }
+  if (a.id === b.id) {
+    return 0;
+  }
+  return a.id > b.id ? -1 : 1;
+};
+
 /** Which of the person's chats `ChatsApi.list` gives. */
 export const chatListOptionsSchema = z
   .object({
@@ -158,10 +192,33 @@ export const chatListOptionsSchema = z
      * is `project.not_found`, as `setProject` answers it.
      */
     project: z.string().optional(),
+    /**
+     * Only those not filed in this project: what the person could add to
+     * it. Checked as `project` is.
+     */
+    notInProject: z.string().optional(),
+    /**
+     * Only those after this place in the list (`ChatListPlace`): the next
+     * page after a chat the page has. A chat that became active since
+     * moved up, out of what comes after, so none comes twice.
+     */
+    before: chatListPlaceSchema.optional(),
   })
   .strict();
 
 export type ChatListOptions = z.infer<typeof chatListOptionsSchema>;
+
+/** Which of the person's chats `ChatsApi.search` looks through. */
+export const chatSearchOptionsSchema = z
+  .object({
+    /** Only those the person archived, or with `false` only the rest; both when left out. */
+    archived: z.boolean().optional(),
+    /** Only those not filed in this project, checked as `ChatListOptions.notInProject` is. */
+    notInProject: z.string().optional(),
+  })
+  .strict();
+
+export type ChatSearchOptions = z.infer<typeof chatSearchOptionsSchema>;
 
 /**
  * Where a search was found in what was said in a chat: the words just
@@ -1451,22 +1508,23 @@ export interface ChatHistoryPage {
 }
 
 /**
- * What changed in the person's list of chats (`ChatsApi.watchList`) since
- * the last update: each chat whose summary changed, whole (made, renamed,
- * asked in, answered, read, back from the archive), and the IDs of those
- * no longer in it (deleted, archived, or past the newest that `list`
- * gives). The first update holds the whole list, `full`: the page
- * replaces what it had. The list is in `lastAt` order, the most recent
- * first.
+ * What the person's list of chats (`ChatsApi.watchList`) sends. First its
+ * first page (`first`, at most `chatListPage`), which replaces whatever
+ * the page had: older chats come a page at a time from `ChatsApi.list`.
+ * Then each change (`changed`): each chat whose row changed, whole (made,
+ * renamed, asked in, answered, working or done, read, back from the
+ * archive), however far down the list it is, and the IDs of those that
+ * left it (deleted or archived). Both carry how many chats the person
+ * archived. The list goes in `listOrder`.
  */
-export interface ChatListUpdate {
-  chats: ChatSummary[];
-  removed: string[];
-  /** Whether `chats` is the whole list, which replaces any the page had. */
-  full: boolean;
-  /** How many chats the person archived. */
-  archived: number;
-}
+export type ChatListUpdate =
+  | { kind: "first"; chats: ChatSummary[]; archived: number }
+  | {
+      kind: "changed";
+      chats: ChatSummary[];
+      removed: string[];
+      archived: number;
+    };
 
 /**
  * A hold on a chat's updates (`watch`), until it's released: then core
@@ -1557,8 +1615,10 @@ export interface ChatsApi {
    */
   names: () => Promise<Record<string, string>>;
   /**
-   * The person's chats, the most recently active first: those in their
-   * list, or with `{ archived: true }` those they archived.
+   * A page of the person's chats (`chatListPage`), in `listOrder`: those
+   * in their list, or with `{ archived: true }` those they archived; from
+   * the start, or after a chat the page has (`before`). A shorter page is
+   * the last.
    */
   list: (options?: ChatListOptions) => Promise<ChatSummary[]>;
   /**
@@ -1566,9 +1626,13 @@ export interface ChatsApi {
    * or what was said in them, the most recently active first: at most a
    * page's worth. Never anyone else's. Archived chats are found too, each
    * marked `archived`: archiving only takes a chat out of `list`, and
-   * search is how the person finds one to bring back.
+   * search is how the person finds one to bring back. `options` narrows
+   * what it looks through before it takes its most.
    */
-  search: (query: string) => Promise<ChatSearchHit[]>;
+  search: (
+    query: string,
+    options?: ChatSearchOptions
+  ) => Promise<ChatSearchHit[]>;
   /**
    * One of the person's chats, as `list` gives it, however long ago it was
    * active: for a chat past the end of the list. Not theirs, or not there,
@@ -1763,9 +1827,9 @@ export interface ChatsApi {
   history: (chatId: string, before: number) => Promise<ChatHistoryPage>;
   /**
    * Follows the person's list of chats, as `list` gives it: `onUpdate`
-   * gets the whole list, then what changes in it, as it changes, from
-   * this tab, another one or another device. Watching again after a lost
-   * connection starts with the whole list again.
+   * gets its first page, then each change in it, as it changes, from this
+   * tab, another one or another device (`ChatListUpdate`). Watching again
+   * after a lost connection starts with the first page again.
    */
   watchList: (
     onUpdate: (update: ChatListUpdate) => void
