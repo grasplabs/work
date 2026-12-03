@@ -25,6 +25,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { tagged, taggedShown } from "../../shared/test/tagged-text.ts";
 import { tokensOf } from "../src/contract.ts";
 import {
   checkInstructions,
@@ -33,7 +34,6 @@ import {
 } from "../src/extraction.ts";
 import type { BrainStore } from "../src/store.ts";
 import { workParkedMs } from "../src/work.ts";
-import { tagged, taggedShown } from "./tagged-text.ts";
 
 type Store = DurableObjectStub<BrainStore>;
 
@@ -2597,11 +2597,14 @@ describe("extracting memories", () => {
       let attemptsGoingOn;
       const answer = answering({
         entities: [{ key: "c", kind: "customer", names: [name] }],
-        // Statements long enough that a check message holds two.
+        // Statements heavy enough that a check message holds two and
+        // never three, with room to spare either way as the instructions
+        // grow or shrink: each of these characters counts as three tokens
+        // (`tokensOf`), and a statement holds a thousand characters at most.
         memories: Array.from({ length: count }, (_, index) => ({
           about: "c",
           type: "fact",
-          statement: `${factOf(index)} ${"7".repeat(950)}`,
+          statement: `${factOf(index)} ${"語".repeat(400)}`,
           quote: factOf(index),
         })),
       });

@@ -1,6 +1,6 @@
-import { unseenShown, unseenShownIn } from "@grasp-os/shared/unseen-shown";
 import { describe, expect, it } from "vite-plus/test";
 
+import { unseenShown, unseenShownIn } from "../src/unseen-shown.ts";
 import { tagged } from "./tagged-text.ts";
 
 // Text a run hands the model, as the model reads it and its person is

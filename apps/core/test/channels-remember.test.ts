@@ -3,6 +3,10 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  tagged,
+  taggedShown,
+} from "../../../packages/shared/test/tagged-text.ts";
 import { rememberAs } from "../src/brain-next.ts";
 import { undoAction } from "../src/channels/cards.tsx";
 import { say } from "../src/channels/words.ts";
@@ -25,7 +29,6 @@ import { mockIdp } from "./idp.ts";
 import { answeringProvider, connectModels } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { unique } from "./sign-in.ts";
-import { tagged, taggedShown } from "./tagged-text.ts";
 import {
   failsOnce,
   handOver,
@@ -285,7 +288,9 @@ describe("the agent remembering in a person's Teams direct message", () => {
           about: { kind: "customer", name },
           type: "fact",
           statement,
-          quote: statement,
+          // Their words as the model reads them: each of those characters
+          // an escape (agent-remember.ts checks the quote against that).
+          quote: String.raw`Depot ${depot} opens at seven\u{E0101}\u{E0142}\u{200B}`,
         }),
         checked(true),
         says("Noted.")

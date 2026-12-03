@@ -10,6 +10,10 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  tagged,
+  taggedShown,
+} from "../../../packages/shared/test/tagged-text.ts";
 import { aiSmallModelKind } from "../src/ai-model-choice.ts";
 import { modelUsage, orgSettings } from "../src/db/core/schema.ts";
 import { isRouteApi, parseModelRef } from "../src/model-catalog.ts";
@@ -20,7 +24,6 @@ import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
-import { tagged, taggedShown } from "./tagged-text.ts";
 
 // A new chat's title: named after the start of its first question (its
 // seed), then, as its first turn begins, from that question by the

@@ -14,8 +14,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { tagged, taggedShown } from "../../shared/test/tagged-text.ts";
 import type { BrainStore } from "../src/store.ts";
-import { tagged, taggedShown } from "./tagged-text.ts";
 
 /** A store, as its namespace gives it. */
 type Store = DurableObjectStub<BrainStore>;

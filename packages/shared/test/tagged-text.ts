@@ -1,7 +1,7 @@
 /**
  * Text spelt in Unicode tag characters (U+E0000 to U+E007F), which mirror
  * ASCII one to one: nothing is drawn, and a model reads the letters. For
- * tests of what the Brain hands a model (`unseenShown`).
+ * tests of what a model is handed (unseen-shown.ts).
  */
 
 /** `ascii` spelt in tag characters. */
@@ -10,7 +10,7 @@ export const tagged = (ascii: string): string =>
     String.fromCodePoint(0xe_00_00 + (letter.codePointAt(0) ?? 0))
   ).join("");
 
-/** `ascii` spelt in tag characters, as a model is shown them: an escape each. */
+/** `ascii` spelt in tag characters, as the model is shown them: an escape each. */
 export const taggedShown = (ascii: string): string =>
   Array.from(
     ascii,

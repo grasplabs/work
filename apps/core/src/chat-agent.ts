@@ -301,8 +301,10 @@ const withRecallsNoted = (
  * pi's summary of earlier questions is a user message of parts too, and
  * reads so as well: its summarizer read them as written. Only as each
  * request sends them: the chat keeps and shows each question as written.
- * Never a recall, which the recall showed so already. The host's own
- * notes and notices are text alone, and stay as they are.
+ * Never a recall, which the recall showed so already; the first part is
+ * the person's words (`questionContent`), however they look, so words
+ * written as a recall's tag are shown too. The host's own notes and
+ * notices are text alone, and stay as they are.
  */
 const questionsShown = (messages: readonly Message[]): Message[] =>
   messages.map((message) =>
@@ -310,8 +312,9 @@ const questionsShown = (messages: readonly Message[]): Message[] =>
       ? message
       : {
           ...message,
-          content: message.content.map((part) =>
-            part.type !== "text" || recallRunOf(part) !== undefined
+          content: message.content.map((part, index) =>
+            part.type !== "text" ||
+            (index > 0 && recallRunOf(part) !== undefined)
               ? part
               : { ...part, text: unseenShown(part.text) }
           ),
