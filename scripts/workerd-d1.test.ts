@@ -391,6 +391,16 @@ describe("the on-prem D1 service", () => {
     ]);
   });
 
+  it("refuses two databases of one name, as two Workers' would share a store", () => {
+    const dir = migrationsDir(notes);
+    expect(() => {
+      writeD1Service(tempDir(), [
+        { binding: "DB", database: "notes", migrationsDir: dir },
+        { binding: "DB", database: "notes", migrationsDir: dir },
+      ]);
+    }).toThrow("two D1 databases are named notes");
+  });
+
   it("keeps each database apart, with its own migrations", async () => {
     const served = await serve(
       [

@@ -8,7 +8,8 @@
  * does in the cloud and a mail bridge on-prem. Connect, built as it ships,
  * runs beside core with an install's three networks (workerd-smoke-config
  * .ts), and the run waits for core's clock to reach it over core's
- * `CONNECT` binding: connect's own clock armed by core's minute task and
+ * `CONNECT` binding: every task of core's clock run, those that call
+ * connect among them, and connect's own clock armed by one of them and
  * every one of its tasks run on its D1, with nothing failing meanwhile.
  * Keeps the code on-prem ready: only platform APIs that also run on
  * workerd.
@@ -72,11 +73,11 @@ const ATTEMPTS = 50;
 const RETRY_DELAY_MS = 100;
 const INSTALL_TIMEOUT_MS = 120_000;
 /**
- * How long connect's clock may take to run once: core arms its own clock on
- * its first request and runs its minute tasks a second later, which arm
- * connect's, whose tasks run a second after that.
+ * How long core's and connect's clocks may take to run once: core arms its
+ * own clock on its first request and runs its tasks a second later, one of
+ * which arms connect's, whose tasks run a second after that.
  */
-const CONNECT_TIMEOUT_MS = 60_000;
+const CLOCKS_TIMEOUT_MS = 60_000;
 
 /**
  * What the on-prem profile can't do yet, so the install can't complete:
@@ -329,12 +330,26 @@ const clockTaskSchema = z.object({
   outcome: z.string().nullable(),
 });
 
+/** SQLite's `SQLITE_BUSY`: a writer holds the database for now. */
+const sqliteBusy = 5;
+
 /**
- * The tasks connect's clock has recorded in its Durable Object's database
- * on disk, read only: none until something armed it and its alarm ran.
+ * Whether reading a clock's database failed only because it isn't ready:
+ * its table not made yet (it comes with the clock's first alarm), or a
+ * write in progress. Anything else is the smoke's failure.
  */
-const connectClockTasks = (): z.infer<typeof clockTaskSchema>[] => {
-  const dir = path.join(connectStorage, "Clock");
+const notReadYet = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error.message === "no such table: clock_tasks" ||
+    Reflect.get(error, "errcode") === sqliteBusy);
+
+/**
+ * The tasks the clock whose Durable Objects are in `objects` has recorded
+ * in its object's database on disk, read only: none until something armed
+ * it and its alarm ran.
+ */
+const clockTasksIn = (objects: string): z.infer<typeof clockTaskSchema>[] => {
+  const dir = path.join(objects, "Clock");
   const file = existsSync(dir)
     ? readdirSync(dir).find((name) => name.endsWith(".sqlite"))
     : undefined;
@@ -346,31 +361,39 @@ const connectClockTasks = (): z.infer<typeof clockTaskSchema>[] => {
     return z
       .array(clockTaskSchema)
       .parse(db.prepare("SELECT name, outcome FROM clock_tasks").all());
-  } catch {
-    // Not written yet: the clock's table comes with its first alarm.
-    return [];
+  } catch (error) {
+    if (notReadYet(error)) {
+      return [];
+    }
+    throw error;
   } finally {
     db.close();
   }
 };
 
 /**
- * Resolves once core reached connect over its `CONNECT` binding and
- * connect ran on plain workerd: core's clock armed connect's (its
- * `connect.clock` task calls connect's `ensureClock`, the only call that
- * arms it here), and connect's clock ran every one of its tasks, on its
- * D1, once. Rejects on a task that failed.
+ * Resolves once core reached connect over its `CONNECT` binding and both
+ * ran on plain workerd: core's clock ran every one of its tasks once, among
+ * them those that call connect (its `connect.clock` task calls connect's
+ * `ensureClock`, the only call that arms connect's clock here; others take
+ * connect's audit events and connector events and read its reader groups),
+ * and connect's clock ran every one of its own, on its D1. Rejects on a
+ * task that failed.
  */
-const connectClockRan = async (signal: AbortSignal): Promise<void> => {
+const clocksRan = async (signal: AbortSignal): Promise<void> => {
+  const clocks = { core: storage, connect: connectStorage };
   while (!signal.aborted) {
-    const tasks = connectClockTasks();
-    const failed = tasks.filter(({ outcome }) => outcome === "failed");
-    if (failed.length > 0) {
-      throw new Error(
-        `connect's clock tasks failed: ${failed.map(({ name }) => name).join(", ")}`
-      );
-    }
-    if (tasks.length > 0 && tasks.every(({ outcome }) => outcome === "ok")) {
+    const ran = Object.entries(clocks).map(([worker, dir]) => {
+      const tasks = clockTasksIn(dir);
+      const failed = tasks.filter(({ outcome }) => outcome === "failed");
+      if (failed.length > 0) {
+        throw new Error(
+          `${worker}'s clock tasks failed: ${failed.map(({ name }) => name).join(", ")}`
+        );
+      }
+      return tasks.length > 0 && tasks.every(({ outcome }) => outcome === "ok");
+    });
+    if (ran.every(Boolean)) {
       return;
     }
     // oxlint-disable-next-line no-await-in-loop -- polled one after the other
@@ -452,9 +475,9 @@ try {
     coreProcess,
     workerdLines,
     knownGaps,
-    "connect's clock armed by core and run",
-    connectClockRan,
-    CONNECT_TIMEOUT_MS
+    "core's and connect's clocks had run",
+    clocksRan,
+    CLOCKS_TIMEOUT_MS
   );
   console.info(
     excused.length === 0

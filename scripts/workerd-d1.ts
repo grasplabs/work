@@ -99,12 +99,20 @@ const d1Source = path.join(
 
 /**
  * Writes the D1 service's module and its databases' migrations into `out`,
- * next to the config, which embeds them (`d1Service`).
+ * next to the config, which embeds them (`d1Service`). Throws on two
+ * databases of one name, which would share one store.
  */
 export const writeD1Service = (
   out: string,
   databases: readonly D1DatabaseConfig[]
 ): void => {
+  const names = databases.map(({ database }) => database);
+  const shared = names.find((name, index) => names.indexOf(name) !== index);
+  if (shared !== undefined) {
+    throw new Error(
+      `two D1 databases are named ${shared}: each needs a name of its own`
+    );
+  }
   // The service imports nothing but the runtime's own modules, so it needs
   // no bundling: its types are stripped and that is the module.
   writeFileSync(

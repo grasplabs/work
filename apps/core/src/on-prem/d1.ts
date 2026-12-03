@@ -8,10 +8,10 @@
  * client (`cloudflare-internal:d1-api`, as a wrapped binding) and points the
  * client's `fetcher` at this Worker, with the database's name (wrangler's
  * `database_name`) as its props (scripts/workerd-smoke.ts writes that
- * config). So the D1 binding is
- * the adapter interface, and this is the on-prem implementation of it: the
- * same arrangement Miniflare uses for Wrangler's local dev and the tests,
- * whose object this one answers like, so on-prem behaves as the tests do.
+ * config). So the D1 binding is the adapter interface, and this is the
+ * on-prem implementation of it: the same arrangement Miniflare uses for
+ * Wrangler's local dev and the tests, whose object this one answers like,
+ * so on-prem behaves as the tests do.
  *
  * Each database is one SQLite Durable Object, named by its name. Before
  * its first query it applies its migrations, the files Wrangler applies on

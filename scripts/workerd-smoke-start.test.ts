@@ -292,6 +292,6 @@ describe("the workerd smoke run's checks after the install", () => {
         pending,
         10
       )
-    ).rejects.toThrow("not connect reached within 10 ms");
+    ).rejects.toThrow("10 ms went by before connect reached");
   });
 });

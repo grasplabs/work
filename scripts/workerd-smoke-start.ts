@@ -266,7 +266,7 @@ export const checkedOnWorkerd = async <T>(
       firstFailure(lines, knownGaps),
       failWith(exited(workerd, what)),
       failWith(
-        sleep(timeoutMs, `not ${what} within ${timeoutMs} ms`, {
+        sleep(timeoutMs, `${timeoutMs} ms went by before ${what}`, {
           signal: timeout.signal,
         })
       ),
