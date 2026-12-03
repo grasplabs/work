@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { Member } from "@grasp-os/shared/members";
+import type { Member, RemovedPerson } from "@grasp-os/shared/members";
 import type { Role } from "@grasp-os/shared/roles";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -20,7 +20,8 @@ import { Route } from "../routes/_shell.settings.members.tsx";
 // Settings › Members and roles through its route, against core's members
 // faked: a role is changed from the member's row, and making someone an
 // admin, who may then change anyone's role and remove anyone, asks first;
-// turned down, nothing is sent; confirmed, core is asked once.
+// turned down, nothing is sent; confirmed, core is asked once. Grasp's
+// staff see the page as an admin does, without the way to erase anyone.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -61,8 +62,21 @@ const notHere = async (): Promise<never> => {
   throw new Error("Not in this test");
 };
 
-/** The page, for an admin, with Ada a user: every role core was asked to set. */
-const shown = async (): Promise<[string, Role][]> => {
+/** Bo, whom an admin removed, and nobody erased yet. */
+const bo: RemovedPerson = {
+  userId: "bo",
+  name: "Bo",
+  email: "bo@acme.test",
+  removedAt: "2026-11-02T09:00:00.000Z",
+  erasure: null,
+  addressKeptOut: false,
+};
+
+/**
+ * The page, for an admin (or one of Grasp's staff, `staff`), with Ada a
+ * user and Bo removed: every role core was asked to set.
+ */
+const shown = async ({ staff = false } = {}): Promise<[string, Role][]> => {
   const set: [string, Role][] = [];
   let members = [me, ada];
   const known = {
@@ -70,7 +84,7 @@ const shown = async (): Promise<[string, Role][]> => {
       list: async () => await Promise.resolve(members),
       invitations: async () => await Promise.resolve([]),
       guests: async () => await Promise.resolve([]),
-      removed: async () => await Promise.resolve({ people: [], more: false }),
+      removed: async () => await Promise.resolve({ people: [bo], more: false }),
       setRole: async (userId: string, role: Role): Promise<void> => {
         await Promise.resolve();
         set.push([userId, role]);
@@ -102,7 +116,7 @@ const shown = async (): Promise<[string, Role][]> => {
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: () => ({ identity: { userId: me.userId } }),
+    beforeLoad: () => ({ identity: { userId: me.userId, staff } }),
   });
   const pageAt = {
     id: "/settings/members",
@@ -216,6 +230,30 @@ describe("Settings › Members and roles", () => {
           ["ada", "admin"],
         ],
         asked: undefined,
+      }
+    );
+  });
+
+  it("shows Grasp's staff the members and the people removed, as an admin sees them, with no way to erase anyone", async () => {
+    const seen = async (staff: boolean) => {
+      await shown({ staff });
+      const text = document.body.textContent;
+      const view = {
+        ada: text.includes("ada@acme.test"),
+        bo: text.includes("Bo"),
+        erases:
+          document.querySelector(
+            '[aria-label="Actions for Bo (bo@acme.test)"]'
+          ) !== null,
+      };
+      unmounted();
+      return view;
+    };
+
+    expect({ admin: await seen(false), staff: await seen(true) }).toStrictEqual(
+      {
+        admin: { ada: true, bo: true, erases: true },
+        staff: { ada: true, bo: true, erases: false },
       }
     );
   });

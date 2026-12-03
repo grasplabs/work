@@ -227,7 +227,10 @@ const Security = () => {
   const { sessions, chat, waiting } = Route.useLoaderData();
   return (
     <>
-      <ChatAppsSection chat={chat} waiting={waiting} />
+      {/* Grasp's staff link no chat account: core refuses them one. */}
+      {chat === undefined ? null : (
+        <ChatAppsSection chat={chat} waiting={waiting} />
+      )}
       <Devices sessions={sessions} />
     </>
   );
@@ -262,11 +265,11 @@ export const Route = createFileRoute("/_shell/settings/security")({
   pendingComponent: SecurityPending,
   errorComponent: SettingsError,
   component: Security,
-  loader: async ({ context: { core } }) => {
+  loader: async ({ context: { core, identity } }) => {
     const secret = pendingChatLink();
     const [sessions, chat] = await Promise.all([
       loadFromCore(core, async (session) => await session.sessions.list()),
-      chatAccounts(core, secret),
+      identity.staff ? undefined : chatAccounts(core, secret),
     ]);
     return {
       sessions,

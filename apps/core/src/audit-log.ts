@@ -211,9 +211,12 @@ export interface ArchivedStretch {
 
 /**
  * A search's filter as core runs it: as the person asked, and, for Grasp's
- * staff (`actorType: "staff"`), the users who are staff here, so it finds
- * what an agent or an App did for one of them and what was recorded as
- * theirs as a person, beside what they did themselves.
+ * staff (`actorType: "staff"`), the users who are staff here. Whatever a
+ * staff member does themselves is recorded as `staff` (`actorOf`), so the
+ * users are for what is recorded in their name by something else: what
+ * the chat's agent did for them (`onBehalfOf`), and a store's cascade of a
+ * commit an agent or an App made for them, which names its person
+ * (store-host.ts `#cascadeEvent`).
  */
 export type AuditSearchFilter = ParsedAuditFilter & {
   staffUserIds?: readonly string[];
@@ -324,7 +327,6 @@ export const actorIdsOf = (actor: AuditActor): string[] => {
   }
 };
 
-/** Whether an event is the actor, action and type the filter asks for. */
 /** Whether the event's actor is of the type the filter asks for. */
 const matchesType = (
   { actorType, staffUserIds = [] }: AuditSearchFilter,

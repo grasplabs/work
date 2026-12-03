@@ -594,7 +594,6 @@ export interface OnboardingApi
 /** Why the onboarding refused something. */
 export const onboardingErrors = defineErrorFamily({
   "onboarding.invalid": "That isn't something the onboarding takes.",
-  "onboarding.staff_only": "Only Grasp's staff do that.",
   "onboarding.no_roster": "Add your teams and people first.",
   "onboarding.kickoff_unfinished":
     "The kickoff is deleted. What was drawn from it is still being erased, and that finishes by itself.",

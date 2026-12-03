@@ -238,7 +238,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
         const file = start(principal, size);
         host.files.publish(
           storeId,
-          principal,
+          { userId: principal, staff: false },
           "files",
           file,
           true,

@@ -572,10 +572,17 @@ const Standing = ({ person }: { person: RemovedPerson }) => {
 
 /**
  * What can be done about someone an admin removed, in the people table's
- * last column: where an erasure stands once one started, and a menu to
- * erase them, follow the erasure, or release their address once erased.
+ * last column: where an erasure stands once one started, and, for whoever
+ * `erases` (one of the company's own admins, never Grasp's staff), a menu
+ * to erase them, follow the erasure, or release their address once erased.
  */
-export const RemovedActions = ({ person }: { person: RemovedPerson }) => {
+export const RemovedActions = ({
+  person,
+  erases,
+}: {
+  person: RemovedPerson;
+  erases: boolean;
+}) => {
   const { t } = useLingui();
   const [open, setOpen] = useState<"erase" | "release">();
   const { erasure, email } = person;
@@ -592,7 +599,7 @@ export const RemovedActions = ({ person }: { person: RemovedPerson }) => {
   return (
     <span {...stylex.props(styles.ends)}>
       <Standing person={person} />
-      {erasure !== null && !erasing && !releasable ? null : (
+      {!erases || (erasure !== null && !erasing && !releasable) ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button

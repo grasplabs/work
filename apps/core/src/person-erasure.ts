@@ -13,7 +13,7 @@ import type {
   ErasurePreview,
   RemovedPeoplePage,
 } from "@grasp-os/shared/members";
-import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -1385,15 +1385,16 @@ const pageBefore = (
 
 /**
  * The people admins removed, most recently first, with where each one's
- * erasure stands, for one of the client's admins: whom they may erase. The
- * latest page, or the page before `before`.
+ * erasure stands, for an admin: whom the client's own admins may erase.
+ * Grasp's staff read it too, as admins do, and erase nobody. The latest
+ * page, or the page before `before`.
  */
 export const removedPeople = async (
   env: Env,
   by: Identity,
   before?: unknown
 ): Promise<RemovedPeoplePage> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const after = pageBefore(
     before,
     memberRemovals.removedAt,

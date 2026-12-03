@@ -365,6 +365,21 @@ describe(
         });
       }
     });
+
+    // Grasp's staff are admins here: they start the company's export and
+    // download it, as an admin does.
+    it("lets Grasp's staff start the company's export and download it, as an admin", async () => {
+      const staff = await signedIn(idp, "grasp-staff", staffPerson());
+      const started = await request(staff, brainExportsPath, {
+        method: "POST",
+      });
+      const { id } = startedSchema.parse(await started.json());
+      const files = await writtenFiles(staff, id);
+
+      expect({ status: started.status, files: files.length > 0 }).toStrictEqual(
+        { status: 202, files: true }
+      );
+    });
   }
 );
 

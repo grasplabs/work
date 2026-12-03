@@ -1,13 +1,16 @@
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
-import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import {
   adminDeckMaxBytes,
   adminDeckMaxSkewMs,
   adminDeckPurpose,
   adminDeckRequestSchema,
 } from "@grasp-os/shared/opportunity-deck";
+import {
+  orgSettingsErrors,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
@@ -74,7 +77,7 @@ export const adminDeckResponse = async (
     log.info("admin.deck.refused", { reason: "staff_not_let_in" });
     return errorResponse(
       403,
-      onboardingErrors.create("onboarding.staff_only"),
+      orgSettingsErrors.create(staffAccessOffCode),
       requestId
     );
   }

@@ -234,14 +234,14 @@ export const clients = sqliteTable(
      * and core the bot's id from it; null for a client without a bot.
      */
     teamsBot: text("teams_bot"),
-    /**
-     * Read by nothing: Grasp's staff access is the organization's own
-     * setting now (core's src/staff-access.ts). Kept only for the admin
-     * before this one, which reads it, during the rollout. Follow-up: drop
-     * onboarding_gate.staff_ended_at and clients.staff_window once every
-     * organisation runs the staff-access-switch release.
-     */
-    staffWindow: text("staff_window"),
+    // `staff_window`, the staff window that is gone (Grasp's staff access
+    // is the organization's own setting, core's src/staff-access.ts), is
+    // still in the table but no longer declared here, so no statement of
+    // this admin names it (Drizzle's select and insert name every declared
+    // column): the admin before reads it during the rollout, and the next
+    // can drop it. Follow-up: drop onboarding_gate.staff_ended_at and
+    // clients.staff_window once every organisation runs the
+    // staff-access-switch release.
     /**
      * When staff last changed what a deploy sets on its core: its sign-in
      * or a setting (src/clients/settings.ts). A rollout deploys a client

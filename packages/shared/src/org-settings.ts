@@ -132,10 +132,19 @@ export interface StaffAccessView extends StaffAccessSettings {
   offered: boolean;
 }
 
+/**
+ * What core answers Grasp's admin while the organization keeps Grasp's
+ * staff out (core's staff-access.ts): its kickoff, commands, deck and
+ * snapshot alike, and what the admin keys on.
+ */
+export const staffAccessOffCode = "org_settings.staff_access_off";
+
 /** Why a change to the organization's settings was refused. */
 export const orgSettingsErrors = defineErrorFamily({
   "org_settings.own_agents_invalid": "That isn't a yes or no.",
   "org_settings.staff_access_invalid": "That isn't a yes or no.",
+  [staffAccessOffCode]:
+    "This organization doesn't let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
   "org_settings.billing_invalid":
     "Check the billing details: a valid email, the company name on one line, an address of up to 500 characters and an EU VAT number.",
 });

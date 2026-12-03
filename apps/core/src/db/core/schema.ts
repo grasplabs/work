@@ -2516,14 +2516,13 @@ export const onboardingGate = sqliteTable("onboarding_gate", {
   threshold: integer().notNull(),
   /** When Grasp's go last opened it. */
   openedAt: timestamp("opened_at"),
-  /**
-   * Read by nothing: the staff window it held is gone (staff-access.ts).
-   * Kept only so the release before, which selects every column of this
-   * table, keeps signing people in during the rollout. Follow-up: drop
-   * onboarding_gate.staff_ended_at and clients.staff_window once every
-   * organisation runs the staff-access-switch release.
-   */
-  staffEndedAt: timestamp("staff_ended_at"),
+  // `staff_ended_at`, when an admin ended the staff window that is gone
+  // (staff-access.ts), is still in the table but no longer declared here,
+  // so no statement of this release names it (Drizzle's select and insert
+  // name every declared column): the release before reads it during the
+  // rollout, and the next can drop it. Follow-up: drop
+  // onboarding_gate.staff_ended_at and clients.staff_window once every
+  // organisation runs the staff-access-switch release.
 });
 
 /**

@@ -45,6 +45,7 @@ import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
+import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
@@ -130,7 +131,7 @@ const statusError = async (response: Response): Promise<AdminReadError> => {
     // Its company keeps Grasp's staff out (core's staff-access.ts).
     const body: unknown = await response.json().catch(() => null);
     const code = z.object({ code: z.string() }).safeParse(body).data?.code;
-    return code === "onboarding.staff_only" ? "staff_access_off" : "refused";
+    return code === staffAccessOffCode ? "staff_access_off" : "refused";
   }
   if (status === 401 || status === 403) {
     return "refused";

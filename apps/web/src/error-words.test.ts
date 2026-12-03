@@ -350,6 +350,8 @@ const settingsCodes: [string, string][] = [
   ...personCodes(orgSettingsErrors, {
     "org_settings.own_agents_invalid": false,
     "org_settings.staff_access_invalid": false,
+    // Only Grasp's admin is told it, which says it in a line of its own.
+    "org_settings.staff_access_off": false,
     "org_settings.billing_invalid": true,
   }),
   ...personCodes(organizationErrors, {
@@ -432,9 +434,6 @@ const settingsCodes: [string, string][] = [
   }),
   ...personCodes(onboardingErrors, {
     "onboarding.invalid": false,
-    // Grasp's staff read these, in the admin, in core's English; the
-    // admin says `onboarding.staff_only` in a line of its own.
-    "onboarding.staff_only": false,
     "onboarding.no_link": false,
     "onboarding.no_work": false,
     "onboarding.no_address": false,

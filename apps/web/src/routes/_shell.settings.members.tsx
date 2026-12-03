@@ -534,11 +534,14 @@ const stateOf = (row: PersonRow, words: PeopleWords): string => {
 const peopleColumns = ({
   words,
   me,
+  erases,
   narrow,
   onRemoved,
 }: {
   words: PeopleWords;
   me: string;
+  /** Whether who looks erases people: one of the company's own admins, never Grasp's staff. */
+  erases: boolean;
   /** Below the phone's width, Since steps aside so Name and Role fit. */
   narrow: boolean;
   /** Once a member is removed, and their row with what had the focus in it. */
@@ -669,7 +672,7 @@ const peopleColumns = ({
           return <InvitationActions invitation={row.invitation} />;
         }
         if (row.removed !== undefined) {
-          return <RemovedActions person={row.removed} />;
+          return <RemovedActions erases={erases} person={row.removed} />;
         }
         if (row.guest !== undefined) {
           return <GuestActions guest={row.guest} />;
@@ -704,12 +707,14 @@ const PeopleTable = ({
   invitations,
   removed,
   me,
+  erases,
 }: {
   members: Member[];
   guests: Guest[];
   invitations: Invitation[];
   removed: RemovedPeoplePage;
   me: string;
+  erases: boolean;
 }) => {
   const { t } = useLingui();
   const [search, setSearch] = useState("");
@@ -805,6 +810,7 @@ const PeopleTable = ({
         columns={peopleColumns({
           words,
           me,
+          erases,
           narrow,
           onRemoved: () => {
             document
@@ -845,6 +851,7 @@ const MembersPage = () => {
         <PeopleTable
           guests={page.data.guests}
           invitations={page.data.invitations}
+          erases={!identity.staff}
           me={identity.userId}
           members={page.data.members}
           removed={page.data.removed}
@@ -893,6 +900,7 @@ const MembersPending = () => {
         columns={peopleColumns({
           words,
           me: "",
+          erases: false,
           narrow,
           onRemoved: () => {
             // Nobody is removed while the people are read.

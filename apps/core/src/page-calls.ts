@@ -461,7 +461,12 @@ const keyedAnswer = async (
   const access = await accessOf(env, person, id);
   const invocation = actionInvocation(env, name);
   const frames = await invocation.open({
-    by: { userId: person.userId, role: person.role, teams: person.teams },
+    by: {
+      userId: person.userId,
+      role: person.role,
+      teams: person.teams,
+      staff: person.staff,
+    },
     access,
     app: id,
     ...(draft === undefined ? {} : { draft: true as const }),
@@ -858,7 +863,12 @@ const appStreamResponse = async (
     // invocation compares with the access it started under.
     const access = await accessOf(env, person, id);
     const frames = await invocation.open({
-      by: { userId: person.userId, role: person.role, teams: person.teams },
+      by: {
+        userId: person.userId,
+        role: person.role,
+        teams: person.teams,
+        staff: person.staff,
+      },
       access,
       app: id,
       ...(draft === undefined ? {} : { draft: true as const }),

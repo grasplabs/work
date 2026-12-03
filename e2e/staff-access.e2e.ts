@@ -1,12 +1,7 @@
 import { expect } from "@playwright/test";
 
 import { test } from "./csp.ts";
-import {
-  apiOf,
-  signInConfiguredAdmin,
-  signInStaff,
-  signInTo,
-} from "./people.ts";
+import { apiOf, signInConfiguredAdmin, signInStaff } from "./people.ts";
 
 // Grasp's staff on the company's Grasp (core's staff-access.ts): while
 // its admins let them in, a staff member signs in as an admin, lands where
@@ -14,21 +9,18 @@ import {
 // Grasp staff access off, their open tab is signed out at once.
 
 test("Grasp's staff sign in as an admin while the company lets them, and are signed out once its admin turns that off", async ({
-  browser,
-  cspViolations,
+  pageOf,
 }) => {
   const admin = await signInConfiguredAdmin();
   const staff = await signInStaff();
-  const asAdmin = await browser.newContext();
-  const asStaff = await browser.newContext();
-  await signInTo(asAdmin, admin);
-  await signInTo(asStaff, staff);
-  const adminPage = await asAdmin.newPage();
-  const staffPage = await asStaff.newPage();
   try {
+    const adminPage = await pageOf(admin);
+    const staffPage = await pageOf(staff);
+    // Where an admin lands, staff land.
     await adminPage.goto("/");
     await staffPage.goto("/");
-    await expect(staffPage).toHaveURL(new URL(adminPage.url()).pathname);
+    await expect(adminPage).toHaveURL((url) => url.pathname === "/");
+    await expect(staffPage).toHaveURL((url) => url.pathname === "/");
 
     // An admin's change: people's own agents, off and on again.
     await staffPage.goto("/settings/workspace");
@@ -62,8 +54,5 @@ test("Grasp's staff sign in as an admin while the company lets them, and are sig
     } finally {
       core[Symbol.dispose]();
     }
-    await asAdmin.close();
-    await asStaff.close();
   }
-  expect(cspViolations).toStrictEqual([]);
 });

@@ -313,7 +313,7 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       result: Array.from({ length: 3 }, () => ({
         status: 403,
-        code: "onboarding.staff_only",
+        code: "org_settings.staff_access_off",
       })),
       read: 0,
       kept: true,
@@ -337,7 +337,7 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
       kept: (await keptAt()) === before,
     }).toStrictEqual({
       status: 403,
-      code: "onboarding.staff_only",
+      code: "org_settings.staff_access_off",
       read: 1,
       kept: true,
     });

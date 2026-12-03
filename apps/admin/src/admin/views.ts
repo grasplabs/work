@@ -119,7 +119,7 @@ export const unreadWhy = (
     return "Its Grasp isn’t deployed yet, so there is nothing of it to read.";
   }
   if (admin.error === "staff_access_off") {
-    return "This organization has turned Grasp staff access off. Its admins can turn it back on in its settings.";
+    return "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.";
   }
   return `Its Grasp can’t be read now: ${whyWords[admin.error]}.`;
 };

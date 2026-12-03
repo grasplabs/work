@@ -13,6 +13,10 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
 import { onboardingErrors } from "@grasp-os/shared/onboarding";
+import {
+  orgSettingsErrors,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 import { and, eq, isNull, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -68,7 +72,7 @@ const claimStaleMs = 2 * adminCommandMaxSkewMs + 60 * 1000;
 
 /** Why a command wasn't applied, as its answer says it. */
 type Refusal =
-  | { status: 403; code: "onboarding.staff_only" }
+  | { status: 403; code: typeof staffAccessOffCode }
   | { status: 409; code: "admin.command_pending" };
 
 /** Throws `code` unless the change was `done`. */
@@ -240,7 +244,7 @@ export const applyCommand = async (
   };
   if (!(await staffAccessOn(env))) {
     await given(env, command, by, "shut_out");
-    return { status: 403, code: "onboarding.staff_only" };
+    return { status: 403, code: staffAccessOffCode };
   }
   const db = drizzle(env.DB);
   const now = new Date();
@@ -337,8 +341,8 @@ export const adminCommandResponse = async (
       });
       return errorResponse(
         answer.status,
-        answer.code === "onboarding.staff_only"
-          ? onboardingErrors.create(answer.code)
+        answer.code === staffAccessOffCode
+          ? orgSettingsErrors.create(answer.code)
           : adminCommandErrors.create(answer.code),
         requestId
       );

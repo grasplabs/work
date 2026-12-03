@@ -29,6 +29,7 @@ import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
+import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
@@ -106,7 +107,7 @@ const codeOf = async (response: Response): Promise<string | null> => {
 
 /** Why core refused, in the page's terms, from its status and code. */
 const refusalOf = (status: number, code: string | null): KickoffRefusal => {
-  if (code === "onboarding.staff_only") {
+  if (code === staffAccessOffCode) {
     return "shut_out";
   }
   if (code !== null && isKickoffCode(code)) {

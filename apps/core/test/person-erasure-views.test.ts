@@ -178,7 +178,7 @@ describe("what admins see of erasures", () => {
     });
   });
 
-  it("lets neither Grasp staff nor a builder see removed people or change anything", async () => {
+  it("shows Grasp's staff the removed people, as an admin, but lets them erase nobody, and a builder neither", async () => {
     const { erased, kept } = await removedTwo();
     const staff = await staffApi();
     const builder = await signedInApi(idp, "builder");
@@ -192,7 +192,7 @@ describe("what admins see of erasures", () => {
           outcome(builder.api.members.removed()),
         ])
       ).resolves.toStrictEqual([
-        "role.forbidden",
+        "ok",
         "role.forbidden",
         "role.forbidden",
         "role.forbidden",

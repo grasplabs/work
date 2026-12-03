@@ -287,7 +287,7 @@ export const confirmHeldAppCall = async (
   const person = await memberNow(env, identity);
   const chat = ownChat(env, person.userId, chatId, via);
   const row = await chat.decideHeldAppCall(
-    person.userId,
+    { userId: person.userId, staff: person.staff },
     via,
     id,
     { confirm: true, requestHash },
@@ -325,13 +325,13 @@ export const confirmHeldAppCall = async (
  */
 export const declineHeldAppCall = async (
   env: Env,
-  identity: Pick<Identity, "userId">,
+  identity: Pick<Identity, "userId" | "staff">,
   { chatId, via }: { chatId: string; via: ChatChannel },
   id: string
 ): Promise<void> => {
   const chat = ownChat(env, identity.userId, chatId, via);
   const row = await chat.decideHeldAppCall(
-    identity.userId,
+    { userId: identity.userId, staff: identity.staff },
     via,
     id,
     { confirm: false },

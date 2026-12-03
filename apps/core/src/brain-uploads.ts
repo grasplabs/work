@@ -52,7 +52,7 @@ import {
   uuidFromHash,
 } from "./audit-outbox.ts";
 import { currentMembership } from "./auth/auth.ts";
-import { memberOf } from "./auth/identity.ts";
+import { isStaffUser, memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import { activeMember, organizationId } from "./auth/membership-sql.ts";
 import { uploadSource } from "./brain-next-origins.ts";
@@ -774,11 +774,15 @@ export const brainUploadOf = async (
  * clock's, stores the same event, which the outbox and the log keep once.
  */
 const removedEvent = async (
+  env: Env,
   row: UploadRow & { removedAt: Date }
 ): Promise<AuditEvent> => ({
   ...createAuditEvent(
     {
-      actor: actorOf({ userId: row.uploadedBy, staff: false }),
+      actor: actorOf({
+        userId: row.uploadedBy,
+        staff: await isStaffUser(env.DB, row.uploadedBy),
+      }),
       target: { type: "brain_upload", id: row.id },
       action: "brain.upload.removed",
       detail: {
@@ -820,7 +824,7 @@ const completeRemoval = async (
       .where(
         and(eq(brainUploads.id, row.id), eq(brainUploads.removalOwed, true))
       ),
-    outboxedEventWhere(db, await removedEvent(row), sql`changes() > 0`),
+    outboxedEventWhere(db, await removedEvent(env, row), sql`changes() > 0`),
   ]);
 };
 
@@ -986,7 +990,7 @@ const forgetErased = async (
       [forgotten] = await auditedBatch(env, db, [forgetting, deleted]);
     } else {
       // oxlint-disable-next-line no-await-in-loop -- read again only if it changed
-      const owed = await removedEvent({ ...row, removedAt });
+      const owed = await removedEvent(env, { ...row, removedAt });
       // oxlint-disable-next-line no-await-in-loop -- read again only if it changed
       [, forgotten] = await auditedBatch(env, db, [
         outboxedEventWhere(

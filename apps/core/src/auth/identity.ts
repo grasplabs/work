@@ -7,9 +7,15 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { members, teamMembers, teams, users } from "../db/core/schema.ts";
+import {
+  accounts,
+  members,
+  teamMembers,
+  teams,
+  users,
+} from "../db/core/schema.ts";
 import { authFor, currentMembership, organizationId } from "./auth.ts";
-import { signInConfig } from "./config.ts";
+import { providerIds, signInConfig } from "./config.ts";
 import { isGuestNow } from "./guest-codes.ts";
 import { staffNow } from "./membership-sql.ts";
 
@@ -54,6 +60,29 @@ export const memberRole = async (
   const [membership] = await read;
   const role = roleSchema.safeParse(membership?.role);
   return role.success ? role.data : undefined;
+};
+
+/**
+ * Whether `userId` is one of Grasp's staff (an account through the staff
+ * provider), whether or not they may be here now: for an audit event of
+ * what they did that is recorded later, from a row naming only them
+ * (`actorOf`).
+ */
+export const isStaffUser = async (
+  database: D1Database,
+  userId: string
+): Promise<boolean> => {
+  const row = await drizzle(database)
+    .select({ one: sql`1` })
+    .from(accounts)
+    .where(
+      and(
+        eq(accounts.userId, userId),
+        eq(accounts.providerId, providerIds.staff)
+      )
+    )
+    .get();
+  return row !== undefined;
 };
 
 /** A person's name as their account holds it, read now; `undefined` for none. */

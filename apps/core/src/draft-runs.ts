@@ -3,6 +3,7 @@ import { declaredPermission, generateModules } from "@grasp-os/runtime/host";
 import type { AppDataPage, AppDataTable } from "@grasp-os/shared/app-data";
 import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
+import { actorOf } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
@@ -338,7 +339,7 @@ export const releaseOfRun = async (
  */
 export const draftRunOf = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: AppId
 ): Promise<DraftRun> => {
   await editableApp(env, by, app);
@@ -510,7 +511,7 @@ const unlessMovedOn = async <T>(read: () => Promise<T>): Promise<T> => {
  */
 export const draftTestDataEmptied = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: AppId
 ): Promise<TestDataEmptied | null> => {
   const run = await draftRunOf(env, by, app);
@@ -553,7 +554,7 @@ interface DraftCall {
  */
 const invocationOf = (
   env: Env,
-  by: Pick<Identity, "userId">,
+  by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   store: OpenStore,
   { requestId, deadline, draftFailure }: DraftCall
@@ -562,7 +563,7 @@ const invocationOf = (
   return {
     ...(draftFailure === undefined ? {} : { draftFailure }),
     principal: by.userId,
-    actor: { type: "person", userId: by.userId },
+    actor: actorOf(by),
     // The throwaway store holds no one's data: nothing to record.
     sensitiveReads: null,
     consumer: {
@@ -675,7 +676,7 @@ const draftWorkflowQuery = (
 /** `call` of one of the draft's own functions, on `store`. */
 const draftFunctionCall = async (
   env: Env,
-  by: Pick<Identity, "userId">,
+  by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   store: OpenStore,
   call: FunctionRequest,
@@ -711,7 +712,7 @@ const draftFunctionCall = async (
  */
 export const callDraft = async (
   env: Env,
-  by: Pick<Identity, "userId">,
+  by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   request: unknown,
   options: DraftCallOptions
@@ -782,7 +783,7 @@ export const callDraft = async (
  */
 export const callDraftOn = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: AppId,
   request: unknown,
   options: DraftCallOptions
@@ -810,7 +811,7 @@ export const callDraftOn = async (
  */
 export const invokeDraftAction = async (
   env: Env,
-  by: Pick<Identity, "userId">,
+  by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   call: FunctionRequest,
   {
@@ -873,7 +874,7 @@ export const invokeDraftAction = async (
  */
 export const draftTestData = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: AppId,
   read?: { table: string; cursor: string | null }
 ): Promise<AppDataTable[] | AppDataPage> => {

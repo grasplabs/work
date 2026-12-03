@@ -173,7 +173,7 @@ describe("commands from Grasp's admin", { timeout: 60_000 }, () => {
       after,
       paused: await paused(),
     }).toStrictEqual({
-      refused: { status: 403, code: "onboarding.staff_only" },
+      refused: { status: 403, code: "org_settings.staff_access_off" },
       pausedWhileOut: false,
       after: { status: 200, applied: "now" },
       paused: true,

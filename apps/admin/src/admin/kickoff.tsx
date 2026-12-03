@@ -131,7 +131,7 @@ const refusals: Readonly<Record<KickoffRefusal, string>> = {
   not_deployed:
     "The company has no Grasp to bring it to yet: it isn’t deployed, or the admin can’t reach it.",
   shut_out:
-    "The company doesn’t let Grasp’s staff in: ask its admin to turn Grasp staff access back on in its settings.",
+    "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
   refused: "The company’s Grasp turned the request away.",
   // Core's own, in its English (@grasp-os/shared/kickoff): one wording.
   "kickoff.too_short": kickoffWords("kickoff.too_short"),

@@ -28,6 +28,7 @@ import type {
   AdminDeckRequest,
   AdminDeckView,
 } from "@grasp-os/shared/opportunity-deck";
+import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
@@ -122,7 +123,7 @@ export const askDeck = async (
         );
         if (!response.ok) {
           const code = await codeOf(response);
-          if (code === "onboarding.staff_only") {
+          if (code === staffAccessOffCode) {
             return refusal("shut_out");
           }
           return refusal(

@@ -14,6 +14,7 @@ import {
   outboxedEventWhere,
   storedEvent,
 } from "./audit-outbox.ts";
+import { isStaffUser } from "./auth/identity.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
 import {
   stopRetryMs,
@@ -87,7 +88,12 @@ const cancelledBeforeRestore = async (env: Env, app: App): Promise<void> => {
   // start overlapped the archive's write was created after its time, and
   // runs started since a restore don't exist yet.
   const archivedAt = new Date();
-  const by = row?.by ?? { userId: app.owner, staff: false };
+  const by = actorOf(
+    row?.by ?? {
+      userId: app.owner,
+      staff: await isStaffUser(env.DB, app.owner),
+    }
+  );
   // A page at a time, until a page comes back short. A cancel that failed
   // refuses the restore: once restored, nothing would ask again, and the
   // run would go on as the App's (the clock asks while archived).
@@ -96,7 +102,7 @@ const cancelledBeforeRestore = async (env: Env, app: App): Promise<void> => {
     // oxlint-disable-next-line no-await-in-loop -- a page at a time
     const { asked, failed } = await stopRunsStartedBy(
       env,
-      actorOf(by),
+      by,
       app.id,
       archivedAt,
       cancelPage
@@ -232,7 +238,8 @@ export const setArchived = async (
  * Stops, a few at a time, the unfinished runs that archived Apps started:
  * those archiving left (more than one pass's worth, or a stop that
  * failed), and a run whose start raced the archive. Each is stopped for
- * whoever archived its App, or its owner. The clock runs it every minute.
+ * whoever archived its App, or its owner, one of Grasp's staff named so.
+ * The clock runs it every minute.
  */
 export const cancelArchivedRuns = async (
   env: Env,
@@ -276,10 +283,15 @@ export const cancelArchivedRuns = async (
     if (left <= 0) {
       break;
     }
+    // Who archived it, or its owner: one of Grasp's staff named so.
+    const actor = actorOf(
+      // oxlint-disable-next-line no-await-in-loop -- one App at a time
+      by ?? { userId: owner, staff: await isStaffUser(env.DB, owner) }
+    );
     // oxlint-disable-next-line no-await-in-loop -- one App at a time
     const { asked } = await stopRunsStartedBy(
       env,
-      actorOf(by ?? { userId: owner, staff: false }),
+      actor,
       app,
       // Archived now: every run of it, a run that raced the archive too.
       new Date(Math.max(Date.now(), at?.getTime() ?? 0)),

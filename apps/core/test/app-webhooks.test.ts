@@ -1338,6 +1338,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       userId: open.builder.userId,
       role: "builder" as const,
       teams: [],
+      staff: false,
     };
 
     // Started as the page's keyed action is, its answer never read.
@@ -1748,6 +1749,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       userId: open.builder.userId,
       role: "builder" as const,
       teams: [],
+      staff: false,
     };
     const input = { title: "Resolved" };
     // Started as a page's keyed action is, given only its key: what it

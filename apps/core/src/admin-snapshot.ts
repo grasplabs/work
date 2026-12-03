@@ -13,10 +13,13 @@ import type {
 import { dayOf, METER_PURPOSES } from "@grasp-os/shared/admin/org-record";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import type { Plan } from "@grasp-os/shared/onboarding";
 import { staffWorksSchema } from "@grasp-os/shared/onboarding-staff";
 import type { StaffWorks } from "@grasp-os/shared/onboarding-staff";
+import {
+  orgSettingsErrors,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 
 import { adminIntegrationsOf } from "./admin-integrations.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
@@ -378,7 +381,7 @@ export const adminSnapshotResponse = async (
     // a request it didn't sign right.
     return errorResponse(
       403,
-      onboardingErrors.create("onboarding.staff_only"),
+      orgSettingsErrors.create(staffAccessOffCode),
       requestId
     );
   }

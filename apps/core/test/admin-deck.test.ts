@@ -165,7 +165,7 @@ describe("the opportunity deck from Grasp's admin", { timeout: 60_000 }, () => {
     expect({ result, owed: await owed() }).toStrictEqual({
       result: Array.from({ length: 2 }, () => ({
         status: 403,
-        code: "onboarding.staff_only",
+        code: "org_settings.staff_access_off",
       })),
       owed: false,
     });

@@ -174,7 +174,7 @@ describe("commands from an organization's pages", () => {
       return { refused };
     };
     const answers = [
-      await toldFor({ status: 403, code: "onboarding.staff_only" }),
+      await toldFor({ status: 403, code: "org_settings.staff_access_off" }),
       await toldFor({ status: 409, code: "admin.command_pending" }),
       await toldFor({ status: 409, code: "onboarding.no_team" }),
       await toldFor({ status: 409, code: "onboarding.no_address" }),

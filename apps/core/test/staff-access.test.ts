@@ -1,8 +1,11 @@
+import { auditEventSchema } from "@grasp-os/shared/audit";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { z } from "zod";
 
 import { appendAuditEvent } from "../src/audit-outbox.ts";
+import endedStaysOff from "../src/db/core/migrations/0315_staff_access_ended_off.sql";
 import { mockIdp } from "./idp.ts";
 import {
   endedRun,
@@ -45,6 +48,15 @@ import {
 //   log's "Only Grasp staff".
 
 const idp = mockIdp();
+
+/** Whether `rows` of an action and its actor's type hold `action` by `type`. */
+const has = (rows: string[][], action: string, type: string): boolean =>
+  rows.some(([one, by]) => one === action && by === type);
+
+/** An export's records, as far as this file reads them. */
+const exportSchema = z.object({
+  records: z.array(z.object({ eventJson: z.string() })),
+});
 
 /** Staff, on a connection of their own. */
 const staffOn = async () => {
@@ -147,6 +159,43 @@ describe("the organization's switch", () => {
   });
 });
 
+describe("an organization that ended the staff window before the switch", () => {
+  it("keeps staff out once migrated, while one that never ended it keeps them in", async () => {
+    const { api: admin } = await signedInApi(idp, "admin");
+    const gate = await env.DB.prepare(
+      "SELECT staff_ended_at AS ended FROM onboarding_gate WHERE id = 'gate'"
+    ).first<{ ended: number | null }>();
+    onTestFinished(async () => {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM org_settings WHERE kind = 'staff_access'"),
+        gate === null
+          ? env.DB.prepare("DELETE FROM onboarding_gate WHERE id = 'gate'")
+          : env.DB.prepare(
+              "UPDATE onboarding_gate SET staff_ended_at = ? WHERE id = 'gate'"
+            ).bind(gate.ended),
+      ]);
+    });
+    const migratedWith = async (endedAt: number | null) => {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM org_settings WHERE kind = 'staff_access'"),
+        env.DB.prepare(
+          `INSERT INTO onboarding_gate (id, threshold, staff_ended_at)
+           VALUES ('gate', 1, ?1)
+           ON CONFLICT (id) DO UPDATE SET staff_ended_at = ?1`
+        ).bind(endedAt),
+      ]);
+      await env.DB.prepare(endedStaysOff).run();
+      const { on } = await admin.orgSettings.staffAccess();
+      return on;
+    };
+
+    expect({
+      neverEnded: await migratedWith(null),
+      ended: await migratedWith(Date.now()),
+    }).toStrictEqual({ neverEnded: true, ended: false });
+  });
+});
+
 describe("Grasp's staff as admins", () => {
   it("never take the company's last admin of its own: they remove admins until one is left, which stays", async () => {
     const [first, second] = await Promise.all([
@@ -192,6 +241,62 @@ describe("Grasp's staff as admins", () => {
     });
   });
 
+  it("add no trigger of any kind, whose runs would act for them long after, while an admin of the company's own does", async () => {
+    const admin = await signedInPerson("admin");
+    const { workflow } = await sharedWorkflow(admin.userId);
+    const { api: staff } = await staffOn();
+    const kinds = {
+      schedule: {
+        schedule: { cron: "0 2 * * *", timeZone: "Europe/Amsterdam" },
+        input: { who: "Ada" },
+        missedOccurrences: "coalesce",
+      },
+      email: { input: { fields: { who: "/subject" } } },
+      webhook: { source: "source-none", type: "order.created" },
+      connector: {
+        connection: { connectionId: crypto.randomUUID() },
+        event: "m365.mail.received",
+        input: { fields: { who: "/payload/subject" } },
+      },
+    };
+    const adding = async (api: typeof staff) =>
+      Object.fromEntries(
+        await Promise.all(
+          Object.entries(kinds).map(
+            async ([kind, config]): Promise<[string, string]> => [
+              kind,
+              await outcome(
+                api.workflowResources.triggers.create({
+                  kind,
+                  workflowId: workflow,
+                  config,
+                })
+              ),
+            ]
+          )
+        )
+      );
+
+    expect({
+      staff: await adding(staff),
+      admin: await adding(admin.api),
+    }).toStrictEqual({
+      staff: {
+        schedule: "workflow.trigger_staff",
+        email: "workflow.trigger_staff",
+        webhook: "workflow.trigger_staff",
+        connector: "workflow.trigger_staff",
+      },
+      admin: {
+        schedule: "ok",
+        email: "ok",
+        // Past the staff refusal: no event source or connection here.
+        webhook: "workflow.resource_invalid",
+        connector: "workflow.resource_invalid",
+      },
+    });
+  });
+
   it('are found by the audit log\'s "Only Grasp staff", with what an agent did for them', async () => {
     const { api: admin } = await signedInApi(idp, "admin");
     const { api: staff } = await staffOn();
@@ -207,12 +312,33 @@ describe("Grasp's staff as admins", () => {
     const found = records.flatMap(({ event }) =>
       event === null ? [] : [[event.action, event.actor.type]]
     );
-
-    expect(found).toStrictEqual(
-      expect.arrayContaining([
-        ["app.created", "staff"],
-        ["agent.call", "agent"],
-      ])
+    // The export to the company's own tools carries the same rows, each
+    // staff member's own as staff, never as a person of the company's.
+    const { records: exported } = exportSchema.parse(
+      JSON.parse(
+        await new Response(
+          await admin.audit.export({ actorType: "staff" }, "json")
+        ).text()
+      )
     );
+    const inExport = exported.map(({ eventJson }) => {
+      const { action, actor } = auditEventSchema.parse(JSON.parse(eventJson));
+      return [action, actor.type];
+    });
+
+    expect({
+      found: {
+        own: has(found, "app.created", "staff"),
+        agent: has(found, "agent.call", "agent"),
+      },
+      exported: {
+        own: has(inExport, "app.created", "staff"),
+        agent: has(inExport, "agent.call", "agent"),
+        asPerson: inExport.filter(([, type]) => type === "person"),
+      },
+    }).toStrictEqual({
+      found: { own: true, agent: true },
+      exported: { own: true, agent: true, asPerson: [] },
+    });
   });
 });

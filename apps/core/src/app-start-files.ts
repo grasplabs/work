@@ -1,6 +1,7 @@
 import { declaredPermissions, schemaHash } from "@grasp-os/runtime/host";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { appErrors } from "@grasp-os/shared/apps";
+import { actorOf } from "@grasp-os/shared/audit";
 import type { AppId } from "@grasp-os/shared/ids";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { drizzle } from "drizzle-orm/d1";
@@ -8,7 +9,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { functionRoles } from "./app-access.ts";
 import type { Release } from "./app-releases.ts";
 import { outboxedWhere } from "./audit-outbox.ts";
-import { memberRole } from "./auth/identity.ts";
+import { memberOf } from "./auth/identity.ts";
 import { storeFiles } from "./data-stores.ts";
 import type { StartFiles } from "./workflows/start-files.ts";
 
@@ -53,6 +54,9 @@ export const appStartFiles = (
   };
   // Who uploaded each file read, for its audit event.
   const owners = new Map<string, string>();
+  // Whether the person is one of Grasp's staff, as each read found them:
+  // the audit log names them so.
+  let staff = false;
   return {
     read: async (fileId) => {
       const { app: declared, store } = await releaseOf();
@@ -64,10 +68,12 @@ export const appStartFiles = (
         throw fileErrors.create("file.not_found");
       }
       // Who they are now: a person removed since the call reads nothing.
-      const role = await memberRole(env.DB, principal);
-      if (role === undefined) {
+      const member = await memberOf(env.DB, principal);
+      if (member === undefined) {
         throw fileErrors.create("file.not_found");
       }
+      const { role } = member;
+      ({ staff } = member);
       // Their roles in the App now: someone with none left reads nothing,
       // refused as any file that isn't theirs, never as the App.
       let roles: Awaited<ReturnType<typeof functionRoles>>;
@@ -109,7 +115,7 @@ export const appStartFiles = (
       outboxedWhere(
         drizzle(env.DB),
         {
-          actor: { type: "person", userId: principal },
+          actor: actorOf({ userId: principal, staff }),
           action: "file.sent_to_run",
           target: { type: "file", id: file.id },
           detail: {

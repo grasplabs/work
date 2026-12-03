@@ -15,7 +15,10 @@ import {
 import type { KickoffInput, KickoffView } from "@grasp-os/shared/kickoff";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
-import { onboardingErrors } from "@grasp-os/shared/onboarding";
+import {
+  orgSettingsErrors,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 import type { z } from "zod";
 
 import { appendAuditEvent } from "./audit-outbox.ts";
@@ -154,7 +157,7 @@ export const adminKickoffResponse = async (
     log.info("admin.kickoff.refused", { reason: "staff_not_let_in" });
     return errorResponse(
       403,
-      onboardingErrors.create("onboarding.staff_only"),
+      orgSettingsErrors.create(staffAccessOffCode),
       requestId
     );
   };

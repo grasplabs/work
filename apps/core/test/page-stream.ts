@@ -551,7 +551,12 @@ export const invocationOf = async (
   key: string,
   streaming: boolean
 ) => {
-  const by = { userId: opened.builderId, role: "builder" as const, teams: [] };
+  const by = {
+    userId: opened.builderId,
+    role: "builder" as const,
+    teams: [],
+    staff: false,
+  };
   const app = appIdSchema.parse(opened.app);
   const name = await invocationName(opened.builderId, app, call, key, {
     streaming,

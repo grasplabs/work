@@ -3676,6 +3676,10 @@ msgstr "Ask again"
 msgid "Ask an admin"
 msgstr "Ask an admin"
 
+#: src/error-words.ts
+msgid "Ask an admin of this organization to add the trigger: it runs as the person who adds it."
+msgstr "Ask an admin of this organization to add the trigger: it runs as the person who adds it."
+
 #: src/chat/backdrop/preview.tsx
 msgid "Ask anything"
 msgstr "Ask anything"
