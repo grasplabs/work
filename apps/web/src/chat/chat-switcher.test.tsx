@@ -476,9 +476,27 @@ describe("the chats window", () => {
     });
   });
 
-  it("says, while searching, that search doesn't cover the newest messages while core says so, and no more once it covers them", async () => {
+  it("says, while searching, that search doesn't cover the newest messages while core says so, and once it covers them, says no more and searches again", async () => {
+    // What core finds: the lease, and the trip by what was said in it;
+    // then also the board report, once what was said in it is indexed.
+    const indexed = { board: false };
     const { complete } = await shown({
-      found: async () => await Promise.resolve([{ chat: lease, said: null }]),
+      found: async () =>
+        await Promise.resolve([
+          { chat: lease, said: null },
+          {
+            chat: travel,
+            said: { before: "a ", found: "lease", after: " car" },
+          },
+          ...(indexed.board
+            ? [
+                {
+                  chat: board,
+                  said: { before: "the ", found: "lease", after: " ends" },
+                },
+              ]
+            : []),
+        ]),
       searchComplete: false,
     });
     const line = () =>
@@ -488,13 +506,25 @@ describe("the chats window", () => {
     await openWindow({ key: "k", ctrlKey: true });
     const atRest = line();
     await type("lease");
+    // Core's answer, not the titles alone.
     await vi.waitFor(() => {
-      expect(rows()).toStrictEqual(["Lease of the office"]);
+      expect(rows()).toStrictEqual([
+        "Lease of the office",
+        "Trip to Lyona lease car",
+      ]);
     });
     const searching = line();
 
+    indexed.board = true;
     await complete();
 
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual([
+        "Lease of the office",
+        "Trip to Lyona lease car",
+        "Board reportthe lease ends",
+      ]);
+    });
     expect({ atRest, searching, covered: line() }).toStrictEqual({
       atRest: false,
       searching: true,

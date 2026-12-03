@@ -193,9 +193,26 @@ const fakeProjects = (
     filedOlder,
   ];
   /** What the person's list says of their search (`ChatListUpdate.searchComplete`). */
-  const searching = { complete: true };
+  const searching: {
+    complete: boolean;
+    /** Whether what was said in Late numbers is indexed, which its search then finds. */
+    late: boolean;
+    /** Core indexes it, and pushes that search covers all they said now. */
+    covered?: () => void;
+  } = { complete: true, late: false };
   const chats = {
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
+      searching.covered = () => {
+        searching.complete = true;
+        searching.late = true;
+        onUpdate({
+          kind: "changed",
+          chats: [],
+          removed: [],
+          archived: 0,
+          searchComplete: true,
+        });
+      };
       onUpdate({
         kind: "first",
         chats: [],
@@ -243,6 +260,15 @@ const fakeProjects = (
         },
         { chat: accruals, said: null },
         { chat: filedOlder, said: null },
+        // What was said in it, found once search covers all of it.
+        ...(searching.late
+          ? [
+              {
+                chat: chatOf("chat-late", "Late numbers"),
+                said: { before: "the ", found: query, after: " today" },
+              },
+            ]
+          : []),
       ].filter(
         ({ chat }) =>
           (archived === undefined || chat.archived === archived) &&
@@ -788,7 +814,7 @@ describe("A project's page", () => {
     });
   });
 
-  it("says, as the person searches for a chat to add, that search doesn't cover their newest messages while their list says so", async () => {
+  it("says, as the person searches for a chat to add, that search doesn't cover their newest messages while their list says so, and searches again once it does", async () => {
     const { session, searching } = fakeProjects();
     searching.complete = false;
     await shown(session, project("user"), {
@@ -801,11 +827,28 @@ describe("A project's page", () => {
       document.querySelector('[role="dialog"] input[type="search"]'),
       "forecast"
     );
+    await vi.waitFor(() => {
+      expect(dialogRows()).toStrictEqual(["Q3 budgetAdd"]);
+    });
+    const meanwhile = line();
+
+    await act(async () => {
+      searching.covered?.();
+      await Promise.resolve();
+    });
 
     await vi.waitFor(() => {
-      expect(line()).toBeTruthy();
+      // Each chat's row, the line between them left out.
+      expect(dialogRows().filter(Boolean)).toStrictEqual([
+        "Q3 budgetAdd",
+        "Late numbersAdd",
+      ]);
     });
-    expect(atRest).toBeFalsy();
+    expect({ atRest, meanwhile, covered: line() }).toStrictEqual({
+      atRest: false,
+      meanwhile: true,
+      covered: false,
+    });
   });
 
   it("finds one of the person's chats to add by what was said in it, never an archived one or one in it already, however far down the project's chats", async () => {
