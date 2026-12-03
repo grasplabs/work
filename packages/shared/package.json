@@ -5,6 +5,13 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#outlive": {
+      "types": "./src/outlive.ts",
+      "workerd": "./src/outlive.workerd.ts",
+      "default": "./src/outlive.ts"
+    }
+  },
   "exports": {
     "./access-choices": "./src/access-choices.ts",
     "./admin-command": "./src/admin-command.ts",

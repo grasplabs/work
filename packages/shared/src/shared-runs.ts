@@ -1,27 +1,40 @@
 // Work several requests of one isolate share while it runs (a build of
 // the same files, a read of the release's platform code), so it runs once
-// rather than once per request. A request's work belongs to that request:
-// workerd cancels it, and every continuation it would have run, when the
-// request is cancelled (its caller gave up on a service binding or RPC
-// call), so its promise never settles and nothing it would have done in a
-// `finally` happens. A request that waits on another's work therefore
-// waits only as long as that work may take (`abandonAfterMs`, from the
-// work's own bounds); past it, the work is taken for abandoned, and the
-// first waiter to find it so starts its own in its place, which every
-// other waiter, and whoever asks next, then shares: one replacement, not
-// one per waiter. The abandoned entry keeps a link to its replacement, so
-// a waiter whose time runs out after the replacement already finished
-// still shares it rather than starting another. An abandoned entry no one
-// asks for again would stay for the isolate's life, so every call first
-// drops the entries long past their own time (`pruneAbandoned`): the map
-// holds no more than the work that may still be running or waited on.
+// rather than once per request. workerd cancels a request's work, and
+// every continuation it would have run, when the request is cancelled
+// (its caller gave up on a service binding or RPC call, or a page that
+// navigated closed its connection). So the work, and the note of how it
+// ended, are kept past the request that happened to start them
+// (`outlive`, waitUntil in workerd): measured on workerd 2026-11-13, a
+// page's connection closed 200 ms into a call cancelled its subrequest at
+// once without it, and with it the subrequest (a fetch, or a WebSocket to
+// the sandbox host) ran to its end and the note was made. Every waiter
+// then gets the answer, and the work a navigation interrupted is used,
+// not redone. A Durable Object keeps an asker's work going by itself;
+// an asker that went away cancels only its own wait there.
 //
-// No request awaits another's promise. The request whose work it is notes
-// how it ended on the entry, and the others read that on timers of their
-// own. A promise is settled only in the request that made it, so awaited
-// from another its continuations ran there; and since workerd
-// 1.20261113.1, an await of one whose request ended rejects at once ("can
-// never settle"), which a waiter would have taken for the work's failure.
+// Work can still die without a note: an object reset, an isolate evicted
+// with its map (which then goes too), or past Cloudflare's bound on
+// waitUntil. A request that waits on another's work therefore still waits
+// only as long as that work may take (`abandonAfterMs`, from the work's
+// own bounds); past it, the work is taken for abandoned, and the first
+// waiter to find it so starts its own in its place, which every other
+// waiter, and whoever asks next, then shares: one replacement, not one
+// per waiter. The abandoned entry keeps a link to its replacement, so a
+// waiter whose time runs out after the replacement already finished still
+// shares it rather than starting another. An abandoned entry no one asks
+// for again would stay for the isolate's life, so every call first drops
+// the entries long past their own time (`pruneAbandoned`): the map holds
+// no more than the work that may still be running or waited on.
+//
+// No request awaits another's promise. The work notes how it ended on the
+// entry, and the others read that on timers of their own. A promise is
+// settled only in the request that made it, so awaited from another its
+// continuations ran there; and since workerd 1.20261113.1, an await of one
+// whose request ended rejects at once ("can never settle"), which a
+// waiter would have taken for the work's failure.
+
+import { outlive } from "#outlive";
 
 /** How a request's work ended: its answer, or what it threw. */
 type Outcome<T> = { readonly value: T } | { readonly error: unknown };
@@ -125,9 +138,10 @@ const pruneAbandoned = <T>(
  * What `start` answers, or what the same work already running for `key`
  * in `runs` answers once it does: within `abandonAfterMs` of its start,
  * else the work that took its place, started by `start` here if no other
- * waiter started it first. The entry goes once its work settled; one
- * whose request was cancelled goes once a later call, for any key, finds
- * it long abandoned. Given up on (`signal`) by the time it would start its own,
+ * waiter started it first. The work runs on past the request that started
+ * it (`outlive`), and the entry goes once it settled; work that died
+ * without settling goes once a later call, for any key, finds it long
+ * abandoned. Given up on (`signal`) by the time it would start its own,
  * it starts none, and takes no one's place: whoever waits besides it
  * starts the replacement.
  */
@@ -161,24 +175,37 @@ export const sharedRun = async <T>(
   // Given up on while it waited: it starts nothing, and leaves the
   // abandoned work for another waiter to replace.
   signal?.throwIfAborted();
-  const work = start();
   const run: SharedRun<T> = { started: Date.now(), abandonAfterMs };
   if (replaced !== undefined) {
     replaced.replacedBy = run;
   }
   runs.set(key, run);
-  try {
-    const value = await work;
-    run.outcome = { value };
-    return value;
-  } catch (error) {
-    run.outcome = { error };
-    throw error;
-  } finally {
-    if (runs.get(key) === run) {
-      runs.delete(key);
+  // The work and its note, kept past this request (see above): should it
+  // be cancelled now, the work still ends, and whoever asks next gets it.
+  const noted = (async (): Promise<T> => {
+    try {
+      const value = await start();
+      run.outcome = { value };
+      return value;
+    } catch (error) {
+      run.outcome = { error };
+      throw error;
+    } finally {
+      if (runs.get(key) === run) {
+        runs.delete(key);
+      }
     }
-  }
+  })();
+  outlive(
+    (async (): Promise<void> => {
+      try {
+        await noted;
+      } catch {
+        // Noted, and thrown to this request below.
+      }
+    })()
+  );
+  return await noted;
 };
 
 /** A turn of `inTurn`. */

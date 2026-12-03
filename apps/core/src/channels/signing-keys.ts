@@ -9,7 +9,8 @@ import type { SharedRun } from "@grasp-os/shared/shared-runs";
 // against them, so a wrong set lets forged messages in or keeps genuine
 // ones out. From the threat model (GRA-1078):
 //
-// - A fetch whose request was cancelled never settles: the requests asking
+// - A fetch that dies without settling (an isolate's reset; not a
+//   cancelled request, which `sharedRun` keeps it past): the requests asking
 //   meanwhile share it only as long as a fetch may take (`keysFetchMs`,
 //   `sharedRun`), and the next to need the keys then fetches anew. One
 //   replacement per stuck fetch, however many wait on it.
