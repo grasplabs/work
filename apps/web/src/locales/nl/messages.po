@@ -9916,7 +9916,7 @@ msgstr "Hij weigerde de sleutel."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "It runs as you, and starts nothing until an admin allows it."
-msgstr "Hij draait als jou, en start niets tot een beheerder het toestaat."
+msgstr "Hij draait namens jou en start niets tot een beheerder het toestaat."
 
 #: src/chat/approval-card.tsx
 msgid "It runs once the rest is decided."
