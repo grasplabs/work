@@ -126,15 +126,21 @@ export class McpError extends Error {
    * it, unchecked: its code and its `data`, if any.
    */
   readonly refusal: { code: number; data: unknown } | undefined;
+  /** The HTTP status the server answered with, when that failed it. */
+  readonly status: number | undefined;
   /**
    * Whether the server answered in another protocol version than connect
-   * asked in. `changed`: it no longer speaks the version its connection's
-   * tool list was read in, found out by the request `sent` says may have
-   * run or certainly didn't. `unsupported`: it speaks none connect does.
+   * asked in: `changed`, when it no longer speaks the one its
+   * connection's tool list was read in; `unsupported`, when it speaks none
+   * connect does.
    */
-  readonly version:
-    | { kind: "changed" | "unsupported"; sent: boolean }
-    | undefined;
+  readonly version: "changed" | "unsupported" | undefined;
+  /**
+   * Whether nothing of what the request served was sent: the session it
+   * needed (the older revisions' handshake) didn't start, so no tool was
+   * called.
+   */
+  readonly unsent: boolean;
 
   constructor(
     message: string,
@@ -142,23 +148,32 @@ export class McpError extends Error {
     {
       answerTooLarge = false,
       refusal,
+      status,
       version,
-    }: Partial<Pick<McpError, "answerTooLarge" | "refusal" | "version">> = {}
+      unsent = false,
+    }: Partial<
+      Pick<
+        McpError,
+        "answerTooLarge" | "refusal" | "status" | "version" | "unsent"
+      >
+    > = {}
   ) {
     super(message, { cause });
     this.name = "McpError";
     this.answerTooLarge = answerTooLarge;
     this.refusal = refusal;
+    this.status = status;
     this.version = version;
+    this.unsent = unsent;
   }
 }
 
 /** The server no longer speaks the version its tools were read in. */
-const versionChanged = (sent: boolean): McpError =>
+const versionChanged = (): McpError =>
   new McpError(
     "The server no longer speaks the version its tools were read in",
     undefined,
-    { version: { kind: "changed", sent } }
+    { version: "changed" }
   );
 
 /** The server speaks no protocol version connect does. */
@@ -166,8 +181,20 @@ const versionUnsupported = (): McpError =>
   new McpError(
     "The server speaks no protocol version connect does",
     undefined,
-    { version: { kind: "unsupported", sent: false } }
+    { version: "unsupported" }
   );
+
+/** `error`, a failure to start a session, as one that sent nothing of a call. */
+const unsentOf = (error: unknown): McpError =>
+  error instanceof McpError
+    ? new McpError(error.message, error.cause, {
+        answerTooLarge: error.answerTooLarge,
+        refusal: error.refusal,
+        status: error.status,
+        version: error.version,
+        unsent: true,
+      })
+    : new McpError("The session didn't start", error, { unsent: true });
 
 const rpcResponseSchema = z.object({
   jsonrpc: z.literal("2.0"),
@@ -445,6 +472,18 @@ export interface NativeMcpServer extends McpServer {
   send: (method: string, params: Record<string, Json>) => Promise<unknown>;
 }
 
+/** `response`'s body as text, read up to `maxBytes`. */
+const cappedText = async (
+  response: Response,
+  maxBytes: number
+): Promise<string> => {
+  const parts: string[] = [];
+  await readText<never>(response, maxBytes, (text) => {
+    parts.push(text);
+  });
+  return parts.join("");
+};
+
 /** A header value as it is, when it is plain visible ASCII. */
 const plainHeaderValue =
   /^[\u0021-\u007E](?:[\u0020-\u007E]*[\u0021-\u007E])?$/u;
@@ -475,22 +514,32 @@ const tookTooLong = (): DOMException =>
 /**
  * How a client's handshake goes: the version it `offers`, what it does
  * with the version the server answers in (`take` throws to refuse it),
- * and what it throws, if anything of its own, when the server refuses
- * `initialize` (a 400 or a JSON-RPC error).
+ * what it throws, if anything of its own, when the server refuses
+ * `initialize` (a 400, a 404 saying it knows no such method, or a
+ * JSON-RPC error), and whether each request `names` its method and tool
+ * in headers, as a connection's gate reads them (mcp-connectors.ts).
  */
 interface Handshake {
   offers: string;
   take: (answered: string) => void;
   refused?: () => Error;
+  names: boolean;
 }
 
-/** A native connector's handshake: 2025-06-18, whatever the server answers. */
+/**
+ * A native connector's or Composio's handshake: 2025-06-18, whatever the
+ * server answers, with no header but the protocol's own.
+ */
 const nativeHandshake: Handshake = {
   offers: mcpProtocolVersion,
   take: () => {
     // The version it answers in is the one its requests say they speak.
   },
+  names: false,
 };
+
+/** JSON-RPC's code for a method the server doesn't know. */
+const methodNotFoundCode = -32_601;
 
 /**
  * A client for the MCP server at `endpoint`, reached through `send`,
@@ -508,8 +557,6 @@ export const mcpServer = (
   let sessionId: string | null = null;
   let version = handshake.offers;
   let session: Promise<void> | undefined;
-  /** The status the last request was answered with. */
-  let status: number | undefined;
   // One deadline for the whole call, however many requests it takes, each
   // answer's last byte included; a timer per request rather than
   // `AbortSignal.timeout`, so it ends with the request it belongs to, and a
@@ -546,16 +593,18 @@ export const mcpServer = (
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": version,
+    });
+    if (handshake.names) {
       // Its method and tool where 2026-07-28 has them, which an older
       // server ignores: what a connection's gate reads (mcp-connectors.ts).
-      "mcp-method": body.method,
-    });
-    const name =
-      body.params !== undefined && "name" in body.params
-        ? body.params.name
-        : undefined;
-    if (typeof name === "string") {
-      headers.set("mcp-name", mcpHeaderValue(name));
+      headers.set("mcp-method", body.method);
+      const name =
+        body.params !== undefined && "name" in body.params
+          ? body.params.name
+          : undefined;
+      if (typeof name === "string") {
+        headers.set("mcp-name", mcpHeaderValue(name));
+      }
     }
     if (sessionId !== null) {
       headers.set("mcp-session-id", sessionId);
@@ -570,10 +619,25 @@ export const mcpServer = (
         signal,
       })
     );
-    ({ status } = response);
     if (!response.ok) {
-      await response.body?.cancel();
-      throw new McpError(`The server answered ${response.status}`);
+      const { status } = response;
+      // A 2026-07-28 server knows no `initialize`, and says so with a 404
+      // and JSON-RPC's unknown method (basic/transports): read up to the
+      // cap, as every answer is.
+      const unknown =
+        status === 404 && body.method === "initialize"
+          ? parseMessage(await cappedText(response, maxBytes))?.error
+          : undefined;
+      if (!response.bodyUsed) {
+        await response.body?.cancel();
+      }
+      throw new McpError(`The server answered ${status}`, undefined, {
+        status,
+        refusal:
+          unknown?.code === methodNotFoundCode
+            ? { code: unknown.code, data: unknown.data }
+            : undefined,
+      });
     }
     return response;
   };
@@ -611,7 +675,7 @@ export const mcpServer = (
     return message.result;
   };
 
-  const start = async (): Promise<void> => {
+  const startSession = async (): Promise<void> => {
     let answer: unknown;
     try {
       answer = await request("initialize", {
@@ -622,7 +686,7 @@ export const mcpServer = (
     } catch (error) {
       const refused =
         error instanceof McpError &&
-        (error.refusal !== undefined || status === 400);
+        (error.refusal !== undefined || error.status === 400);
       throw refused ? (handshake.refused?.() ?? error) : error;
     }
     const initialized = initializeResultSchema.safeParse(answer);
@@ -643,6 +707,15 @@ export const mcpServer = (
       throw error instanceof McpError
         ? error
         : new McpError("notifications/initialized failed", error);
+    }
+  };
+
+  /** The session; however starting it fails, it sent no tool call. */
+  const start = async (): Promise<void> => {
+    try {
+      await startSession();
+    } catch (error) {
+      throw unsentOf(error);
     }
   };
 
@@ -867,18 +940,6 @@ const olderProtocolVersions: ReadonlySet<string> = new Set([
   "2025-03-26",
 ]);
 
-/** `response`'s body as text, read up to `maxBytes`. */
-const cappedText = async (
-  response: Response,
-  maxBytes: number
-): Promise<string> => {
-  const parts: string[] = [];
-  await readText<never>(response, maxBytes, (text) => {
-    parts.push(text);
-  });
-  return parts.join("");
-};
-
 /**
  * What `response`, a 2026-07-28 request's answer, says of the versions
  * its server speaks, as Streamable HTTP's "Backward Compatibility"
@@ -956,12 +1017,12 @@ export interface ModernMcpServer {
  * deadline for everything it sends. It speaks the protocol version
  * `speaks` alone, the one a connection's tool list was read in, and
  * throws {@link McpError} with `version` `changed` when it no longer
- * does: before anything else goes out, when the server refuses that
- * version's handshake or answers it in another; as the request's answer,
- * which may have run it, when a 2026-07-28 request is answered that the
- * server speaks only older revisions. Without `speaks` it asks in
- * 2026-07-28, and speaks the newest older version the server does once it
- * says it speaks only those.
+ * does: `unsent`, when the server refuses that version's handshake or
+ * answers it in another; as the request's answer, which may have run it,
+ * when a 2026-07-28 request is answered that the server speaks only older
+ * revisions. Without `speaks` it asks in 2026-07-28, and reads a list in
+ * the newest older version the server speaks once it says it speaks only
+ * those; a call it never sends again in another version.
  */
 export const modernMcpServer = (
   endpoint: string,
@@ -977,7 +1038,6 @@ export const modernMcpServer = (
   let speaking = speaks ?? modernProtocolVersion;
   /** The handshake client, once the server speaks only older revisions. */
   let older: NativeMcpServer | undefined;
-  const changed = (): Error => versionChanged(false);
   const handshake: Handshake =
     speaks === undefined
       ? {
@@ -988,15 +1048,17 @@ export const modernMcpServer = (
             }
             speaking = answered;
           },
+          names: true,
         }
       : {
           offers: speaks,
           take: (answered) => {
             if (answered !== speaks) {
-              throw changed();
+              throw versionChanged();
             }
           },
-          refused: changed,
+          refused: versionChanged,
+          names: true,
         };
 
   /** `result` of `method`, as long as it is complete. */
@@ -1048,10 +1110,15 @@ export const modernMcpServer = (
         modernRequest(endpoint, { id, method, params }, timeout.signal, headers)
       );
       const answer = await versionAnswer(response);
-      if (answer !== undefined && speaks !== undefined) {
+      if (
+        answer !== undefined &&
+        (speaks !== undefined || method !== "tools/list")
+      ) {
         // Asked in the version its tools were read in, which it no longer
-        // speaks: never asked again in another.
-        throw versionChanged(true);
+        // speaks: never asked again in another. Only a list is read in
+        // whichever version the server speaks; a call, whose tool was
+        // checked as read in one, never goes again in another.
+        throw versionChanged();
       }
       if (answer === "unsupported") {
         throw versionUnsupported();

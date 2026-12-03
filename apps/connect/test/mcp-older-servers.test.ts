@@ -1,6 +1,6 @@
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
-import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { exports } from "cloudflare:workers";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAs, callAsIs, outcome, someone } from "./connect.ts";
@@ -161,11 +161,12 @@ const olderServer = (): OlderServer => {
 
 /**
  * Adds the server at `url` as a connector and connects each of `people`
- * with its key: their connections, in order.
+ * with its key, to connections of `scope`: their connections, in order.
  */
 const connected = async (
   url: string,
-  ...people: ConnectionPerson[]
+  people: readonly ConnectionPerson[],
+  scope: "personal" | "shared" = "personal"
 ): Promise<string[]> => {
   const { id: provider } = await exports.default.addConnector(
     generatedConnector(admin(), {
@@ -180,7 +181,7 @@ const connected = async (
     const { connectionId } = await exports.default.connectWithKey({
       person,
       provider,
-      scope: "personal",
+      scope,
       key,
     });
     ids.push(connectionId);
@@ -188,32 +189,30 @@ const connected = async (
   return ids;
 };
 
-/** Makes the tool list kept for `connectionId` stale: a call reads it anew. */
-const stale = async (connectionId: string): Promise<void> => {
-  await env.DB.prepare(
-    "UPDATE connections SET tool_list_fresh_until = NULL WHERE id = ?"
-  )
-    .bind(connectionId)
-    .run();
-};
-
-/** The version `connectionId`'s list was read in, and whether it is fresh. */
-const keptList = async (
-  connectionId: string
-): Promise<{ speaks: string | null; fresh: boolean }> => {
-  const row = await env.DB.prepare(
-    "SELECT tool_list_protocol_version AS speaks, tool_list_fresh_until AS until FROM connections WHERE id = ?"
-  )
-    .bind(connectionId)
-    .first<{ speaks: string | null; until: number | null }>();
+/**
+ * Sets connect's clock to a fixed morning: what `later` moves on past the
+ * longest a kept tool list stays fresh, an hour, so the next call reads
+ * the list again.
+ */
+const clock = (): { later: () => void } => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
   return {
-    speaks: row?.speaks ?? null,
-    fresh: (row?.until ?? 0) > Date.now(),
+    later: () => {
+      vi.setSystemTime(Date.now() + 60 * 60 * 1000 + 1000);
+    },
   };
 };
 
-const handshakes = (asked: readonly Asked[]): number =>
-  asked.filter(({ method }) => method === "initialize").length;
+/** What the server was asked, in order: each older revision's request so marked. */
+const trace = (asked: readonly Asked[]): string[] =>
+  asked.map(({ method, modern }) => (modern ? method : `older ${method}`));
+
+/** `asked` from now on: what the server is asked after this. */
+const from = (server: OlderServer): (() => string[]) => {
+  const start = server.asked.length;
+  return () => trace(server.asked.slice(start));
+};
 
 const toolCalls = (asked: readonly Asked[]): number =>
   asked.filter(({ method }) => method === "tools/call").length;
@@ -225,16 +224,26 @@ const refusal = (code: number, data?: unknown, status = 400): Response =>
     { status }
   );
 
+/** How a server that speaks only 2026-07-28 refuses 2025-11-25's handshake. */
+const onlyNewest = {
+  unsupportedVersion: () =>
+    refusal(-32_022, { supported: ["2026-07-28"], requested: "2025-11-25" }),
+  unknownMethod: () => refusal(-32_601, undefined, 404),
+};
+
+/** The older handshake, as the server is asked it. */
+const olderHandshake = ["older initialize", "older notifications/initialized"];
+
 describe("a connector whose server speaks only older revisions", () => {
-  it("is added and listed through the handshake, keeping the version it was read in, and called in that version alone, each call run once, every request to its URL alone with its key", async () => {
+  it("is added and listed through the handshake, and called in the version its list was read in alone, each call run once, every request to its URL alone with its key", async () => {
+    clock();
     const server = olderServer();
     const anna = someone();
-    const [connectionId = ""] = await connected(server.url, anna);
+    const listing = from(server);
+    const [connectionId = ""] = await connected(server.url, [anna]);
+    const listed = listing();
     const agent = chatAgent(anna);
-    const kept = await keptList(connectionId);
-    // Each 2026-07-28 request is answered by the older server's 400.
-    const listTried = server.asked.some(({ modern }) => modern);
-    server.asked.length = 0;
+    const calls = from(server);
 
     const read = await callAs(agent, {
       connectionId,
@@ -254,28 +263,39 @@ describe("a connector whose server speaks only older revisions", () => {
     const out = sent.filter(({ url }) => new URL(url).origin === origin);
 
     expect({
-      kept,
-      listTried,
+      listed,
       read: read.output,
       held: write.pending !== undefined,
       wrote: confirmed.output,
+      calls: calls(),
       ran: server.ran.map(({ tool }) => tool),
       classes,
-      callsHandshake: handshakes(server.asked),
-      callsTried: server.asked.some(({ modern }) => modern),
       onlyItsUrl: out.every(({ url }) => url === server.url),
       keyedEach: out.every(({ headers }) => headers["x-api-key"] === key),
       elsewhere: sent.filter(({ url }) => new URL(url).origin !== origin),
     }).toStrictEqual({
-      kept: { speaks: "2025-11-25", fresh: true },
-      listTried: true,
+      // Asked in 2026-07-28, answered by the older server's 400: as its
+      // key is checked, and as its list is kept.
+      listed: [
+        "tools/list",
+        ...olderHandshake,
+        "older tools/list",
+        "tools/list",
+        ...olderHandshake,
+        "older tools/list",
+      ],
       read: JSON.stringify({ notes: [] }),
       held: true,
       wrote: JSON.stringify({ created: "Agenda" }),
+      // In the version its list was read in, the list not read again.
+      calls: [
+        ...olderHandshake,
+        "older tools/call",
+        ...olderHandshake,
+        "older tools/call",
+      ],
       ran: ["list_notes", "create_note"],
       classes: { list_notes: "read-own", create_note: "change-own" },
-      callsHandshake: 2,
-      callsTried: false,
       onlyItsUrl: true,
       keyedEach: true,
       elsewhere: [],
@@ -283,6 +303,7 @@ describe("a connector whose server speaks only older revisions", () => {
   });
 
   it("speaks no older revision for an answer that isn't a version refusal", async () => {
+    const { later } = clock();
     const answers: Record<string, () => Response> = {
       serverError: () => new Response("Internal error", { status: 500 }),
       notFound: () => new Response("Not Found", { status: 404 }),
@@ -301,13 +322,12 @@ describe("a connector whose server speaks only older revisions", () => {
     server.first = async (request, { modern }) =>
       modern ? (answer?.() ?? (await server.speaks(request))) : undefined;
     const anna = someone();
-    const [connectionId = ""] = await connected(server.url, anna);
+    const [connectionId = ""] = await connected(server.url, [anna]);
     const outcomes: Record<string, string> = {};
     for (const [name, refuse] of Object.entries(answers)) {
       answer = refuse;
-      server.asked.length = 0;
-      // oxlint-disable-next-line no-await-in-loop -- one answer at a time
-      await stale(connectionId);
+      later();
+      const asked = from(server);
       // oxlint-disable-next-line no-await-in-loop -- one answer at a time
       const ended = await outcome(
         callAs(chatAgent(anna), {
@@ -316,20 +336,21 @@ describe("a connector whose server speaks only older revisions", () => {
           input: {},
         })
       );
-      outcomes[name] = `${ended}, ${handshakes(server.asked)} handshakes`;
+      outcomes[name] = `${ended}: ${asked().join(", ")}`;
     }
 
     expect(outcomes).toStrictEqual(
       Object.fromEntries(
         Object.keys(answers).map((name) => [
           name,
-          "connect.server_unavailable, 0 handshakes",
+          "connect.server_unavailable: tools/list",
         ])
       )
     );
   });
 
-  it("speaks it for an unsupported-version refusal naming only older versions", async () => {
+  it("speaks it for an unsupported-version refusal naming only older versions, and calls in it", async () => {
+    clock();
     const server = olderServer();
     server.first = (_request, { modern }) =>
       modern
@@ -339,7 +360,8 @@ describe("a connector whose server speaks only older revisions", () => {
           })
         : undefined;
     const anna = someone();
-    const [connectionId = ""] = await connected(server.url, anna);
+    const [connectionId = ""] = await connected(server.url, [anna]);
+    const asked = from(server);
 
     const read = await callAs(chatAgent(anna), {
       connectionId,
@@ -347,24 +369,20 @@ describe("a connector whose server speaks only older revisions", () => {
       input: {},
     });
 
-    expect({
-      read: read.output,
-      handshake: handshakes(server.asked) > 0,
-      kept: await keptList(connectionId),
-    }).toStrictEqual({
+    expect({ read: read.output, asked: asked() }).toStrictEqual({
       read: JSON.stringify({ notes: [] }),
-      handshake: true,
-      kept: { speaks: "2025-11-25", fresh: true },
+      asked: [...olderHandshake, "older tools/call"],
     });
   });
 
   it("is refused plainly, sending nothing more, where its server speaks no version Grasp does", async () => {
+    const { later } = clock();
     const server = olderServer();
     const anna = someone();
-    const [connectionId = ""] = await connected(server.url, anna);
+    const [connectionId = ""] = await connected(server.url, [anna]);
     const read = async () => {
-      await stale(connectionId);
-      server.asked.length = 0;
+      later();
+      const asked = from(server);
       const ended = await outcome(
         callAs(chatAgent(anna), {
           connectionId,
@@ -372,7 +390,7 @@ describe("a connector whose server speaks only older revisions", () => {
           input: {},
         })
       );
-      return `${ended}, ${handshakes(server.asked)} handshakes, ${toolCalls(server.asked)} calls`;
+      return `${ended}: ${asked().join(", ")}`;
     };
     server.first = (_request, { modern }) =>
       modern
@@ -397,27 +415,82 @@ describe("a connector whose server speaks only older revisions", () => {
     const answeredOlder = await read();
 
     expect({ onlyNewer, answeredOlder }).toStrictEqual({
-      onlyNewer: "connect.server_unsupported, 0 handshakes, 0 calls",
-      answeredOlder: "connect.server_unsupported, 1 handshakes, 0 calls",
+      onlyNewer: "connect.server_unsupported: tools/list",
+      answeredOlder: "connect.server_unsupported: tools/list, older initialize",
     });
   });
 
-  it("refuses a call unsent once its server speaks only 2026-07-28, its key free, and the same call goes through once its list is read in that version", async () => {
+  it.each(Object.entries(onlyNewest))(
+    "refuses a call unsent once its server speaks only 2026-07-28 (refusing its handshake with %s), its key free, and the same call goes through once its list is read in that version",
+    async (_refusal, refuse) => {
+      clock();
+      const server = olderServer();
+      let speaksNewest = false;
+      server.first = async (request, { modern }) => {
+        if (speaksNewest && modern) {
+          return await server.speaks(request);
+        }
+        return speaksNewest ? refuse() : undefined;
+      };
+      const anna = someone();
+      const [connectionId = ""] = await connected(server.url, [anna]);
+      const agent = chatAgent(anna);
+      const call = {
+        connectionId,
+        action: "create_note",
+        input: { title: "Agenda" },
+      };
+      await callAs(agent, call);
+      const [listed] = await exports.default.listPendingActions(anna, "grasp");
+      // Between its list and its call, its server moves to 2026-07-28.
+      speaksNewest = true;
+      const first = from(server);
+
+      const confirmed = await outcome(confirmHeld(anna, agent, call, listed));
+      const askedFirst = first();
+      // The agent makes the same call, under the same key: a key spent
+      // would answer it as unknown rather than hold it.
+      const holding = from(server);
+      const again = await callAsIs(agent, {
+        ...call,
+        idempotencyKey: listed?.idempotencyKey,
+      });
+      const askedHolding = holding();
+      const confirming = from(server);
+      const confirmedAgain = await confirmHeld(anna, agent, call);
+
+      expect({
+        confirmed,
+        askedFirst,
+        again: again.pending === undefined ? "ran" : "held",
+        askedHolding,
+        wrote: confirmedAgain.output,
+        askedConfirming: confirming(),
+        ran: server.ran.map(({ tool }) => tool),
+      }).toStrictEqual({
+        confirmed: "connect.server_changed",
+        // Refused its handshake: no tool call went out.
+        askedFirst: ["older initialize"],
+        again: "held",
+        // Its list read again, in 2026-07-28.
+        askedHolding: ["tools/list"],
+        wrote: JSON.stringify({ created: "Agenda" }),
+        askedConfirming: ["tools/call"],
+        ran: ["create_note"],
+      });
+    }
+  );
+
+  it("refuses a call unsent, its key free, when its server's handshake fails otherwise, and keeps its list", async () => {
+    clock();
     const server = olderServer();
-    let speaksNewest = false;
-    server.first = async (request, { modern }) => {
-      if (speaksNewest && modern) {
-        return await server.speaks(request);
-      }
-      return speaksNewest
-        ? refusal(-32_022, {
-            supported: ["2026-07-28"],
-            requested: "2025-11-25",
-          })
+    let failing = false;
+    server.first = (_request, { method }) =>
+      failing && method === "initialize"
+        ? new Response("Internal error", { status: 500 })
         : undefined;
-    };
     const anna = someone();
-    const [connectionId = ""] = await connected(server.url, anna);
+    const [connectionId = ""] = await connected(server.url, [anna]);
     const agent = chatAgent(anna);
     const call = {
       connectionId,
@@ -426,61 +499,140 @@ describe("a connector whose server speaks only older revisions", () => {
     };
     await callAs(agent, call);
     const [listed] = await exports.default.listPendingActions(anna, "grasp");
-    // Between its list and its call, its server moves to 2026-07-28.
-    speaksNewest = true;
-    server.asked.length = 0;
+    failing = true;
+    const first = from(server);
 
     const confirmed = await outcome(confirmHeld(anna, agent, call, listed));
-    const asked = [...server.asked];
-    const keptAfter = await keptList(connectionId);
-    // The agent makes the same call, under the same key: a key spent would
-    // answer it as unknown rather than hold it.
+    const askedFirst = first();
+    failing = false;
+    const holding = from(server);
     const again = await callAsIs(agent, {
       ...call,
       idempotencyKey: listed?.idempotencyKey,
     });
+    const askedHolding = holding();
     const confirmedAgain = await confirmHeld(anna, agent, call);
 
     expect({
       confirmed,
-      askedFirst: asked.map(({ method }) => method),
-      keptAfter,
+      askedFirst,
       again: again.pending === undefined ? "ran" : "held",
+      askedHolding,
       wrote: confirmedAgain.output,
       ran: server.ran.map(({ tool }) => tool),
-      kept: await keptList(connectionId),
     }).toStrictEqual({
-      confirmed: "connect.server_changed",
-      askedFirst: ["initialize"],
-      keptAfter: { speaks: "2025-11-25", fresh: false },
+      confirmed: "connect.server_unavailable",
+      askedFirst: ["older initialize"],
       again: "held",
+      askedHolding: [],
       wrote: JSON.stringify({ created: "Agenda" }),
       ran: ["create_note"],
-      kept: { speaks: "2026-07-28", fresh: true },
     });
   });
 
-  it("never tries a call again in an older version once its server speaks only those: a write's outcome is unknown, a read is refused, and its list is read again", async () => {
+  it("takes a handshake refused with a 400 for any reason as its server no longer speaking that version, which its list read again then says", async () => {
+    clock();
+    const server = olderServer();
+    let refusing = false;
+    server.first = (_request, { method, modern }) =>
+      refusing && !modern && method === "initialize"
+        ? new Response("Bad Request: no session header", { status: 400 })
+        : undefined;
+    const anna = someone();
+    const [connectionId = ""] = await connected(server.url, [anna]);
+    const read = async () =>
+      await outcome(
+        callAs(chatAgent(anna), {
+          connectionId,
+          action: "list_notes",
+          input: {},
+        })
+      );
+    refusing = true;
+    const first = from(server);
+    const refused = await read();
+    const askedFirst = first();
+    const then = from(server);
+    const readAgain = await read();
+
+    expect({
+      refused,
+      askedFirst,
+      readAgain,
+      askedThen: then(),
+      ran: server.ran,
+    }).toStrictEqual({
+      refused: "connect.server_changed",
+      askedFirst: ["older initialize"],
+      readAgain: "connect.server_unavailable",
+      askedThen: ["tools/list", "older initialize"],
+      ran: [],
+    });
+  });
+
+  it("keeps a list read again in the version its server speaks now before the call it changed under says so", async () => {
+    const { later } = clock();
+    const server = olderServer();
+    let speaksNewest = false;
+    let readMeanwhile = false;
+    const anna = someone();
+    const [connectionId = ""] = await connected(server.url, [anna]);
+    server.first = async (request, { method, modern }) => {
+      if (speaksNewest && modern) {
+        return await server.speaks(request);
+      }
+      if (speaksNewest && method === "initialize" && !readMeanwhile) {
+        // Before the call's refused handshake is answered, its list goes
+        // stale and is read again, in 2026-07-28.
+        readMeanwhile = true;
+        later();
+        await exports.default.connectorToolClasses(connectionId);
+      }
+      return speaksNewest ? onlyNewest.unsupportedVersion() : undefined;
+    };
+    const agent = chatAgent(anna);
+    const read = async () =>
+      await outcome(
+        callAs(agent, { connectionId, action: "list_notes", input: {} })
+      );
+    speaksNewest = true;
+
+    const refused = await read();
+    const then = from(server);
+    const readAgain = await read();
+
+    expect({ refused, readAgain, askedThen: then() }).toStrictEqual({
+      refused: "connect.server_changed",
+      readAgain: "ok",
+      // Its list as read meanwhile, still fresh: not read a third time.
+      askedThen: ["tools/call"],
+    });
+  });
+
+  it("never tries a call again in an older version once its server speaks only those: a side effect's outcome is unknown and its key spent, a read is refused, and its list is read again", async () => {
+    clock();
     const server = olderServer();
     let speaksNewest = true;
     server.first = async (request, { modern }) =>
       speaksNewest && modern ? await server.speaks(request) : undefined;
     const anna = someone();
     const ben = someone();
-    const [annas = "", bens = ""] = await connected(server.url, anna, ben);
-    const keptBefore = await keptList(annas);
+    const [annas = "", bens = ""] = await connected(server.url, [anna, ben]);
     const write = {
       connectionId: annas,
       action: "create_note",
       input: { title: "Agenda" },
     };
     await callAs(chatAgent(anna), write);
+    const [listed] = await exports.default.listPendingActions(anna, "grasp");
     // Between their lists and their calls, its server moves back to an
     // older revision alone.
     speaksNewest = false;
-    server.asked.length = 0;
+    const calls = from(server);
 
-    const confirmed = await outcome(confirmHeld(anna, chatAgent(anna), write));
+    const confirmed = await outcome(
+      confirmHeld(anna, chatAgent(anna), write, listed)
+    );
     const read = await outcome(
       callAs(chatAgent(ben), {
         connectionId: bens,
@@ -488,14 +640,17 @@ describe("a connector whose server speaks only older revisions", () => {
         input: {},
       })
     );
-    const asked = server.asked.map(({ method, modern }) =>
-      modern ? method : `older ${method}`
+    const asked = calls();
+    const repeating = from(server);
+    const repeated = await outcome(
+      callAsIs(chatAgent(anna), {
+        ...write,
+        idempotencyKey: listed?.idempotencyKey,
+      })
     );
+    const askedRepeating = repeating();
     const ran = server.ran.map(({ tool }) => tool);
-    const [annasAfter, bensAfter] = await Promise.all([
-      keptList(annas),
-      keptList(bens),
-    ]);
+    const reading = from(server);
     const readAgain = await callAs(chatAgent(ben), {
       connectionId: bens,
       action: "list_notes",
@@ -503,34 +658,86 @@ describe("a connector whose server speaks only older revisions", () => {
     });
 
     expect({
-      keptBefore,
       confirmed,
       read,
       asked,
+      repeated,
+      askedRepeating,
       ran,
-      annasAfter,
-      bensAfter,
       readAgain: readAgain.output,
-      bensNow: await keptList(bens),
+      askedReading: reading(),
     }).toStrictEqual({
-      keptBefore: { speaks: "2026-07-28", fresh: true },
       confirmed: "connect.outcome_unknown",
       read: "connect.server_changed",
+      // Each sent once, in 2026-07-28, and never through the handshake.
       asked: ["tools/call", "tools/call"],
+      repeated: "connect.outcome_unknown",
+      askedRepeating: [],
       ran: [],
-      annasAfter: { speaks: "2026-07-28", fresh: false },
-      bensAfter: { speaks: "2026-07-28", fresh: false },
       readAgain: JSON.stringify({ notes: [] }),
-      bensNow: { speaks: "2025-11-25", fresh: true },
+      // Its list read again, in the older revision, and called in it.
+      askedReading: [
+        "tools/list",
+        ...olderHandshake,
+        "older tools/list",
+        ...olderHandshake,
+        "older tools/call",
+      ],
+    });
+  });
+
+  it("treats a tool its server says only reads as the side effect its choice makes it: once its server moves back, its outcome is unknown and its key spent", async () => {
+    clock();
+    const server = olderServer();
+    let speaksNewest = true;
+    server.first = async (request, { modern }) =>
+      speaksNewest && modern ? await server.speaks(request) : undefined;
+    const ada = admin();
+    const [connectionId = ""] = await connected(server.url, [ada], "shared");
+    // Its admin sets it to Write: a change, whatever its server says.
+    const chosen = await outcome(
+      exports.default.setToolChoices({
+        person: ada,
+        connectionId,
+        choices: [{ tool: "list_notes", choice: "write" }],
+      })
+    );
+    const agent = chatAgent(ada);
+    const call = { connectionId, action: "list_notes", input: {} };
+    const held = await callAs(agent, call);
+    const [listed] = await exports.default.listPendingActions(ada, "grasp");
+    speaksNewest = false;
+    const calls = from(server);
+
+    const confirmed = await outcome(confirmHeld(ada, agent, call, listed));
+    const repeated = await outcome(
+      callAsIs(agent, { ...call, idempotencyKey: listed?.idempotencyKey })
+    );
+
+    expect({
+      chosen,
+      held: held.pending === undefined ? "ran" : "held",
+      confirmed,
+      repeated,
+      toolCalls: toolCalls(server.asked),
+      asked: calls(),
+    }).toStrictEqual({
+      chosen: "ok",
+      held: "held",
+      confirmed: "connect.outcome_unknown",
+      repeated: "connect.outcome_unknown",
+      toolCalls: 1,
+      asked: ["tools/call"],
     });
   });
 
   it("follows no redirect and reads no answer over the cap in the handshake", async () => {
+    const { later } = clock();
     const server = olderServer();
     const anna = someone();
-    const [connectionId = ""] = await connected(server.url, anna);
+    const [connectionId = ""] = await connected(server.url, [anna]);
     const read = async () => {
-      await stale(connectionId);
+      later();
       return await outcome(
         callAs(chatAgent(anna), {
           connectionId,

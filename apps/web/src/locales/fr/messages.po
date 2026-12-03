@@ -19176,10 +19176,6 @@ msgstr "Le service ne répond pas, rien n’a donc été connecté. Réessayez d
 msgid "The service said: {said}"
 msgstr "Le service a répondu : {said}"
 
-#: src/error-words.ts
-msgid "The service talks to apps in a way Grasp can't use yet, so nothing was done. This connection can't be used until the service or Grasp changes."
-msgstr "Le service communique avec les applications d’une manière que Grasp ne peut pas encore utiliser, rien n’a donc été fait. Cette connexion ne pourra pas être utilisée tant que le service ou Grasp n’aura pas changé."
-
 #: src/workflows/version-source.tsx
 msgid "The source files of version {sourceVersion}"
 msgstr "Les fichiers source de la version {sourceVersion}"
@@ -20388,6 +20384,10 @@ msgstr "Ce serveur a déjà été ajouté."
 #: src/error-words.ts
 msgid "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support."
 msgstr "Ce service ne peut pas encore être connecté : Grasp doit d’abord le configurer. Contactez le support Grasp."
+
+#: src/error-words.ts
+msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
+msgstr "Ce service fonctionne d’une manière que Grasp ne prend pas encore en charge, rien n’a donc été fait. Le reconnecter n’y changera rien : contactez le support Grasp."
 
 #: src/error-words.ts
 msgid "This setting no longer exists. Reload the page."

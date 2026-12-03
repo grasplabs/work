@@ -730,6 +730,12 @@ const readOnce = async (
     if (error instanceof McpError && error.answerTooLarge) {
       throw connectErrors.create("connect.answer_too_large");
     }
+    // A connector's server that no longer speaks the version the tool was
+    // read in (mcp-connectors.ts): its list is read again, so trying again
+    // works.
+    if (error instanceof McpError && error.version === "changed") {
+      throw connectErrors.create("connect.server_changed");
+    }
     throw error instanceof McpError
       ? connectErrors.create("connect.server_unavailable")
       : error;
@@ -839,6 +845,12 @@ const sendClaimed = async (
     ) {
       await (recovering ? store.spend() : store.release());
       throw error;
+    }
+    // ...or the session the call needed (an older revision's handshake)
+    // didn't start, so its tool was never called (mcp.ts `unsent`).
+    if (error instanceof McpError && error.unsent) {
+      await (recovering ? store.spend() : store.release());
+      throw connectErrors.create("connect.server_unavailable");
     }
     // However the request failed, it may have reached the tool, and the
     // tool may have acted (mcp.ts `McpError`): the key is spent. Only a

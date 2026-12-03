@@ -3659,7 +3659,7 @@ export const connectErrors = defineErrorFamily({
     "The service changed how it talks to Grasp, so nothing was done. Try again.",
   /** A connector's server speaks no version of MCP that Grasp does. */
   "connect.server_unsupported":
-    "The service talks to apps in a way Grasp can't use yet, so nothing was done. This connection can't be used until the service or Grasp changes.",
+    "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support.",
   "connect.catalog_entry_not_found": "This connector isn't available.",
   /** Composio's toolkits can't be listed or described right now. */
   "connect.catalog_unavailable":
