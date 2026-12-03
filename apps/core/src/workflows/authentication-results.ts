@@ -482,6 +482,48 @@ const dkimDomain = (info: ResultInfo): string | null =>
   domainOf(info.properties.get("header.d") ?? info.properties.get("header.i"));
 
 /**
+ * The results of `method` Email Routing recorded of a message with
+ * `headers` (`trustedResults`); none when its ARC headers don't read.
+ */
+const trustedResultsOf = (
+  headers: readonly Header[]
+): ((method: string) => ResultInfo[]) => {
+  let results: ResultInfo[] = [];
+  try {
+    results = trustedResults(headers);
+  } catch (error) {
+    if (!(error instanceof Error && error.cause === notTheGrammar)) {
+      throw error;
+    }
+  }
+  return (method) => results.filter((info) => info.method === method);
+};
+
+/**
+ * Whether Email Routing's own SPF check (see above) passed the envelope
+ * sender `envelopeFrom` of a message with `headers`: a `pass` of an
+ * `smtp.mailfrom` at its domain. Only then does the envelope sender say
+ * which domain sent the mail: Email Routing takes mail that passes SPF or
+ * DKIM, so mail signed by its sender's own domain arrives whatever
+ * envelope sender it names. Never its HELO's check, which vouches for a
+ * host, not the envelope sender.
+ */
+export const envelopeVouched = (
+  headers: readonly Header[],
+  envelopeFrom: string
+): boolean => {
+  const domain = domainOf(envelopeFrom);
+  return (
+    domain !== null &&
+    trustedResultsOf(headers)("spf").some(
+      (info) =>
+        info.result === "pass" &&
+        domainOf(info.properties.get("smtp.mailfrom")) === domain
+    )
+  );
+};
+
+/**
  * What SPF, DKIM and DMARC said of a message with `headers`, from
  * `fromAddress` (its From header's), as Email Routing recorded it (see
  * above); each `null` when nothing core reads says. SPF's is its check of
@@ -493,16 +535,7 @@ export const authenticationOf = (
   headers: readonly Header[],
   fromAddress: string | undefined
 ): Authentication => {
-  let results: ResultInfo[] = [];
-  try {
-    results = trustedResults(headers);
-  } catch (error) {
-    if (!(error instanceof Error && error.cause === notTheGrammar)) {
-      throw error;
-    }
-  }
-  const of = (method: string) =>
-    results.filter((info) => info.method === method);
+  const of = trustedResultsOf(headers);
   const spfs = of("spf");
   const spf =
     spfs.find((info) => info.properties.has("smtp.mailfrom")) ?? spfs[0];

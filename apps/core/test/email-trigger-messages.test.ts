@@ -157,8 +157,7 @@ describe("email triggers", () => {
     const { id, address } = await peopleTrigger();
     // By subject, each case. What a sender writes in a comment or a
     // quoted name is never an address, and never splits one; a group
-    // gives its members; a header the grammar doesn't read names nobody,
-    // and a run whose From isn't one mailbox gets the envelope sender.
+    // gives its members; a header the grammar doesn't read names nobody.
     const cases: Record<string, { from: string; to: string; cc?: string }> = {
       comments: {
         from: "boss@corp.test (Boss, The)",
@@ -176,8 +175,9 @@ describe("email triggers", () => {
         // A comma unquoted in the name: no address list.
         cc: "Doe, Jane <jane@acme.test>",
       },
-      // A From that isn't one mailbox, and two Cc headers, which RFC
-      // 5322 allows one of: each is read.
+      // A From that isn't one mailbox, with no SPF pass of the envelope
+      // sender to stand in for it (inbound-email.ts): no sender. And two
+      // Cc headers, which RFC 5322 allows one of: each is read.
       unreadableFrom: {
         from: "Doe, Ben <ben@acme.test>",
         to: "a@acme.test",
@@ -222,7 +222,7 @@ describe("email triggers", () => {
         cc: [],
       },
       unreadableFrom: {
-        from: { name: "", address: "bounces@acme.test" },
+        from: { name: "", address: "" },
         to: [{ name: "", address: "a@acme.test" }],
         cc: [
           { name: "", address: "b@acme.test" },

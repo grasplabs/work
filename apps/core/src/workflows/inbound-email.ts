@@ -39,6 +39,7 @@ import { triggerResources } from "../db/core/schema.ts";
 import {
   authenticationOf,
   domainOf as domainNameOf,
+  envelopeVouched,
 } from "./authentication-results.ts";
 import type { Authentication } from "./authentication-results.ts";
 import { inputOf as mappedInput, startOnce } from "./connector-triggers.ts";
@@ -77,9 +78,14 @@ import type { StartFiles } from "./start-files.ts";
 // most 100 each of To and Cc, names, subject and file names cut,
 // attachments listed, and as much plain text as fits (a message with
 // only HTML, its text). Its `id` is the SHA-256 of its bytes. Who it is
-// from and to is read by RFC 5322's grammar alone (mail-reading.ts): a
-// message whose From isn't one mailbox gives its run the envelope sender,
-// and a To or Cc header the grammar doesn't read names nobody.
+// from and to is read by RFC 5322's grammar alone (mail-reading.ts), and
+// a To or Cc header the grammar doesn't read names nobody. Its `from` is
+// the message's one From mailbox; for a message without one (no From,
+// several, a group, one the grammar doesn't read), the envelope sender
+// when Email Routing's SPF check passed it (`envelopeVouched`), else no
+// one: an empty name and address. Never a sender nothing vouches for in
+// place of the From, as Email Routing takes mail on DKIM alone, whatever
+// envelope sender it names.
 //
 // Anyone can send mail, and its headers say what its sender wrote: the
 // message is untrusted data for the run, its From address included.
@@ -141,8 +147,16 @@ import type { StartFiles } from "./start-files.ts";
 //   copied it waits in R2 (`stagedAttachmentKey`), deleted once the
 //   start is decided, else with its day's kept mail.
 // - A sender writing an internal address: From is untrusted data for the
-//   run, as above; only the envelope sender, which SPF vouches for, makes
-//   mail a run's own, with a stamp core recorded.
+//   run, as above; only the envelope sender makes mail a run's own, with
+//   a stamp core recorded (mail-stamps.ts).
+// - A forged envelope sender standing in for the From: a message whose
+//   From the grammar refuses, signed by its sender's own domain (which
+//   Email Routing takes on DKIM alone), naming another's address as its
+//   envelope sender (`MAIL FROM:<ceo@bank.test>`), gives its run no
+//   sender at all: the envelope sender stands in only when Email
+//   Routing's own SPF check passed its domain (`envelopeVouched`), never
+//   on its HELO's, another domain's, or a results header the message
+//   carries itself.
 // - A trigger acting on authority it lost: each message is a start as any
 //   trigger's (workflow-starts.ts), acting for its creator, read again as
 //   it is admitted: the trigger live and enabled, its creator still with
@@ -452,7 +466,8 @@ const textOfHtml = (full: string): string => {
  * DMARC judged. Otherwise which From Email Routing judged, or which domain
  * `from` names, the run can't tell, and DMARC itself names no one domain
  * for it (RFC 7489 6.6.1): several From headers or mailboxes, a group,
- * none the grammar reads (the run then gets the envelope sender), an
+ * none the grammar reads (the run then gets the envelope sender, or no
+ * one), an
  * address cut to fit, another domain. One `@`, though a quoted local part
  * may hold one (`"boss@bank.test"@evil.test`): a run reading `from` up to
  * its first `@` would take the wrong domain.
@@ -471,11 +486,15 @@ const dmarcOfFrom = (
   return ofFrom ? authentication : { ...authentication, dmarc: null };
 };
 
+/** The sender of a message with no From mailbox and no envelope sender vouched for. */
+const noSender: Address = { name: null, address: "" };
+
 /**
  * A message read as its run's input, before it is made to fit
- * (`fitted`): from its one From mailbox, or else from its envelope
- * sender, which SPF vouches for; each attachment of `files` with its
- * reference (`attachmentRef`).
+ * (`fitted`): from its one From mailbox, else from its envelope sender
+ * `envelopeFrom` when Email Routing's SPF check passed it, else from no
+ * one (see above); each attachment of `files` with its reference
+ * (`attachmentRef`).
  */
 const messageOf = (
   id: string,
@@ -489,7 +508,12 @@ const messageOf = (
   return {
     id,
     stored,
-    from: mailboxIn(from ?? { name: null, address: envelopeFrom }),
+    from: mailboxIn(
+      from ??
+        (envelopeVouched(parsed.headers, envelopeFrom)
+          ? { name: null, address: envelopeFrom }
+          : noSender)
+    ),
     to: mailboxes(to),
     cc: mailboxes(cc),
     subject: cut(parsed.subject ?? "", maxSubjectLength),

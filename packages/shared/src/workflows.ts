@@ -236,8 +236,12 @@ const mailboxSchema = z.object({ name: z.string(), address: z.string() });
 
 /**
  * A message an email trigger received, as its run gets it as input. `id`
- * is the SHA-256 of its bytes. `from` is what the message's header says,
- * which its sender can write anything in: nothing vouches for it. Bounded
+ * is the SHA-256 of its bytes. `from` is the message's one From mailbox,
+ * which its sender can write anything in: nothing vouches for it. A
+ * message without one (no From, several, a group, or one RFC 5322's
+ * grammar doesn't read) gives its envelope sender with an empty name, only
+ * when the receiving server's SPF check passed that sender's domain, and
+ * otherwise an empty name and address: no sender. Bounded
  * to fit a run's input (128 KiB of JSON): at most 100 each of `to`, `cc` and
  * `attachments` (listed, their content never included), names, addresses and file names
  * cut at 256 characters and the subject at 1,000, and as much of its

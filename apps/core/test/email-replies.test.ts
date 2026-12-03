@@ -576,6 +576,91 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
     });
   });
 
+  it("gives a run the envelope sender for a From it can't read only when Email Routing's SPF passed it", async () => {
+    const { runId, address } = await holdingRun(shared);
+    // Email Routing takes mail that passes SPF or DKIM, so a sender
+    // signing with their own domain may name anyone as its envelope
+    // sender. A From RFC 5322's grammar refuses must not let that address
+    // stand in as who sent it. Each the envelope sender `ceo@bank.test`
+    // but where it says, a From the grammar refuses, by subject:
+    const unreadable = "Doe, X <x@evil.test>";
+    const signedByEvil = `${trustedAuthservId}; dkim=pass header.d=evil.test; dmarc=fail header.from=evil.test`;
+    const cases: Record<
+      string,
+      { from?: string | null; headers: string[]; envelopeFrom?: string }
+    > = {
+      // Signed by evil.test, its envelope sender failing SPF.
+      forgedEnvelope: {
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=fail smtp.mailfrom=ceo@bank.test`
+        ),
+      },
+      // No From at all, as forged.
+      forgedNoFrom: {
+        from: null,
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=softfail smtp.mailfrom=ceo@bank.test`
+        ),
+      },
+      // SPF passed, but for another domain than the envelope sender's.
+      otherDomain: {
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=pass smtp.mailfrom=bounces@evil.test`
+        ),
+      },
+      // SPF passed the host's HELO, which says nothing of the envelope.
+      heloOnly: {
+        headers: arcSet(1, `${signedByEvil}; spf=pass smtp.helo=bank.test`),
+      },
+      // A pass the message carries itself: a plain results header, and an
+      // ARC set below Email Routing's own.
+      forgedResults: {
+        headers: [
+          ...arcSet(
+            2,
+            `${signedByEvil}; spf=fail smtp.mailfrom=ceo@bank.test`,
+            "pass"
+          ),
+          ...arcSet(
+            1,
+            `${trustedAuthservId}; spf=pass smtp.mailfrom=ceo@bank.test`
+          ),
+          `Authentication-Results: ${trustedAuthservId}; spf=pass smtp.mailfrom=ceo@bank.test`,
+        ],
+      },
+      // An honest sender whose software writes a From the grammar
+      // refuses, its envelope sender passing SPF at its own domain.
+      honest: { headers: routingPass, envelopeFrom: "bounces@acme.test" },
+    };
+    await Promise.all(
+      Object.entries(cases).map(
+        async ([
+          subject,
+          { from = unreadable, headers, envelopeFrom = "ceo@bank.test" },
+        ]) =>
+          await deliver(address, replyMail({ subject, from, headers }), {
+            envelopeFrom,
+          })
+      )
+    );
+
+    const replies = await repliesIn(runId);
+
+    expect(
+      Object.fromEntries(replies.map(({ subject, from }) => [subject, from]))
+    ).toStrictEqual({
+      forgedEnvelope: "",
+      forgedNoFrom: "",
+      otherDomain: "",
+      heloOnly: "",
+      forgedResults: "",
+      honest: "bounces@acme.test",
+    });
+  });
+
   it("takes a reply delivered again as the one event it is, whatever its bytes", async () => {
     const { runId, address } = await holdingRun(shared);
     const messageId = `${unique()}@acme.test`;
