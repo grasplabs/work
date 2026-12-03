@@ -143,6 +143,7 @@ const opened = async (
         kind: "first",
         chats: [summaryOf(first)],
         archived: 0,
+        searchComplete: true,
       });
       return await Promise.withResolvers<never>().promise;
     },
