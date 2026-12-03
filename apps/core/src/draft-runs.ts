@@ -529,16 +529,15 @@ export const draftTestDataEmptied = async (
  * data.
  */
 const hosted = (env: Env, run: DraftRun): ReturnType<typeof hostedRelease> =>
-  hostedRelease(env, run.release, (method) =>
-    exports.AppTail({
-      props: {
-        app: run.app,
-        version: null,
-        preview: { revision: run.revision },
-        method,
-      },
-    })
-  );
+  hostedRelease(env, run.release, (method) => {
+    const props = {
+      app: run.app,
+      version: null,
+      preview: { revision: run.revision },
+      method,
+    };
+    return { key: JSON.stringify(props), stub: exports.AppTail({ props }) };
+  });
 
 /** What an invocation of a preview is made of. */
 interface DraftCall {

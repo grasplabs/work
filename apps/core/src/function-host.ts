@@ -3018,7 +3018,11 @@ const runHandler = async (
       fresh(args),
       open.channel,
       stopped.signal,
-      { tree: run.call, nested: run.depth > 0 },
+      {
+        tree: run.call,
+        nested: run.depth > 0,
+        principal: run.invocation.principal,
+      },
       start
     )
   );

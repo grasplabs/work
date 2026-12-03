@@ -55,6 +55,7 @@ const { manifest } = inspectApp(
   })
 );
 const release = {
+  manifestHash: "release-stand-in",
   modules: {
     [appModuleName(serverEntryPath)]:
       'export default { "jobs.echo": async (channel, args) => ({ n: args.n + 1 }) };',

@@ -116,4 +116,9 @@ export interface RunnerCall {
   readonly tree: CallTree;
   /** Whether the function is nested in another of the call's. */
   readonly nested: boolean;
+  /**
+   * The person the call acts for (`Invocation.principal`): a runner may
+   * keep one isolate for their calls of a release, never anyone else's.
+   */
+  readonly principal: string;
 }

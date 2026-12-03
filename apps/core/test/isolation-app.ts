@@ -6,9 +6,10 @@ import type { TestApp } from "./app-definitions.ts";
 // module state and holds its call open until a "release" note appears,
 // `useKept` writes through whatever channel an earlier call left,
 // `keepAfter` schedules work for after its call, `late` writes after a
-// wait longer than a short deadline, and `poison` leaves what
-// it can for the next caller, which `probe` reports. Shared by every path
-// that calls an App's functions (app-invocation-isolation.test.ts).
+// wait longer than a short deadline, `poison` leaves what it can for the
+// next caller, which `probe` reports, and `counted` counts the calls its
+// isolate has served. Shared by every path that calls an App's functions
+// (app-invocation-isolation.test.ts).
 
 /** The App's files, its `notes` table readable and writable by its members. */
 export const isolationFiles: TestApp = testApp(
@@ -70,7 +71,7 @@ export const hold = action({
 });
 
 /** Writes through whatever channel an earlier call left behind. */
-export const useKept = mutation({
+export const useKept = action({
   args: {},
   returns: v.string(),
   handler: async () => {
@@ -115,6 +116,18 @@ export const poison = query({
     loose(Object.prototype).polluted = "by the first caller";
     loose(AppError.prototype).leaked = "by the first caller";
     return null;
+  },
+});
+
+let calls = 0;
+
+/** How many calls this isolate has served, this one included. */
+export const counted = query({
+  args: {},
+  returns: v.number(),
+  handler: () => {
+    calls += 1;
+    return calls;
   },
 });
 

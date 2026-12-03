@@ -193,6 +193,7 @@ export default {
     const run = releaseRunner(
       { ...env, SANDBOX_HOST: host },
       {
+        manifestHash: "release-stand-in",
         modules: { [appModuleName(serverEntryPath)]: appModule },
         sdk: { [kitModuleName("@grasp-os/runtime/host")]: runner },
       },

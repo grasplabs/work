@@ -81,16 +81,18 @@ export interface QuietLoader<Code extends QuietableCode, Stub> {
   /**
    * The isolate the Loader keeps under `name`, `contentHash` and a digest
    * of everything else it is handed (`keptDigestOf`): `settings`, which
-   * are plain data, and the wrapper. `contentHash` is a hash of the
-   * modules `getModules` reads (the compiler's release `version`), asked
-   * for apart from the name so no caller keeps an isolate without one: the
-   * modules are read only when the Loader starts the isolate.
+   * are plain data, the wrapper, and `tail`, its form in the digest and a
+   * hash of its key in the name. `contentHash` is a hash of the modules
+   * `getModules` reads (the compiler's release `version`), asked for apart
+   * from the name so no caller keeps an isolate without one: the modules
+   * are read only when the Loader starts the isolate.
    */
   readonly kept: (
     name: string,
     contentHash: string,
     settings: KeptSettings<Code>,
-    getModules: () => Promise<KeptModules<Code>>
+    getModules: () => Promise<KeptModules<Code>>,
+    tail?: KeptTail
   ) => Stub;
   readonly load: (code: Code) => Stub;
 }
@@ -981,6 +983,15 @@ export type KeptModules<Code extends QuietableCode> = Pick<
   "mainModule" | "modules"
 >;
 
+/**
+ * A kept isolate's tail: the stub the Loader hands what it writes, and a
+ * key that says which one it is, for the name (a stub has no text).
+ */
+export interface KeptTail {
+  readonly key: string;
+  readonly stub: unknown;
+}
+
 /** The main module the digest's stand-in code has (`keptDigestOf`). */
 const stubMain = "export default {};\n";
 
@@ -1000,8 +1011,8 @@ const keptDigests = new Map<string, string>();
  * (`capturedCode`), as an isolate with tails is never kept. Synchronous, as
  * a Loader's `get` takes its name, and kept as text, never a promise.
  */
-const keptDigestOf = <Code extends QuietableCode>(
-  settings: KeptSettings<Code>,
+const keptDigestOf = (
+  settings: KeptSettings<QuietableCode>,
   entrypoint: string,
   kind: ExportKind
 ): string => {
@@ -1154,11 +1165,20 @@ export const quietLoader = <
           )
           .getDurableObjectClass?.(className)
     ),
-  kept: (name, contentHash, settings, getModules) => {
+  kept: (name, contentHash, settings, getModules, tail) => {
     refuseUnkeepable(settings);
     if (contentHash === "") {
       throw new TypeError("A kept isolate needs its modules' content hash.");
     }
+    // A tail's form in the digest, with a stand-in for every tail, so the
+    // digests stay as few as the forms; which tail it is, by a hash of its
+    // key, in the name. The stub itself goes in the code.
+    const named =
+      tail === undefined ? settings : { ...settings, tails: ["tail"] };
+    const tailed =
+      tail === undefined
+        ? ""
+        : `\u0000tail:${bytesToHex(sha256(new TextEncoder().encode(tail.key))).slice(0, 16)}`;
     // Only the settings named here reach the Loader, whatever else the
     // modules' reader hands back: the digest covers what it's handed.
     const codeOf = async (): Promise<Code> => {
@@ -1166,18 +1186,23 @@ export const quietLoader = <
       // SAFETY: a Loader's code is its settings, its main module and its
       // modules, which are all here.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      return { ...settings, mainModule, modules } as Code;
+      return {
+        ...settings,
+        ...(tail === undefined ? {} : { tails: [tail.stub] }),
+        mainModule,
+        modules,
+      } as Code;
     };
     return quietStub(
       (entrypoint) =>
         loader.get(
-          `${name}\u0000${contentHash}\u0000quiet:${entrypoint}:${keptDigestOf(settings, entrypoint, "entrypoint")}`,
+          `${name}\u0000${contentHash}${tailed}\u0000quiet:${entrypoint}:${keptDigestOf(named, entrypoint, "entrypoint")}`,
           async () => quietCode(await codeOf(), entrypoint)
         ),
       (className) =>
         loader
           .get(
-            `${name}\u0000${contentHash}\u0000quiet-class:${className}:${keptDigestOf(settings, entrypointOf(className), "durableObject")}`,
+            `${name}\u0000${contentHash}${tailed}\u0000quiet-class:${className}:${keptDigestOf(named, entrypointOf(className), "durableObject")}`,
             async () =>
               quietCode(
                 await codeOf(),

@@ -8,6 +8,7 @@ import type { MutationStart, FunctionChannel } from "@grasp-os/runtime/host";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { whenAborted } from "@grasp-os/shared/deadline";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   appErrorDetailsMaxBytes,
   appErrorMessageMaxLength,
@@ -48,16 +49,37 @@ import { sandbox } from "./sandbox.ts";
 import { sessionHost } from "./sandboxed.ts";
 
 // Running an App's server functions from its sealed release (spec 6, 8,
-// 16, 32.6): the App's code runs in an isolate of its own for every
-// invocation, loaded from the release's verified artifacts, and holds
-// nothing but that invocation's channel to core's function host
-// (function-host.ts), which decides everything the call may do. Threat
-// model, and how each is closed:
+// 16, 32.6): the App's code runs in an isolate loaded from the release's
+// verified artifacts, one per release and person the call acts for, and
+// each invocation holds nothing but its own channel to core's function
+// host (function-host.ts), which decides everything the call may do. The
+// promise: nothing of one person's call is reachable from another
+// person's call; one person's own calls of a release may share its module
+// state, as one isolate serves them (a Dynamic Worker is billed per name a
+// day, an unnamed one on every call). Threat model, and how each is
+// closed:
 //
-// - App code keeps something of one caller's for another's call (a value
-//   in module state, a channel): each invocation gets a fresh isolate
-//   that no other shares (the loader names none), and its channel stops
-//   working when it ends.
+// - App code keeps something of one person's for another person's call (a
+//   value in module state, work it left running): the Loader keeps an
+//   isolate per release and person (`runIsolateName`), never one for two
+//   people, and a call for nobody named (`principal` unknown) gets a fresh
+//   isolate of its own.
+// - App code keeps a channel, a person's identity or a token for a later
+//   call: identity comes over each call's own channel, which stops
+//   working when its call ends (function-channel.ts), and no token ever
+//   enters the isolate; a later call of the same person reaches nothing
+//   through an earlier call's channel.
+// - Code kept warm runs something other than what the call was admitted
+//   under: the name covers the release (its manifest hash names every
+//   module, the SDK's and the trust it was sealed with), the modules core
+//   adds, the sandbox settings and the wrapper (`kept`,
+//   @grasp-os/shared/quiet-loader), and a draft's tail, so any change
+//   starts another isolate.
+// - A mutation's fixed time and seed leak into another call: the SDK's
+//   mutation runtime fixes them once for its whole isolate, sealed with
+//   the release, so a mutation always runs in a fresh isolate of its own,
+//   as do a draft's calls off Cloudflare, whose console is captured per
+//   isolate. On-prem every call runs in a sandbox session of its own.
 // - App code reaches outside the host: its isolate has no network
 //   (`globalOutbound: null`), no env and no importable one; its only way
 //   out is the channel it is handed.
@@ -476,8 +498,42 @@ const tailLines = async (
 };
 
 /**
- * Runs `path` with `args` in a fresh isolate of core's own Loader, loaded
- * with `modules`, what it writes with `console` going to `tail`, if given.
+ * What a draft's isolate writes with `console` goes to: the stub, and the
+ * key that names it (its props), as a kept isolate's name needs it.
+ */
+export interface RunTail {
+  readonly key: string;
+  readonly stub: Fetcher;
+}
+
+/** The digest of the modules core adds to every run, made once an isolate first needs it. */
+let runModulesDigest: string | undefined;
+
+/**
+ * The name of the isolate the Loader keeps for `principal`'s calls of the
+ * release `manifestHash` names: that, and the modules core adds
+ * (`runModulesDigest`); `kept` adds the settings, the wrapper and the
+ * tail.
+ */
+const runIsolateName = async (
+  manifestHash: string,
+  principal: string
+): Promise<string> => {
+  if (runModulesDigest === undefined) {
+    const digest = await sha256Hex(
+      JSON.stringify([hostJsonSource(), mutationRuntimeMain, runMain])
+    );
+    runModulesDigest = digest.slice(0, 24);
+  }
+  return `run:${manifestHash}:${runModulesDigest}:${principal}`;
+};
+
+/**
+ * Runs `path` with `args` in an isolate of core's own Loader, loaded with
+ * `modules`, what it writes with `console` going to `tail`, if given: the
+ * one kept for `principal`'s calls of the release (`runIsolateName`), or
+ * a fresh one for a mutation, a call for nobody named, or a tailed call
+ * off Cloudflare.
  * On Cloudflare the Loader hands it there itself, and prints nothing.
  * Plain workerd would print it to the process's logs too, the deployment's
  * (GRA-919): there the isolate records it instead, printing nothing, and
@@ -486,29 +542,42 @@ const tailLines = async (
  */
 const inLoader = async (
   env: Pick<Env, "LOADER" | "RUNTIME_PROFILE">,
-  tail: Fetcher | undefined,
+  { manifestHash, principal }: { manifestHash: string; principal?: string },
+  tail: RunTail | undefined,
   modules: WorkerLoaderWorkerCode["modules"],
   path: string,
   args: Json,
   channel: RpcTarget,
   start: MutationStart | null
 ): Promise<Settled> => {
+  const settings = { ...sandbox, env: {} };
+  const loader = quietLoader(env.LOADER);
+  const capturing = tail !== undefined && env.RUNTIME_PROFILE !== "cloudflare";
+  if (principal !== undefined && start === null && !capturing) {
+    return await loader
+      .kept(
+        await runIsolateName(manifestHash, principal),
+        settings,
+        async () => await Promise.resolve({ mainModule: runModule, modules }),
+        tail
+      )
+      .getEntrypoint<RunEntrypoint>("Run")
+      .run(path, args, channel, start);
+  }
   const code = {
-    ...sandbox,
+    ...settings,
     mainModule: runModule,
     modules,
-    env: {},
-    ...(tail === undefined ? {} : { tails: [tail] }),
+    ...(tail === undefined ? {} : { tails: [tail.stub] }),
   };
-  const loader = quietLoader(env.LOADER);
-  if (tail === undefined || env.RUNTIME_PROFILE === "cloudflare") {
+  if (!capturing) {
     return await loader
       .get(null, () => code)
       .getEntrypoint<RunEntrypoint>("Run")
       .run(path, args, channel, start);
   }
   const sink = consoleSinkOf(async (lines) => {
-    await tailLines(tail, lines);
+    await tailLines(tail.stub, lines);
   });
   const captured = loader
     .get(null, () => capturedCode(code))
@@ -522,8 +591,8 @@ const inLoader = async (
 };
 
 /**
- * The runner of `release`: each call in a fresh isolate of its own (the
- * loader names none, so none is shared or kept), loaded with the release's
+ * The runner of `release`: each call in the isolate kept for the person it
+ * acts for, or a fresh one (`inLoader`), loaded with the release's
  * verified modules and the SDK modules sealed with it (never the SDK the
  * host serves now), with no network and an empty env. On-prem it runs in a
  * sandbox session (sandbox-session.ts), its process killed past the CPU
@@ -539,7 +608,7 @@ export const releaseRunner =
       | "SANDBOX_IN_PROCESS"
       | "APP_CALL_TIMEOUT_MS"
     >,
-    release: Pick<Release, "modules" | "sdk">,
+    release: Pick<Release, "manifestHash" | "modules" | "sdk">,
     /** Whose release it is: the App, which the sandbox caps per owner. */
     owner: string,
     /**
@@ -547,7 +616,7 @@ export const releaseRunner =
      * writes with `console` goes there (server-logs.ts). None by default:
      * a live release's calls keep no App-written text.
      */
-    tailOf?: (path: string) => Fetcher
+    tailOf?: (path: string) => RunTail
   ): Runner =>
   async (path, args, channel, signal, call, start) => {
     // The platform's modules last: no App module takes one's name.
@@ -569,6 +638,10 @@ export const releaseRunner =
         ? await Promise.race([
             inLoader(
               env,
+              {
+                manifestHash: release.manifestHash,
+                ...(call === undefined ? {} : { principal: call.principal }),
+              },
               tailOf?.(path),
               modules,
               path,
@@ -600,7 +673,7 @@ export const releaseRunner =
                 ? {}
                 : {
                     console: async (lines: ConsoleLine[]) => {
-                      await tailLines(tailOf(path), lines);
+                      await tailLines(tailOf(path).stub, lines);
                     },
                   }),
               cpuMs: sandbox.limits.cpuMs,
@@ -646,7 +719,7 @@ export const releaseRunner =
 export const hostedRelease = (
   env: Env,
   release: Release,
-  tailOf?: (path: string) => Fetcher
+  tailOf?: (path: string) => RunTail
 ): HostedApp => ({
   manifest: release.app,
   run: releaseRunner(env, release, release.manifest.resourceId, tailOf),
