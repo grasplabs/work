@@ -4,8 +4,9 @@
  * stopped process's half-made store folder, a hostile build's own) takes
  * minutes to delete, which would hold every build behind it. Each is
  * renamed into a `trash` folder beside it (one rename, on the same disk),
- * then deleted there by `rm` running as the user the folder is for, which
- * owns `trash`: root never walks a folder another user made. A deletion
+ * then deleted there by a process of the builder's own runtime (the image
+ * has no shell or `rm`) running as the user the folder is for, which owns
+ * `trash`: root never walks a folder another user made. A deletion
  * that is stopped (a build's processes are all killed after it, run.ts)
  * is taken up by the next, which empties the whole of `trash`.
  */
@@ -31,8 +32,12 @@ export const emptyTrash = async (
     return;
   }
   const deleting = spawn(
-    "rm",
-    ["-rf", "--", ...names.map((name) => path.join(trash, name))],
+    process.execPath,
+    [
+      "-e",
+      "for (const at of process.argv.slice(1)) require('node:fs').rmSync(at, { recursive: true, force: true });",
+      ...names.map((name) => path.join(trash, name)),
+    ],
     {
       detached: true,
       stdio: "ignore",

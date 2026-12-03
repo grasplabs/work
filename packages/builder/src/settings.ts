@@ -52,9 +52,10 @@ export const builderLimits: BuilderLimits = {
   requestBytes: 4 * 1024 * 1024,
   tarballBytes: registryLimits.archiveBytes,
   unpackedBytes: packageLimits.unpackedBytes,
-  // @mui/icons-material, among the largest real packages, unpacks to
-  // about 17,000 files.
-  unpackedFiles: 30_000,
+  // @mui/icons-material 7.3.2, the most files of any real package
+  // measured, unpacks to 64,653 files (9.6.0: 43,010), in a few hundred
+  // folders.
+  unpackedFiles: 100_000,
   waiting: 32,
   waitingPerOrganization: 2,
   waitMs: 90_000,

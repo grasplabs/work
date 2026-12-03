@@ -971,8 +971,8 @@ jobs:
   # Dockerfile built and the container run, then a small App's real npm
   # packages built by the container and by the builder's code here, the
   # same bytes or red (scripts/builder-smoke.ts --url). So the Dockerfile,
-  # the Linux binding, the users and the output are proven before any
-  # deploy builds the image. Part of the required `check` (above).
+  # the Linux binding, the users, the output and a base without a shell
+  # are proven before any deploy builds the image. Part of the required `check` (above).
   builder-image:
     name: builder-image
     if: github.event_name != 'push'
@@ -985,6 +985,9 @@ jobs:
       - uses: ./.github/actions/setup
       - run: vp exec node packages/builder/image.ts
       - run: docker build --file packages/builder/Dockerfile --tag grasp-package-builder packages/builder/image
+      # Distroless: nothing in the image runs but the builder's Node.
+      - name: The image has no shell
+        run: "! docker run --rm --entrypoint /bin/sh grasp-package-builder -c true"
       - name: Run the container
         run: |
           set -euo pipefail
