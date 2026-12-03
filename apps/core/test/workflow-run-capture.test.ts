@@ -588,7 +588,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     });
   });
 
-  it("keeps nothing of a read through a shared connection in anyone's own store", async () => {
+  it("keeps nothing of a read through a shared connection in anyone's own store, and hands the Brain only how its run ended", async () => {
     const [admin, ada] = await Promise.all([
       person("admin"),
       person("builder"),
@@ -597,10 +597,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     // A colleague's own connection is no run's of Ada's at all: connect
     // refuses the call (`connect.not_owner`). A shared one is the shared
     // Brain's (GRA-1831), never a person's own.
-    const secret = `hunter${markerOf()}`;
-    const shared = await ownMail(undefined, [
-      `The team's quote ${marker} password=${secret}`,
-    ]);
+    const shared = await ownMail(undefined, [`The team's quote ${marker}`]);
     const { workflow, serving } = await searching(ada, admin, shared.id);
     const runId = await startedAs(
       serving,
@@ -611,27 +608,23 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     const end = endOf(await ended(ada, workflow.id, runId));
     const events = await captures(shared.id, 1);
     await handedOver();
-    const handed = (await keptOf(ada.userId, runId)) ?? "";
     expect({
       end: end.status,
       events: events.map(({ action, detail }) => ({
         action,
         reason: detail.reason,
       })),
-      ada: await recalled(ada.userId, marker).then((ids) =>
-        ids.filter((id) => !id.startsWith("run:"))
-      ),
-      // Nothing kept, so what it returned is handed over, redacted.
-      handedOver: {
-        result: handed.includes(marker),
-        secret: handed.includes(secret),
-      },
+      ada: await recalled(ada.userId, marker),
+      handedOver: await keptOf(ada.userId, runId),
     }).toStrictEqual({
       end: "completed",
       // No Brain audience chosen for it (GRA-1831): kept for nobody.
       events: [{ action: "brain.capture.skipped", reason: "no_audience" }],
       ada: [],
-      handedOver: { result: true, secret: false },
+      // Kept nowhere, yet what it returned copies the team's mail: the
+      // Brain keeps only how it ended, never a copy that would reach
+      // Ada's chats unmarked.
+      handedOver: "Workflow run completed.",
     });
   });
 });
