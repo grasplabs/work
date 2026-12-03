@@ -1454,15 +1454,15 @@ describe("AI providers", { timeout: 60_000 }, () => {
 
       const listing = await by.api.aiProviders.list();
 
-      // Always at their providers' EU hosts: Grasp's to keep there.
+      // OpenAI at its EU host; ElevenLabs at its usual one, Grasp has no EU residency workspace there.
       expect(
         listing.platform.map(
           ({ feature, provider }) => `${feature}: ${provider.whereItRuns}`
         )
       ).toStrictEqual([
         "transcription: OpenAI, European Union",
-        "speech: ElevenLabs, European Union",
-        "conversation: ElevenLabs, European Union",
+        "speech: ElevenLabs, United States",
+        "conversation: ElevenLabs, United States",
         "opportunity_map: OpenAI, European Union",
       ]);
     });
