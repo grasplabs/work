@@ -69,6 +69,7 @@ export const familyNamespaces = [
   "statistics",
   "submission",
   "sync",
+  "team",
   "transcription",
   "upload",
   "version",
