@@ -243,6 +243,7 @@ const viewOf = (cell: Cell) => {
   );
   const read: StatusRead = {
     releases,
+    waits: new Map(),
     current: currentOf(rollouts),
     steps,
     length,
@@ -453,6 +454,7 @@ describe("a deploy taking longer than usual", () => {
   const wordsOf = (step: DeployStep, minutesAgo: number, measured: number) => {
     const read: StatusRead = {
       releases,
+      waits: new Map(),
       current: currentOf([
         {
           id: "r-stable",
@@ -505,6 +507,7 @@ describe("the order a channel's organizations show in", () => {
   it("puts those waiting with a place in line first, in its order, and one waiting with none after them", () => {
     const read: StatusRead = {
       releases,
+      waits: new Map(),
       current: currentOf([
         {
           id: "r-stable",

@@ -5,6 +5,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import {
+  tagged,
+  taggedShown,
+} from "../../../packages/shared/test/tagged-text.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { turnRecallMethod } from "../src/brain-search.ts";
@@ -33,7 +37,6 @@ import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
-import { tagged, taggedShown } from "./tagged-text.ts";
 import { conversationAnswered, conversationTurn } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
 

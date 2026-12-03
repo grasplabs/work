@@ -2,7 +2,7 @@
  * Grasp's ElevenLabs agent, as a journey plays it in the browser: the
  * other side of a typed interview's conversation. Core opens the
  * conversation as on any deployment, on Grasp's key, which the stack's
- * fake ElevenLabs answers with a signed address on ElevenLabs's EU host
+ * fake ElevenLabs answers with a signed address on ElevenLabs's usual host
  * (e2e/model-fake.ts); the page joins it there with ElevenLabs's own SDK,
  * over a WebSocket, and this answers that socket as ElevenLabs's
  * conversation protocol does: the conversation's metadata as it opens,
@@ -20,8 +20,7 @@ import type { Page, WebSocketRoute } from "@playwright/test";
 import { z } from "zod";
 
 /** Where the page joins a typed conversation: the signed address core hands it. */
-const conversationSocket =
-  "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?**";
+const conversationSocket = "wss://api.elevenlabs.io/v1/convai/conversation?**";
 
 /** A message the page sent the agent: its type, and the rest of it. */
 const sentSchema = z.looseObject({ type: z.string() });

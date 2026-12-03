@@ -33,9 +33,10 @@ import { readsOnly } from "./tool-classes.ts";
 //   connection (an admin's for a company agent, or one given in a chat
 //   before) holds only within the same audience
 //   (`requireAudienceOfGrant`): it never widens it.
-// - Either way, only a connection that is active; every class the company
-//   turned off for the person, and every app the agent lacks, still
-//   refuses it (`requireToolClassOn`); and everything after the call is a
+// - Either way, only a connection that is active; every tool its admin
+//   or owner didn't allow, or set to Never, and a suite's tool whose class
+//   the company turned off, still refuses it (`requireToolClassOn`); and
+//   everything after the call is a
 //   grant's: the chat marked before an answer is handed over, unless the
 //   connection is everyone's (private-reads.ts), the read pinned with the run
 //   (`ungrantedRead`), kept in the Brain (connection-capture.ts), and

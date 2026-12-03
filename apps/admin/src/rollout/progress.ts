@@ -32,6 +32,8 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clientDeploys, clientRuns, clients, rollouts } from "../db/schema.ts";
+import { needsNewerAdmin } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
 import { listEveryRelease } from "../releases/queries.ts";
 import { channelsOfReleases, promotionHistory } from "./channels.ts";
 import { deployLengthOf, measuredDeploys } from "./deploy-length.ts";
@@ -47,6 +49,8 @@ import { nextWindowOpening } from "./windows.ts";
 /** What the rows are classified against: the channels' releases and rollouts, the runs' steps, how long deploys take, and the time. */
 export interface StatusRead {
   releases: ChannelReleases;
+  /** Whether each release read waits for the admin to be updated (`needsNewerAdmin`). */
+  waits: ReadonlyMap<string, boolean>;
   current: ReadonlyMap<Channel, Rollout>;
   steps: ReadonlyMap<string, DeployStep>;
   length: DeployLength | null;
@@ -71,16 +75,24 @@ const shownOf = (
     : standing;
 };
 
-/** Why the pass tries `client` again by itself, its last deploy of its release failed; null when it doesn't. */
+/**
+ * Why `client` waits though the pass would deploy it: its release needs a
+ * newer admin, or its last deploy of its release failed and the pass tries
+ * it again by itself; null when neither.
+ */
 const retryOf = (
   client: StatusOrganization,
-  releases: ChannelReleases,
+  { releases, waits }: Pick<StatusRead, "releases" | "waits">,
   standing: Standing
 ): ClientProgress["retrying"] => {
-  if (
-    (standing !== "waiting" && standing !== "window" && standing !== "held") ||
-    stateOf(client, releases) !== "failed"
-  ) {
+  if (standing !== "waiting" && standing !== "window" && standing !== "held") {
+    return null;
+  }
+  const target = client.pinnedReleaseId ?? releases[client.channel];
+  if (target !== null && waits.get(target) === true) {
+    return "waits_for_admin";
+  }
+  if (stateOf(client, releases) !== "failed") {
     return null;
   }
   return isPlatformFault(client.deploy?.error ?? null)
@@ -232,7 +244,7 @@ const rowOf = (
     running: client.running,
     pinnedReleaseId: client.pinnedReleaseId,
     error: shown === "failed" ? error : null,
-    retrying: retryOf(client, releases, standing),
+    retrying: retryOf(client, read, standing),
   };
 };
 
@@ -360,7 +372,7 @@ const progressOf = (
     imported: readonly string[];
     notes: ReadonlyMap<string, string>;
   }
-): ChannelProgress => {
+): Omit<ChannelProgress, "waitsForAdmin"> => {
   const { releases } = read;
   const { rows, rollout } = channelView(read, channel, organizations, {
     names,
@@ -395,6 +407,49 @@ const progressOf = (
   };
 };
 
+/** Whether each of `releaseIds` waits for the admin to be updated (`needsNewerAdmin`), each read once. */
+const waitsByRelease = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  releaseIds: readonly (string | null)[]
+): Promise<Map<string, boolean>> => {
+  const distinct = [
+    ...new Set(releaseIds.filter((id): id is string => id !== null)),
+  ];
+  const waits = await Promise.all(
+    distinct.map(async (id) => await needsNewerAdmin(db, store, id))
+  );
+  return new Map(distinct.map((id, at) => [id, waits[at] === true]));
+};
+
+/** The releases active organizations are pinned to, each once. */
+const pinnedReleases = async (db: AdminDatabase): Promise<string[]> => {
+  const rows = await db
+    .selectDistinct({ releaseId: clients.pinnedReleaseId })
+    .from(clients)
+    .where(
+      and(eq(clients.status, "active"), isNotNull(clients.pinnedReleaseId))
+    );
+  return rows.flatMap(({ releaseId }) =>
+    releaseId === null ? [] : [releaseId]
+  );
+};
+
+/**
+ * Whether each release the page names waits for the admin to be updated:
+ * every channel's, and every one an organization is pinned to, each read
+ * once.
+ */
+const pageWaits = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  releases: ChannelReleases
+): Promise<Map<string, boolean>> =>
+  await waitsByRelease(db, store, [
+    ...Object.values(releases),
+    ...(await pinnedReleases(db)),
+  ]);
+
 /** Every channel's progress at `now`, Edge first, and the latest changes of a channel's release. */
 export const channelsProgress = async (
   env: Env,
@@ -402,6 +457,8 @@ export const channelsProgress = async (
 ): Promise<{ channels: ChannelProgress[]; history: PromotionEvent[] }> => {
   const db = adminDatabase(env.DB);
   const releases = await channelReleases(db);
+  // Each release the page names read once, beside the rest of its reads.
+  const waiting = pageWaits(db, env.RELEASES, releases);
   const desired = await desiredShared(env);
   const byChannel = new Map<Channel, StatusOrganization[]>();
   for (const channel of channelIds) {
@@ -416,6 +473,7 @@ export const channelsProgress = async (
   const started = await currentRollouts(db, releases);
   const read: StatusRead = {
     releases,
+    waits: await waiting,
     current: started,
     steps: await stepsOf(
       db,
@@ -441,12 +499,13 @@ export const channelsProgress = async (
     notes: new Map(every.map(({ id, notes }) => [id, notes])),
   };
   return {
-    channels: channelIds.map((channel) =>
-      progressOf(read, channel, byChannel.get(channel) ?? [], {
+    channels: channelIds.map((channel) => ({
+      ...progressOf(read, channel, byChannel.get(channel) ?? [], {
         ...page,
         started: started.get(channel) ?? null,
-      })
-    ),
+      }),
+      waitsForAdmin: read.waits.get(releases[channel] ?? "") === true,
+    })),
     history: await promotionHistory(db, { limit: historyShown }),
   };
 };
@@ -455,11 +514,14 @@ export const channelsProgress = async (
  * Where client `clientId` stands at `now`; null when it isn't an active
  * placed client. Its own row only: its facts, its channel's rollout, and
  * its run's step; no place in line, which would take its whole channel.
+ * Whether its release waits for the admin is `known` when the caller read
+ * it already (Setup, clients/setup.ts), so both say the same.
  */
 export const clientProgressOf = async (
   env: Env,
   clientId: string,
-  now: Date
+  now: Date,
+  known?: ReadonlyMap<string, boolean>
 ): Promise<ClientProgress | null> => {
   const db = adminDatabase(env.DB);
   const client = await clientRowOf(db, clientId, await desiredShared(env));
@@ -467,15 +529,18 @@ export const clientProgressOf = async (
     return null;
   }
   const releases = await channelReleases(db);
-  const rollout = await currentRollout(
-    db,
-    client.channel,
-    releases[client.channel]
-  );
+  const [rollout, waits] = await Promise.all([
+    currentRollout(db, client.channel, releases[client.channel]),
+    known ??
+      waitsByRelease(db, env.RELEASES, [
+        client.pinnedReleaseId ?? releases[client.channel],
+      ]),
+  ]);
   return rowOf(
     client,
     {
       releases,
+      waits,
       current: new Map(rollout === null ? [] : [[client.channel, rollout]]),
       steps: await stepsOf(
         db,

@@ -1,9 +1,12 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { describe, expect, it } from "vite-plus/test";
 
+import {
+  tagged,
+  taggedShown,
+} from "../../../packages/shared/test/tagged-text.ts";
 import { codeLimits, describeRun, utf8Bytes } from "../src/code-mode.ts";
 import { readResult } from "./agent-chat.ts";
-import { tagged, taggedShown } from "./tagged-text.ts";
 
 // A run's result as the model reads it (code-mode.ts `describeRun`): one
 // JSON object, whatever the run read or however large. The ways it can

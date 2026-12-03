@@ -21,6 +21,7 @@ import {
   returnedText,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { connectionRequestsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { linearConsentUrl, linearToolErrorUrl } from "./linear-service.ts";
@@ -105,12 +106,40 @@ const backFromLinear = async (
     { headers: { cookie: person.session } }
   );
 
-/** Connects `person` to `connector` end to end: the connection's ID. */
+/**
+ * The company's live shared connections to `connector`, as connect holds
+ * them: one at most, an earlier test's (or an earlier attempt's).
+ */
+const liveShared = async (connector: string): Promise<string[]> => {
+  const { results } = await connectDb()
+    .prepare(
+      "SELECT id FROM connections WHERE provider = ? AND scope = 'shared' AND status <> 'disconnected'"
+    )
+    .bind(connector)
+    .all<{ id: string }>();
+  return results.map(({ id }) => id);
+};
+
+/**
+ * Connects `person` to `connector` end to end: the connection's ID. The
+ * company's shared connection to a connector is one account
+ * (connector-providers.ts `ownAccount`), so connect refuses a second while
+ * one is live: an admin connecting it shared first disconnects the one an
+ * earlier test left, so each test connects its own, whatever ran before.
+ * (Not at the test's end: its sockets close in `afterEach`, before
+ * `onTestFinished` runs, and a test cut short leaves it anyway.)
+ */
 const connect = async (
   person: Person,
   connector: string,
   scope: "personal" | "shared" = "personal"
 ): Promise<string> => {
+  if (scope === "shared") {
+    for (const left of await liveShared(connector)) {
+      // oxlint-disable-next-line no-await-in-loop -- one at most
+      await person.api.connections.disconnect(left);
+    }
+  }
   const { url } = await person.api.connections.start({
     provider: connector,
     scope,
@@ -118,7 +147,28 @@ const connect = async (
   });
   const back = await backFromLinear(person, await consentAt(url));
   const location = new URL(back.headers.get("location") ?? "");
-  return location.searchParams.get("connection") ?? "";
+  const connectionId = location.searchParams.get("connection");
+  if (connectionId === null) {
+    throw new Error(
+      `Connecting failed: ${location.searchParams.get("connectionError") ?? location.toString()}`
+    );
+  }
+  return connectionId;
+};
+
+/**
+ * `person` allows reading issues through their own connection
+ * `connectionId` in chats, on its page (GRA-2383): nothing is, until they
+ * do.
+ */
+const readsAllowed = async (
+  person: Person,
+  connectionId: string
+): Promise<void> => {
+  await person.api.connections.setToolChoices({
+    connectionId,
+    choices: [{ tool: "list_issues", choice: "read" }],
+  });
 };
 
 describe("a connector made from a URL", slow, () => {
@@ -465,6 +515,7 @@ describe("a connector made from a URL", slow, () => {
     const id = await linear();
     const person = await signedInApi(idp, "user");
     const connectionId = await connect(person, id);
+    await readsAllowed(person, connectionId);
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
@@ -498,6 +549,111 @@ describe("a connector made from a URL", slow, () => {
         .filter(({ id: source }) => provenance.sources.includes(source))
         .map(({ id: source, name }) => ({ source, name }))
     ).toStrictEqual([{ source: connectionId, name: "Linear" }]);
+  });
+
+  it("shared, is used by the chats of those its audience holds for the tools its admin allowed alone, as they chose them (GRA-2383)", async () => {
+    const id = await linear();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const connectionId = await connect(admin, id, "shared");
+    await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+    const listing = `export default async (self, env) => { try { const { output } = await env.connections.call(${JSON.stringify(connectionId)}, "list_issues", { limit: 1 }); return output; } catch (error) { return error.message; } };`;
+    const chats = await personalChatsOf(
+      person.userId,
+      codeStep(listing),
+      says("Nobody allowed it yet."),
+      codeStep(listing),
+      says("Found them.")
+    );
+    const chat = await chats.newChat();
+
+    await chat.ask("Which issues are open in Linear?");
+    const choices = {
+      member: await outcome(
+        person.api.connections.setToolChoices({
+          connectionId,
+          choices: [{ tool: "list_issues", choice: "read" }],
+        })
+      ),
+      admin: await outcome(
+        admin.api.connections.setToolChoices({
+          connectionId,
+          choices: [{ tool: "list_issues", choice: "read" }],
+        })
+      ),
+    };
+    await chat.ask("Now look.");
+
+    const results = await codeResults(chats.stub, chat.chat.id);
+    const [before, after] = results.map(({ text }) => text);
+    expect({ choices, before }).toStrictEqual({
+      choices: { member: "role.forbidden", admin: "ok" },
+      before: returnedText(
+        "This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one."
+      ),
+    });
+    expect(after).toContain("ENG-");
+  });
+
+  it("shared, tells the chat of someone outside its audience that it exists and why it can't be used, by its name and provider alone", async () => {
+    const id = await linear();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const connectionId = await connect(admin, id, "shared");
+    await admin.api.connections.setToolChoices({
+      connectionId,
+      choices: [{ tool: "list_issues", choice: "read" }],
+    });
+    const reading = `export default async (self, env) => {
+      const listed = (await env.connections.list()).filter((each) => each.name === "Linear" || each.name === ${JSON.stringify(connectionId)});
+      const [found] = await env.connections.search({ queries: ["linear issues"] });
+      const offered = (await env.connections.available()).filter((each) => each.connectionId === ${JSON.stringify(connectionId)}).map(({ account, closed }) => ({ account, closed }));
+      return JSON.stringify({ listed, closed: found.closed ?? [], offered });
+    };`;
+    const chats = await personalChatsOf(
+      person.userId,
+      codeStep(reading),
+      says("It isn't open to you yet."),
+      codeStep(reading),
+      says("Now it is.")
+    );
+    const chat = await chats.newChat();
+
+    await chat.ask("Can you read our Linear?");
+    await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+    await chat.ask("And now?");
+
+    const results = await codeResults(chats.stub, chat.chat.id);
+    const [before, after] = results.map(({ text }): unknown =>
+      JSON.parse(String(readResult(text).returned))
+    );
+    // A connection to a connector names no account (connect's
+    // connector-providers.ts `ownAccount`): none, open to them or not.
+    const closed = {
+      name: "Linear",
+      provider: id,
+      closed:
+        "It isn't open to your person yet, so this chat can't use it. An admin can open it to them on its page under Connectors: tell them so, and never ask for it.",
+    };
+    expect({ before, after }).toStrictEqual({
+      before: {
+        listed: [closed],
+        closed: [closed],
+        offered: [{ account: null, closed: closed.closed }],
+      },
+      after: {
+        listed: [
+          {
+            name: connectionId,
+            account: null,
+            resource: null,
+            tools: { "read-company": 1 },
+          },
+        ],
+        closed: [],
+        offered: [{ account: null }],
+      },
+    });
   });
 
   it("whose list can't be read leaves its person's other connections askable, and says why when asked for", async () => {
@@ -657,6 +813,7 @@ describe("the built-in Linear", slow, () => {
     ).toStrictEqual([
       { source: "connector", provider: "linear", status: "active" },
     ]);
+    await readsAllowed(person, connectionId);
 
     const chats = await personalChatsOf(
       person.userId,
@@ -702,6 +859,7 @@ const failedListing = async (
 ) => {
   const person = await signedInApi(idp, "user");
   const connectionId = await connect(person, "linear");
+  await readsAllowed(person, connectionId);
   const chats = await personalChatsOf(
     person.userId,
     codeStep(

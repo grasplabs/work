@@ -43,9 +43,11 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { useChatList } from "../chat/chat-list.ts";
 import { moreOf, useChatPages } from "../chat/chat-pages.ts";
 import { MoreChats } from "../chat/more-chats.tsx";
 import { useSaidSearch } from "../chat/said-search.ts";
+import { SearchShortLine } from "../chat/search-short-line.tsx";
 import { ErrorText } from "../error-text.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 
@@ -134,6 +136,8 @@ export const AddChat = ({ project }: { project: Project }) => {
   // (`chats.search`): by title among those read at once, then as core
   // found them, none archived or in the project.
   const said = useSaidSearch({ notInProject: project.id, archived: false });
+  // What its search doesn't find yet, as the person's list says it.
+  const { searchComplete } = useChatList();
   const typed = query.trim();
   const answered = said.found?.query === typed ? said.found : undefined;
   const offered = mine.chats;
@@ -186,6 +190,7 @@ export const AddChat = ({ project }: { project: Project }) => {
                     value={query}
                   />
                 </InputGroup>
+                {typed !== "" && !searchComplete ? <SearchShortLine /> : null}
                 <ScrollArea aria-label={t`Your chats`} style={styles.list}>
                   {offered !== undefined && found.length === 0 ? (
                     <Empty size="sm">
