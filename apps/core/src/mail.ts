@@ -67,6 +67,21 @@ export const dailyLimited = "E_DAILY_LIMIT_EXCEEDED";
 /** Email Sending's code for an account it paused: the gateway's for mail staff stopped. */
 export const mailStopped = "E_ACCOUNT_SUSPENDED";
 
+/**
+ * Whether the deployment's mail goes out, as one try says: sent, or
+ * refused because staff stopped it; undefined for a try that says neither.
+ * Every send notes it (the onboarding store's `noteMailFlow`), for the
+ * company's admin's notice.
+ */
+export const mailFlowOf = (sent: SendOutcome): boolean | undefined => {
+  if (sent.outcome === "sent") {
+    return true;
+  }
+  return sent.outcome === "failed" && sent.reason === mailStopped
+    ? false
+    : undefined;
+};
+
 /** Email Sending's codes worth trying again: its own passing failures. */
 const retryable: ReadonlySet<string> = new Set([
   "E_INTERNAL_SERVER_ERROR",

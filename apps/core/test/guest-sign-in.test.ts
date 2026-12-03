@@ -484,6 +484,30 @@ describe("a guest signing in with a code", () => {
     });
   });
 
+  it("clears the paused notice once a code goes out after staff start the company's mail again", async () => {
+    const store = onboardingStore(env);
+    // Stopped for the first mail, started again before the code.
+    const mail = await captureMail(store, "E_ACCOUNT_SUSPENDED");
+    await store.sendMail({
+      key: `note/stopped-${unique()}`,
+      to: "oli@acme.test",
+      about: null,
+      fill: null,
+      mail: { subject: "Hello", text: "Hello.", html: "<p>Hello.</p>" },
+    });
+    await store.deliverMail();
+    const { mailHeld: paused } = await store.view();
+    const { address } = await invited();
+    await askCode(address);
+    const { mailHeld: after } = await store.view();
+
+    expect({
+      paused,
+      mailed: mailsTo(mail, address).length,
+      after,
+    }).toStrictEqual({ paused: { kind: "stopped" }, mailed: 1, after: null });
+  });
+
   it("is mailed a code while a roster's links go out, under the gateway's limit", async () => {
     const roster = env.ONBOARDING.getByName(`roster-${unique()}`);
     const mail = await limitMail(roster, 200);

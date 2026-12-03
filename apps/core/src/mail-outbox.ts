@@ -1,7 +1,7 @@
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import { dailyLimited, mailStopped } from "./mail.ts";
+import { dailyLimited } from "./mail.ts";
 import type { OutgoingMail, SendOutcome } from "./mail.ts";
 
 // Mail a Durable Object means to send, exactly once each: queued in its
@@ -246,35 +246,19 @@ export const dropMailAbout = (storage: SqlStorage, about: string): void => {
 };
 
 /**
- * What holds the outbox's mail back at `now`, for the company's admin: a
- * day's limit, while a mail waits for the next day for it (`limit`: held
- * to a day's start, still to come; one marked so that a later refusal
- * holds for a while is not), or mail stopped, while a mail that failed so
- * is the last to end, none sent since (`stopped`); null for neither.
+ * Whether a mail waits for the next day for a day's limit at `now`: held
+ * to a day's start, still to come. One marked so that a later refusal
+ * holds for a while doesn't.
  */
-export const mailHeld = (
-  storage: SqlStorage,
-  now: number
-): "limit" | "stopped" | null => {
-  const [waiting] = storage
+export const mailWaitsForLimit = (storage: SqlStorage, now: number): boolean =>
+  storage
     .exec(
       "SELECT 1 AS waiting FROM mail_outbox WHERE state = 'queued' AND reason = ? AND next_at > ? AND next_at % ? = 0 LIMIT 1",
       dailyLimited,
       now,
       dayMs
     )
-    .toArray();
-  if (waiting !== undefined) {
-    return "limit";
-  }
-  const [last] = storage
-    .exec<{ reason: string | null }>(
-      "SELECT reason FROM mail_outbox WHERE state = 'sent' OR (state = 'failed' AND reason = ?) ORDER BY settled_at DESC, rowid DESC LIMIT 1",
-      mailStopped
-    )
-    .toArray();
-  return last?.reason === mailStopped ? "stopped" : null;
-};
+    .toArray().length > 0;
 
 /**
  * Makes every mail a day's limit holds due at `now`: staff changed the

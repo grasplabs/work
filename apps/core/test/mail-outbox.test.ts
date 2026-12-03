@@ -284,6 +284,32 @@ describe("the mail outbox", () => {
     }
   });
 
+  it("tells the admin their mail is paused once staff stop it, even while mail waits for a day's limit", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: Date.parse("2031-10-07T10:00:00.000Z"),
+    });
+    try {
+      const store = newStore();
+      const mail = await dayLimitMail(store, 1);
+      await store.sendMail(note("note/first"));
+      await store.sendMail(note("note/held"));
+      await store.deliverMail();
+      const { mailHeld: atLimit } = await store.view();
+      // Staff stop its mail: the next mail fails so.
+      mail.plan.push("E_ACCOUNT_SUSPENDED");
+      await store.sendMail(note("note/stopped"));
+      await store.deliverMail();
+      const { mailHeld: stopped } = await store.view();
+      expect({ atLimit, stopped }).toStrictEqual({
+        atLimit: { kind: "limit", limit: 1 },
+        stopped: { kind: "stopped" },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends what a day's limit holds at once when staff raise the limit, without waiting for the next day", async () => {
     vi.useFakeTimers({
       toFake: ["Date"],

@@ -212,14 +212,14 @@ import {
   deliverMail,
   dropMailAbout,
   mailAbout,
-  mailHeld,
   mailState,
+  mailWaitsForLimit,
   releaseHeld,
   queueAgain,
   queueMail,
 } from "../mail-outbox.ts";
 import type { MailState, MailToQueue } from "../mail-outbox.ts";
-import { mailDomain, mailSends, sendMail } from "../mail.ts";
+import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
 import { platformAi } from "../platform-ai.ts";
 import { forgetStored } from "../speech-cache.ts";
 import {
@@ -383,6 +383,13 @@ const deckAsksKey = "opportunity_deck_asks";
  * (mail.ts, `capped`), for the admin's notice; absent while it said none.
  */
 const mailLimitKey = "mail_limit";
+
+/**
+ * Set while the last send, of the outbox's or a guest's code, was refused
+ * because staff stopped the organization's mail; gone once one is sent
+ * (`noteMailFlow`): the admin's paused notice.
+ */
+const mailStoppedKey = "mail_stopped";
 
 /** The deck's ask, as the alarm owes it (`deckOwedKey`). */
 const deckOwedSchema = z.strictObject({
@@ -1685,17 +1692,32 @@ export class Onboarding extends CoreObject {
     };
   }
 
-  /** What holds the outbox's mail back, with the day's limit when it is one. */
+  /**
+   * What holds the deployment's mail back: staff stopped it, before all
+   * else; or a day's limit, with the limit when the gateway said it.
+   */
   #mailHeld(now: number): MailHeld | null {
-    const held = mailHeld(this.ctx.storage.sql, now);
-    if (held === "limit") {
-      const limit: unknown = this.ctx.storage.kv.get(mailLimitKey);
-      return {
-        kind: "limit",
-        limit: typeof limit === "number" ? limit : null,
-      };
+    if (this.ctx.storage.kv.get(mailStoppedKey) === true) {
+      return { kind: "stopped" };
     }
-    return held === null ? null : { kind: held };
+    if (!mailWaitsForLimit(this.ctx.storage.sql, now)) {
+      return null;
+    }
+    const limit: unknown = this.ctx.storage.kv.get(mailLimitKey);
+    return { kind: "limit", limit: typeof limit === "number" ? limit : null };
+  }
+
+  /**
+   * Notes whether the deployment's mail goes out, as a send just said
+   * (mail.ts, `mailFlowOf`): the outbox's, and a guest's sign-in code,
+   * which core sends at once.
+   */
+  noteMailFlow(flowing: boolean): void {
+    if (flowing) {
+      this.ctx.storage.kv.delete(mailStoppedKey);
+    } else {
+      this.ctx.storage.kv.put(mailStoppedKey, true);
+    }
   }
 
   /** How many who take part have no link out and wait for the admin to confirm the organization. */
@@ -7702,6 +7724,10 @@ export class Onboarding extends CoreObject {
       return await deliverMail(this.ctx.storage.sql, {
         send: async (mail) => {
           const sent = await sendMail(this.env, mail);
+          const flowing = mailFlowOf(sent);
+          if (flowing !== undefined) {
+            this.noteMailFlow(flowing);
+          }
           if (sent.outcome === "capped") {
             if (sent.limit === null) {
               this.ctx.storage.kv.delete(mailLimitKey);

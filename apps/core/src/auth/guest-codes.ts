@@ -9,7 +9,8 @@ import { z } from "zod";
 import { keepAuditEvent } from "../audit-outbox.ts";
 import { users, verifications } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
-import { sendMail } from "../mail.ts";
+import { mailFlowOf, sendMail } from "../mail.ts";
+import { onboardingStore } from "../onboarding/store.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
 import { guestNow } from "./membership-sql.ts";
 
@@ -151,6 +152,16 @@ export const mailGuestCode = async (
     throw new Error("Not a guest's sign-in code");
   }
   const sent = await sendMail(env, codeMail(email, otp));
+  // For the company's admin, whether its mail goes out: the store's own
+  // sends note it too.
+  const flowing = mailFlowOf(sent);
+  if (flowing !== undefined) {
+    try {
+      await onboardingStore(env).noteMailFlow(flowing);
+    } catch (error) {
+      log.error("guest.mail_flow_unnoted", errorFields(error));
+    }
+  }
   if (sent.outcome !== "sent") {
     throw new Error(`The code wasn't sent: ${sent.reason}`);
   }
