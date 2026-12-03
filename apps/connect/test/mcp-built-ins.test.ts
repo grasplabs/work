@@ -12,6 +12,7 @@ import { connections } from "../src/db/schema.ts";
 import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
 import { disconnect, finishConnection } from "../src/oauth.ts";
 import { retryRevocations } from "../src/revocations.ts";
+import { allowReadTools, setToolChoices } from "../src/tool-choices.ts";
 import {
   auditEvents,
   callAs,
@@ -58,6 +59,24 @@ const madeForAnotherUrl = async (): Promise<void> => {
   )
     .bind("https://mcp.linear-old.example/mcp", "old-client", "linear")
     .run();
+};
+
+/**
+ * Connect's environment with the release moving the built-in Linear (its
+ * row made for another URL first) just before the first batch lands: a
+ * write whose tools were read at the server it moves from.
+ */
+const movingBeforeTheWrite = (): Env => {
+  let moved = false;
+  return {
+    ...env,
+    DB: racingDb(async () => {
+      if (!moved) {
+        moved = true;
+        await startLinear("linear", someone());
+      }
+    }),
+  };
 };
 
 /**
@@ -832,6 +851,46 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       before: { list_issues: "read" },
       after: {},
       cleared: [1],
+    });
+  });
+
+  it("keeps no tool's choice written with tools read before its connector moved", async () => {
+    await parkEarlierLinears();
+    const anna = someone();
+    const annas = await connectLinear("linear", anna, "personal", linearItself);
+    await madeForAnotherUrl();
+
+    const chosen = await outcome(
+      setToolChoices(movingBeforeTheWrite(), {
+        person: anna,
+        connectionId: annas,
+        choices: [{ tool: "list_issues", choice: "read" }],
+      })
+    );
+    const after = await exports.default.toolChoices([annas]);
+
+    expect({ chosen, after: after[annas] }).toStrictEqual({
+      chosen: "connection.tools_changed",
+      after: {},
+    });
+  });
+
+  it("allows no read with tools read before its connector moved", async () => {
+    await parkEarlierLinears();
+    const anna = someone();
+    const annas = await connectLinear("linear", anna, "personal", linearItself);
+    await madeForAnotherUrl();
+
+    const allowed = await allowReadTools(movingBeforeTheWrite(), {
+      person: anna,
+      connectionId: annas,
+      except: [],
+    });
+    const after = await exports.default.toolChoices([annas]);
+
+    expect({ allowed, after: after[annas] }).toStrictEqual({
+      allowed: { allowed: 0 },
+      after: {},
     });
   });
 

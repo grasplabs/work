@@ -439,6 +439,39 @@ const connectionAsRead = (
   sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} <> 'disconnected' AND ${connections.scope} = ${connection.scope} AND ${connections.ownerUserId} IS ${connection.ownerUserId} AND ${connections.server} = ${connection.server})`;
 
 /**
+ * That `connection`'s connector still names the server its tools are about
+ * to be read for, as SQL: read now, before them, and guarding the write of
+ * choices made with them. A release that moves a built-in to another
+ * server (connector-providers.ts `prepareBuiltIn`) clears its connections'
+ * tool lists and choices and changes the connector's `url`, `auth` or
+ * `header` in one batch, but keeps the connections' `server`, the
+ * connector's ID: without this, a write with the old server's tools,
+ * landing after the move, would keep choices the move cleared, for tools
+ * of the same name on the new server. A suite's tools come with the
+ * release, which moves nothing.
+ */
+const serverAsRead = async (
+  db: D1Database,
+  connection: Pick<Connection, "serverKind" | "server">
+): Promise<SQL> => {
+  if (connection.serverKind !== "connector") {
+    return sql`1`;
+  }
+  const row = await drizzle(db)
+    .select({
+      url: connectors.url,
+      auth: connectors.auth,
+      header: connectors.header,
+    })
+    .from(connectors)
+    .where(eq(connectors.id, connection.server))
+    .get();
+  return row === undefined
+    ? sql`0`
+    : sql`EXISTS (SELECT 1 FROM ${connectors} WHERE ${connectors.id} = ${connection.server} AND ${connectors.url} = ${row.url} AND ${connectors.auth} = ${row.auth} AND ${connectors.header} IS ${row.header})`;
+};
+
+/**
  * That no admin blocked `tool` over `connection` (`blockedOver`), as SQL:
  * guards a write that allows it, against a block at the same moment.
  */
@@ -501,6 +534,8 @@ export const allowReadTools = async (
     choice: "read",
     bulk: "reads",
   });
+  // Before its tools: the server they are read for (`serverAsRead`).
+  const server = await serverAsRead(env.DB, connection);
   const [tools, chosen] = await Promise.all([
     choosableTools(env, connection),
     choicesOf(env.DB, [connection.id]),
@@ -523,7 +558,7 @@ export const allowReadTools = async (
   const write = db
     .insert(connectionToolChoices)
     .select(
-      sql`SELECT ${connection.id}, ${tool}, 'read', ${person.userId}, ${Date.now()} FROM json_each(${JSON.stringify(names)}) AS "candidate" WHERE ${connectionAsRead(connection)} AND ${unblocked(connection, tool)}`
+      sql`SELECT ${connection.id}, ${tool}, 'read', ${person.userId}, ${Date.now()} FROM json_each(${JSON.stringify(names)}) AS "candidate" WHERE ${connectionAsRead(connection)} AND ${server} AND ${unblocked(connection, tool)}`
     )
     .onConflictDoNothing()
     .returning({ tool: connectionToolChoices.tool });
@@ -875,6 +910,8 @@ export const setToolChoices = async (
     connectionId,
     detail
   );
+  // Before its tools: the server they are read for (`serverAsRead`).
+  const server = await serverAsRead(env.DB, connection);
   const tools = await choosableTools(env, connection);
   const refusal = choices
     .map((each) =>
@@ -892,7 +929,7 @@ export const setToolChoices = async (
   const allowed = choices
     .filter(({ choice }) => choice !== "never")
     .map(({ tool }) => tool);
-  const guard = sql`${connectionAsRead(connection)} AND NOT EXISTS (SELECT 1 FROM json_each(${JSON.stringify(allowed)}) AS "allowed" WHERE NOT ${unblocked(connection, sql`"allowed"."value"`)})`;
+  const guard = sql`${connectionAsRead(connection)} AND ${server} AND NOT EXISTS (SELECT 1 FROM json_each(${JSON.stringify(allowed)}) AS "allowed" WHERE NOT ${unblocked(connection, sql`"allowed"."value"`)})`;
   const chosen = sql`"chosen"`;
   const chosenAt = Date.now();
   // One statement for every tool, so that the event right after it counts
