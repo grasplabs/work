@@ -21,6 +21,8 @@ export interface DriveWorld {
   contents: Record<string, string>;
   /** Seconds a 429 asks to wait for every read, when set. */
   throttle?: number;
+  /** The body Google refuses every read with, as a 403, when set. */
+  refused?: unknown;
 }
 
 /**
@@ -120,6 +122,10 @@ export const driveSyncFake = () => {
       const world = worlds.get(subject);
       if (world === undefined) {
         return undefined;
+      }
+      const refused = field(world, "refused");
+      if (refused !== undefined) {
+        return Response.json(refused, { status: 403 });
       }
       const throttle = field(world, "throttle");
       if (typeof throttle === "number") {

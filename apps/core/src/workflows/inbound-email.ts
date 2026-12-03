@@ -1,4 +1,8 @@
-import { stampHeader, stampPattern } from "@grasp-os/runtime/connector";
+import {
+  mailboxOf,
+  stampHeader,
+  stampPattern,
+} from "@grasp-os/runtime/connector";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
@@ -42,7 +46,7 @@ import {
 import type { Authentication } from "./authentication-results.ts";
 import { inputOf as mappedInput, startOnce } from "./connector-triggers.ts";
 import type { Outcome, Taker } from "./connector-triggers.ts";
-import { parsedOf, postalMime, stagedAttachmentKey } from "./kept-email.ts";
+import { parsedOf, stagedAttachmentKey } from "./kept-email.ts";
 import { stampedMessageRun } from "./mail-stamps.ts";
 import type { StampedRun } from "./mail-stamps.ts";
 import { runFileTypeShown } from "./office-files.ts";
@@ -170,8 +174,8 @@ import type { StartFiles } from "./start-files.ts";
 //   its own ARC set, on top, is read), for the workflow to check; core
 //   refuses no reply on it. Its DMARC verdict only when `from`, as the
 //   run gets it, is the message's one From mailbox at the domain DMARC
-//   judged (`dmarcOfFrom`), so a pass always means `from`'s domain is
-//   verified.
+//   judged (`dmarcOfFrom`, by RFC 5322's grammar, never a mended
+//   reading), so a pass always means `from`'s domain is verified.
 // - A reply the run can't take: one to a run that ended, through a
 //   binding whose approval went, one its contract refuses, past its
 //   inbox's limits, or one that may loop (`loopOf`) is accepted and
@@ -446,26 +450,31 @@ const textOfHtml = (full: string): string => {
  * the run gets (`messageOf`, cut to fit), is the message's one From
  * mailbox, at the domain DMARC judged: one From header (counting every
  * spelling of its name; RFC 5322 3.6 allows only one), the one postal-mime
- * reads (`From:`, not `From :`), holding one mailbox, exactly `from`, with
- * one `@` (`boss@bank.test@evil.test` names no one domain). Otherwise
- * which From Email Routing judged, or which domain `from` names, the run
- * can't tell: several From headers or mailboxes, none postal-mime reads
- * (the run then gets the envelope sender), a cut address, another domain.
+ * reads (`From:`, not `From :`), that is one mailbox by RFC 5322's grammar
+ * (`mailboxOf`), exactly `from`, with one `@`. Otherwise which From Email
+ * Routing judged, or which domain `from` names, the run can't tell, and
+ * DMARC itself names no one domain for it (RFC 7489 6.6.1): several From
+ * headers or mailboxes, a group, none postal-mime reads (the run then gets
+ * the envelope sender), one the grammar doesn't read however postal-mime
+ * mends it (`mallory@evil.test <boss@bank.test>`), a cut address, another
+ * domain. One `@`, though a quoted local part may hold one
+ * (`"boss@bank.test"@evil.test`): a run reading `from` up to its first
+ * `@` would take the wrong domain.
  */
-const dmarcOfFrom = async (
+const dmarcOfFrom = (
   parsed: Email,
   from: string,
   authentication: Authentication
-): Promise<Authentication> => {
-  const { addressParser } = await postalMime();
-  const fromHeaders = parsed.headers.filter(({ key }) => key.trim() === "from");
-  const fromMailboxes =
-    fromHeaders.length === 1 ? addressParser(fromHeaders[0]?.value ?? "") : [];
-  const address = fromMailboxes[0]?.address;
+): Authentication => {
+  const [fromHeader, ...otherFromHeaders] = parsed.headers.filter(
+    ({ key }) => key.trim() === "from"
+  );
+  const address =
+    fromHeader?.key === "from" && otherFromHeaders.length === 0
+      ? mailboxOf(fromHeader.value)?.address
+      : undefined;
   const domain = domainNameOf(address);
   const ofFrom =
-    fromHeaders[0]?.key === "from" &&
-    fromMailboxes.length === 1 &&
     address === from &&
     from.indexOf("@") === from.lastIndexOf("@") &&
     domain !== null &&
@@ -955,7 +964,7 @@ const receiveReply = async (
     type: ingress.type,
     data: fitted({
       ...input,
-      authentication: await dmarcOfFrom(
+      authentication: dmarcOfFrom(
         parsed,
         input.from.address,
         authenticationOf(parsed.headers, parsed.from?.address)

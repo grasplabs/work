@@ -55,7 +55,6 @@ export const rpcParamNames: ParamNames = {
     "started": ["app","start"],
     "tables": ["app"],
     "testDataEmptied": ["app"],
-    "update": ["app","revision","shown"],
   },
   "AppReleasesRpc": {
     "list": ["app","before"],
@@ -277,7 +276,7 @@ export const rpcParamNames: ParamNames = {
     "get": ["subject"],
     "publish": ["subject","revision"],
     "restore": ["subject","checkpoint","revision"],
-    "watch": ["subject","onRevision"],
+    "watch": ["subject","onTold","options"],
     "write": ["subject","revision","changes"],
   },
   "EventSourcesRpc": {

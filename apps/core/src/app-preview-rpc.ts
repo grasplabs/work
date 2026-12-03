@@ -7,13 +7,8 @@ import type {
 } from "@grasp-os/shared/app-review";
 import type { App } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
-import { previewShownSchema, readOnlyRevision } from "@grasp-os/shared/chat";
-import type {
-  PreviewAt,
-  PreviewBundle,
-  PreviewShown,
-  PreviewUpdate,
-} from "@grasp-os/shared/chat";
+import { readOnlyRevision } from "@grasp-os/shared/chat";
+import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
@@ -57,7 +52,6 @@ import {
   updatingFrameAccess,
 } from "./page-frame.ts";
 import { previewBuild, stagedPreview } from "./preview-build.ts";
-import type { PreviewResult } from "./preview-results.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -67,13 +61,13 @@ import type { SessionCheck } from "./session-check.ts";
 // of test data. Only a builder of the App previews it, checked at every
 // call, and an archived App has none. The preview's frames call the draft
 // on the path every page calls on, under the lease the bundle carries
-// (page-calls.ts, draft-runs.ts); each open frame follows the draft's
-// writes through `drafts.watch` (drafts-rpc.ts).
+// (page-calls.ts, draft-runs.ts); each open frame takes the builds of the
+// draft's writes as `drafts.watch` pushes them (drafts-rpc.ts).
 //
-// Opening the draft as it is now, and taking its writes, build nothing
-// here: the App's preview object built each change as it came, and keeps
-// the last build that built (app-preview.ts `opened`, `prepared`). What
-// this adds is each viewer's own: their frame token and lease.
+// Opening the draft as it is now builds nothing here: the App's preview
+// object built each change as it came, and keeps the last build that
+// built (app-preview.ts `opened`). What this adds is each viewer's own:
+// their frame token and lease.
 
 /** The queries a picture's page read: a page's handful, by their names. */
 const namesSchema = z.array(z.string().min(1).max(256)).max(32);
@@ -81,32 +75,6 @@ const namesSchema = z.array(z.string().min(1).max(256)).max(32);
 /** The code a refusal carries, for a log line: never its message. */
 const codeOf = (error: unknown): string =>
   isExpectedError(error) ? error.code : "error";
-
-/**
- * What an open frame showing `shown` takes of `result`, the build of the
- * draft at the revision it asked for (`PreviewUpdate`): a build of the
- * App's version for a frame showing that version is `unchanged`; one of
- * another version is opened afresh (`restart`); anything else is swapped
- * in (`refresh`), the draft's changes, or the version a draft that
- * changes nothing shows, under `moduleToken`, made for the preview's
- * modules (`previewModuleToken`) as the asker was found to build the App.
- */
-const updateOf = (
-  app: AppId,
-  { refresh }: PreviewResult,
-  shown: PreviewShown,
-  moduleToken: string
-): PreviewUpdate => {
-  if (refresh.appVersion !== undefined) {
-    if (shown.appVersion === refresh.appVersion) {
-      return { app, unchanged: true };
-    }
-    if (shown.appVersion !== undefined) {
-      return { app, restart: true };
-    }
-  }
-  return { app, refresh, moduleToken };
-};
 
 export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   readonly #env: Env;
@@ -341,44 +309,6 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   /** What App `id`'s preview object opens on (`AppPreview.opened`). */
   async #opened(id: AppId): Promise<PreviewOpened> {
     return await this.#previewOf(id).opened();
-  }
-
-  /** The build of App `id`'s draft at `revision` (`AppPreview.prepared`). */
-  async #prepared(id: AppId, revision: number): Promise<PreviewResult> {
-    return await this.#previewOf(id).prepared(revision);
-  }
-
-  /**
-   * What an open frame of the App's draft at `revision`, the newest the
-   * asker knows of, takes now (`updateOf`): only while the person builds
-   * the App, as for `open`. The build of that revision its preview object
-   * made as the draft changed, waited for while it is under way
-   * (`AppPreview.prepared`); why it didn't build, so the frame keeps what
-   * it shows and says the problem is being fixed;
-   * `app.preview_outdated` once the draft moved past `revision`, as the
-   * asker then hears of a newer one. `shown` is what the frame shows.
-   */
-  async update(
-    app: string,
-    revision: number,
-    shown: PreviewShown
-  ): Promise<PreviewUpdate> {
-    return await withPerson(this.#check, async (by) => {
-      const { id } = await editableApp(this.#env, by, app);
-      // Made as the person is found to build the App: never after the wait
-      // for the build, on a check that may no longer hold by then.
-      const moduleToken = await previewModuleToken(this.#env, id);
-      if (!Number.isSafeInteger(revision)) {
-        throw pageErrors.create("page.invalid");
-      }
-      const frame = pageErrors.parse("page.invalid", previewShownSchema, shown);
-      return updateOf(
-        id,
-        await this.#prepared(id, revision),
-        frame,
-        moduleToken
-      );
-    });
   }
 
   /**

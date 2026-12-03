@@ -318,6 +318,36 @@ describe("platform names", () => {
     });
   });
 
+  it("refuse a gateway that sends mail from anyone but its stage's one sender", () => {
+    const sending = (production: string[], staging: string[]) =>
+      JSON.stringify({
+        ...JSON.parse(gateway()),
+        send_email: [{ name: "MAIL", allowed_sender_addresses: production }],
+        env: {
+          staging: {
+            name: "grasp-connect-gateway-staging",
+            vars: { STAGE: "staging" },
+            send_email: [{ name: "MAIL", allowed_sender_addresses: staging }],
+          },
+        },
+      });
+    const production = "onboarding@mail.joingrasp.app";
+    const staging = "onboarding@mail.staging.joingrasp.app";
+    expect({
+      own: platformNameErrors(gatewayFile, sending([production], [staging])),
+      swapped: platformNameErrors(
+        gatewayFile,
+        sending([staging], [production])
+      ),
+    }).toStrictEqual({
+      own: [],
+      swapped: [
+        `${gatewayFile}: the senders of MAIL is ["${staging}"], not ["${production}"].`,
+        `${gatewayFile} (env staging): the senders of MAIL is ["${production}"], not ["${staging}"].`,
+      ],
+    });
+  });
+
   it("refuse a staging secret under production's name in the store, and a production one under staging's", () => {
     expect({
       own: platformNameErrors(

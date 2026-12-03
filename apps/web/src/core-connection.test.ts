@@ -15,6 +15,7 @@ import {
 
 import { activeChat, setActiveChat } from "./chat/active-chat.ts";
 import { slotOf } from "./chat/chat-subject.ts";
+import { reconnectQuietMs } from "./chat/reconnecting.ts";
 import {
   CoreConnection,
   frameReadMs,
@@ -569,6 +570,26 @@ describe("the tab's one connection to core", () => {
       "checking",
       "reachable",
     ]);
+  });
+
+  it("connects again by itself when core's end of an idle connection is cut, back before the chat would say it is reconnecting, and the next call answers there", async () => {
+    const { core, opened, ended } = tab([one, one]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    const seen: string[] = [];
+    core.watchReach(() => {
+      seen.push(core.reach);
+    });
+
+    opened[0]?.break();
+    await vi.advanceTimersByTimeAsync(reconnectQuietMs - 1);
+
+    expect({ connections: opened.length, seen, ended }).toStrictEqual({
+      connections: 2,
+      seen: ["unreachable", "checking", "reachable"],
+      ended: [],
+    });
+    await expect(core.session()).resolves.toBe(opened[1]?.session);
   });
 
   it("finds a connection that died without saying so within seconds while something depends on it, and asks nothing once nothing does", async () => {

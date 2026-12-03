@@ -27,7 +27,10 @@
 //   the end, so no glide is longer than a view.
 // - With reduced motion it stands at the end at once, as T3 Code follows without animation then.
 // - Away from the end, what the reader looks at stays put while rows above it change size: the
-//   first row in view is held where it was, before the frame is drawn.
+//   first row in view is held where it was, before the frame is drawn, and stays the one held
+//   until something else scrolls the log (not when the hold's own scroll comes back as a scroll
+//   event): a row just drawn above, still at the browser's guess of its size, is never taken for
+//   it.
 //
 // Every scroll, resize and command only asks for the next frame; that frame reads the scroller
 // once and writes it at most once.
@@ -171,8 +174,18 @@ interface Pinned {
 }
 
 /**
+ * Whether `row` may be the one held: drawn (a hidden row is not), and not one that stands beside
+ * what is read (MessageScroller's `aside`: a day line, a way to earlier messages), which rows drawn
+ * in under it leave where it was.
+ */
+const holdable = (row: Element | undefined): boolean =>
+  row !== undefined &&
+  row.getClientRects().length > 0 &&
+  !(row instanceof HTMLElement && row.dataset.aside !== undefined);
+
+/**
  * The first row in view, and where it starts. Found by halving: a few rows read whatever the
- * length; rows not drawn (hidden) are stepped over.
+ * length; rows not drawn (hidden), and rows beside what is read (`holdable`), are stepped over.
  */
 const firstInView = (element: HTMLElement): Pinned | undefined => {
   let rows = element.children;
@@ -186,7 +199,7 @@ const firstInView = (element: HTMLElement): Pinned | undefined => {
   while (low <= high) {
     const middle = Math.floor((low + high) / 2);
     let probe = middle;
-    while (probe <= high && rows[probe]?.getClientRects().length === 0) {
+    while (probe <= high && !holdable(rows[probe])) {
       probe += 1;
     }
     const row = rows[probe];
@@ -225,6 +238,11 @@ export const createStickToBottom = ({
   let asked = false;
   // While reading back: the first row in view and where it stood, kept there as rows above change.
   let pinned: Pinned | undefined;
+  // Where the follower's own hold last left the scroll: until something else scrolls it from
+  // there, the row it held is still the reader's. Noting the first row in view afresh right after
+  // a hold took a row just drawn above, still at its estimated size, and its measuring then moved
+  // the reader.
+  let held: number | undefined;
   // Released, whether the reader has left the end since: only coming back to it follows again, so
   // a key up pressed at the end does not follow again on its first step.
   let left = false;
@@ -251,6 +269,22 @@ export const createStickToBottom = ({
 
   const pin = (element: HTMLElement) => {
     pinned = firstInView(element);
+    held = undefined;
+  };
+
+  /**
+   * The row in view noted afresh, unless the scroll stands where the follower's own hold left it
+   * and the row it held is still in the log.
+   */
+  const note = (element: HTMLElement) => {
+    const kept =
+      held !== undefined &&
+      Math.abs(element.scrollTop - held) < 1 &&
+      pinned !== undefined &&
+      element.contains(pinned.row);
+    if (!kept) {
+      pin(element);
+    }
   };
 
   /**
@@ -269,6 +303,7 @@ export const createStickToBottom = ({
       return false;
     }
     element.scrollTop += moved;
+    held = element.scrollTop;
     return true;
   };
 
@@ -308,7 +343,7 @@ export const createStickToBottom = ({
         // A row above that changed size since it was noted is undone first (its resize may not
         // have been reported yet); else the row now first in view is noted.
         if (!hold(element)) {
-          pin(element);
+          note(element);
         }
       }
       return;
@@ -372,7 +407,7 @@ export const createStickToBottom = ({
         if (!state.following) {
           left ||= endOf(element) - element.scrollTop > threshold;
           if (!hold(element)) {
-            pin(element);
+            note(element);
           }
         } else if (reduced?.matches === true) {
           atEnd(element);
@@ -394,6 +429,15 @@ export const createStickToBottom = ({
       // back to the end while the log is changing, and once it has settled, a scroll that lands
       // away from the end came from elsewhere and lets go.
       const scrolled = () => {
+        // Reading back, a scroll that is not the follower's own hold (the reader's, a page's own
+        // jump to a row, the browser's) puts the reader on another row: noted now, before a size
+        // change has the row noted before held again, which undid a jump to a row above it.
+        if (
+          !state.following &&
+          (held === undefined || Math.abs(element.scrollTop - held) >= 1)
+        ) {
+          pin(element);
+        }
         if (
           state.following &&
           frame === 0 &&

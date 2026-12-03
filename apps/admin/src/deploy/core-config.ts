@@ -1,7 +1,7 @@
 /**
  * The deployment config every deploy derives for a client's core:
- * `SIGN_IN`, from the client's record, `MAIL_FROM`, Grasp's onboarding
- * sender at the client's sending domain (`onboardingSender`), and
+ * `SIGN_IN`, from the client's record, `MAIL_FROM`, the stage's one mail
+ * sender (@grasp-os/shared/names, `platformMailSender`), and
  * `RUNTIME_PROFILE`, `cloudflare`: every client runs on Cloudflare, which
  * enforces Code Mode's CPU limit, so its run records say so (core's
  * src/code-mode.ts). Derived on every deploy, so each one keeps them. And
@@ -18,11 +18,8 @@ import {
   signInConfigSchema,
   unreachableAdmins,
 } from "@grasp-os/shared/deployment-config";
-import type {
-  MailFrom,
-  SignInConfig,
-} from "@grasp-os/shared/deployment-config";
-import { clientDomain } from "@grasp-os/shared/names";
+import type { SignInConfig } from "@grasp-os/shared/deployment-config";
+import { clientDomain, platformMailSender } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
 
@@ -34,30 +31,6 @@ import { DeployError } from "./errors.ts";
  * can't make its run records claim otherwise.
  */
 export const clientRuntimeProfile = "cloudflare";
-
-/**
- * The client's sending domain: `mail.<id>.<domain>`, a zone of its own in
- * the client's account, below the client's hostname (`<id>.<domain>`)
- * rather than at it, so delegating it never takes the hostname the router
- * serves away from the router (src/hosting/operation.ts ensures it).
- */
-export const clientMailDomain = (clientId: string, domain: string): string =>
-  `mail.${clientId}.${domain}`;
-
-/**
- * Who a client's onboarding mail is from: Grasp's onboarding sender at
- * the client's sending domain, by the product's name. Core's `MAIL_FROM`,
- * which is also where replies go unless a mail names another address, and
- * the only address the `EMAIL` binding may send from
- * (`allowed_sender_addresses`, src/deploy/upload.ts).
- */
-export const onboardingSender = (
-  clientId: string,
-  domain: string
-): MailFrom => ({
-  name: "Grasp",
-  address: `onboarding@${clientMailDomain(clientId, domain)}`,
-});
 
 /**
  * Grasp's multi-tenant OAuth apps' client ids (not secret: their secrets
@@ -244,6 +217,8 @@ export const missingSignInApp = (
 /** What a client's derived core config is made from. */
 export interface CoreConfigInputs {
   clientId: string;
+  /** The stage it runs in, whose one mail sender its mail is from. */
+  stage: Stage;
   /** Its record's sign-in, JSON; null when it has none. */
   signIn: string | null;
   /** The domain clients are served under. */
@@ -270,7 +245,7 @@ export interface CoreConfigInputs {
 
 /**
  * The deployment config vars a deploy derives for a client's core:
- * `RUNTIME_PROFILE`, `CLIENT_ID` and `MAIL_FROM` (`onboardingSender`)
+ * `RUNTIME_PROFILE`, `CLIENT_ID` and `MAIL_FROM` (`platformMailSender`)
  * always, `SIGN_IN` when its record has sign-in, `ONBOARDING_START` when
  * its record names the onboarding it starts with (core reads it once, as
  * its onboarding is first kept), `ONBOARDING_CLOSED_FROM` when it was
@@ -279,6 +254,7 @@ export interface CoreConfigInputs {
  */
 export const derivedCoreConfig = ({
   clientId,
+  stage,
   signIn,
   domain,
   apps,
@@ -290,7 +266,7 @@ export const derivedCoreConfig = ({
   return {
     RUNTIME_PROFILE: clientRuntimeProfile,
     CLIENT_ID: clientId,
-    MAIL_FROM: onboardingSender(clientId, domain),
+    MAIL_FROM: platformMailSender(stage),
     ...(config === undefined ? {} : { SIGN_IN: config }),
     ...(startingFlow === null ? {} : { ONBOARDING_START: startingFlow }),
     ...(closedFrom === null

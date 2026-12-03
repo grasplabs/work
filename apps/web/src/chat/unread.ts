@@ -359,11 +359,14 @@ export const opensAtNewLine = ({
 
 /**
  * Whether `row` is drawn, not skipped while out of view
- * (`content-visibility: auto`): undefined for a row with nothing in it, or
- * where the browser can't say.
+ * (`content-visibility: auto`): undefined for a row with nothing in it,
+ * one laid out always (MessageScrollerItem's `aside`: a day line), which
+ * says nothing of what the browser drew, or where the browser can't say.
  */
-const drawn = (row: Element | null | undefined): boolean | undefined =>
-  row?.firstElementChild?.checkVisibility({ contentVisibilityAuto: true });
+const drawn = (row: HTMLElement | undefined): boolean | undefined =>
+  row?.dataset.aside === undefined
+    ? row?.firstElementChild?.checkVisibility({ contentVisibilityAuto: true })
+    : undefined;
 
 /**
  * Opens the thread `logId` (its MessageScrollerViewport) at its New line,

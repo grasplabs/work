@@ -386,6 +386,7 @@ const fromAnotherHost = (error: unknown): unknown =>
         ...error.details,
         code: "unavailable",
         notPerformed: error.notPerformed,
+        reason: error.reason,
       })
     : error;
 

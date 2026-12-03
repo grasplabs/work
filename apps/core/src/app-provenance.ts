@@ -75,6 +75,16 @@ import { inList } from "./db/d1.ts";
 const sourceId = (type: "connection" | "app" | "brain", id: string): string =>
   `${type}:${id}`;
 
+/**
+ * The connection an unresolved source (`AppSources.unresolved`) names,
+ * if it is one: a connection connect no longer knows. `null` for an App
+ * the walk couldn't place (`app:<id>`, `app:*`), which names none.
+ */
+export const unresolvedConnectionOf = (source: string): string | null => {
+  const prefix = sourceId("connection", "");
+  return source.startsWith(prefix) ? source.slice(prefix.length) : null;
+};
+
 /** A connection an App may have read, with its audience now if shared. */
 export type SourceConnection = ConnectionOwner & {
   /** Who may read it, for a shared one; nobody for a personal one. */

@@ -164,9 +164,7 @@
   "services": [{ "binding": "ROUTER", "service": "grasp-router" }],
   // What provisioning and releases need from the account's Secrets Store
   // (src/deploy/context.ts): the deployer's token, with deploy permissions
-  // only, on every hosting destination's account (Zone and Email Sending
-  // edit among them: provisioning makes the client's sending domain,
-  // src/cloudflare/email-sending.ts); the keys each client's own secrets
+  // only, on every hosting destination's account; the keys each client's own secrets
   // are derived from; and the secrets every client shares. Deploy platform
   // copies every one of them in from the stage's 1Password Environment
   // (scripts/store-secrets.ts). The store id is the account's own: `deploy` fills it in
