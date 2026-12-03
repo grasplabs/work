@@ -1,5 +1,5 @@
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 36dc6217df8018644e7bd5db8a5f1d6e6f29a564..393b8f7c51838cbc49a6822afcc61d68c415aed8 100644
+index 36dc6217df8018644e7bd5db8a5f1d6e6f29a564..e830f99afb90d845f915f265c71bb99117366238 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -10,7 +10,7 @@ import { filterOutputFields } from "@better-auth/core/utils/db";
@@ -11,7 +11,7 @@ index 36dc6217df8018644e7bd5db8a5f1d6e6f29a564..393b8f7c51838cbc49a6822afcc61d68
  import { base64, base64Url } from "@better-auth/utils/base64";
  import { createHash } from "@better-auth/utils/hash";
  import { DOMParser } from "@xmldom/xmldom";
-@@ -573,12 +573,29 @@ async function fetchOIDCEndpointResponse(name, endpoint, init, isTrustedOrigin)
+@@ -573,12 +573,31 @@ async function fetchOIDCEndpointResponse(name, endpoint, init, isTrustedOrigin)
  function assertOIDCAuthorizedParty(payload, clientId) {
  	if (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp === void 0 || payload.azp !== void 0 && payload.azp !== clientId) throw new Error("OIDC ID token authorized party does not match the client");
  }
@@ -20,9 +20,11 @@ index 36dc6217df8018644e7bd5db8a5f1d6e6f29a564..393b8f7c51838cbc49a6822afcc61d68
 +// sign-in, so without it each sign-in fetched the IdP's keys again, within
 +// jose's 5 s, which also counts the time the isolate spends on other
 +// requests: a busy isolate refused sign-ins as `token_not_verified` though
-+// the IdP had answered. jose keeps a set for 10 minutes and fetches again
-+// for a key it doesn't know (rotation), each fetch through the endpoint
-+// checks below. The plugin takes no option for it (1.7.14 to 1.8.0-beta.12).
++// the IdP had answered. jose keeps a set for 10 minutes. For a key ID the
++// set doesn't hold (rotation) it fetches again, but only once 30 s have
++// passed since its last fetch: within those 30 s such a token is refused.
++// Each fetch goes through the endpoint checks below. The plugin takes no
++// option for it (1.7.14 to 1.8.0-beta.12).
 +const jwksCaches = /* @__PURE__ */ new Map();
  /**
  * Validate an OIDC ID token using the same endpoint fetch policy as the rest of
