@@ -113,7 +113,7 @@ export const addAll = action({
 
 An action isn't atomic: each mutation it runs commits on its own. When a change depends on what you read, read and write in one mutation instead.
 
-Each action a connection declares is a typed method of `ctx.connections.<alias>`: with `actions: ["send"]` you call `await ctx.connections.mail.send({ ... })`, and an action the connection doesn't declare isn't there. A name with `-` becomes camel case (`send-mail` is `sendMail`). An HTTP connection has `fetch(path, init)` instead, answered as a `Response`. The platform's functions sit under their namespace, such as `await ctx.grasp.statistics.read({ ... })`.
+Each action a connection declares is a typed method of `ctx.connections.<alias>`: with `actions: ["send"]` you call `await ctx.connections.mail.send({ ... })`, and an action the connection doesn't declare isn't there. A name with `-` becomes camel case (`send-mail` is `sendMail`). The platform's functions sit under their namespace, such as `await ctx.grasp.statistics.read({ ... })`.
 
 ## A connection's tools, from a chat
 

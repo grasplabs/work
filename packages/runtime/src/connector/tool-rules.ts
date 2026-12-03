@@ -1069,11 +1069,11 @@ interface Findings {
  * workflow's to the one its permission names. And `mail` and `resource`
  * come only from the manifests of the native connectors bundled in the
  * release: an MCP server's, a URL connection's or a Composio tool has no
- * resource argument (connect's mcp-connectors.ts, http-connections.ts),
- * and is classed by `classByRules`, which reads neither. `mail` is a
- * declaration, never checked against what the tool does: a native tool
- * that called a group's members its mailbox would pass, so a review of
- * the connector is what holds that. `declarationProblem` runs on every
+ * resource argument (connect's mcp-connectors.ts), and is classed by
+ * `classByRules`, which reads neither. `mail` is a declaration, never
+ * checked against what the tool does: a native tool that called a
+ * group's members its mailbox would pass, so a review of the connector is
+ * what holds that. `declarationProblem` runs on every
  * manifest it reads: before connectors written by clients exist
  * (GRA-1378), these exemptions must be decided by where a manifest came
  * from (bundled in the release), not by what it declares.

@@ -115,7 +115,6 @@ const areaCodes: [string, string][] = [
     "connection.own_auth_required": true,
     "connection.key_rejected": true,
     "connection.erase_pending": true,
-    "connection.http_origin_refused": true,
     "connection.tools_changed": true,
     "connection.no_tools": true,
     "connection.tool_not_read_only": true,
@@ -168,7 +167,6 @@ const areaCodes: [string, string][] = [
     "connect.never": true,
     "connect.app_reads_limited": true,
     "connect.resource_not_pointed": true,
-    "connect.http_refused": true,
     "connect.mailbox_not_pointed": true,
   }),
   ...personCodes(syncErrors, {

@@ -92,6 +92,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     text: msg`Dropped a held action nobody can confirm`,
   },
   { action: "connection.action", text: msg`Decided on a held action` },
+  {
+    action: "connection.http_removed",
+    text: msg`Removed the HTTP connections, which Grasp no longer has, with a release`,
+  },
   { action: "connection", text: msg`Changed a connection` },
   { action: "knowledge.search", text: msg`Searched knowledge` },
   { action: "knowledge.read", text: msg`Read a knowledge document` },

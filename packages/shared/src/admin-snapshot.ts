@@ -187,7 +187,10 @@ const setupReadSchema = z.object({
 
 /**
  * Who carries out a connection's actions: a native connector, Composio, or
- * connect sending an HTTP connection's requests (GRA-1478).
+ * a connector made from a URL. `http` is what a core of a release before
+ * HTTP connections were removed still reports for one, until it is
+ * updated: it goes in the release after every client's core runs a
+ * release without them.
  */
 const sourceSchema = z.enum(["native", "composio", "http", "connector"]);
 

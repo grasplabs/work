@@ -76,13 +76,11 @@ import {
   connectionTokens,
   connectionToolChoices,
   connectionTools,
-  httpConnections,
   oauthFlows,
   pendingActions,
 } from "./db/schema.ts";
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
-import { httpSummaries } from "./http-connections.ts";
 import { exchangeCode, maxAccountField } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
@@ -1094,12 +1092,10 @@ const stop = async (
   // whatever becomes of that deletion, and the clock retries it
   // (src/composio-connections.ts). An OAuth grant is revoked first, as ever.
   const composio = connection.serverKind === "composio";
-  // An HTTP connection's credential is the API's own: nothing to revoke
-  // at a provider, it is only deleted, below.
-  const http = connection.serverKind === "http";
   const cleanupId = crypto.randomUUID();
-  const revokeOutcome =
-    composio || http ? "nothing" : await revokeAtProvider(env, connection);
+  const revokeOutcome = composio
+    ? "nothing"
+    : await revokeAtProvider(env, connection);
   const revokedGrant = revokeOutcome === "revoked";
   const owed = revokeOutcome === "failed";
   // Recorded only by the disconnect that stops it, if two run at once.
@@ -1144,17 +1140,6 @@ const stop = async (
               "disconnected",
               sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
             ),
-          ]
-        : []),
-      // After the status: only a stopped connection's credential goes.
-      ...(http
-        ? [
-            db
-              .update(httpConnections)
-              .set({ sealed: null })
-              .where(
-                sql`${httpConnections.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
-              ),
           ]
         : []),
       // After the status: only a stopped connection's tokens go, and the
@@ -1850,19 +1835,13 @@ export const listConnections = async (
       )
     )
     .orderBy(desc(connections.createdAt));
-  const http = await httpSummaries(
-    env,
-    listed
-      .filter(({ row }) => row.serverKind === "http")
-      .map(({ row }) => row.id)
-  );
   return listed.map(({ row, connectorName }) => ({
     id: row.id,
     source: row.serverKind,
     provider: row.provider,
     ...(row.serverKind === "native" &&
       suiteRecord(row.provider) !== undefined && { suite: true }),
-    name: http.get(row.id)?.name ?? reachedName({ ...row, connectorName }),
+    name: reachedName({ ...row, connectorName }),
     scope: row.scope,
     status: row.status,
     ownerUserId: row.ownerUserId,
@@ -1877,7 +1856,6 @@ export const listConnections = async (
       readTools: readToolNames(row),
       toolResources: toolResourcesOf(row),
     }),
-    ...(http.has(row.id) && { http: http.get(row.id) }),
   }));
 };
 

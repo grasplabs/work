@@ -83,10 +83,8 @@ export const checkResourceScope = (
 /**
  * Whether a tool's error result means the call did nothing at all
  * (`notPerformedMetaKey`), so its idempotency key is free again. Only a
- * native connector, or connect's own HTTP requests (which
- * say so only of a request they never sent), is taken at its word: a
- * remote server's tool that acted and then said it hadn't would have its
- * side effect run twice.
+ * native connector is taken at its word: a remote server's tool that
+ * acted and then said it hadn't would have its side effect run twice.
  */
 export const didNothing = (kind: ServerKind, result: McpToolResult): boolean =>
   !isRemote(kind) && result.notPerformed;

@@ -48,22 +48,44 @@ export const servers = new Map<
   (request: Request) => Response | Promise<Response>
 >();
 
-/** What each name resolves to (A records), as the fake DNS answers. */
-export const dns = new Map<string, string[]>();
+/**
+ * What the fake DNS answers for one record type: its addresses, a 503 of
+ * the resolver itself, or SERVFAIL (DNS status 2).
+ */
+type Records = string[] | "unavailable" | "servfail";
+
+/**
+ * What each name resolves to, as the fake DNS answers: its A records
+ * alone, with no AAAA, or each type's answer.
+ */
+export const dns = new Map<string, string[] | { A: Records; AAAA: Records }>();
 
 /** Every request that left connect but the DNS lookups, as sent. */
 export const sent: { url: string; headers: Record<string, string> }[] = [];
 
+/** The DNS resolver's JSON answer for `url`'s name and type. */
 const resolve = (url: URL): Response => {
   const name = url.searchParams.get("name") ?? "";
-  const type = url.searchParams.get("type") === "AAAA" ? 28 : 1;
-  const addresses = type === 1 ? dns.get(name) : [];
-  if (addresses === undefined) {
+  const type = url.searchParams.get("type") === "AAAA" ? "AAAA" : "A";
+  const all = dns.get(name);
+  if (all === undefined) {
     return Response.json({ Status: 3 });
+  }
+  const records = Array.isArray(all) ? { A: all, AAAA: [] }[type] : all[type];
+  if (records === "unavailable") {
+    return new Response("unavailable", { status: 503 });
+  }
+  if (records === "servfail") {
+    return Response.json({ Status: 2 });
   }
   return Response.json({
     Status: 0,
-    Answer: addresses.map((data) => ({ name, type, TTL: 60, data })),
+    Answer: records.map((data) => ({
+      name,
+      type: type === "A" ? 1 : 28,
+      TTL: 60,
+      data,
+    })),
   });
 };
 

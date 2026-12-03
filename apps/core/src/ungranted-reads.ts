@@ -123,9 +123,8 @@ export const ungrantedConnection = async (
     sharedFor(env, authority.onBehalfOf),
     offeredToChat(env, { personId: authority.onBehalfOf }),
   ]);
-  // Only one `list()` names: never an outside API or a connection whose
-  // entry is hidden, though its ID is known, also as a held write is
-  // confirmed.
+  // Only one `list()` names: never a connection whose entry is hidden,
+  // though its ID is known, also as a held write is confirmed.
   if (
     authority.subject.type !== "agent" ||
     owner === undefined ||

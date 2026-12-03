@@ -29,6 +29,7 @@ import {
   throttleGraph,
   withOutput,
 } from "./resource-connectors-harness.ts";
+import { connectDb } from "./test-env.ts";
 
 // An App's connector resources reach an outside system only through
 // connect, under a binding an admin approved and the App's own connection
@@ -144,12 +145,36 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     const shared = listed.find((connection) => connection.scope === "shared");
     await mailer.admin.api.connections.disconnect(shared?.id ?? "");
     const disconnected = await call(mailer, "mail.inbox", {});
+    // Nor does one connect deleted, as a release deletes every connection
+    // of a kind it removes, its App's binding and grant kept as they were.
+    const other = await mailerApp();
+    const children = [
+      "connection_tool_choices",
+      "connection_tools",
+      "connection_tokens",
+      "sync_picks",
+      "token_revocations",
+      "given_up_revocations",
+    ];
+    await connectDb().batch([
+      ...children.map((table) =>
+        connectDb()
+          .prepare(`DELETE FROM ${table} WHERE connection_id = ?`)
+          .bind(other.connectionId)
+      ),
+      connectDb()
+        .prepare("DELETE FROM connections WHERE id = ?")
+        .bind(other.connectionId),
+    ]);
+    const deleted = await call(other, "mail.inbox", {});
     expect({
       reshaped: outcomeOf(reshaped),
       disconnected: outcomeOf(disconnected),
+      deleted: outcomeOf(deleted),
     }).toStrictEqual({
       reshaped: { failed: "permission.unavailable" },
       disconnected: { failed: "permission.unavailable" },
+      deleted: { failed: "permission.unavailable" },
     });
   });
 

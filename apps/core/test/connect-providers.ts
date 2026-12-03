@@ -19,12 +19,6 @@ import sampleKeyFixtures from "../../connect/test/fixtures/sample-key/fixtures.j
 import { graphEventsFake } from "../../connect/test/graph-events-fake.ts";
 import { npmRegistryFake } from "../../connect/test/npm-registry-fake.ts";
 import { osvFake } from "../../connect/test/osv-fake.ts";
-import {
-  outsideApiFake,
-  outsideApiInsideOrigin,
-  outsideApiOrigin,
-  outsideApiSlowMs,
-} from "../../connect/test/outside-api-fake.ts";
 import { acmeTenant, clients } from "../../connect/test/provider-config.ts";
 import { aiProvidersFake, unplannedHeader } from "./ai-providers-fake.ts";
 import { botConnectorFake } from "./bot-connector-fake.ts";
@@ -367,13 +361,6 @@ export const webhookReceiverOrigin = "https://hooks.acme-receiver.test";
 export const webhookReceivedUrl = "https://webhook-control.test/received";
 
 /**
- * Where tests read what reached the outside API an admin approves as an
- * HTTP connection (connect's test/outside-api-fake.ts), in order: each
- * request's URL, method, headers and body.
- */
-export const httpApiReceivedUrl = "https://http-api-control.test/received";
-
-/**
  * Where tests remove the bot from a conversation, as uninstalling its app
  * does: POST `{ conversation }`; the Bot Connector refuses its posts there
  * with 403 from then on.
@@ -659,12 +646,6 @@ const webhookAnswer = async (request, url) => {
   }
   return new Response(null, { status: 200 });
 };
-/** The outside API, and the DNS answers for its names. */
-const outsideApi = (${outsideApiFake.toString()})(${JSON.stringify({
-  origin: outsideApiOrigin,
-  insideOrigin: outsideApiInsideOrigin,
-  slowMs: outsideApiSlowMs,
-})});
 const slackCalls = [];
 /** Slack's Web API, as far as the door's adapter calls it. */
 const slackAnswer = async (request, url) => {
@@ -1076,13 +1057,7 @@ const handler = {
     }
     if (url.hostname === "cloudflare-dns.com") {
       // Any other name doesn't exist (NXDOMAIN).
-      return outsideApi.dns(url) ?? Response.json({ Status: 3 });
-    }
-    if (url.origin === ${JSON.stringify(outsideApiOrigin)}) {
-      return await outsideApi.answer(request, url);
-    }
-    if (url.href === ${JSON.stringify(httpApiReceivedUrl)}) {
-      return Response.json(outsideApi.calls);
+      return Response.json({ Status: 3 });
     }
     if (url.origin === ${JSON.stringify(webhookReceiverOrigin)}) {
       return await webhookAnswer(request, url);

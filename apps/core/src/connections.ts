@@ -67,7 +67,6 @@ import type {
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import type { CodedError } from "@grasp-os/shared/errors";
-import { httpConnectionSchema } from "@grasp-os/shared/http-connections";
 import { identifierMaxLength } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -540,12 +539,9 @@ export const offeredAmong = async (
   status: "active" | "needs_reauth" = "active"
 ): Promise<ConnectionSummary[]> => {
   const hidden = await hiddenEntries(env);
-  // An HTTP connection is Apps' and workflows' alone: a chat's agent
-  // never asks for one (tool-classes.ts).
   return listed.filter(
     (connection) =>
       connection.status === status &&
-      connection.source !== "http" &&
       !hidden.has(entryKey(connection.source, connection.provider))
   );
 };
@@ -914,24 +910,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       ownerIsMember:
         each.ownerUserId !== null && memberIds.has(each.ownerUserId),
     }));
-  }
-
-  /**
-   * Approves an HTTP connection, as the signed-in person: connect checks
-   * the rest (the role, the origin and where it leads), keeps the
-   * credential sealed, and audits it (GRA-1478).
-   */
-  async createHttp(connection: unknown): Promise<{ connectionId: string }> {
-    const person = await this.#person();
-    // Read here to name what is wrong; connect reads it again.
-    const parsed = httpConnectionSchema.safeParse(connection);
-    if (!parsed.success) {
-      throw connectionErrors.create("connection.invalid");
-    }
-    return await this.#env.CONNECT.createHttpConnection({
-      person,
-      connection: parsed.data,
-    });
   }
 
   /**
