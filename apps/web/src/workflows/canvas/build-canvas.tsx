@@ -96,6 +96,7 @@ import {
   RunSummary,
   fadedOf,
   lineOf,
+  tubeLines,
   runStyleOf,
   useRunClock,
 } from "./run-motion.tsx";
@@ -602,6 +603,48 @@ const startsOf = (board: Board): Map<string, number> => {
   return starts;
 };
 
+// The round of a tube's turns, where it leaves one column for another.
+const FILLET = 20;
+
+/**
+ * From a card's foot down into another's top as one tube: down, across with
+ * rounded turns, and down again, so lanes leaving one card or meeting at one
+ * share their run like a T. Any other sides keep the curve. Returns its path
+ * and where its name sits, or null for the curve.
+ */
+const tubeOf = (
+  a: Point,
+  from: Side,
+  b: Point,
+  to: Side | null
+): { d: string; name: Point } | null => {
+  if (from !== "bottom" || to !== "top" || b[1] <= a[1]) {
+    return null;
+  }
+  const [x1, y1] = a;
+  const [x2, y2] = b;
+  if (x1 === x2) {
+    return {
+      d: `M ${String(x1)} ${String(y1)} V ${String(y2)}`,
+      name: [x1, y1 + NAME_AT],
+    };
+  }
+  const mid = (y1 + y2) / 2;
+  const r = Math.min(FILLET, Math.abs(x2 - x1) / 2, (y2 - y1) / 2);
+  const way = Math.sign(x2 - x1);
+  return {
+    d: [
+      `M ${String(x1)} ${String(y1)}`,
+      `V ${String(mid - r)}`,
+      `Q ${String(x1)} ${String(mid)} ${String(x1 + way * r)} ${String(mid)}`,
+      `H ${String(x2 - way * r)}`,
+      `Q ${String(x2)} ${String(mid)} ${String(x2)} ${String(mid + r)}`,
+      `V ${String(y2)}`,
+    ].join(" "),
+    name: [(x1 + x2) / 2, mid],
+  };
+};
+
 /** A line drawn on the board: its path and where it begins, for its name. */
 interface Drawn {
   link: Link;
@@ -610,8 +653,8 @@ interface Drawn {
   name: Point;
 }
 
-/** Every line's path on `board`. */
-const drawnOf = (board: Board): Drawn[] => {
+/** Every line's path on `board`, as tubes where `tubes` asks and the sides allow. */
+const drawnOf = (board: Board, tubes: boolean): Drawn[] => {
   const starts = startsOf(board);
   return board.links.flatMap((link) => {
     const from = cardOf(board, link.from);
@@ -622,6 +665,10 @@ const drawnOf = (board: Board): Drawn[] => {
     const along = starts.get(link.id) ?? 0;
     const start = sidePoint(from, link.fromSide, along);
     const end = sidePoint(to, link.toSide);
+    const tube = tubes ? tubeOf(start, link.fromSide, end, link.toSide) : null;
+    if (tube !== null) {
+      return [{ link, ...tube }];
+    }
     return [
       {
         link,
@@ -1298,7 +1345,7 @@ export const BuildCanvas = () => {
   const { viewOf, noteOf } = useCardWords(drawing, board, view);
   // What is drawn: the board with a carried card where the pointer holds it.
   const shown = shownOf(board, hold);
-  const drawn = drawnOf(shown);
+  const drawn = drawnOf(shown, tubeLines.has(treatment));
   const rooms = roomsOf(shown);
   const bottom = Math.max(...shown.cards.map((card) => card.y + CARD_H));
   const tail = tailOf(board);

@@ -34,12 +34,19 @@ import type { CardState, RunScript } from "./run-script.ts";
 // 4, rail: the line becomes a pale rail that a thin green core fills,
 //    like progress;
 // 5, ports: the line keeps its tone; only the ports at both its ends light
-//    up, and the cards do the talking.
+//    up, and the cards do the talking;
+// 6 and 7, tube: every line is drawn as a tube with rounded turns, lanes
+//    sharing their run like a T; the path that has run turns a solid bright
+//    tone (6 blue, 7 mint) behind an open ring where it leaves its card,
+//    and a near-white light passes through it once as it runs.
 // Nothing loops. Under reduced motion nothing travels: states change in place.
 
-export type RunLine = 1 | 2 | 3 | 4 | 5;
+export type RunLine = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
-const LINES: RunLine[] = [1, 2, 3, 4, 5];
+const LINES: RunLine[] = [1, 2, 3, 4, 5, 6, 7];
+
+/** The treatments that draw every line as a tube with rounded turns. */
+export const tubeLines = new Set<RunLine>([6, 7]);
 
 /** The line treatment a run takes, from the page's address (?line=1..5), the tint unless asked. */
 export const lineOf = (search: string): RunLine =>
@@ -53,6 +60,10 @@ const BEAM = 0.18;
 // The dots that ride a line, and the share of the line between them.
 const DOTS = 3;
 const DOT_GAP = 0.06;
+// The light that passes through a tube, as a share of its line.
+const LIGHT = 0.14;
+// An open ring's radius, where a tube leaves its card.
+const RING = 9;
 // How long a run's last state stays before the summary.
 const SETTLE = 400;
 
@@ -192,6 +203,38 @@ const styles = stylex.create({
     strokeWidth: 1.5,
   },
   // 5: a port lit at a line's end.
+  // 6 and 7: the solid tube, its open ring, and the light through it.
+  tubeBlue: {
+    stroke: `oklch(from ${colors.info} 0.66 0.17 h)`,
+    strokeWidth: 3.5,
+  },
+  tubeMint: {
+    stroke: colors.mint,
+    strokeWidth: 3.5,
+  },
+  ringBlue: {
+    fill: colors.card,
+    stroke: `oklch(from ${colors.info} 0.66 0.17 h)`,
+    strokeWidth: 3.5,
+  },
+  ringMint: {
+    fill: colors.card,
+    stroke: colors.mint,
+    strokeWidth: 3.5,
+  },
+  light: {
+    stroke: `color-mix(in oklab, ${colors.card} 85%, transparent)`,
+    strokeWidth: 1.75,
+    filter: `drop-shadow(0 0 2px ${colors.card})`,
+  },
+  ring: {
+    transformBox: "fill-box",
+    transformOrigin: "center",
+    animationName: { default: portOn, [media.reducedMotion]: "none" },
+    animationDuration: "300ms",
+    animationTimingFunction: motion.easeOut,
+    animationFillMode: "both",
+  },
   // A halo round the card's own port, which sits over it.
   port: {
     fill: `color-mix(in oklab, ${colors.mint} 45%, transparent)`,
@@ -428,12 +471,56 @@ const PortsLine = ({ d, share }: { d: string; share: number }) => {
   );
 };
 
+/** 6 and 7: the tube fills solid as a near-white light passes through it, from an open ring at its start. */
+const TubeLine = ({
+  d,
+  share,
+  mint,
+}: {
+  d: string;
+  share: number;
+  mint: boolean;
+}) => {
+  const to = drawnTo(share);
+  const [start] = endsOf(d);
+  return (
+    <>
+      <Reveal d={d} style={mint ? styles.tubeMint : styles.tubeBlue} to={to} />
+      {share < 1 ? (
+        <Stretch
+          at={to}
+          d={d}
+          long={Math.min(LIGHT, to)}
+          style={styles.light}
+        />
+      ) : null}
+      <circle
+        cx={start[0]}
+        // Just under the card's foot, the tube leaving from its ring.
+        cy={start[1] + RING}
+        r={RING}
+        {...stylex.props(mint ? styles.ringMint : styles.ringBlue, styles.ring)}
+      />
+    </>
+  );
+};
+
+const TubeBlue = ({ d, share }: { d: string; share: number }) => (
+  <TubeLine d={d} mint={false} share={share} />
+);
+
+const TubeMint = ({ d, share }: { d: string; share: number }) => (
+  <TubeLine d={d} mint share={share} />
+);
+
 const LINE_PARTS = {
   1: TintLine,
   2: GlassLine,
   3: DotsLine,
   4: RailLine,
   5: PortsLine,
+  6: TubeBlue,
+  7: TubeMint,
 };
 
 /** The run drawn over the lines it has reached, in treatment `line`. */
