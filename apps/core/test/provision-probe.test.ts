@@ -149,6 +149,30 @@ const down = <T extends object>(binding: T, reason: string): T =>
     },
   });
 
+/**
+ * `loader`, counting the isolates it starts: the Loader asks for an
+ * isolate's code only when it starts one, and `load` always does.
+ */
+const countingStarts = (
+  loader: WorkerLoader
+): { loader: WorkerLoader; started: () => number } => {
+  let starts = 0;
+  return {
+    loader: {
+      get: (name, getCode) =>
+        loader.get(name, async () => {
+          starts += 1;
+          return await getCode();
+        }),
+      load: (code) => {
+        starts += 1;
+        return loader.load(code);
+      },
+    },
+    started: () => starts,
+  };
+};
+
 /** Clears core's clock's alarm, as anything that lost it would. */
 const disarm = async (): Promise<void> => {
   await runInDurableObject(clock(env), async (_, state) => {
@@ -350,6 +374,26 @@ describe("the console's provisioning probe", () => {
         (word) => text.includes(word)
       )
     ).toStrictEqual([]);
+  });
+
+  it("starts a fresh sandbox isolate for every probe, as only a cold start proves it loads code", async () => {
+    const { loader, started } = countingStarts(env.LOADER);
+    const coreEnv: Env = { ...deployed, LOADER: loader };
+
+    // One after the other, so the second could reach the first's isolate.
+    const first = await probe(coreEnv);
+    const second = await probe(coreEnv);
+    const answers = await Promise.all(
+      [first, second].map(
+        async (response) =>
+          provisionProbeSchema.parse(await response.json()).bindings.LOADER
+      )
+    );
+
+    expect({ answers, started: started() }).toStrictEqual({
+      answers: [true, true],
+      started: 2,
+    });
   });
 
   it("says the model files bucket failed while it lacks a file of the model core runs", async () => {

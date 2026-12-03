@@ -175,7 +175,8 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       JSON.stringify({
         reference: { name: "mail.inbox", kind: "action" },
         args: {},
-      })
+      }),
+      "workflow"
     );
     const permissions = await mailer.admin.api.permissions.list();
     const connection = permissions.find(({ id }) => id === mailer.permission);

@@ -23,7 +23,14 @@
   // Which stage this Worker serves (@grasp-os/shared/names): production
   // here, staging in `env.staging`, which repeats every binding under its
   // staging name, as wrangler inherits none of them.
-  "vars": { "STAGE": "production" },
+  // GOOGLE_CLIENT_ID and ENTRA_CLIENT_ID are Grasp's Google and Entra apps,
+  // which the sign-in broker (src/sign-in-broker.ts) alone signs in with
+  // for every deployment of the stage, as the admin names them too.
+  "vars": {
+    "STAGE": "production",
+    "GOOGLE_CLIENT_ID": "740037143590-b2d0cpupcj0t800rth3ekr6g310unatv.apps.googleusercontent.com",
+    "ENTRA_CLIENT_ID": "01228906-bd5b-488e-b7c1-720f4dc12dc2",
+  },
   "observability": {
     "enabled": true,
     "redact_query_string": true,
@@ -49,14 +56,34 @@
   "dispatch_namespaces": [
     { "binding": "DISPATCHER", "namespace": "grasp-clients" },
   ],
-  // The key every client's router secret is derived from. The store id is
-  // the account's own: `deploy` fills it in (scripts/wrangler-deploy.ts), so
-  // this placeholder only reaches local runs and tests.
+  // ROUTER_KEY: the key every client's router secret is derived from. The
+  // rest are the sign-in broker's: Grasp's Google and Entra apps' secrets,
+  // which no deployment holds, and the keys it signs ID tokens and seals
+  // its flows and codes with (RELAY_SIGNING_KEY, a JSON Web Key Set of
+  // P-256 private keys, made and rotated with scripts/relay-signing-key.ts),
+  // which nothing else holds. The store id is the account's own: `deploy`
+  // fills it in (scripts/wrangler-deploy.ts), so this placeholder only
+  // reaches local runs and tests.
   "secrets_store_secrets": [
     {
       "binding": "ROUTER_KEY",
       "store_id": "account-secrets-store",
       "secret_name": "ROUTER_KEY",
+    },
+    {
+      "binding": "GOOGLE_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_CLIENT_SECRET",
+    },
+    {
+      "binding": "ENTRA_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "ENTRA_CLIENT_SECRET",
+    },
+    {
+      "binding": "RELAY_SIGNING_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "RELAY_SIGNING_KEY",
     },
   ],
   // Requests to core's sign-in routes (/api/auth/*), per hostname and
@@ -132,6 +159,8 @@
       ],
       "vars": {
         "STAGE": "staging",
+        "GOOGLE_CLIENT_ID": "740037143590-9sb4tsn4di5lqvq5vc1ldtr2kgmm16p2.apps.googleusercontent.com",
+        "ENTRA_CLIENT_ID": "01228906-bd5b-488e-b7c1-720f4dc12dc2",
       },
       "ratelimits": [
         {
@@ -192,6 +221,21 @@
           "binding": "ROUTER_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "ROUTER_KEY_STAGING",
+        },
+        {
+          "binding": "GOOGLE_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "ENTRA_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "ENTRA_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "RELAY_SIGNING_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "RELAY_SIGNING_KEY_STAGING",
         },
       ],
     },

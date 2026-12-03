@@ -59,7 +59,8 @@ describe("a workflow reference's run list", { timeout: 120_000 }, () => {
       JSON.stringify({
         reference: { name: "requests.kickOff", kind: "action" },
         args: { who: "Ada" },
-      })
+      }),
+      "workflow"
     );
     if (!kicked.ok) {
       throw new Error(kicked.error.code);
@@ -87,7 +88,8 @@ describe("a workflow reference's run list", { timeout: 120_000 }, () => {
         env,
         bob,
         app,
-        JSON.stringify({ reference: runs, args: { pagination: {} } })
+        JSON.stringify({ reference: runs, args: { pagination: {} } }),
+        "workflow"
       );
       const items = result.ok
         ? z
@@ -191,7 +193,8 @@ describe("a workflow reference's run history", { timeout: 180_000 }, () => {
         JSON.stringify({
           reference: { name: "requests.kickOff", kind: "action" },
           args: { who: name },
-        })
+        }),
+        "workflow"
       );
       if (!result.ok) {
         throw new Error(result.error.code);
@@ -228,7 +231,8 @@ describe("a workflow reference's run history", { timeout: 180_000 }, () => {
         env,
         who,
         app,
-        JSON.stringify({ reference: history, args: input })
+        JSON.stringify({ reference: history, args: input }),
+        "workflow"
       );
       return result;
     };
@@ -427,7 +431,8 @@ describe("a workflow reference's run history", { timeout: 180_000 }, () => {
         env,
         bob,
         app,
-        JSON.stringify({ reference: nextHistory, args: input })
+        JSON.stringify({ reference: nextHistory, args: input }),
+        "workflow"
       );
       return answer.result;
     };
@@ -500,7 +505,8 @@ describe("a workflow reference's run history", { timeout: 180_000 }, () => {
       JSON.stringify({
         reference: { name: "requests.kickOff", kind: "action" },
         args: { who: "Bob" },
-      })
+      }),
+      "workflow"
     );
     if (!result.ok) {
       throw new Error(result.error.code);
@@ -514,7 +520,8 @@ describe("a workflow reference's run history", { timeout: 180_000 }, () => {
       JSON.stringify({
         reference: queryReference(release, "followUp", "history"),
         args: { runId, pagination: {} },
-      })
+      }),
+      "workflow"
     );
     const { items } = historySchema.parse(read.ok ? read.value : read);
     const greetSteps = items.filter(
@@ -548,7 +555,8 @@ describe("a workflow reference's run history", { timeout: 180_000 }, () => {
       JSON.stringify({
         reference: { name: "requests.kickOff", kind: "action" },
         args: { who: "Bob" },
-      })
+      }),
+      "workflow"
     );
     const runId = started.result.ok
       ? z.object({ runId: z.string() }).parse(started.result.value).runId
@@ -566,7 +574,8 @@ describe("a workflow reference's run history", { timeout: 180_000 }, () => {
         env,
         bob,
         fixture.app,
-        JSON.stringify({ reference: history, args: input })
+        JSON.stringify({ reference: history, args: input }),
+        "workflow"
       );
       if (!result.ok) {
         throw new Error(`${result.error.code}: ${result.error.message}`);

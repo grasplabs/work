@@ -98,7 +98,8 @@ export const calledAs = async (
     env,
     by,
     app,
-    JSON.stringify({ reference: { name, kind }, args: input })
+    JSON.stringify({ reference: { name, kind }, args: input }),
+    "workflow"
   );
   return answered.result;
 };

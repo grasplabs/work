@@ -490,19 +490,19 @@ describe("the catalog", () => {
       {
         entry: "connector:linear",
         description: null,
-        group: "Other",
+        group: "Projects and tasks",
         auth: "managed",
       },
       {
         entry: "connector:notion",
         description: null,
-        group: "Other",
+        group: "Files and documents",
         auth: "managed",
       },
       {
         entry: "connector:sentry",
         description: null,
-        group: "Other",
+        group: "Developer tools",
         auth: "managed",
       },
       {
