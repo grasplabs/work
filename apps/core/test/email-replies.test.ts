@@ -418,7 +418,10 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
     // Each with Email Routing's own DMARC pass for acme.test, of the From
     // it judged: which one, the run can't tell, so only a message with one
     // From header holding one mailbox, the one the run gets, at that
-    // domain, keeps it. By subject, each case.
+    // domain, keeps it. A run gets that mailbox as RFC 5322's grammar
+    // reads it, never as a lenient reader would mend it: a message without
+    // one gives its run the envelope sender (`bounces@acme.test` unless
+    // given), which SPF vouches for. By subject, each case.
     const cases: Record<
       string,
       { from: string | null; headers?: string[]; envelopeFrom?: string }
@@ -442,7 +445,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       },
       severalMailboxes: { from: "boss@acme.test, ben@acme.test" },
       group: { from: "Team: boss@acme.test;" },
-      // No From postal-mime can read: the run gets the envelope sender.
+      // An empty From, which the grammar reads as no mailbox.
       unreadable: { from: "", envelopeFrom: "boss@acme.test" },
       spacedOnly: {
         from: null,
@@ -460,8 +463,8 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       // never judges.
       noFrom: { from: null, envelopeFrom: "ben@acme.test" },
       // Headers RFC 5322's grammar doesn't read, which a lenient reader
-      // mends into one mailbox the run would get: DMARC names no one
-      // domain for them (RFC 7489 6.6.1), whatever a verifier read.
+      // mends into one mailbox: DMARC names no one domain for them (RFC
+      // 7489 6.6.1), whatever a verifier read, and the run gets no guess.
       nameLikeAddress: { from: "boss@bank.test <ben@acme.test>" },
       twoBare: { from: "ben@acme.test boss@bank.test" },
       twoAngles: { from: "<ben@acme.test> <boss@bank.test>" },
@@ -535,26 +538,26 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       cased: ["ben@ACME.Test", pass],
       sameDomain: ["boss@acme.test", pass],
       otherDomain: ["boss@bank.test", null],
-      severalFrom: ["boss@acme.test", null],
-      spacedFrom: ["ben@acme.test", null],
-      severalMailboxes: ["boss@acme.test", null],
-      group: ["boss@acme.test", null],
+      severalFrom: ["bounces@acme.test", null],
+      spacedFrom: ["bounces@acme.test", null],
+      severalMailboxes: ["bounces@acme.test", null],
+      group: ["bounces@acme.test", null],
       unreadable: ["boss@acme.test", null],
       spacedOnly: ["boss@acme.test", null],
       cut: [`"${"x".repeat(245)}@bank.test`, null],
-      severalAt: ["boss@bank.test@acme.test", null],
+      severalAt: ["bounces@acme.test", null],
       noFrom: ["ben@acme.test", null],
-      nameLikeAddress: ["ben@acme.test", null],
-      twoBare: ["ben@acme.test", null],
-      twoAngles: ["ben@acme.test", null],
-      unclosedAngle: ["ben@acme.test", null],
-      unquotedComma: ["ben@acme.test", null],
-      unquotedBrackets: ["ben@acme.test", null],
-      unquotedAt: ["ben@acme.test", null],
-      unquotedSemicolon: ["ben@acme.test", null],
-      unquotedBackslash: ["ben@acme.test", null],
-      dotEndingLocalPart: ["ben.@acme.test", null],
-      doubleDotLocalPart: ["ben..x@acme.test", null],
+      nameLikeAddress: ["bounces@acme.test", null],
+      twoBare: ["bounces@acme.test", null],
+      twoAngles: ["bounces@acme.test", null],
+      unclosedAngle: ["bounces@acme.test", null],
+      unquotedComma: ["bounces@acme.test", null],
+      unquotedBrackets: ["bounces@acme.test", null],
+      unquotedAt: ["bounces@acme.test", null],
+      unquotedSemicolon: ["bounces@acme.test", null],
+      unquotedBackslash: ["bounces@acme.test", null],
+      dotEndingLocalPart: ["bounces@acme.test", null],
+      doubleDotLocalPart: ["bounces@acme.test", null],
       quotedNameLikeAddress: ["ben@acme.test", pass],
       encodedNameLikeAddress: ["ben@acme.test", pass],
       encodedNameWithComma: ["ben@acme.test", pass],
@@ -564,7 +567,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       folded: ["ben@acme.test", pass],
       longName: ["ben@acme.test", pass],
       quotedLocalPart: ['"boss@bank.test"@acme.test', null],
-      trailingDot: ["ben@acme.test.", null],
+      trailingDot: ["bounces@acme.test", null],
       aLabel: [
         "ben@xn--bcher-kva.test",
         { result: "pass", domain: "xn--bcher-kva.test" },
