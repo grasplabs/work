@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { fetchClientHosting } from "../src/admin/deployer-reads.ts";
 import { cloudflareApi } from "../src/cloudflare/api.ts";
 import {
   clientPlacements,
@@ -14,10 +15,7 @@ import {
 } from "../src/db/schema.ts";
 import { signInApps } from "../src/deploy/context.ts";
 import type { DeploySecrets } from "../src/deploy/secrets.ts";
-import {
-  fetchClientHosting,
-  placeAndProvisionFn,
-} from "../src/hosting/functions.ts";
+import { placeAndProvisionFn } from "../src/hosting/functions.ts";
 import {
   runClientProvision,
   startClientProvision,

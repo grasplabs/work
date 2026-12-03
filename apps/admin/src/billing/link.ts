@@ -8,12 +8,12 @@
  * only when it changes something.
  */
 import "@tanstack/react-start/server-only";
-import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Staff } from "../access.ts";
-import { actIfChanged, adminDatabase } from "../db/act.ts";
-import { clients } from "../db/schema.ts";
+import { setOrgLink } from "../admin/org-links.ts";
+import { organizationOf } from "../clients/directory.ts";
+import { adminDatabase } from "../db/act.ts";
 
 /** A Stripe customer's id, as Stripe makes them. */
 export const stripeCustomerIdPattern = /^cus_[A-Za-z0-9]{1,250}$/u;
@@ -58,28 +58,15 @@ export const setStripeCustomer = async (
       `Not a Stripe customer id for ${clientId}`
     );
   }
-  const db = adminDatabase(env.DB);
-  const [client] = await db
-    .select({ id: clients.id })
-    .from(clients)
-    .where(eq(clients.id, clientId));
-  if (client === undefined) {
+  if ((await organizationOf(env, clientId)) === null) {
     throw new StripeLinkError("unknown_client", `No client ${clientId}`);
   }
-  const differs =
-    customerId === null
-      ? isNotNull(clients.stripeCustomerId)
-      : or(
-          isNull(clients.stripeCustomerId),
-          ne(clients.stripeCustomerId, customerId)
-        );
-  return await actIfChanged(
-    db,
+  return await setOrgLink(
+    adminDatabase(env.DB),
     staff,
-    db
-      .update(clients)
-      .set({ stripeCustomerId: customerId, updatedAt: new Date() })
-      .where(and(eq(clients.id, clientId), differs)),
+    clientId,
+    "stripeCustomerId",
+    customerId,
     {
       action: "client.stripe_customer",
       clientId,

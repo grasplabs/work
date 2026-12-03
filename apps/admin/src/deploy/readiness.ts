@@ -8,8 +8,6 @@ import {
   platformAccountId,
   stageNamed,
 } from "@grasp-os/shared/names";
-import { createServerFn } from "@tanstack/react-start";
-import { env } from "cloudflare:workers";
 import { count, desc } from "drizzle-orm";
 import { z } from "zod";
 
@@ -27,10 +25,10 @@ import { z } from "zod";
 import { clientDomain } from "../client-domain.ts";
 import { adminDatabase } from "../db/act.ts";
 import { releases } from "../db/schema.ts";
-import { deployerApi } from "../deploy/context.ts";
-import { errorCode } from "../deploy/errors.ts";
 import { importFailures } from "../releases/queries.ts";
 import { ifStored, storeSecret } from "../secrets-store.ts";
+import { deployerApi } from "./context.ts";
+import { errorCode } from "./errors.ts";
 
 /** A step that ends at Deploy platform, for a var in apps/admin/wrangler.jsonc. */
 const varStep = (names: string): string =>
@@ -349,7 +347,7 @@ const composioCheck = async (
 };
 
 /** The checklist, as this admin stands now. */
-const readinessOf = async (envOf: Env): Promise<Readiness> => {
+export const readinessOf = async (envOf: Env): Promise<Readiness> => {
   const db = adminDatabase(envOf.DB);
   const [[imported], failed, newestId, missing] = await Promise.all([
     db.select({ n: count() }).from(releases),
@@ -378,8 +376,3 @@ const readinessOf = async (envOf: Env): Promise<Readiness> => {
     importFailures: failed.length,
   };
 };
-
-/** Platform's Readiness, as this admin stands now. */
-export const fetchReadiness = createServerFn({ method: "GET" }).handler(
-  async () => await readinessOf(env)
-);

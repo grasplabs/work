@@ -1,15 +1,13 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 
-import { OrgSetup, setupTabs } from "../../../admin/setup.tsx";
-import type { SetupTab } from "../../../admin/setup.tsx";
 import {
-  fetchClientAiStatus,
   fetchClientSetup,
-} from "../../../clients/functions.ts";
-import {
   fetchClientHosting,
   fetchProvisioningProgress,
-} from "../../../hosting/functions.ts";
+} from "../../../admin/deployer-reads.ts";
+import { OrgSetup, setupTabs } from "../../../admin/setup.tsx";
+import type { SetupTab } from "../../../admin/setup.tsx";
+import { fetchClientAiStatus } from "../../../clients/org-functions.ts";
 
 const Setup = () => {
   const { clientId } = Route.useParams();

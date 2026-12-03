@@ -273,21 +273,6 @@ export const clients = sqliteTable(
       .notNull()
       .default("eu"),
     /**
-     * The client's customer in Grasp's Stripe (`cus_...`), as someone at
-     * Grasp linked it by hand (src/billing/link.ts): never matched by name
-     * or email, so the admin never shows one company another's invoices.
-     * Only the id is kept; what Stripe holds is read each time
-     * (src/billing/stripe.ts). Null until it is linked.
-     */
-    stripeCustomerId: text("stripe_customer_id"),
-    /**
-     * The client's company in Grasp's Attio: its record's id, as someone at
-     * Grasp linked it by hand (src/crm/link.ts), never matched by name or
-     * domain. Only the id is kept; the company, its people and its deals
-     * are read each time (src/crm/attio.ts). Null until it is linked.
-     */
-    attioCompanyId: text("attio_company_id"),
-    /**
      * The onboarding its company starts with, as staff chose it when they
      * added it: the name of one of the flows staff start from
      * (`flowPresetNames`, @grasp-os/shared/onboarding-flow). Every deploy
@@ -480,14 +465,35 @@ export const clientSealedSecrets = sqliteTable(
 );
 
 /**
+ * The admin's own links of each organization to Grasp's other tools, as
+ * someone at Grasp made them by hand, never matched by name: kept beside
+ * the deploy pipeline's records, never in them. One row an organization
+ * once linked; none before.
+ */
+export const orgLinks = sqliteTable("org_links", {
+  clientId: text("client_id").primaryKey(),
+  /**
+   * Its customer in Grasp's Stripe (`cus_...`; src/billing/link.ts), so
+   * the admin never shows one company another's invoices. Only the id is
+   * kept; what Stripe holds is read each time (src/billing/stripe.ts).
+   * Null until it is linked.
+   */
+  stripeCustomerId: text("stripe_customer_id"),
+  /**
+   * Its company in Grasp's Attio: its record's id (src/crm/link.ts). Only
+   * the id is kept; the company, its people and its deals are read each
+   * time (src/crm/attio.ts). Null until it is linked.
+   */
+  attioCompanyId: text("attio_company_id"),
+});
+
+/**
  * Grasp staff, as Access names them. Access decides who reaches the admin;
  * this lists who may be granted staff access in a client's deployment.
  */
 export const staff = sqliteTable("staff", {
   email: text().primaryKey(),
   name: text().notNull(),
-  /** Their Entra object id, which staff sessions in client deployments name. */
-  entraOid: text("entra_oid"),
   addedAt: timestamp("added_at").notNull(),
 });
 

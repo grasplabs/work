@@ -142,15 +142,35 @@ const verifyAccessToken = async (
 };
 
 /**
- * The staff member a verified Access JWT names, or null when the request has
- * no JWT, the JWT doesn't verify (signature, `aud`, `iss`, expiry), or it
- * names no person (a service token has no email).
+ * The development identity: who every request comes from in a
+ * development build (`vp dev`) with `DEV_ACCESS_EMAIL` set; null in a
+ * deployed build, which holds no code that reads it (CI's admin-build
+ * checks).
  */
-const verifiedStaff = async (
-  request: Request,
+const devStaff = (env: AccessEnv): Staff | null => {
+  if (!import.meta.env.DEV) {
+    return null;
+  }
+  const email = env.DEV_ACCESS_EMAIL ?? "";
+  return email === "" ? null : { email, sub: "" };
+};
+
+/**
+ * The staff member Access JWT `token` names, verified here, wherever it
+ * was forwarded from: the gate's own request (`withAccess`), or a read of
+ * the deployer's (src/deployer.ts). The development identity, in a
+ * development build, whatever the token. Null when there is no JWT, it
+ * doesn't verify (signature, `aud`, `iss`, expiry), or it names no
+ * person (a service token has no email).
+ */
+export const staffOfToken = async (
+  token: string,
   env: AccessEnv
 ): Promise<Staff | null> => {
-  const token = request.headers.get(assertionHeader) ?? "";
+  const dev = devStaff(env);
+  if (dev !== null) {
+    return dev;
+  }
   const audience = env.CF_ACCESS_AUD ?? "";
   const issuer = env.CF_ACCESS_ISS ?? "";
   if (token === "" || audience === "" || issuer === "") {
@@ -221,11 +241,18 @@ const forbidden = (): Response =>
 
 /**
  * Wraps the admin's handler so it runs only for a verified staff member,
- * whom it's handed. Fails closed: without the Access settings every request
- * is refused.
+ * whom it's handed with their Access JWT, to forward where it's verified
+ * again (the deployer's reads). Fails closed: without the Access settings
+ * every request is refused.
  */
 export const withAccess =
-  (handler: (request: Request, staff: Staff) => Promise<Response>) =>
+  (
+    handler: (
+      request: Request,
+      staff: Staff,
+      token: string
+    ) => Promise<Response>
+  ) =>
   async (
     request: Request,
     env: AccessEnv,
@@ -235,24 +262,19 @@ export const withAccess =
     if (isForgeable(request)) {
       return forbidden();
     }
-    // A development build's alone: a deployed admin holds none of this.
-    if (import.meta.env.DEV) {
-      const devEmail = env.DEV_ACCESS_EMAIL ?? "";
-      if (devEmail !== "") {
-        // The bypass holds only for requests addressed to this machine.
-        // Anywhere else the variable is misconfigured: refuse everything
-        // rather than guess which check was meant.
-        if (!loopbackHosts.has(new URL(request.url).hostname)) {
-          return forbidden();
-        }
-        return (
-          first() ?? (await handler(request, { email: devEmail, sub: "" }))
-        );
-      }
+    // The development identity holds only for requests addressed to this
+    // machine. Anywhere else the variable is misconfigured: refuse
+    // everything rather than guess which check was meant.
+    if (
+      devStaff(env) !== null &&
+      !loopbackHosts.has(new URL(request.url).hostname)
+    ) {
+      return forbidden();
     }
-    const staff = await verifiedStaff(request, env);
+    const token = request.headers.get(assertionHeader) ?? "";
+    const staff = await staffOfToken(token, env);
     if (staff === null) {
       return forbidden();
     }
-    return first() ?? (await handler(request, staff));
+    return first() ?? (await handler(request, staff, token));
   };

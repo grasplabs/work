@@ -8,12 +8,12 @@
  * something.
  */
 import "@tanstack/react-start/server-only";
-import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Staff } from "../access.ts";
-import { actIfChanged, adminDatabase } from "../db/act.ts";
-import { clients } from "../db/schema.ts";
+import { setOrgLink } from "../admin/org-links.ts";
+import { organizationOf } from "../clients/directory.ts";
+import { adminDatabase } from "../db/act.ts";
 
 /** Why linking was refused, as the page words it. */
 export type AttioLinkErrorCode = "unknown_client" | "record_id_invalid";
@@ -55,28 +55,15 @@ export const setAttioCompany = async (
       `Not an Attio record id for ${clientId}`
     );
   }
-  const db = adminDatabase(env.DB);
-  const [client] = await db
-    .select({ id: clients.id })
-    .from(clients)
-    .where(eq(clients.id, clientId));
-  if (client === undefined) {
+  if ((await organizationOf(env, clientId)) === null) {
     throw new AttioLinkError("unknown_client", `No client ${clientId}`);
   }
-  const differs =
-    recordId === null
-      ? isNotNull(clients.attioCompanyId)
-      : or(
-          isNull(clients.attioCompanyId),
-          ne(clients.attioCompanyId, recordId)
-        );
-  return await actIfChanged(
-    db,
+  return await setOrgLink(
+    adminDatabase(env.DB),
     staff,
-    db
-      .update(clients)
-      .set({ attioCompanyId: recordId, updatedAt: new Date() })
-      .where(and(eq(clients.id, clientId), differs)),
+    clientId,
+    "attioCompanyId",
+    recordId,
     {
       action: "client.attio_company",
       clientId,

@@ -17,15 +17,13 @@ import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { fetchOffboardedClients } from "../../admin/deployer-reads.ts";
 import { PageLoading } from "../../admin/failure.tsx";
 import { formatTime } from "../../admin/format.ts";
 import { offboardRefusals } from "../../admin/hosting-refusals.ts";
 import { PlatformPage, platformCrumb } from "../../admin/platform-nav.tsx";
 import { Actions, Failure, FormStack } from "../../admin/setup-parts.tsx";
-import {
-  deletePlacedClientFn,
-  fetchOffboardedClients,
-} from "../../hosting/functions.ts";
+import { deletePlacedClientFn } from "../../hosting/functions.ts";
 import type { OffboardResult } from "../../hosting/functions.ts";
 import { thenRefresh, useAction } from "../../use-action.ts";
 

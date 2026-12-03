@@ -19,8 +19,8 @@ export type AdminDatabase = DrizzleD1Database;
 /** The admin's database, through Drizzle. */
 export const adminDatabase = (d1: D1Database): AdminDatabase => drizzle(d1);
 
-/** Who acted: a staff member, or the admin itself (its cron and workflows). */
-export type Actor = Staff | "system";
+/** Who acted: a staff member, by email, or the admin itself (its cron and workflows). */
+export type Actor = Pick<Staff, "email"> | "system";
 
 /** What happened, as the audit log records it: identifiers, never content. */
 export interface AdminEvent {

@@ -45,7 +45,6 @@ import type { AdminCaller } from "./admin-call.ts";
 import { clientAdmins, defaultAdminReadOptions } from "./admin.ts";
 import type { AdminReadOptions, ClientAdmin } from "./admin.ts";
 import { answeredByCore } from "./core-address.ts";
-import { clientGrid } from "./grid.ts";
 
 const encoder = new TextEncoder();
 
@@ -277,11 +276,11 @@ const summaryOf = async (
 export const clientSummaries = async (
   env: Env,
   staff: Staff,
+  rows: readonly GridRow[],
   options: AdminReadOptions = defaultAdminReadOptions
 ): Promise<ClientSummary[]> => {
   const db = adminDatabase(env.DB);
-  const grid = await clientGrid(env);
-  const known = grid.filter(({ status }) => status !== "offboarded");
+  const known = rows.filter(({ status }) => status !== "offboarded");
   const [key, links, coreOf] = await Promise.all([
     stripeKey(env),
     stripeLinks(db),
@@ -308,7 +307,7 @@ export const clientSummaries = async (
         // As before the summary: its full snapshot, read as `staff`, whom
         // its audit log records, for this client alone. Not read either, it
         // is a client whose core didn't answer.
-        const [admin] = await clientAdmins(env, staff, options, client.id);
+        const [admin] = await clientAdmins(env, staff, [client], options);
         return admin?.state === "answered"
           ? { client, state: "older", admin }
           : { client, state: "unreachable" };

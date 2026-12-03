@@ -15,11 +15,9 @@ import {
   aiStatusReportSchema,
 } from "@grasp-os/shared/ai-status-report";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
-import { eq } from "drizzle-orm";
 
-import { adminDatabase } from "../db/act.ts";
-import { clients } from "../db/schema.ts";
 import { askClientCore, signedCoreReport } from "./core-report.ts";
+import { organizationOf } from "./directory.ts";
 
 /** Client `clientId`'s AI, as its core reports it now; null when it doesn't answer. */
 export const readAiStatus = async (
@@ -43,11 +41,7 @@ export const clientAiStatus = async (
   env: Env,
   clientId: string
 ): Promise<AiStatusReport | null> => {
-  const client = await adminDatabase(env.DB)
-    .select({ status: clients.status })
-    .from(clients)
-    .where(eq(clients.id, clientId))
-    .get();
+  const client = await organizationOf(env, clientId);
   if (client?.status !== "active") {
     return null;
   }

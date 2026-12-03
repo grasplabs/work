@@ -2,6 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
 import type { Billing } from "../src/billing/billing.ts";
 import { setStripeCustomerFn } from "../src/billing/functions.ts";
 import { stripeReadTools } from "../src/billing/stripe.ts";
@@ -9,10 +10,9 @@ import type { ClientAdmin } from "../src/clients/admin.ts";
 import {
   fetchClientAdmin,
   fetchClientAdmins,
-  fetchClientGrid,
-} from "../src/clients/functions.ts";
+} from "../src/clients/org-functions.ts";
 import { adminDatabase } from "../src/db/act.ts";
-import { auditEvents, clients } from "../src/db/schema.ts";
+import { auditEvents, clients, orgLinks } from "../src/db/schema.ts";
 import { accessJwt, mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { callServerFn } from "./pages.ts";
@@ -416,9 +416,9 @@ describe("an organization's billing, with Stripe's key", () => {
       )
       .orderBy(auditEvents.at);
     const [row] = await db
-      .select({ customerId: clients.stripeCustomerId })
-      .from(clients)
-      .where(eq(clients.id, clientId));
+      .select({ customerId: orgLinks.stripeCustomerId })
+      .from(orgLinks)
+      .where(eq(orgLinks.clientId, clientId));
 
     expect({
       byName,

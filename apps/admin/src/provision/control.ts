@@ -29,11 +29,6 @@ export const provisionInputSchema = z.object({
   /** How its people sign in: every deploy makes core's `SIGN_IN` from it. */
   signIn: clientSignInSchema,
   /**
-   * Its company in Grasp's Attio, when it starts from a deal won there: the
-   * record's id, linked as Details links one (src/crm/link.ts).
-   */
-  attioCompanyId: z.string().trim().toLowerCase().pipe(z.uuid()).optional(),
-  /**
    * Where it runs (src/hosting/organization.ts): Grasp Cloud unless staff
    * choose its own premises, and for Grasp Cloud, its data in the EU
    * unless staff untick it. Both fixed once it is provisioned.
@@ -113,7 +108,6 @@ export const createClient = async (
         signIn: JSON.stringify(parsed.signIn),
         hosting: parsed.hosting,
         jurisdiction: parsed.jurisdiction,
-        attioCompanyId: parsed.attioCompanyId ?? null,
         startingFlow: parsed.onboarding === "full" ? null : parsed.onboarding,
         closedFrom: parsed.onboarding === "none" ? null : now,
         createdBy: staff.email,
@@ -128,9 +122,6 @@ export const createClient = async (
         hosting: parsed.hosting,
         jurisdiction: parsed.jurisdiction,
         onboarding: parsed.onboarding,
-        ...(parsed.attioCompanyId === undefined
-          ? {}
-          : { attioCompany: parsed.attioCompanyId }),
       },
     }
   );

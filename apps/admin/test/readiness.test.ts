@@ -1,3 +1,8 @@
+import type { Readiness } from "@grasp-os/shared/deployer/platform";
+import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+
 /**
  * Platform's Readiness (src/admin/readiness.ts), through the admin's
  * entry, written from how onboarding fails when nobody looked first: a
@@ -5,16 +10,9 @@
  * secret missing from Secrets Store, a deployer token that can't reach the
  * namespace.
  */
-import type { Readiness } from "@grasp-os/shared/deployer/platform";
-import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
-import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
-
-import {
-  deployerCheckFailure,
-  fetchReadiness,
-} from "../src/admin/readiness.ts";
+import { fetchReadiness } from "../src/admin/deployer-reads.ts";
 import { releases } from "../src/db/schema.ts";
+import { deployerCheckFailure } from "../src/deploy/readiness.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { graspAccount } from "./grasp-account.ts";

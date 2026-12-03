@@ -3,16 +3,19 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { useFollowDeploys } from "../../admin/channel-parts.tsx";
+import {
+  fetchPlatform,
+  fetchClientGrid,
+  fetchGridLive,
+  fetchReadiness,
+} from "../../admin/deployer-reads.ts";
 import { PageLoading } from "../../admin/failure.tsx";
 import { NotLive } from "../../admin/live.tsx";
-import { fetchPlatform } from "../../admin/platform-data.ts";
 import { PlatformPage } from "../../admin/platform-nav.tsx";
 import { PlatformOverview } from "../../admin/platform-overview.tsx";
 import type { Live } from "../../admin/platform-overview.tsx";
-import { fetchReadiness } from "../../admin/readiness.ts";
 import { partValue } from "../../admin/settled.tsx";
-import { fetchClientGrid, fetchGridLive } from "../../clients/functions.ts";
-import type { LiveStatus } from "../../clients/grid.ts";
+import type { LiveStatus } from "../../clients/org-live.ts";
 import { fetchPlatformSpend } from "../../platform-ai-functions.ts";
 
 /** The live figures of every active company, read once the page shows. */

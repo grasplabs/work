@@ -33,7 +33,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { previewChangeFn } from "../rollout/functions.ts";
+import { previewChangeFn } from "./deployer-reads.ts";
 import { ReleaseChangesList } from "./release-changes.tsx";
 import { usualSentence } from "./rollout-words.ts";
 import { plural } from "./words.ts";

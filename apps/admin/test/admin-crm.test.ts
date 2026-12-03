@@ -3,12 +3,12 @@ import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import type { ClientAdmin } from "../src/clients/admin.ts";
-import { fetchClientAdmin } from "../src/clients/functions.ts";
+import { fetchClientAdmin } from "../src/clients/org-functions.ts";
 import { attioLimits } from "../src/crm/attio.ts";
 import type { Crm } from "../src/crm/crm.ts";
 import { setAttioCompanyFn } from "../src/crm/functions.ts";
 import { adminDatabase } from "../src/db/act.ts";
-import { auditEvents, clients } from "../src/db/schema.ts";
+import { auditEvents, clients, orgLinks } from "../src/db/schema.ts";
 import { mockAccess } from "./access.ts";
 import { attioValue, fakeAttio } from "./attio-fake.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
@@ -333,9 +333,9 @@ describe("an organization's company in Attio, with Attio's key", () => {
       )
       .orderBy(auditEvents.at);
     const [row] = await db
-      .select({ recordId: clients.attioCompanyId })
-      .from(clients)
-      .where(eq(clients.id, clientId));
+      .select({ recordId: orgLinks.attioCompanyId })
+      .from(orgLinks)
+      .where(eq(orgLinks.clientId, clientId));
 
     expect({
       byName,

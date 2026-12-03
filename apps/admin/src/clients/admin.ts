@@ -59,7 +59,7 @@ import { adminCaller } from "./admin-call.ts";
 import type { AdminCaller } from "./admin-call.ts";
 import { answeredByCore } from "./core-address.ts";
 import type { CoreAddress } from "./core-address.ts";
-import { clientGrid, healthTimeoutMs } from "./grid.ts";
+import { healthTimeoutMs } from "./org-live.ts";
 
 const encoder = new TextEncoder();
 
@@ -265,29 +265,28 @@ export const pageReadOptions: AdminReadOptions = {
 };
 
 /**
- * Every client the admin knows but those offboarded, each with its admin
- * snapshot as its core answers `staff` now, or as not reachable now.
- * Never throws for a client; every one is in the answer. `only` narrows
- * it to one client, as its own page reads it.
+ * Each of `rows` (the grid, as the deployer answers it) but those
+ * offboarded, with its admin snapshot as its core answers `staff` now, or
+ * as not reachable now. Never throws for a client; every one is in the
+ * answer.
  */
 export const clientAdmins = async (
   env: Env,
   staff: Staff,
-  options: AdminReadOptions = defaultAdminReadOptions,
-  only?: string
+  rows: readonly GridRow[],
+  options: AdminReadOptions = defaultAdminReadOptions
 ): Promise<ClientAdmin[]> => {
   if (staff.email === "") {
     throw new Error("Reading clients' admin snapshots takes a staff member");
   }
   const db = adminDatabase(env.DB);
-  const grid = await clientGrid(env, only);
-  const known = grid.filter(({ status }) => status !== "offboarded");
+  const known = rows.filter(({ status }) => status !== "offboarded");
   const [key, links, attio, companyLinks, coreOf] = await Promise.all([
     stripeKey(env),
     stripeLinks(db),
     attioKey(env),
     attioLinks(db),
-    adminCaller(env, only),
+    adminCaller(env, known.length === 1 ? known[0]?.id : undefined),
   ]);
   const sources: ReadSources = {
     coreOf,

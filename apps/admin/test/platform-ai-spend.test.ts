@@ -8,7 +8,7 @@ import { createElement } from "react";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { OrganizationPlatformSpend } from "../src/admin/platform-spend.tsx";
-import { fetchClientAiStatus } from "../src/clients/functions.ts";
+import { fetchClientAiStatus } from "../src/clients/org-functions.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { clients } from "../src/db/schema.ts";
 import { fetchPlatformSpend } from "../src/platform-ai-functions.ts";

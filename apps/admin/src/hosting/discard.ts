@@ -33,6 +33,7 @@ import {
   clients,
   clientSealedSecrets,
   clientWorkers,
+  orgLinks,
 } from "../db/schema.ts";
 import { currentRun, hasEnded } from "../runners.ts";
 
@@ -138,6 +139,9 @@ export const discardClient = async (
       .delete(clientDeploys)
       .where(and(eq(clientDeploys.clientId, clientId), still)),
     db.delete(clientRuns).where(and(eq(clientRuns.clientId, clientId), still)),
+    // Its links to Stripe and Attio: another client given its id later
+    // starts with none.
+    db.delete(orgLinks).where(and(eq(orgLinks.clientId, clientId), still)),
     // Last, as its placement, operation, resources and Workers reference
     // it too: one written between the guard and this fails the batch.
     db.delete(clients).where(and(eq(clients.id, clientId), still)),

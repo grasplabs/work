@@ -17,7 +17,7 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents } from "../db/schema.ts";
 import { importFailures } from "../releases/queries.ts";
-import { channelsProgress } from "../rollout/progress.ts";
+import { channelsProgress } from "./progress.ts";
 
 /** How many of what staff did the page lists: the latest. */
 export const staffEventLimit = 10;

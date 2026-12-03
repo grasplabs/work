@@ -3,7 +3,11 @@ import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { fetchClientGrid } from "../src/clients/functions.ts";
+import {
+  fetchClientGrid,
+  fetchClientHosting,
+  fetchOffboardedClients,
+} from "../src/admin/deployer-reads.ts";
 import {
   auditEvents,
   channels,
@@ -18,8 +22,6 @@ import { DiscardError, discardClient } from "../src/hosting/discard.ts";
 import {
   deletePlacedClientFn,
   discardClientFn,
-  fetchClientHosting,
-  fetchOffboardedClients,
   offboardPlacedClientFn,
   placeAndProvisionFn,
 } from "../src/hosting/functions.ts";

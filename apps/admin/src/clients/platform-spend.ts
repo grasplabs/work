@@ -8,14 +8,11 @@
  * cost here instead.
  */
 import "@tanstack/react-start/server-only";
-import { eq } from "drizzle-orm";
-
 import { monthSpendOf } from "../admin/platform-spend-sums.ts";
 import type { PlatformSpend } from "../admin/platform-spend-sums.ts";
-import { adminDatabase } from "../db/act.ts";
-import { clients } from "../db/schema.ts";
 import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
 import { readAiStatus } from "./ai-status.ts";
+import { organizationsOf } from "./directory.ts";
 
 /** The UTC month `monthsBack` before `now`'s, such as `2026-09`. */
 const periodOf = (now: Date, monthsBack: number): string =>
@@ -34,11 +31,8 @@ export const platformSpend = async (
   env: Env,
   now = new Date()
 ): Promise<PlatformSpend> => {
-  const active = await adminDatabase(env.DB)
-    .select({ id: clients.id, name: clients.name })
-    .from(clients)
-    .where(eq(clients.status, "active"))
-    .all();
+  const organizations = await organizationsOf(env);
+  const active = organizations.filter(({ status }) => status === "active");
   const reports = await eachLimited(
     active,
     defaultLiveReadLimits.concurrency,

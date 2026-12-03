@@ -11,7 +11,7 @@ import type {
  */
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 
-import type { LiveStatus } from "../clients/grid.ts";
+import type { LiveStatus } from "../clients/org-live.ts";
 
 /** What about a company needs someone at Grasp, the most pressing first. */
 export type PlatformNeed =

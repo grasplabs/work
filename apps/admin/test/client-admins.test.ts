@@ -5,11 +5,12 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { clientAdmins, defaultAdminReadOptions } from "../src/clients/admin.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
 import { commandFn } from "../src/clients/command-functions.ts";
+import { clientGrid } from "../src/clients/grid.ts";
 import {
   fetchClientAdmin,
   fetchClientAdmins,
   fetchClientSummaries,
-} from "../src/clients/functions.ts";
+} from "../src/clients/org-functions.ts";
 import { clientSummaries } from "../src/clients/summary.ts";
 import { act, adminDatabase } from "../src/db/act.ts";
 import { clients } from "../src/db/schema.ts";
@@ -100,11 +101,11 @@ describe("every client's admin snapshot", () => {
     };
     down.core.unhealthy = 1000;
 
-    const first = await clientAdmins(env, staff);
+    const first = await clientAdmins(env, staff, await clientGrid(env));
     down.core.unhealthy = 0;
-    const second = await clientAdmins(env, staff);
+    const second = await clientAdmins(env, staff, await clientGrid(env));
     down.core.unhealthy = 1000;
-    const third = await clientAdmins(env, staff);
+    const third = await clientAdmins(env, staff, await clientGrid(env));
 
     expect({
       first: {
@@ -144,7 +145,7 @@ describe("every client's admin snapshot", () => {
       await held.promise;
     };
 
-    const read = await clientAdmins(env, staff, {
+    const read = await clientAdmins(env, staff, await clientGrid(env), {
       ...defaultAdminReadOptions,
       timeoutMs: 200,
     });
@@ -180,7 +181,7 @@ describe("every client's admin snapshot", () => {
       await scheduler.wait(50);
     };
 
-    const read = await clientAdmins(env, staff, {
+    const read = await clientAdmins(env, staff, await clientGrid(env), {
       concurrency: slow.length,
       timeoutMs: 250,
     });
@@ -210,7 +211,7 @@ describe("every client's admin snapshot", () => {
     moved.core.admin = emptyAdminSnapshot("Moved");
     moved.core.redirectsTo = "https://elsewhere.example";
 
-    const read = await clientAdmins(env, staff);
+    const read = await clientAdmins(env, staff, await clientGrid(env));
 
     expect({
       ended: entryOf(read, ended.clientId),
@@ -232,7 +233,7 @@ describe("every client's admin snapshot", () => {
     older.core.admin = "absent";
     const waiting = await recordClient("provisioning");
 
-    const read = await clientAdmins(env, staff);
+    const read = await clientAdmins(env, staff, await clientGrid(env));
 
     expect({
       older: entryOf(read, older.clientId),
@@ -498,7 +499,7 @@ describe("every client's summary", () => {
       await released.promise;
     };
     // Read here, in the test's own request, as the frame's read would be.
-    const slow = clientSummaries(env, staff);
+    const slow = clientSummaries(env, staff, await clientGrid(env));
     await arrived.promise;
     acme.core.summaryHeld = undefined;
 

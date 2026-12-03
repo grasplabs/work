@@ -55,7 +55,7 @@ import { SettingsError } from "./settings.ts";
  */
 const applyParamsSchema = z.object({
   clientId: z.string(),
-  startedBy: z.object({ email: z.string(), sub: z.string() }),
+  startedBy: z.object({ email: z.string() }),
 });
 export type ApplyParams = z.infer<typeof applyParamsSchema>;
 
@@ -127,7 +127,7 @@ export const applySettings = async (
   }
   const params: ApplyParams = {
     clientId,
-    startedBy: { email: staff.email, sub: staff.sub },
+    startedBy: { email: staff.email },
   };
   try {
     await adminWorkflow<ApplyParams>(env, adminWorkflows.applyClient).create({

@@ -8,13 +8,13 @@ import {
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { fetchClientGrid, fetchReadiness } from "../admin/deployer-reads.ts";
 import { FrameFailure } from "../admin/failure.tsx";
 import { AdminFrame, FrameLoading, sidebarKey } from "../admin/frame.tsx";
 import { freshMs } from "../admin/org-reads.ts";
 import type { OrgReads } from "../admin/org-reads.ts";
-import { fetchReadiness } from "../admin/readiness.ts";
 import { fetchStaff } from "../admin/staff-functions.ts";
-import { fetchClientGrid, fetchClientSummaries } from "../clients/functions.ts";
+import { fetchClientSummaries } from "../clients/org-functions.ts";
 import type { ClientSummary } from "../clients/summary.ts";
 
 import styles from "../styles.css?url";

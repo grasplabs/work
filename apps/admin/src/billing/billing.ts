@@ -3,7 +3,7 @@ import { deadline } from "@grasp-os/shared/deadline";
 /**
  * What each company pays Grasp and whether it is paid, for the admin's
  * Billing under Contract: its customer in Grasp's Stripe, linked by hand
- * (`clients.stripeCustomerId`, src/billing/link.ts), read through Stripe's
+ * (`org_links`, src/billing/link.ts), read through Stripe's
  * MCP server each time the admin reads its organizations
  * (src/billing/stripe.ts). The admin keeps only the link; nothing Stripe
  * answers is stored.
@@ -12,10 +12,9 @@ import { deadline } from "@grasp-os/shared/deadline";
  * here, never Stripe's objects as it sent them, and never the key.
  */
 import { log } from "@grasp-os/shared/log";
-import { isNotNull } from "drizzle-orm";
 
+import { orgLinksOf } from "../admin/org-links.ts";
 import type { AdminDatabase } from "../db/act.ts";
-import { clients } from "../db/schema.ts";
 import { ifStored, storeSecret } from "../secrets-store.ts";
 import { readStripeCustomer } from "./stripe.ts";
 import type {
@@ -286,17 +285,7 @@ export const stripeKey = async (env: Env): Promise<string | null> =>
 /** The Stripe customer each linked client is linked to, by the client's id. */
 export const stripeLinks = async (
   db: AdminDatabase
-): Promise<Map<string, string>> => {
-  const rows = await db
-    .select({ id: clients.id, customerId: clients.stripeCustomerId })
-    .from(clients)
-    .where(isNotNull(clients.stripeCustomerId));
-  return new Map(
-    rows.flatMap(({ id, customerId }) =>
-      customerId === null ? [] : [[id, customerId] as const]
-    )
-  );
-};
+): Promise<Map<string, string>> => await orgLinksOf(db, "stripeCustomerId");
 
 /** What reading one client's billing takes. */
 export interface BillingRead {

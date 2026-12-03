@@ -16,6 +16,7 @@ import {
   notFound,
 } from "@tanstack/react-router";
 
+import { fetchRelease } from "../../../admin/deployer-reads.ts";
 import { PageLoading } from "../../../admin/failure.tsx";
 import { formatTime } from "../../../admin/format.ts";
 import { EmptyPart, PagePart } from "../../../admin/page-part.tsx";
@@ -29,7 +30,6 @@ import { ReleaseChangesList } from "../../../admin/release-changes.tsx";
 import { actorWords } from "../../../admin/setup-history.ts";
 import { Facts } from "../../../admin/setup-parts.tsx";
 import { releaseTitle } from "../../../admin/version.ts";
-import { fetchRelease } from "../../../releases/functions.ts";
 
 /** A list, in words: `none` when it's empty. */
 const listed = (items: readonly string[]): string => items.join(", ") || "none";

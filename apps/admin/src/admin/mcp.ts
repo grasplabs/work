@@ -72,6 +72,7 @@ import type { Staff } from "../access.ts";
 import { clientAdmins } from "../clients/admin.ts";
 import type { AdminReadOptions } from "../clients/admin.ts";
 import { audit, adminDatabase } from "../db/act.ts";
+import { deployer } from "../deployer.ts";
 import { boundedText } from "../request-body.ts";
 import { appsAsked } from "./integrations-asked.ts";
 import { organizationsOf } from "./views.ts";
@@ -152,13 +153,15 @@ export interface AdminMcpOptions {
 const viewsNow = async (
   env: Env,
   staff: Staff,
+  token: string,
   reads: AdminReadOptions | undefined
 ): Promise<{
   views: AdminView[];
   apps: AskedApp[];
   unanswered: number;
 }> => {
-  const admins = await clientAdmins(env, staff, reads);
+  const rows = await deployer(env).read(token, { kind: "grid" });
+  const admins = await clientAdmins(env, staff, rows, reads);
   const organizations = organizationsOf(admins);
   const views = organizations.flatMap(({ view }) =>
     view === null ? [] : [view]
@@ -196,6 +199,7 @@ const withUnanswered = (
 const serverFor = (
   env: Env,
   staff: Staff,
+  token: string,
   options: AdminMcpOptions
 ): McpServer => {
   const mcp = new McpServer(
@@ -235,6 +239,7 @@ const serverFor = (
     const { views, apps, unanswered } = await viewsNow(
       env,
       staff,
+      token,
       options.reads
     );
     const today = options.today?.() ?? new Date().toISOString().slice(0, 10);
@@ -291,6 +296,7 @@ const callsTool = (body: unknown): boolean =>
 export const adminMcp = async (
   request: Request,
   staff: Staff,
+  token: string,
   env: Env,
   options: AdminMcpOptions = {}
 ): Promise<Response> => {
@@ -329,6 +335,6 @@ export const adminMcp = async (
     enableJsonResponse: true,
   });
   // One server and transport per request: nothing outlives it.
-  await serverFor(env, staff, options).connect(transport);
+  await serverFor(env, staff, token, options).connect(transport);
   return await transport.handleRequest(request, { parsedBody: read.body });
 };

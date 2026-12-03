@@ -8,15 +8,13 @@
  * health and onboarding).
  */
 import "@tanstack/react-start/server-only";
-import { eq } from "drizzle-orm";
+import { adminCallSecretOf } from "@grasp-os/shared/deployer/admin-call";
 
 import { clientDomain } from "../client-domain.ts";
-import { adminDatabase } from "../db/act.ts";
-import { clients } from "../db/schema.ts";
-import { clientAdminCallSecret, liveGeneration } from "../deploy/secrets.ts";
 import { ifStored, storeSecret } from "../secrets-store.ts";
 import { routedCore } from "./core-address.ts";
 import type { CoreAddress } from "./core-address.ts";
+import { organizationsOf } from "./directory.ts";
 
 /** One client's core, and the secret to sign for it with. */
 export interface ClientCore {
@@ -30,9 +28,9 @@ export type AdminCaller = (clientId: string) => Promise<ClientCore | null>;
 
 /**
  * The cores of the active clients one request calls, each signed for at
- * the generation it runs (`liveGeneration`): the client domain,
- * `ADMIN_KEY` and every client's generation read once, here, whatever
- * the number of calls. With `only`, that client alone. Null when no core
+ * the generation it runs, as the deployer lists it (src/clients/
+ * directory.ts): the client domain, `ADMIN_KEY` and the directory read
+ * once, here, whatever the number of calls. With `only`, that client alone. Null when no core
  * can be called: no client domain, or no `ADMIN_KEY` in Secrets Store.
  */
 export const adminCaller = async (
@@ -49,30 +47,21 @@ export const adminCaller = async (
   if (adminKey === null) {
     return null;
   }
-  const rows = await adminDatabase(env.DB)
-    .select({
-      id: clients.id,
-      status: clients.status,
-      generation: clients.generation,
-      rotationLiveAt: clients.rotationLiveAt,
-    })
-    .from(clients)
-    .where(only === undefined ? undefined : eq(clients.id, only));
+  const organizations = await organizationsOf(env);
   const generations = new Map(
-    rows
-      .filter(({ status }) => status === "active")
-      .map((row) => [row.id, liveGeneration(row)])
+    organizations
+      .filter(
+        ({ id, status }) =>
+          status === "active" && (only === undefined || id === only)
+      )
+      .map(({ id, generation }) => [id, generation])
   );
   const coreOf: AdminCaller = async (clientId) => {
     const generation = generations.get(clientId);
     if (generation === undefined) {
       return null;
     }
-    const callSecret = await clientAdminCallSecret(
-      { adminKey },
-      clientId,
-      generation
-    );
+    const callSecret = await adminCallSecretOf(adminKey, clientId, generation);
     return {
       address: routedCore(env.ROUTER, `${clientId}.${domain}`),
       callSecret,

@@ -40,7 +40,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
-import type { LiveStatus } from "../clients/grid.ts";
+import type { LiveStatus } from "../clients/org-live.ts";
 import { Channels, openWords, RecentChanges } from "./channel-parts.tsx";
 import { LoadingLines, UnreadSection } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";

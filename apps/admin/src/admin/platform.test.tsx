@@ -17,7 +17,7 @@ import {
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
 import { FakeLiveSocket } from "../../test/live-socket.ts";
-import type { LiveStatus } from "../clients/grid.ts";
+import type { LiveStatus } from "../clients/org-live.ts";
 import type { PlatformSpend } from "./platform-spend-sums.ts";
 
 // Platform's pages and Home's banner as the browser shows them from what

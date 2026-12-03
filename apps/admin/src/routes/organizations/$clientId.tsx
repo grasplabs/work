@@ -1,9 +1,9 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 
+import { fetchClientGrid } from "../../admin/deployer-reads.ts";
 import { readOrganization } from "../../admin/org-loads.ts";
 import { freshMs } from "../../admin/org-reads.ts";
 import { OffboardedPage, OrganizationPage } from "../../admin/organization.tsx";
-import { fetchClientGrid } from "../../clients/functions.ts";
 
 const Organization = () => {
   const loaded = Route.useLoaderData();

@@ -94,6 +94,7 @@ import type {
   AccountState,
   ApiCall,
   CoreState,
+  CoreVia,
   Json,
   Route,
   ScriptState,
@@ -1442,7 +1443,8 @@ export const fakeCloudflareApi = (token: string) => {
   const workerAnswer = async (
     request: Request,
     url: URL,
-    worker: { account: AccountState; live: VersionState }
+    worker: { account: AccountState; live: VersionState },
+    via: CoreVia
   ): Promise<Response> => {
     const clientId = clientOf(worker.live);
     coreRequests.push({ clientId, url: request.url });
@@ -1452,7 +1454,7 @@ export const fakeCloudflareApi = (token: string) => {
       const { held } = coreOf(clientId);
       if (held !== undefined) {
         try {
-          await Promise.race([held(url), whenAborted(request.signal)]);
+          await Promise.race([held(url, via), whenAborted(request.signal)]);
         } catch (error) {
           coreLoad.aborted += 1;
           throw error;
@@ -1502,7 +1504,12 @@ export const fakeCloudflareApi = (token: string) => {
             script: scriptName,
             url: request.url,
           });
-          return await workerAnswer(request, new URL(request.url), worker);
+          return await workerAnswer(
+            request,
+            new URL(request.url),
+            worker,
+            "namespace"
+          );
         },
       };
     },
@@ -1570,7 +1577,12 @@ export const fakeCloudflareApi = (token: string) => {
       routerSecretHeader,
       core.live.secrets.get("ROUTER_SECRET") ?? ""
     );
-    return await workerAnswer(new Request(request, { headers }), url, core);
+    return await workerAnswer(
+      new Request(request, { headers }),
+      url,
+      core,
+      "router"
+    );
   };
 
   /** What the API, or a client's hostname through the router, answers `fetch(input, init)` with. */
@@ -1619,7 +1631,7 @@ export const fakeCloudflareApi = (token: string) => {
       if (core === undefined) {
         throw new Error(`Unexpected outbound request to ${request.url}`);
       }
-      return await workerAnswer(request, url, core);
+      return await workerAnswer(request, url, core, "public");
     }
     load.now += 1;
     load.peak = Math.max(load.peak, load.now);

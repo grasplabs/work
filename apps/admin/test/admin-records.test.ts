@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { fetchOrganizationTrail } from "../src/admin/trail.ts";
+import { fetchOrganizationTrail } from "../src/admin/deployer-reads.ts";
 import { act, adminDatabase } from "../src/db/act.ts";
 import { clients } from "../src/db/schema.ts";
 import { mockAccess } from "./access.ts";

@@ -1,3 +1,7 @@
+import { env } from "cloudflare:workers";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
 /**
  * A client's Teams bot secret and Slack app secrets, sealed in the admin.
  * Written from how they could leak or land in the wrong place first:
@@ -6,23 +10,23 @@
  * Worker or to the wrong one of its own, pasted into the wrong field, or
  * deployed without the one staff set.
  */
-import { env } from "cloudflare:workers";
-import { and, asc, eq, sql } from "drizzle-orm";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-
-import { fetchPlatform } from "../src/admin/platform-data.ts";
-import { fetchReadiness } from "../src/admin/readiness.ts";
+import {
+  fetchPlatform,
+  fetchClientGrid,
+  fetchClientSetup,
+  fetchOrganizationTrail,
+  fetchReadiness,
+  fetchClientHosting,
+  fetchProvisioningProgress,
+} from "../src/admin/deployer-reads.ts";
 import { slackAppManifest } from "../src/admin/slack-app.ts";
-import { fetchOrganizationTrail } from "../src/admin/trail.ts";
+import { setSealedSecretFn } from "../src/clients/functions.ts";
 import {
   fetchClientAdmin,
   fetchClientAdmins,
   fetchClientSummaries,
   fetchClientAiStatus,
-  fetchClientGrid,
-  fetchClientSetup,
-  setSealedSecretFn,
-} from "../src/clients/functions.ts";
+} from "../src/clients/org-functions.ts";
 import { SettingsError, setSealedSecret } from "../src/clients/settings.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import {
@@ -31,10 +35,6 @@ import {
   clients,
   clientSealedSecrets,
 } from "../src/db/schema.ts";
-import {
-  fetchClientHosting,
-  fetchProvisioningProgress,
-} from "../src/hosting/functions.ts";
 import { fetchPlatformSpend } from "../src/platform-ai-functions.ts";
 import { targetClient } from "../src/rollout/targets.ts";
 import { mockAccess } from "./access.ts";

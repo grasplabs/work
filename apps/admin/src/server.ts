@@ -53,19 +53,19 @@ export { AdminLive } from "./live.ts";
 
 declare module "@tanstack/react-start" {
   interface Register {
-    server: { requestContext: { staff: Staff } };
+    server: { requestContext: { staff: Staff; accessToken: string } };
   }
 }
 
-const withStaff = withAccess(async (request, staff) => {
+const withStaff = withAccess(async (request, staff, accessToken) => {
   const { pathname } = new URL(request.url);
   if (pathname === adminMcpPath) {
-    return await adminMcp(request, staff, workerEnv);
+    return await adminMcp(request, staff, accessToken, workerEnv);
   }
   if (pathname === livePath) {
     return await liveSocket(request);
   }
-  return await handler.fetch(request, { context: { staff } });
+  return await handler.fetch(request, { context: { staff, accessToken } });
 });
 
 /** Every this many minutes, the admin's cron resumes provisioning. */

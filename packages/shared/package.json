@@ -92,6 +92,8 @@
     "./decisions": "./src/decisions.ts",
     "./definition-packages": "./src/definition-packages.ts",
     "./dependencies": "./src/dependencies.ts",
+    "./deployer": "./src/deployer/deployer.ts",
+    "./deployer/admin-call": "./src/deployer/admin-call.ts",
     "./deployer/change": "./src/deployer/change.ts",
     "./deployer/channel-ids": "./src/deployer/channel-ids.ts",
     "./deployer/channel-words": "./src/deployer/channel-words.ts",

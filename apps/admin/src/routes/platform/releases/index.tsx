@@ -13,12 +13,12 @@ import {
 } from "@grasp-os/ui/components/item";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
+import { fetchReleases } from "../../../admin/deployer-reads.ts";
 import { PageLoading } from "../../../admin/failure.tsx";
 import { formatTime } from "../../../admin/format.ts";
 import { EmptyPart, PagePart } from "../../../admin/page-part.tsx";
 import { PlatformPage, platformCrumb } from "../../../admin/platform-nav.tsx";
 import { releaseTitle } from "../../../admin/version.ts";
-import { fetchReleases } from "../../../releases/functions.ts";
 
 /** One release, a row to its page: when CI built it and what it holds, the channels it has been on at its end. */
 const ReleaseRow = ({

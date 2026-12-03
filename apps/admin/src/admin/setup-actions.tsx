@@ -56,18 +56,17 @@ import { useEffect, useState } from "react";
 import {
   applySettingsFn,
   closeStaffWindowFn,
-  fetchClientLive,
-  fetchTeamsPackageFn,
   openStaffWindowFn,
   rotateSecretsFn,
   setSealedSecretFn,
   setSignInFn,
   setTeamsBotFn,
 } from "../clients/functions.ts";
-import type { LiveStatus, Reach } from "../clients/grid.ts";
+import type { LiveStatus, Reach } from "../clients/org-live.ts";
 import { pinClientFn, setChannelFn } from "../rollout/functions.ts";
 import { thenRefresh } from "../use-action.ts";
 import { ChangeDialog } from "./change-dialog.tsx";
+import { fetchClientLive, fetchTeamsPackageFn } from "./deployer-reads.ts";
 import { formatTime } from "./format.ts";
 import { Actions, Facts, Failure, FormStack, Group } from "./setup-parts.tsx";
 import type { Fact } from "./setup-parts.tsx";

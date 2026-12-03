@@ -1,10 +1,3 @@
-/**
- * A client's Teams bot, set in the admin, and its app package. Written
- * from how it could go wrong first: one client's bot reaching another's
- * connect, a client without a bot stopped from deploying, a package Teams
- * refuses, or one that names anything but that client's bot, set by
- * someone who isn't staff, or changed without the audit log saying so.
- */
 import { Validator } from "@cfworker/json-schema";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
@@ -13,11 +6,18 @@ import { strFromU8, unzipSync } from "fflate";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+/**
+ * A client's Teams bot, set in the admin, and its app package. Written
+ * from how it could go wrong first: one client's bot reaching another's
+ * connect, a client without a bot stopped from deploying, a package Teams
+ * refuses, or one that names anything but that client's bot, set by
+ * someone who isn't staff, or changed without the audit log saying so.
+ */
 import {
   fetchClientSetup,
   fetchTeamsPackageFn,
-  setTeamsBotFn,
-} from "../src/clients/functions.ts";
+} from "../src/admin/deployer-reads.ts";
+import { setTeamsBotFn } from "../src/clients/functions.ts";
 import { setSealedSecret, setTeamsBot } from "../src/clients/settings.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { auditEvents, clients } from "../src/db/schema.ts";

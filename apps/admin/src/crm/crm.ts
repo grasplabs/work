@@ -2,7 +2,7 @@ import "@tanstack/react-start/server-only";
 import { deadline } from "@grasp-os/shared/deadline";
 /**
  * What Grasp's CRM says of a company, for the admin's Details: its company
- * record in Grasp's Attio, linked by hand (`clients.attioCompanyId`,
+ * record in Grasp's Attio, linked by hand (`org_links`,
  * src/crm/link.ts), with its people and deals, read each time the admin
  * reads its organizations (src/crm/attio.ts). The admin keeps only the
  * link; nothing Attio answers is stored.
@@ -11,10 +11,9 @@ import { deadline } from "@grasp-os/shared/deadline";
  * records as they came, and never the key.
  */
 import { log } from "@grasp-os/shared/log";
-import { isNotNull } from "drizzle-orm";
 
+import { orgLinksOf } from "../admin/org-links.ts";
 import type { AdminDatabase } from "../db/act.ts";
-import { clients } from "../db/schema.ts";
 import { ifStored, storeSecret } from "../secrets-store.ts";
 import { readAttioCompany } from "./attio.ts";
 import type {
@@ -63,17 +62,7 @@ export const attioKey = async (env: Env): Promise<string | null> =>
 /** The Attio company each linked client is linked to, by the client's id. */
 export const attioLinks = async (
   db: AdminDatabase
-): Promise<Map<string, string>> => {
-  const rows = await db
-    .select({ id: clients.id, recordId: clients.attioCompanyId })
-    .from(clients)
-    .where(isNotNull(clients.attioCompanyId));
-  return new Map(
-    rows.flatMap(({ id, recordId }) =>
-      recordId === null ? [] : [[id, recordId] as const]
-    )
-  );
-};
+): Promise<Map<string, string>> => await orgLinksOf(db, "attioCompanyId");
 
 /** What reading one client's company in the CRM takes. */
 export interface CrmRead {

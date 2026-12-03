@@ -21,7 +21,10 @@
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 
 import type { ClientAdmin } from "../clients/admin.ts";
-import { fetchClientAdmin, fetchClientAdmins } from "../clients/functions.ts";
+import {
+  fetchClientAdmin,
+  fetchClientAdmins,
+} from "../clients/org-functions.ts";
 import type { OrgRead, OrgReads } from "./org-reads.ts";
 import type { Deferred } from "./settled.tsx";
 
