@@ -82,7 +82,7 @@ import { z } from "zod";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
-import { failureText } from "../error-words.ts";
+import { codeOf, failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
@@ -336,16 +336,22 @@ const TriggerAccess = ({
 };
 
 /**
- * What `trigger` asks an admin for, and where each stands: a connection's
- * trigger that no longer hears its event says nothing of its read of it,
- * which asking again would only renew for the event as it was.
+ * What `trigger` asks an admin for, and where each stands. A connection's
+ * trigger that no longer hears its event says nothing of either: what an
+ * admin allows changes nothing for it, and asking again would only renew
+ * its read of the event as it was. The one thing to do is add it again.
  */
-const askedOf = (trigger: WorkflowTrigger): Asked[] => [
-  { what: "start", status: trigger.start },
-  ...(trigger.kind === "connector" && !trigger.eventChanged
-    ? [{ what: "events" as const, status: trigger.events }]
-    : []),
-];
+const askedOf = (trigger: WorkflowTrigger): Asked[] => {
+  if (trigger.eventChanged) {
+    return [];
+  }
+  return [
+    { what: "start", status: trigger.start },
+    ...(trigger.kind === "connector"
+      ? [{ what: "events" as const, status: trigger.events }]
+      : []),
+  ];
+};
 
 /**
  * The requests that ask again for what `trigger` was refused or never
@@ -457,7 +463,7 @@ const TriggerRow = ({
           ) : null}
           {trigger.eventChanged ? (
             <Text as="span" color="muted" size="sm">
-              {t`This connection reports this event differently now, so the trigger no longer reacts to it. Add the trigger again, then delete this one.`}
+              {t`This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one.`}
             </Text>
           ) : null}
           {trigger.source?.deleted === true ? (
@@ -613,21 +619,38 @@ const startFormOf = async (
 /**
  * What a connection offers a trigger to start on, as core listed it for
  * the connection chosen: its events once read (none, if it reports
- * none), `failed` when they couldn't be read just now, and neither while
- * they are being read.
+ * none), `failed` when they couldn't be read just now, `refused` when
+ * core won't list them for a reason reading again doesn't change, and
+ * none of these while they are being read.
  */
 interface Offered {
   connection: string;
   events?: ConnectionEvent[];
   failed?: true;
+  /** Why, in the page's words for its code, and what core said of each field. */
+  refused?: { text: string; issues: string[] };
 }
+
+/**
+ * The codes core lists a connection's events with no more for a while
+ * yet: the connection was disconnected or isn't one the reader may use
+ * (`workflow.resource_invalid`), the workflow was deleted, unshared or
+ * never published, or the reader no longer builds it.
+ */
+const lastingRefusals: ReadonlySet<string> = new Set([
+  "workflow.resource_invalid",
+  "workflow.resource_unavailable",
+  "workflow.version_not_found",
+  "role.forbidden",
+]);
 
 /**
  * The event a connection's trigger starts on, from what its connection
  * reports (`offered`), each in its connector's own words: while they are
- * read, a list that waits; when they couldn't be, why, and a way to ask
- * again (`onRetry`); when there are none, that, so another connection is
- * chosen.
+ * read, a list that waits; when they couldn't be read just now, that,
+ * and a way to ask again (`onRetry`); when core refused them, why, and
+ * nothing to ask again; when there are none, that, so another connection
+ * is chosen.
  */
 const EventField = ({
   offered,
@@ -641,6 +664,21 @@ const EventField = ({
   onRetry: () => void;
 }) => {
   const { t } = useLingui();
+  if (offered?.refused !== undefined) {
+    const { text, issues } = offered.refused;
+    return (
+      <>
+        <ErrorText>{text}</ErrorText>
+        {issues.length === 0 ? null : (
+          <ul {...stylex.props(styles.issues)}>
+            {issues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  }
   if (offered?.failed === true) {
     return (
       <span {...stylex.props(styles.line)}>
@@ -711,8 +749,10 @@ interface EventPick {
  * reports, as core lists them to a builder of `workflow`, and the part of
  * the connection where that event takes one. Read again for the
  * connection already shown, its list stays until the answer is in; an
- * answer for a connection no longer chosen is dropped, and an event the
- * new list no longer has is no longer chosen.
+ * answer for a connection no longer chosen is dropped. The event chosen
+ * is the one picked as the shown list has it, so a list that no longer
+ * has it, or a late answer for another connection, never leaves an event
+ * chosen that the shown connection doesn't report.
  */
 const useEventPick = (workflow: string): EventPick => {
   const core = useCore();
@@ -741,17 +781,22 @@ const useEventPick = (workflow: string): EventPick => {
       setOffered((now) =>
         now?.connection === id ? { connection: id, events } : now
       );
-      setEvent((now) => (events.some(({ type }) => type === now) ? now : ""));
-    } catch {
-      setOffered((now) =>
-        now?.connection === id ? { connection: id, failed: true } : now
-      );
+    } catch (error) {
+      const code = codeOf(error);
+      const failed: Offered =
+        code !== undefined && lastingRefusals.has(code)
+          ? {
+              connection: id,
+              refused: { text: failureText(error), issues: issuesIn(error) },
+            }
+          : { connection: id, failed: true };
+      setOffered((now) => (now?.connection === id ? failed : now));
     }
   };
   return {
     connection,
     offered: shown,
-    event,
+    event: chosen?.type ?? "",
     resource,
     chosen,
     part:
@@ -843,8 +888,8 @@ const ConnectionTriggerFields = ({
         <Field>
           <FieldLabel>
             {picked.part === "optional"
-              ? t`Which one, if not the account's own`
-              : t`Which one`}
+              ? t`ID of the mailbox or drive (optional)`
+              : t`ID of the place where it happens`}
           </FieldLabel>
           <Input
             onValueChange={picked.handleResource}
@@ -853,7 +898,7 @@ const ConnectionTriggerFields = ({
           />
           <FieldDescription>
             {picked.part === "optional"
-              ? t`Leave it empty for the account's own. Otherwise enter the ID of the mailbox or drive.`
+              ? t`Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean.`
               : t`This event happens in one place, such as a shared drive or a pipeline. Enter its ID.`}
           </FieldDescription>
         </Field>

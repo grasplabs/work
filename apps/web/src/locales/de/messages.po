@@ -8519,6 +8519,10 @@ msgstr "Grasp kann das Verzeichnis Ihres Unternehmens nicht mehr lesen. Ein Admi
 msgid "Grasp can no longer use {name}"
 msgstr "Grasp kann {name} nicht mehr verwenden"
 
+#: src/error-words.ts
+msgid "Grasp can't accept this as it is. Check what you chose or entered."
+msgstr "Grasp kann das so nicht annehmen. Prüfen Sie, was Sie ausgewählt oder eingegeben haben."
+
 #: src/core-dropped-error.ts
 #: src/core.ts
 #: src/load-from-core.tsx
@@ -9383,6 +9387,14 @@ msgstr "Symbol"
 #: src/people/people-apart.ts
 msgid "ID …{end}"
 msgstr "ID …{end}"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the mailbox or drive (optional)"
+msgstr "ID des Postfachs oder Laufwerks (optional)"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the place where it happens"
+msgstr "ID des Ortes, an dem es passiert"
 
 #: src/make/make-ideas.tsx
 msgid "Ideas to start from"
@@ -10508,8 +10520,8 @@ msgid "Leave full screen"
 msgstr "Vollbild beenden"
 
 #: src/workflows/workflow-triggers.tsx
-msgid "Leave it empty for the account's own. Otherwise enter the ID of the mailbox or drive."
-msgstr "Lassen Sie das Feld leer, um das Postfach oder Laufwerk des Kontos selbst zu nehmen. Andernfalls geben Sie die ID des Postfachs oder Laufwerks ein."
+msgid "Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean."
+msgstr "Lassen Sie das Feld leer für das Postfach oder Laufwerk des Kontos selbst. Andernfalls geben Sie die ID des gewünschten Postfachs oder Laufwerks ein."
 
 #: src/agents/agent-templates.ts
 msgid "Leave newsletters and automatic mail out of the list."
@@ -19768,13 +19780,13 @@ msgstr "Diese Verbindung gibt es nicht mehr, oder sie kann hier nicht genutzt we
 msgid "This connection no longer exists. Reload the page."
 msgstr "Diese Verbindung gibt es nicht mehr. Laden Sie die Seite neu."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one."
+msgstr "Diese Verbindung meldet dieses Ereignis nicht mehr so wie beim Hinzufügen des Auslösers, daher reagiert der Auslöser nicht mehr darauf. Wenn die Verbindung das Ereignis noch anbietet, fügen Sie den Auslöser neu hinzu. Löschen Sie danach diesen."
+
 #: src/error-words.ts
 msgid "This connection now uses a different account than when this was asked, so nothing was done. Ask for it again."
 msgstr "Diese Verbindung nutzt jetzt ein anderes Konto als zu dem Zeitpunkt, als darum gebeten wurde, deshalb wurde nichts ausgeführt. Bitten Sie erneut darum."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "This connection reports this event differently now, so the trigger no longer reacts to it. Add the trigger again, then delete this one."
-msgstr "Diese Verbindung meldet dieses Ereignis jetzt anders, daher reagiert der Auslöser nicht mehr darauf. Fügen Sie den Auslöser neu hinzu und löschen Sie dann diesen."
 
 #: src/error-words.ts
 msgid "This connection stopped working and needs to be connected again."
@@ -20550,6 +20562,10 @@ msgstr "Dieser Workflow muss nach einem Grasp-Update erneut veröffentlicht werd
 #: src/error-words.ts
 msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
 msgstr "Dieser Workflow ist pausiert und startet daher keine neuen Läufe. Jemand, der ihn baut, kann ihn fortsetzen."
+
+#: src/error-words.ts
+msgid "This workflow no longer exists, or you can't see it."
+msgstr "Diesen Workflow gibt es nicht mehr, oder Sie können ihn nicht sehen."
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's thinking, over"
@@ -22534,14 +22550,6 @@ msgstr "Welche Farben soll er haben?"
 #: src/settings/interview-links.tsx
 msgid "Which links to show"
 msgstr "Welche Links angezeigt werden"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Which one"
-msgstr "Wo genau"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Which one, if not the account's own"
-msgstr "Wo genau, falls nicht beim Konto selbst"
 
 #: src/activity/audit-event.tsx
 msgid "Who"

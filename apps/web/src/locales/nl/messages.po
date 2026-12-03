@@ -8519,6 +8519,10 @@ msgstr "Grasp kan de directory van je bedrijf niet meer lezen. Een beheerder moe
 msgid "Grasp can no longer use {name}"
 msgstr "Grasp kan {name} niet meer gebruiken"
 
+#: src/error-words.ts
+msgid "Grasp can't accept this as it is. Check what you chose or entered."
+msgstr "Grasp kan dit zo niet aannemen. Controleer wat je hebt gekozen of ingevuld."
+
 #: src/core-dropped-error.ts
 #: src/core.ts
 #: src/load-from-core.tsx
@@ -8658,11 +8662,11 @@ msgstr "Grasp kon de lijst van accounts die in je directory zijn verwijderd niet
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Grasp couldn't read this connection's events just now."
-msgstr "Grasp kon de gebeurtenissen van deze verbinding net niet lezen."
+msgstr "Grasp kon de gebeurtenissen van deze verbinding nu niet lezen."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Grasp couldn't read your connections just now. Close this and try again in a moment."
-msgstr "Grasp kon je verbindingen net niet lezen. Sluit dit venster en probeer het zo nog eens."
+msgstr "Grasp kon je verbindingen nu niet lezen. Sluit dit venster en probeer het zo nog eens."
 
 #: src/error-words.ts
 msgid "Grasp couldn't record this change just now, so nothing changed. Try again in a moment."
@@ -9384,6 +9388,14 @@ msgstr "Icoon"
 msgid "ID …{end}"
 msgstr "ID …{end}"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the mailbox or drive (optional)"
+msgstr "ID van het postvak of de schijf (optioneel)"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the place where it happens"
+msgstr "ID van de plek waar het gebeurt"
+
 #: src/make/make-ideas.tsx
 msgid "Ideas to start from"
 msgstr "Ideeën om mee te beginnen"
@@ -9814,7 +9826,7 @@ msgstr "Er is nog geen stap vastgelegd."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "It hears nothing until an admin allows it to read these events on its connection."
-msgstr "Hij hoort niets tot een beheerder hem deze gebeurtenissen op zijn koppeling laat lezen."
+msgstr "Hij hoort niets tot een beheerder hem deze gebeurtenissen op zijn verbinding laat lezen."
 
 #: src/brain/forget.tsx
 msgid "It is gone for good and cannot be brought back. The audit trail keeps that it was removed and by whom, never what it was."
@@ -10508,8 +10520,8 @@ msgid "Leave full screen"
 msgstr "Volledig scherm verlaten"
 
 #: src/workflows/workflow-triggers.tsx
-msgid "Leave it empty for the account's own. Otherwise enter the ID of the mailbox or drive."
-msgstr "Laat het leeg voor dat van het account zelf. Vul anders het ID van het postvak of de schijf in."
+msgid "Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean."
+msgstr "Laat leeg voor het postvak of de schijf van het account zelf. Vul anders het ID in van het postvak of de schijf die je bedoelt."
 
 #: src/agents/agent-templates.ts
 msgid "Leave newsletters and automatic mail out of the list."
@@ -11890,7 +11902,7 @@ msgstr "Geen actie gevonden."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "No admin has been asked to let it read these events on its connection: it hears nothing until one allows it."
-msgstr "Er is nog geen beheerder gevraagd om hem deze gebeurtenissen op zijn koppeling te laten lezen: hij hoort niets tot er een dat toestaat."
+msgstr "Er is nog geen beheerder gevraagd om hem deze gebeurtenissen op zijn verbinding te laten lezen: hij hoort niets tot er een dat toestaat."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "No admin has been asked to let it start this workflow: it starts nothing until one allows it."
@@ -19768,13 +19780,13 @@ msgstr "Deze koppeling bestaat niet meer, of kan hier niet worden gebruikt."
 msgid "This connection no longer exists. Reload the page."
 msgstr "Deze koppeling bestaat niet meer. Laad de pagina opnieuw."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one."
+msgstr "Deze verbinding meldt deze gebeurtenis niet meer zoals toen de trigger werd toegevoegd, dus de trigger reageert er niet meer op. Biedt de verbinding de gebeurtenis nog aan, voeg de trigger dan opnieuw toe. Verwijder daarna de oude."
+
 #: src/error-words.ts
 msgid "This connection now uses a different account than when this was asked, so nothing was done. Ask for it again."
 msgstr "Deze koppeling gebruikt nu een ander account dan toen dit werd gevraagd, dus er is niets gedaan. Vraag er opnieuw om."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "This connection reports this event differently now, so the trigger no longer reacts to it. Add the trigger again, then delete this one."
-msgstr "Deze verbinding meldt deze gebeurtenis nu anders, dus de trigger reageert er niet meer op. Voeg de trigger opnieuw toe en verwijder daarna deze."
 
 #: src/error-words.ts
 msgid "This connection stopped working and needs to be connected again."
@@ -20550,6 +20562,10 @@ msgstr "Deze workflow moet na een Grasp-update opnieuw gepubliceerd worden. Iema
 #: src/error-words.ts
 msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
 msgstr "Deze workflow is gepauzeerd, dus hij start geen nieuwe runs. Iemand die hem bouwt, kan hem hervatten."
+
+#: src/error-words.ts
+msgid "This workflow no longer exists, or you can't see it."
+msgstr "Deze workflow bestaat niet meer, of je kunt hem niet zien."
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's thinking, over"
@@ -22534,14 +22550,6 @@ msgstr "Welke kleuren moet hij hebben?"
 #: src/settings/interview-links.tsx
 msgid "Which links to show"
 msgstr "Welke links te tonen"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Which one"
-msgstr "Waar precies"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Which one, if not the account's own"
-msgstr "Waar precies, als het niet bij het account zelf is"
 
 #: src/activity/audit-event.tsx
 msgid "Who"

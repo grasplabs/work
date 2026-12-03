@@ -206,6 +206,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.name_pinned": msg`This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.`,
   "workflow.name_busy": msg`Something kept changing while the name was being freed up. Try again in a moment.`,
   "workflow.definition_invalid": msg`This workflow has errors. Ask Grasp in the chat to fix them, then publish.`,
+  "workflow.resource_invalid": msg`Grasp can't accept this as it is. Check what you chose or entered.`,
+  "workflow.resource_unavailable": msg`This workflow no longer exists, or you can't see it.`,
   "workflow.version_not_found": msg`This version of the workflow no longer exists.`,
   "workflow.version_not_live": msg`Only the published version of a workflow can be started.`,
   "workflow.resource_bound": msg`This workflow can't be deleted: another workflow or a trigger still uses it.`,

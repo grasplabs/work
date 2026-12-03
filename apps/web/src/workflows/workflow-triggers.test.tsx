@@ -4,6 +4,7 @@ import type {
   ListedConnection,
 } from "@grasp-os/shared/connect";
 import type { EventSource } from "@grasp-os/shared/event-sources";
+import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -189,6 +190,27 @@ let reported = reportedAtFirst();
 /** The connections whose events core can't read the next time it is asked. */
 let unreadOnce = new Set<string>();
 
+/** Why core refuses to list each connection's events, for good, if it does. */
+let refusedFor: Record<string, Error> = {};
+
+/** What each connection's answer waits for, if it is held back. */
+let heldFor = new Map<string, Promise<boolean>>();
+
+/**
+ * Holds back core's answers for connection `connectionId` until the
+ * returned function lets them go, and lets what follows settle.
+ */
+const hold = (connectionId: string): (() => Promise<void>) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  heldFor.set(connectionId, promise);
+  return async () => {
+    await act(async () => {
+      resolve(true);
+      await settled();
+    });
+  };
+};
+
 /**
  * The triggers for `me` (a builder when `builder`), listing `listed`, with
  * Connect down when `connectFails`: what core was asked to do.
@@ -209,8 +231,13 @@ const shown = async (
     },
     connectionEvents: async (_workflow: string, connectionId: string) => {
       await Promise.resolve();
+      await heldFor.get(connectionId);
       if (unreadOnce.delete(connectionId)) {
         throw new Error("Connect isn't answering.");
+      }
+      const refusal = refusedFor[connectionId];
+      if (refusal !== undefined) {
+        throw refusal;
       }
       return reported[connectionId] ?? [];
     },
@@ -470,6 +497,8 @@ describe("a workflow's Triggers", () => {
     document.body.replaceChildren();
     reported = reportedAtFirst();
     unreadOnce = new Set();
+    refusedFor = {};
+    heldFor = new Map();
   });
 
   it("says a schedule stopped, and lets its owner turn it on again", async () => {
@@ -543,11 +572,11 @@ describe("a workflow's Triggers", () => {
     const listed = events.map((each) => wordsOf(each));
     await pickFrom(events, "A deal is won");
     const partForWhole = [
-      field("Which one"),
-      field("Which one, if not the account's own"),
+      field("ID of the place where it happens"),
+      field("ID of the mailbox or drive (optional)"),
     ];
     await choose("Event", "A deal in a pipeline is won");
-    await fill("Which one", " 7 ");
+    await fill("ID of the place where it happens", " 7 ");
     await fill(
       "The run's input fields, each from the event as a JSON Pointer, as JSON",
       '{"deal": "/payload/title"}'
@@ -585,7 +614,7 @@ describe("a workflow's Triggers", () => {
     await choose("What starts it", "An event at a connection");
     await choose("Connection", "microsoft");
     await choose("Event", "New mail arrives in a mailbox");
-    const optional = field("Which one, if not the account's own") !== null;
+    const optional = field("ID of the mailbox or drive (optional)") !== null;
     await submit();
 
     expect({ optional, asked }).toStrictEqual({
@@ -639,6 +668,64 @@ describe("a workflow's Triggers", () => {
     });
   });
 
+  it("says why core won't list a connection's events in the page's words, offering nothing to try again", async () => {
+    // Disconnected since the connections were read.
+    refusedFor["connection-ms"] = workflowResourceErrors.create(
+      "workflow.resource_invalid",
+      {
+        issues: [
+          "config.connection: Not a connection you may use: it must be connected, and a personal one your own.",
+        ],
+      }
+    );
+    await shown(true);
+    await openAdd();
+    await choose("What starts it", "An event at a connection");
+    await choose("Connection", "microsoft");
+    const text = document.body.textContent;
+
+    expect({
+      says: text.includes(
+        "Grasp can't accept this as it is. Check what you chose or entered."
+      ),
+      why: text.includes("config.connection: Not a connection you may use"),
+      tryAgain: buttons("Try again").length,
+      events: choice("Event"),
+    }).toStrictEqual({ says: true, why: true, tryAgain: 0, events: null });
+  });
+
+  it("keeps the event chosen on a connection when the answer for one chosen before it comes in late", async () => {
+    const asked = await shown(true);
+    const answerMicrosoft = hold("connection-ms");
+    const answerCrm = hold("connection-crm");
+    await openAdd();
+    await choose("What starts it", "An event at a connection");
+    await choose("Connection", "microsoft");
+    await choose("Connection", "Acme CRM");
+    await answerCrm();
+    await choose("Event", "A deal is won");
+    await answerMicrosoft();
+    const chosen = choice("Event")?.textContent;
+    await submit();
+
+    expect({ chosen, asked }).toStrictEqual({
+      chosen: "A deal is won",
+      asked: [
+        {
+          create: {
+            kind: "connector",
+            workflowId: "workflow-1",
+            config: {
+              connection: { connectionId: "connection-crm" },
+              event: "sample-deals/deal.won",
+              input: { fields: {}, defaults: {} },
+            },
+          },
+        },
+      ],
+    });
+  });
+
   it("asks for an event before adding a connection's trigger, and reads its events again once core refuses one, dropping one it no longer reports", async () => {
     const asked = await shown(true, false, true);
     await openAdd();
@@ -681,16 +768,21 @@ describe("a workflow's Triggers", () => {
     }).toStrictEqual({ offered: 0, says: true });
   });
 
-  it("says a connection's trigger no longer listens once its connection reports its event otherwise, asking nothing again for its read of it", async () => {
-    const refused = { ...othersMail, events: "revoked" as const };
+  it("says a connection's trigger no longer listens once its connection reports its event otherwise, and nothing of what it waits for or asks an admin", async () => {
+    const refused = {
+      ...othersMail,
+      start: "requested" as const,
+      events: "revoked" as const,
+    };
     await shown(true, false, false, [
       { ...refused, id: "trigger-deaf", eventChanged: true },
     ]);
     const deaf = {
       badge: document.body.textContent.includes("Not listening"),
       says: document.body.textContent.includes(
-        "This connection reports this event differently now, so the trigger no longer reacts to it. Add the trigger again, then delete this one."
+        "This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one."
       ),
+      waits: document.body.textContent.includes("Waiting for an admin"),
       askAgain: buttons("Request again").length,
     };
     act(() => {
@@ -700,12 +792,13 @@ describe("a workflow's Triggers", () => {
     await shown(true, false, false, [refused]);
     const hearing = {
       badge: document.body.textContent.includes("Not listening"),
+      waits: document.body.textContent.includes("Waiting for an admin"),
       askAgain: buttons("Request again").length,
     };
 
     expect({ deaf, hearing }).toStrictEqual({
-      deaf: { badge: true, says: true, askAgain: 0 },
-      hearing: { badge: false, askAgain: 1 },
+      deaf: { badge: true, says: true, waits: false, askAgain: 0 },
+      hearing: { badge: false, waits: true, askAgain: 1 },
     });
   });
 

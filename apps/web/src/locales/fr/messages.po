@@ -8519,6 +8519,10 @@ msgstr "Grasp ne peut plus lire l’annuaire de votre entreprise. Un administrat
 msgid "Grasp can no longer use {name}"
 msgstr "Grasp ne peut plus utiliser {name}"
 
+#: src/error-words.ts
+msgid "Grasp can't accept this as it is. Check what you chose or entered."
+msgstr "Grasp ne peut pas accepter cela en l’état. Vérifiez ce que vous avez choisi ou saisi."
+
 #: src/core-dropped-error.ts
 #: src/core.ts
 #: src/load-from-core.tsx
@@ -9383,6 +9387,14 @@ msgstr "Icône"
 #: src/people/people-apart.ts
 msgid "ID …{end}"
 msgstr "ID …{end}"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the mailbox or drive (optional)"
+msgstr "ID de la boîte aux lettres ou de l’espace de stockage (facultatif)"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the place where it happens"
+msgstr "ID de l’endroit où cela se produit"
 
 #: src/make/make-ideas.tsx
 msgid "Ideas to start from"
@@ -10508,8 +10520,8 @@ msgid "Leave full screen"
 msgstr "Quitter le plein écran"
 
 #: src/workflows/workflow-triggers.tsx
-msgid "Leave it empty for the account's own. Otherwise enter the ID of the mailbox or drive."
-msgstr "Laissez vide pour utiliser celui du compte. Sinon, saisissez l’ID de la boîte aux lettres ou de l’espace de stockage."
+msgid "Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean."
+msgstr "Laissez vide pour la boîte aux lettres ou l’espace de stockage du compte lui-même. Sinon, saisissez l’ID de celui que vous voulez."
 
 #: src/agents/agent-templates.ts
 msgid "Leave newsletters and automatic mail out of the list."
@@ -19768,13 +19780,13 @@ msgstr "Cette connexion n’existe plus, ou ne peut pas être utilisée ici."
 msgid "This connection no longer exists. Reload the page."
 msgstr "Cette connexion n’existe plus. Rechargez la page."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one."
+msgstr "Cette connexion ne signale plus cet événement comme lorsque le déclencheur a été ajouté, le déclencheur n’y réagit donc plus. Si la connexion propose encore l’événement, ajoutez de nouveau le déclencheur. Supprimez ensuite celui-ci."
+
 #: src/error-words.ts
 msgid "This connection now uses a different account than when this was asked, so nothing was done. Ask for it again."
 msgstr "Cette connexion utilise maintenant un autre compte qu’au moment de la demande, rien n’a donc été fait. Redemandez-le."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "This connection reports this event differently now, so the trigger no longer reacts to it. Add the trigger again, then delete this one."
-msgstr "Cette connexion signale désormais cet événement autrement, le déclencheur n’y réagit donc plus. Ajoutez de nouveau le déclencheur, puis supprimez celui-ci."
 
 #: src/error-words.ts
 msgid "This connection stopped working and needs to be connected again."
@@ -20550,6 +20562,10 @@ msgstr "Ce workflow doit être republié après une mise à jour de Grasp. Une p
 #: src/error-words.ts
 msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
 msgstr "Ce workflow est en pause : il ne démarre donc pas de nouvelles exécutions. Une personne qui le crée peut le reprendre."
+
+#: src/error-words.ts
+msgid "This workflow no longer exists, or you can't see it."
+msgstr "Ce workflow n’existe plus, ou vous ne pouvez pas le voir."
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's thinking, over"
@@ -22534,14 +22550,6 @@ msgstr "Quelles couleurs doit-il avoir ?"
 #: src/settings/interview-links.tsx
 msgid "Which links to show"
 msgstr "Quels liens afficher"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Which one"
-msgstr "Où exactement"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Which one, if not the account's own"
-msgstr "Où exactement, si ce n’est pas sur le compte lui-même"
 
 #: src/activity/audit-event.tsx
 msgid "Who"
