@@ -18,9 +18,14 @@ export interface D1Migration {
   queries: string[];
 }
 
-/** One D1 database: its binding, and where its migration files are. */
+/**
+ * One D1 database: its binding, its name (wrangler's `database_name`), which
+ * the D1 service keeps it by, so two Workers that both bind a `DB` keep
+ * theirs apart, and where its migration files are.
+ */
 export interface D1DatabaseConfig {
   binding: string;
+  database: string;
   migrationsDir: string;
 }
 
@@ -61,14 +66,28 @@ export const d1DatabasesOf = (wranglerConfig: string): D1DatabaseConfig[] =>
   z
     .object({
       d1_databases: z.array(
-        z.object({ binding: z.string(), migrations_dir: z.string() })
+        z.object({
+          binding: z.string(),
+          database_name: z.string(),
+          migrations_dir: z.string(),
+        })
       ),
     })
     .parse(parseJsonc(readFileSync(wranglerConfig, "utf-8")))
-    .d1_databases.map(({ binding, migrations_dir: migrationsDir }) => ({
-      binding,
-      migrationsDir: path.resolve(path.dirname(wranglerConfig), migrationsDir),
-    }));
+    .d1_databases.map(
+      ({
+        binding,
+        database_name: database,
+        migrations_dir: migrationsDir,
+      }) => ({
+        binding,
+        database,
+        migrationsDir: path.resolve(
+          path.dirname(wranglerConfig),
+          migrationsDir
+        ),
+      })
+    );
 
 /** The D1 service's name in the workerd config. */
 export const d1ServiceName = "d1";
@@ -96,8 +115,8 @@ export const writeD1Service = (
     path.join(out, "d1-migrations.json"),
     JSON.stringify(
       Object.fromEntries(
-        databases.map(({ binding, migrationsDir }) => [
-          binding,
+        databases.map(({ database, migrationsDir }) => [
+          database,
           d1Migrations(migrationsDir),
         ])
       )
@@ -127,11 +146,11 @@ export const d1Service = (
 
 /**
  * Each database's binding: workerd's built-in D1 client, which sends its
- * queries to the D1 service with the binding's name, the way Miniflare
+ * queries to the D1 service with the database's name, the way Miniflare
  * binds D1 for Wrangler's local dev and the tests.
  */
 export const d1Bindings = (databases: readonly D1DatabaseConfig[]): string[] =>
   databases.map(
-    ({ binding }) =>
-      `(name = "${binding}", wrapped = (moduleName = "cloudflare-internal:d1-api", innerBindings = [(name = "fetcher", service = (name = "${d1ServiceName}", props = (json = ${JSON.stringify(JSON.stringify({ database: binding }))})))]))`
+    ({ binding, database }) =>
+      `(name = "${binding}", wrapped = (moduleName = "cloudflare-internal:d1-api", innerBindings = [(name = "fetcher", service = (name = "${d1ServiceName}", props = (json = ${JSON.stringify(JSON.stringify({ database }))})))]))`
   );

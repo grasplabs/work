@@ -145,7 +145,10 @@ describe("the on-prem D1 service", () => {
       { db: "DB", sql: "SELECT name FROM d1_migrations ORDER BY id" },
     ] satisfies Step[];
 
-    const first = await serve([{ binding: "DB", migrationsDir: dir }], storage);
+    const first = await serve(
+      [{ binding: "DB", database: "notes", migrationsDir: dir }],
+      storage
+    );
     const applied = await first.run(migrated);
     await first.stop();
 
@@ -154,7 +157,7 @@ describe("the on-prem D1 service", () => {
       "ALTER TABLE `notes` ADD `draft` integer DEFAULT 0 NOT NULL;"
     );
     const second = await serve(
-      [{ binding: "DB", migrationsDir: dir }],
+      [{ binding: "DB", database: "notes", migrationsDir: dir }],
       storage
     );
     const reapplied = await second.run([
@@ -198,6 +201,7 @@ describe("the on-prem D1 service", () => {
       [
         {
           binding: "DB",
+          database: "notes",
           migrationsDir: migrationsDir({
             "10_second.sql": "INSERT INTO steps (name) VALUES ('10');",
             "2_first.sql":
@@ -221,7 +225,7 @@ describe("the on-prem D1 service", () => {
         "CREATE TABLE `tags` (`name` text NOT NULL);\n--> statement-breakpoint\nINSERT INTO `missing` VALUES (1);",
     });
     const broken = await serve(
-      [{ binding: "DB", migrationsDir: dir }],
+      [{ binding: "DB", database: "notes", migrationsDir: dir }],
       storage
     );
     const failed = await broken.run([{ db: "DB", sql: "SELECT 1 AS one" }]);
@@ -233,7 +237,10 @@ describe("the on-prem D1 service", () => {
       path.join(dir, "0000_tags.sql"),
       "CREATE TABLE `tags` (`name` text NOT NULL);"
     );
-    const fixed = await serve([{ binding: "DB", migrationsDir: dir }], storage);
+    const fixed = await serve(
+      [{ binding: "DB", database: "notes", migrationsDir: dir }],
+      storage
+    );
     const applied = await fixed.run([
       { db: "DB", sql: "SELECT name FROM d1_migrations" },
       { db: "DB", sql: "SELECT count(*) AS n FROM tags" },
@@ -256,6 +263,7 @@ describe("the on-prem D1 service", () => {
       [
         {
           binding: "DB",
+          database: "notes",
           migrationsDir: migrationsDir({
             "0000_search.sql":
               "CREATE VIRTUAL TABLE `search` USING fts5(text, tokenize = 'trigram remove_diacritics 1');",
@@ -283,7 +291,13 @@ describe("the on-prem D1 service", () => {
 
   it("answers statements as D1 does: rows, what changed, blobs as bytes", async () => {
     const served = await serve(
-      [{ binding: "DB", migrationsDir: migrationsDir(notes) }],
+      [
+        {
+          binding: "DB",
+          database: "notes",
+          migrationsDir: migrationsDir(notes),
+        },
+      ],
       storageDir()
     );
     const results = await served.run([
@@ -331,7 +345,13 @@ describe("the on-prem D1 service", () => {
 
   it("applies a batch whole or not at all", async () => {
     const served = await serve(
-      [{ binding: "DB", migrationsDir: migrationsDir(notes) }],
+      [
+        {
+          binding: "DB",
+          database: "notes",
+          migrationsDir: migrationsDir(notes),
+        },
+      ],
       storageDir()
     );
     const results = await served.run([
@@ -374,9 +394,14 @@ describe("the on-prem D1 service", () => {
   it("keeps each database apart, with its own migrations", async () => {
     const served = await serve(
       [
-        { binding: "DB", migrationsDir: migrationsDir(notes) },
+        {
+          binding: "DB",
+          database: "notes",
+          migrationsDir: migrationsDir(notes),
+        },
         {
           binding: "OTHER",
+          database: "other",
           migrationsDir: migrationsDir({
             "0000_tags.sql": "CREATE TABLE `tags` (`name` text NOT NULL);",
           }),

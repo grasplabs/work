@@ -1,9 +1,10 @@
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
 
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   builtinsInstalled,
+  checkedOnWorkerd,
   coreStarted,
   installedOnWorkerd,
   isCoreHealth,
@@ -223,5 +224,74 @@ describe("the workerd smoke run's install check", () => {
     await expect(
       installedOnWorkerd(new FakeWorkerd(), silent(), [], 10)
     ).rejects.toThrow("weren't installed within 10 ms");
+  });
+});
+
+/** A check that settles only when it's aborted. */
+const pending = async (signal: AbortSignal): Promise<string> => {
+  await once(signal, "abort");
+  return "aborted";
+};
+
+describe("the workerd smoke run's checks after the install", () => {
+  it("passes with what the check found, while nothing fails", async () => {
+    await expect(
+      checkedOnWorkerd(
+        new FakeWorkerd(),
+        silent(),
+        [],
+        "connect reached",
+        async () => await Promise.resolve("reached"),
+        60_000
+      )
+    ).resolves.toBe("reached");
+  });
+
+  it("fails on a failure logged while the check waits, as a task that can't reach connect logs it", async () => {
+    const lines = (async function* failing() {
+      yield await Promise.resolve(
+        logged("info", "{ event: 'builtins.installed', outcome: 'complete' }")
+      );
+      yield logged(
+        "error",
+        "{ event: 'clock.task_failed', task: 'connect.clock', errorName: 'TypeError' }"
+      );
+    })();
+    await expect(
+      checkedOnWorkerd(
+        new FakeWorkerd(),
+        lines,
+        [],
+        "connect reached",
+        pending,
+        60_000
+      )
+    ).rejects.toThrow("workerd logged a failure");
+  });
+
+  it("fails when workerd exits first, or the check doesn't settle in time", async () => {
+    const workerd = new FakeWorkerd();
+    const checking = checkedOnWorkerd(
+      workerd,
+      silent(),
+      [],
+      "connect reached",
+      pending,
+      60_000
+    );
+    workerd.exit(1);
+    await expect(checking).rejects.toThrow(
+      "workerd exited (1) before connect reached"
+    );
+    await expect(
+      checkedOnWorkerd(
+        new FakeWorkerd(),
+        silent(),
+        [],
+        "connect reached",
+        pending,
+        10
+      )
+    ).rejects.toThrow("not connect reached within 10 ms");
   });
 });

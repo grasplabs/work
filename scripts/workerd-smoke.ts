@@ -5,17 +5,24 @@
  * content to install: it fails on any failure core or workerd logs before
  * that. Then opens the frontend through the on-prem profile's assets
  * service, and delivers signed raw mail to core's ingress, as the router
- * does in the cloud and a mail bridge on-prem. Keeps the code on-prem
- * ready: only platform APIs that also run on workerd.
+ * does in the cloud and a mail bridge on-prem. Connect, built as it ships,
+ * runs beside core with an install's three networks (workerd-smoke-config
+ * .ts), and the run waits for core's clock to reach it over core's
+ * `CONNECT` binding: connect's own clock armed by core's minute task and
+ * every one of its tasks run on its D1, with nothing failing meanwhile.
+ * Keeps the code on-prem ready: only platform APIs that also run on
+ * workerd.
  */
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -24,7 +31,9 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { PassThrough } from "node:stream";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { z } from "zod";
 
@@ -46,17 +55,28 @@ import { writeR2Service } from "./workerd-r2.ts";
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import {
+  connectWranglerConfig,
   coreWranglerConfig,
   smokeConfig,
   smokeHostname,
 } from "./workerd-smoke-config.ts";
-import { coreStarted, installedOnWorkerd } from "./workerd-smoke-start.ts";
+import {
+  checkedOnWorkerd,
+  coreStarted,
+  installedOnWorkerd,
+} from "./workerd-smoke-start.ts";
 import type { KnownGap } from "./workerd-smoke-start.ts";
 
 const ROUTER_SECRET = "smoke-router-secret";
 const ATTEMPTS = 50;
 const RETRY_DELAY_MS = 100;
 const INSTALL_TIMEOUT_MS = 120_000;
+/**
+ * How long connect's clock may take to run once: core arms its own clock on
+ * its first request and runs its minute tasks a second later, which arm
+ * connect's, whose tasks run a second after that.
+ */
+const CONNECT_TIMEOUT_MS = 60_000;
 
 /**
  * What the on-prem profile can't do yet, so the install can't complete:
@@ -65,15 +85,24 @@ const INSTALL_TIMEOUT_MS = 120_000;
  * be complete.
  */
 const knownGaps: KnownGap[] = [];
-const core = path.join(import.meta.dirname, "../apps/core");
+const core = path.dirname(coreWranglerConfig);
+const connect = path.dirname(connectWranglerConfig);
 const out = mkdtempSync(path.join(tmpdir(), "grasp-os-workerd-"));
+// Connect's bundle, in a directory of its own beside core's.
+const connectOut = path.join(out, "connect");
 
-// The same build core's deploy runs, so the bundle below is what ships.
-execFileSync("vp", ["run", "build"], { cwd: core, stdio: "inherit" });
-execFileSync("wrangler", ["deploy", "--dry-run", "--outdir", out], {
-  cwd: core,
-  stdio: "inherit",
-});
+// The same builds core's and connect's deploys run, so the bundles below
+// are what ships.
+for (const [cwd, outdir] of [
+  [core, out],
+  [connect, connectOut],
+] as const) {
+  execFileSync("vp", ["run", "build"], { cwd, stdio: "inherit" });
+  execFileSync("wrangler", ["deploy", "--dry-run", "--outdir", outdir], {
+    cwd,
+    stdio: "inherit",
+  });
+}
 
 // A port nothing listens on now, picked by the OS and closed again for
 // workerd to take, so no other server answers the health check.
@@ -98,8 +127,12 @@ const modules = [
 ];
 checkMinified(out);
 
-// The on-prem profile's D1 service, and core's D1 migrations for it.
-writeD1Service(out, d1DatabasesOf(coreWranglerConfig));
+// The on-prem profile's D1 service, and core's and connect's D1 migrations
+// for it.
+writeD1Service(out, [
+  ...d1DatabasesOf(coreWranglerConfig),
+  ...d1DatabasesOf(connectWranglerConfig),
+]);
 // And its R2 service, and its assets service (over apps/web/dist, which
 // `vp run --filter @grasp-os/web build` fills and core's build adds the
 // compiler to).
@@ -110,6 +143,9 @@ writeAssetsService(out);
 // with the rest of `out`.
 const storage = path.join(out, "storage");
 mkdirSync(storage);
+// And connect's, apart from core's: both have a class named `Clock`.
+const connectStorage = path.join(out, "connect-storage");
+mkdirSync(connectStorage);
 // And the R2 service its objects' bodies, as files.
 const files = path.join(out, "files");
 mkdirSync(files);
@@ -287,6 +323,62 @@ const kitServed = async (origin: string): Promise<void> => {
   }
 };
 
+/** A task's row in a clock's own database (@grasp-os/workerflow/clock). */
+const clockTaskSchema = z.object({
+  name: z.string(),
+  runs: z.number(),
+  outcome: z.string().nullable(),
+});
+
+/**
+ * The tasks connect's clock has recorded in its Durable Object's database
+ * on disk, read only: none until something armed it and its alarm ran.
+ */
+const connectClockTasks = (): z.infer<typeof clockTaskSchema>[] => {
+  const dir = path.join(connectStorage, "Clock");
+  const file = existsSync(dir)
+    ? readdirSync(dir).find((name) => name.endsWith(".sqlite"))
+    : undefined;
+  if (file === undefined) {
+    return [];
+  }
+  const db = new DatabaseSync(path.join(dir, file), { readOnly: true });
+  try {
+    return z
+      .array(clockTaskSchema)
+      .parse(db.prepare("SELECT name, runs, outcome FROM clock_tasks").all());
+  } catch {
+    // Not written yet: the clock's table comes with its first alarm.
+    return [];
+  } finally {
+    db.close();
+  }
+};
+
+/**
+ * Resolves once core reached connect over its `CONNECT` binding and
+ * connect ran on plain workerd: core's clock armed connect's (its
+ * `connect.clock` task calls connect's `ensureClock`, the only call that
+ * arms it here), and connect's clock ran every one of its tasks, on its
+ * D1, once. Rejects on a task that failed.
+ */
+const connectClockRan = async (signal: AbortSignal): Promise<void> => {
+  while (!signal.aborted) {
+    const tasks = connectClockTasks();
+    const failed = tasks.filter(({ outcome }) => outcome === "failed");
+    if (failed.length > 0) {
+      throw new Error(
+        `connect's clock tasks failed: ${failed.map(({ name }) => name).join(", ")}`
+      );
+    }
+    if (tasks.length > 0 && tasks.every(({ outcome }) => outcome === "ok")) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- polled one after the other
+    await sleep(RETRY_DELAY_MS);
+  }
+};
+
 // Everything from here runs inside the scope that stops the sandbox
 // supervisor and core and removes `out`, however the run ends.
 let sandbox: SandboxSupervisor | undefined;
@@ -302,8 +394,15 @@ try {
       port: PORT,
       sandboxSocket: sandbox.socket,
       routerSecret: ROUTER_SECRET,
+      // Fresh for the run, as an install makes its own: 32 random bytes.
+      capabilitySigningKey: randomBytes(32).toString("base64"),
+      tokenEncryptionKey: randomBytes(32).toString("base64"),
       modules,
+      connectModules: [
+        `(name = "index.js", esModule = embed "connect/index.js")`,
+      ],
       storage,
+      connectStorage,
       files,
     })
   );
@@ -326,6 +425,10 @@ try {
     });
   }
   const lines = createInterface({ input: output })[Symbol.asyncIterator]();
+  // Read by one check after another: none may close it when it stops.
+  const workerdLines = {
+    [Symbol.asyncIterator]: () => ({ next: async () => await lines.next() }),
+  };
 
   await coreStarted(coreProcess, {
     url: `http://127.0.0.1:${PORT}/health`,
@@ -336,7 +439,7 @@ try {
   });
   const excused = await installedOnWorkerd(
     coreProcess,
-    { [Symbol.asyncIterator]: () => lines },
+    workerdLines,
     knownGaps,
     INSTALL_TIMEOUT_MS
   );
@@ -346,10 +449,18 @@ try {
   await frontendServed(`http://127.0.0.1:${PORT}`);
   await kitServed(`http://127.0.0.1:${PORT}`);
   await mailDelivered(`http://127.0.0.1:${PORT}`);
+  await checkedOnWorkerd(
+    coreProcess,
+    workerdLines,
+    knownGaps,
+    "connect's clock armed by core and run",
+    connectClockRan,
+    CONNECT_TIMEOUT_MS
+  );
   console.info(
     excused.length === 0
-      ? "core runs on workerd, its built-in content installed, it serves the frontend and the kit, and it takes signed mail"
-      : "core runs on workerd, its built-in content installed but for the known gaps above, it serves the frontend and the kit, and it takes signed mail"
+      ? "core runs on workerd, its built-in content installed, it serves the frontend and the kit, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
+      : "core runs on workerd, its built-in content installed but for the known gaps above, it serves the frontend and the kit, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
   );
 } finally {
   server?.kill();

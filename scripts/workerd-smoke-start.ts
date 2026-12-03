@@ -198,6 +198,20 @@ export const builtinsInstalled = async (
   throw new Error("workerd's output ended before the built-ins were installed");
 };
 
+/** Rejects on the first line of `lines` that is a failure no known gap names. */
+const firstFailure = async (
+  lines: AsyncIterable<string>,
+  knownGaps: readonly KnownGap[]
+): Promise<never> => {
+  for await (const line of lines) {
+    const { failure } = failureOf(parseLogLine(line), knownGaps);
+    if (failure !== undefined) {
+      throw new Error(`workerd logged a failure: ${failure}`);
+    }
+  }
+  throw new Error("workerd's output ended");
+};
+
 /** Rejects with the failure `failure` settles to. */
 const failWith = async (failure: Promise<string>): Promise<never> => {
   throw new Error(await failure);
@@ -224,6 +238,37 @@ export const installedOnWorkerd = async (
           `the built-ins weren't installed within ${timeoutMs} ms`,
           { signal: timeout.signal }
         )
+      ),
+    ]);
+  } finally {
+    timeout.abort();
+  }
+};
+
+/**
+ * Resolves with what `check` settles to, once it does, while every line
+ * workerd writes meanwhile is checked as the install's are: rejects on the
+ * first failure no known gap names, when workerd exits first, or after
+ * `timeoutMs` with `what` (`check` gets an abort signal for that).
+ */
+export const checkedOnWorkerd = async <T>(
+  workerd: WorkerdProcess,
+  lines: AsyncIterable<string>,
+  knownGaps: readonly KnownGap[],
+  what: string,
+  check: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number
+): Promise<T> => {
+  const timeout = new AbortController();
+  try {
+    return await Promise.race([
+      check(timeout.signal),
+      firstFailure(lines, knownGaps),
+      failWith(exited(workerd, what)),
+      failWith(
+        sleep(timeoutMs, `not ${what} within ${timeoutMs} ms`, {
+          signal: timeout.signal,
+        })
       ),
     ]);
   } finally {

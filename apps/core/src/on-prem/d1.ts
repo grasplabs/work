@@ -1,17 +1,19 @@
 /**
- * The on-prem profile's D1: core's D1 database (`DB`) on plain
- * workerd, which has D1's client but no D1 service behind it.
+ * The on-prem profile's D1: core's and connect's D1 databases (each
+ * Worker's `DB`) on plain workerd, which has D1's client but no D1 service
+ * behind it.
  *
  * Core never sees this module. On Cloudflare its D1 bindings are real D1.
  * On-prem, the workerd config binds each of them to workerd's built-in D1
  * client (`cloudflare-internal:d1-api`, as a wrapped binding) and points the
- * client's `fetcher` at this Worker, with the database's binding name as its
- * props (scripts/workerd-smoke.ts writes that config). So the D1 binding is
+ * client's `fetcher` at this Worker, with the database's name (wrangler's
+ * `database_name`) as its props (scripts/workerd-smoke.ts writes that
+ * config). So the D1 binding is
  * the adapter interface, and this is the on-prem implementation of it: the
  * same arrangement Miniflare uses for Wrangler's local dev and the tests,
  * whose object this one answers like, so on-prem behaves as the tests do.
  *
- * Each database is one SQLite Durable Object, named by its binding. Before
+ * Each database is one SQLite Durable Object, named by its name. Before
  * its first query it applies its migrations, the files Wrangler applies on
  * Cloudflare (`wrangler d1 migrations apply`), and records them where
  * Wrangler does, in `d1_migrations`: an on-prem install needs no Wrangler.
@@ -30,11 +32,11 @@ export interface D1Migration {
 interface D1Env {
   /** One object per database. */
   DATABASES: DurableObjectNamespace<D1Store>;
-  /** Each database's migrations by binding name, in the order they apply. */
+  /** Each database's migrations by its name, in the order they apply. */
   MIGRATIONS: Readonly<Record<string, readonly D1Migration[]>>;
 }
 
-/** Which database a D1 binding's client is: its binding name. */
+/** Which database a D1 binding's client is: its name. */
 interface D1Props {
   database: string;
 }
