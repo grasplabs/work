@@ -57,6 +57,7 @@ const sessionSchema = z.object({
   company: z.string().optional(),
   closes: z.string(),
   closed: z.boolean(),
+  reminds: z.boolean(),
   readOnly: z.boolean(),
   progress: interviewProgressSchema.nullable(),
   feedback: z.string().nullable(),

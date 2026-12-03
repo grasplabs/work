@@ -589,6 +589,7 @@ export type LinkRefusal =
   | "interview.withdrawn"
   | "interview.finished"
   | "interview.no_address"
+  | "interview.no_mail"
   | "interview.invalid";
 
 /**
@@ -2626,6 +2627,7 @@ export class Onboarding extends CoreObject {
       kind: this.#kindOf(person.id, roster),
       closes,
       closed: dayOf(now) > closes,
+      reminds: mailSends(this.env) && person.email !== "",
       readOnly: this.#pastItsDays(person.id, now),
       progress: this.#forSpeaker(person.id, this.#held(person.id)),
       feedback: this.#feedbackOf(person.id),
@@ -2870,7 +2872,8 @@ export class Onboarding extends CoreObject {
    * moves it. Apart from the one reminder Grasp sends by itself, so
    * neither leaves them without the other. Refused once they finished or
    * withdrew, for a moment that isn't ahead or is past the interviews'
-   * last day, and for someone the list has no address for. Only the
+   * last day, for someone the list has no address for, and where the
+   * deployment sends no mail. Only the
    * onboarding's own log has that they asked, as everything someone does
    * on their link.
    */
@@ -2898,6 +2901,9 @@ export class Onboarding extends CoreObject {
     }
     if (person.email === "") {
       return refused("interview.no_address");
+    }
+    if (!mailSends(this.env)) {
+      return refused("interview.no_mail");
     }
     // As core writes its own moments, so one compares with another as text.
     const moment = new Date(at).toISOString();
@@ -4519,7 +4525,8 @@ export class Onboarding extends CoreObject {
     const failed = mailAbout(this.ctx.storage.sql, person).filter(
       ({ state }) => state === "failed"
     );
-    if (failed.length === 0) {
+    // Where the deployment sends no mail, there is nothing to send again.
+    if (failed.length === 0 || !mailSends(this.env)) {
       return "none_failed";
     }
     const to = this.#roster()?.people.find(({ id }) => id === person)?.email;
@@ -4555,6 +4562,10 @@ export class Onboarding extends CoreObject {
     to: string,
     by: AuditActor
   ): void {
+    // None where the deployment sends no mail: the mail stays as it is.
+    if (!mailSends(this.env)) {
+      return;
+    }
     const now = new Date().toISOString();
     for (const { key } of failed) {
       const [kind = "mail"] = key.split("/");
@@ -4595,14 +4606,28 @@ export class Onboarding extends CoreObject {
       const missing =
         before?.people.find(({ id }) => id === person)?.email === "";
       const failed = this.#linkMailFailed(person);
-      if (!failed && !missing) {
+      // A link out that no mail carried and the admin never took: Grasp
+      // emails it now, where it sends mail (a sender that came after it
+      // went out), never by itself.
+      const unsent = mailSends(this.env) && this.#linkUnsent(person);
+      if (!failed && !missing && !unsent) {
         return "none_failed";
       }
       if (this.#keptOff([{ id: person, email }], hashes).has(person)) {
         return "kept_out";
       }
       this.#db.update(people).set({ email }).where(eq(people.id, person)).run();
-      if (failed) {
+      if (failed && !mailSends(this.env)) {
+        // Failed while a sender was there, which is gone: Grasp sends it
+        // no more, so the mail that failed goes, and the link, no mail
+        // having carried it, is the admin's to send to the address now on
+        // the list (`#unsent`).
+        this.ctx.storage.sql.exec(
+          "DELETE FROM mail_outbox WHERE about = ? AND state = 'failed'",
+          person
+        );
+        this.#unsent(person);
+      } else if (failed) {
         const owed = this.#reminderOwed(person);
         this.#queueFailedAgain(
           person,
@@ -4647,20 +4672,28 @@ export class Onboarding extends CoreObject {
    * from the one reminder Grasp sends by itself: it neither uses that up
    * (`links.remindedAt`) nor waits for it. So nobody is mailed over and
    * over, a team takes one nudge a day. The audit log has the team and
-   * how many.
+   * how many. None where the deployment sends no mail (`mailSends`).
    */
   async nudge(
     team: string,
     by: AuditActor,
     now: string = new Date().toISOString()
   ): Promise<
-    { mailed: number } | "no_team" | "not_now" | "nudged_today" | "nobody"
+    | { mailed: number }
+    | "no_team"
+    | "not_now"
+    | "nudged_today"
+    | "nobody"
+    | "no_mail"
   > {
     const said = await this.#mailContext();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (roster?.teams.some(({ id, off }) => id === team && !off) !== true) {
       return "no_team";
+    }
+    if (!mailSends(this.env)) {
+      return "no_mail";
     }
     if (plan === null || !this.isOpen() || dayOf(now) > closesOn(plan)) {
       return "not_now";
@@ -4794,6 +4827,8 @@ export class Onboarding extends CoreObject {
       });
     const teamName = new Map(roster.teams.map(({ id, name }) => [id, name]));
     const erased = this.#erasedPeople();
+    // Everyone's link mail read once.
+    const linkMails = this.#linkMails();
     return {
       start: plan.start,
       days: plan.days,
@@ -4805,8 +4840,10 @@ export class Onboarding extends CoreObject {
       leadsTalked: progress.leadsTalked,
       teams: shown,
       asks: [
+        // A quiet team's one press is Grasp's reminder: none to ask for
+        // where the deployment sends no mail.
         ...shown
-          .filter(({ quiet }) => quiet)
+          .filter(({ quiet }) => quiet && mailSends(this.env))
           .map((team): CampaignAsk => ({
             kind: "quiet",
             team: team.id,
@@ -4817,7 +4854,7 @@ export class Onboarding extends CoreObject {
         ...roster.people
           .filter(
             (person) =>
-              !erased.has(person.id) && this.#linkMailFailed(person.id)
+              !erased.has(person.id) && linkMails.get(person.id) === "failed"
           )
           .map((person): CampaignAsk => ({
             kind: "mail",
@@ -4912,17 +4949,20 @@ export class Onboarding extends CoreObject {
         !erased.has(person.id) &&
         (takingPart(roster, person) || out.has(person.id))
     );
+    // Everyone's link mail read once: the list can be thousands.
+    const mails = this.#linkMails();
     return await Promise.all(
       listed.map(async (person) => {
         const taken = out.get(person.id);
+        const mail = mails.get(person.id);
         return {
           person: person.id,
           name: person.name,
           team: teamName.get(person.team) ?? "",
           email: person.email,
           path: taken === undefined ? null : await this.linkOf(person.id),
-          fresh: taken === null,
-          mailFailed: this.#linkMailFailed(person.id),
+          fresh: taken !== undefined && Onboarding.#unsentLink(taken, mail),
+          mailFailed: mail === "failed",
         };
       })
     );
@@ -6778,10 +6818,62 @@ export class Onboarding extends CoreObject {
    * someone they can name.
    */
   #linkMailFailed(person: string): boolean {
-    const link = mailAbout(this.ctx.storage.sql, person).find(({ key }) =>
-      key.startsWith("link/")
+    return this.#linkMails(person).get(person) === "failed";
+  }
+
+  /**
+   * Each person's link mail's state, by person, read in one statement:
+   * `person`'s alone, or everyone's for a list. Only the mail of the link
+   * they have now, keyed by when it went out (`link/<person>/<sentAt>`):
+   * one of a link they had before they left the list is none of it.
+   */
+  #linkMails(person?: string): Map<string, MailState["state"]> {
+    const current = `SELECT mail_outbox.about AS about, mail_outbox.state AS state FROM mail_outbox JOIN links ON mail_outbox.key = 'link/' || links.person || '/' || links.sent_at`;
+    const rows = this.ctx.storage.sql
+      .exec<{ about: string; state: string }>(
+        person === undefined
+          ? `${current} ORDER BY mail_outbox.rowid DESC`
+          : `${current} WHERE links.person = ? ORDER BY mail_outbox.rowid DESC`,
+        ...(person === undefined ? [] : [person])
+      )
+      .toArray();
+    const states = new Map<string, MailState["state"]>();
+    for (const { about, state } of rows) {
+      if (!states.has(about)) {
+        states.set(
+          about,
+          state === "sent" || state === "failed" ? state : "queued"
+        );
+      }
+    }
+    return states;
+  }
+
+  /**
+   * Whether a link out is still the admin's to send: no mail carried it
+   * or is about to (`mail`, its latest link mail's state: none queued or
+   * sent), and the admin never marked it sent (`takenAt`). What a link
+   * handed over where no mail was sent stays, once a sender came: Grasp
+   * sends none by itself.
+   */
+  static #unsentLink(
+    takenAt: string | null,
+    mail: MailState["state"] | undefined
+  ): boolean {
+    return takenAt === null && mail !== "queued" && mail !== "sent";
+  }
+
+  /** Whether `person`'s link is out and still the admin's to send (`#unsentLink`). */
+  #linkUnsent(person: string): boolean {
+    const [out] = this.#db
+      .select({ takenAt: links.takenAt })
+      .from(links)
+      .where(eq(links.person, person))
+      .all();
+    return (
+      out !== undefined &&
+      Onboarding.#unsentLink(out.takenAt, this.#linkMails(person).get(person))
     );
-    return link?.state === "failed";
   }
 
   /**
@@ -7536,9 +7628,13 @@ export class Onboarding extends CoreObject {
   /**
    * Queues a mail (mail-outbox.ts) and sends it in the background: once
    * by its key, which starts with its kind (`link/…`), so queuing it again
-   * sends nothing. False when its key was queued already.
+   * sends nothing. False when its key was queued already, and where the
+   * deployment sends no mail: nothing is queued then.
    */
   sendMail(mail: MailToQueue): boolean {
+    if (!mailSends(this.env)) {
+      return false;
+    }
     const queued = this.ctx.storage.transactionSync(() =>
       queueMail(this.ctx.storage.sql, mail)
     );
@@ -7554,11 +7650,20 @@ export class Onboarding extends CoreObject {
   /**
    * Sends the mail due by `now`, after any delivery already running, and
    * sets the alarm for the next mail due. Returns when that is, or null.
+   * Where the deployment has no sender (any more), nothing stays queued
+   * (`#dropQueued`): none goes once a sender comes back, however late.
    */
   async deliverMail(now: number = Date.now()): Promise<number | null> {
     const before = this.#mailing;
     const run = (async () => {
+      // After any delivery already running, the drop too.
       await before;
+      if (!mailSends(this.env)) {
+        this.ctx.storage.transactionSync(() => {
+          this.#dropQueued();
+        });
+        return null;
+      }
       return await deliverMail(this.ctx.storage.sql, {
         send: async (mail) => await sendMail(this.env, mail),
         fill: async (person) => await this.#linkFill(person),
@@ -7612,13 +7717,16 @@ export class Onboarding extends CoreObject {
    * Sends the one reminder to everyone who hasn't finished
    * `remindAfterWorkingDays` after their link went out, while the
    * interviews run: never to someone who deleted their interview, and
-   * never twice. Returns whom.
+   * never twice. None where the deployment sends no mail (`mailSends`):
+   * nobody is noted as reminded, so staff can remind them by hand
+   * (`remind`). Returns whom.
    */
   async remindDue(now: string = new Date().toISOString()): Promise<string[]> {
     const said = await this.#mailContext();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (
+      !mailSends(this.env) ||
       roster === null ||
       plan === null ||
       !this.isOpen() ||
@@ -7656,13 +7764,15 @@ export class Onboarding extends CoreObject {
    * each ask. Apart from the one reminder Grasp sends by itself, which it
    * neither uses up nor waits for (`links.remindedAt`). Someone no longer
    * owed one (they finished or withdrew since) gets none, and their ask
-   * is over all the same. Returns whom it went to.
+   * is over all the same. None where the deployment sends no mail
+   * (`mailSends`). Returns whom it went to.
    */
   async remindAsked(now: string = new Date().toISOString()): Promise<string[]> {
     const said = await this.#mailContext();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (
+      !mailSends(this.env) ||
       roster === null ||
       plan === null ||
       !this.isOpen() ||
@@ -7712,7 +7822,8 @@ export class Onboarding extends CoreObject {
    * Sends the company's onboarding admin their update, on a Monday or a
    * Thursday after the interviews started and until they close, once a
    * day: the numbers they see themselves (`view()`), nothing more. False
-   * when none goes, or it went already.
+   * when none goes, or it went already, and where the deployment sends no
+   * mail (`mailSends`): they read the same numbers on the campaign page.
    */
   async sendUpdate(now: string = new Date().toISOString()): Promise<boolean> {
     const { replyTo: to, ...said } = await this.#mailContext();
@@ -7720,6 +7831,7 @@ export class Onboarding extends CoreObject {
     const day = dayOf(now);
     const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
     if (
+      !mailSends(this.env) ||
       plan === null ||
       !this.isOpen() ||
       !updateWeekdays.has(weekday) ||
@@ -7786,12 +7898,19 @@ export class Onboarding extends CoreObject {
     if (roster === null) {
       return [];
     }
+    // Only to whom their link reached: a link mail of Grasp's went, or the
+    // admin marked it sent. A link still the admin's to send, or whose
+    // mail bounced, gets none by itself: never to an address known to
+    // bounce. Once the admin corrects it and the link mail goes, the next
+    // run reminds them.
+    const mails = this.#linkMails();
     return this.#owedReminders(roster)
       .filter(
         (link) =>
           link.remindedAt === null &&
           dayOf(now) >=
-            addWorkingDays(dayOf(link.sentAt), remindAfterWorkingDays)
+            addWorkingDays(dayOf(link.sentAt), remindAfterWorkingDays) &&
+          (link.takenAt !== null || mails.get(link.person) === "sent")
       )
       .map(({ person, sentAt }) => ({ person, sentAt }));
   }
@@ -7838,7 +7957,9 @@ export class Onboarding extends CoreObject {
   /**
    * Queues someone's link mail or reminder, keyed by when their link went
    * out, in the transaction that sends it; none for someone without an
-   * address. Their link fills in as it is sent.
+   * address, and none where the deployment sends no mail (`mailSends`):
+   * the admin hands each link over, and nothing reads as a mail that
+   * failed. Their link fills in as it is sent.
    */
   #queuePersonMail(
     {
@@ -7872,6 +7993,12 @@ export class Onboarding extends CoreObject {
       name: firstName(person.name),
       closes: closesOn(plan),
     };
+    // Handed over by the admin where the deployment sends no mail: it
+    // went to no address, so it opens for the list's address as it is
+    // now (`#heldAt`), one the admin corrects by saving the list.
+    if (!mailSends(this.env)) {
+      return;
+    }
     // A link and a reminder both carry the link: until an account opened
     // it, the one whose address this is opens it (`#holds`).
     this.#linkWentTo(person.id, person.email);
@@ -7892,6 +8019,65 @@ export class Onboarding extends CoreObject {
       },
       Date.parse(now)
     );
+  }
+
+  /**
+   * Drops every mail still queued, where the deployment has no sender, in
+   * the caller's transaction, and undoes what each marked: a link mail's
+   * address, and a reminder's, so the link follows the list's address
+   * unless a mail carried it (`#unsent`); Grasp's own reminder's mark, so
+   * it, or one by hand, can go later; an update goes with nothing to
+   * undo.
+   */
+  #dropQueued(): void {
+    const queued = this.ctx.storage.sql
+      .exec<{ key: string; about: string | null }>(
+        "DELETE FROM mail_outbox WHERE state = 'queued' RETURNING key, about"
+      )
+      .toArray();
+    for (const { key, about } of queued) {
+      const [kind = "", person = "", mark = ""] = key.split("/");
+      if (about === null || person !== about) {
+        continue;
+      }
+      if (kind === "link" || kind === "reminder") {
+        this.#unsent(person);
+      }
+      if (kind === "reminder") {
+        // Grasp's own reminder is keyed by when the link went out.
+        this.#db
+          .update(links)
+          .set({ remindedAt: null })
+          .where(and(eq(links.person, person), eq(links.sentAt, mark)))
+          .run();
+      }
+    }
+  }
+
+  /**
+   * `person`'s link follows the list's address while no account opened
+   * it (`#heldAt`), unless a mail of Grasp's carried this link (its link
+   * mail or a reminder that went): the address a mail that never went
+   * would have reached is no longer its own.
+   */
+  #unsent(person: string): void {
+    // A mail of the link they have now: its link mail, keyed by when it
+    // went out, or a reminder queued since; never one of a link they had
+    // before they left the list.
+    const [carried] = this.ctx.storage.sql
+      .exec(
+        "SELECT 1 FROM mail_outbox JOIN links ON links.person = mail_outbox.about WHERE links.person = ? AND mail_outbox.state = 'sent' AND (mail_outbox.key = 'link/' || links.person || '/' || links.sent_at OR (mail_outbox.key LIKE 'reminder/%' AND mail_outbox.queued_at >= links.sent_at)) LIMIT 1",
+        person
+      )
+      .toArray();
+    if (carried !== undefined) {
+      return;
+    }
+    this.#db
+      .update(links)
+      .set({ sentTo: null })
+      .where(and(eq(links.person, person), isNull(links.account)))
+      .run();
   }
 
   /** Sends the mail due now in the background; the alarm retries what is left. */

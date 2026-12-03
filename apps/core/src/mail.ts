@@ -42,7 +42,7 @@ export type SendOutcome =
   | { outcome: "failed"; reason: string };
 
 /** Nothing sends mail here: no `EMAIL` bound. */
-export const noSender = "mail.no_sender";
+const noSender = "mail.no_sender";
 /** Nobody to send it from: `MAIL_FROM` unset, or not one core takes. */
 export const noFrom = "mail.no_from";
 

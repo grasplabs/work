@@ -886,6 +886,8 @@ export class CoreConnection {
 export interface CoreStatus {
   connected: boolean;
   signInOptions: SignInOption[];
+  /** Whether a guest can sign in here with a code sent by email. */
+  guestSignIn: boolean;
   identity?: Identity;
 }
 
@@ -914,12 +916,13 @@ const askCoreStatus = async (
   signal: AbortSignal
 ): Promise<CoreStatus> => {
   const api = await core.api(signal);
-  const [pong, signInOptions, identity] = await Promise.all([
+  const [pong, signInOptions, guestSignIn, identity] = await Promise.all([
     api.ping(),
     api.signInOptions(),
+    api.guestSignIn(),
     signedInAs(core, signal),
   ]);
-  return { connected: pong === "pong", signInOptions, identity };
+  return { connected: pong === "pong", signInOptions, guestSignIn, identity };
 };
 
 /** How long to wait before asking core for its status again, each time. */
@@ -946,7 +949,7 @@ export const loadCoreStatus = async (
         isTransient(failure) && !(failure instanceof CoreTimeoutError)
     );
   } catch {
-    return { connected: false, signInOptions: [] };
+    return { connected: false, signInOptions: [], guestSignIn: false };
   }
 };
 

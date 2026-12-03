@@ -57,6 +57,7 @@ const session: OpenSession = {
   kind: "own",
   closes: "2026-12-31",
   closed: false,
+  reminds: true,
   readOnly: false,
   progress: finished,
   feedback: null,

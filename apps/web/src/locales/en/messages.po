@@ -7033,6 +7033,14 @@ msgstr "Email me a code"
 msgid "Email payment receipts"
 msgstr "Email payment receipts"
 
+#: src/settings/interview-links.tsx
+msgid "Email the link to {name}"
+msgstr "Email the link to {name}"
+
+#: src/settings/interview-links.tsx
+msgid "Email their link"
+msgstr "Email their link"
+
 #: src/workflows/trigger-description.ts
 msgid "Email trigger"
 msgstr "Email trigger"
@@ -8704,6 +8712,10 @@ msgstr "Grasp doesn't use these"
 msgid "Grasp emails everyone their own link. Here is what still needs you."
 msgstr "Grasp emails everyone their own link. Here is what still needs you."
 
+#: src/settings/interview-links.tsx
+msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
+msgstr "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
+
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"
 msgstr "Grasp is building"
@@ -8742,8 +8754,8 @@ msgid "Grasp is writing your export. It takes a minute or two; it shows here as 
 msgstr "Grasp is writing your export. It takes a minute or two; it shows here as soon as it is ready, and you can leave this page meanwhile."
 
 #: src/sign-in-errors.ts
-msgid "Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, the link is in your email."
-msgstr "Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, the link is in your email."
+msgid "Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, open the link you were sent."
+msgstr "Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, open the link you were sent."
 
 #: src/guest-sign-in.tsx
 msgid "Grasp isn't open yet. Try again later."
@@ -8813,6 +8825,10 @@ msgstr "Grasp puts it on the staff list and emails their link once it goes out."
 msgid "Grasp puts it on the staff list and emails their link to it."
 msgstr "Grasp puts it on the staff list and emails their link to it."
 
+#: src/settings/interview-links.tsx
+msgid "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
+msgstr "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
+
 #: src/connections/connected-dialog.tsx
 msgid "Grasp reaches it at {address}, inside your network."
 msgstr "Grasp reaches it at {address}, inside your network."
@@ -8841,6 +8857,18 @@ msgstr "Grasp records your word that it took effect and never sends it again; a 
 #: src/settings/interview-links.tsx
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
 msgstr "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
+
+#: src/error-words.ts
+msgid "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
+msgstr "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
+
+#: src/error-words.ts
+msgid "Grasp sends no email here, so it can't send this reminder."
+msgstr "Grasp sends no email here, so it can't send this reminder."
+
+#: src/settings/interview-teams.tsx
+msgid "Grasp sends no email here, so you send any reminder yourself."
+msgstr "Grasp sends no email here, so you send any reminder yourself."
 
 #: src/settings/invitations.tsx
 msgid "Grasp sends no email, so let them know."
@@ -8978,6 +9006,10 @@ msgstr "Guest"
 #: src/sign-in-errors.ts
 msgid "Guest accounts can't sign in here. Sign in with your work account."
 msgstr "Guest accounts can't sign in here. Sign in with your work account."
+
+#: src/error-words.ts
+msgid "Guests sign in with a code sent by email, and Grasp sends no email here, so nobody can be invited as a guest."
+msgstr "Guests sign in with a code sent by email, and Grasp sends no email here, so nobody can be invited as a guest."
 
 #: src/activity/audit-words.ts
 msgid "Had the Brain forget a record"
@@ -16398,6 +16430,7 @@ msgstr "Select every team a reminder can go to"
 
 #: src/chat/draft-card.tsx
 #: src/interview/rating.tsx
+#: src/settings/interview-links.tsx
 msgid "Send"
 msgstr "Send"
 
@@ -23547,8 +23580,8 @@ msgid "Your interview is already open in another window. Close it there, then tr
 msgstr "Your interview is already open in another window. Close it there, then try again."
 
 #: src/error-words.ts
-msgid "Your interview isn't open yet. You'll get an email when it is."
-msgstr "Your interview isn't open yet. You'll get an email when it is."
+msgid "Your interview isn't open yet. Come back to this link once it is."
+msgstr "Your interview isn't open yet. Come back to this link once it is."
 
 #: src/onboarding/language-cards.tsx
 msgid "Your language"

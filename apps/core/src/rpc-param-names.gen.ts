@@ -243,6 +243,7 @@ export const rpcParamNames: ParamNames = {
   },
   "CoreRpc": {
     "authenticate": [],
+    "guestSignIn": [],
     "ping": [],
     "signInOptions": [],
   },

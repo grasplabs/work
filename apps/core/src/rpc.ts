@@ -16,6 +16,7 @@ import { checkedInCall } from "./call-context.ts";
 import { workspace } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
 import { connectionSession } from "./guest-access.ts";
+import { mailSends } from "./mail.ts";
 import { staffEndsAt } from "./onboarding/gate.ts";
 import { recheckFrameSchema } from "./person-connections.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
@@ -37,11 +38,17 @@ import { followObject } from "./upstream.ts";
 /** What the frontend reaches over `/rpc`, signed in or not. */
 export class CoreRpc extends CoreRpcTarget implements CoreApi {
   readonly #options: SignInOption[];
+  readonly #guestSignIn: boolean;
   readonly #session: SessionRpc | undefined;
 
-  constructor(options: SignInOption[], session?: SessionRpc) {
+  constructor(
+    options: SignInOption[],
+    guestSignIn: boolean,
+    session?: SessionRpc
+  ) {
     super();
     this.#options = options;
+    this.#guestSignIn = guestSignIn;
     this.#session = session;
   }
 
@@ -53,6 +60,10 @@ export class CoreRpc extends CoreRpcTarget implements CoreApi {
 
   signInOptions(): SignInOption[] {
     return this.#options;
+  }
+
+  guestSignIn(): boolean {
+    return this.#guestSignIn;
   }
 
   authenticate(): SessionRpc {
@@ -416,7 +427,7 @@ const browserConnection = async (
       )
     : undefined;
   return {
-    api: new CoreRpc(signInOptions(env), session),
+    api: new CoreRpc(signInOptions(env), mailSends(env), session),
     signedIn: session !== undefined,
   };
 };

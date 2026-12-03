@@ -75,13 +75,20 @@ const pageSize = 25;
 /** A whole email address, as far as the page checks it: something, an @, and a domain with a dot. */
 const wholeAddress = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/u;
 
-/** The address to correct, in a small dialog: core's refusal is said at the field. */
+/**
+ * An address in a small dialog: one to add, one whose mail failed to put
+ * right, or, where Grasp sends email, the one to email a link to that went
+ * out by hand. Core's refusal is said at the field.
+ */
 const AddressDialog = ({
   row,
+  mailSends,
   onClose,
   onChanged,
 }: {
   row: LinkRow;
+  /** Whether Grasp emails the link: where it doesn't, the address is only saved. */
+  mailSends: boolean;
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) => {
@@ -115,21 +122,35 @@ const AddressDialog = ({
     // Sent: the mail is no longer one that failed, so the row leaves what needs the admin.
     onClose();
     toast.success(
-      row.path === null && row.status !== "failed"
-        ? t`Address saved.`
-        : t`Address saved. Their link is on its way.`
+      mailSends && (row.path !== null || row.status === "failed")
+        ? t`Address saved. Their link is on its way.`
+        : t`Address saved.`
     );
     await onChanged();
   };
   let explanation = t`Grasp puts it on the staff list and emails their link to it.`;
-  if (row.status === "failed") {
+  if (!mailSends) {
+    explanation = t`Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you.`;
+  } else if (row.status === "send" && !adding) {
+    explanation = t`Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead.`;
+  } else if (row.status === "failed") {
     explanation = t`Grasp puts it on the staff list and emails their link again.`;
   } else if (row.path === null) {
     explanation = t`Grasp puts it on the staff list and emails their link once it goes out.`;
   }
-  const title = adding
-    ? t`Add the address of ${name}`
-    : t`Correct the address of ${name}`;
+  // Sends where Grasp emails the link now; only saves where it doesn't.
+  let submitWords = t`Save`;
+  if (mailSends && row.status === "failed") {
+    submitWords = t`Send again`;
+  } else if (mailSends && row.path !== null) {
+    submitWords = t`Send`;
+  }
+  let title = t`Correct the address of ${name}`;
+  if (adding) {
+    title = t`Add the address of ${name}`;
+  } else if (row.status === "send") {
+    title = t`Email the link to ${name}`;
+  }
   return (
     <Dialog
       onOpenChange={(next) => {
@@ -177,7 +198,7 @@ const AddressDialog = ({
         <DialogFooter>
           <DialogClose>{t`Cancel`}</DialogClose>
           <Button disabled={busy} form={formId} type="submit">
-            {row.status === "failed" ? t`Send again` : t`Save`}
+            {submitWords}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -375,18 +396,26 @@ export const InterviewLinks = ({
   };
   const actionsOf = (row: LinkRow): DataTableRowAction[] => {
     const { path, person } = row;
+    let address: string | undefined;
+    if (row.email === "") {
+      address = t`Add an address`;
+    } else if (row.status === "failed") {
+      address = t`Correct the address`;
+    } else if (row.status === "send" && mailSends) {
+      // Out by hand before Grasp could email it: Grasp sends it now, at the admin's word.
+      address = t`Email their link`;
+    }
     return [
-      ...(row.status === "failed" || row.email === ""
-        ? [
+      ...(address === undefined
+        ? []
+        : [
             {
-              label:
-                row.email === "" ? t`Add an address` : t`Correct the address`,
+              label: address,
               onSelect: () => {
                 setCorrecting(row);
               },
             },
-          ]
-        : []),
+          ]),
       ...(path === null
         ? []
         : [
@@ -421,7 +450,8 @@ export const InterviewLinks = ({
   return (
     <SettingsGroup
       actions={
-        mailSends ? undefined : (
+        // Links still to send, whatever Grasp sends now: chosen, marked sent, or taken as a list.
+        toSend.length === 0 ? undefined : (
           <>
             {selection.length === 0 ? null : (
               <Button
@@ -435,27 +465,25 @@ export const InterviewLinks = ({
                 {t`Mark selected as sent`}
               </Button>
             )}
-            {toSend.length === 0 ? null : (
-              <Button
-                onClick={() => {
-                  downloadCsv(
-                    linksCsv(
-                      links.filter((link) =>
-                        toSend.some(({ person }) => person === link.person)
-                      ),
-                      window.location.origin,
-                      [t`Name`, t`Email`, t`Team`, t`Link`]
+            <Button
+              onClick={() => {
+                downloadCsv(
+                  linksCsv(
+                    links.filter((link) =>
+                      toSend.some(({ person }) => person === link.person)
                     ),
-                    "grasp-links.csv"
-                  );
-                }}
-                size="sm"
-                variant="ghost"
-              >
-                <Icon icon={DownloadIcon} />
-                {t`Download CSV`}
-              </Button>
-            )}
+                    window.location.origin,
+                    [t`Name`, t`Email`, t`Team`, t`Link`]
+                  ),
+                  "grasp-links.csv"
+                );
+              }}
+              size="sm"
+              variant="ghost"
+            >
+              <Icon icon={DownloadIcon} />
+              {t`Download CSV`}
+            </Button>
           </>
         )
       }
@@ -498,13 +526,14 @@ export const InterviewLinks = ({
           query={query}
           rowActions={actionsOf}
           rows={shown}
-          selectable={!mailSends}
+          selectable={toSend.length > 0}
           selection={selection}
           unit={{ one: t`link`, other: t`links` }}
         />
       )}
       {correcting === undefined ? null : (
         <AddressDialog
+          mailSends={mailSends}
           onChanged={onChanged}
           onClose={() => {
             setCorrecting(undefined);
