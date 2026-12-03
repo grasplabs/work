@@ -1,12 +1,12 @@
+import { maintenanceWindowSchema } from "@grasp-os/shared/deployer/rollout";
+import type { MaintenanceWindow } from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   isWindowOpen,
-  maintenanceWindowSchema,
   nextWindowOpening,
   windowClosing,
 } from "../src/rollout/windows.ts";
-import type { MaintenanceWindow } from "../src/rollout/windows.ts";
 
 // When an organization's maintenance window is open (src/rollout/windows.ts).
 // How it can go wrong:

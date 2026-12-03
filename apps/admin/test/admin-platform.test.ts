@@ -1,12 +1,12 @@
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { env } from "cloudflare:workers";
 import { ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { eventWords, needWords } from "../src/admin/platform-parts.tsx";
-import { platformData, staffEvents } from "../src/admin/platform-reads.ts";
 import { companiesOf, platformCounts } from "../src/admin/platform.ts";
 import { clientGrid } from "../src/clients/grid.ts";
-import type { GridRow, LiveStatus } from "../src/clients/grid.ts";
+import type { LiveStatus } from "../src/clients/org-live.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import {
   auditEvents,
@@ -15,6 +15,7 @@ import {
   clients,
 } from "../src/db/schema.ts";
 import { importReleases } from "../src/releases/import.ts";
+import { platformData, staffEvents } from "../src/rollout/platform-reads.ts";
 import { promote, releaseToEdge } from "./edge.ts";
 import { staff } from "./hosting.ts";
 import { publishRelease } from "./releases.ts";

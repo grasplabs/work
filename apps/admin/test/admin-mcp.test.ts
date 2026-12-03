@@ -7,7 +7,7 @@ import { z } from "zod";
 import { appKey, askedApps } from "../src/admin/integrations-asked.ts";
 import { adminMcp, servedTools } from "../src/admin/mcp.ts";
 import { organizationsOf } from "../src/admin/views.ts";
-import { fetchClientAdmins } from "../src/clients/functions.ts";
+import { fetchClientAdmins } from "../src/clients/org-functions.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { auditEvents, clients } from "../src/db/schema.ts";
 import { accessJwt, mockAccess } from "./access.ts";
@@ -31,7 +31,7 @@ mockAccess();
 
 const db = adminDatabase(env.DB);
 const origin = "https://ops.grasp.test";
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const staff = { email: "ops@grasp.test" };
 
 /** An active client running a new release, as a deploy made it live. */
 const liveClient = async () => {
@@ -406,9 +406,10 @@ describe("the admin's MCP", () => {
         body: JSON.stringify(rpc("tools/list")),
       });
 
-    const first = await adminMcp(call(), staff, limited);
-    const second = await adminMcp(call(), staff, limited);
-    const listed = await adminMcp(listing(), staff, limited);
+    const jwt = await accessJwt(staff.email);
+    const first = await adminMcp(call(), staff, jwt, limited);
+    const second = await adminMcp(call(), staff, jwt, limited);
+    const listed = await adminMcp(listing(), staff, jwt, limited);
     const audited = await mcpCalls();
 
     expect({

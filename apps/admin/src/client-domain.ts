@@ -7,3 +7,9 @@ export class ClientDomainUnsetError extends Error {
     this.name = "ClientDomainUnsetError";
   }
 }
+
+/** The domain clients are served under, or null while none is set. */
+export const clientDomain = (env: Env): string | null => {
+  const domain = env.CLIENT_DOMAIN?.trim() ?? "";
+  return domain === "" ? null : domain;
+};

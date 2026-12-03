@@ -4,22 +4,14 @@
  * Platform's Maintenance page, switched and tested there as the verified
  * staff member the request comes from.
  */
+import { alertChannelIds } from "@grasp-os/shared/deployer/platform";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { alertChannelIds } from "../db/schema.ts";
-import {
-  alertChannelStates,
-  sendTestAlert,
-  switchAlertChannel,
-} from "./channels.ts";
+import { sendTestAlert, switchAlertChannel } from "./channels.ts";
 
 const channelSchema = z.object({ channel: z.enum(alertChannelIds) });
-
-export const fetchAlertChannelsFn = createServerFn({ method: "GET" }).handler(
-  async () => await alertChannelStates(env)
-);
 
 export const switchAlertChannelFn = createServerFn({ method: "POST" })
   .validator(channelSchema.extend({ on: z.boolean() }))

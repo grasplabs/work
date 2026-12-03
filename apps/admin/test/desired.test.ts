@@ -1,3 +1,4 @@
+import type { Promotion } from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -7,7 +8,7 @@ import {
   stateOf,
   targetOf,
 } from "../src/rollout/desired.ts";
-import type { ClientFacts, Promotion } from "../src/rollout/desired.ts";
+import type { ClientFacts } from "../src/rollout/desired.ts";
 
 // What every client should run, and which moves a channel may make
 // (src/rollout/desired.ts). How it can go wrong:

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
+import type { ChangePreview } from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -12,8 +14,6 @@ import {
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
 import { FakeLiveSocket } from "../../test/live-socket.ts";
-import type { ClientSetup } from "../clients/setup.ts";
-import type { ChangePreview } from "../rollout/change-preview.ts";
 
 // What an organization's Setup says of its own staff's secrets, its Teams
 // bot and how Stephen fares there, and which tab it opens on, as the

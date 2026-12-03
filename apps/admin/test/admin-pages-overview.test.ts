@@ -1,9 +1,9 @@
 import { ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { fetchClientAdmin } from "../src/clients/functions.ts";
+import { fetchCreateOptions } from "../src/admin/create-functions.ts";
+import { fetchClientAdmin } from "../src/clients/org-functions.ts";
 import { clients } from "../src/db/schema.ts";
-import { fetchCreateOptions } from "../src/provision/functions.ts";
 import { mockAccess } from "./access.ts";
 import {
   cloudflare,

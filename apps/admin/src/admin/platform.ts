@@ -5,9 +5,13 @@
  * Where each stands against its channel is the channels' own
  * (src/rollout/progress.ts).
  */
-import type { GridRow, LiveStatus } from "../clients/grid.ts";
-import type { AttentionReason } from "../hosting/attention.ts";
-import type { NotStarted } from "../hosting/placement.ts";
+import type {
+  AttentionReason,
+  NotStarted,
+} from "@grasp-os/shared/deployer/hosting";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
+
+import type { LiveStatus } from "../clients/org-live.ts";
 
 /** What about a company needs someone at Grasp, the most pressing first. */
 export type PlatformNeed =

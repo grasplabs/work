@@ -3,6 +3,8 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { detectSignInFn } from "../src/admin/create-functions.ts";
+import { checkClientIdFn } from "../src/admin/deployer-reads.ts";
 import { cloudflareApi } from "../src/cloudflare/api.ts";
 import {
   clientPlacements,
@@ -17,11 +19,7 @@ import {
   provisionSteps,
 } from "../src/hosting/operation.ts";
 import { cloudLines, provisioningProgress } from "../src/hosting/progress.ts";
-import {
-  checkClientIdFn,
-  detectSignInFn,
-  startClient,
-} from "../src/provision/functions.ts";
+import { startClient } from "../src/provision/functions.ts";
 import { claimRun } from "../src/runners.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";

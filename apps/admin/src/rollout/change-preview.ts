@@ -7,7 +7,10 @@
  * (`promoteSchema.fromReleaseId`).
  */
 import "@tanstack/react-start/server-only";
+import type { Change } from "@grasp-os/shared/deployer/change";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type { ReleaseChanges } from "@grasp-os/shared/deployer/releases";
+import type { Caution, ChangePreview } from "@grasp-os/shared/deployer/rollout";
 import { commitsSince } from "@grasp-os/shared/release";
 import { compareReleaseIds } from "@grasp-os/shared/release-id";
 import { and, count, desc, eq, isNull } from "drizzle-orm";
@@ -16,55 +19,12 @@ import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents, clients, rollouts } from "../db/schema.ts";
 import { importedManifest } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
-import type { ReleaseChanges } from "../releases/queries.ts";
-import type { Change } from "./change.ts";
 import { channelsOfReleases } from "./channels.ts";
 import { RolloutError } from "./errors.ts";
-import type { MoveEstimate } from "./progress.ts";
 import { channelReleases, runningSql } from "./targets.ts";
 
 /** How recently a release reached Beta for staff to be told before it goes to Stable. */
 export const freshOnBetaMs = 24 * 60 * 60 * 1000;
-
-/** A fact that should make staff stop before a change to Stable. */
-export type Caution =
-  /** It goes to an older release than the one it moves from. */
-  | { kind: "goes_back" }
-  /** The release never reached Beta: no organization there ran it first. */
-  | { kind: "not_on_beta" }
-  /** The release reached Beta only `since` then. */
-  | { kind: "fresh_on_beta"; since: Date }
-  /** Its rollout on Beta had `failed` organizations fail, `halted` or not. */
-  | { kind: "beta_failures"; failed: number; halted: boolean };
-
-/** A change, as the confirmation dialog shows it. */
-export interface ChangePreview {
-  change: Change;
-  /** The channel moved, or the one the organization follows now. */
-  channel: Channel;
-  /** The organization's name, when it's about one. */
-  organization: string | null;
-  /** The release that organization is pinned to now; null for none, or no organization. */
-  pinnedReleaseId: string | null;
-  /**
-   * What runs now: the channel's release, which a move is made only from,
-   * or the release the organization runs, as best known (null when unknown).
-   */
-  fromReleaseId: string | null;
-  /** How many organizations it gives another release. */
-  reach: number;
-  /** The release they get; null when it gives them none (a channel with none yet). */
-  releaseId: string | null;
-  /** What it changes for them (`changesOfMove`); null when it gives them no release. */
-  changes: ReleaseChanges | null;
-  cautions: Caution[];
-  /**
-   * For a move of a channel: whom it leaves out for now (waiting for
-   * their window, set aside, failed) and how long a deploy usually takes
-   * (src/rollout/progress.ts, `moveEstimate`); null otherwise.
-   */
-  estimate: MoveEstimate | null;
-}
 
 /**
  * What moving from release `from` to release `to` changes, by where each

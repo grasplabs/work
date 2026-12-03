@@ -2,10 +2,8 @@ import { env } from "cloudflare:workers";
 import { ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import {
-  fetchClientAdmins,
-  fetchClientGrid,
-} from "../src/clients/functions.ts";
+import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
+import { fetchClientAdmins } from "../src/clients/org-functions.ts";
 import { clientDeploys, clients } from "../src/db/schema.ts";
 import { mockAccess } from "./access.ts";
 import {

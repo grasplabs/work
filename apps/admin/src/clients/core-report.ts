@@ -1,6 +1,6 @@
 /**
  * Asking a client's core for a report, as the grid asks for the onboarding
- * summary (onboarding.ts): through the router (`adminCallOf`), signed with
+ * summary (onboarding.ts): through the router (`adminCaller`), signed with
  * a key both derive from the client's admin call secret for that report
  * alone. Core answers what the report's schema says.
  */
@@ -11,11 +11,11 @@ import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import type { z } from "zod";
 
-import { errorCode } from "../deploy/errors.ts";
+import type { CoreAddress } from "../core-address.ts";
+import { failureCode } from "../failure-code.ts";
 import { within } from "../live-reads.ts";
-import { adminCallOf } from "./admin-call.ts";
-import type { CoreAddress } from "./core-address.ts";
-import { healthTimeoutMs } from "./grid.ts";
+import type { AdminCaller } from "./admin-call.ts";
+import { healthTimeoutMs } from "./org-live.ts";
 
 const encoder = new TextEncoder();
 
@@ -76,13 +76,14 @@ export const signedCoreReport = async <T>(
 };
 
 /**
- * Asks active client `clientId`'s core through the router, as `ask` does,
- * within the grid's deadline; null when it can't be asked (no domain, a
- * secret missing, no such client) or doesn't answer, logged as
- * `<what>.unread`. Never throws for its core.
+ * Asks active client `clientId`'s core through the router (`coreOf`, for
+ * the clients one request calls), as `ask` does, within the grid's
+ * deadline; null when it can't be asked (no domain, a secret missing, no
+ * such client) or doesn't answer, logged as `<what>.unread`. Never throws
+ * for its core.
  */
 export const askClientCore = async <T>(
-  env: Env,
+  coreOf: AdminCaller | null,
   clientId: string,
   what: string,
   ask: (request: CoreReportRequest) => Promise<T | null>
@@ -90,7 +91,7 @@ export const askClientCore = async <T>(
   await within(
     healthTimeoutMs,
     async (signal) => {
-      const call = await adminCallOf(env, clientId);
+      const call = coreOf === null ? null : await coreOf(clientId);
       if (call === null) {
         return null;
       }
@@ -101,7 +102,7 @@ export const askClientCore = async <T>(
           signal,
         });
       } catch (error) {
-        log.warn(`${what}.unread`, { clientId, error: errorCode(error) });
+        log.warn(`${what}.unread`, { clientId, error: failureCode(error) });
         return null;
       }
     },

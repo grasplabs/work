@@ -1,7 +1,9 @@
-import { fetchPlatform } from "../src/admin/platform-data.ts";
-import { fetchReadiness } from "../src/admin/readiness.ts";
-import { fetchAlertChannelsFn } from "../src/alerts/functions.ts";
-import { fetchClientGrid } from "../src/clients/functions.ts";
+import {
+  fetchPlatform,
+  fetchAlertChannelsFn,
+  fetchClientGrid,
+  fetchReadiness,
+} from "../src/admin/deployer-reads.ts";
 import { fetchPlatformSpend } from "../src/platform-ai-functions.ts";
 import { Route as PlatformRoute } from "../src/routes/platform/index.tsx";
 import { Route as MaintenanceRoute } from "../src/routes/platform/maintenance.tsx";

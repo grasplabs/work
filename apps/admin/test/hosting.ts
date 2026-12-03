@@ -35,7 +35,7 @@ export const smoke = {
   windowMs: 100,
   now: () => (smokeClockMs += 1),
 };
-export const staff = { email: "staff@grasp.test", sub: "sub-staff" };
+export const staff = { email: "staff@grasp.test" };
 
 let destinations = 0;
 /**

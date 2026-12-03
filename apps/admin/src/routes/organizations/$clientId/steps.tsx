@@ -11,11 +11,11 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
+import { fetchClientSetup } from "../../../admin/deployer-reads.ts";
 import { OrgFlow } from "../../../admin/flow.tsx";
 import { GettingStarted } from "../../../admin/getting-started.tsx";
 import { useOrganization } from "../../../admin/organization.tsx";
 import { OrgSteps } from "../../../admin/steps.tsx";
-import { fetchClientSetup } from "../../../clients/functions.ts";
 
 const styles = stylex.create({
   // Room under the tabs before what each holds; the parts a step further apart.
