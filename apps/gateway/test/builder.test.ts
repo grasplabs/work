@@ -147,10 +147,10 @@ describe("the gateway's package builder", () => {
       ).resolves.toBe(404);
     });
 
-    it("refuses a registry answer of no stated length, or past the archive limit, without reading it", async () => {
+    it("answers a registry answer of no stated length as failed, and refuses one past the archive limit, without reading either", async () => {
       const { integrity } = await tarball("x");
       const headers = { "x-integrity": integrity };
-      const lengths = [undefined, String(17 * 1024 * 1024)];
+      const lengths = [undefined, "0", String(17 * 1024 * 1024)];
       let reads = 0;
       vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
         const length = lengths.shift();
@@ -173,10 +173,12 @@ describe("the gateway's package builder", () => {
         );
       });
       const unstated = await statusOf(store("/a/-/a-1.0.0.tgz", { headers }));
+      const empty = await statusOf(store("/c/-/c-1.0.0.tgz", { headers }));
       const past = await statusOf(store("/b/-/b-1.0.0.tgz", { headers }));
 
-      expect({ unstated, past, reads }).toStrictEqual({
-        unstated: 422,
+      expect({ unstated, empty, past, reads }).toStrictEqual({
+        unstated: 502,
+        empty: 502,
         past: 422,
         reads: 0,
       });

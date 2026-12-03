@@ -21,16 +21,26 @@ export interface BuilderLimits {
   requestBytes: number;
   /** One tarball, as the registry serves it. */
   tarballBytes: number;
-  /** One version unpacked: its files' bytes and how many there are. */
+  /** One version unpacked: its files' bytes, and how many files and folders there are. */
   unpackedBytes: number;
   unpackedFiles: number;
   /** Builds waiting behind the one running, and of those, one organization's. */
   waiting: number;
   waitingPerOrganization: number;
-  /** How long a build waits for its turn before it is answered busy, to be asked again. */
+  /**
+   * How long a build waits for its turn before it is answered busy, to be
+   * asked again: past one whole build, as the turn goes round the
+   * organizations waiting.
+   */
   waitMs: number;
   /** Packages fetched and unpacked at once. */
   fetchesAtOnce: number;
+  /**
+   * The free disk below which the store's packages are cleared after a
+   * build, to be fetched again: the container's 4 GB disk holds about
+   * sixteen of the largest versions.
+   */
+  diskFreeBytes: number;
 }
 
 export const builderLimits: BuilderLimits = {
@@ -47,8 +57,9 @@ export const builderLimits: BuilderLimits = {
   unpackedFiles: 30_000,
   waiting: 32,
   waitingPerOrganization: 2,
-  waitMs: 30_000,
+  waitMs: 90_000,
   fetchesAtOnce: 8,
+  diskFreeBytes: 1024 * 1024 * 1024,
 };
 
 /** What a build is for: a page, or an App's server (and its tests). */

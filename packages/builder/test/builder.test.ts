@@ -1,10 +1,14 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+  existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -23,8 +27,10 @@ import {
 import type { GraspLock } from "@grasp-os/shared/packages";
 import { packTar } from "modern-tar";
 import type { TarEntry } from "modern-tar";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import { BuildError, openWritten } from "../src/build.ts";
+import { childUsersOf } from "../src/run.ts";
 import { builderServer } from "../src/server.ts";
 import { builderLimits } from "../src/settings.ts";
 import type { BuilderLimits } from "../src/settings.ts";
@@ -39,11 +45,15 @@ import type { FixtureApp, FixturePackage } from "./cases.ts";
 //    App runs (the patterns that broke earlier builders).
 // 2. A package reaches past its approved lock, a Node.js module, a URL or
 //    a second React, or one failing entry refuses the others.
-// 3. A hostile tarball (a huge file, very many files, paths that leave
-//    the package, links) fills the builder or writes outside its package.
+// 3. A hostile tarball (a huge file, very many files or folders, paths
+//    that leave the package, links) fills the builder, writes outside its
+//    package or holds the builds behind it while it is deleted.
 // 4. A build runs past its time, memory or output, or one organization's
 //    builds hold the others out.
-// 5. The disk or a stopped process becomes a refusal kept for good.
+// 5. The disk or a stopped process becomes a refusal kept for good, or a
+//    full disk stops every build.
+// 6. The server, as root, reads anything but the plain files a build
+//    wrote, or runs builds as root.
 
 const work = mkdtempSync(path.join(tmpdir(), "grasp-builder-test-"));
 /** Tarballs the stand-in serves, by path. */
@@ -272,6 +282,19 @@ const manifest = (name: string, main: string, type?: string): string =>
     main,
     ...(type === undefined ? {} : { type }),
   });
+
+/** File `index.js` of a tarball `depth` folders deep, its folders its own (`at`). */
+const nested = (at: number, depth: number): string =>
+  `${Array.from({ length: depth }, (_, level) => `d${at}-${level}`).join("/")}/index.js`;
+
+/** The users the builder would run builds as, given `env` and its own `uid`, or why it won't start. */
+const started = (env: Record<string, string>, uid: number): unknown => {
+  try {
+    return childUsersOf(env, uid);
+  } catch (error) {
+    return error instanceof Error ? error.message : error;
+  }
+};
 
 /** Every path under `dir`, by its path inside it. */
 const pathsUnder = (dir: string): string[] =>
@@ -626,7 +649,58 @@ describe("the package builder", () => {
       expect(response.status).toBe(422);
       await expect(response.json()).resolves.toStrictEqual({
         refusal:
-          "subject@1.0.0 has more than 20 files, more than a package may have.",
+          "subject@1.0.0 has more than 20 files and folders, more than a package may have.",
+      });
+    });
+
+    it("counts the folders a tarball's files make, and stops one too deep, refusing them", async () => {
+      // Few files, each in folders of its own: small to send, a great many
+      // folders to make and to delete.
+      const manyFolders = await build(
+        await tarballOf(
+          Array.from({ length: 10 }, (_, at) => fileEntry(nested(at, 30), ""))
+        ),
+        { unpackedFiles: 100 }
+      );
+      const deep = await build(
+        await tarballOf([fileEntry(nested(0, 33), "")]),
+        {}
+      );
+
+      const manyFoldersAnswer: unknown = await manyFolders.json();
+      const deepAnswer: unknown = await deep.json();
+
+      expect({
+        manyFolders: manyFoldersAnswer,
+        deep: deepAnswer,
+      }).toStrictEqual({
+        manyFolders: {
+          refusal:
+            "subject@1.0.0 has more than 100 files and folders, more than a package may have.",
+        },
+        deep: {
+          refusal:
+            "subject@1.0.0 has a file more than 32 folders deep, deeper than a package's.",
+        },
+      });
+    });
+
+    it("answers before deleting what a stopped store process left, moved out of the next one's way", async () => {
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      const left = path.join(storeDir, "work", "making-left");
+      for (let at = 0; at < 50; at += 1) {
+        mkdirSync(path.join(left, `folder${at}`, "inner"), { recursive: true });
+      }
+      const response = await build(
+        await tarballOf([fileEntry("index.js", "export const value = 1;")]),
+        { buildMs: 1 },
+        storeDir
+      );
+
+      expect(response.status).toBe(200);
+      expect(existsSync(path.join(storeDir, "work"))).toBeFalsy();
+      await vi.waitFor(() => {
+        expect(readdirSync(path.join(storeDir, "trash"))).toStrictEqual([]);
       });
     });
 
@@ -750,6 +824,47 @@ describe("the package builder", () => {
       expect(statuses).toStrictEqual([200, 200, 503, 200]);
     });
 
+    it("gives the turn to another organization's build when one waits, before more of the same one's", async () => {
+      const handle = builder({ waiting: 4, waitingPerOrganization: 2 });
+      const lock = await lockOf(fixture);
+      const order: string[] = [];
+      await Promise.all(
+        ["first 1", "first 2", "first 3", "second 1"].map(async (each) => {
+          const response = await ask(
+            handle,
+            "/build",
+            { lock, target: "browser", imports: fixture.imports },
+            each.split(" ")[0]
+          );
+          expect(response.status).toBe(200);
+          order.push(each);
+        })
+      );
+
+      expect(order).toStrictEqual([
+        "first 1",
+        "second 1",
+        "first 2",
+        "first 3",
+      ]);
+    });
+
+    it("clears the store's packages after a build where the disk runs low, and fetches them again", async () => {
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      const handle = builder(
+        { diskFreeBytes: Number.MAX_SAFE_INTEGER },
+        storeDir
+      );
+      const first = await built(fixture, handle);
+      const cleared = ["files", "locks"].filter((kept) =>
+        existsSync(path.join(storeDir, kept))
+      );
+      const again = await built(fixture, handle);
+
+      expect(cleared).toStrictEqual([]);
+      expect(canonical(again)).toBe(canonical(first));
+    });
+
     it("answers a disk it can't write unavailable, never a refusal", async () => {
       const file = path.join(work, "not-a-folder");
       writeFileSync(file, "");
@@ -817,6 +932,70 @@ describe("the package builder", () => {
         ["typed@1.0.0/package.json", expect.any(Number)],
         ["typed@1.0.0/index.d.ts", 35],
       ]);
+    });
+  });
+
+  describe("its server as root", () => {
+    it("reads only a plain file a build wrote, within its size, no link followed and no pipe waited on", async () => {
+      const dir = mkdtempSync(path.join(work, "written-"));
+      const secret = path.join(work, "secret");
+      writeFileSync(secret, "not the build's");
+      writeFileSync(path.join(dir, "plain.js"), "export {};");
+      symlinkSync(secret, path.join(dir, "linked.js"));
+      execFileSync("mkfifo", [path.join(dir, "pipe.js")]);
+      const read = async (name: string, limit = 1024) => {
+        try {
+          const opened = await openWritten(path.join(dir, name), limit);
+          if (opened === "output") {
+            return opened;
+          }
+          const text = await opened.handle.readFile("utf-8");
+          await opened.handle.close();
+          return text;
+        } catch (error) {
+          return error instanceof BuildError
+            ? `${error.kind}: ${error.message}`
+            : error;
+        }
+      };
+      const refused =
+        "refused: The App's packages' build wrote something other than files.";
+
+      expect({
+        plain: await read("plain.js"),
+        tooLarge: await read("plain.js", 4),
+        linked: await read("linked.js"),
+        pipe: await read("pipe.js"),
+      }).toStrictEqual({
+        plain: "export {};",
+        tooLarge: "output",
+        linked: refused,
+        pipe: refused,
+      });
+    });
+
+    it("refuses to run builds as root: without both users, or with root as one", () => {
+      const users = {
+        BUILDER_STORE_USER: "10001:10001",
+        BUILDER_BUILD_USER: "10002:10002",
+      };
+
+      expect({
+        asRoot: started(users, 0),
+        rootWithout: started({ BUILDER_STORE_USER: "10001:10001" }, 0),
+        rootAsBuild: started({ ...users, BUILDER_BUILD_USER: "0:0" }, 0),
+        notRoot: started({}, 501),
+      }).toStrictEqual({
+        asRoot: {
+          storeUser: { uid: 10_001, gid: 10_001 },
+          buildUser: { uid: 10_002, gid: 10_002 },
+        },
+        rootWithout:
+          "As root, the builder needs BUILDER_STORE_USER and BUILDER_BUILD_USER to run builds as",
+        rootAsBuild:
+          "BUILDER_BUILD_USER is not uid:gid of a user other than root",
+        notRoot: { storeUser: undefined, buildUser: undefined },
+      });
     });
   });
 });

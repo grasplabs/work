@@ -16,11 +16,13 @@
  * `unavailable`: the disk, the registry, a stopped process), to be asked
  * again. One build runs at a time, its limits counted from its turn; up
  * to `waiting` wait, at most `waitingPerOrganization` of one organization
- * (the `x-grasp-organization` header the gateway sets), so one
- * organization's builds can't hold the others out.
+ * (the `x-grasp-organization` header the gateway sets), and when a build
+ * ends the turn goes to another organization's where one waits, first
+ * come within each: one organization's builds can't hold the others out.
+ * After each build, where the disk runs low (`diskFreeBytes`), the
+ * store's packages are cleared, to be fetched again.
  */
-import { createReadStream } from "node:fs";
-import { rm, stat } from "node:fs/promises";
+import { statfs } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -34,10 +36,14 @@ import {
   BuildError,
   buildPackages,
   childLimitsOf,
+  discardOwn,
+  openWritten,
   ownFolder,
   storeStep,
+  trashOf,
 } from "./build.ts";
 import type { BuildPlace } from "./build.ts";
+import { discard } from "./discard.ts";
 import { runChild } from "./run.ts";
 
 const buildRequestSchema = z.strictObject({
@@ -102,23 +108,28 @@ const typesOf = async (
     if ("refusal" in ran.answer) {
       return json(422, { refusal: ran.answer.refusal });
     }
-    const { size } = await stat(outFile);
-    if (!ran.answer.ok || size > place.limits.typesBytes) {
+    if (!ran.answer.ok) {
       return json(503, { unavailable: true });
     }
-    const file = createReadStream(outFile)[Symbol.asyncIterator]();
+    const opened = await openWritten(outFile, place.limits.typesBytes);
+    if (opened === "output") {
+      return json(503, { unavailable: true });
+    }
+    const { handle, size } = opened;
+    const file = handle.createReadStream()[Symbol.asyncIterator]();
     const body = new ReadableStream<Uint8Array>({
       pull: async (controller) => {
         const next: IteratorResult<unknown> = await file.next();
         if (next.done === true) {
           controller.close();
-          await rm(folder, { recursive: true, force: true });
+          await discardOwn(place, folder);
         } else if (Buffer.isBuffer(next.value)) {
           controller.enqueue(new Uint8Array(next.value));
         }
       },
       cancel: async () => {
-        await rm(folder, { recursive: true, force: true });
+        await file.return?.();
+        await discardOwn(place, folder);
       },
     });
     kept = true;
@@ -130,8 +141,35 @@ const typesOf = async (
     });
   } finally {
     if (!kept) {
-      await rm(folder, { recursive: true, force: true });
+      await discardOwn(place, folder);
     }
+  }
+};
+
+/**
+ * The store's packages (`files/`, `locks/`) moved aside and deleted in the
+ * background where the disk has less than `diskFreeBytes` free: all of
+ * them can be fetched again, and a full disk would answer every build
+ * unavailable until the container restarts.
+ */
+const trimmed = async (place: BuildPlace): Promise<void> => {
+  let free: number;
+  try {
+    const disk = await statfs(place.storeDir);
+    free = disk.bavail * disk.bsize;
+  } catch {
+    return;
+  }
+  if (free >= place.limits.diskFreeBytes) {
+    return;
+  }
+  for (const kept of ["files", "locks"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one rename after another
+    await discard(
+      path.join(place.storeDir, kept),
+      trashOf(place).store,
+      place.storeUser
+    );
   }
 };
 
@@ -165,9 +203,16 @@ export const builderServer = (place: BuildPlace) => {
     waiting.push(waiter);
     return await promise;
   };
-  /** The next caller's turn, or none running. */
-  const done = (): void => {
-    const next = waiting.shift();
+  /**
+   * The next caller's turn, after a build of `organization`: the first
+   * of another organization's waiting, else the first waiting, else none
+   * running.
+   */
+  const done = (organization: string): void => {
+    const other = waiting.findIndex(
+      (each) => each.organization !== organization
+    );
+    const [next] = waiting.splice(other === -1 ? 0 : other, 1);
     if (next === undefined) {
       running = false;
     } else {
@@ -196,7 +241,8 @@ export const builderServer = (place: BuildPlace) => {
       }
       throw error;
     } finally {
-      done();
+      await trimmed(place);
+      done(organization);
     }
   };
   return async (request: Request): Promise<Response> => {

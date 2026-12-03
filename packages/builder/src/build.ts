@@ -11,9 +11,15 @@
  * turns out not to export is left out and the build made again, for the
  * App's own check to refuse the import that takes it. What may pass (a
  * full disk, a process stopped by anything but a limit, the registry) is
- * `BuildUnavailableError`, never a refusal.
+ * a `BuildError` of kind `unavailable`, never a refusal. What a build
+ * leaves behind is moved aside and deleted in the background
+ * (discard.ts), never in its turn; what it wrote is read by the server
+ * only as plain files, no link followed, once every process of the
+ * build's user is gone (run.ts).
  */
-import { chown, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { chown, lstat, mkdtemp, open, readdir } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -28,6 +34,7 @@ import type {
   PackageImports,
 } from "@grasp-os/shared/packages";
 
+import { discard, emptyTrash } from "./discard.ts";
 import { runChild } from "./run.ts";
 import type { ChildUser, Ran } from "./run.ts";
 import type { BuilderLimits, BuildTarget } from "./settings.ts";
@@ -86,6 +93,62 @@ const limitRefusal = (
     ? `The App's packages took longer than ${limits.buildMs / 1000} seconds to build.`
     : tooLargeSentence(entryPackage(entry), alone);
 
+/** Where `place`'s store and builds put what they leave behind, to be deleted in the background. */
+export const trashOf = (place: BuildPlace) => ({
+  store: path.join(place.storeDir, "trash"),
+  work: path.join(place.workDir, "trash"),
+});
+
+/** A build's own folder (`ownFolder`), moved aside and deleted in the background as the build's user. */
+export const discardOwn = async (
+  place: BuildPlace,
+  folder: string
+): Promise<void> => {
+  await discard(folder, trashOf(place).work, place.buildUser);
+};
+
+/** Why the server reads nothing a build wrote but its plain files. */
+const notPlain = "The App's packages' build wrote something other than files.";
+
+/**
+ * `file`, written by a process of a build, opened for the server (root, in
+ * the image) to read: refused unless it is a plain file, no link
+ * followed, and `"output"` past `limit` bytes. It is opened without
+ * waiting, so a pipe left in its place can't hold the server.
+ */
+export const openWritten = async (
+  file: string,
+  limit: number
+): Promise<{ handle: FileHandle; size: number } | "output"> => {
+  let handle: FileHandle;
+  try {
+    handle = await open(
+      file,
+      // oxlint-disable-next-line no-bitwise -- open(2)'s flags are bits
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    );
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      Reflect.get(error, "code") === "ELOOP"
+    ) {
+      throw new BuildError(notPlain, "refused");
+    }
+    throw error;
+  }
+  const info = await handle.stat();
+  if (!info.isFile()) {
+    await handle.close();
+    throw new BuildError(notPlain, "refused");
+  }
+  if (info.size > limit) {
+    await handle.close();
+    return "output";
+  }
+  return { handle, size: info.size };
+};
+
 /** A folder of the build's own under `workDir`, which only `user` may use. */
 export const ownFolder = async (
   place: BuildPlace,
@@ -117,18 +180,15 @@ export const storeStep = async (
     },
     { deadline, rssBytes: place.limits.rssBytes, user: place.storeUser }
   );
-  if (ran.kind !== "answer" || !ran.answer.ok) {
-    // What a stopped process left half-made, gone before the next; a
-    // store that can't be cleared now answers below, as unavailable.
-    try {
-      await rm(path.join(place.storeDir, "work"), {
-        recursive: true,
-        force: true,
-      });
-    } catch {
-      // Answered below.
-    }
-  }
+  // What a stopped process left half-made, out of the next one's way;
+  // a deletion its user's processes' end stopped, taken up again.
+  await (ran.kind !== "answer" || !ran.answer.ok
+    ? discard(
+        path.join(place.storeDir, "work"),
+        trashOf(place).store,
+        place.storeUser
+      )
+    : emptyTrash(trashOf(place).store, place.storeUser));
   if (ran.kind === "limit") {
     return { limit: ran.limit };
   }
@@ -152,19 +212,34 @@ const filesOf = async (
 ): Promise<Map<string, string> | Limit> => {
   const files = new Map<string, string>();
   let total = 0;
+  const folder = await lstat(outDir);
+  if (!folder.isDirectory()) {
+    throw new BuildError(notPlain, "refused");
+  }
   const names = await readdir(outDir);
   for (const name of names.toSorted()) {
     if (name.endsWith(".js")) {
       // oxlint-disable-next-line no-await-in-loop -- one file after another, counted as read
-      const text = await readFile(path.join(outDir, name), "utf-8");
-      total += Buffer.byteLength(text);
-      if (
-        Buffer.byteLength(text) > limits.moduleBytes ||
-        total > limits.outputBytes
-      ) {
+      const opened = await openWritten(
+        path.join(outDir, name),
+        limits.moduleBytes
+      );
+      if (opened === "output") {
         return "output";
       }
-      files.set(name, text);
+      total += opened.size;
+      if (total > limits.outputBytes) {
+        // oxlint-disable-next-line no-await-in-loop -- closed before the answer
+        await opened.handle.close();
+        return "output";
+      }
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        files.set(name, await opened.handle.readFile("utf-8"));
+      } finally {
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await opened.handle.close();
+      }
     }
   }
   return files;
@@ -214,7 +289,7 @@ const bundleOnce = async (
           commonJs: "commonJs" in answer ? answer.commonJs : [],
         };
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    await discardOwn(place, folder);
   }
 };
 

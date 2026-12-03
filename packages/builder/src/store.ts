@@ -139,12 +139,17 @@ export const isSystemError = (error: unknown): boolean => {
   return typeof code === "string" && /^E[A-Z]+$/u.test(code);
 };
 
+/** How many folders deep a package's file may be: no real one comes near. */
+const packageDepth = 32;
+
 /**
  * Each plain file of a gzipped npm tarball, `package/` taken off, written
- * under `into` as it streams, a chunk at a time: refused past the bytes or
- * files a version may unpack to, counted as they come, so a small tarball
- * of a huge file or of many files stops early. Links, devices, other
- * non-files and paths that would leave the package are read past.
+ * under `into` as it streams, a chunk at a time: refused past the bytes a
+ * version may unpack to, or past its entries (each of the tarball's, and
+ * each folder made for one), counted as they come, so a small tarball of
+ * a huge file, of many files or of files in many folders stops early, as
+ * does a file deeper than `packageDepth`. Links, devices, other non-files
+ * and paths that would leave the package are read past.
  */
 const unpack = async (
   tarball: Uint8Array,
@@ -153,7 +158,16 @@ const unpack = async (
   limits: StoreLimits
 ): Promise<void> => {
   let bytes = 0;
-  let files = 0;
+  let entries = 0;
+  const folders = new Set<string>();
+  const counted = (): void => {
+    entries += 1;
+    if (entries > limits.unpackedFiles) {
+      throw refusal(
+        `${who} has more than ${limits.unpackedFiles} files and folders, more than a package may have.`
+      );
+    }
+  };
   const count = (size: number): void => {
     bytes += size;
     if (bytes > limits.unpackedBytes) {
@@ -162,12 +176,12 @@ const unpack = async (
       );
     }
   };
-  let entries: AsyncIterable<{
+  let read: AsyncIterable<{
     header: { name: string; type?: string };
     body: ReadableStream<Uint8Array>;
   }>;
   try {
-    entries = new Blob([new Uint8Array(tarball)])
+    read = new Blob([new Uint8Array(tarball)])
       .stream()
       .pipeThrough(new DecompressionStream("gzip"))
       .pipeThrough(createTarDecoder({ strict: true }));
@@ -175,7 +189,8 @@ const unpack = async (
     throw refusal(`${who}'s tarball can't be read.`);
   }
   try {
-    for await (const { header, body } of entries) {
+    for await (const { header, body } of read) {
+      counted();
       const inner = withinPackage(
         header.name.split("/").filter(Boolean).slice(1).join("/")
       );
@@ -189,11 +204,18 @@ const unpack = async (
         }
         continue;
       }
-      files += 1;
-      if (files > limits.unpackedFiles) {
+      const segments = inner.split("/");
+      if (segments.length - 1 > packageDepth) {
         throw refusal(
-          `${who} has more than ${limits.unpackedFiles} files, more than a package may have.`
+          `${who} has a file more than ${packageDepth} folders deep, deeper than a package's.`
         );
+      }
+      for (let depth = 1; depth < segments.length; depth += 1) {
+        const folder = segments.slice(0, depth).join("/");
+        if (!folders.has(folder)) {
+          folders.add(folder);
+          counted();
+        }
       }
       const file = path.join(into, inner);
       await mkdir(path.dirname(file), { recursive: true });

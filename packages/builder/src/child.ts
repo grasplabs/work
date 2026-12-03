@@ -18,7 +18,7 @@
  * tree shaking cuts the entry down; one taken whole is the entry itself,
  * or for a CommonJS one, its namespace as `"*"`.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { text as textFrom } from "node:stream/consumers";
@@ -271,10 +271,20 @@ const run = async (task: ChildTask): Promise<ChildAnswer> => {
     return {
       ok: false,
       unavailable:
-        error instanceof Error ? error.message : "The build stopped.",
+        error instanceof Error
+          ? error.message.slice(0, 500)
+          : "The build stopped.",
     };
   }
 };
+
+// The first the kernel kills when the host runs out of memory, never the
+// server that answers for it (main.ts). Raising it takes no right.
+try {
+  writeFileSync("/proc/self/oom_score_adj", "1000");
+} catch {
+  // Not Linux.
+}
 
 // The task comes on standard input: no file of the server's to read.
 const task = childTaskSchema.parse(JSON.parse(await textFrom(process.stdin)));

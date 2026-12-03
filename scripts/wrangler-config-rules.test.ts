@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  migrationOrderErrors,
   platformNameErrors,
   sharedRateLimitIds,
   wranglerConfigErrors,
@@ -483,6 +484,59 @@ describe("platform names", () => {
       ],
       productionTakesStaging: [
         `${routerFile}: the Secrets Store secret of ROUTER_KEY is ROUTER_KEY_STAGING, not ROUTER_KEY.`,
+      ],
+    });
+  });
+});
+
+/** Two migrations, and a config of them per stage. */
+const mail = { tag: "v1", new_sqlite_classes: ["MailQuota"] };
+const builder = { tag: "v2", new_sqlite_classes: ["BuilderInstance"] };
+const config = (top: object[], staging?: object[]) =>
+  JSON.stringify({
+    migrations: top,
+    env: { staging: staging === undefined ? {} : { migrations: staging } },
+  });
+
+describe("migration order", () => {
+  it("accept a branch that lists main's migrations first, unchanged, in every stage", () => {
+    expect(
+      migrationOrderErrors(
+        file,
+        config([mail]),
+        config([mail], [mail, builder])
+      )
+    ).toStrictEqual([]);
+  });
+
+  it("refuse a branch merged after main gained a migration it doesn't list first", () => {
+    expect({
+      dropped: migrationOrderErrors(
+        file,
+        config([mail], [mail]),
+        config([], [builder])
+      ),
+      reordered: migrationOrderErrors(
+        file,
+        config([mail]),
+        config([mail], [builder, mail])
+      ),
+      changed: migrationOrderErrors(
+        file,
+        config([mail]),
+        config([{ ...mail, new_sqlite_classes: ["Other"] }])
+      ),
+    }).toStrictEqual({
+      dropped: [
+        `${file}: list main's migrations (v1) first, unchanged, then this branch's.`,
+        `${file} (env staging): list main's migrations (v1) first, unchanged, then this branch's.`,
+      ],
+      reordered: [
+        `${file} (env staging): list main's migrations (v1) first, unchanged, then this branch's.`,
+      ],
+      changed: [
+        `${file}: list main's migrations (v1) first, unchanged, then this branch's.`,
+        `${file} (env staging): list main's migrations (v1) first, unchanged, then this branch's.`,
       ],
     });
   });

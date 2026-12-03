@@ -16,7 +16,9 @@
  *   resource, and declares the routes it answers on, as the shared names
  *   module (@grasp-os/shared/names) does, and traces the share of requests
  *   its stage gets (`traceSampleRate`, @grasp-os/shared/trace-sampling), at
- *   the top level for production and in `env.staging` for staging.
+ *   the top level for production and in `env.staging` for staging;
+ * - keeps, in every stage, main's Durable Object migrations first and
+ *   unchanged, so merging branches in another order can't drop one.
  * `check-wrangler-configs.ts` runs it on every wrangler config in the repo.
  */
 import {
@@ -283,10 +285,6 @@ const rateLimitIds = (config: unknown): string[] => {
 };
 
 /**
- * What platform config `file` (text `text`) names otherwise than the
- * shared names module does, in either stage; nothing for any other config.
- */
-/**
  * The Durable Object bindings and containers the top level declares that
  * staging doesn't: wrangler inherits neither into an environment, so a
  * staging deploy would go without them.
@@ -315,6 +313,10 @@ const notInStaging = (
   });
 };
 
+/**
+ * What platform config `file` (text `text`) names otherwise than the
+ * shared names module does, in either stage; nothing for any other config.
+ */
 export const platformNameErrors = (file: string, text: string): string[] => {
   const worker = platformConfigs[file];
   if (worker === undefined) {
@@ -336,6 +338,52 @@ export const platformNameErrors = (file: string, text: string): string[] => {
           ...notInStaging(file, config, staging),
         ]),
   ];
+};
+
+/**
+ * Each stage's Durable Object migrations in `config`, by where they're
+ * declared: the top level's, and each env's own or else the top level's,
+ * which an env inherits.
+ */
+const migrationsByStage = (config: unknown): Map<string, unknown[]> => {
+  const top = list(field(config, "migrations"));
+  const envs: unknown = field(config, "env");
+  return new Map([
+    ["", top],
+    ...Object.keys(typeof envs === "object" && envs !== null ? envs : {}).map(
+      (name): [string, unknown[]] => [
+        ` (env ${name})`,
+        list(field(field(envs, name), "migrations") ?? top),
+      ]
+    ),
+  ]);
+};
+
+/**
+ * Where `file`'s migrations on this branch (`branchText`) don't start with
+ * main's (`mainText`), unchanged and in order: Cloudflare applies each tag
+ * once, so a branch merged after another that added one must list that one
+ * first, or the merge silently drops it.
+ */
+export const migrationOrderErrors = (
+  file: string,
+  mainText: string,
+  branchText: string
+): string[] => {
+  const branch = migrationsByStage(parseJsonc(branchText));
+  return [...migrationsByStage(parseJsonc(mainText))].flatMap(
+    ([where, onMain]) => {
+      const own = branch.get(where) ?? [];
+      const kept = onMain.every(
+        (migration, at) => JSON.stringify(migration) === JSON.stringify(own[at])
+      );
+      return kept
+        ? []
+        : [
+            `${file}${where}: list main's migrations (${onMain.map((each) => String(field(each, "tag"))).join(", ")}) first, unchanged, then this branch's.`,
+          ];
+    }
+  );
 };
 
 /**

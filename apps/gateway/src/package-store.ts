@@ -16,8 +16,9 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 // integrity, is served, and only what is kept under that name, version
 // and integrity: a tarball kept for one package is never served for
 // another. A fetched one is streamed into the bucket, never held whole
-// (the gateway also carries connect and mail): refused unless the
-// registry says its length, within the archive limit, and kept only if
+// (the gateway also carries connect and mail): a failed answer (502)
+// unless the registry says its length, refused past the archive limit
+// (422), and kept only if
 // R2 finds its SHA-512 is the integrity's, which R2 checks as it stores.
 
 /** What the package store binds. */
@@ -90,11 +91,14 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
       });
     }
     const who = { package: `${tarball.name}@${tarball.version}` };
-    if (
-      !Number.isSafeInteger(length) ||
-      length <= 0 ||
-      length > registryLimits.archiveBytes
-    ) {
+    // No stated length is the registry's answer failing (try again); one
+    // past the limit is the package's own (never kept).
+    if (!Number.isSafeInteger(length) || length <= 0) {
+      await fetched.body.cancel();
+      log.warn("gateway.package_refused", { ...who, why: "no length" });
+      return new Response(null, { status: 502 });
+    }
+    if (length > registryLimits.archiveBytes) {
       await fetched.body.cancel();
       log.warn("gateway.package_refused", { ...who, why: "length" });
       return new Response(null, { status: 422 });

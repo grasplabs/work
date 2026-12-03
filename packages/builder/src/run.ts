@@ -4,9 +4,12 @@
  * builder's image, the store's user for `store`, the build's for the
  * others), with nothing of the server's environment, its task on standard
  * input. It is killed past the build's deadline or its memory (polled
- * every 100 ms: Linux's own count, or `ps` elsewhere). What it came to:
- * its answer, the limit it was killed at, or unavailable (stopped by
- * anything else: the host's memory, a crash), which is never a refusal.
+ * every 100 ms: Linux's own count, or `ps` elsewhere), or once it prints
+ * more than an answer is (`answerBytes`). When it ends, every process of
+ * its user is killed too: nothing it started outlives it, to read or
+ * change what the server reads next. What it came to: its answer, the
+ * limit it was killed at, or unavailable (stopped by anything else: the
+ * host's memory, a crash), which is never a refusal.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -21,6 +24,57 @@ export interface ChildUser {
   uid: number;
   gid: number;
 }
+
+/** The most a process prints: an answer is a few lines of JSON. */
+export const answerBytes = 64 * 1024;
+
+/**
+ * The store's and the build's users, from `env`'s `BUILDER_STORE_USER`
+ * and `BUILDER_BUILD_USER` (`uid:gid`, never root's). Running as root
+ * (`uid` 0) without both, it refuses to start rather than run every
+ * package's build as root.
+ */
+export const childUsersOf = (
+  env: Readonly<Record<string, string | undefined>>,
+  uid: number | undefined
+): { storeUser?: ChildUser; buildUser?: ChildUser } => {
+  const userOf = (name: string): ChildUser | undefined => {
+    const value = env[name];
+    if (value === undefined || value === "") {
+      return undefined;
+    }
+    const match = /^(?<user>[1-9]\d*):(?<group>[1-9]\d*)$/u.exec(value);
+    if (match?.groups?.user === undefined || match.groups.group === undefined) {
+      throw new Error(`${name} is not uid:gid of a user other than root`);
+    }
+    return { uid: Number(match.groups.user), gid: Number(match.groups.group) };
+  };
+  const storeUser = userOf("BUILDER_STORE_USER");
+  const buildUser = userOf("BUILDER_BUILD_USER");
+  if (uid === 0 && (storeUser === undefined || buildUser === undefined)) {
+    throw new Error(
+      "As root, the builder needs BUILDER_STORE_USER and BUILDER_BUILD_USER to run builds as"
+    );
+  }
+  return { storeUser, buildUser };
+};
+
+/**
+ * Every process of `user` killed, by a process of its own doing
+ * `kill(-1)`, which reaches only that user's processes and not itself.
+ */
+const killedAll = async (user: ChildUser): Promise<void> => {
+  const killer = spawn(
+    process.execPath,
+    ["-e", "try { process.kill(-1, 'SIGKILL'); } catch {}"],
+    { stdio: "ignore", env: { PATH: process.env.PATH ?? "" }, ...user }
+  );
+  try {
+    await once(killer, "close");
+  } catch {
+    // It couldn't start: nothing of the user's is left to kill by it.
+  }
+};
 
 /** The process a build runs in: child.ts beside this module, or child.js in the image's bundle. */
 const childFile = fileURLToPath(
@@ -73,8 +127,14 @@ export const runChild = async (
     ...user,
   });
   let out = "";
+  let overflow = false;
   child.stdout.setEncoding("utf-8");
   child.stdout.on("data", (text: string) => {
+    if (out.length + text.length > answerBytes) {
+      overflow = true;
+      child.kill("SIGKILL");
+      return;
+    }
     out += text;
   });
   child.stdin.end(JSON.stringify(task));
@@ -91,13 +151,16 @@ export const runChild = async (
   }, 100);
   const closed: unknown[] = await once(child, "close");
   clearInterval(watch);
+  if (user !== undefined) {
+    await killedAll(user);
+  }
   const [code] = closed;
   if (limit !== undefined) {
     return { kind: "limit", limit };
   }
   let printed: unknown = null;
   try {
-    printed = code === 0 ? JSON.parse(out) : null;
+    printed = code === 0 && !overflow ? JSON.parse(out) : null;
   } catch {
     // Not an answer: unavailable, below.
   }
