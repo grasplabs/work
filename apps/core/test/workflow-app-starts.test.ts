@@ -43,6 +43,7 @@ import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { cancelArchivedRuns, setArchived } from "../src/app-status.ts";
 import { appFor } from "../src/apps.ts";
+import { admitCall } from "../src/call-admission.ts";
 import { personOf } from "../src/connections.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
@@ -541,9 +542,14 @@ const call = async (
     runEnv?: Env;
   } = {}
 ): Promise<FunctionResult> => {
-  const invocation = await invocationFor(options.runEnv ?? env, fx.release, {
+  const invocation = invocationFor(options.runEnv ?? env, fx.release, {
     by,
     origin: "page",
+    admitted: await admitCall(
+      options.runEnv ?? env,
+      by,
+      fx.release.manifest.resourceId
+    ),
     requestId: crypto.randomUUID(),
     deadline: Date.now() + 30_000,
     ...(options.agent === undefined ? {} : { agent: options.agent }),

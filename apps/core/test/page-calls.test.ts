@@ -19,6 +19,7 @@ import { revokeRelease } from "../src/release-retention.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { countingRequests } from "./database-requests.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { chatWithDraft, previewLease } from "./previews.ts";
@@ -159,6 +160,8 @@ interface Sent {
   origin?: string | null;
   contentType?: string;
   headers?: Record<string, string>;
+  /** Core's env for the request, when not the tests' own. */
+  coreEnv?: Env;
 }
 
 /** Posts `body` to `app`'s function path, as the page does unless told otherwise. */
@@ -172,22 +175,27 @@ const post = async (
     origin = clientOrigin,
     contentType = "application/json",
     headers = {},
+    coreEnv = env,
   }: Sent
 ): Promise<Response> =>
-  await routed(`${appFunctionPath}/${app}`, {
-    method: "POST",
-    headers: {
-      ...headers,
-      ...(origin === null ? {} : { origin }),
-      "content-type": contentType,
-      ...(as === undefined ? {} : { cookie: as.session }),
-      ...(named === undefined || named === null
-        ? {}
-        : { [pagePersonHeader]: named }),
-      ...(lease === undefined ? {} : { [pageLeaseHeader]: lease }),
+  await routed(
+    `${appFunctionPath}/${app}`,
+    {
+      method: "POST",
+      headers: {
+        ...headers,
+        ...(origin === null ? {} : { origin }),
+        "content-type": contentType,
+        ...(as === undefined ? {} : { cookie: as.session }),
+        ...(named === undefined || named === null
+          ? {}
+          : { [pagePersonHeader]: named }),
+        ...(lease === undefined ? {} : { [pageLeaseHeader]: lease }),
+      },
+      body,
     },
-    body,
-  });
+    coreEnv
+  );
 
 /** The status and error code of a refused request. */
 const refusalOf = async (response: Response) => ({
@@ -227,6 +235,156 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     await expect(titlesOf(served)).resolves.toStrictEqual({
       ok: true,
       value: ["Launch"],
+    });
+  });
+
+  it("asks the database once to admit a write, then only to check again before its commit and before its answer", async () => {
+    const served = await servedApp();
+    const write = async (title: string, coreEnv?: Env): Promise<unknown> =>
+      await resultOf(
+        await post(
+          served.app,
+          requestFor(served, "notes.create", { title }, crypto.randomUUID()),
+          {
+            as: served.builder,
+            lease: served.lease,
+            ...(coreEnv === undefined ? {} : { coreEnv }),
+          }
+        )
+      );
+    // The release verified once in this isolate, as on any later click.
+    await write("First");
+    const { db, asked } = countingRequests();
+    const written = await write("Second", { ...env, DB: db });
+    expect(written).toMatchObject({ ok: true });
+    expect({ asked }).toStrictEqual({
+      asked: [
+        // The session and its person (Better Auth).
+        expect.stringContaining('from "sessions"'),
+        expect.stringContaining('from "users"'),
+        // The admission: the person's membership and teams, the App and
+        // their role in it, its build's delivery, its current release, store
+        // and form listeners, as one snapshot.
+        expect.stringMatching(/^a batch of /u),
+        // Who calls, as the App's code asks before its handler.
+        expect.stringContaining('from "users"'),
+        // Before the commit: the release not revoked, the role still theirs.
+        expect.stringContaining('from "sdk_release_manifests"'),
+        expect.stringMatching(/^a batch of /u),
+        // Before the answer: the build still gets the App's data.
+        expect.stringContaining(`FROM "screen_policies"`),
+      ],
+    });
+    await expect(titlesOf(served)).resolves.toStrictEqual({
+      ok: true,
+      value: ["First", "Second"],
+    });
+  });
+
+  it("refuses the next write once the App is no longer shared with the person, or they left the organization, and writes nothing", async () => {
+    const served = await servedApp();
+    const admin = await personApi("admin");
+    const [unshared, leaver] = await Promise.all([
+      personApi("builder"),
+      personApi("builder"),
+    ]);
+    const leases = new Map<string, string>();
+    for (const member of [unshared, leaver]) {
+      // oxlint-disable-next-line no-await-in-loop -- one share after another
+      await served.builder.api.apps.members.add(served.app, {
+        type: "person",
+        id: member.userId,
+        role: "user",
+      });
+      // oxlint-disable-next-line no-await-in-loop -- each opens the page
+      const { lease } = await member.api.pages.open(served.app);
+      leases.set(member.userId, lease);
+    }
+    const write = async (by: Person, title: string): Promise<Response> =>
+      await post(
+        served.app,
+        requestFor(served, "notes.create", { title }, crypto.randomUUID()),
+        { as: by, lease: leases.get(by.userId) }
+      );
+    const before = await Promise.all([
+      resultOf(await write(unshared, "Before unshared")),
+      resultOf(await write(leaver, "Before leaving")),
+    ]);
+    await served.builder.api.apps.members.remove(served.app, {
+      type: "person",
+      id: unshared.userId,
+    });
+    await admin.api.members.remove(leaver.userId);
+    expect(before).toMatchObject([{ ok: true }, { ok: true }]);
+    expect({
+      unshared: await refusalOf(await write(unshared, "After unshared")),
+      leaver: await refusalOf(await write(leaver, "After leaving")),
+    }).toStrictEqual({
+      unshared: { status: 403, code: "app.not_found" },
+      leaver: { status: 401, code: "auth.unauthenticated" },
+    });
+    await expect(titlesOf(served)).resolves.toStrictEqual({
+      ok: true,
+      value: ["Before unshared", "Before leaving"],
+    });
+  });
+
+  it("refuses a step of a call already running once the App is no longer shared with the person: its mutation writes nothing", async () => {
+    const served = await servedApp();
+    const user = await personApi("builder");
+    await served.builder.api.apps.members.add(served.app, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    const { lease } = await user.api.pages.open(served.app);
+    // Waits before its mutation, long past the unsharing below, which
+    // starts only once the action told how far it got.
+    const response = await post(
+      `${served.app}/stream`,
+      requestFor(
+        served,
+        "notes.slow",
+        { title: "Mid-call", pauseMs: 4000 },
+        crypto.randomUUID()
+      ),
+      { as: user, lease }
+    );
+    const reader = response.body
+      ?.pipeThrough(new TextDecoderStream())
+      .getReader();
+    if (reader === undefined) {
+      throw new Error("The stream has no body");
+    }
+    let read = "";
+    const frames = async (until: (lines: string[]) => boolean) => {
+      for (;;) {
+        const lines = read.split("\n").filter((line) => line !== "");
+        if (until(lines)) {
+          return lines.map((line) => z.looseObject({}).parse(JSON.parse(line)));
+        }
+        // oxlint-disable-next-line no-await-in-loop -- one chunk after another
+        const { done, value } = await reader.read();
+        if (done) {
+          return lines.map((line) => z.looseObject({}).parse(JSON.parse(line)));
+        }
+        read += value;
+      }
+    };
+    const started = await frames((lines) => lines.length > 0);
+    await served.builder.api.apps.members.remove(served.app, {
+      type: "person",
+      id: user.userId,
+    });
+    const ended = await frames(() => false);
+    expect(started.map(({ type }) => type)).toStrictEqual(["progress"]);
+    expect(ended.at(-1)).toMatchObject({
+      type: "refused",
+      error: { code: "app.not_found" },
+    });
+    await expect(titlesOf(served)).resolves.toStrictEqual({
+      ok: true,
+      value: [],
     });
   });
 

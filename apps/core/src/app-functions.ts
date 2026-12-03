@@ -32,6 +32,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { functionRoles } from "./app-access.ts";
+import type { FunctionRoles } from "./app-access.ts";
 import { appPeopleNotifications } from "./app-notifications.ts";
 import {
   answerPeople,
@@ -42,20 +43,21 @@ import {
 import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import {
-  formHeardBy,
+  formHeard,
   formIntents,
   formSubmissionOf,
 } from "./app-webhook-queue.ts";
 import { releaseFunctionsOf, usableApp } from "./apps.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
-import { openStore } from "./data-stores.ts";
+import { admitCall, admittedRelease, admittedStore } from "./call-admission.ts";
+import type { AdmittedCall } from "./call-admission.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, UseRefusal } from "./function-host.ts";
 import {
   answerWorkflowMutation,
   isWorkflowMutationPath,
 } from "./page-workflows.ts";
-import { hostedRelease, noStore, requireNotRevoked } from "./release-runner.ts";
+import { hostedRelease, requireNotRevoked } from "./release-runner.ts";
 import { invocationSources } from "./resource-adapter.ts";
 import type {
   InvocationOrigin,
@@ -89,6 +91,8 @@ interface FunctionCaller {
     Partial<Pick<Identity, "teams" | "staff">>;
   /** Where the call comes from (`InvocationOrigin`), as core resolved it. */
   readonly origin: InvocationOrigin;
+  /** The call as core admitted it (call-admission.ts), of this release. */
+  readonly admitted: AdmittedCall;
   readonly requestId: string;
   readonly deadline: number;
   /**
@@ -185,12 +189,13 @@ const callerActor = (
  * alone, the principal and roles from core's identity of the caller,
  * never from a request.
  */
-export const invocationFor = async (
+export const invocationFor = (
   env: Env,
   release: Release,
   {
     by,
     origin,
+    admitted: admission,
     requestId,
     deadline,
     stillAllowed,
@@ -198,7 +203,7 @@ export const invocationFor = async (
     agent,
     refusalsKept,
   }: FunctionCaller
-): Promise<Invocation> => {
+): Invocation => {
   // SAFETY: a release's resource ID is the App it was sealed for.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const app = release.manifest.resourceId as AppId;
@@ -211,15 +216,23 @@ export const invocationFor = async (
   // Before every protected step: the call starts, each mutation commits
   // and each resource request (the function host's one gate, `admit`).
   // A release revoked, a role lost or an agent's permission withdrawn
-  // meanwhile stops a call already running.
+  // meanwhile stops a call already running. The first, the call's start,
+  // is decided on what the call was admitted on, read in the same request
+  // with the release it runs (call-admission.ts); every later one reads
+  // again.
+  let atStart: FunctionRoles | undefined = admission.roles;
   // The roles the gate read last, which who calls is told (`people`).
   let admitted: WriterRoles | undefined;
   // Whether any admission so far let them in as a builder.
   let built = false;
   const authorize = async () => {
-    await requireNotRevoked(env, app, release.manifest.resourceVersion);
+    const start = atStart;
+    atStart = undefined;
+    if (start === undefined) {
+      await requireNotRevoked(env, app, release.manifest.resourceVersion);
+    }
     await stillAllowed?.();
-    admitted = await functionRoles(env, by, app);
+    admitted = start ?? (await functionRoles(env, by, app));
     built ||= admitted.appBuilder;
     return admitted;
   };
@@ -233,10 +246,7 @@ export const invocationFor = async (
     actor: delegateActorOf(authority),
     admit: authorize,
   });
-  const store =
-    release.store === null
-      ? noStore()
-      : await openStore(env, release.store.storeId);
+  const store = admittedStore(env, admission, release);
   const actor = callerActor(by, agent);
   return {
     principal: by.userId,
@@ -407,6 +417,11 @@ export const refusalOf = (
 /** How a call of an App's function is made, beyond who and what. */
 interface FunctionCallOptions {
   readonly deadline: number;
+  /**
+   * The call as its caller admitted it (a page's, page-calls.ts): what
+   * the call's lookups are answered from. A call admits itself otherwise.
+   */
+  readonly admitted?: AdmittedCall;
   /**
    * Whether a keyed mutation's call is a page's form, told to the App's
    * webhooks: its commit carries it (`CallOptions.commitIntent`), so it is
@@ -659,24 +674,18 @@ const observedInvocation = (
 };
 
 /**
- * What `call` of `by`'s names in App `app`'s current release, the one
- * that answers every page's call: refused for anyone without a role in
- * the App, who learns nothing of it, and while no version is current.
+ * What `call` names in the current release of the App `admitted` let the
+ * caller into, the release that answers every page's call: refused while
+ * no version is current.
  */
 const currentResolution = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
-  app: unknown,
+  admitted: AdmittedCall,
   call: FunctionRequest
 ) => {
-  const found = await usableApp(env, by, app);
-  if (found.currentVersion === null) {
-    throw versionErrors.create("version.not_sealed");
-  }
-  const release = await loadRelease(env, found.id, found.currentVersion);
+  const release = await admittedRelease(env, admitted);
   const resolved = referenceIn(release, call.reference);
-  return { release, appId: found.id, ...resolved };
+  return { release, admitted, ...resolved };
 };
 
 /**
@@ -689,7 +698,7 @@ const invokedCall = async (
   {
     by,
     release,
-    appId,
+    admitted,
     path,
     call,
     options,
@@ -700,7 +709,7 @@ const invokedCall = async (
     by: Pick<Identity, "userId" | "role" | "teams"> &
       Partial<Pick<Identity, "staff">>;
     release: Release;
-    appId: AppId;
+    admitted: AdmittedCall;
     path: string;
     call: FunctionRequest;
     options: FunctionCallOptions;
@@ -720,9 +729,10 @@ const invokedCall = async (
     refusalsKept,
   } = options;
   try {
-    const invocation = await invocationFor(env, release, {
+    const invocation = invocationFor(env, release, {
       by,
       origin: options.origin,
+      admitted,
       requestId,
       deadline,
       ...(stillAllowed === undefined ? {} : { stillAllowed }),
@@ -736,7 +746,7 @@ const invokedCall = async (
     // A page's keyed mutation: its form, committed with its writes.
     const submittedCall = call;
     const submittedKey = call.idempotencyKey;
-    const submittedApp = appId;
+    const submittedApp = admitted.app.id;
     const result = await hostFunctionCall(
       hosted,
       observed,
@@ -756,8 +766,8 @@ const invokedCall = async (
               // Only for a form some webhook would hear: a receipt
               // whose outbox owes nothing keeps to its own time.
               // Its values left out when the commit wouldn't hold them.
-              commitIntent: async (startedAt: number) =>
-                (await formHeardBy(env, submittedApp, startedAt))
+              commitIntent: (startedAt: number) =>
+                formHeard(admitted.formListeners, startedAt)
                   ? formIntents(
                       formSubmissionOf({
                         app: submittedApp,
@@ -823,11 +833,16 @@ const callFunction = async (
   }
   let resolved: Awaited<ReturnType<typeof currentResolution>>;
   try {
-    resolved = await currentResolution(env, by, app, call);
+    resolved = await currentResolution(
+      env,
+      options.admitted ?? (await admitCall(env, by, app)),
+      call
+    );
   } catch (error) {
     return refused(error);
   }
-  const { release, path, appId, workflowQuery } = resolved;
+  const { release, path, admitted, workflowQuery } = resolved;
+  const appId = admitted.app.id;
   if (workflowQuery !== undefined) {
     if (isPageOnlyQuery(workflowQuery.name) && options.origin !== "page") {
       return refused(functionErrors.create("function.not_found"));
@@ -846,7 +861,7 @@ const callFunction = async (
   return await invokedCall(env, {
     by,
     release,
-    appId,
+    admitted,
     path,
     call,
     options,
@@ -871,12 +886,13 @@ export const functionById = async (
     Partial<Pick<Identity, "staff">>,
   app: AppId,
   id: string
-): Promise<{ release: Release; fn: FunctionManifest }> => {
-  const found = await usableApp(env, by, app);
-  if (found.currentVersion === null) {
-    throw versionErrors.create("version.not_sealed");
-  }
-  const release = await loadRelease(env, found.id, found.currentVersion);
+): Promise<{
+  admitted: AdmittedCall;
+  release: Release;
+  fn: FunctionManifest;
+}> => {
+  const admitted = await admitCall(env, by, app);
+  const release = await admittedRelease(env, admitted);
   const functions = await releaseFunctionsOf(env, release);
   const path = functions.get(id);
   const fn =
@@ -886,7 +902,7 @@ export const functionById = async (
   if (fn?.visibility !== "public") {
     throw functionErrors.create("function.not_found");
   }
-  return { release, fn };
+  return { admitted, release, fn };
 };
 
 /**
@@ -933,11 +949,17 @@ export const callAppFunctionById = async (
     manifestHash: null,
     path: null,
   });
-  let resolved: { release: Release; path: string; call: FunctionRequest };
+  let resolved: {
+    admitted: AdmittedCall;
+    release: Release;
+    path: string;
+    call: FunctionRequest;
+  };
   try {
-    const { release, fn } = await functionById(env, by, app, id);
+    const { admitted, release, fn } = await functionById(env, by, app, id);
     const { path } = fn;
     resolved = {
+      admitted,
       release,
       path,
       call: {
@@ -954,7 +976,7 @@ export const callAppFunctionById = async (
   const answer = await invokedCall(env, {
     by,
     release: resolved.release,
-    appId: app,
+    admitted: resolved.admitted,
     path: resolved.path,
     call: resolved.call,
     options: {
@@ -1064,7 +1086,7 @@ export const callPageFunction = async (
   app: unknown,
   request: unknown,
   deadline: number,
-  options: Pick<FunctionCallOptions, "tellsForm"> = {}
+  options: Pick<FunctionCallOptions, "tellsForm" | "admitted"> = {}
 ): Promise<FunctionAnswer> => {
   const mutation = workflowMutationOf(request);
   return mutation === undefined
@@ -1194,21 +1216,20 @@ export const invokeAppAction = async (
   let effects = 0;
   let resolved: string | undefined;
   try {
-    const found = await usableApp(env, by, app);
-    if (found.currentVersion === null) {
-      throw versionErrors.create("version.not_sealed");
-    }
-    if (found.currentVersion !== version) {
+    const admitted = await admitCall(env, by, app);
+    const { currentVersion } = admitted.app;
+    if (currentVersion !== null && currentVersion !== version) {
       throw versionErrors.create("version.mismatch");
     }
-    const release = await loadRelease(env, found.id, version);
+    const release = await admittedRelease(env, admitted);
     const path = publicFunctionOf(release, call.reference);
     resolved = path;
     // Only a person's page starts an action's invocation
     // (action-invocation.ts, through page-calls.ts).
-    const invocation = await invocationFor(env, release, {
+    const invocation = invocationFor(env, release, {
       by,
       origin: "page",
+      admitted,
       requestId,
       deadline,
     });

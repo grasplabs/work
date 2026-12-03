@@ -1,8 +1,8 @@
 import { authErrors } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { identify, signedInSession } from "./auth/identity.ts";
-import type { SignedInSession } from "./auth/identity.ts";
+import { identify, sessionPerson, signedInSession } from "./auth/identity.ts";
+import type { Member, ReadSession, SignedInSession } from "./auth/identity.ts";
 import type { SessionCheck } from "./session-check.ts";
 
 // What a guest's session reaches (GRA-2235), named here and nowhere else.
@@ -68,6 +68,24 @@ export const identifyAppUser = async (
   const signedIn = await signedInSession(env, headers, { guests: true });
   return signedIn?.person;
 };
+
+/**
+ * Who a request to `route` comes from, as `identifyAppUser` says, from
+ * its session and what a batch of the caller's own read of its person
+ * now (identity.ts `sessionPerson`): their membership, and whether they
+ * are a guest, which counts only when `route` is open to guests.
+ */
+export const appUserFrom = (
+  route: GuestRoute,
+  session: ReadSession,
+  member: Member | undefined,
+  guest: boolean
+): Identity | undefined =>
+  sessionPerson(
+    session,
+    member,
+    guestRoutes.includes(route) ? guest : undefined
+  );
 
 /**
  * The session behind a connection's cookie and who it is (rpc.ts), a

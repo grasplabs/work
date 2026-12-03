@@ -51,7 +51,9 @@ import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { dataErrors } from "@grasp-os/shared/stores";
 import { and, eq, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import {
@@ -541,21 +543,30 @@ const bindingAgrees = (
   );
 };
 
+/** The host's record of the store `app`'s `version` binds, as a condition. */
+const storeBindingOf = (app: string, version: number | SQL): SQL =>
+  sql.join(
+    [
+      eq(sdkResourceBindings.kind, "store"),
+      eq(sdkResourceBindings.resourceId, app),
+      eq(sdkResourceBindings.resourceVersion, version),
+      eq(sdkResourceBindings.alias, "default"),
+    ],
+    sql` AND `
+  );
+
 /**
- * The sealed manifest of `app`'s `version` and its hash, its text checked
- * against the hash and the host's record of its store binding, its
- * artifacts not read: `version.not_sealed`, `version.revoked`,
- * `version.format_unsupported` or `version.manifest_corrupt` as
- * `loadRelease` says.
+ * The sealed manifest of `app`'s `version` and the host's record of its
+ * store binding, as statements to batch with others (`manifestFrom` reads
+ * them back). `version` may be SQL, as the App's current version is read
+ * by the batch itself.
  */
-const checkedManifest = async (
-  env: Env,
-  app: AppId,
-  version: number,
-  pinned?: string
-): Promise<{ manifest: ReleaseManifest; hash: string }> => {
-  const db = drizzle(env.DB);
-  const [row, binding] = await Promise.all([
+export const manifestReads = (
+  db: DrizzleD1Database,
+  app: string,
+  version: number | SQL
+) =>
+  [
     db
       .select({
         manifest: sdkReleaseManifests.manifest,
@@ -569,7 +580,7 @@ const checkedManifest = async (
           eq(sdkReleaseManifests.version, version)
         )
       )
-      .get(),
+      .limit(1),
     db
       .select({
         targetId: sdkResourceBindings.targetId,
@@ -577,16 +588,36 @@ const checkedManifest = async (
         manifestHash: sdkResourceBindings.manifestHash,
       })
       .from(sdkResourceBindings)
-      .where(
-        and(
-          eq(sdkResourceBindings.kind, "store"),
-          eq(sdkResourceBindings.resourceId, app),
-          eq(sdkResourceBindings.resourceVersion, version),
-          eq(sdkResourceBindings.alias, "default")
-        )
-      )
-      .get(),
-  ]);
+      .where(storeBindingOf(app, version))
+      .limit(1),
+  ] as const;
+
+/**
+ * The ID of the store the host bound `app`'s `version` to, as SQL: for a
+ * batch that reads the store with the manifest that binds it.
+ */
+export const boundStoreSql = (app: string, version: number | SQL): SQL =>
+  sql`(SELECT ${sdkResourceBindings.targetId} FROM ${sdkResourceBindings} WHERE ${storeBindingOf(app, version)})`;
+
+/** What `manifestReads` read, in its order. */
+export type ManifestRows = readonly [
+  readonly Awaited<ReturnType<typeof manifestReads>[0]>[number][],
+  readonly Awaited<ReturnType<typeof manifestReads>[1]>[number][],
+];
+
+/**
+ * The sealed manifest of `app`'s `version` and its hash, from what
+ * `manifestReads` read: its text checked against the hash and the host's
+ * record of its store binding, its artifacts not read.
+ * `version.not_sealed`, `version.revoked`, `version.format_unsupported`
+ * or `version.manifest_corrupt` as `loadRelease` says.
+ */
+const manifestFrom = async (
+  key: { app: AppId; version: number },
+  [[row], [binding]]: ManifestRows,
+  pinned?: string
+): Promise<{ manifest: ReleaseManifest; hash: string }> => {
+  const { app, version } = key;
   if (row === undefined) {
     throw versionErrors.create("version.not_sealed");
   }
@@ -603,7 +634,7 @@ const checkedManifest = async (
     log.error("release.manifest_corrupt", { app, version });
     throw versionErrors.create("version.manifest_corrupt");
   }
-  const manifest = manifestOf(row.manifest, { app, version });
+  const manifest = manifestOf(row.manifest, key);
   // The host's own record of the binding and the manifest's must agree:
   // neither alone routes a call. Checked on every load, as the record is
   // read on every load.
@@ -614,23 +645,39 @@ const checkedManifest = async (
   return { manifest, hash };
 };
 
-/**
- * The sealed release of `app`'s `version`, verified: its manifest's text
- * against its hash, then every artifact's bytes against theirs, the
- * contracts against the manifest's contract hash and the registration
- * read again as the host reads it. `version.not_sealed` for a version
- * never sealed; `version.manifest_corrupt` or `version.artifact_corrupt`
- * for one that no longer matches what was sealed. With `pinned`, the
- * manifest hash an invocation was admitted under, a release whose hash
- * is another is refused too.
- */
-export const loadRelease = async (
+/** `manifestFrom`, of what `manifestReads` reads now, in one round trip. */
+const checkedManifest = async (
   env: Env,
   app: AppId,
   version: number,
   pinned?: string
+): Promise<{ manifest: ReleaseManifest; hash: string }> => {
+  const db = drizzle(env.DB);
+  return await manifestFrom(
+    { app, version },
+    await db.batch(manifestReads(db, app, version)),
+    pinned
+  );
+};
+
+/**
+ * The sealed release of `app`'s `version`, verified, from what
+ * `manifestReads` read of it: its manifest's text against its hash, then
+ * every artifact's bytes against theirs, the contracts against the
+ * manifest's contract hash and the registration read again as the host
+ * reads it. `version.not_sealed` for a version never sealed;
+ * `version.manifest_corrupt` or `version.artifact_corrupt` for one that
+ * no longer matches what was sealed. With `pinned`, the manifest hash an
+ * invocation was admitted under, a release whose hash is another is
+ * refused too.
+ */
+export const releaseFrom = async (
+  env: Env,
+  key: { app: AppId; version: number },
+  rows: ManifestRows,
+  pinned?: string
 ): Promise<Release> => {
-  const { manifest, hash } = await checkedManifest(env, app, version, pinned);
+  const { manifest, hash } = await manifestFrom(key, rows, pinned);
   const kept =
     verified.get(hash) ??
     (await sharedRun(
@@ -666,6 +713,22 @@ export const loadRelease = async (
     throw dependencyErrors.create("dependency.revoked");
   }
   return { ...kept, manifestHash: hash };
+};
+
+/** `releaseFrom`, of what `manifestReads` reads now, in one round trip. */
+export const loadRelease = async (
+  env: Env,
+  app: AppId,
+  version: number,
+  pinned?: string
+): Promise<Release> => {
+  const db = drizzle(env.DB);
+  return await releaseFrom(
+    env,
+    { app, version },
+    await db.batch(manifestReads(db, app, version)),
+    pinned
+  );
 };
 
 /**

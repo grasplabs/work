@@ -39,6 +39,7 @@ import {
   dispatchAppNotifyIntent,
 } from "../src/app-notifications.ts";
 import type { Release } from "../src/app-releases.ts";
+import { admitCall } from "../src/call-admission.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
@@ -265,9 +266,14 @@ const call = async (
   options: { key?: string; runEnv?: Env } = {}
 ): Promise<FunctionResult> =>
   await callWith(
-    await invocationFor(options.runEnv ?? env, fx.release, {
+    invocationFor(options.runEnv ?? env, fx.release, {
       by,
       origin: "page",
+      admitted: await admitCall(
+        options.runEnv ?? env,
+        by,
+        fx.release.manifest.resourceId
+      ),
       requestId: crypto.randomUUID(),
       deadline: Date.now() + 30_000,
     }),

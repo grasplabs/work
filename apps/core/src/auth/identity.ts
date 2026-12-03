@@ -199,40 +199,43 @@ export const appUserOf = async (
     : undefined;
 };
 
+/** A session, as Better Auth read it: whose, and how it was signed in. */
+export interface ReadSession {
+  userId: string;
+  email: string;
+  name: string;
+  expiresAt: Date;
+  staff: boolean;
+  /** A session for the person's own interview alone (GRA-1790). */
+  interview: boolean;
+}
+
 /**
- * Who a current session's person is, read now (`memberOf`): a member, or
- * one of Grasp's staff, an admin while the organization lets them in.
- * `undefined` once they are neither, and for a session that isn't what it
- * was signed in as: a staff session is a staff member's alone, and a
- * member's session never stands for staff.
+ * Who a current session's person is, from their membership read now
+ * (`memberFrom`): a member, or one of Grasp's staff, an admin while the
+ * organization lets them in. `undefined` once they are neither, and for a
+ * session that isn't what it was signed in as: a staff session is a staff
+ * member's alone, and a member's session never stands for staff.
  *
- * A session for someone's interview alone is nobody's here (GRA-1790).
+ * A session for someone's interview alone is nobody's here (GRA-1790):
+ * only the interview's own routes read such a session
+ * (onboarding/interview-caller.ts).
  *
- * So is a guest's (roles.ts `guestRole`): `memberOf` finds no member in
- * them, so every route that asks who a request comes from, the ones
+ * So is a guest's (roles.ts `guestRole`): their membership makes no member
+ * of them, so every route that asks who a request comes from, the ones
  * added later included, answers a guest as nobody signed in. What is
  * open to guests is named in one place (guest-access.ts), which alone
  * reads their identity (`guestIdentity`).
  */
-export const sessionIdentity = async (
-  env: Env,
-  session: {
-    userId: string;
-    email: string;
-    name: string;
-    expiresAt: Date;
-    staff: boolean;
-    /** A session for the person's own interview alone (GRA-1790). */
-    interview: boolean;
-  }
-): Promise<Identity | undefined> => {
-  // Nobody, to every route that asks who it is: only the interview's own
-  // routes read such a session (onboarding/interview-caller.ts).
-  if (session.interview) {
-    return undefined;
-  }
-  const member = await memberOf(env, session.userId);
-  if (member === undefined || member.staff !== session.staff) {
+const sessionIdentity = (
+  session: ReadSession,
+  member: Member | undefined
+): Identity | undefined => {
+  if (
+    session.interview ||
+    member === undefined ||
+    member.staff !== session.staff
+  ) {
     return undefined;
   }
   return {
@@ -243,25 +246,26 @@ export const sessionIdentity = async (
   };
 };
 
-/** A session, as `sessionIdentity` and `guestIdentity` read it. */
-type ReadSession = Parameters<typeof sessionIdentity>[1];
+/**
+ * Whether a session can be a guest's at all (roles.ts `guestRole`): never
+ * Grasp staff's, nor an interview's.
+ */
+const mayBeGuest = (session: ReadSession): boolean =>
+  !(session.staff || session.interview);
 
 /**
- * Who a current session's person is as a guest (roles.ts `guestRole`),
- * read now: an App's user, in no team, marked `guest`. `undefined` for
- * anyone else, a member, Grasp staff and an interview's session among
- * them, and once they are no guest (removed). Only what a guest's
- * session may reach asks this (guest-access.ts): everything else asks
- * `sessionIdentity`, which answers a guest as nobody.
+ * Who a current session's person is as a guest, once their membership
+ * read now says they are one (`guestNow`): an App's user, in no team,
+ * marked `guest`. `undefined` for anyone else, a member, Grasp staff and
+ * an interview's session among them, and once they are no guest
+ * (removed). Only what a guest's session may reach asks this
+ * (guest-access.ts): everything else answers a guest as nobody.
  */
-const guestIdentity = async (
-  env: Env,
-  session: ReadSession
-): Promise<Identity | undefined> => {
-  if (session.staff || session.interview) {
-    return undefined;
-  }
-  return (await isGuestNow(env, session.userId))
+const guestIdentity = (
+  session: ReadSession,
+  guest: boolean
+): Identity | undefined =>
+  mayBeGuest(session) && guest
     ? {
         userId: session.userId,
         email: session.email,
@@ -273,7 +277,20 @@ const guestIdentity = async (
         guest: true,
       }
     : undefined;
-};
+
+/**
+ * Who `session`'s person is, from what was read of them now: their
+ * membership (`memberFrom`), and, when a guest's session counts, whether
+ * they are a guest (`guestNow`). As `signedInSession` decides it, for a
+ * caller that read both in a batch of its own.
+ */
+export const sessionPerson = (
+  session: ReadSession,
+  member: Member | undefined,
+  /** Whether they are a guest now, when a guest's session counts. */
+  guest?: boolean
+): Identity | undefined =>
+  sessionIdentity(session, member) ?? guestIdentity(session, guest === true);
 
 /** A signed-in session, as Better Auth and core's records have it now. */
 export interface SignedInSession {
@@ -282,6 +299,38 @@ export interface SignedInSession {
   expiresAt: Date;
   person: Identity;
 }
+
+/**
+ * The session behind a request's cookie as Better Auth reads it, before
+ * anything says who its person is now (`sessionPerson`); `undefined`
+ * while sign-in isn't configured or there is none.
+ */
+export const readSession = async (
+  env: Env,
+  headers: Headers
+): Promise<{ sessionId: string; read: ReadSession } | undefined> => {
+  const config = signInConfig(env);
+  const auth = await authFor(env, config);
+  if (!(auth && config)) {
+    return undefined;
+  }
+  const found = await auth.api.getSession({ headers });
+  if (!found) {
+    return undefined;
+  }
+  const { session, user } = found;
+  return {
+    sessionId: session.id,
+    read: {
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      expiresAt: session.expiresAt,
+      staff: session.staff,
+      interview: session.interview,
+    },
+  };
+};
 
 /**
  * The session behind a request's cookie and who it is, as `identify`
@@ -296,30 +345,22 @@ export const signedInSession = async (
    */
   { guests = false }: { guests?: boolean } = {}
 ): Promise<SignedInSession | undefined> => {
-  const config = signInConfig(env);
-  const auth = await authFor(env, config);
-  if (!(auth && config)) {
+  const found = await readSession(env, headers);
+  if (found === undefined) {
     return undefined;
   }
-  const found = await auth.api.getSession({ headers });
-  if (!found) {
-    return undefined;
-  }
-  const { session, user } = found;
-  const read: ReadSession = {
-    userId: user.id,
-    email: user.email,
-    name: user.name,
-    expiresAt: session.expiresAt,
-    staff: session.staff,
-    interview: session.interview,
-  };
+  const { sessionId, read } = found;
   const person =
-    (await sessionIdentity(env, read)) ??
-    (guests ? await guestIdentity(env, read) : undefined);
+    sessionIdentity(
+      read,
+      read.interview ? undefined : await memberOf(env, read.userId)
+    ) ??
+    (guests && mayBeGuest(read)
+      ? guestIdentity(read, await isGuestNow(env, read.userId))
+      : undefined);
   return person === undefined
     ? undefined
-    : { sessionId: session.id, expiresAt: session.expiresAt, person };
+    : { sessionId, expiresAt: read.expiresAt, person };
 };
 
 /**

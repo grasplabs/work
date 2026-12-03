@@ -38,6 +38,7 @@ import { z } from "zod";
 import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
+import { admitCall } from "../src/call-admission.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
@@ -457,9 +458,10 @@ const call = async (
   path: keyof typeof kinds,
   args: Json
 ): Promise<FunctionResult> => {
-  const invocation = await invocationFor(env, fx.release, {
+  const invocation = invocationFor(env, fx.release, {
     by,
     origin: "page",
+    admitted: await admitCall(env, by, fx.release.manifest.resourceId),
     requestId: crypto.randomUUID(),
     deadline: Date.now() + 30_000,
   });
