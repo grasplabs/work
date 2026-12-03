@@ -30,6 +30,9 @@ catalog:
   "@shadcn/lint": 0.1.5
   "@secretlint/secretlint-rule-preset-recommend": 13.0.5
   "@types/node": 26.6.2
+  # Reads the scopes of connect's built connectors, for state a call could
+  # change (apps/connect/connector-state.test.ts).
+  eslint-scope: 9.1.2
   # Roll up the App compiler's type chunks at release time
   # (packages/compiler).
   rolldown: 1.2.16

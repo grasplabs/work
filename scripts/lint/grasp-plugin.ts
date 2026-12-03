@@ -84,6 +84,10 @@
  * no-shared-io: Worker code keeps no promise, stream, stub, response or
  * abort controller in module scope, which every request and object of an
  * isolate shares (no-shared-io.ts).
+ *
+ * no-module-state: code that runs in a native connector's isolate, which
+ * every person's calls of the connector share, keeps nothing in module
+ * scope once it has loaded (no-module-state.ts).
  */
 import shadcnLint from "@shadcn/lint";
 
@@ -95,6 +99,7 @@ import {
   takesStylex,
 } from "./layout-style.ts";
 import type { StyleContext, StyleNode } from "./layout-style.ts";
+import { noModuleState } from "./no-module-state.ts";
 import { findScrollbar } from "./no-scrollbars.ts";
 import { noSharedIo } from "./no-shared-io.ts";
 import { objectOwnEnv } from "./object-own-env.ts";
@@ -1025,6 +1030,7 @@ export default {
     "no-unexplained-json": noUnexplainedJson,
     "object-own-env": objectOwnEnv,
     "no-shared-io": noSharedIo,
+    "no-module-state": noModuleState,
     "admin-deployer-boundary": adminDeployerBoundary,
   },
 };

@@ -71,6 +71,7 @@ const namesOf = (
   let names = fieldNames.get(fields);
   if (names === undefined) {
     names = new Set(Object.keys(fields));
+    // oxlint-disable-next-line grasp/no-module-state -- keyed by a schema's own fields object: its field names, never a call's data
     fieldNames.set(fields, names);
   }
   return names;

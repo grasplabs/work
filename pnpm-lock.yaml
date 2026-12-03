@@ -271,6 +271,9 @@ catalogs:
     esbuild-wasm:
       specifier: 0.28.2
       version: 0.28.2
+    eslint-scope:
+      specifier: 9.1.2
+      version: 9.1.2
     fflate:
       specifier: 0.8.3
       version: 0.8.3
@@ -529,6 +532,9 @@ importers:
       capnweb:
         specifier: 'catalog:'
         version: 0.12.0
+      eslint-scope:
+        specifier: 'catalog:'
+        version: 9.1.2
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
@@ -15119,8 +15125,7 @@ snapshots:
 
   '@types/dom-mediacapture-record@1.0.22': {}
 
-  '@types/esrecurse@4.3.1':
-    optional: true
+  '@types/esrecurse@4.3.1': {}
 
   '@types/estree-jsx@1.0.5':
     dependencies:
@@ -17156,7 +17161,6 @@ snapshots:
       '@types/estree': 1.0.9
       esrecurse: 4.3.0
       estraverse: 5.3.0
-    optional: true
 
   eslint-visitor-keys@3.4.3:
     optional: true
@@ -17219,10 +17223,8 @@ snapshots:
   esrecurse@4.3.0:
     dependencies:
       estraverse: 5.3.0
-    optional: true
 
-  estraverse@5.3.0:
-    optional: true
+  estraverse@5.3.0: {}
 
   estree-util-is-identifier-name@3.0.0: {}
 
