@@ -1,5 +1,6 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { redact } from "@grasp-os/shared/redact";
+import { guestRole } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -35,6 +36,7 @@ import { allEvents } from "./audit-events.ts";
 import {
   answerOf,
   appOf,
+  brainGranted,
   byAgent,
   eventsOf,
   fact,
@@ -46,6 +48,7 @@ import {
   published,
   rememberedSchema,
   requestOf,
+  sealedAppOf,
   storeOf,
   signedIn,
   someText,
@@ -723,6 +726,50 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       everyoneShared: true,
       cantPlace: { failed: "permission.brain_write_unplaced" },
       mailed: { failed: "permission.brain_write_reach" },
+    });
+  });
+
+  it("writes nothing from an App once shared with a guest, their share ended before it was granted the Brain; one never shared writes", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const asAda = await signedIn(ada);
+    const once = await sealedAppOf(ada);
+    const never = await sealedAppOf(ada);
+    // Someone outside the company, shared the App while it holds
+    // nothing (one that holds the Brain takes no guests), who may write
+    // to its store through its pages; the share ended since.
+    const guest = await person("user");
+    await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
+      .bind(guestRole, guest.userId)
+      .run();
+    await addMember(env, ada, once.app, {
+      type: "person",
+      id: guest.userId,
+      role: "user",
+    });
+    await removeMember(env, ada, once.app, {
+      type: "person",
+      id: guest.userId,
+    });
+    const [granted, control] = [
+      { ...once, permissionId: await brainGranted(once, ada, admin) },
+      { ...never, permissionId: await brainGranted(never, ada, admin) },
+    ];
+
+    expect({
+      once: await onPage(
+        granted,
+        asAda,
+        "remember",
+        fact(`Guestco ${unique()}`)
+      ),
+      never:
+        entityOf(
+          await onPage(control, asAda, "remember", fact(`Ownco ${unique()}`))
+        ) !== "",
+    }).toStrictEqual({
+      once: { failed: "permission.brain_write_reach" },
+      never: true,
     });
   });
 

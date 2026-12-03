@@ -256,6 +256,10 @@ const writeRefusal = async (
   if (reach !== undefined) {
     return functionErrors.create("permission.brain_write_reach", { reach });
   }
+  // `sources.outside` holds an App ever shared with a guest besides what
+  // anyone outside writes to (app-provenance.ts `guestsIn`); `Held.outside`
+  // doesn't, as the guest rule leaves guests out. A move onto `heldBy`
+  // must read `held.guest` too (brain-writes-code.test.ts holds it).
   if (sources.outside.length > 0) {
     return functionErrors.create("permission.brain_write_reach", {
       reach: "outside",
