@@ -1,5 +1,5 @@
 import {
-  googleEndpoints,
+  entraEndpoints,
   microsoftOrigin,
 } from "@grasp-os/shared/identity-providers";
 import { authRelayHost, clientDomain } from "@grasp-os/shared/names";
@@ -365,8 +365,6 @@ describe("the sign-in broker", () => {
       cookieEnded: back.headers.getSetCookie()[0]?.includes("Max-Age=0"),
       onward: `${onward?.origin}${onward?.pathname}`,
       state: onward?.searchParams.get("state"),
-      // The ID token's signature checked against Google's keys.
-      keysFetched: outbound.includes(googleEndpoints().jwksEndpoint),
     }).toStrictEqual({
       atIdp: "https://accounts.google.com/o/oauth2/v2/auth",
       client: apps.google.id,
@@ -378,7 +376,6 @@ describe("the sign-in broker", () => {
       cookieEnded: true,
       onward: callbackOf("acme"),
       state: start.state,
-      keysFetched: true,
     });
     expect(payload).toStrictEqual({
       ...person,
@@ -416,6 +413,30 @@ describe("the sign-in broker", () => {
       iat: anyNumber,
       exp: anyNumber,
     });
+  });
+
+  it("checks the IdP's signature with its published keys, fetched once for many sign-ins", async () => {
+    const tenantId = "66666666-6666-4666-8666-666666666666";
+    const upstream: BrokerUpstream = { kind: "microsoft", tenantId };
+    const claims = { sub: "entra-subject-1", tid: tenantId };
+    await codeFor("acme", claims, { upstream });
+    await codeFor("acme", claims, { upstream });
+
+    expect(
+      outbound.filter(
+        (url) => url === entraEndpoints(microsoftOrigin, tenantId).jwksEndpoint
+      )
+    ).toHaveLength(1);
+  });
+
+  it("starts nothing for a client that sends a nonce, which its ID token couldn't bring back", async () => {
+    const { url } = await startAt("acme", { extra: { nonce: "n0nce" } });
+    const response = await send(url.href);
+
+    expect([response.status, response.headers.get("location")]).toStrictEqual([
+      400,
+      null,
+    ]);
   });
 
   it.each([

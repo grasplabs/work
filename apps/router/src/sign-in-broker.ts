@@ -30,6 +30,7 @@ import * as oauth from "oauth4webapi";
 import { z } from "zod";
 
 import { relayHeaders, relayPage } from "./relay-pages.ts";
+import { routeCache } from "./route-cache.ts";
 
 // The sign-in broker (@grasp-os/shared/sign-in-broker) on the relay host.
 // How it could fail, and what holds it:
@@ -343,17 +344,35 @@ const endpointsOf = (upstream: BrokerUpstream): IdentityProviderEndpoints =>
     ? googleEndpoints()
     : entraEndpoints(microsoftOrigin, upstream.tenantId);
 
+/**
+ * The IdPs as oauth4webapi takes them, one object per issuer: the library
+ * keeps an IdP's keys with its object, for five minutes, so a sign-in
+ * doesn't fetch them again. Bounded, since any tenant id can be asked
+ * for: past the cap the oldest goes.
+ */
+const authorizationServers = routeCache<oauth.AuthorizationServer>(
+  100,
+  60 * 60 * 1000
+);
+
 /** The IdP as oauth4webapi takes it. */
 const authorizationServerOf = (
   upstream: BrokerUpstream
 ): oauth.AuthorizationServer => {
   const endpoints = endpointsOf(upstream);
-  return {
+  const now = Date.now();
+  const cached = authorizationServers.get(endpoints.issuer, now);
+  if (cached !== undefined) {
+    return cached.value;
+  }
+  const as: oauth.AuthorizationServer = {
     issuer: endpoints.issuer,
     authorization_endpoint: endpoints.authorizationEndpoint,
     token_endpoint: endpoints.tokenEndpoint,
     jwks_uri: endpoints.jwksEndpoint,
   };
+  authorizationServers.set(endpoints.issuer, as, now);
+  return as;
 };
 
 const appOf = (broker: SignInBroker, upstream: BrokerUpstream): UpstreamApp =>
@@ -444,7 +463,11 @@ const authorize = async (
     challenge === undefined ||
     !challengePattern.test(challenge) ||
     typeof state !== "string" ||
-    loginHint === undefined
+    loginHint === undefined ||
+    // OpenID Connect has a nonce a client sends come back in its ID
+    // token; the deployments' client sends none, so one is refused rather
+    // than dropped.
+    params.has("nonce")
   ) {
     log.info("router.broker_refused", { host, reason: "bad_request" });
     return relayPage(url, "invalid");
