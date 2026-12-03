@@ -112,10 +112,16 @@ const limited = async (
 ): Promise<LimitedMail> => {
   let used = 0;
   let window: number | null = null;
-  const captured = await standIn(
+  const captured: CapturedMail = { tried: [], sent: [], plan: [] };
+  await standIn(
     store,
-    { tried: [], sent: [], plan: [] },
+    captured,
     () => {
+      // An answer the test planned first, then the limit's.
+      const planned = captured.plan.shift();
+      if (planned !== undefined) {
+        return planned;
+      }
       if (used >= limit) {
         return code;
       }

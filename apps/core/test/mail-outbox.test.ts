@@ -188,7 +188,7 @@ describe("the mail outbox", () => {
     });
   });
 
-  it("sends what is over a day's limit on the next days (UTC), the limit a day, none counted as a try or ended late, and tells the admin while it waits", async () => {
+  it("sends what is over a day's limit on the next days (UTC), the limit a day, none counted as a try or ended late, a later refusal included, and tells the admin while it waits", async () => {
     // The store's clock held on a Tuesday morning (UTC): its objects run in
     // the tests' isolate, every delivery says its own time, and no alarm of
     // its own comes due meanwhile.
@@ -215,7 +215,12 @@ describe("the mail outbox", () => {
       ] as const;
       const sentBy: number[] = [];
       const held: unknown[] = [];
-      for (const [from, until] of days) {
+      for (const [day, [from, until]] of days.entries()) {
+        if (day === 2) {
+          // The third day's first try refused by the limit a minute: the
+          // mail it held, queued two days ago, still goes.
+          mail.plan.push("E_RATE_LIMIT_EXCEEDED");
+        }
         // oxlint-disable-next-line no-await-in-loop -- one day after another
         await deliverUntil(store, from, until, mail);
         sentBy.push(mail.sent.length);

@@ -29,14 +29,14 @@ import type { OutgoingMail, SendOutcome } from "./mail.ts";
 //   try.
 // - A day's limit, the organization's at the gateway or the mail
 //   service's own, dropping what is over it: the mail it refused, and the
-//   rest, wait an hour, or to the next day (UTC) if that comes first, not
-//   counted as a try and marked as waiting for it (its reason). So what is
-//   over it goes out on the following days, as many as it takes at the
-//   limit a day, or within the hour once staff raise the limit; the
-//   company's admin is told meanwhile (`mailHeld`).
+//   rest, wait for the next day (UTC), not counted as a try and marked as
+//   waiting for it (its reason). So what is over it goes out on the
+//   following days, as many as it takes at the limit a day; the company's
+//   admin is told meanwhile (`mailHeld`).
 // - A mail going out late, or held back for ever: one queued longer than
 //   `mailMaxAgeMs` ago ends failed (`mail.expired`) instead of going,
-//   whatever held it back but a day's limit, which only lets it go later.
+//   whatever held it back, unless a day's limit ever did: that only lets
+//   it go later, its tries still counted.
 // - A mail that can never go (a suppressed recipient, a sender not
 //   verified, no sender at all) retried for nothing: ended failed at once,
 //   with the reason, for the object to log and staff to send again.
@@ -68,25 +68,19 @@ const busyMs = 60 * 1000;
 
 const dayMs = 24 * 60 * 60 * 1000;
 
-/** How long a mail a day's limit held back waits at most: a limit staff raised counts within it. */
-const cappedMs = 60 * 60 * 1000;
-
 /** The start of the UTC day after `now`'s, when a day's limit counts again. */
 const nextDayOf = (now: number): number =>
   (Math.floor(now / dayMs) + 1) * dayMs;
 
 /**
  * When a mail `sent` held back may be tried again: a minute on after a
- * rate limit; after a day's limit, an hour on or the next day, whichever
- * comes first; null for one not held.
+ * rate limit, the next day after a day's limit; null for one not held.
  */
 const heldUntil = (sent: SendOutcome, now: number): number | null => {
   if (sent.outcome === "busy") {
     return now + busyMs;
   }
-  return sent.outcome === "capped"
-    ? Math.min(now + cappedMs, nextDayOf(now))
-    : null;
+  return sent.outcome === "capped" ? nextDayOf(now) : null;
 };
 
 /** A mail as queued: its words, with slots for what `fill` gives. */
@@ -328,14 +322,16 @@ const settle = (
     (held !== null ||
       (sent.outcome === "retry" && row.attempts < mailAttemptsMax))
   ) {
-    // Held back by a limit: no try, so the claim's count goes back.
+    // Held back by a limit: no try, so the claim's count goes back. A
+    // mail a day's limit held keeps that mark through later refusals: the
+    // days it waited for the limit never count towards its one-day age.
     const attempts = held === null ? row.attempts : row.attempts - 1;
     const nextAt = held ?? now + backoffMs(attempts);
     storage.exec(
       "UPDATE mail_outbox SET attempts = ?, next_at = ?, reason = ? WHERE key = ?",
       attempts,
       nextAt,
-      sent.reason,
+      row.reason === dailyLimited ? dailyLimited : sent.reason,
       row.key
     );
     log.warn("mail.retry", {

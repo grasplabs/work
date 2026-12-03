@@ -776,8 +776,8 @@ export const MailChange = ({
           The most mail it sends in a day (UTC), from 1 to{" "}
           {mailCapMax.toLocaleString("en")}: its people&apos;s links and
           reminders, its admin&apos;s updates. Its guests&apos; sign-in codes
-          count too, and may go {mailCodeReserve} past it. What is over it goes
-          out on the following days.
+          count too, and may go {mailCodeReserve} past it. What is over it waits
+          for the next day, also after the limit is raised.
         </FieldDescription>
       </Field>
       <Actions>

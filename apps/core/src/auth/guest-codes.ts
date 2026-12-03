@@ -26,8 +26,7 @@ import { guestNow } from "./membership-sql.ts";
 //   every refusal alike (routes.ts), a wrong, used-up or run-out code as
 //   an address that is no guest's.
 // - Mail bombing, or guessing by asking again and again: at most
-//   `guestCodesPerHour` codes go to one address in an hour, and
-//   `guestCodesPerDay` in a day, counted and
+//   `guestCodesPerDay` codes go to one address in a day, counted and
 //   recorded in one statement in Better Auth's own `verifications` table,
 //   so the count holds across isolates and on plain workerd. Better
 //   Auth's own limiter is off (auth.ts): it counts per isolate and per
@@ -55,17 +54,15 @@ export const guestCodeDigits = 8;
 export const guestCodeLifetimeS = 5 * 60;
 /** Tries a code takes before it is used up. */
 export const guestCodeTries = 3;
-/** Codes one address is sent in an hour, at most. */
-export const guestCodesPerHour = 5;
 /**
- * Codes one address is sent in a day, at most: the organization's mail
- * sends sign-in codes past its daily limit up to a reserve (the gateway's
- * src/mail-quota.ts), which no handful of guests may use up alone.
+ * Codes one address is sent in a day, at most: a session lasts a day
+ * (auth.ts), and the organization's mail sends sign-in codes past its
+ * daily limit up to a reserve (the gateway's src/mail-quota.ts), which no
+ * handful of guests may use up alone.
  */
-export const guestCodesPerDay = 10;
+export const guestCodesPerDay = 5;
 
-const hourMs = 60 * 60 * 1000;
-const dayMs = 24 * hourMs;
+const dayMs = 24 * 60 * 60 * 1000;
 
 /** The most bytes a request for a code may carry: an address, and its type. */
 const askMaxBytes = 1024;
@@ -175,18 +172,15 @@ const sendGuestCode = async (
   const now = Date.now();
   const db = drizzle(env.DB);
   // Counted and recorded in one statement, only for a guest now and under
-  // both limits, so asks at the same time can't go past them. Each send's
-  // row lasts a day; the hour's are those made in the last hour. Better
-  // Auth deletes these rows once they expire, as all of its own.
+  // the limit, so asks at the same time can't go past it. Each send's row
+  // lasts a day. Better Auth deletes these rows once they expire, as all
+  // of its own.
   const counted = await db
     .insert(verifications)
     .select(
       sql`SELECT ${uuidSql}, ${sendsOf(users.id)}, ${users.id}, ${now + dayMs}, ${now}, ${now}
         FROM ${users}
         WHERE ${users.email} = ${address} AND ${guestNow(users.id)}
-          AND (SELECT count(*) FROM ${verifications}
-            WHERE ${verifications.identifier} = ${sendsOf(users.id)}
-              AND ${verifications.createdAt} > ${now - hourMs}) < ${guestCodesPerHour}
           AND (SELECT count(*) FROM ${verifications}
             WHERE ${verifications.identifier} = ${sendsOf(users.id)}
               AND ${verifications.expiresAt} > ${now}) < ${guestCodesPerDay}`

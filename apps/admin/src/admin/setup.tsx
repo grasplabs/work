@@ -493,7 +493,7 @@ const MailPart = ({
   const limits = mail.value;
   return limits === null ? null : (
     <Group
-      description="Through Grasp's mail service, counted per day (UTC). Changes reach it within the hour."
+      description="Through Grasp's mail service."
       id="mail"
       title="Its mail"
     >

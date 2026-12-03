@@ -117,6 +117,13 @@ const hour = 60 * 60 * 1000;
 const sessionMs = 12 * hour;
 /** Staff sessions end sooner, after a working day. */
 const staffSessionMs = 8 * hour;
+/**
+ * A guest's session lasts a day: they sign in with a code mailed to them,
+ * at most `guestCodesPerDay` a day (guest-codes.ts). The longest session,
+ * so Better Auth's own lifetime, which its cookie keeps; every other
+ * session is ended sooner as it starts (`startSession`).
+ */
+const guestSessionMs = 24 * hour;
 
 /**
  * Roles as the organization plugin checks them. Admins manage teams (the
@@ -930,7 +937,15 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
     // (identity.ts `sessionIdentity`, the `/organization/` hook).
     return (await isGuestNow(env, session.userId)) &&
       (await gateLetsIn(env, config, session.userId))
-      ? { data: { ...session, staff: false, interview: false, guest: true } }
+      ? {
+          data: {
+            ...session,
+            staff: false,
+            interview: false,
+            guest: true,
+            expiresAt: new Date(Date.now() + guestSessionMs),
+          },
+        }
       : false;
   }
   if (providerId === providerIds.staff && config.staff) {
@@ -981,6 +996,7 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
         staff: false,
         interview: false,
         activeOrganizationId: organizationId,
+        expiresAt: new Date(Date.now() + sessionMs),
       },
     };
   }
@@ -993,7 +1009,15 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
   const { userId } = session;
   return (await interviewInvites(env, await emailOf(env, userId))) &&
     !(await mayNotAct(env, userId))
-    ? { data: { ...session, userId, staff: false, interview: true } }
+    ? {
+        data: {
+          ...session,
+          userId,
+          staff: false,
+          interview: true,
+          expiresAt: new Date(Date.now() + sessionMs),
+        },
+      }
     : false;
 };
 
@@ -1245,7 +1269,7 @@ const createAuth = (
     // router, in front of every core.
     rateLimit: { enabled: false },
     session: {
-      expiresIn: sessionMs / 1000,
+      expiresIn: guestSessionMs / 1000,
       disableSessionRefresh: true,
       additionalFields: {
         staff: { type: "boolean", defaultValue: false, input: false },

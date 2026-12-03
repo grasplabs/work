@@ -15,7 +15,6 @@ import {
   guestCodePath,
   guestCodeTries,
   guestCodesPerDay,
-  guestCodesPerHour,
   guestSignInPath,
 } from "../src/auth/guest-codes.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
@@ -485,22 +484,6 @@ describe("a guest signing in with a code", () => {
     });
   });
 
-  it("sends one address at most the hour's codes", async () => {
-    const mail = await mailbox();
-    const { address } = await invited();
-    const other = await invited();
-    for (let ask = 0; ask <= guestCodesPerHour; ask += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one ask after another
-      await askCode(address);
-    }
-    await askCode(other.address);
-
-    expect({
-      mailed: mailsTo(mail, address).length,
-      other: mailsTo(mail, other.address).length,
-    }).toStrictEqual({ mailed: guestCodesPerHour, other: 1 });
-  });
-
   it("is mailed a code while a roster's links go out, under the gateway's limit", async () => {
     const roster = env.ONBOARDING.getByName(`roster-${unique()}`);
     const mail = await limitMail(roster, 200);
@@ -526,25 +509,51 @@ describe("a guest signing in with a code", () => {
     });
   });
 
-  it("sends one address at most the day's codes, over the hours as each hour allows", async () => {
+  it("sends one address at most the day's codes, more only once a day has passed, and another address its own", async () => {
     const mail = await mailbox();
     const { address } = await invited();
+    const other = await invited();
     const start = Date.now();
     vi.useFakeTimers({ toFake: ["Date"], now: start });
+    const sent: number[] = [];
     try {
-      // Every hour as many as an hour allows, three hours running.
-      for (const hour of [0, 1, 2]) {
-        vi.setSystemTime(start + hour * 61 * 60 * 1000);
-        for (let ask = 0; ask < guestCodesPerHour; ask += 1) {
-          // oxlint-disable-next-line no-await-in-loop -- one ask after another
-          await askCode(address);
-        }
+      for (let ask = 0; ask <= guestCodesPerDay; ask += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one ask after another
+        await askCode(address);
       }
+      await askCode(other.address);
+      sent.push(mailsTo(mail, address).length);
+      vi.setSystemTime(start + 23 * 60 * 60 * 1000);
+      await askCode(address);
+      sent.push(mailsTo(mail, address).length);
+      vi.setSystemTime(start + 24 * 60 * 60 * 1000 + 60 * 1000);
+      await askCode(address);
+      sent.push(mailsTo(mail, address).length);
     } finally {
       vi.useRealTimers();
     }
 
-    expect(mailsTo(mail, address)).toHaveLength(guestCodesPerDay);
+    expect({ sent, other: mailsTo(mail, other.address).length }).toStrictEqual({
+      sent: [guestCodesPerDay, guestCodesPerDay, guestCodesPerDay + 1],
+      other: 1,
+    });
+  });
+
+  it("keeps a guest signed in for a day, never longer", async () => {
+    const start = Date.parse("2026-06-01T09:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    let answered: unknown = null;
+    try {
+      const guest = await signedInGuest();
+      answered = await sessionOf(guest.cookie);
+    } finally {
+      vi.useRealTimers();
+    }
+    const { session } = z
+      .object({ session: z.object({ expiresAt: z.string() }) })
+      .parse(answered);
+
+    expect(Date.parse(session.expiresAt)).toBe(start + 24 * 60 * 60 * 1000);
   });
 
   it("takes few tries per code, works only for a short time, and only the newest, refusing each exactly as an address that is no guest's", async () => {
