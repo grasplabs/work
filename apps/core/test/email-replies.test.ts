@@ -652,6 +652,9 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       // An honest sender whose software writes a From the grammar
       // refuses, its envelope sender passing SPF at its own domain.
       honest: { headers: routingPass, envelopeFrom: "bounces@acme.test" },
+      // The same, its envelope sender in other capitals than Email
+      // Routing wrote: SPF vouches for the domain, whatever the case.
+      honestCased: { headers: routingPass, envelopeFrom: "Bounces@ACME.test" },
     };
     await Promise.all(
       Object.entries(cases).map(
@@ -679,6 +682,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       heloOnly: "",
       forgedResults: "",
       honest: "bounces@acme.test",
+      honestCased: "Bounces@ACME.test",
     });
   });
 

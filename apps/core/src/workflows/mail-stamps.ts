@@ -44,11 +44,23 @@ import { envelopeVouched } from "./authentication-results.ts";
 //   the From a message says. Email Routing takes mail that passes SPF or
 //   DKIM, so a sender whose own domain signs its mail can name any
 //   envelope sender; without an SPF pass the envelope sender says nothing,
-//   and a copy of the stamp under it is mail like any other, a root. A
-//   run's own mail passes when its sender's domain lets its provider send
-//   for it, as Microsoft 365 and Google Workspace ask; a domain whose SPF
-//   doesn't makes its runs' mail roots, as mail through a Composio toolkit
-//   is.
+//   and a copy of the stamp under it is mail like any other, a root. Nor
+//   does a DKIM pass of the run's own domain count: every recipient holds
+//   the run's signed message, stamp and all, and can send it again from
+//   any server with the run's mailbox as its envelope sender. Its
+//   signature still passes, and a Subject or Message-ID the sender adds on
+//   top is the one core reads, while a verifier checks the bottom-most
+//   (RFC 6376 5.4.2). SPF checks the server that connected, which a replay
+//   can't be.
+//   What it costs: a run's own mail joins its lineage only while its
+//   domain's SPF passes its provider's servers. Microsoft 365 asks a
+//   custom domain for SPF; Google asks ordinary senders for SPF or DKIM,
+//   and recommends SPF. A domain with no SPF record, or one past SPF's 10
+//   DNS lookups (a `permerror`, as a company that adds many outside
+//   senders gets), has its runs' mail to their own email triggers start
+//   new roots, as mail through a Composio toolkit does: such a loop goes
+//   on at each trigger's hourly limit (`triggeredRunsPerHour`, runs.ts),
+//   never stopped by its lineage's.
 // - A copy of it sent on by a recipient, its From forged, to a mailbox
 //   the run mailed too (L2): it may be read with the run's own copy, in
 //   the same read, and ahead of it. So up to `maxClaimsPerSource`

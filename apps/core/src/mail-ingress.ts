@@ -30,11 +30,15 @@ import { receiveEmail } from "./workflows/inbound-email.ts";
 // again. A reply to a run's mail reports what Email Routing's own ARC set
 // on top of the message says (workflows/authentication-results.ts), and
 // that set's SPF result decides whether the envelope sender stands in for
-// a From core can't read, for an email trigger's run as for a reply
-// (`envelopeVouched`): a bridge with no Email Routing in front must seal
-// what it hands over with an ARC set of its own, or remove every ARC set
-// under Email Routing's authserv-id, as RFC 8601 5 asks of a border
-// server, or a sender's own would be reported and believed.
+// a From core can't read, for an email trigger's run as for a reply, and
+// whether it makes a stamped message a run's own (`envelopeVouched`,
+// workflows/mail-stamps.ts): a bridge with no Email Routing in front must
+// seal what it hands over with an ARC set of its own, or remove every ARC
+// set under Email Routing's authserv-id, as RFC 8601 5 asks of a border
+// server, or a sender's own would be reported and believed. Core never
+// trusts the bridge's own set, so behind one no envelope sender is
+// vouched for: a run's mail to its deployment's own email triggers starts
+// new roots there, bounded by each trigger's hourly limit alone.
 
 /** A request's body, as the byte stream workerd gives it. */
 const bodyOf = (request: Request): ReadableStream<Uint8Array> | null =>
