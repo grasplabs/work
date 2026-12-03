@@ -8,7 +8,13 @@ import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
 import { generateModules } from "@grasp-os/runtime/host";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { packageErrors, packageLimits } from "@grasp-os/shared/packages";
+import {
+  entryPackage,
+  packageErrors,
+  packageFileOf,
+  packageLimits,
+  tooLargeSentence,
+} from "@grasp-os/shared/packages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -264,15 +270,26 @@ const packagesLoaded = (
       )
     : [];
 
-/** The module a pages build holds for approved `entry` of graph `graphHash`. */
-const packageModuleOf = (
+/**
+ * The code a pages build holds for approved `entry` (of version 1.0.0 of
+ * its package) of graph `graphHash`: the module the page imports, and its
+ * package's module, which holds what is taken of the package; undefined
+ * where the build holds no module of the entry.
+ */
+const packageModuleOf = async (
   built: Awaited<ReturnType<typeof buildPages>>,
   entry: string,
   graphHash: string
-): string | undefined =>
-  built.ok && "modules" in built
-    ? built.modules[packageModuleName(entry, graphHash)]
-    : undefined;
+): Promise<string | undefined> => {
+  if (!built.ok || !("modules" in built)) {
+    return undefined;
+  }
+  const module = built.modules[packageModuleName(entry, graphHash)];
+  const file = await packageFileOf(`${entryPackage(entry)}@1.0.0`);
+  return module === undefined
+    ? undefined
+    : `${module}\n${built.modules[`${packageModulePrefix}${graphHash}~${file}`] ?? ""}`;
+};
 
 /** The App's files: a page importing `page`, server code importing `server`. */
 const appFiles = (page: string, server: string): TestApp =>
@@ -367,6 +384,28 @@ const approved = async (
     graphHash: request.graphHash,
   });
   return request;
+};
+
+/**
+ * Where the build cache keeps a page build of version 1.0.0 of package
+ * `name` of approved `request`'s graph, taken as `taken` by the App's
+ * code alone.
+ */
+const packageBuildKey = async (
+  request: Awaited<ReturnType<typeof approved>>,
+  name: string,
+  taken: Record<string, string[]>
+): Promise<string> => {
+  const key = `${name}@1.0.0`;
+  const locked = request.lock.packages[key];
+  return await cacheKeyOf("package-build", [
+    key,
+    locked?.integrity,
+    locked?.dependencies,
+    "browser",
+    taken,
+    taken,
+  ]);
 };
 
 /**
@@ -641,19 +680,12 @@ describe("an App's approved packages", () => {
       { name: "points.doubled", kind: "query" },
       { n: 21 }
     );
-    const module =
-      pages.ok && "modules" in pages
-        ? Object.entries(pages.modules).find(([name]) =>
-            name.startsWith(
-              packageModuleName(page, request.graphHash).slice(0, -3)
-            )
-          )
-        : undefined;
+    const code = await packageModuleOf(pages, page, request.graphHash);
 
     expect({
       built: pages.ok,
       // On the kit's React module, by name: never a copy of React.
-      onKitReact: module?.[1].includes(kitModuleName("react")),
+      onKitReact: code?.includes(kitModuleName("react")),
       doubled,
     }).toMatchObject({
       built: true,
@@ -1341,6 +1373,75 @@ export const doubled = query({
     expect(quadrupled).toMatchObject({ ok: true, value: 84 });
   });
 
+  it("run a CommonJS package that requires other packages, each built on its own: a CommonJS one's module.exports, an ES module's namespace with its default", async () => {
+    const page = await chart();
+    const [twice, plus, user] = [
+      named("twice-cjs"),
+      named("plus-esm"),
+      named("user-cjs"),
+    ];
+    await publish({
+      name: twice,
+      version: "1.0.0",
+      manifest: { main: "index.js", license: "MIT" },
+      files: {
+        "index.js":
+          "module.exports = (n) => n * 2;\nmodule.exports.half = (n) => n / 2;",
+      },
+    });
+    await publish({
+      name: plus,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", license: "MIT" },
+      files: {
+        "index.js":
+          'export const plus = (n) => n + 1;\nexport default "the default";',
+      },
+    });
+    await publish({
+      name: user,
+      version: "1.0.0",
+      manifest: {
+        main: "index.js",
+        license: "MIT",
+        dependencies: { [twice]: "^1.0.0", [plus]: "^1.0.0" },
+      },
+      files: {
+        "index.js": `const twice = require(${JSON.stringify(twice)});
+const plus = require(${JSON.stringify(plus)});
+exports.worked = (n) => [twice(n), twice.half(n), plus.plus(n), plus.default, plus.__esModule];`,
+      },
+    });
+    const files = withFiles(appFiles(page, page), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import { worked } from ${JSON.stringify(user)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.array(v.union(v.number(), v.string(), v.boolean())),
+  handler: async (_ctx, args) => worked(args.n),
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, user]);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+
+    const worked = await calledAs(
+      fixture.owner,
+      fixture.app,
+      { name: "points.doubled", kind: "query" },
+      { n: 4 }
+    );
+
+    expect(worked).toMatchObject({
+      ok: true,
+      value: [8, 2, 5, "the default", true],
+    });
+  });
+
   it("say on a save that a package's tarball isn't the one approved, where its stored copy is gone and it is stored again, logged for staff", async () => {
     const name = named("swapped");
     const version = {
@@ -1479,15 +1580,16 @@ export const Route = createFileRoute("/")({
 
     expect({
       built: pages.ok,
-      // The store's code once, in a chunk both entries import, which the
-      // page loads with them.
+      // The store's code once, in its package's module, which both
+      // packages' modules import and the page loads with them.
       copies: copiesIn(pages, "a copy of the store"),
+      // The two entries' modules, and the three packages' modules.
       loaded: packagesLoaded(pages).length,
       called,
     }).toMatchObject({
       built: true,
       copies: 1,
-      loaded: 3,
+      loaded: 5,
       called: { ok: true, value: [1, 1, 1] },
     });
   });
@@ -1756,15 +1858,21 @@ const shown = all;`)
     const wholly = await buildPages(env, whole.files, fixture.app);
 
     expect({
-      dates: textsIn(packageModuleOf(built, date, request.graphHash)),
-      add: textsIn(packageModuleOf(built, `${date}/add`, request.graphHash)),
-      icons: textsIn(packageModuleOf(built, icon, request.graphHash)),
-      whole: textsIn(packageModuleOf(wholly, date, request.graphHash)),
+      dates: textsIn(await packageModuleOf(built, date, request.graphHash)),
+      add: textsIn(
+        await packageModuleOf(built, `${date}/add`, request.graphHash)
+      ),
+      icons: textsIn(await packageModuleOf(built, icon, request.graphHash)),
+      whole: textsIn(await packageModuleOf(wholly, date, request.graphHash)),
       // An entry the page doesn't import is nothing to build.
-      unimported: textsIn(packageModuleOf(wholly, icon, request.graphHash)),
+      unimported: textsIn(
+        await packageModuleOf(wholly, icon, request.graphHash)
+      ),
     }).toStrictEqual({
-      dates: ["formatted", "polyfill kept"],
-      add: ["added"],
+      // One module for the package, holding what both its entries the
+      // page takes give: never what nothing takes.
+      dates: ["formatted", "polyfill kept", "added"],
+      add: ["formatted", "polyfill kept", "added"],
       icons: ["inbox drawn"],
       whole: ["formatted", "polyfill kept", "added", "subtracted"],
       unimported: [],
@@ -1804,7 +1912,7 @@ const shown = used();`)
     const request = await approved(fixture, [name]);
 
     const built = await buildPages(env, files.files, fixture.app);
-    const code = packageModuleOf(built, name, request.graphHash) ?? "";
+    const code = (await packageModuleOf(built, name, request.graphHash)) ?? "";
 
     expect(
       ["polyfill kept", "nested kept", "long left out"].filter((text) =>
@@ -1865,7 +1973,7 @@ const shown = deep();`)
 
     const built = await buildPages(env, looped.files, fixture.app);
     const refused = await buildPages(env, deep.files, fixture.app);
-    const code = packageModuleOf(built, cycle, request.graphHash) ?? "";
+    const code = (await packageModuleOf(built, cycle, request.graphHash)) ?? "";
 
     expect({
       looped: ["looped drawn", "own drawn"].filter((text) =>
@@ -1919,25 +2027,23 @@ const shown = deep();`)
     );
     // A refusal is kept as a build is: the next build of the same imports
     // is answered from it.
-    const key = await cacheKeyOf("package-modules", [
-      request.graphHash,
-      "browser",
-      { [name]: ["*"] },
-    ]);
+    const key = await packageBuildKey(request, name, { [name]: ["*"] });
     await vi.waitFor(async () => {
       await expect(env.FILES.head(key)).resolves.not.toBeNull();
     });
-    const taken = packageModuleOf(byName, name, request.graphHash) ?? "";
+    const taken =
+      (await packageModuleOf(byName, name, request.graphHash)) ?? "";
+    const atLimitsCode = await packageModuleOf(
+      atLimits,
+      `${name}/limit`,
+      request.graphHash
+    );
 
     expect({
       byName: ["module 7", "module 8"].filter((text) => taken.includes(text)),
       misspelt: saidAt(misspelt),
       whole: saidAt(whole),
-      atLimits: packageModuleOf(
-        atLimits,
-        `${name}/limit`,
-        request.graphHash
-      )?.includes(`module ${limit - 2}`),
+      atLimits: atLimitsCode?.includes(`module ${limit - 2}`),
     }).toStrictEqual({
       byName: ["module 7"],
       misspelt: [
@@ -2010,7 +2116,7 @@ export const setUp = query({
     });
   });
 
-  it("refuse by name what still reads the whole entry past the limits, a barrel with side effects and a CommonJS graph, saying the names can't be traced", async () => {
+  it("refuse by name what still reads the whole entry past the limits, a barrel with side effects and a CommonJS graph, saying the package is too large to use", async () => {
     const [sided, cjs] = [named("sided"), named("required")];
     const limit = packageLimits.buildModules;
     await publish({
@@ -2037,8 +2143,6 @@ export const setUp = query({
     });
     const fixture = await appWith(taking(sided, "v7"), "Charts");
     await approved(fixture, [sided, cjs]);
-    const traced = (entry: string): string =>
-      `The names taken from ${entry} can't all be traced to modules of their own, so the build reads the whole entry: more than ${limit} modules or 3 MB of code, more than a build holds. Check that each name exists in it, or import from a subpath of the package.`;
 
     const withEffects = await buildPages(
       env,
@@ -2053,9 +2157,11 @@ export const setUp = query({
 
     expect({
       withEffects: saidAt(withEffects).map((said) =>
-        said.includes(traced(sided))
+        said.includes(tooLargeSentence(sided))
       ),
-      required: saidAt(required).map((said) => said.includes(traced(cjs))),
+      required: saidAt(required).map((said) =>
+        said.includes(tooLargeSentence(cjs))
+      ),
     }).toStrictEqual({ withEffects: [true], required: [true] });
   });
 
@@ -2096,13 +2202,14 @@ export const setUp = query({
       fixture.app
     );
     const over = await buildPages(env, takenWhole(long).files, fixture.app);
+    const underCode = await packageModuleOf(
+      under,
+      `${name}/under`,
+      request.graphHash
+    );
 
     expect({
-      under: packageModuleOf(
-        under,
-        `${name}/under`,
-        request.graphHash
-      )?.includes("bbbb"),
+      under: underCode?.includes("bbbb"),
       over: saidAt(over),
     }).toStrictEqual({
       under: true,
@@ -2145,7 +2252,7 @@ const shown = ${taken}();`)
 
     const unique = await buildPages(env, page("y").files, fixture.app);
     const ambiguous = await buildPages(env, page("x").files, fixture.app);
-    const code = packageModuleOf(unique, name, request.graphHash) ?? "";
+    const code = (await packageModuleOf(unique, name, request.graphHash)) ?? "";
 
     expect({
       unique: ["y of c", "x of c", "x of d"].filter((text) =>
@@ -2270,11 +2377,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(${taken.
     await buildPages(counted, page("format").files, fixture.app);
     counts.push(builds);
     // Kept in the background: the next build reads it once it landed.
-    const key = await cacheKeyOf("package-modules", [
-      request.graphHash,
-      "browser",
-      { [date]: ["format"] },
-    ]);
+    const key = await packageBuildKey(request, date, { [date]: ["format"] });
     await vi.waitFor(async () => {
       await expect(env.FILES.head(key)).resolves.not.toBeNull();
     });

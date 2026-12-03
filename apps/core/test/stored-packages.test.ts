@@ -23,6 +23,7 @@ import {
   storedReader,
 } from "../src/packages/stored.ts";
 import { artifactKey } from "../src/sealed-artifacts.ts";
+import { codeOf } from "./built-packages.ts";
 import {
   manifestEntry,
   named,
@@ -316,8 +317,12 @@ describe("package versions stored for builds", () => {
     const read = reads.reduce((total, { length }) => total + length, 0);
 
     expect({
-      built: answer.modules[`${name}/one`]?.includes("module 7 "),
-      other: answer.modules[`${name}/one`]?.includes("module 8 "),
+      built: codeOf(answer.modules, answer.chunks, `${name}/one`).includes(
+        "module 7 "
+      ),
+      other: codeOf(answer.modules, answer.chunks, `${name}/one`).includes(
+        "module 8 "
+      ),
       ofItsBlob: reads.every(({ key }) => key === stored?.key),
       // Its index, then `one.js` (read once to see it is an ES module, then
       // to build) and `m7.js`: at most four ranges, a small part of what
@@ -347,8 +352,10 @@ describe("package versions stored for builds", () => {
 
     expect({
       rows: await rowsOf(integrity),
-      same: one.modules[name] === two.modules[name],
-      built: one.modules[name]?.includes("module 199 "),
+      same:
+        codeOf(one.modules, one.chunks, name) ===
+        codeOf(two.modules, two.chunks, name),
+      built: codeOf(one.modules, one.chunks, name).includes("module 199 "),
     }).toStrictEqual({ rows: 1, same: true, built: true });
   });
 
@@ -365,7 +372,9 @@ describe("package versions stored for builds", () => {
 
     expect({
       rows: await rowsOf(integrity),
-      same: after.modules[name] === before.modules[name],
+      same:
+        codeOf(after.modules, after.chunks, name) ===
+        codeOf(before.modules, before.chunks, name),
     }).toStrictEqual({ rows: 1, same: true });
   });
 
@@ -394,7 +403,9 @@ describe("package versions stored for builds", () => {
     const restored = await again?.arrayBuffer();
 
     expect({
-      same: after.modules[name] === before.modules[name],
+      same:
+        codeOf(after.modules, after.chunks, name) ===
+        codeOf(before.modules, before.chunks, name),
       noticed: warned.mock.calls.some(
         ([entry]: unknown[]) =>
           typeof entry === "object" &&
@@ -462,7 +473,9 @@ describe("package versions stored for builds", () => {
 
     const answer = await built(builder, app, request.graphHash);
 
-    expect(answer.modules[name]?.includes("42")).toBeTruthy();
+    expect(
+      codeOf(answer.modules, answer.chunks, name).includes("42")
+    ).toBeTruthy();
   });
 
   it("stores a version again over a row of another format, or one whose index doesn't read, and builds the same files", async () => {
@@ -706,7 +719,9 @@ describe("package versions stored for builds", () => {
     ];
 
     expect({
-      built: [typed, heavy].map((name) => answer.modules[name]?.includes("42")),
+      built: [typed, heavy].map((name) =>
+        codeOf(answer.modules, answer.chunks, name).includes("42")
+      ),
       own: {
         files: own.files.map(([path]) => path).toSorted(),
         types: own.types?.map(([path]) => path).toSorted(),

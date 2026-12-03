@@ -6,12 +6,16 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { sealDraftRelease } from "../src/app-releases.ts";
+import { memberOf } from "../src/auth/identity.ts";
+import { decideDependency } from "../src/packages/requests.ts";
+import { resolveDependencies } from "../src/packages/resolve.ts";
 import { frameAccess, frameKey } from "../src/page-frame.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { countingPage } from "./counting-page.ts";
 import { mockIdp } from "./idp.ts";
+import { named, publish } from "./npm.ts";
 import {
   allowsScript,
   frameDocument,
@@ -172,6 +176,62 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       opened: revision,
       second: { revision: again, says: true },
     });
+  });
+
+  it("takes a write that takes more of an approved package in the frame open, the package's module built again and handed at its new address, never a restart", async () => {
+    const { builder, app, revision, write } = await setUp();
+    const { apps } = builder.api;
+    const dates = named("dates");
+    await publish({
+      name: dates,
+      version: "1.0.0",
+      manifest: { type: "module", license: "MIT", main: "index.js" },
+      files: {
+        "index.js":
+          'export const format = (d) => "formatted " + d;\nexport const add = (n) => "added " + n;',
+      },
+    });
+    const by = await memberOf(env.DB, builder.userId);
+    if (by === undefined) {
+      throw new Error("No such member.");
+    }
+    const request = await resolveDependencies(env, by, {
+      app,
+      purpose: "Show dates.",
+      dependencies: [{ name: dates, range: "^1.0.0" }],
+    });
+    await decideDependency(env, by, request.id, {
+      approved: true,
+      graphHash: request.graphHash,
+    });
+    const desk = (taken: string): string =>
+      `import { createFileRoute } from "@tanstack/react-router";
+import { ${taken} } from ${JSON.stringify(dates)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{String([${taken}].length)}</p> });
+`;
+    const formatting = await write(
+      { "src/routes/index.tsx": desk("format") },
+      revision
+    );
+    const opened = await apps.preview.open(app);
+    const frame = await loadFrame(opened);
+    const adding = await write(
+      { "src/routes/index.tsx": desk("format, add") },
+      formatting
+    );
+
+    const updated = await apps.preview.update(app, adding, {});
+    const refresh = refreshed(updated);
+    const loaded = await servedAll(frame, refresh);
+
+    expect({
+      revision: refresh.revision,
+      served: loaded.status,
+      // The package's module, built again for the name taken anew, beside
+      // the page that takes it.
+      added: loaded.code.includes('"added "'),
+    }).toStrictEqual({ revision: adding, served: 200, added: true });
   });
 
   it("names every file of the kit in a preview's import map, asking only for those its page loads, so a write that adds the first chart comes in place, its file pinned by the map", async () => {

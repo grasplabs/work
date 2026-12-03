@@ -128,7 +128,6 @@ const withPackages = (
   [packageModulesFile]: JSON.stringify({
     graphHash,
     modules: Object.fromEntries(entries.map((entry) => [entry, code])),
-    commonJs: [],
   }),
 });
 

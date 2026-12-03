@@ -63,21 +63,32 @@ describe("a build task's CPU on-prem", () => {
       "app-test"
     );
     const compiled = asked.length;
-    // A lock with nothing to build: the builder answers why, after the
+    // A package that isn't stored: the builder answers why, after the
     // call this asks the sandbox host to start.
     const answer = await runBuilder(
       watched,
-      "app:cpu-test",
+      platformRunner(watched, "app:cpu-test"),
       {
         lockfileVersion: 2,
         registry: npmRegistryOrigin,
-        requested: {},
-        direct: {},
+        requested: { missing: "1.0.0" },
+        direct: { missing: "1.0.0" },
         entries: ["missing"],
-        packages: {},
+        packages: {
+          "missing@1.0.0": {
+            name: "missing",
+            version: "1.0.0",
+            integrity: "sha512-missing",
+            license: null,
+            publishedAt: "2026-01-01T00:00:00.000Z",
+            dependencies: {},
+          },
+        },
       },
       new Map(),
       "worker",
+      "missing@1.0.0",
+      { missing: [wholeEntry] },
       { missing: [wholeEntry] }
     );
     expect({

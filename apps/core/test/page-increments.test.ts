@@ -232,7 +232,7 @@ const approved = (
   graphHash: string,
   modules: Record<string, string>,
   refused: Record<string, string[]> = {}
-): string => JSON.stringify({ graphHash, modules, refused, commonJs: [] });
+): string => JSON.stringify({ graphHash, modules, refused });
 
 describe("a pages build reusing earlier ones", () => {
   afterEach(() => {

@@ -531,7 +531,6 @@ export default {
             tarball.key,
             tarball.tarball.byteLength,
             inOrderReader([[tarball.key, tarball.tarball]]),
-            Object.keys(lock.packages[tarball.key]?.dependencies ?? {}),
             () => null,
             (piece: Uint8Array) => {
               pieces.push(new Uint8Array(piece));
@@ -556,16 +555,19 @@ export default {
         // refuses rather than answer short.
         await env.FILES.put(artifactKey("stand-in", "0"), blob.slice(0, 8));
       }
+      const reading = { ...builderEnv, FILES: cut ? env.FILES : holding(blob) };
+      const taken = Object.fromEntries(
+        lock.entries.map((entry) => [entry, [wholeEntry]])
+      );
       return await runBuilder(
-        {
-          ...builderEnv,
-          FILES: cut ? env.FILES : holding(blob),
-        },
-        whose,
+        reading,
+        platformRunner(reading, whose),
         lock,
         stored,
         "worker",
-        Object.fromEntries(lock.entries.map((entry) => [entry, [wholeEntry]]))
+        tarball.key,
+        taken,
+        taken
       );
     };
     if (pathname === "/cut-short") {

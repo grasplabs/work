@@ -61,8 +61,10 @@ describe("the package builder on the on-prem sandbox", () => {
 
     expect({
       status: outcome.status,
-      built: builtModulesSchema.parse(outcome.value).map(({ entry }) => entry),
-    }).toStrictEqual({ status: "ok", built: ["plain-package"] });
+      built: builtModulesSchema
+        .parse(outcome.value)
+        .map(({ entry }) => (entry.startsWith("chunk:") ? "chunk" : entry)),
+    }).toStrictEqual({ status: "ok", built: ["plain-package", "chunk"] });
   }, 60_000);
 
   it("says a stored blob cut short in the on-prem R2 service is other than stored, so it is stored again, rather than failing as storage that didn't answer", async () => {
@@ -79,8 +81,9 @@ describe("the package builder on the on-prem sandbox", () => {
 
     expect({
       status: outcome.status,
+      // The entry's module and the package's.
       built: builtModulesSchema.parse(outcome.value).length,
-    }).toStrictEqual({ status: "ok", built: 1 });
+    }).toStrictEqual({ status: "ok", built: 2 });
   }, 60_000);
 
   it("refuses a decompression bomb with a reason, unpacking only up to its limit", async () => {
@@ -136,13 +139,20 @@ describe("the package builder on the on-prem sandbox", () => {
 
     expect(outcome).toMatchObject({ status: "ok" });
 
-    const [built] = builtModulesSchema.parse(outcome.value);
+    const files = builtModulesSchema.parse(outcome.value);
 
-    expect({
-      holdsExport: built?.holdsExport,
-      // The module took more than one chunk to write back.
-      pastOneChunk: (built?.bytes ?? 0) > 1024 * 1024,
-    }).toStrictEqual({ holdsExport: true, pastOneChunk: true });
+    expect(
+      files.map(({ entry, holdsExport, bytes, imports }) => ({
+        chunk: entry.startsWith("chunk:"),
+        holdsExport,
+        // The package's module took more than one chunk to write back.
+        pastOneChunk: bytes > 1024 * 1024,
+        imports,
+      }))
+    ).toStrictEqual([
+      { chunk: false, holdsExport: false, pastOneChunk: false, imports: 1 },
+      { chunk: true, holdsExport: true, pastOneChunk: true, imports: 0 },
+    ]);
   }, 60_000);
 
   it("puts back the chunks a build's entries share, each file whole and in order, each entry importing the chunk by its file", async () => {

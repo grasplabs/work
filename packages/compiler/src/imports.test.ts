@@ -152,27 +152,25 @@ describe("a page's imports", () => {
     );
   });
 
-  it("hold an approved package's imports to what its built module exports, a CommonJS package's namespace and import() taken from its whole", () => {
+  it("hold an approved package's imports to what its entry's module exports, its namespace and import() taken from its whole", () => {
     const graph = "b".repeat(64);
-    const [common, dates, starred] = [
+    const [common, dates, plain] = [
       packageModuleName("common", graph),
       packageModuleName("dates", graph),
-      packageModuleName("starred", graph),
+      packageModuleName("plain", graph),
     ];
-    // As the package builder makes them: a CommonJS entry's names read off
-    // its exports, its whole Vite's namespace of it; an ES module's names.
+    // As the package builder makes them: each entry's module re-exports
+    // what the App takes from its package's module, its whole as `"*"`.
     const bundled = {
       graphHash: graph,
       modules: {
         common:
-          'const e=1;const w={};export{e as double,w as "*",e as default};',
-        dates: "const f=1;export{f as format};",
-        // An ES module that calls one of its names "*": no namespace.
-        starred: 'const value=1;export{value,value as "*"};',
+          'export{"double" as "double","*" as "*","default" as "default"}from"./~PCOMMON.js";',
+        dates: 'export{"format" as "format","*" as "*"}from"./~PDATES.js";',
+        plain: 'export{"format" as "format"}from"./~PPLAIN.js";',
       },
       chunks: {},
       refused: {},
-      commonJs: new Set(["common"]),
     };
     const imported = {
       app: new Set<string>(),
@@ -183,11 +181,20 @@ describe("a page's imports", () => {
       rewriteImports(
         code,
         "src/lib/maths.ts",
-        new Set([common, dates, starred]),
+        new Set([common, dates, plain]),
         kit,
         imported,
         bundled
       );
+
+    const thrown = (code: string): string | undefined => {
+      try {
+        rewrite(code);
+        return undefined;
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    };
 
     expect({
       named: rewrite(
@@ -198,29 +205,26 @@ describe("a page's imports", () => {
       ),
       loaded: rewrite('const m=import("common");const d=import("dates");'),
       reexported: rewrite('export{"*" as all}from"common";'),
-      esStarred: rewrite(
-        'import*as all from"starred";import{"*" as one}from"starred";const m=import("starred");export*from"starred";'
-      ),
+      refused: [
+        'import*as p from"plain";',
+        'const p=import("plain");',
+        'import{formatt}from"dates";',
+        'import d from"dates";',
+        'export*from"common";',
+      ].map(thrown),
     }).toStrictEqual({
       named: `import maths,{double}from${JSON.stringify(common)};import{format}from${JSON.stringify(dates)};`,
-      whole: `import{"default" as maths,"*" as all}from${JSON.stringify(common)};import*as d from${JSON.stringify(dates)};`,
-      loaded: `const m=import(${JSON.stringify(common)}).then((m)=>m["*"]);const d=import(${JSON.stringify(dates)});`,
+      whole: `import{"default" as maths,"*" as all}from${JSON.stringify(common)};import{"*" as d}from${JSON.stringify(dates)};`,
+      loaded: `const m=import(${JSON.stringify(common)}).then((m)=>m["*"]);const d=import(${JSON.stringify(dates)}).then((m)=>m["*"]);`,
       reexported: `export{"*" as all}from${JSON.stringify(common)};`,
-      // Its namespace, its own "*" by name, and every name re-exported.
-      esStarred: `import*as all from${JSON.stringify(starred)};import{"*" as one}from${JSON.stringify(starred)};const m=import(${JSON.stringify(starred)});export*from${JSON.stringify(starred)};`,
+      refused: [
+        `"plain" doesn't export "*": import only what it exports, and check the name's spelling and case.`,
+        `"plain" doesn't export "*": import only what it exports, and check the name's spelling and case.`,
+        `"dates" doesn't export "formatt": import only what it exports, and check the name's spelling and case.`,
+        `"dates" has no default export: import its names instead, as import { name } from "dates".`,
+        `export * can't re-export "common": an npm package's module gives only the names the App takes of it. Re-export each name instead, as export { name } from "common".`,
+      ],
     });
-    expect(() => rewrite('import{"*" as all}from"dates";')).toThrow(
-      '"dates" doesn\'t export "*"'
-    );
-    expect(() => rewrite('import{formatt}from"dates";')).toThrow(
-      '"dates" doesn\'t export "formatt": import only what it exports, and check the name\'s spelling and case.'
-    );
-    expect(() => rewrite('import d from"dates";')).toThrow(
-      '"dates" has no default export'
-    );
-    expect(() => rewrite('export*from"common";')).toThrow(
-      'export * can\'t re-export "common": it is a CommonJS package'
-    );
   });
 });
 
@@ -231,21 +235,16 @@ describe("why an approved package's entry can't build", () => {
       modules: {},
       chunks: {},
       refused: {
-        grid: [tooLargeSentence("grid", false)],
-        dates: [tooLargeSentence("dates", true)],
+        grid: [tooLargeSentence("grid")],
         chart: ["chart imports fs, which a page doesn't have."],
       },
-      commonJs: new Set<string>(),
     };
 
     expect({
       grid: packageRefusal(bundled, "grid", "in a page"),
-      dates: packageRefusal(bundled, "dates", "in a page"),
       chart: packageRefusal(bundled, "chart", "in a page"),
     }).toStrictEqual({
-      grid: "grid can't be added: the App's packages are too large together. Choose a smaller package, or one that does less.",
-      dates:
-        "dates is too large to use in an App. Choose a smaller package, or one that does less.",
+      grid: "grid is too large to use in an App. Choose a smaller package, or one that does less.",
       chart:
         '"chart" is approved, but it can\'t run in a page. The package builder said: "chart imports fs, which a page doesn\'t have."',
     });

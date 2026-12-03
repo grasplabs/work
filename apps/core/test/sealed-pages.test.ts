@@ -464,13 +464,14 @@ export const Route = createFileRoute("/")({ component: Desk });
 
     expect({
       loaded: frame?.status,
-      // The entry's module, and the chunk only its import() reaches.
+      // The entry's module, its package's module, and the chunk only its
+      // import() reaches.
       listed: packaged.length,
       served: chunk !== "",
       imported: packaged.some(
         ([name, code]) => name !== chunk && code.includes("import(")
       ),
-    }).toStrictEqual({ loaded: 200, listed: 2, served: true, imported: true });
+    }).toStrictEqual({ loaded: 200, listed: 3, served: true, imported: true });
   });
 
   it("refuses to open a page whose sealed bytes are gone, and builds nothing", async () => {

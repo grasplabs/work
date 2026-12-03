@@ -29,7 +29,8 @@
  *   ends it should the heap pass the cap.
  * - `node --wasm-max-mem-pages=<pages> build-heap.ts package <release>`
  *   stores two packages (`generatedPackages`) in the release's package
- *   builder, then builds them from what was stored, and prints what it
+ *   builder, then builds each from what was stored, one after another in
+ *   the one builder, as core builds a graph's packages, and prints what it
  *   built: esbuild's Go runtime can't grow its WebAssembly memory past the
  *   cap, and fails the build should it need more.
  * - `node build-heap.ts barrel <release>` stores a package whose entry
@@ -199,7 +200,6 @@ interface PackageBuilder {
     key: string,
     size: number,
     read: (name: string, offset: number) => Promise<unknown>,
-    names: string[],
     begin: (blob: unknown) => Promise<unknown>,
     write: (piece: Uint8Array) => Promise<unknown>
   ) => Promise<PackageStoreAnswer>;
@@ -209,7 +209,9 @@ interface PackageBuilder {
     read: (key: string, at: number, length: number) => Promise<unknown>,
     write: (file: string, piece: Uint8Array) => Promise<unknown>,
     target: "browser",
-    imports: PackageImports
+    key: string,
+    taken: PackageImports,
+    app: PackageImports
   ) => Promise<PackageBuildAnswer>;
 }
 
@@ -683,7 +685,6 @@ const barrelReads = async (release: string): Promise<void> => {
     tarball.byteLength,
     async (_, offset) =>
       await Promise.resolve(tarball.slice(offset, offset + chunkBytes)),
-    [],
     async () => {
       await Promise.resolve();
     },
@@ -731,6 +732,8 @@ const barrelReads = async (release: string): Promise<void> => {
       await Promise.resolve();
     },
     "browser",
+    key,
+    { [lock.entries[0] ?? ""]: ["v7"] },
     { [lock.entries[0] ?? ""]: ["v7"] }
   );
   console.info(
@@ -768,7 +771,6 @@ const buildPackages = async (release: string): Promise<void> => {
       tarball.byteLength,
       async (_, offset) =>
         await Promise.resolve(tarball.slice(offset, offset + chunkBytes)),
-      Object.keys(lock.packages[key]?.dependencies ?? {}),
       async () => {
         await Promise.resolve();
       },
@@ -786,27 +788,39 @@ const buildPackages = async (release: string): Promise<void> => {
     blobs.set(key, blob);
     stored[key] = answer.index;
   }
-  const answer = await builder.build(
-    lock,
-    stored,
-    async (key, at, length) =>
-      await Promise.resolve(blobs.get(key)?.slice(at, at + length)),
-    async () => {
-      await Promise.resolve();
-    },
-    "browser",
-    imports
-  );
+  // Each package on its own, one after another, in the one builder.
+  const answers: PackageBuildAnswer[] = [];
+  for (const { key } of tarballs) {
+    const name = lock.packages[key]?.name ?? "";
+    const taken = { [name]: imports[name] ?? [] };
+    // oxlint-disable-next-line no-await-in-loop -- one package at a time, as core builds them
+    const answer = await builder.build(
+      lock,
+      stored,
+      async (at, from, length) =>
+        await Promise.resolve(blobs.get(at)?.slice(from, from + length)),
+      async () => {
+        await Promise.resolve();
+      },
+      "browser",
+      key,
+      taken,
+      taken
+    );
+    answers.push(answer);
+  }
   console.info(
-    JSON.stringify(
-      answer.ok
-        ? {
-            ok: true,
-            modules: Object.keys(answer.modules),
-            refused: answer.refused,
-          }
-        : answer
-    )
+    JSON.stringify({
+      ok: answers.every((answer) => answer.ok),
+      modules: answers.flatMap((answer) =>
+        answer.ok ? Object.keys(answer.modules) : []
+      ),
+      refused: Object.fromEntries(
+        answers.flatMap((answer) =>
+          answer.ok ? Object.entries(answer.refused) : []
+        )
+      ),
+    })
   );
 };
 
