@@ -440,6 +440,26 @@ const creationRefusal = async (
 };
 
 /**
+ * Workflow `workflowId`, with the version a trigger would start, if `by`
+ * builds it: creating a trigger and listing a connection's events for one
+ * both check it here, after `requireBuilder` and `requireNotStaff`, so
+ * neither offers what the other refuses. One never published has no
+ * version to start (`workflow.version_not_found`).
+ */
+const requireTriggerWorkflow = async (
+  env: Env,
+  by: Acting,
+  workflowId: unknown
+) => {
+  const workflow = await requireWorkflowRole(env, by, workflowId, "builder");
+  const version = workflow.currentVersion;
+  if (version === null) {
+    throw workflowResourceErrors.create("workflow.version_not_found");
+  }
+  return { workflow, version };
+};
+
+/**
  * Creates a trigger of `input.kind` that starts workflow
  * `input.workflowId`, at the version live as each run starts, acting for
  * `by`, who must build the workflow; one never published has no version to
@@ -463,11 +483,11 @@ export const createTriggerResource = async (
     workflowTriggerCreateSchema,
     input
   );
-  const workflow = await requireWorkflowRole(env, by, workflowId, "builder");
-  const version = workflow.currentVersion;
-  if (version === null) {
-    throw workflowResourceErrors.create("workflow.version_not_found");
-  }
+  const { workflow, version } = await requireTriggerWorkflow(
+    env,
+    by,
+    workflowId
+  );
   const fields = await kindFieldsOf(
     env,
     kind,
@@ -572,7 +592,8 @@ export const createTriggerResource = async (
 /**
  * The events connection `connectionId` reports, for `by` to create a
  * connector trigger of workflow `workflowId` on: checked as creating one
- * is, in the same order (`createTriggerResource`, `connectorFieldsOf`),
+ * is, in the same order and by the same code (`requireTriggerWorkflow`,
+ * `requireUsableConnection`),
  * so it lists exactly what `by` could create a trigger for, and refuses
  * a connection they may not use as one that doesn't exist.
  */
@@ -584,7 +605,7 @@ export const listConnectionEvents = async (
 ): Promise<ConnectionEvent[]> => {
   requireBuilder(by);
   requireNotStaff(by);
-  await requireWorkflowRole(env, by, workflowId, "builder");
+  await requireTriggerWorkflow(env, by, workflowId);
   const connection = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     connectionIdSchema,

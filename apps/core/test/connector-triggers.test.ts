@@ -542,6 +542,11 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const ann = await person("builder");
     const member = await person("user");
     const workflow = await filing(admin);
+    const unpublished = await createWorkflowResource(
+      env,
+      admin,
+      `draft-${unique()}`
+    );
     const shared = await connection();
     const issues = await connection({ provider: "linear" });
     const annsMail = await connection({ owner: ann.userId });
@@ -551,14 +556,18 @@ describe("connector triggers", { timeout: 120_000 }, () => {
 
     // What listing `connectionId`'s events and making a trigger on its
     // mail come to, for `by`: the one never offers what the other refuses.
-    const both = async (by: Identity, connectionId: string) => ({
+    const both = async (
+      by: Identity,
+      connectionId: string,
+      workflowId = workflow.id
+    ) => ({
       list: await outcome(
-        listConnectionEvents(env, by, workflow.id, connectionId)
+        listConnectionEvents(env, by, workflowId, connectionId)
       ),
       create: await outcome(
         createTriggerResource(env, by, {
           kind: "connector",
-          workflowId: workflow.id,
+          workflowId,
           config: {
             connection: { connectionId },
             event: "m365.mail.received",
@@ -574,6 +583,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       notTheWorkflowsBuilder: await both(ann, shared),
       aMember: await both(member, shared),
       staff: await both(staff, shared),
+      neverPublished: await both(admin, shared, unpublished.id),
     };
     const listed = await listConnectionEvents(env, admin, workflow.id, shared);
     const made = await Promise.all(
@@ -618,6 +628,10 @@ describe("connector triggers", { timeout: 120_000 }, () => {
         },
         aMember: { list: "role.forbidden", create: "role.forbidden" },
         staff: { list: "role.forbidden", create: "role.forbidden" },
+        neverPublished: {
+          list: "workflow.version_not_found",
+          create: "workflow.version_not_found",
+        },
       },
       listed: [
         {
