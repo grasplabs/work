@@ -48,6 +48,7 @@ import type {
   HeldIn,
   HeldOutcome,
   OutboxedConnectorEvent,
+  ConnectionEvent,
   PendingAction,
   StartConnection,
   ConnectWithKey,
@@ -149,6 +150,7 @@ import {
 } from "./document-places.ts";
 import {
   ackConnectorEvents,
+  connectionEvents,
   syncEventSources,
   takeConnectorEvents,
 } from "./events.ts";
@@ -405,6 +407,10 @@ export default class Connect
 
   async ackConnectorEvents(ack: unknown): Promise<void> {
     await ackConnectorEvents(this.env, ack);
+  }
+
+  async connectionEvents(connectionId: unknown): Promise<ConnectionEvent[]> {
+    return await connectionEvents(this.env, connectionId);
   }
 
   // Connecting accounts (src/oauth.ts). Core calls these for a signed-in

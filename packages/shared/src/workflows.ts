@@ -294,10 +294,10 @@ const maxEventPayloadLength = 64 * 1024;
  * has the ID in full. `resource` narrows it to a part of
  * the connection (a mailbox, a drive), when the source says. `action` is
  * the connector's read action whose data the event carries (such as
- * `mail.list`): an App hears the event only through a permission that
- * allows it, as it could only read the data with one. `owner` is a
- * personal connection's owner (their user ID), whom only their own Apps
- * hear from; null for a shared connection.
+ * `mail.list`): a connector trigger hears the event only through a
+ * permission that allows it, as it could only read the data with one.
+ * `owner` is a personal connection's owner (their user ID), for whose
+ * triggers alone it is; null for a shared connection.
  */
 export const connectorEventSchema = z.object({
   id: z.string().min(1).max(200),

@@ -1,16 +1,17 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   connectErrors,
-  connectorEventActions,
   connectorEventsAckSchema,
   connectorEventsTakeMax,
   eventListenersSchema,
 } from "@grasp-os/shared/connect";
 import type {
+  ConnectionEvent,
   EventListener,
   OutboxedConnectorEvent,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   and,
@@ -35,8 +36,9 @@ import { connections, connectorEvents, eventSources } from "./db/schema.ts";
 import {
   declaredEventOf,
   declaredTypeSeparator,
-  mayListenDeclared,
+  declaredTypesOf,
   pollDeclared,
+  reportsDeclared,
 } from "./declared-events.ts";
 import { ownerErased } from "./erased-people.ts";
 import {
@@ -59,21 +61,24 @@ import { googleEventKinds } from "./google-events.ts";
 import { microsoftEventKinds } from "./graph-events.ts";
 import { accessTokenFor, pausedWait } from "./tokens.ts";
 
-// Events connections report, which start workflows (core's
+// Events connections report, which start independent workflows (core's
 // workflows/connector-events.ts). Connect can't reach core, so core drives
-// it, as it drains connect's audit outbox: every minute its clock
-// sends the listeners, every App whose current version has an event
-// trigger and a permission that lets it hear it (`syncEventSources`);
-// connect listens exactly there, reads what changed at the sources that
-// are due, and keeps the events it read in its outbox; core then takes
-// them, delivers them, and settles them.
+// it, as it drains connect's audit outbox: every minute its clock sends
+// the listeners, every connector trigger holding a permission that lets
+// it hear its event (`syncEventSources`); connect listens exactly there,
+// reads what changed at the sources that are due, and keeps the events it
+// read in its outbox; core then takes them, delivers them, and settles
+// them. Which events a connection reports, core reads as a trigger is
+// created (`connectionEvents`).
 //
 // Where connect listens is only ever what a listener's permission
 // covers: the mailbox or drive the permission names, or the account's own
 // for a permission on the whole connection; and on a personal connection
-// only for its owner's Apps. Core sends only permissions that allow the
-// event type's read action (`connectorEventActions`), and checks every
-// event again as it delivers it, by the rule calls are authorized by.
+// only for its owner's triggers. Each listener names the read action its
+// permission allows (`EventListener.action`), and connect listens only
+// where that is the type's own read action, as connect knows it
+// (`mayListen`); core checks every event again as it delivers it, by the
+// rule calls are authorized by.
 //
 // Every type's sources are read through one poll (`EventKind.poll`,
 // shaped like MCP's `events/poll`: event-kinds.ts), from the cursor the
@@ -139,10 +144,6 @@ const unprimedSql =
 /** The type `type` names, if it is one of connect's own. */
 const kindOf = (type: string): EventKind | undefined =>
   Object.hasOwn(kinds, type) ? kinds[type] : undefined;
-
-/** The read action whose data an event of `type` carries. */
-const actionOf = (type: string): string | undefined =>
-  Object.entries(connectorEventActions).find(([name]) => name === type)?.[1];
 
 /** Most pages one read goes through. */
 const readMaxPages = 5;
@@ -256,10 +257,16 @@ const pollRequestOf = (source: EventSource): PollRequest => ({
 interface Listened {
   /** The read action whose data its events carry. */
   action: string;
+  /** What it says happened, in English. */
+  description: string;
+  /** Whether a source of it is a part of the connection: never, either way, or always. */
+  resource: ConnectionEvent["resource"];
   /** Whether its sources are primed before they're read (`EventKind.primed`). */
   primed: boolean;
-  /** Whether `listener` may have connect listen for it on `connection`, as the type says. */
-  mayListen: (listener: EventListener, connection: Connection) => boolean;
+  /** Whether `connection` reports it. */
+  reports: (connection: Connection) => boolean;
+  /** Whether a permission's `resource` (a part of the connection) is one of its sources. */
+  isSource: (resource: string) => boolean;
   /** Polls `source`, counted against the sync's `budget`. */
   poll: (
     env: Env,
@@ -274,15 +281,15 @@ const listenedOf = (type: string): Listened | undefined => {
   const kind = kindOf(type);
   if (kind !== undefined) {
     return {
-      action: actionOf(type) ?? "",
+      action: kind.action,
+      description: kind.description,
+      resource: kind.wholeConnection ? "optional" : "required",
       primed: kind.primed,
-      mayListen: (listener, connection) =>
+      reports: (connection) =>
         connection.serverKind === "native" &&
         connection.provider === kind.provider &&
-        connection.server === kind.server &&
-        (listener.resource === null
-          ? kind.wholeConnection
-          : kind.isResource(listener.resource)),
+        connection.server === kind.server,
+      isSource: kind.isResource,
       poll: async (env, source, connection, budget) => {
         // The token may be refreshed: a request of its own.
         budget.spend();
@@ -303,9 +310,11 @@ const listenedOf = (type: string): Listened | undefined => {
     ? undefined
     : {
         action: event.declared.action,
+        description: event.declared.description,
+        resource: event.action.resource === null ? "none" : "required",
         primed: true,
-        mayListen: (listener, connection) =>
-          mayListenDeclared(listener, event, connection),
+        reports: (connection) => reportsDeclared(event, connection),
+        isSource: () => true,
         poll: async (env, source, connection, budget) =>
           await pollDeclared(
             env,
@@ -319,7 +328,11 @@ const listenedOf = (type: string): Listened | undefined => {
 
 /**
  * Whether `listener` may have connect listen on `connection` for its
- * type: one not disconnected, shared or its own, as the type says.
+ * type: one not disconnected, shared or its own, that reports the type;
+ * where the listener's permission allows the type's own read action; and
+ * on a part of the connection exactly as the type has its sources (the
+ * whole connection, a part, or either), a part only of the kind the type
+ * reads.
  */
 const mayListen = (
   listener: EventListener,
@@ -330,7 +343,11 @@ const mayListen = (
   connection.status !== "disconnected" &&
   (connection.scope === "shared" ||
     connection.ownerUserId === listener.owner) &&
-  listened.mayListen(listener, connection);
+  listened.reports(connection) &&
+  listener.action === listened.action &&
+  (listener.resource === null
+    ? listened.resource !== "required"
+    : listened.resource !== "none" && listened.isSource(listener.resource));
 
 /**
  * `column IN (...ids)`, the IDs bound as one JSON parameter however many
@@ -349,6 +366,42 @@ const connectionsOf = async (
     .from(connections)
     .where(among(connections.id, ids));
   return new Map(rows.map((row) => [row.id, row]));
+};
+
+/**
+ * The events connection `connectionId` reports (`ConnectApi.connectionEvents`):
+ * connect's own types for its provider and the events its release
+ * connector declares, for a native connection; none for any other, or an
+ * ID connect doesn't know.
+ */
+export const connectionEvents = async (
+  env: Env,
+  connectionId: unknown
+): Promise<ConnectionEvent[]> => {
+  const id = connectionIdSchema.safeParse(connectionId);
+  if (!id.success) {
+    return [];
+  }
+  const found = await connectionsOf(env.DB, [id.data]);
+  const connection = found.get(id.data);
+  if (connection === undefined) {
+    return [];
+  }
+  return [...Object.keys(kinds), ...declaredTypesOf(connection.server)].flatMap(
+    (type) => {
+      const listened = listenedOf(type);
+      return listened?.reports(connection) === true
+        ? [
+            {
+              type,
+              description: listened.description,
+              action: listened.action,
+              resource: listened.resource,
+            },
+          ]
+        : [];
+    }
+  );
 };
 
 type SourceKey = Pick<EventSource, "connectionId" | "type" | "resource">;

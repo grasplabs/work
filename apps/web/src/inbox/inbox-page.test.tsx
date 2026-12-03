@@ -424,6 +424,8 @@ const startRequestOf = (id: string, title: string): Permission => {
       event: null,
       connection: null,
       source: null,
+      eventAction: null,
+      eventDescription: null,
     },
     workflowNames: { [workflow]: title },
   };

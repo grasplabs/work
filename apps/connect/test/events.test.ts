@@ -100,17 +100,30 @@ const connected = async () => {
 
 type Connected = Awaited<ReturnType<typeof connected>>;
 
-/** An App of `connection`'s owner listening for new mail on all of it. */
+/** The read action of each of Microsoft 365's event types. */
+const readActions: Readonly<Record<string, string>> = {
+  "m365.mail.received": "users.messages.list",
+  "m365.file.created": "drives.items.children.list",
+};
+
+/**
+ * A trigger of `connection`'s owner listening for new mail on all of it
+ * (or as `changes` say), by its type's read action.
+ */
 const listener = (
   { id, person }: Connected,
   changes: Partial<EventListener> = {}
-): EventListener => ({
-  type: "m365.mail.received",
-  connection: id,
-  resource: null,
-  owner: person.userId,
-  ...changes,
-});
+): EventListener => {
+  const type = changes.type ?? "m365.mail.received";
+  return {
+    type,
+    connection: id,
+    resource: null,
+    owner: person.userId,
+    action: readActions[type] ?? "users.messages.list",
+    ...changes,
+  };
+};
 
 const sync = async (listeners: EventListener[]): Promise<void> => {
   await exports.default.syncEventSources(listeners);
@@ -413,8 +426,14 @@ describe("connector events", () => {
       connectionId: gone.id,
     });
     await sync([
-      // Someone else's App, on a personal connection.
+      // Someone else's trigger, on a personal connection.
       listener(outlook, { owner: someone().userId }),
+      // A permission allowing another action than the type's own read.
+      listener(outlook, { action: "users.sendMail" }),
+      listener(outlook, {
+        type: "m365.file.created",
+        action: "users.messages.list",
+      }),
       // Not a mailbox.
       listener(outlook, { resource: "a/b" }),
       // A drive's events, on a permission for a mailbox.
@@ -435,6 +454,44 @@ describe("connector events", () => {
     await expect(sources()).resolves.toStrictEqual([]);
     expect(graphPaths()).toStrictEqual([]);
     await expect(listening()).resolves.toStrictEqual([]);
+  });
+
+  it("refuse listeners that don't say which read action their permission allows, listening nowhere", async () => {
+    const outlook = await connected();
+    const { action: _action, ...unsaid } = listener(outlook);
+
+    await expect(
+      outcome(exports.default.syncEventSources([listener(outlook), unsaid]))
+    ).resolves.toBe("connect.invalid");
+    await expect(sources()).resolves.toStrictEqual([]);
+  });
+
+  it("list the events a connection reports: Microsoft 365's own for its native connection, none for any other", async () => {
+    const outlook = await connected();
+    const composio = await addConnection();
+
+    expect({
+      outlook: await exports.default.connectionEvents(outlook.id),
+      composio: await exports.default.connectionEvents(composio),
+      unknown: await exports.default.connectionEvents("connection-nowhere"),
+    }).toStrictEqual({
+      outlook: [
+        {
+          type: "m365.mail.received",
+          description: "New mail arrives in a mailbox",
+          action: "users.messages.list",
+          resource: "optional",
+        },
+        {
+          type: "m365.file.created",
+          description: "A new file is created in a drive",
+          action: "drives.items.children.list",
+          resource: "optional",
+        },
+      ],
+      composio: [],
+      unknown: [],
+    });
   });
 
   it("stop listening where no listener is left, and say so in the audit log", async () => {
