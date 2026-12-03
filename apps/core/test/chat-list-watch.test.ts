@@ -1,3 +1,4 @@
+import { chatListPage, listOrder } from "@grasp-os/shared/chat";
 import type {
   ChatListUpdate,
   ChatMessage,
@@ -30,11 +31,14 @@ import { callAuth, openRpc, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // A person's list of chats, pushed as it changes (`chats.watchList`), as
-// the sidebar and the chats window follow it. The ways it can fail come
-// first: someone sees another person's list, or keeps getting theirs once
-// signed out; a change is missed, or comes twice, after a dropped
-// connection; a chat asked in moves up only once its answer starts; a
-// streaming answer floods the page with updates nothing in the list shows.
+// the sidebar and the chats window follow it, and read a page at a time
+// (`chats.list`) past its first. The ways it can fail come first: someone
+// sees another person's list, or keeps getting theirs once signed out; a
+// change is missed, or comes twice, after a dropped connection; a chat
+// asked in moves up only once its answer starts; a streaming answer floods
+// the page with updates nothing in the list shows; paging skips a chat or
+// shows one twice, however many there are and however many were active in
+// the same millisecond; a change sends more than the chats it changed.
 
 const idp = mockIdp();
 
@@ -58,14 +62,13 @@ const followList = async (chats: Person["api"]["chats"]) => {
   const subscription = await chats.watchList((update) => {
     updates.push(update);
     const changed = new Set(update.chats.map(({ id }) => id));
-    const kept = update.full
-      ? []
-      : list.filter(
-          ({ id }) => !changed.has(id) && !update.removed.includes(id)
-        );
-    list = [...kept, ...update.chats].toSorted(
-      (a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt)
-    );
+    const kept =
+      update.kind === "first"
+        ? []
+        : list.filter(
+            ({ id }) => !changed.has(id) && !update.removed.includes(id)
+          );
+    list = [...kept, ...update.chats].toSorted(listOrder);
   });
   return {
     updates,
@@ -103,7 +106,7 @@ const listOverFlakySession = async (someone: Person) => {
   // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- see above
   const onUpdate: (update: ChatListUpdate) => void = new RpcStub(
     (update: ChatListUpdate) => {
-      const before = update.full ? [] : (titles.at(-1) ?? []);
+      const before = update.kind === "first" ? [] : (titles.at(-1) ?? []);
       titles.push([...before, ...update.chats.map(({ title }) => title)]);
     }
   );
@@ -189,7 +192,7 @@ describe("a person's list of chats", () => {
     reopenJitter.draw = draw;
   });
 
-  it("comes whole, then with each change: made, asked in (first at once), working, answered and unread, read, renamed, archived and deleted", async () => {
+  it("comes as its first page, then with each change: made, asked in (first at once), working, answered and unread, read, renamed, archived and deleted", async () => {
     const ann = await person();
     const { reply, release } = pausedReply(says("Here it is."), 1);
     await fakeProvider(reply);
@@ -200,7 +203,7 @@ describe("a person's list of chats", () => {
         { title: "Invoices", running: false, unread: false },
       ]);
     });
-    expect(follower.updates[0]?.full).toBeTruthy();
+    expect(follower.updates[0]?.kind).toBe("first");
 
     const travel = await startedChat(ann, "Travel");
     await until(() => {
@@ -243,9 +246,104 @@ describe("a person's list of chats", () => {
     await until(() => {
       expect(follower.rows()).toStrictEqual([]);
     });
-    // Each update carried only what changed: never the whole list again.
-    expect(follower.updates.slice(1).every(({ full }) => !full)).toBeTruthy();
+    // Each update carried only what changed: never the list again.
+    expect(
+      follower.updates.slice(1).every(({ kind }) => kind === "changed")
+    ).toBeTruthy();
   });
+
+  it("comes a page at a time past its first, every chat once in its order, past what a person once could keep, with chats active in the same millisecond, one deleted and one asked in as the person pages", async () => {
+    const ann = await person();
+    await fakeProvider(says("Back on top."));
+    const object = workspace(env, personalWorkspaceId(ann.userId));
+    const made: string[] = [];
+    for (let batch = 0; batch < 11; batch += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- a batch at a time
+      const chats = await Promise.all(
+        Array.from(
+          { length: 50 },
+          async (_, at) =>
+            await object.createChat(`Old ${batch * 50 + at}`, ann.userId)
+        )
+      );
+      made.push(...chats.map(({ id }) => id));
+    }
+    // Thirty at a time active in the same millisecond, so ties fall across
+    // every page's end.
+    await runInDurableObject(object, (_instance, state) => {
+      for (const [at, id] of made.entries()) {
+        state.storage.sql.exec(
+          "UPDATE chats SET last_at = ? WHERE id = ?",
+          1_000_000 + Math.floor(at / 30),
+          id
+        );
+      }
+    });
+    const newest = await startedChat(ann, "Newest");
+    const follower = await followList(ann.api.chats);
+    await until(() => {
+      expect(follower.updates).toHaveLength(1);
+    });
+    const [first] = follower.updates;
+    const paged = [...(first?.chats ?? [])];
+    // As the person pages: one chat further down deleted, another asked
+    // in, which moves it to the top, out of the pages still to come.
+    const deleted = made[100] ?? "";
+    const askedIn = made[50] ?? "";
+    await ann.api.chats.remove(deleted);
+    await ann.api.chats.send(askedIn, { text: "Still there?", model });
+    await until(() => {
+      expect(follower.rows()[0]?.title).toBe("Old 50");
+    });
+    let page = paged;
+    while (page.length === chatListPage) {
+      const last = page.at(-1);
+      // oxlint-disable-next-line no-await-in-loop -- each page after the last
+      page = await ann.api.chats.list(
+        last === undefined
+          ? {}
+          : { before: { lastAt: last.lastAt, id: last.id } }
+      );
+      paged.push(...page);
+    }
+    const ids = paged.map(({ id }) => id);
+    expect({
+      first: first?.chats.length,
+      top: paged[0]?.id,
+      inOrder: paged.toSorted(listOrder).map(({ id }) => id),
+      once: new Set(ids).size,
+      // Every chat but the deleted one, and the one asked in pushed to the
+      // top of what the person has, not paged again.
+      missing: [...made, newest.id].filter(
+        (id) => id !== deleted && id !== askedIn && !ids.includes(id)
+      ),
+      pagedAgain: ids.includes(askedIn),
+      deleted: ids.includes(deleted),
+      // Each change with the chat it changed alone, however far down.
+      changes: [
+        ...new Set(
+          follower.updates.slice(1).map((update) =>
+            JSON.stringify({
+              chats: update.chats.map(({ id }) => id),
+              removed: update.kind === "changed" ? update.removed : [],
+            })
+          )
+        ),
+      ].toSorted(),
+    }).toStrictEqual({
+      first: chatListPage,
+      top: newest.id,
+      inOrder: ids,
+      once: ids.length,
+      missing: [],
+      pagedAgain: false,
+      deleted: false,
+      changes: [
+        JSON.stringify({ chats: [], removed: [deleted] }),
+        JSON.stringify({ chats: [askedIn], removed: [] }),
+      ].toSorted(),
+    });
+  }, 60_000);
 
   it("goes out once for what changed together, and not at all while an answer streams", async () => {
     const ann = await person();
@@ -274,7 +372,10 @@ describe("a person's list of chats", () => {
       follower.updates
         .slice(1)
         .every(
-          ({ chats, removed }) => chats.length === 1 && removed.length === 0
+          (update) =>
+            update.kind === "changed" &&
+            update.chats.length === 1 &&
+            update.removed.length === 0
         )
     ).toBeTruthy();
   });
@@ -298,7 +399,7 @@ describe("a person's list of chats", () => {
     });
   });
 
-  it("starts whole again after a dropped connection, with what changed meanwhile, nothing missed or twice", async () => {
+  it("starts from its first page again after a dropped connection, with what changed meanwhile, nothing missed or twice", async () => {
     const ann = await person();
     const laptop = await deviceOf(ann);
     const first = await startedChat(ann, "First");
@@ -322,7 +423,7 @@ describe("a person's list of chats", () => {
         "First, renamed",
       ]);
     });
-    expect(resumed.updates[0]?.full).toBeTruthy();
+    expect(resumed.updates[0]?.kind).toBe("first");
   });
 
   it("is its person's alone: another person's chats never reach it, and a signed-out page gets nothing more", async () => {
@@ -484,7 +585,7 @@ describe("a person's list of chats", () => {
     );
   }, 30_000);
 
-  it("keeps coming after the person's object slept with the page following: whole again on the first change, then each change", async () => {
+  it("keeps coming after the person's object slept with the page following: each change alone, as before it slept", async () => {
     const ann = await person();
     await startedChat(ann, "Before it slept");
     const follower = await followList(ann.api.chats);
@@ -493,8 +594,8 @@ describe("a person's list of chats", () => {
     });
     const object = workspace(env, personalWorkspaceId(ann.userId));
 
-    // Hibernated: its memory gone (what each follower was sent among it),
-    // the page's socket kept, so nothing is sent again until a change.
+    // Hibernated: its memory gone, the page's socket kept, so nothing is
+    // sent again until a change, and then that change alone.
     await evictDurableObject(object);
     const seen = follower.updates.length;
     await expect(listSockets(object)).resolves.toBe(1);
@@ -515,13 +616,13 @@ describe("a person's list of chats", () => {
       ]);
     });
     expect(
-      follower.updates.slice(seen).map(({ full, chats }) => ({
-        full,
+      follower.updates.slice(seen).map(({ kind, chats }) => ({
+        kind,
         chats: chats.map(({ title }) => title),
       }))
     ).toStrictEqual([
-      { full: true, chats: ["After it slept", "Before it slept"] },
-      { full: false, chats: ["And after that"] },
+      { kind: "changed", chats: ["After it slept"] },
+      { kind: "changed", chats: ["And after that"] },
     ]);
     // Let go of: its socket goes too, so the object holds nobody's.
     await follower.subscription.release();

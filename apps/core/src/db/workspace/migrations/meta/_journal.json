@@ -379,6 +379,13 @@
       "when": 1796101269252,
       "tag": "0053_chat_messages_dropped",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1796255536508,
+      "tag": "0054_chat_list_order",
+      "breakpoints": true
     }
   ]
 }

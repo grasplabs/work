@@ -43,6 +43,8 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { useChatPages } from "../chat/chat-pages.ts";
+import { MoreChats } from "../chat/more-chats.tsx";
 import { ErrorText } from "../error-text.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 
@@ -112,19 +114,11 @@ export const AddChat = ({
   const { t } = useLingui();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [mine, setMine] = useState<ChatSummary[]>();
   const [query, setQuery] = useState("");
-  const listing = useCoreAction();
+  // Theirs a page at a time, read again for each opening.
+  const mine = useChatPages({});
   const adding = useCoreAction();
   const inIt = new Set(filed.map(({ id }) => id));
-  const readMine = async (): Promise<void> => {
-    const listed = await listing.run(
-      async (session) => await session.chats.list(),
-      undefined,
-      { repeatable: true }
-    );
-    setMine(listed ?? []);
-  };
   const add = async (chatId: string): Promise<void> => {
     const added = await adding.run(async (session) => {
       await session.chats.setProject(chatId, project.id);
@@ -137,17 +131,16 @@ export const AddChat = ({
     setOpen(false);
     await router.invalidate({ sync: true });
   };
-  const offered = mine?.filter(({ id }) => !inIt.has(id));
+  const offered = mine.chats?.filter(({ id }) => !inIt.has(id));
   const found = (offered ?? []).filter((chat) => matches(chat, query));
   return (
     <>
       <Button
         onClick={() => {
           // What to offer is read for each opening.
-          setMine(undefined);
           setQuery("");
           setOpen(true);
-          void readMine();
+          mine.reload();
         }}
         variant="outline"
       >
@@ -215,12 +208,20 @@ export const AddChat = ({
                           </ItemActions>
                         </Item>
                       ))}
+                      {mine.more ? (
+                        <MoreChats
+                          count={mine.chats?.length ?? 0}
+                          onReach={() => {
+                            mine.readMore();
+                          }}
+                        />
+                      ) : null}
                     </ItemGroup>
                   )}
                 </ScrollArea>
               </div>
             )}
-            <ErrorText>{listing.failure ?? adding.failure}</ErrorText>
+            <ErrorText>{mine.failure ?? adding.failure}</ErrorText>
           </DialogBody>
           <DialogFooter>
             <DialogClose>{t`Close`}</DialogClose>
@@ -231,15 +232,23 @@ export const AddChat = ({
   );
 };
 
-/** The person's own chats in the project, each with Take out. */
+/**
+ * The person's own chats in the project, each with Take out: from its
+ * first page, `chats`, the rest a page at a time as they scroll to its
+ * end.
+ */
 export const ProjectChatList = ({
-  chats,
+  project,
+  chats: first,
 }: {
+  project: Project;
   chats: readonly ChatSummary[];
 }) => {
   const { t } = useLingui();
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
+  const pages = useChatPages({ project: project.id }, first);
+  const chats = pages.chats ?? first;
   const takeOut = async (chatId: string): Promise<void> => {
     await run(async (session) => {
       await session.chats.setProject(chatId, null);
@@ -259,8 +268,16 @@ export const ProjectChatList = ({
             }}
           />
         ))}
+        {pages.more ? (
+          <MoreChats
+            count={chats.length}
+            onReach={() => {
+              pages.readMore();
+            }}
+          />
+        ) : null}
       </ItemGroup>
-      <ErrorText>{failure}</ErrorText>
+      <ErrorText>{failure ?? pages.failure}</ErrorText>
     </>
   );
 };

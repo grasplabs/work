@@ -10842,6 +10842,10 @@ msgstr "Loading earlier messages…"
 msgid "Loading more {many}"
 msgstr "Loading more {many}"
 
+#: src/chat/more-chats.tsx
+msgid "Loading more chats"
+msgstr "Loading more chats"
+
 #: src/connections/integrations-skeleton.tsx
 #: src/pages/page-frame.tsx
 msgid "Loading the app"
@@ -19287,6 +19291,10 @@ msgid "There's no more room for files here. Delete files you no longer need."
 msgstr "There's no more room for files here. Delete files you no longer need."
 
 #: src/error-words.ts
+msgid "There's no room for a new chat. Delete chats you no longer need, then try again."
+msgstr "There's no room for a new chat. Delete chats you no longer need, then try again."
+
+#: src/error-words.ts
 msgid "There's no text in this to save."
 msgstr "There's no text in this to save."
 
@@ -23312,10 +23320,6 @@ msgstr "You've dictated as much as you can today."
 #: src/error-words.ts
 msgid "You've reached the limit of {agentsMax} agents. Delete one to create another."
 msgstr "You've reached the limit of {agentsMax} agents. Delete one to create another."
-
-#: src/error-words.ts
-msgid "You've reached the limit of 500 chats. Delete one to start a new chat."
-msgstr "You've reached the limit of 500 chats. Delete one to start a new chat."
 
 #: src/error-words.ts
 msgid "You've reached the most active triggers you can have. Delete one first."

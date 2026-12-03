@@ -27,7 +27,6 @@ import { personOf } from "../src/connections.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
-import { maxChatsPerPerson } from "../src/workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   codeResults,
@@ -2126,26 +2125,6 @@ describe("chats", () => {
     for (const { core } of connections) {
       core[Symbol.dispose]();
     }
-  });
-
-  it("are kept to 500 a person", async () => {
-    const ann = await person();
-    const kept = objectOf(ann);
-    for (let batch = 0; batch < maxChatsPerPerson / 50; batch += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- a batch at a time
-      await Promise.all(
-        Array.from(
-          { length: 50 },
-          async () => await kept.createChat("Old", ann.userId)
-        )
-      );
-    }
-    await expect(outcome(startedChat(ann, "One more"))).resolves.toBe(
-      "agent.too_many_chats"
-    );
-    // Another person makes theirs as ever.
-    const ben = await person();
-    await expect(outcome(startedChat(ben, "Mine"))).resolves.toBe("ok");
   });
 
   it("aren't deleted while a question is being taken, and take none while being deleted", async () => {

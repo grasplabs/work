@@ -192,17 +192,26 @@ const chatIdOf = (chatId: unknown): ChatId => {
  * What the person's object sends a follower of their list (`ChatListUpdate`,
  * person-connections.ts): checked before anything reaches the page.
  */
-const listUpdateSchema = z.object({
-  chats: z.array(z.looseObject({ id: z.string(), lastAt: z.string() })),
-  removed: z.array(z.string()),
-  full: z.boolean(),
-  archived: z.number(),
-});
+const listedChatSchema = z.looseObject({ id: z.string(), lastAt: z.string() });
+const listUpdateSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("first"),
+    chats: z.array(listedChatSchema),
+    archived: z.number(),
+  }),
+  z.object({
+    kind: z.literal("changed"),
+    chats: z.array(listedChatSchema),
+    removed: z.array(z.string()),
+    archived: z.number(),
+  }),
+]);
 
 /**
- * The most a slow page's follow of the list holds for it, as JSON: a few
- * updates of a long list. Past it the follow catches up with the whole
- * list, so a page that keeps not answering holds at most this.
+ * The most a slow page's follow of the list holds for it, as JSON: many
+ * updates of a few chats each. Past it the follow catches up with the
+ * list's first page, so a page that keeps not answering holds at most
+ * this.
  */
 const maxQueuedList = 512 * 1024;
 
@@ -427,7 +436,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      const { archived = false, project } = parsed.data;
+      const { project } = parsed.data;
       // Only while they are in the project: once out, its chats are no
       // longer listed by it, though each stays theirs in their own list.
       if (project !== undefined) {
@@ -435,8 +444,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       }
       return await this.#chatsOf(person.userId).chats(
         person.userId,
-        archived,
-        project
+        parsed.data
       );
     });
   }
@@ -1145,8 +1153,8 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * Follows the person's list of chats for the page: the whole list, then
-   * what changes in it, over a socket to their object that hibernates
+   * Follows the person's list of chats for the page: its first page, then
+   * each change in it, over a socket to their object that hibernates
    * with it (person-connections.ts, upstream.ts). Each push is checked
    * against the connection's session before it reaches the page; one of
    * the connection's few watches.

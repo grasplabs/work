@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { maxChatsPerPerson } from "../src/workspace.ts";
+import { chatsStoredBytesMax } from "../src/workspace.ts";
 import { model, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -361,44 +361,57 @@ describe("a chat a page starts", () => {
     });
   });
 
-  it("is refused past the person's most, making nothing", async () => {
+  it("is refused once the person's storage holds its most, making nothing, their chats going on as ever, and made once there is room again", async () => {
     const ann = await person();
-    const kept = objectOf(ann);
-    const old: string[] = [];
-    for (let batch = 0; batch < maxChatsPerPerson / 50; batch += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- a batch at a time
-      const made = await Promise.all(
-        Array.from(
-          { length: 50 },
-          async () => await kept.createChat("Old", ann.userId)
-        )
+    await fakeProvider(says("Still answering."));
+    const kept = await startedChat(ann, "Kept");
+    // Their object's storage grown past its most, as years of chats and
+    // the search index of what was said in them could grow it.
+    await runInDurableObject(objectOf(ann), (_instance, state) => {
+      state.storage.sql.exec("CREATE TABLE filler (bytes BLOB)");
+      state.storage.sql.exec(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+         INSERT INTO filler SELECT zeroblob(1048576) FROM n`,
+        Math.ceil(chatsStoredBytesMax / 1_048_576) + 5
       );
-      old.push(...made.map(({ id }) => id));
-    }
+    });
     const oneMore = crypto.randomUUID();
     const start = startOf("One more");
-    const refused = await outcome(
-      ann.api.chats.attachFile(
-        oneMore,
-        { name: "a.txt", bytes: new TextEncoder().encode("A") },
-        crypto.randomUUID(),
-        start
-      )
-    );
-    // Refused before anything is kept of it: once there is room, the same
-    // start makes it.
-    await ann.api.chats.remove(old[0] ?? "");
-    const again = await outcome(
-      ann.api.chats.attachFile(
-        oneMore,
-        { name: "a.txt", bytes: new TextEncoder().encode("A") },
-        crypto.randomUUID(),
-        start
-      )
-    );
-    expect({ refused, again }).toStrictEqual({
-      refused: "agent.too_many_chats",
+    const attach = async () =>
+      await outcome(
+        ann.api.chats.attachFile(
+          oneMore,
+          { name: "a.txt", bytes: new TextEncoder().encode("A") },
+          crypto.randomUUID(),
+          start
+        )
+      );
+    const refused = await attach();
+    // A chat they have goes on: asked in, answered, and up their list,
+    // though what was said in it is no longer indexed for search.
+    await ann.api.chats.send(kept.id, { text: "Anything new?", model });
+    // Answered and listed so, which its list row and the search index are
+    // told in one call.
+    await until(async () => {
+      await expect(ann.api.chats.list()).resolves.toMatchObject([
+        { id: kept.id, running: false, unread: true },
+      ]);
+    });
+    const found = await ann.api.chats.search("answering");
+    // Room again, as deleting chats makes it: the same start makes it.
+    await runInDurableObject(objectOf(ann), (_instance, state) => {
+      state.storage.sql.exec("DROP TABLE filler");
+    });
+    expect({
+      refused,
+      found,
+      again: await attach(),
+      listed: await titlesOf(ann.api.chats),
+    }).toStrictEqual({
+      refused: "agent.chats_full",
+      found: [],
       again: "ok",
+      listed: ["Kept", "One more"],
     });
   });
 

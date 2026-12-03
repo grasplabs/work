@@ -72,8 +72,8 @@ const Frame = () => {
 };
 
 /**
- * Core's list of the person's chats as a test pushes it (`watchList`): the
- * whole of `chats` as the sidebar subscribes, then whatever `push` sends.
+ * Core's list of the person's chats as a test pushes it (`watchList`): its
+ * first page, `chats`, as the sidebar subscribes, then whatever `push` sends.
  * Nothing else of the list is there to read: the sidebar only follows it.
  */
 const listOf = (chats: ChatSummary[]) => {
@@ -81,7 +81,7 @@ const listOf = (chats: ChatSummary[]) => {
   return {
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       page = onUpdate;
-      onUpdate({ chats, removed: [], full: true, archived: 0 });
+      onUpdate({ kind: "first", chats, archived: 0 });
       return await Promise.resolve({
         release: async () => {
           await Promise.resolve();
@@ -93,19 +93,19 @@ const listOf = (chats: ChatSummary[]) => {
     },
     /** Core pushes that these chats changed, as core answers a call. */
     pushNow: (...changed: ChatSummary[]) => {
-      page?.({ chats: changed, removed: [], full: false, archived: 0 });
+      page?.({ kind: "changed", chats: changed, removed: [], archived: 0 });
     },
     /** Core pushes that these chats changed. */
     push: async (...changed: ChatSummary[]) => {
       await act(async () => {
-        page?.({ chats: changed, removed: [], full: false, archived: 0 });
+        page?.({ kind: "changed", chats: changed, removed: [], archived: 0 });
         await Promise.resolve();
       });
     },
     /** Core pushes that these chats left the list. */
     drop: async (...removed: string[]) => {
       await act(async () => {
-        page?.({ chats: [], removed, full: false, archived: 1 });
+        page?.({ kind: "changed", chats: [], removed, archived: 1 });
         await Promise.resolve();
       });
     },

@@ -57,9 +57,11 @@ import { useActiveChat } from "./active-chat.ts";
 import { groupChats, whenShort } from "./chat-history.ts";
 import type { ChatPeriod } from "./chat-history.ts";
 import { useGoToChat } from "./chat-link.ts";
-import { useChatList } from "./chat-list.ts";
+import { useChatList, useMoreChats } from "./chat-list.ts";
+import { useChatPages } from "./chat-pages.ts";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import { FailureLine } from "./failure-line.tsx";
+import { useMoreChatsRow } from "./more-chats.tsx";
 
 // The person's chats in one window, ⌘K away on every page and loaded the
 // first time it opens (`ChatSwitcherProvider` in chat-switcher.tsx), as
@@ -141,37 +143,31 @@ const useSaidSearch = () => {
 /**
  * The person's chats: the rest as core pushes them (chat-list.ts), with
  * how many they archived, as #2503 counts them for the Archived row; the
- * archived ones read from core on each `readArchived`, the latest read
- * only, so an answer that comes late for an earlier one is dropped.
+ * archived ones read from core a page at a time (chat-pages.ts), again
+ * from the start on each `reload`.
  */
 const useListed = () => {
-  const core = useCore();
   const live = useChatList();
-  const [archivedChats, setArchivedChats] = useState<ChatSummary[]>();
-  const [failure, setFailure] = useState<string>();
-  const latest = useRef(0);
-  const readArchived = (): void => {
-    latest.current += 1;
-    const asked = latest.current;
-    void (async () => {
-      try {
-        const chats = await core.withSession(
-          async (session) => await session.chats.list({ archived: true }),
-          undefined,
-          { repeatable: true }
-        );
-        if (asked === latest.current) {
-          setArchivedChats(chats);
-          setFailure(undefined);
-        }
-      } catch (error) {
-        if (asked === latest.current) {
-          setFailure(failureText(error));
-        }
-      }
-    })();
-  };
-  return { live, archivedChats, failure, readArchived };
+  const readMore = useMoreChats();
+  const archived = useChatPages({ archived: true });
+  return { live, readMore, archived };
+};
+
+/**
+ * The last row of the list asked for while older chats come a page at a
+ * time, as the person scrolls to its end: none before its first page
+ * (`listed`), nor for a search, whose chats are core's.
+ */
+const useMoreRow = (
+  listing: ReturnType<typeof useListed>,
+  archived: boolean,
+  listed: readonly ChatSummary[] | undefined
+): CommandItemData | null => {
+  const paged = archived
+    ? { more: listing.archived.more, readMore: listing.archived.readMore }
+    : { more: listing.live.more, readMore: listing.readMore };
+  const row = useMoreChatsRow(paged.readMore, listed?.length ?? 0);
+  return paged.more && listed !== undefined ? row : null;
 };
 
 /** The chats of the list asked for, once there: the archived ones or the rest. */
@@ -180,7 +176,7 @@ const listedOf = (
   archived: boolean
 ): ChatSummary[] | undefined => {
   if (archived) {
-    return listing.archivedChats;
+    return listing.archived.chats;
   }
   return listing.live.loaded ? listing.live.chats : undefined;
 };
@@ -188,16 +184,20 @@ const listedOf = (
 /**
  * The chats the list shows: all of them, and with a search, those whose
  * title holds every word until core has answered it; then what core
- * `found`, each chat as `chats` has it, so a rename made since shows.
+ * `found`, each chat as `chats` has it, so a rename made since shows, and
+ * one further down than the pages read as core found it. A search finds
+ * archived chats too: only those of the list asked for (`archived`).
  */
 const shownChats = ({
   chats,
   query,
   found,
+  archived,
 }: {
   chats: readonly ChatSummary[];
   query: string;
   found: Found | undefined;
+  archived: boolean;
 }): ChatSummary[] => {
   if (query === "") {
     return [...chats];
@@ -206,7 +206,12 @@ const shownChats = ({
     return chats.filter((chat) => hasEvery(query, chat.title));
   }
   const byId = new Map(chats.map((chat) => [chat.id, chat]));
-  return found.hits.flatMap(({ chat }) => byId.get(chat.id) ?? []);
+  return found.hits.flatMap(({ chat }) => {
+    if (chat.archived !== archived) {
+      return [];
+    }
+    return byId.get(chat.id) ?? chat;
+  });
 };
 
 /** Where what was said in a chat holds the search's words, the words marked. */
@@ -369,6 +374,7 @@ const groupsOf = (
  */
 const useListItems = ({
   groups,
+  more,
   archived,
   archivedCount,
   searching,
@@ -376,6 +382,8 @@ const useListItems = ({
   searchFailure,
 }: {
   groups: CommandItems;
+  /** The last row while older chats come a page at a time (more-chats.tsx). */
+  more: CommandItemData | null;
   archived: boolean;
   archivedCount: number;
   searching: boolean;
@@ -393,10 +401,12 @@ const useListItems = ({
       },
     ];
   }
+  const after = more === null ? [] : [more];
   if (archived) {
     return [
       { value: "back", label: t`All chats`, icon: ArrowLeftIcon },
       ...groups,
+      ...after,
     ];
   }
   // A search lists chats alone: what it found, or the words that it found none.
@@ -405,6 +415,7 @@ const useListItems = ({
       ? [{ value: "new", label: t`New chat`, icon: PlusIcon }]
       : []),
     ...groups,
+    ...after,
     ...(searching || archivedCount === 0
       ? []
       : [
@@ -477,7 +488,7 @@ const useChatItems = ({
     }
   }
   const readArchived = useEffectEvent(() => {
-    listing.readArchived();
+    listing.archived.reload();
   });
   useEffect(() => {
     if (shown && archived) {
@@ -502,10 +513,11 @@ const useChatItems = ({
     end: <RowEnd chat={chat} now={now} />,
     actions,
   });
-  const inList = shownChats({ chats, query, found: answered });
+  const inList = shownChats({ chats, query, found: answered, archived });
   const groups = groupsOf(inList, searching, now, rowOf, i18n);
   const items = useListItems({
     groups,
+    more: useMoreRow(listing, archived, searching ? undefined : listed),
     archived,
     archivedCount: listing.live.archived,
     searching,
@@ -530,7 +542,7 @@ const useChatItems = ({
     return undefined;
   };
   const onItemAction = async (value: string, action: string) => {
-    const chat = chats.find(({ id }) => id === value);
+    const chat = inList.find(({ id }) => id === value);
     if (chat === undefined || !isRowAction(action)) {
       return;
     }
@@ -547,7 +559,7 @@ const useChatItems = ({
       if (done === true) {
         // The rest are pushed as they change; the archived ones read again.
         if (archived) {
-          listing.readArchived();
+          listing.archived.reload();
         }
         await router.invalidate();
       }
@@ -580,7 +592,7 @@ const useChatItems = ({
             if (!next) {
               setDeleting(undefined);
               if (archived) {
-                listing.readArchived();
+                listing.archived.reload();
               }
             }
           }}
@@ -604,13 +616,14 @@ const useChatItems = ({
   if (archived && listed === undefined) {
     label = t`Archived chats`;
   } else if (archived) {
-    const count = chats.length;
+    const count = listing.live.archived;
     label = t`${plural(count, { one: "# archived chat", other: "# archived chats" })}`;
   }
   return {
     command,
     empty,
-    failure: (archived ? listing.failure : listing.live.failure) ?? failure,
+    failure:
+      (archived ? listing.archived.failure : listing.live.failure) ?? failure,
     dialogs,
     label,
   };

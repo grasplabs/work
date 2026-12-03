@@ -1,13 +1,14 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 
 import { agentErrors } from "@grasp-os/shared/agent";
+import { chatListPage } from "@grasp-os/shared/chat";
 import type { ChatListUpdate, ChatSummary } from "@grasp-os/shared/chat";
 import { authErrors, internalErrors } from "@grasp-os/shared/errors";
 import { newMessagePortRpcSession, RpcTarget } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { deadline, unlessAborted } from "../core.ts";
-import { applyListUpdate } from "./chat-list.ts";
+import { applyListUpdate, applyPage } from "./chat-list.ts";
 import type { ChatList } from "./chat-list.ts";
 import { follow } from "./follow-chat.ts";
 
@@ -29,52 +30,177 @@ const chat = (id: string, lastAt: string): ChatSummary => ({
   archived: false,
 });
 
-const empty: ChatList = { chats: [], archived: 0, loaded: false };
+const empty: ChatList = {
+  chats: [],
+  archived: 0,
+  loaded: false,
+  more: false,
+  loadingMore: false,
+};
 
 const ids = (list: ChatList) => list.chats.map(({ id }) => id);
 
+/** The person's chat `id-<n>`, active n minutes before noon, so it stands nth. */
+const nth = (n: number): ChatSummary =>
+  chat(
+    `id-${String(n).padStart(3, "0")}`,
+    new Date(Date.UTC(2026, 10, 26, 12) - n * 60_000).toISOString()
+  );
+
+/** The person's first `count` chats, the newest first (`nth`). */
+const many = (count: number): ChatSummary[] =>
+  Array.from({ length: count }, (_, n) => nth(n));
+
+/** The first page of `chats`, as core sends it when the list is followed. */
+const firstOf = (chats: ChatSummary[], archived = 0): ChatListUpdate => ({
+  kind: "first",
+  chats: chats.slice(0, chatListPage),
+  archived,
+});
+
+const changes = (
+  chats: ChatSummary[],
+  removed: string[] = []
+): ChatListUpdate => ({
+  kind: "changed",
+  chats,
+  removed,
+  archived: 0,
+});
+
 describe("the person's list as the tab puts it together", () => {
-  it("takes the whole list first, then each change in core's order, and drops what left it", () => {
-    const whole = applyListUpdate(empty, {
+  it("takes the first page, then each change in the list's order, and drops what left it", () => {
+    const first = applyListUpdate(empty, {
+      kind: "first",
       chats: [
         chat("b", "2026-11-26T09:00:00.000Z"),
         chat("a", "2026-11-26T08:00:00.000Z"),
       ],
-      removed: [],
-      full: true,
       archived: 2,
     });
     // Chat a asked in: first now.
-    const asked = applyListUpdate(whole, {
-      chats: [chat("a", "2026-11-26T10:00:00.000Z")],
-      removed: [],
-      full: false,
-      archived: 2,
-    });
+    const asked = applyListUpdate(
+      first,
+      changes([chat("a", "2026-11-26T10:00:00.000Z")])
+    );
     const dropped = applyListUpdate(asked, {
-      chats: [],
-      removed: ["b"],
-      full: false,
+      ...changes([], ["b"]),
       archived: 3,
     });
-    // A watch started again: its whole list replaces what was there.
-    const again = applyListUpdate(dropped, {
-      chats: [chat("c", "2026-11-26T11:00:00.000Z")],
-      removed: [],
-      full: true,
+    // Two active in the same millisecond: the higher ID first, as core lists them.
+    const tied = applyListUpdate(
+      dropped,
+      changes([
+        chat("c", "2026-11-26T11:00:00.000Z"),
+        chat("d", "2026-11-26T11:00:00.000Z"),
+      ])
+    );
+    // A watch started again: its first page replaces what was there.
+    const again = applyListUpdate(tied, {
+      kind: "first",
+      chats: [chat("e", "2026-11-26T12:00:00.000Z")],
       archived: 3,
     });
 
     expect({
-      whole: ids(whole),
+      first: [ids(first), first.more],
       asked: ids(asked),
       dropped: [ids(dropped), dropped.archived],
+      tied: ids(tied),
       again: ids(again),
     }).toStrictEqual({
-      whole: ["b", "a"],
+      first: [["b", "a"], false],
       asked: ["a", "b"],
       dropped: [["a"], 3],
-      again: ["c"],
+      tied: ["d", "c", "a"],
+      again: ["e"],
+    });
+  });
+
+  it("holds every chat down to the last page read: one pushed further down waits for its page, one asked in there comes to the top and never twice", () => {
+    const all = many(120);
+    const first = applyListUpdate(empty, firstOf(all));
+    // Chat 80, on the second page, renamed: not the tab's yet.
+    const renamed = applyListUpdate(
+      first,
+      changes([{ ...nth(80), title: "Renamed" }])
+    );
+    // Chat 70 asked in: to the top, out of the pages still to come.
+    const askedIn = chat("id-070", "2026-11-26T13:00:00.000Z");
+    const moved = applyListUpdate(renamed, changes([askedIn]));
+    // The second page, read after both, as core reads it after the edge:
+    // a page in all, without the one asked in.
+    const second = applyPage(
+      moved,
+      all.slice(chatListPage, chatListPage * 2 + 1).flatMap((each) => {
+        if (each.id === "id-070") {
+          return [];
+        }
+        return [each.id === "id-080" ? { ...each, title: "Renamed" } : each];
+      }),
+      []
+    );
+    const third = applyPage(second, all.slice(chatListPage * 2 + 1), []);
+
+    expect({
+      first: [first.chats.length, first.more],
+      renamed: ids(renamed).includes("id-080"),
+      moved: ids(moved)[0],
+      second: [second.chats.length, second.more],
+      third: {
+        count: third.chats.length,
+        once: new Set(ids(third)).size,
+        more: third.more,
+        renamed: third.chats.find(({ id }) => id === "id-080")?.title,
+        top: ids(third)[0],
+      },
+    }).toStrictEqual({
+      first: [chatListPage, true],
+      renamed: false,
+      moved: "id-070",
+      // Two pages, and the one asked in.
+      second: [chatListPage * 2 + 1, true],
+      third: {
+        count: 120,
+        once: 120,
+        more: false,
+        renamed: "Renamed",
+        top: "id-070",
+      },
+    });
+  });
+
+  it("puts a page read under every change pushed since it was asked for, so one renamed, deleted or asked in meanwhile never shows stale or twice", () => {
+    const all = many(120);
+    const first = applyListUpdate(empty, firstOf(all));
+    // Pushed while the second page was on its way, which core read before them.
+    const since = [
+      changes([{ ...nth(60), title: "Renamed meanwhile" }]),
+      changes([], ["id-061"]),
+      changes([chat("id-062", "2026-11-26T13:00:00.000Z")]),
+    ];
+    let pushed = first;
+    for (const update of since) {
+      pushed = applyListUpdate(pushed, update);
+    }
+    const second = applyPage(
+      pushed,
+      all.slice(chatListPage, chatListPage * 2),
+      since
+    );
+
+    expect({
+      renamed: second.chats.find(({ id }) => id === "id-060")?.title,
+      deleted: ids(second).includes("id-061"),
+      askedIn: ids(second).filter((id) => id === "id-062"),
+      top: ids(second)[0],
+      count: second.chats.length,
+    }).toStrictEqual({
+      renamed: "Renamed meanwhile",
+      deleted: false,
+      askedIn: ["id-062"],
+      top: "id-062",
+      count: chatListPage * 2 - 1,
     });
   });
 });
@@ -124,7 +250,7 @@ describe("following the person's list across a dropped connection", () => {
     vi.useRealTimers();
   });
 
-  it("follows it again, whole, once core is back, however long the connection was gone", async () => {
+  it("follows it again from its first page once core is back, however long the connection was gone", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     let connected = Promise.withResolvers<boolean>();
     connected.resolve(true);
@@ -133,9 +259,8 @@ describe("following the person's list across a dropped connection", () => {
     const chats = {
       watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
         onUpdate({
+          kind: "first",
           chats: [chat(`chat-${subscriptions.length}`, "2026-11-26T09:00:00Z")],
-          removed: [],
-          full: true,
           archived: 0,
         });
         const made = subscription();
@@ -180,16 +305,16 @@ describe("following the person's list across a dropped connection", () => {
 
     expect({
       whileGone,
-      lists: updates.map(({ chats: listed, full }) => [
+      lists: updates.map(({ chats: listed, kind }) => [
         ids({ ...empty, chats: listed }),
-        full,
+        kind,
       ]),
       failed,
     }).toStrictEqual({
       whileGone: 1,
       lists: [
-        [["chat-0"], true],
-        [["chat-1"], true],
+        [["chat-0"], "first"],
+        [["chat-1"], "first"],
       ],
       failed: [],
     });
@@ -215,7 +340,7 @@ const followedThrough = (
       if (failure !== undefined) {
         throw failure();
       }
-      onUpdate({ chats: [], removed: [], full: true, archived: 0 });
+      onUpdate({ kind: "first", chats: [], archived: 0 });
       return await Promise.resolve(subscription().stub);
     },
   };

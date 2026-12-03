@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
+import { chatListPage } from "@grasp-os/shared/chat";
 import type {
+  ChatListOptions,
   ChatListUpdate,
   ChatSearchHit,
   ChatSummary,
@@ -30,15 +32,44 @@ import { ChatSwitcherProvider, useChatsSearch } from "./chat-switcher.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+/** Every mark the list watches is in view as soon as it is watched: the person scrolled to it. */
+class InView {
+  readonly #heard: (entries: { isIntersecting: boolean }[]) => void;
+  #watching = false;
+
+  constructor(heard: (entries: { isIntersecting: boolean }[]) => void) {
+    this.#heard = heard;
+  }
+
+  observe(): void {
+    this.#watching = true;
+    queueMicrotask(() => {
+      if (this.#watching) {
+        this.#heard([{ isIntersecting: true }]);
+      }
+    });
+  }
+
+  unobserve(): void {
+    this.#watching = false;
+  }
+
+  disconnect(): void {
+    this.#watching = false;
+  }
+}
+Reflect.set(globalThis, "IntersectionObserver", InView);
+
 let root: Root | undefined;
 
 const today = new Date().toISOString();
 
-const chat = (id: string, title: string): ChatSummary => ({
+/** A chat of today's, last active `minutesAgo` before the test began. */
+const chat = (id: string, title: string, minutesAgo = 0): ChatSummary => ({
   id,
   title,
   createdAt: today,
-  lastAt: today,
+  lastAt: new Date(Date.parse(today) - minutesAgo * 60_000).toISOString(),
   running: false,
   unread: false,
   make: null,
@@ -55,28 +86,29 @@ const Sidebar = () => (
 );
 
 const board = chat("board", "Board report");
-const lease = chat("lease", "Lease of the office");
-const travel = chat("travel", "Trip to Lyon");
+const lease = chat("lease", "Lease of the office", 1);
+const travel = chat("travel", "Trip to Lyon", 2);
 
 /**
  * A page in the frame, with nothing of the chats on it, whose core pushes
- * `listed` and counts `archivedCount` archived chats, lists the archived
- * ones as `archived` answers, and finds `found` for any search.
+ * `listed`, its first page, and counts `archivedCount` archived chats,
+ * lists the archived ones as `archived` answers and each page of the rest
+ * after the first as `older` does, and finds `found` for any search.
  */
 const shown = async (
   found: (query: string) => Promise<ChatSearchHit[]>,
   listed: ChatSummary[] = [board, lease, travel],
   archived: () => Promise<ChatSummary[]> = async () =>
     await Promise.resolve([]),
-  archivedCount = 0
+  archivedCount = 0,
+  older: (before: ChatListOptions["before"]) => ChatSummary[] = () => []
 ) => {
   const asked: string[] = [];
   const chats = {
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       onUpdate({
+        kind: "first",
         chats: listed,
-        removed: [],
-        full: true,
         archived: archivedCount,
       });
       return await Promise.resolve({
@@ -88,7 +120,10 @@ const shown = async (
         },
       });
     },
-    list: async () => await archived(),
+    list: async (options: ChatListOptions = {}) =>
+      options.archived === true
+        ? await archived()
+        : await Promise.resolve(older(options.before)),
     search: async (query: string) => {
       asked.push(query);
       return await found(query);
@@ -134,7 +169,13 @@ const dialog = (): HTMLElement | null =>
  * window's own rows ("New chat", "Archived") too.
  */
 /** The rows the window's own places take: not chats. */
-const placeRows = new Set(["new", "archived", "back", "retry-search"]);
+const placeRows = new Set([
+  "new",
+  "archived",
+  "back",
+  "retry-search",
+  "more-chats",
+]);
 
 const rows = (): string[] =>
   [...(dialog()?.querySelectorAll('[role="option"]') ?? [])]
@@ -291,6 +332,56 @@ describe("the chats window", () => {
     await type("office");
     await vi.waitFor(() => {
       expect(rows()).toStrictEqual(["Office lease 2027"]);
+    });
+  });
+
+  it("lists older chats a page at a time as the person scrolls to the end, each once, and nothing more once they all came", async () => {
+    const all = Array.from({ length: chatListPage + 10 }, (_, at) =>
+      chat(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`, at)
+    );
+    const asked: string[] = [];
+    await shown(
+      async () => await Promise.resolve([]),
+      all.slice(0, chatListPage),
+      undefined,
+      0,
+      (before) => {
+        asked.push(before?.id ?? "start");
+        const from = all.findIndex(({ id }) => id === before?.id) + 1;
+        return all.slice(from, from + chatListPage);
+      }
+    );
+    await openWindow({ key: "k", ctrlKey: true });
+
+    await vi.waitFor(() => {
+      expect(rows()).toHaveLength(all.length);
+    });
+    await settled();
+    expect({
+      rows: rows(),
+      asked,
+      more: dialog()?.querySelector('[data-command-value="more-chats"]'),
+    }).toStrictEqual({
+      rows: all.map(({ title }) => title),
+      asked: [`chat-${chatListPage - 1}`],
+      more: null,
+    });
+  });
+
+  it("shows a chat core found further down than the pages read, and no archived one among the rest", async () => {
+    const old = { ...chat("old", "Old lease"), archived: true };
+    await shown(
+      async () =>
+        await Promise.resolve([
+          { chat: lease, said: null },
+          { chat: old, said: null },
+        ]),
+      [board]
+    );
+    await openWindow({ key: "k", ctrlKey: true });
+    await type("lease");
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual(["Lease of the office"]);
     });
   });
 

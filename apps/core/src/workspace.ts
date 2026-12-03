@@ -5,8 +5,10 @@ import type {
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
-import { chatPlanKinds } from "@grasp-os/shared/chat";
+import { chatListPage, chatPlanKinds } from "@grasp-os/shared/chat";
 import type {
+  ChatListOptions,
+  ChatListUpdate,
   ChatMake,
   ChatSearchHit,
   ChatSearchSnippet,
@@ -31,6 +33,7 @@ import {
   desc,
   eq,
   gt,
+  inArray,
   lte,
   isNotNull,
   isNull,
@@ -49,7 +52,6 @@ import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
 import type { TurnCapture } from "./chat-harness.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
-import type { ChatList } from "./chat-list-watch.ts";
 import { ChatSearchIndex } from "./chat-search-index.ts";
 import { searchTermsOf } from "./chat-search.ts";
 import {
@@ -120,6 +122,19 @@ const makeOf = ({
     : { kind, ...(makeProject === null ? {} : { project: makeProject }) };
 };
 
+/** What a chat's row in its person's list is read from (`#summaryOf`). */
+const summaryColumns = {
+  id: chats.id,
+  title: chats.title,
+  createdAt: chats.createdAt,
+  lastAt: chats.lastAt,
+  makeKind: chats.makeKind,
+  makeProject: chats.makeProject,
+  archivedAt: chats.archivedAt,
+  readUpTo: chats.readUpTo,
+  lastAnswerId: chats.lastAnswerId,
+};
+
 /** What `chat`'s turn reads of its list row (chat-turn.ts `TurnListed`). */
 const listedOf = (chat: Chat): TurnListed => ({
   title: chat.title,
@@ -132,12 +147,6 @@ export interface MemoryUse {
   memory: string;
   at: number;
 }
-
-/**
- * Most chats a person's list shows: their newest. Older ones are still
- * there, and open from a link.
- */
-export const listedChats = 200;
 
 /**
  * How long the object waits to deliver its audit events again while the
@@ -160,8 +169,16 @@ const deleteAttemptsBeforeError = 10;
 /** Deletions one alarm finishes at most: each takes a few subrequests. */
 const deletesPerAlarm = 10;
 
-/** Most chats a person keeps: delete one to make another. */
-export const maxChatsPerPerson = 500;
+/**
+ * Most the person's storage holds (`databaseSize`: their chats' rows and
+ * the search index of what was said in them) before it takes no new chat
+ * and indexes nothing more: a tenth of the 10 GB at which an object's
+ * writes fail, as a chat's own (agent-conversation.ts
+ * `chatStoredBytesMax`), so their list and their chats go on working.
+ * Deleting chats makes room again. How many chats they keep is no limit
+ * of its own: the list comes a page at a time.
+ */
+export const chatsStoredBytesMax = 1024 * 1024 * 1024;
 
 /** Most chats one search finds: the most recently active first. */
 export const searchHitsMax = 50;
@@ -269,8 +286,11 @@ export class Workspace extends CoreObject {
     { stood: Date; taking: Set<number>; moves: Set<number> }
   >();
 
-  /** Whether the list's followers are told already this tick (`#listChanged`). */
-  #listTold = false;
+  /**
+   * The chats whose rows changed this tick, for the list's followers
+   * (`#listChanged`); undefined once they are told.
+   */
+  #listChanges: Set<ChatId> | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -342,20 +362,10 @@ export class Workspace extends CoreObject {
       throw agentErrors.create("agent.search_unavailable");
     }
     const rows = this.#db
-      .select({
-        id: chats.id,
-        title: chats.title,
-        createdAt: chats.createdAt,
-        lastAt: chats.lastAt,
-        makeKind: chats.makeKind,
-        makeProject: chats.makeProject,
-        archivedAt: chats.archivedAt,
-        readUpTo: chats.readUpTo,
-        lastAnswerId: chats.lastAnswerId,
-      })
+      .select(summaryColumns)
       .from(chats)
       .where(shownInGrasp(personId))
-      .orderBy(desc(chats.lastAt))
+      .orderBy(desc(chats.lastAt), desc(chats.id))
       .all();
     const saying = words.map((word) => this.#search.saying(word));
     const matching = rows
@@ -390,27 +400,16 @@ export class Workspace extends CoreObject {
     });
   }
 
-  /**
-   * Refuses `personId` a new chat once they keep {@link maxChatsPerPerson}
-   * in Grasp (`shownInGrasp`). A chat app's conversations have their own
-   * objects (channel-conversation.ts) and count toward no cap.
-   */
-  requireRoomForChat(personId: string): void {
-    const [kept] = this.#db
-      .select({ count: count() })
-      .from(chats)
-      .where(shownInGrasp(personId))
-      .all();
-    if ((kept?.count ?? 0) >= maxChatsPerPerson) {
-      throw agentErrors.create("agent.too_many_chats");
-    }
+  /** Whether the person's storage holds its most ({@link chatsStoredBytesMax}). */
+  #full(): boolean {
+    return this.ctx.storage.sql.databaseSize >= chatsStoredBytesMax;
   }
 
   /**
    * A new chat, which belongs to `personId`: the platform's assistant
-   * (`chatAgentId`) answers in it, acting for them. Refused past
-   * {@link maxChatsPerPerson} in Grasp; a chat app's conversation never is
-   * (`requireRoomForChat`). Made `by`
+   * (`chatAgentId`) answers in it, acting for them. Refused once their
+   * storage holds its most ({@link chatsStoredBytesMax}): their chats stay
+   * as they are, and deleting some makes room. Made `by`
    * someone (the person, through the chat API), it is audited with it, in
    * the same transaction; core's own chats (tests) pass nobody.
    *
@@ -459,7 +458,7 @@ export class Workspace extends CoreObject {
     }
     const chat = this.ctx.storage.transactionSync(() => {
       // Never one of the person's own chats made over, nor one under a
-      // deleted chat's ID, nor one past their most.
+      // deleted chat's ID, nor one past what their storage holds.
       const taken =
         this.#db
           .select({ id: chats.id })
@@ -474,7 +473,9 @@ export class Workspace extends CoreObject {
       if (taken !== undefined) {
         throw agentErrors.create("agent.chat_not_found");
       }
-      this.requireRoomForChat(personId);
+      if (this.#full()) {
+        throw agentErrors.create("agent.chats_full");
+      }
       if (by !== undefined) {
         this.#outboxed(by, "chat.created", id, {});
       }
@@ -500,7 +501,7 @@ export class Workspace extends CoreObject {
       return made;
     });
     this.#deliverAudit();
-    this.#listChanged();
+    this.#listChanged(id);
     return chat;
   }
 
@@ -991,7 +992,7 @@ export class Workspace extends CoreObject {
         )
       )
       .run();
-    this.#listChanged();
+    this.#listChanged(chatId);
   }
 
   /**
@@ -1074,7 +1075,7 @@ export class Workspace extends CoreObject {
     const key = `${runningKeyPrefix}${chatId}`;
     if (this.ctx.storage.kv.get(key) !== undefined) {
       this.ctx.storage.kv.delete(key);
-      this.#listChanged();
+      this.#listChanged(chatId);
     }
   }
 
@@ -1130,34 +1131,32 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * `personId`'s chats in Grasp (`shownInGrasp`), the most recently active
-   * first: at most {@link listedChats}. Those they archived only with
-   * `archived`, and then only those; with `project`, only those they filed in
-   * it.
+   * A page of `personId`'s chats in Grasp (`shownInGrasp`), in the list's
+   * order (`listOrder`): at most `chatListPage`, from the start or after
+   * `before`. Those they archived only with `archived`, and then only
+   * those; with `project`, only those they filed in it. Read by the
+   * index on the list's order, so a page costs its rows, however many
+   * chats there are.
    */
-  chats(personId: string, archived = false, project?: string): ChatSummary[] {
+  chats(
+    personId: string,
+    { archived = false, project, before }: ChatListOptions = {}
+  ): ChatSummary[] {
     return this.#db
-      .select({
-        id: chats.id,
-        title: chats.title,
-        createdAt: chats.createdAt,
-        lastAt: chats.lastAt,
-        makeKind: chats.makeKind,
-        makeProject: chats.makeProject,
-        archivedAt: chats.archivedAt,
-        readUpTo: chats.readUpTo,
-        lastAnswerId: chats.lastAnswerId,
-      })
+      .select(summaryColumns)
       .from(chats)
       .where(
         and(
           shownInGrasp(personId),
           archived ? isNotNull(chats.archivedAt) : isNull(chats.archivedAt),
-          project === undefined ? undefined : eq(chats.projectId, project)
+          project === undefined ? undefined : eq(chats.projectId, project),
+          before === undefined
+            ? undefined
+            : sql`(${chats.lastAt}, ${chats.id}) < (${Date.parse(before.lastAt)}, ${before.id})`
         )
       )
-      .orderBy(desc(chats.lastAt))
-      .limit(listedChats)
+      .orderBy(desc(chats.lastAt), desc(chats.id))
+      .limit(chatListPage)
       .all()
       .map((chat) => this.#summaryOf(chat));
   }
@@ -1188,9 +1187,13 @@ export class Workspace extends CoreObject {
     if (chat === undefined) {
       return false;
     }
+    const shown = JSON.stringify(this.#summaryOf(chat));
     const changed = this.ctx.storage.transactionSync(() => {
-      // Each message once, by its ID in the chat's own object.
-      for (const { id, text } of saying) {
+      // Each message once, by its ID in the chat's own object; nothing
+      // more once the person's storage holds its most, so their list
+      // goes on working.
+      const indexed = this.#full() ? [] : saying;
+      for (const { id, text } of indexed) {
         this.#search.add(chat.id, id, foldOf(text));
       }
       // A plan in an answer new to the list names the chat after it
@@ -1217,9 +1220,13 @@ export class Workspace extends CoreObject {
       const turned = told !== undefined && this.#keepTurnTold(chat.id, told);
       return { moved, turned };
     });
-    // Its followers are told only of what changed.
-    if (changed.moved || changed.turned) {
-      this.#listChanged();
+    // Its followers are told only of what changed: a message kept while
+    // its row shows the same (working, when last active) is no news.
+    if (
+      (changed.moved || changed.turned) &&
+      JSON.stringify(this.#summaryOf(this.#chat(chat.id))) !== shown
+    ) {
+      this.#listChanged(chat.id);
     }
     return true;
   }
@@ -1250,20 +1257,7 @@ export class Workspace extends CoreObject {
   }
 
   /** A chat as its person's list shows it. */
-  #summaryOf(
-    chat: Pick<
-      typeof chats.$inferSelect,
-      | "id"
-      | "title"
-      | "createdAt"
-      | "lastAt"
-      | "makeKind"
-      | "makeProject"
-      | "archivedAt"
-      | "readUpTo"
-      | "lastAnswerId"
-    >
-  ): ChatSummary {
+  #summaryOf(chat: Pick<Chat, keyof typeof summaryColumns>): ChatSummary {
     const running = this.#isRunning(chat.id);
     return {
       id: chat.id,
@@ -1314,7 +1308,7 @@ export class Workspace extends CoreObject {
         .set({ readUpTo: seen })
         .where(eq(chats.id, chat.id))
         .run();
-      this.#listChanged();
+      this.#listChanged(chat.id);
     }
     return chat.readUpTo;
   }
@@ -1365,7 +1359,7 @@ export class Workspace extends CoreObject {
       this.#outboxed(by, "chat.renamed", id);
     });
     this.#deliverAudit();
-    this.#listChanged();
+    this.#listChanged(id);
   }
 
   /**
@@ -1437,7 +1431,7 @@ export class Workspace extends CoreObject {
       );
     });
     this.#deliverAudit();
-    this.#listChanged();
+    this.#listChanged(chat.id);
   }
 
   /**
@@ -1508,7 +1502,7 @@ export class Workspace extends CoreObject {
           .run();
       }
     });
-    this.#listChanged();
+    this.#listChanged(...ids);
   }
 
   /**
@@ -1553,7 +1547,7 @@ export class Workspace extends CoreObject {
         }
         if (!underWay && !this.#taking.has(id)) {
           this.ctx.storage.kv.delete(`${runningKeyPrefix}${id}`);
-          this.#listChanged();
+          this.#listChanged(id);
         }
       })
     );
@@ -1843,27 +1837,65 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * Tells whoever follows a list of chats that it may have changed: a
-   * chat made, renamed, archived or deleted, asked in, answered, running
-   * or not, read. Once a tick, however many changes it made: each
-   * follower then gets only what of its list did change
-   * (person-connections.ts `pushList`).
+   * Tells whoever follows the list of chats that chats `changed` did: made,
+   * renamed, archived or deleted, asked in, answered, running or not,
+   * read. Once a tick, however many changes it made, with those chats'
+   * rows alone (`#changesOf`), the same to every follower
+   * (person-connections.ts `pushList`): the list is never read whole.
    */
-  #listChanged(): void {
-    if (this.#listTold || !listFollowed(this.ctx)) {
+  #listChanged(...changed: ChatId[]): void {
+    if (!listFollowed(this.ctx)) {
       return;
     }
-    this.#listTold = true;
+    if (this.#listChanges !== undefined) {
+      for (const id of changed) {
+        this.#listChanges.add(id);
+      }
+      return;
+    }
+    const told = new Set(changed);
+    this.#listChanges = told;
     queueMicrotask(() => {
-      this.#listTold = false;
-      pushList(this.ctx, (personId) => this.#listOf(personId));
+      this.#listChanges = undefined;
+      pushList(this.ctx, (personId) => this.#changesOf(personId, told));
     });
   }
 
-  /** `personId`'s list as its watchers follow it: what `chats` gives, and how many they archived. */
-  #listOf(personId: string): ChatList {
+  /**
+   * The list's first page for `personId`, as a follower opens it
+   * (`ChatListUpdate`), with how many chats they archived.
+   */
+  #firstOf(personId: string): ChatListUpdate {
     return {
+      kind: "first",
       chats: this.chats(personId),
+      archived: this.#archivedCount(personId),
+    };
+  }
+
+  /**
+   * What of `personId`'s list chats `changed` changed: the row of each
+   * still in it, wherever it stands, and the ID of each that left it
+   * (deleted, being deleted or archived), with how many they archived.
+   */
+  #changesOf(personId: string, changed: ReadonlySet<ChatId>): ChatListUpdate {
+    const listed = this.#db
+      .select(summaryColumns)
+      .from(chats)
+      .where(
+        and(
+          shownInGrasp(personId),
+          isNull(chats.archivedAt),
+          inArray(chats.id, [...changed])
+        )
+      )
+      .all()
+      .map((chat) => this.#summaryOf(chat));
+    const kept = new Set(listed.map(({ id }) => id));
+    return {
+      kind: "changed",
+      chats: listed,
+      removed: [...changed].filter((id) => !kept.has(id)),
       archived: this.#archivedCount(personId),
     };
   }
@@ -1930,7 +1962,7 @@ export class Workspace extends CoreObject {
       .set({ lastAt: new Date() })
       .where(eq(chats.id, chatId))
       .run();
-    this.#listChanged();
+    this.#listChanged(chatId);
   }
 
   /**
@@ -2037,7 +2069,7 @@ export class Workspace extends CoreObject {
       this.ctx,
       request,
       personOfWorkspace(this.ctx.id.name) ?? "",
-      (personId) => this.#listOf(personId)
+      (personId) => this.#firstOf(personId)
     );
   }
 
