@@ -134,7 +134,7 @@ describe("the mail outbox", () => {
     });
   });
 
-  it("queues and tries nothing with no sender, keeps what waits for one, says why with nobody to send from, and names the sending domain only while a sender is set", async () => {
+  it("queues and tries nothing with no sender, drops what waited, says why with nobody to send from, and names the sending domain only while a sender is set", async () => {
     const store = newStore();
     // Queued while a sender is bound, and held back by a quota.
     const mail = await captureMail(store, "E_RATE_LIMIT_EXCEEDED");
@@ -151,8 +151,9 @@ describe("the mail outbox", () => {
     let queuedWithout = true;
     let waiting: Awaited<ReturnType<typeof store.mailOf>> = null;
     try {
-      // As where mail isn't available: its admin is told so, and nothing
-      // is queued or tried, so no mail ends failed for want of a sender.
+      // As where mail isn't available: its admin is told so, nothing is
+      // queued or tried, and what waited goes: no mail ends failed for want
+      // of a sender, nor goes out late once there is one.
       unbound = await store.view();
       queuedWithout = await store.sendMail(note("note/no-sender"));
       await store.deliverMail(Date.now() + 60 * minuteMs);
@@ -188,8 +189,8 @@ describe("the mail outbox", () => {
       noDomain: null,
       queuedWithout: false,
       noSender: null,
-      // Still the quota's, tried once: it goes once a sender is back.
-      waiting: ["queued", "E_RATE_LIMIT_EXCEEDED", 1],
+      // Tried once, then dropped.
+      waiting: [undefined, undefined, 1],
       noFrom: "mail.no_from",
       log: ["mail.note.failed.no_from"],
     });

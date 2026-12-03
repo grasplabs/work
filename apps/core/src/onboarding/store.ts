@@ -4619,12 +4619,14 @@ export class Onboarding extends CoreObject {
       this.#db.update(people).set({ email }).where(eq(people.id, person)).run();
       if (failed && !mailSends(this.env)) {
         // Failed while a sender was there, which is gone: Grasp sends it
-        // no more, so the mail that failed goes and the link is the
-        // admin's to send to the address now on the list.
+        // no more, so the mail that failed goes, and the link, no mail
+        // having carried it, is the admin's to send to the address now on
+        // the list (`#unsent`).
         this.ctx.storage.sql.exec(
           "DELETE FROM mail_outbox WHERE about = ? AND state = 'failed'",
           person
         );
+        this.#unsent(person);
       } else if (failed) {
         const owed = this.#reminderOwed(person);
         this.#queueFailedAgain(
@@ -7616,11 +7618,14 @@ export class Onboarding extends CoreObject {
   /**
    * Sends the mail due by `now`, after any delivery already running, and
    * sets the alarm for the next mail due. Returns when that is, or null.
-   * Where the deployment has no sender (any more), nothing is tried: what
-   * is queued waits for one, and no mail ends failed for its want.
+   * Where the deployment has no sender (any more), nothing stays queued
+   * (`#dropQueued`): none goes once a sender comes back, however late.
    */
   async deliverMail(now: number = Date.now()): Promise<number | null> {
     if (!mailSends(this.env)) {
+      this.ctx.storage.transactionSync(() => {
+        this.#dropQueued();
+      });
       return null;
     }
     const before = this.#mailing;
@@ -7974,6 +7979,50 @@ export class Onboarding extends CoreObject {
       },
       Date.parse(now)
     );
+  }
+
+  /**
+   * Drops every mail still queued, where the deployment has no sender, in
+   * the caller's transaction, and undoes what each marked: a link mail's
+   * address, so the link is the admin's to send (`#unsent`); Grasp's own
+   * reminder's mark, so it, or one by hand, can go later; an update goes
+   * with nothing to undo.
+   */
+  #dropQueued(): void {
+    const queued = this.ctx.storage.sql
+      .exec<{ key: string; about: string | null }>(
+        "DELETE FROM mail_outbox WHERE state = 'queued' RETURNING key, about"
+      )
+      .toArray();
+    for (const { key, about } of queued) {
+      const [kind = "", person = "", mark = ""] = key.split("/");
+      if (about === null || person !== about) {
+        continue;
+      }
+      if (kind === "link") {
+        this.#unsent(person);
+      } else if (kind === "reminder") {
+        // Grasp's own reminder is keyed by when the link went out.
+        this.#db
+          .update(links)
+          .set({ remindedAt: null })
+          .where(and(eq(links.person, person), eq(links.sentAt, mark)))
+          .run();
+      }
+    }
+  }
+
+  /**
+   * `person`'s link, which no mail carried, follows the list's address
+   * while no account opened it (`#heldAt`): the address it would have
+   * gone to is no longer its own.
+   */
+  #unsent(person: string): void {
+    this.#db
+      .update(links)
+      .set({ sentTo: null })
+      .where(and(eq(links.person, person), isNull(links.account)))
+      .run();
   }
 
   /** Sends the mail due now in the background; the alarm retries what is left. */

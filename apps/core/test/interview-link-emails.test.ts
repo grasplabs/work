@@ -5,7 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import noSenderDropped from "../src/db/onboarding/migrations/0053_no_sender_mail_dropped.sql";
+import noSenderDropped from "../src/db/onboarding/migrations/0054_no_sender_mail_dropped.sql";
 import {
   linkMail,
   reminderMail,
@@ -767,13 +767,24 @@ describe("the interview link emails", () => {
             "SELECT sent_at AS sentAt FROM links WHERE person = 'lea'"
           )
           .toArray();
+        for (const kind of ["link", "reminder"]) {
+          state.storage.sql.exec(
+            "INSERT INTO mail_outbox (key, about, to_address, mail, fill, state, attempts, next_at, queued_at, settled_at, reason) VALUES (?, 'lea', 'lea@acme.test', '{}', 'lea', 'failed', 1, 0, ?, ?, 'mail.no_sender')",
+            `${kind}/lea/${link?.sentAt ?? ""}`,
+            morning(start),
+            morning(start)
+          );
+        }
+        // Her reminder noted as sent as it was queued.
         state.storage.sql.exec(
-          "INSERT INTO mail_outbox (key, about, to_address, mail, fill, state, attempts, next_at, queued_at, settled_at, reason) VALUES (?, 'lea', 'lea@acme.test', '{}', 'lea', 'failed', 1, 0, ?, ?, 'mail.no_sender')",
-          `link/lea/${link?.sentAt ?? ""}`,
-          morning(start),
-          morning(start)
+          "UPDATE links SET reminded_at = ? WHERE person = 'lea'",
+          morning(start, 3)
         );
-        state.storage.sql.exec(noSenderDropped);
+        for (const statement of noSenderDropped.split(
+          "--> statement-breakpoint"
+        )) {
+          state.storage.sql.exec(statement);
+        }
       });
       /** Lea's link as the admin is told of it: still to send, and failed. */
       const leaNow = async () => {
@@ -782,17 +793,21 @@ describe("the interview link emails", () => {
         return [lea?.fresh, lea?.mailFailed];
       };
       const before = await leaNow();
+      // Grasp's reminder never went: one by hand can.
+      const byHand = await store.remind(["lea"], by, morning(start, 3));
       const mail = await captureMail(store);
       const sent = await store.correctAddress("lea", "lea@acme.test", by);
       await store.deliverMail(Date.parse(morning(start)));
       expect({
         // To send, not a mail that didn't arrive.
         before,
+        byHand,
         sent,
         mails: mail.sent.map(whichTo),
         lea: await leaNow(),
       }).toStrictEqual({
         before: [true, false],
+        byHand: ["lea"],
         sent: "sent",
         mails: [["lea@acme.test", "link"]],
         // Neither still to send nor failed: it reads sent.
@@ -830,6 +845,51 @@ describe("the interview link emails", () => {
     } finally {
       await setStoreEnv(store, was);
     }
+  });
+
+  it("drop what is still queued once the sender is gone, undoing what it marked, and send nothing stale when a sender is back", async () => {
+    const start = startMonday();
+    const store = await plannedStore(start);
+    const by = { type: "system" } as const;
+    // Lea's link mail is held back by a quota; her reminder and the
+    // admin's update wait for their day.
+    await captureMail(store, "E_RATE_LIMIT_EXCEEDED");
+    await store.releaseDue(morning(start));
+    await store.deliverMail(Date.parse(morning(start)));
+    const reminded = await store.remindDue(morning(start, 3));
+    const update = await store.sendUpdate(morning(start, 3));
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    let lea: unknown[] = [];
+    let byHand: string[] = [];
+    try {
+      await store.deliverMail(Date.parse(morning(start, 3)));
+      const links = await store.linksToSend();
+      const link = links.find((each) => each.person === "lea");
+      lea = [link?.fresh, link?.mailFailed];
+      // Grasp's reminder never went: one by hand can.
+      byHand = await store.remind(["lea"], by, morning(start, 3));
+    } finally {
+      await setStoreEnv(store, was);
+    }
+    // A sender again: nothing of what was queued goes, however late.
+    const back = await captureMail(store);
+    await store.deliverMail(Date.parse(morning(start, 30)));
+    expect({
+      reminded,
+      update,
+      lea,
+      byHand,
+      sent: back.tried.length,
+      log: await onboardingLog("mail", store),
+    }).toStrictEqual({
+      reminded: ["lea"],
+      update: true,
+      // To send, not a mail that went or failed.
+      lea: [true, false],
+      byHand: ["lea"],
+      sent: 0,
+      log: [],
+    });
   });
 
   it("remind a company of hundreds with work that grows with its size, not with its size squared", async () => {

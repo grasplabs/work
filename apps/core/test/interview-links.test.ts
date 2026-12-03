@@ -24,6 +24,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import noSenderDropped from "../src/db/onboarding/migrations/0054_no_sender_mail_dropped.sql";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
@@ -33,7 +34,7 @@ import {
   testDay,
   testDayStartsAt,
 } from "./interview-link.ts";
-import { setStoreEnv } from "./mail-capture.ts";
+import { captureMail, setStoreEnv } from "./mail-capture.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -647,6 +648,88 @@ describe("someone's own link", () => {
       });
     } finally {
       await setStoreEnv(onboardingStore(env), was);
+    }
+  });
+
+  it("opens, once the admin corrects the address of a link mail that bounced and the sender is gone since, for the corrected address alone (L3)", async () => {
+    const store = onboardingStore(env);
+    // Lea's link mail goes; Oli's bounces; Ona's goes.
+    await captureMail(store, "sent", "E_RECIPIENT_SUPPRESSED", "sent");
+    const { ids, secrets, me } = await running();
+    await store.deliverMail();
+    const right = `right-${unique()}@acme.test`;
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    try {
+      await store.correctAddress(ids.oli, right, { type: "system" });
+      const wrong = await session(secrets.oli, me);
+      const theirs = await opened(secrets.oli, await signedInAs(right));
+      expect({
+        wrong: [wrong.status, await codeOf(wrong)],
+        theirs: theirs.state,
+      }).toStrictEqual({
+        wrong: [404, "interview.link_invalid"],
+        theirs: "open",
+      });
+    } finally {
+      await setStoreEnv(store, was);
+    }
+  });
+
+  it("opens, after the migration that takes away the mails never tried for want of a sender, for the address the list has now (L3)", async () => {
+    const store = onboardingStore(env);
+    const was = await setStoreEnv(store, { EMAIL: undefined });
+    try {
+      const { ids, roster, secrets, me } = await running();
+      // As a deployment kept it before: Oli's link mail bound his link to
+      // the address it went to, then ended failed for want of a sender.
+      await runInDurableObject(store, (_instance, state) => {
+        const [link] = state.storage.sql
+          .exec<{ sentAt: string }>(
+            "SELECT sent_at AS sentAt FROM links WHERE person = ?",
+            ids.oli
+          )
+          .toArray();
+        state.storage.sql.exec(
+          "UPDATE links SET sent_to_email = ? WHERE person = ?",
+          emailOf(ids.oli),
+          ids.oli
+        );
+        state.storage.sql.exec(
+          "INSERT INTO mail_outbox (key, about, to_address, mail, fill, state, attempts, next_at, queued_at, settled_at, reason) VALUES (?, ?, ?, '{}', ?, 'failed', 1, 0, ?, ?, 'mail.no_sender')",
+          `link/${ids.oli}/${link?.sentAt ?? ""}`,
+          ids.oli,
+          emailOf(ids.oli),
+          ids.oli,
+          link?.sentAt ?? "",
+          link?.sentAt ?? ""
+        );
+        for (const statement of noSenderDropped.split(
+          "--> statement-breakpoint"
+        )) {
+          state.storage.sql.exec(statement);
+        }
+      });
+      const right = `right-${unique()}@acme.test`;
+      await store.saveRoster(
+        {
+          ...roster,
+          people: roster.people.map((person) =>
+            person.id === ids.oli ? { ...person, email: right } : person
+          ),
+        },
+        { type: "system" }
+      );
+      const wrong = await session(secrets.oli, me);
+      const theirs = await opened(secrets.oli, await signedInAs(right));
+      expect({
+        wrong: [wrong.status, await codeOf(wrong)],
+        theirs: theirs.state,
+      }).toStrictEqual({
+        wrong: [404, "interview.link_invalid"],
+        theirs: "open",
+      });
+    } finally {
+      await setStoreEnv(store, was);
     }
   });
 
