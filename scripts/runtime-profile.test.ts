@@ -30,26 +30,30 @@ const coreScripts = (): Record<string, string> =>
 /**
  * The script that starts core's local dev server: `dev:start`, which `dev`
  * runs after building and migrating, and the e2e stack runs on its own
- * (playwright.config.ts).
+ * (playwright.config.ts, e2e/sandboxed-core.ts).
  */
 const localDev = (): string => coreScripts()["dev:start"] ?? "";
 
 const whitespace = /\s+/u;
 
 /**
- * The `--var NAME:value`s an npm script passes to `wrangler <command>`, by
- * name; undefined when the script never runs that command.
+ * The `--var NAME:value`s an npm script passes to `<program> <command>`
+ * (`wrangler dev`, or `vp run dev:start`, which hands them on to its
+ * wrangler), by name; undefined when the script never runs that command.
  */
 const wranglerVars = (
   script: string,
-  command: string
+  command: string,
+  program = "wrangler"
 ): Record<string, string> | undefined => {
+  const programTokens = program.split(whitespace);
   const step = script
     .split("&&")
     .map((part) => part.trim().split(whitespace))
     .find(
-      ([program, subcommand]) =>
-        program === "wrangler" && subcommand === command
+      (tokens) =>
+        tokens.slice(0, programTokens.length).join(" ") === program &&
+        tokens[programTokens.length] === command
     );
   if (step === undefined) {
     return undefined;
@@ -94,16 +98,20 @@ describe("the runtime profile each deployment says", () => {
 
   // A deployed core's vars are exactly what the admin gives it, without
   // this one: apps/admin/test/core-vars.test.ts.
-  it("lets local dev run App code in core without a sandbox, and never core's wrangler.jsonc", () => {
-    const dev = localDev();
+  // The e2e stack runs `dev:start` with `SANDBOX_HOST` bound to the
+  // sandbox supervisor instead (e2e/sandboxed-core.ts).
+  it("lets local dev run App code in core without a sandbox, and never the e2e stack or core's wrangler.jsonc", () => {
     const { vars } = z
       .object({ vars: z.record(z.string(), z.unknown()).default({}) })
       .parse(parseJsonc(read("apps/core/wrangler.jsonc")));
     expect({
-      dev: wranglerVars(dev, "dev")?.SANDBOX_IN_PROCESS,
+      dev: wranglerVars(coreScripts().dev ?? "", "dev:start", "vp run")
+        ?.SANDBOX_IN_PROCESS,
+      devStart: wranglerVars(localDev(), "dev")?.SANDBOX_IN_PROCESS,
       wrangler: vars.SANDBOX_IN_PROCESS,
     }).toStrictEqual({
       dev: "unbounded",
+      devStart: undefined,
       wrangler: undefined,
     });
   });

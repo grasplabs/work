@@ -40,8 +40,8 @@ const browserPolicyTests =
  * The Brain found by meaning (e2e/brain-meaning.e2e.ts): its stack runs the
  * model core ships, whose first loads (the question embedder, then each
  * bulk embedder, copying the 99 MB token table) take the stack's one
- * workerd thread for long stretches. Beside other tests, and the setup's
- * platform warm-up, that failed them (November 2026), so it runs in a
+ * workerd thread for long stretches. Beside other tests that failed them
+ * (November 2026), so it runs in a
  * project of its own, on a stack of its own in CI, the only one with the
  * model (.github/workflows/ci.yml).
  */
@@ -134,6 +134,70 @@ const idpLog = path.join(import.meta.dirname, "test-results/idp-dev.log");
 /** A `--var` for wrangler dev, quoted once for the shell. */
 const devVar = (name: string, value: string): string =>
   `--var '${name}:${value}'`;
+
+/**
+ * Core's start, on the wrangler config e2e/sandboxed-core.ts writes: the
+ * full local stack, where core serves the built frontend, as in
+ * production. `--local` keeps remote bindings off, so it runs without
+ * Cloudflare credentials. It starts from empty state, as in CI, kept
+ * apart from `vp run dev`'s. People sign in through the fake IdP
+ * (e2e/people.ts).
+ */
+const coreCommand = [
+  // Connect's config, which sends the AI providers' requests to the
+  // fake ones below (e2e/connect-config.ts).
+  "node e2e/connect-config.ts &&",
+  // Prebuilt, the state is a copy of the migrated empty one
+  // e2e/build.ts made. The dirs come from `env` below, so no path is
+  // ever shell syntax.
+  ...(prebuilt
+    ? [
+        'rm -rf "$DEV_PERSIST_TO" &&',
+        'cp -R "$E2E_MIGRATED_STATE" "$DEV_PERSIST_TO" &&',
+        // The model core ships, when this machine holds its files: in
+        // CI only the brain-meaning part's does
+        // (.github/workflows/ci.yml), so no other stack loads it.
+        'node scripts/local-model-files.ts --persist-to "$DEV_PERSIST_TO" -c apps/core/wrangler.jsonc &&',
+        "cd apps/core &&",
+        coreDevStart,
+      ]
+    : [
+        'rm -rf "$DEV_PERSIST_TO" &&',
+        // Core's `dev` without its last step's own var: local dev runs App
+        // code in core's process (`SANDBOX_IN_PROCESS=unbounded`), the
+        // stack on the sandbox supervisor.
+        "vp run --filter @grasp-os/core dev:build &&",
+        "vp run --filter @grasp-os/core dev:migrate &&",
+        "vp run --filter @grasp-os/core dev:start",
+      ]),
+  `--local --port ${routedCorePort} --inspector-port ${coreInspectorPort}`,
+  // Core as a release builds it, from its source too: none of the
+  // local stack's shortcuts behind `import.meta.env.DEV`
+  // (apps/core/src/env.d.ts), which the release's bundle doesn't
+  // hold, so a journey that passes here passes in CI.
+  "--define 'import.meta.env.DEV:false'",
+  // Reached through the router's stand-in below, as a release is
+  // through the router: a release lets no request in without it.
+  devVar("ROUTER_SECRET", coreRouterSecret),
+  devVar("BETTER_AUTH_SECRET", testAuthSecret),
+  devVar("ADMIN_CALL_SECRET", testAdminCallSecret),
+  ...Object.entries(localSignIn(origin, idpOrigin)).map(([name, value]) =>
+    devVar(name, typeof value === "string" ? value : JSON.stringify(value))
+  ),
+  // A run waits on its person (a held change, or a call whose answer
+  // was lost) checking every 2 s at first, not every minute, so a
+  // test sees it go on once they decided.
+  devVar("WORKFLOW_OFF_WAIT_MS", "2000"),
+  // Who core's mail is from (src/mail.ts), as a deployment sets it:
+  // the onboarding names its domain for the admin to let through.
+  devVar(
+    "MAIL_FROM",
+    JSON.stringify({
+      name: "Stephen at Grasp",
+      address: "onboarding@mail.localhost",
+    })
+  ),
+].join(" ");
 
 /**
  * The projects that run side by side, from the start: the product's tests
@@ -280,67 +344,14 @@ export default defineConfig({
   // that is a stale run or another checkout's stack, with state the tests
   // don't expect. Playwright then fails, naming the port.
   webServer: [
-    // The full local stack: core serves the built frontend, as in
-    // production. `--local` keeps remote bindings off, so it runs without
-    // Cloudflare credentials. It starts from empty state, as in CI, kept
-    // apart from `vp run dev`'s. This can't wait for the global setup,
-    // which Playwright runs once the servers are up. People sign in through
-    // the fake IdP below (e2e/people.ts).
+    // Core (`coreCommand`), with its builds and App code on the sandbox
+    // supervisor, as on-prem runs them, never on core's own thread
+    // (e2e/sandboxed-core.ts). This can't wait for the global setup, which
+    // Playwright runs once the servers are up.
     {
-      command: [
-        // Connect's config, which sends the AI providers' requests to the
-        // fake ones below (e2e/connect-config.ts).
-        "node e2e/connect-config.ts &&",
-        // Prebuilt, the state is a copy of the migrated empty one
-        // e2e/build.ts made. The dirs come from `env` below, so no path is
-        // ever shell syntax.
-        ...(prebuilt
-          ? [
-              'rm -rf "$DEV_PERSIST_TO" &&',
-              'cp -R "$E2E_MIGRATED_STATE" "$DEV_PERSIST_TO" &&',
-              // The model core ships, when this machine holds its files: in
-              // CI only the brain-meaning part's does
-              // (.github/workflows/ci.yml), so no other stack loads it.
-              'node scripts/local-model-files.ts --persist-to "$DEV_PERSIST_TO" -c apps/core/wrangler.jsonc &&',
-              "cd apps/core &&",
-              coreDevStart,
-            ]
-          : [
-              'rm -rf "$DEV_PERSIST_TO" &&',
-              "vp run --filter @grasp-os/core dev",
-            ]),
-        `--local --port ${routedCorePort} --inspector-port ${coreInspectorPort}`,
-        // Core as a release builds it, from its source too: none of the
-        // local stack's shortcuts behind `import.meta.env.DEV`
-        // (apps/core/src/env.d.ts), which the release's bundle doesn't
-        // hold, so a journey that passes here passes in CI.
-        "--define 'import.meta.env.DEV:false'",
-        // Reached through the router's stand-in below, as a release is
-        // through the router: a release lets no request in without it.
-        devVar("ROUTER_SECRET", coreRouterSecret),
-        devVar("BETTER_AUTH_SECRET", testAuthSecret),
-        devVar("ADMIN_CALL_SECRET", testAdminCallSecret),
-        ...Object.entries(localSignIn(origin, idpOrigin)).map(([name, value]) =>
-          devVar(
-            name,
-            typeof value === "string" ? value : JSON.stringify(value)
-          )
-        ),
-        // A run waits on its person (a held change, or a call whose answer
-        // was lost) checking every 2 s at first, not every minute, so a
-        // test sees it go on once they decided.
-        devVar("WORKFLOW_OFF_WAIT_MS", "2000"),
-        // Who core's mail is from (src/mail.ts), as a deployment sets it:
-        // the onboarding names its domain for the admin to let through.
-        devVar(
-          "MAIL_FROM",
-          JSON.stringify({
-            name: "Stephen at Grasp",
-            address: "onboarding@mail.localhost",
-          })
-        ),
-      ].join(" "),
+      command: "node e2e/sandboxed-core.ts",
       env: {
+        E2E_CORE_COMMAND: coreCommand,
         PATH: `${binaries}${path.delimiter}${process.env.PATH ?? ""}`,
         DEV_PERSIST_TO: stateDir,
         E2E_MIGRATED_STATE: migratedStateDir,
@@ -375,6 +386,9 @@ export default defineConfig({
       // CI runner, so a runner a few seconds slower missed a 120 s limit
       // before any test ran.
       timeout: 240_000,
+      // Stopped, not killed, so the supervisor stops its workerd processes
+      // once core has (e2e/sandboxed-core.ts).
+      gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
     },
     // Stands in for the router: the stack's origin, which adds the router
     // secret to every request to core (e2e/router-stand-in.ts).

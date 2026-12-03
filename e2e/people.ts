@@ -532,7 +532,6 @@ export const endSession = async (
  * someone, their role say, no other test sees.
  */
 const cast = {
-  platformWarmUp: { builder: "builder" },
   apps: { builder: "builder" },
   appPage: { builder: "builder", user: "user", colleague: "builder" },
   pages: { one: "builder", two: "builder" },
@@ -686,9 +685,8 @@ const signInScenes = async (
 };
 
 /**
- * Signs in the configured admin, the platform warm-up's builder and the
- * connections scene, and
- * connects the stack's AI providers. Each test file's people are signed in
+ * Signs in the configured admin and the connections scene, and connects
+ * the stack's AI providers. Each test file's people are signed in
  * as the file starts (`signInFile`): signing in every scene's people up
  * front, for every attempt a test may get, took 30 to 40 s of every CI
  * part's start, most of them for tests other parts run (November 2026).
@@ -702,11 +700,7 @@ export const signInCast = async (): Promise<Cast> => {
   // The connections scene too: its connections, written by the global setup
   // (e2e/setup.ts), are what every test finds connected, as Microsoft 365
   // for everyone (setup-voice.e2e.ts reads it as connected).
-  const first = await signInScenes(
-    adminCookie,
-    ["platformWarmUp", "connections"],
-    signInsAtOnce
-  );
+  const first = await signInScenes(adminCookie, ["connections"], signInsAtOnce);
   const { core, api } = apiOf({ cookie: adminCookie });
   try {
     // The stack's AI providers and models (e2e/stack.ts), as an admin

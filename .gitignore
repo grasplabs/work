@@ -18,6 +18,8 @@ test-results/
 release-out/
 wrangler.deploy.jsonc
 wrangler.local.jsonc
+# The e2e stack's core config, SANDBOX_HOST bound (e2e/sandboxed-core.ts)
+wrangler.e2e.json
 # The Brain evaluation's results (scripts/brain-eval.ts)
 .brain-eval/
 
