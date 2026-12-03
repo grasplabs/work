@@ -8,6 +8,7 @@ import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
+  entryPackage,
   packageBuildAnswerSchema,
   packageErrors,
   packageTypesAnswerSchema,
@@ -37,7 +38,7 @@ import {
 import type { CacheEnv } from "../build-cache.ts";
 import { packageTypes } from "../db/core/schema.ts";
 import { PlatformBoundError, platformRunner } from "../platform-sandbox.ts";
-import type { PlatformEnv } from "../platform-sandbox.ts";
+import type { PlatformEnv, PlatformRunner } from "../platform-sandbox.ts";
 import { SandboxUnavailableError, sessionHost } from "../sandboxed.ts";
 import {
   approvedLock,
@@ -65,10 +66,12 @@ import type { RangeReads, Stored, StoredEnv, Upload } from "./stored.ts";
 export type PackageBuildEnv = StoredEnv & CacheEnv & OutboxEnv;
 
 // Building an approved graph: each package version stored once from its
-// tarball, checked against the lock's integrity (stored.ts), then bundled
-// into one module per entry, and the chunks the entries share, by the
-// package builder (packages/compiler/src/packages), reading only the
-// files it loads, in an isolate of its own: on
+// tarball, checked against the lock's integrity (stored.ts), then each
+// package the App's code reaches bundled on its own into one module, down
+// to what the App and the packages that import it take of it
+// (`builtPackages`), by the package builder
+// (packages/compiler/src/packages), reading only the files it loads, in
+// an isolate of its own: on
 // Cloudflare a Dynamic Worker whose CPU the runtime bounds, with no
 // network or bindings; on-prem the sandbox host, whose supervisor bounds
 // it; nowhere else (`sessionHost` refuses). What
@@ -89,11 +92,11 @@ export type PackageBuildEnv = StoredEnv & CacheEnv & OutboxEnv;
 // - What the builder answers: its code is Grasp's, but it handled hostile
 //   bytes, so its answer is checked like any input.
 //
-// - A cached build standing in for governance: an App's bundle bytes may
-//   come from the build cache (`appPackageModules`), keyed by the graph's
-//   hash, which covers every tarball's integrity; the approval, its last
-//   clean scan's age and the audit are checked on every build all the
-//   same.
+// - A cached build standing in for governance: a package's built bytes
+//   may come from the build cache (`buildOneCached`), keyed by its
+//   version's integrity and its dependencies' versions; the approval, its
+//   last clean scan's age and the audit are checked on every build all
+//   the same.
 
 /**
  * Most bytes of files core takes from the sandbox host for one build:
@@ -116,21 +119,25 @@ const joined = (chunks: readonly Uint8Array[]): Uint8Array => {
 };
 
 /**
- * What the package builder answers for building `lock` from its packages
- * as stored (`stored`), for `target`, each entry down to what the App's
- * code takes of it (`imports`), for `whose` (`app:<id>`, its sub-owner on
- * the sandbox host): the modules, or why not; checked by its caller. The
- * builder reads the stored files it loads through `storedReader`, and
- * writes each file it built back a piece at a time, wherever it runs: on
- * the sandbox host neither fits one of a session's messages.
+ * What the package builder answers for building package version `key`
+ * of `lock` from its packages as stored (`stored`), for `target`, each
+ * entry down to what is taken of it (`taken`; `app`, what the App's own
+ * code takes), in `runner`'s builder (one per graph's build, its
+ * packages built in it one after another): its files, or why not;
+ * checked by its caller. The builder reads
+ * the stored files it loads through `storedReader`, and writes each file
+ * it built back a piece at a time, wherever it runs: on the sandbox host
+ * neither fits one of a session's messages.
  */
 export const runBuilder = async (
   env: PlatformEnv & { FILES: RangeReads },
-  whose: string,
+  runner: PlatformRunner,
   lock: GraspLock,
   stored: ReadonlyMap<string, Stored>,
   target: PackageTarget,
-  imports: PackageImports
+  key: string,
+  taken: PackageImports,
+  app: PackageImports
 ): Promise<unknown> => {
   const written = new Map<string, Uint8Array[]>();
   let bytes = 0;
@@ -144,18 +151,16 @@ export const runBuilder = async (
     }
     written.set(file, [...(written.get(file) ?? []), piece]);
   };
-  const answer = await platformRunner(env, whose).run(
-    "package-builder",
-    "build",
-    [
-      lock,
-      Object.fromEntries([...stored].map(([key, { index }]) => [key, index])),
-      storedReader(env.FILES, stored),
-      write,
-      target,
-      imports,
-    ]
-  );
+  const answer = await runner.run("package-builder", "build", [
+    lock,
+    Object.fromEntries([...stored].map(([at, { index }]) => [at, index])),
+    storedReader(env.FILES, stored),
+    write,
+    target,
+    key,
+    taken,
+    app,
+  ]);
   const parsed = packageBuildAnswerSchema.safeParse(answer);
   if (!parsed.success || !parsed.data.ok) {
     return answer;
@@ -169,25 +174,32 @@ export const runBuilder = async (
       ])
     );
   return {
-    ok: true,
-    refused: parsed.data.refused,
-    commonJs: parsed.data.commonJs,
+    ...parsed.data,
     modules: read(parsed.data.modules),
     chunks: read(parsed.data.chunks),
   };
 };
 
 /**
- * What one build of a graph makes: each entry's module, or why not, the
- * chunks the entries share, and which modules stand in for a CommonJS
- * entry.
+ * What a build of an approved graph's packages makes: the module of each
+ * entry the App imports, or why not, and every file of the packages they
+ * reach, each package's module and the chunks it loads as it runs, which
+ * import each other by file.
  */
 interface Bundled {
   modules: Record<string, string>;
   chunks: Record<string, string>;
   refused: Record<string, string[]>;
-  commonJs: string[];
 }
+
+/** One package version's build, as the builder answers it (`packageBuildAnswerSchema`). */
+const builtSchema = z.object({
+  modules: z.record(z.string(), z.string()),
+  chunks: z.record(z.string(), z.string()),
+  refused: z.record(z.string(), z.array(z.string())),
+  imports: z.record(z.string(), z.record(z.string(), z.array(z.string()))),
+});
+type Built = z.infer<typeof builtSchema>;
 
 /**
  * The plain refusal of `lock`'s packages past a limit (`limit`, `fact`):
@@ -227,14 +239,13 @@ const tooLargeFor =
     const [largest] = brings.toSorted((a, b) => b.bytes - a.bytes);
     // Never empty: what is checked or built asks for a package.
     const name = (one ?? largest)?.name ?? "";
-    const alone = one !== undefined || Object.keys(lock.direct).length === 1;
     return Object.assign(
       dependencyErrors.create("dependency.too_large", {
         package: name,
         limit,
         fact,
       }),
-      { message: tooLargeSentence(name, alone) }
+      { message: tooLargeSentence(name) }
     );
   };
 
@@ -285,53 +296,53 @@ const refusedAs = async <Answer>(
 };
 
 /**
- * Each entry of `lock` built into one ES module for `target`, and the
- * chunks the entries share, down to what the App's code takes of each
- * (`imports`), from its packages as stored, in the package builder's
- * isolate for `subject`, reading only the files it loads. Past a limit,
- * `dependency.too_large` names one of `asked` (the App's own packages
- * unless said). A stored package read back other than it was stored is
- * stored again from its tarball, and the build run again, once.
+ * Package version `key` of `lock`, built for `target` from its packages
+ * as stored, each entry down to what is taken of it (`taken`; `app`, what
+ * the App's own code takes), in the package builder's isolate for
+ * `subject`. A builder stopped on it (memory or time) is
+ * `dependency.too_large`, naming the package of `lock`'s own that brings
+ * it. A stored package read back other than it was stored is stored
+ * again from its tarball, and the build run again, once.
  */
-const bundle = async (
+const buildOne = async (
   env: PackageBuildEnv,
   subject: DependencySubject,
+  runner: PlatformRunner,
   lock: GraspLock,
   target: PackageTarget,
-  imports: PackageImports,
-  asked: readonly string[] = Object.keys(lock.direct)
-): Promise<Bundled> => {
+  key: string,
+  taken: PackageImports,
+  app: PackageImports
+): Promise<Built> => {
+  const whose = `${subject.type}:${subject.id}`;
+  const asked = Object.keys(lock.direct);
   const build = async () => {
     const stored = await refusedAs(
       lock,
       asked,
-      async () =>
-        await storedPackagesOf(env, `${subject.type}:${subject.id}`, lock)
+      async () => await storedPackagesOf(env, whose, lock)
     );
     let answer: unknown;
     try {
       answer = await runBuilder(
         env,
-        `${subject.type}:${subject.id}`,
+        runner,
         lock,
         stored,
         target,
-        imports
+        key,
+        taken,
+        app
       );
     } catch (error) {
       if (!(error instanceof PlatformBoundError)) {
         throw error;
       }
-      // A stop the packages reach whatever the load is theirs; one the
-      // load can cause is the sandbox's, to try again.
       if (error.own) {
-        throw tooLargeFor(
-          lock,
-          asked,
-          new Map([...stored].map(([key, { size }]) => [key, size]))
-        )(
+        throw tooLargeFor(lock, asked)(
           "build",
-          "The package builder stopped on them: they took more memory or time than it has."
+          "The package builder stopped on it: it took more memory or time than it has.",
+          key
         );
       }
       throw sandboxStopped(error);
@@ -344,7 +355,6 @@ const bundle = async (
   };
   let built = await build();
   if (!built.ok) {
-    // Read back other than stored: stored again from the tarball, once.
     log.warn("packages.stored_corrupt", { packages: built.corrupt.join(" ") });
     await forgetStored(env, lock.packages, built.corrupt);
     built = await build();
@@ -354,16 +364,270 @@ const bundle = async (
       );
     }
   }
-  const { modules, chunks, refused, commonJs } = built;
+  const { ok: _, ...answer } = built;
   if (
-    lock.entries.some(
+    Object.keys(taken).some(
       (entry) =>
-        !Object.hasOwn(modules, entry) && !Object.hasOwn(refused, entry)
+        !Object.hasOwn(answer.refused, entry) &&
+        Object.hasOwn(app, entry) &&
+        !Object.hasOwn(answer.modules, entry)
     )
   ) {
     throw new Error("The package builder left out an entry.");
   }
-  return { modules, chunks, refused, commonJs };
+  return answer;
+};
+
+/**
+ * `buildOne`, its answer kept in the build cache under what decides it:
+ * the package version and its integrity, its dependencies in the lock
+ * (which its module imports by file), `target`, and what is taken of
+ * each entry: the same package taken the same way makes the same files,
+ * whichever App asked first, and a name taken anew builds that package
+ * alone again.
+ */
+const buildOneCached = async (
+  env: PackageBuildEnv,
+  subject: DependencySubject,
+  runner: PlatformRunner,
+  lock: GraspLock,
+  target: PackageTarget,
+  key: string,
+  taken: PackageImports,
+  app: PackageImports
+): Promise<Built> => {
+  const locked = lock.packages[key];
+  const { text } = await throughCache(
+    env,
+    await cacheKeyOf("package-build", [
+      key,
+      locked?.integrity,
+      locked?.dependencies,
+      target,
+      taken,
+      app,
+    ]),
+    async () => ({
+      text: JSON.stringify(
+        await buildOne(env, subject, runner, lock, target, key, taken, app)
+      ),
+      cache: true,
+    })
+  );
+  return builtSchema.parse(JSON.parse(text));
+};
+
+/** The most times one package is built again in one graph's build, as what other packages take of it grows. */
+const maxRebuilds = 3;
+
+/** Why entries of a package aren't built when what the packages take of each other doesn't settle. */
+const unsettled = (key: string): string =>
+  `${key} and the packages that import it take more of each other with every build, more than a build follows.`;
+
+/**
+ * `taken` (by package key, then entry) with `more` added: the keys whose
+ * names grew.
+ */
+const takenWith = (
+  taken: Map<string, Map<string, Set<string>>>,
+  more: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>
+): string[] =>
+  Object.entries(more).flatMap(([key, entries]) => {
+    const has = taken.get(key) ?? new Map<string, Set<string>>();
+    taken.set(key, has);
+    let grew = false;
+    for (const [entry, names] of Object.entries(entries)) {
+      const given = has.get(entry) ?? new Set<string>();
+      has.set(entry, given);
+      for (const name of names) {
+        grew ||= !given.has(name);
+        given.add(name);
+      }
+    }
+    return grew ? [key] : [];
+  });
+
+/** `entries` (entry to names), sorted by entry and name, as the builder and the cache take them. */
+const sortedImports = (
+  entries: ReadonlyMap<string, ReadonlySet<string>> | undefined
+): PackageImports =>
+  Object.fromEntries(
+    [...(entries ?? [])]
+      .toSorted(([a], [b]) => (a < b ? -1 : 1))
+      .map(([entry, names]) => [entry, [...names].toSorted()])
+  );
+
+/** What the App's code takes of `lock`'s entries (`imports`), by package key, then entry. */
+const appTakenOf = (
+  lock: GraspLock,
+  imports: PackageImports
+): Map<string, Map<string, Set<string>>> => {
+  const app = new Map<string, Map<string, Set<string>>>();
+  for (const [entry, names] of Object.entries(imports)) {
+    const name = entryPackage(entry);
+    const version = Object.hasOwn(lock.direct, name)
+      ? lock.direct[name]
+      : undefined;
+    if (version !== undefined && lock.entries.includes(entry)) {
+      const key = `${name}@${version}`;
+      const entries = app.get(key) ?? new Map<string, Set<string>>();
+      entries.set(entry, new Set(names));
+      app.set(key, entries);
+    }
+  }
+  return app;
+};
+
+/** Each package of `lock` reached from `keys`, by its place: each before every package it imports. */
+const rankOf = (
+  lock: GraspLock,
+  keys: Iterable<string>
+): Map<string, number> => {
+  const order: string[] = [];
+  const seen = new Set<string>();
+  const visit = (key: string): void => {
+    if (!seen.has(key)) {
+      seen.add(key);
+      for (const [name, version] of Object.entries(
+        lock.packages[key]?.dependencies ?? {}
+      )) {
+        visit(`${name}@${version}`);
+      }
+      order.push(key);
+    }
+  };
+  for (const key of [...keys].toSorted()) {
+    visit(key);
+  }
+  return new Map(order.toReversed().map((key, at) => [key, at]));
+};
+
+/**
+ * Which packages built (`answers`) can't load, and why: one that imports
+ * an entry whose build was refused, then each that imports one that
+ * can't, until none is added.
+ */
+const failingOf = (
+  answers: ReadonlyMap<string, Built>
+): Map<string, string[]> => {
+  const failing = new Map<string, string[]>();
+  const whyOf = (its: Built["imports"]): string[] =>
+    Object.entries(its).flatMap(([dependency, entries]) => {
+      const refused = answers.get(dependency)?.refused ?? {};
+      return (
+        failing.get(dependency) ??
+        Object.keys(entries).flatMap((entry) => refused[entry] ?? [])
+      );
+    });
+  for (let added = true; added;) {
+    added = false;
+    for (const [key, { imports: its }] of answers) {
+      const why = failing.has(key) ? [] : whyOf(its);
+      if (why.length > 0) {
+        failing.set(key, why);
+        added = true;
+      }
+    }
+  }
+  return failing;
+};
+
+/** `record`'s entries sorted by key. */
+const sortedRecord = <Value>(
+  record: Record<string, Value>
+): Record<string, Value> =>
+  Object.fromEntries(
+    Object.entries(record).toSorted(([a], [b]) => (a < b ? -1 : 1))
+  );
+
+/**
+ * Each package version of `lock` the App's code reaches, built for
+ * `target` (`build`, one at a time), down to what the App takes of its
+ * entries (`imports`) and what each package built takes of the packages
+ * it imports, which their builds then give. Packages are built in the
+ * lock's order, those that import a package before it, so each is built
+ * once what all its importers take is known; one whose names grow later
+ * (packages that import each other) is built again, at most
+ * `maxRebuilds` times.
+ *
+ * An entry the App imports is refused where its own build refused it,
+ * or where its package, or one it reaches, imports an entry whose build
+ * was refused: it couldn't load (`failingOf`). Every file of every
+ * package built is answered, each package's files named for it, so files
+ * never meet.
+ */
+const builtPackages = async (
+  lock: GraspLock,
+  imports: PackageImports,
+  build: (
+    key: string,
+    taken: PackageImports,
+    app: PackageImports
+  ) => Promise<Built>
+): Promise<Bundled> => {
+  const app = appTakenOf(lock, imports);
+  const rank = rankOf(lock, app.keys());
+  const taken = new Map<string, Map<string, Set<string>>>();
+  takenWith(
+    taken,
+    Object.fromEntries(
+      [...app].map(([key, entries]) => [key, sortedImports(entries)])
+    )
+  );
+  const answers = new Map<string, Built>();
+  const builds = new Map<string, number>();
+  const pending = new Set(app.keys());
+  const firstPending = (): string | undefined => {
+    const [first] = [...pending].toSorted(
+      (a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0)
+    );
+    return first;
+  };
+  for (let key = firstPending(); key !== undefined; key = firstPending()) {
+    pending.delete(key);
+    const times = (builds.get(key) ?? 0) + 1;
+    builds.set(key, times);
+    const wanted = sortedImports(taken.get(key));
+    const answer: Built =
+      times > maxRebuilds
+        ? {
+            modules: {},
+            chunks: {},
+            refused: Object.fromEntries(
+              Object.keys(wanted).map((entry) => [entry, [unsettled(key)]])
+            ),
+            imports: {},
+          }
+        : // oxlint-disable-next-line no-await-in-loop -- one package after another: each says what the next takes
+          await build(key, wanted, sortedImports(app.get(key)));
+    answers.set(key, answer);
+    for (const grown of takenWith(taken, answer.imports)) {
+      pending.add(grown);
+    }
+  }
+  const failing = failingOf(answers);
+  const bundled: Bundled = { modules: {}, chunks: {}, refused: {} };
+  for (const [key, answer] of answers) {
+    Object.assign(bundled.chunks, answer.chunks);
+    for (const [entry, why] of Object.entries(answer.refused)) {
+      if (app.get(key)?.has(entry) === true) {
+        bundled.refused[entry] = why;
+      }
+    }
+    const why = failing.get(key);
+    for (const [entry, module] of Object.entries(answer.modules)) {
+      if (why === undefined) {
+        bundled.modules[entry] = module;
+      } else {
+        bundled.refused[entry] = why;
+      }
+    }
+  }
+  return {
+    modules: sortedRecord(bundled.modules),
+    chunks: sortedRecord(bundled.chunks),
+    refused: sortedRecord(bundled.refused),
+  };
 };
 
 /**
@@ -402,51 +666,17 @@ export const checkPackages = async (
   }
 };
 
-/** A cached build's text, read back as it was written. */
-const bundledSchema = z.object({
-  modules: z.record(z.string(), z.string()),
-  chunks: z.record(z.string(), z.string()),
-  refused: z.record(z.string(), z.array(z.string())),
-  commonJs: z.array(z.string()),
-});
-
 /**
- * `bundle`, its bytes kept in the build cache under graph `graphHash`'s
- * hash, which covers every tarball's integrity, `target` and what is
- * taken of each entry (`imports`, sorted by entry and name): the same
- * graph and imports make the same modules, whichever App asked first; a
- * name taken anew builds again.
- */
-const bundleCached = async (
-  env: PackageBuildEnv,
-  subject: DependencySubject,
-  lock: GraspLock,
-  graphHash: string,
-  target: PackageTarget,
-  imports: PackageImports
-): Promise<Bundled> => {
-  const { text } = await throughCache(
-    env,
-    await cacheKeyOf("package-modules", [graphHash, target, imports]),
-    async () => ({
-      text: JSON.stringify(await bundle(env, subject, lock, target, imports)),
-      cache: true,
-    })
-  );
-  return bundledSchema.parse(JSON.parse(text));
-};
-
-/**
- * Each entry of `subject`'s current approved graph `graphHash`, built into
- * one ES module for `target`, by entry, and the chunks the entries share,
- * down to what `taken` says is taken of each of the graph's entries
- * (`PackageImports`), audited as an install by `actor`
- * (`dependency.built`); and the approval it stands on, which must have
- * been found clean at most `cleanScanMaxAgeMs` ago (`package.scan_overdue`
- * past it). With `cached`, the bytes may come
- * from, and go to, the build cache under the graph's hash, `target` and
- * what is taken: the approval and its scan's age are checked, and the
- * build audited, all the same.
+ * Each entry of `subject`'s current approved graph `graphHash` the App
+ * takes, as a module of its own for `target` on the module of its
+ * package, and every package's files (`builtPackages`), down to what
+ * `taken` says is taken of each of the graph's entries (`PackageImports`),
+ * audited as an install by `actor` (`dependency.built`); and the approval
+ * it stands on, which must have been found clean at most
+ * `cleanScanMaxAgeMs` ago (`package.scan_overdue` past it). With
+ * `cached`, each package's build may come from, and go to, the build
+ * cache (`buildOneCached`): the approval and its scan's age are checked,
+ * and the build audited, all the same.
  */
 export const buildPackages = async (
   env: PackageBuildEnv,
@@ -479,9 +709,23 @@ export const buildPackages = async (
     throw packageErrors.create("package.scan_overdue");
   }
   const imports = taken(lock.entries);
-  const { modules, chunks, refused, commonJs } = cached
-    ? await bundleCached(env, subject, lock, graphHash, target, imports)
-    : await bundle(env, subject, lock, target, imports);
+  // One builder for the graph's packages, each built in it in turn.
+  const runner = platformRunner(env, `${subject.type}:${subject.id}`);
+  const { modules, chunks, refused } = await builtPackages(
+    lock,
+    imports,
+    async (key, wanted, app) =>
+      await (cached ? buildOneCached : buildOne)(
+        env,
+        subject,
+        runner,
+        lock,
+        target,
+        key,
+        wanted,
+        app
+      )
+  );
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     outboxed(db, {
@@ -497,7 +741,7 @@ export const buildPackages = async (
       },
     }),
   ]);
-  return { approval, modules, chunks, refused, commonJs };
+  return { approval, modules, chunks, refused };
 };
 
 /**
@@ -514,9 +758,9 @@ const compiledFor: Record<PackageTarget, (path: string) => boolean> = {
 /**
  * What an App's page (`browser`) or server (`worker`) build of `files` is
  * handed of its approved packages (the compiler's `packageModulesFile`):
- * its current approval's graph, each entry bundled for `target` down to
- * what the files take of it (`packageImportsOf`), the bytes cached by
- * graph, target and that; none while it has no approval. Each build
+ * its current approval's graph, each package built for `target` down to
+ * what the files take of it (`packageImportsOf`), each package's bytes
+ * cached (`buildOneCached`); none while it has no approval. Each build
  * checks the approval and its last clean scan's age again, and is
  * audited for the App. A graph revoked since is no approval: the next build refuses
  * what imports it, as not approved.
@@ -532,7 +776,7 @@ export const appPackageModules = async (
   if (graphHash === undefined) {
     return undefined;
   }
-  const { modules, chunks, refused, commonJs } = await buildPackages(
+  const { modules, chunks, refused } = await buildPackages(
     env,
     { type: "system" },
     subject,
@@ -548,7 +792,7 @@ export const appPackageModules = async (
   // Why an entry didn't build for `target` too: the compiler says so
   // where the App imports it.
   return {
-    text: JSON.stringify({ graphHash, modules, chunks, refused, commonJs }),
+    text: JSON.stringify({ graphHash, modules, chunks, refused }),
     graphHash,
   };
 };
