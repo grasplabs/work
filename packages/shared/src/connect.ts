@@ -3081,11 +3081,11 @@ export interface ConnectApi
   ackConnectorEvents: (ack: ConnectorEventsAck) => Promise<void>;
 }
 
-/** Why connecting or disconnecting an account didn't work. */
 /** What a refusal of Grasp's own access by a provider says. */
 export const ownAccessRefusedMessage =
   "Grasp couldn't finish this because its own access was refused, so nothing changed. Contact Grasp support.";
 
+/** Why connecting or disconnecting an account didn't work. */
 export const connectionErrors = defineErrorFamily({
   "connection.invalid": "That isn't a valid connection request.",
   "connection.audience_changed":

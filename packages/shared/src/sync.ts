@@ -329,8 +329,9 @@ export const syncErrors = defineErrorFamily({
   "sync.inactive":
     "This connection stopped working and needs to be connected again.",
   /**
-   * The provider refused an active connection's read, its grant lacking
-   * no scope: Grasp's own access, which connecting again doesn't fix.
+   * The provider refused an active connection's read (401 or 403, not a
+   * rate limit): its grant or Grasp's own access, which connecting again
+   * may not fix. The connection stays active; core reads again an hour on.
    */
   "sync.refused": ownAccessRefusedMessage,
   /** Not the connection's own account or a place picked on it. */

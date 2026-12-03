@@ -262,7 +262,7 @@ describe("reading a page of a sync", () => {
     ).toStrictEqual([{ retryAfterMs: 30_000 }, { retryAfterMs: 30_000 }]);
   });
 
-  it("says a refused read of a grant lacking no scope is refused, and makes one lacking a scope need reconnecting", async () => {
+  it("says a refused read is refused, with its reason, and leaves the connection active, whatever its grant lacks", async () => {
     const microsoft = providerFor("microsoft");
     if (microsoft?.kind !== "oauth") {
       throw new Error("Microsoft signs in with OAuth");
@@ -279,11 +279,10 @@ describe("reading a page of a sync", () => {
         status: 401,
         headers: { "x-reason": "accessNotConfigured" },
       });
-    const refused = await read(firstPage(complete)).catch(
-      (error: unknown) => error
-    );
-    const reconnect = await read(firstPage(lacking)).catch(
-      (error: unknown) => error
+    const refusals = await Promise.all(
+      [complete, lacking].map(
+        async (id) => await read(firstPage(id)).catch((error: unknown) => error)
+      )
     );
     const statuses = await drizzle(env.DB)
       .select({ id: connections.id, status: connections.status })
@@ -291,21 +290,18 @@ describe("reading a page of a sync", () => {
       .where(inArray(connections.id, [complete, lacking]));
 
     expect({
-      refused,
-      reconnect,
+      refusals,
       statuses: Object.fromEntries(
         statuses.map(({ id, status }) => [id, status])
       ),
     }).toMatchObject({
-      refused: {
-        code: "sync.refused",
-        details: { reason: "accessNotConfigured" },
-      },
-      reconnect: {
-        code: "sync.inactive",
-        details: { reason: "accessNotConfigured" },
-      },
-      statuses: { [complete]: "active", [lacking]: "needs_reauth" },
+      refusals: [
+        { code: "sync.refused", details: { reason: "accessNotConfigured" } },
+        { code: "sync.refused", details: { reason: "accessNotConfigured" } },
+      ],
+      // A scope its company's sign-in doesn't ask for (its class off)
+      // would come back no different from signing in again.
+      statuses: { [complete]: "active", [lacking]: "active" },
     });
   });
 
