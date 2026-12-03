@@ -1222,22 +1222,22 @@ const shownSlot = (board: Board, holding: boolean) => {
   return free === null || (!holding && covers(board.cards, free)) ? null : free;
 };
 
-// Where the focus look holds the step that runs, down from the stage's top:
-// low enough that a board which fits never moves, only a longer one.
-const CAMERA_Y = 420;
-
 /**
- * The pan that holds `card` CAMERA_Y down the stage. The view only moves up
- * and down, never sideways: a camera that swings to every lane is busy.
+ * The pan that keeps `card` above the island. The view moves only when the
+ * step that runs would fall behind it, and only up and down: a camera that
+ * swings to every lane, or moves on a board that fits, is busy.
  */
 const cameraOn = (
   card: BoardCard | undefined,
   zoom: number,
   pan: [number, number]
-): [number, number] =>
-  card === undefined
-    ? pan
-    : [pan[0], Math.min(pan[1], CAMERA_Y - (card.y + CARD_H / 2) * zoom)];
+): [number, number] => {
+  if (card === undefined) {
+    return pan;
+  }
+  const line = window.innerHeight - ISLAND_ROOM - CARD_H * zoom;
+  return [pan[0], Math.min(pan[1], line - card.y * zoom)];
+};
 
 /** The run as the canvas shows it: its look (?run=a|b|c), its script and clock, the step it is on, and the toolbar's view of it. */
 const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
