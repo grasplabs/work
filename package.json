@@ -42,6 +42,7 @@
     "release:upload": "node scripts/release/upload-release.ts",
     "release:download": "node scripts/release/download-release.ts",
     "release:startup": "node scripts/release/startup-time.ts",
+    "release:startup-size": "node scripts/release/startup-size.ts",
     "release:model-files": "node scripts/release/upload-model-files.ts",
     "model-files": "node scripts/model-files.ts",
     "package:definition": "node scripts/package-definition.ts",

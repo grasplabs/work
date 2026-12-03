@@ -138,14 +138,16 @@ const readModule = async (
 };
 
 /**
- * Reads a `wrangler deploy --dry-run --outdir` directory, with its source
+ * Reads a Worker's bundle directory (core's split bundle, apps/core/
+ * bundle.ts, or a `wrangler deploy --dry-run --outdir`): every module,
+ * `mainModule` the one the upload names as its entry, with their source
  * maps when `sourceMaps` (the Worker's `upload_source_maps`). Fails on an
  * extension it doesn't know: a bundle shape this pipeline hasn't seen
  * needs a decision, not a guess.
  */
 export const collectModules = async (
   outDir: string,
-  { sourceMaps }: { sourceMaps: boolean }
+  { mainModule, sourceMaps }: { mainModule: string; sourceMaps: boolean }
 ): Promise<{ mainModule: string; modules: CollectedModule[] }> => {
   const names = walkFiles(outDir).filter(
     (name) => !(isDryRunExtra(name) || (!sourceMaps && name.endsWith(".map")))
@@ -163,14 +165,12 @@ export const collectModules = async (
       return await readModule(outDir, name, MODULE_TYPES[extension]);
     }
   );
-  const esm = modules.filter((module) => module.type === "esm");
-  const [main] = esm;
-  if (main === undefined || esm.length > 1) {
-    throw new Error(
-      `Expected one ES module in ${outDir}, found: ${esm.map((module) => module.name).join(", ") || "none"}`
-    );
+  if (
+    !modules.some(({ name, type }) => name === mainModule && type === "esm")
+  ) {
+    throw new Error(`Expected the ES module ${mainModule} in ${outDir}`);
   }
-  return { mainModule: main.name, modules };
+  return { mainModule, modules };
 };
 
 /** A D1 migrations directory's SQL files, in the order Wrangler applies them. */

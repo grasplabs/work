@@ -993,6 +993,11 @@ jobs:
       # a slow runner there would hold the release back.
       - if: github.event_name != 'push'
         run: vp run release:startup release-out
+      # And the JavaScript core imports as it starts, by its size against
+      # its budget (scripts/release/startup-size.ts): what Cloudflare
+      # compiles and runs at startup, the same figure on every runner.
+      - if: github.event_name != 'push'
+        run: vp run release:startup-size release-out
       # The build above regenerates the frontend's route tree, which must be
       # committed (generated, above, checks the other generated files
       # without building; admin-build, below, checks the admin's).

@@ -1,6 +1,7 @@
 /**
- * Builds an immutable release: core and connect bundled exactly as
- * `wrangler deploy` would upload them (a dry run into a directory), the
+ * Builds an immutable release: core bundled into modules as it uploads
+ * them (apps/core/bundle.ts), connect exactly as `wrangler deploy` would
+ * upload it (a dry run into a directory), the
  * frontend's static files, every D1 migration, and the manifest that
  * describes it all. Nothing is uploaded or deployed.
  *
@@ -29,6 +30,7 @@ import { modelFilesOf, shippedModel } from "@grasp-os/embed/model-files";
 import { MAX_RELEASE_COMMITS, shortSubject } from "@grasp-os/shared/release";
 import { z } from "zod";
 
+import { bundleCore, mainModule } from "../../apps/core/bundle.ts";
 import { parseJsonc } from "../wrangler-config-rules.ts";
 import { collectAssets, collectModules, collectSqlFiles } from "./hash-lib.ts";
 import type { CollectedFile } from "./hash-lib.ts";
@@ -169,16 +171,23 @@ const buildWorker = async (
   // Each app's own build step.
   await runBeside(app, "vp", ["run", "build"], dir);
   const outDir = path.join(bundleDir, app);
-  await runBeside(
-    app,
-    "wrangler",
-    ["deploy", "--dry-run", "--outdir", outDir],
-    dir
-  );
+  if (app === "core") {
+    // Split into modules, which Wrangler doesn't bundle (apps/core/bundle.ts).
+    console.info(`[${app}] bundling into modules`);
+    await bundleCore(outDir);
+  } else {
+    await runBeside(
+      app,
+      "wrangler",
+      ["deploy", "--dry-run", "--outdir", outDir],
+      dir
+    );
+  }
   return {
     key: app,
     config,
     ...(await collectModules(outDir, {
+      mainModule,
       sourceMaps: config.upload_source_maps,
     })),
     d1Migrations: Object.fromEntries(

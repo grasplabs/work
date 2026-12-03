@@ -31,9 +31,9 @@ describe("release hashing", () => {
   it("fails on a bundled file it has no module type for", async () => {
     writeFileSync(path.join(dir, "index.js"), "export default {};\n");
     writeFileSync(path.join(dir, "mystery.dat"), "?");
-    await expect(collectModules(dir, { sourceMaps: true })).rejects.toThrow(
-      /mystery\.dat/u
-    );
+    await expect(
+      collectModules(dir, { mainModule: "index.js", sourceMaps: true })
+    ).rejects.toThrow(/mystery\.dat/u);
   });
 
   it("ships a source map without the sources it embeds, unless it's off", async () => {
@@ -47,7 +47,10 @@ describe("release hashing", () => {
     };
     writeFileSync(path.join(dir, "index.js.map"), JSON.stringify(map));
 
-    const { modules } = await collectModules(dir, { sourceMaps: true });
+    const { modules } = await collectModules(dir, {
+      mainModule: "index.js",
+      sourceMaps: true,
+    });
     const shipped = modules.find(({ name }) => name === "index.js.map");
     expect(shipped?.type).toBe("sourcemap");
     const { sourcesContent: _sources, ...mappings } = map;
@@ -56,16 +59,53 @@ describe("release hashing", () => {
     );
     expect(shipped?.size).toBe(shipped?.bytes.length);
 
-    const without = await collectModules(dir, { sourceMaps: false });
+    const without = await collectModules(dir, {
+      mainModule: "index.js",
+      sourceMaps: false,
+    });
     expect(without.modules.map(({ name }) => name)).toStrictEqual(["index.js"]);
   });
 
-  it("fails without exactly one ES module", async () => {
-    writeFileSync(path.join(dir, "a.js"), "export default {};\n");
-    writeFileSync(path.join(dir, "b.js"), "export default {};\n");
-    await expect(collectModules(dir, { sourceMaps: true })).rejects.toThrow(
-      /a\.js, b\.js/u
+  it("carries every module of a split bundle, its entry the one named, and fails without that one", async () => {
+    writeFileSync(
+      path.join(dir, "index.js"),
+      'export default { fetch: async () => (await import("./chunk-B.js")).answer() };\n'
     );
+    writeFileSync(
+      path.join(dir, "chunk-B.js"),
+      'import { shared } from "./chunk-A.js";\nexport const answer = () => new Response(shared);\n'
+    );
+    writeFileSync(path.join(dir, "chunk-A.js"), 'export const shared = "a";\n');
+    writeFileSync(
+      path.join(dir, "chunk-A.js.map"),
+      JSON.stringify({
+        version: 3,
+        sources: [],
+        sourcesContent: [],
+        names: [],
+        mappings: "",
+      })
+    );
+
+    const split = await collectModules(dir, {
+      mainModule: "index.js",
+      sourceMaps: true,
+    });
+    expect({
+      mainModule: split.mainModule,
+      modules: split.modules.map(({ name, type }) => [name, type]),
+    }).toStrictEqual({
+      mainModule: "index.js",
+      modules: [
+        ["chunk-A.js", "esm"],
+        ["chunk-A.js.map", "sourcemap"],
+        ["chunk-B.js", "esm"],
+        ["index.js", "esm"],
+      ],
+    });
+    await expect(
+      collectModules(dir, { mainModule: "main.js", sourceMaps: true })
+    ).rejects.toThrow(/main\.js/u);
   });
 
   it("refuses asset files that Wrangler reads as configuration", async () => {
