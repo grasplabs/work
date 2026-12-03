@@ -8,8 +8,9 @@
 # job's 39 s setup (October 2026). A lockfile the cache hasn't seen installs
 # from the pnpm store's cache as before, and checks its policies.
 #
-# The store is cached here, not by setup-vp's `cache`, so it is saved with
-# node_modules, by the same install. setup-vp saved it after the job, and
+# The store is cached here, not by setup-vp's `cache` (setup-vp, which this
+# action used before, cached it), so it is saved with node_modules, by the
+# same install. setup-vp saved it after the job, and
 # only when the job passed, from whatever store the job had: a job that
 # failed after saving node_modules left them without their store, and the
 # next run, restoring those, saved an older lockfile's store (its fallback)
@@ -62,11 +63,37 @@ runs:
       with:
         node-version-file: .node-version
         package-manager-cache: false
-    - uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
-      with:
-        node-manager: false
-        cache: false
-        run-install: false
+    # Vite+ by its own installer, as setup-vp runs it, each try bounded: it
+    # takes 2 to 6 s, but on 3 December 2026 it went quiet for 2.5 to 9.5
+    # minutes in 11 jobs of 60 runs (its downloads have no timeout, so
+    # setup-vp's retry never came), and two of them ran into their job's
+    # 10 minutes and were cancelled. A try past a minute is ended and made
+    # again, three at most. The version is the catalog's (pnpm-workspace.yaml);
+    # Node.js stays the one installed above (`vp env off node`).
+    - shell: bash
+      run: |
+        version=$(sed -n 's/^  vite-plus: \([0-9][^ ]*\)$/\1/p' pnpm-workspace.yaml)
+        if [ -z "$version" ]; then
+          echo "::error::No vite-plus version in pnpm-workspace.yaml's catalog."
+          exit 1
+        fi
+        installer="$RUNNER_TEMP/vite-plus-install.sh"
+        bin="$RUNNER_TEMP/vite-plus-bin"
+        for try in 1 2 3; do
+          if curl -fsSL --connect-timeout 5 --max-time 15 "https://raw.githubusercontent.com/voidzero-dev/vite-plus/v$version/packages/cli/install.sh" -o "$installer" &&
+            VP_VERSION="$version" INSTALLER="$installer" BIN="$bin" timeout 60 bash -c 'set -eo pipefail; source "$INSTALLER"; echo "${SHIM_DIR:-${INSTALL_DIR:-${VP_HOME:-$HOME/.vite-plus}}/bin}" > "$BIN"'; then
+            break
+          fi
+          if [ "$try" = 3 ]; then
+            echo "::error::Vite+ $version didn't install in three tries of a minute each."
+            exit 1
+          fi
+          echo "::warning::Vite+ $version didn't install within a minute (try $try of 3); trying again."
+        done
+        dir=$(cat "$bin")
+        echo "$dir" >> "$GITHUB_PATH"
+        "$dir/vp" env off node
+        "$dir/vp" --version
     # node_modules are keyed by what the install reads, not by whole
     # package.json files: hashing those, a pull request that only edited a
     # script missed the cache and installed again, 6 of 10 merge-queue runs
