@@ -1,6 +1,8 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import Gateway from "../src/connect.ts";
+import { standInPage } from "./connect-stand-in.ts";
 
 // The connect gateway's threat model (GRA-1217), tried here against a
 // stand-in for the clients' dispatch namespace: no dispatch namespace runs
@@ -11,6 +13,10 @@ import Gateway from "../src/connect.ts";
 //    connect's, reaches anything.
 // 3. An error names a script, the props or the namespace.
 // 4. A name that isn't one of connect's methods is forwarded.
+// 5. An answer of connect's holds the call it came from open: handed on as
+//    it is, its disposer reaches core as a stub of the gateway's, and the
+//    gateway's call stays open until core lets go of it, which core's
+//    clock never does (its object then never sleeps).
 
 const own = "grasp-abcdefgh23-connect";
 const other = "grasp-ijklmnop45-connect";
@@ -77,8 +83,23 @@ const clients = {
         },
 };
 
+/**
+ * The clients' namespace with the connect stand-in Worker behind each
+ * client connect (vite.config.ts): the gateway's calls to it are real RPC.
+ */
+const overRpc = {
+  get: (script: string) => {
+    if (script !== own) {
+      throw new Error(`Worker not found: ${script}`);
+    }
+    // SAFETY: vite.config.ts binds the connect stand-in Worker as CONNECT_STAND_IN.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    return Reflect.get(env, "CONNECT_STAND_IN") as Fetcher;
+  },
+};
+
 /** The gateway as a binding with `props` gives it to a core. */
-const gatewayFor = (props: unknown): object => {
+const gatewayFor = (props: unknown, namespace: object = clients): object => {
   const context = {
     props,
     waitUntil: () => {},
@@ -86,7 +107,7 @@ const gatewayFor = (props: unknown): object => {
   };
   const made: unknown = Reflect.construct(Gateway, [
     context,
-    { CLIENTS: clients },
+    { CLIENTS: namespace },
   ]);
   if (typeof made !== "object" || made === null) {
     throw new Error("expected the gateway");
@@ -105,6 +126,22 @@ const call = async (
     throw new TypeError(`The gateway has no ${method}`);
   }
   return await Reflect.apply(found, gateway, args);
+};
+
+/**
+ * Where `value` holds a function, by path, its symbol keys too: what would
+ * cross to core as a stub of the gateway's, holding its call open.
+ */
+const functionsIn = (value: unknown, path = "answer"): string[] => {
+  if (typeof value === "function") {
+    return [path];
+  }
+  if (typeof value !== "object" || value === null || value instanceof Date) {
+    return [];
+  }
+  return Reflect.ownKeys(value).flatMap((key) =>
+    functionsIn(Reflect.get(value, key), `${path}.${String(key)}`)
+  );
 };
 
 const failure = async (work: () => Promise<unknown>): Promise<string> => {
@@ -174,6 +211,56 @@ describe("the connect gateway", () => {
       kind: thrown instanceof TypeError,
       message: thrown instanceof Error ? thrown.message : undefined,
     }).toStrictEqual({ kind: true, message: "connect's own" });
+  });
+
+  it("hands core connect's answers as data alone, holding nothing of the call they came from", async () => {
+    const gateway = gatewayFor({ script: own }, overRpc);
+
+    const page = await call(gateway, "page");
+    const list = await call(gateway, "list");
+    const count = await call(gateway, "count");
+    const nothing = await call(gateway, "nothing");
+    const response = await call(gateway, "channelFetch");
+    const body = response instanceof Response ? await response.text() : null;
+
+    expect({
+      page,
+      list,
+      count,
+      nothing,
+      body,
+      held: [...functionsIn(page), ...functionsIn(list)],
+    }).toStrictEqual({
+      page: { ...standInPage, at: new Date(standInPage.at) },
+      list: [standInPage.sources[0], standInPage.sources[0]],
+      count: 2,
+      nothing: undefined,
+      body: "connect's body",
+      held: [],
+    });
+  });
+
+  it("lets go of connect's answer as it hands it on", async () => {
+    let released = 0;
+    const answering = {
+      get: () => ({
+        name: async () =>
+          await Promise.resolve({
+            value: 1,
+            // As the runtime adds to every object an RPC returns.
+            [Symbol.dispose]: () => {
+              released += 1;
+            },
+          }),
+      }),
+    };
+    const handed = await call(gatewayFor({ script: own }, answering), "name");
+
+    expect({ handed, held: functionsIn(handed), released }).toStrictEqual({
+      handed: { value: 1 },
+      held: [],
+      released: 1,
+    });
   });
 
   it("forwards no name that isn't one of connect's methods", async () => {
