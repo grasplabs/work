@@ -378,7 +378,7 @@ const deliver = async (
     db
       .insert(notifications)
       .select(
-        sql`SELECT ${id}, ${userId}, 'app_message', ${send.app}, NULL, NULL, ${now}, ${now}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ${title}, ${body ?? null} WHERE ${activeMember(userId)} AND ${limit}`
+        sql`SELECT ${id}, ${userId}, 'app_message', ${send.app}, NULL, NULL, ${now}, ${now}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ${title}, ${body ?? null} WHERE ${activeMember(env, userId)} AND ${limit}`
       )
       .onConflictDoNothing({ target: notifications.id })
   );
@@ -539,7 +539,7 @@ export const dispatchAppNotifyIntent = async (
     // The person it acts for, the release and an agent's permission, now.
     await requireNotRevoked(env, intent.app, intent.appVersion);
     // A member or a guest, as the call that staged it was let in.
-    const person = await appUserOf(env.DB, intent.principal);
+    const person = await appUserOf(env, intent.principal);
     if (person === undefined) {
       throw appErrors.create("app.not_found");
     }

@@ -440,7 +440,7 @@ export interface AppRelease {
 
 /**
  * An App's sealed releases (`apps.releases`): for the organization's own
- * admins, never Grasp staff, as is each call below.
+ * admins, as is each call below.
  */
 export interface AppReleasesApi {
   /**
@@ -627,7 +627,7 @@ export interface AppBlueprintsApi {
  * it, as core decides it for every call they make: a `builder` changes
  * it, a `user` works in it. A page offers changes only to its builders;
  * core refuses anyone else all the same. Grasp staff are builders of every
- * App here, as admins are, yet their sessions change none.
+ * App here, as admins are.
  */
 export interface ViewedApp extends App {
   role: MemberRole;
@@ -648,7 +648,7 @@ export interface AppsApi {
   /**
    * The App's definition package: its current sealed release and the
    * workflow versions it binds, as portable source without secrets. For
-   * its builders, never Grasp staff; audited.
+   * its builders; audited.
    */
   definition: (app: string) => Promise<DefinitionPackage>;
   /**
@@ -684,7 +684,7 @@ export interface AppsApi {
   archive: (app: string) => Promise<App>;
   /**
    * Resets every record of an App for good, for the organization's
-   * admins, never Grasp staff nor builders, confirmed by the App's `name`
+   * admins, never builders, confirmed by the App's `name`
    * as it is now (`app.reset_name_mismatch`). Its current version's
    * schema is applied to the empty store in the same transaction.
    * Audited as `store.reset`, with how many records each table held.
@@ -697,15 +697,14 @@ export interface AppsApi {
   restore: (app: string) => Promise<App>;
   /**
    * Changes the App's settings (`AppChanges`), for its builders; audited
-   * as `app.updated`. Naming who answers for it or whom it is made for is
-   * not for Grasp staff: that is the client's decision. Refused with
+   * as `app.updated`. Refused with
    * `app.conflict` when someone changed the same settings since they were
    * read.
    */
   update: (app: string, changes: AppChanges) => Promise<App>;
   /**
-   * Removes an archived App, for its owner or an admin of the organization,
-   * never Grasp staff; audited as `app.removed`. Refused with
+   * Removes an archived App, for its owner or an admin of the organization;
+   * audited as `app.removed`. Refused with
    * `app.remove_unarchived` until it is archived, and `app.stops_pending`
    * while runs it started are still being stopped. Its stores and their
    * records, and the workflows it doesn't own, stay; its grants, members
@@ -716,7 +715,7 @@ export interface AppsApi {
    * Who may answer for the App now, by ID and name (no email): each current
    * member of the organization core would accept as `responsible`, those
    * it is shared with through a team too. For whoever may name them: its
-   * builders, never Grasp staff.
+   * builders.
    */
   answerers: (app: string) => Promise<AppAnswerer[]>;
   /**

@@ -40,8 +40,6 @@ export interface DraftKind {
   /**
    * The subject `input` names, whose draft `by` may write now: its ID, or
    * refused (an archived App, a deleted workflow, no role to build it).
-   * Grasp staff never reach it: their sessions are refused before
-   * (session-check.ts, `fullAccess`).
    */
   editable: (env: Env, by: Acting, input: unknown) => Promise<string>;
   /** The version live now; null for none. */

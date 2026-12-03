@@ -86,7 +86,7 @@ export type InstructionContext = z.input<typeof instructionContextSchema>;
 
 /** The member `userId`, from core's records: refused once they no longer are one. */
 const memberNamed = async (env: Env, userId: string): Promise<Member> => {
-  const member = await memberOf(env.DB, userId);
+  const member = await memberOf(env, userId);
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
@@ -211,7 +211,6 @@ const identitySchema = z.strictObject({
   role: roleSchema,
   teams: z.array(z.strictObject({ id: z.string(), name: z.string() })),
   staff: z.boolean(),
-  onboardingOnly: z.literal(true).optional(),
   expiresAt: z.string(),
 }) satisfies z.ZodType<Identity>;
 

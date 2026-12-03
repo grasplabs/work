@@ -345,7 +345,7 @@ export const mayTakeTurn = async (
   env: Env,
   personId: string
 ): Promise<Role> => {
-  const role = await memberRole(env.DB, personId);
+  const role = await memberRole(env, personId);
   if (role === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }

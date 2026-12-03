@@ -63,15 +63,18 @@ const command = async (
   await response.body?.cancel();
 };
 
-/** Answers the bridged request `id`, which asked at `path`, with `reply`. */
-const answerWith = async (
+/**
+ * Answers the bridged request `id`, which asked at `path`, with `reply`:
+ * whether that was an answer, rather than a refusal or none.
+ */
+const answerOrNot = async (
   id: string,
   path: string,
   reply: ProviderReply
-): Promise<void> => {
+): Promise<boolean> => {
   if ("hang" in reply) {
     // No answer: the request waits until its caller goes away.
-    return;
+    return false;
   }
   if ("status" in reply) {
     // As Anthropic words it; pi quotes OpenAI's inner `error` the same way.
@@ -88,12 +91,12 @@ const answerWith = async (
         },
       },
     ]);
-    return;
+    return false;
   }
   const events = eventsFor(path, reply);
   if (events === undefined) {
     await command(id, [{ status: 404, body: { error: "No such route" } }]);
-    return;
+    return false;
   }
   const decoder = new TextDecoder();
   let pending: BridgeCommand[] = [{ open: {} }];
@@ -122,6 +125,7 @@ const answerWith = async (
   pending.push(...(text === "" ? [] : [{ write: text }]), { end: true });
   text = "";
   await flush();
+  return true;
 };
 
 /** What a look at the bridge finds: new requests, and those gone. */
@@ -144,6 +148,12 @@ const pollMs = 10;
 
 /** The bridges still looking, stopped when the next starts or the file ends. */
 const running = new Set<() => void>();
+
+/** The provider started last (`answeringProvider`): the one answering now, if any. */
+let latest: FakeProvider | undefined;
+
+/** The provider started last, which answers until another starts. */
+export const latestProvider = (): FakeProvider | undefined => latest;
 
 /**
  * Stops every bridge still looking: when a provider starts
@@ -346,6 +356,13 @@ export interface FakeProvider {
   titleReplies: ProviderReply[];
   /** Every request for a chat's title that reached it, oldest first. */
   titles: SentRequest[];
+  /**
+   * The requests it answered in full, rather than refused, by the ID the
+   * gateway sent each under (`x-request-id`; none where a request came
+   * without one): the gateway records each as the usage row of that ID, in
+   * the background after the answer (model-usage.ts, `answersRecorded`).
+   */
+  answered: () => readonly (string | undefined)[];
 }
 
 /**
@@ -408,6 +425,17 @@ export const answeringProvider = async (
     state.stopped = true;
   };
   running.add(stop);
+  const answered: (string | undefined)[] = [];
+  const answerWith = async (
+    taken: BridgedRequest,
+    reply: ProviderReply
+  ): Promise<void> => {
+    if (await answerOrNot(taken.id, taken.path, reply)) {
+      answered.push(
+        new Headers(taken.headers).get("x-request-id") ?? undefined
+      );
+    }
+  };
   const answer = async (taken: BridgedRequest): Promise<void> => {
     let body: unknown = undefined;
     try {
@@ -421,8 +449,7 @@ export const answeringProvider = async (
       stephenRequestCalls.push(body);
       const judging = (JSON.stringify(body) ?? "").includes(judgeOpening);
       await answerWith(
-        taken.id,
-        taken.path,
+        taken,
         judging
           ? (stephenJudgeReplies.shift() ?? answeredIt)
           : (stephenRequestReplies.shift() ?? sortsNothing)
@@ -433,7 +460,7 @@ export const answeringProvider = async (
       arrangementCalls.push(body);
       const queued = arrangementReplies.shift() ?? arrangesNothing;
       const reply = typeof queued === "function" ? await queued() : queued;
-      await answerWith(taken.id, taken.path, reply);
+      await answerWith(taken, reply);
       return;
     }
     const controller = new AbortController();
@@ -449,11 +476,7 @@ export const answeringProvider = async (
         body,
         signal: controller.signal,
       });
-      await answerWith(
-        taken.id,
-        taken.path,
-        analysisReplies.shift() ?? nothingToLookUp
-      );
+      await answerWith(taken, analysisReplies.shift() ?? nothingToLookUp);
       return;
     }
     // A new chat's title too, as it is asked for beside the turn.
@@ -464,7 +487,7 @@ export const answeringProvider = async (
         body,
         signal: controller.signal,
       });
-      await answerWith(taken.id, taken.path, titleReplies.shift() ?? noTitle);
+      await answerWith(taken, titleReplies.shift() ?? noTitle);
       return;
     }
     requests.push({
@@ -479,8 +502,7 @@ export const answeringProvider = async (
     }
     // None left: refused, as a provider that failed (the call fails).
     await answerWith(
-      taken.id,
-      taken.path,
+      taken,
       reply ?? {
         status: 500,
         body: { error: "The fake provider has no reply left" },
@@ -524,7 +546,7 @@ export const answeringProvider = async (
   for (const each of [key, ...platformKeys]) {
     void look(each);
   }
-  return {
+  latest = {
     key,
     models,
     requests,
@@ -532,7 +554,9 @@ export const answeringProvider = async (
     analyses,
     titleReplies,
     titles,
+    answered: () => [...answered],
   };
+  return latest;
 };
 
 /**

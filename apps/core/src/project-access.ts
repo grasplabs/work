@@ -158,13 +158,13 @@ export const requireProjectRole = async (
  * (project-sql.ts) wrote nothing.
  */
 export const requireStillBuilt = async (
-  env: Pick<Env, "DB">,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   id: string,
   by: string
 ): Promise<void> => {
   const row = await drizzle(env.DB).get<{ there: number; builds: number }>(
     sql`SELECT EXISTS (SELECT 1 FROM ${projects} WHERE ${projects.id} = ${id}) AS there,
-      ${projectBuiltBySql(id, by)} AS builds`
+      ${projectBuiltBySql(env, id, by)} AS builds`
   );
   if (row.there === 0) {
     throw projectErrors.create("project.not_found");
@@ -251,7 +251,7 @@ export const namedProjectsFor = async (
  * its owner, the people in it, and everyone in a team in it, while they
  * are members of the organization.
  */
-const peopleInProjectSql = (id: string): SQL =>
+const peopleInProjectSql = (env: Pick<Env, "SIGN_IN">, id: string): SQL =>
   sql`(SELECT person FROM (
       SELECT ${projects.ownerId} AS person FROM ${projects} WHERE ${projects.id} = ${id}
       UNION SELECT ${projectMembers.memberId} FROM ${projectMembers}
@@ -260,26 +260,26 @@ const peopleInProjectSql = (id: string): SQL =>
         JOIN ${projectMembers} ON ${projectMembers.memberType} = 'team'
           AND ${projectMembers.memberId} = ${teamMembers.teamId}
         WHERE ${projectMembers.projectId} = ${id}
-    ) WHERE ${activeMember(sql.raw("person"))})`;
+    ) WHERE ${activeMember(env, sql.raw("person"))})`;
 
 /** The people in project `id` now, by user ID: whom a share with it reaches. */
 export const peopleInProject = async (
-  env: Pick<Env, "DB">,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   id: string
 ): Promise<string[]> => {
   const rows = await drizzle(env.DB).all<{ person: string }>(
-    sql`SELECT person FROM ${peopleInProjectSql(id)}`
+    sql`SELECT person FROM ${peopleInProjectSql(env, id)}`
   );
   return rows.map(({ person }) => person).toSorted();
 };
 
 /** How many people a share with project `id` reaches now (`peopleInProject`), counted in SQL. */
 export const peopleInProjectCount = async (
-  env: Pick<Env, "DB">,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   id: string
 ): Promise<number> => {
   const row = await drizzle(env.DB).get<{ count: number }>(
-    sql`SELECT count(*) AS count FROM ${peopleInProjectSql(id)}`
+    sql`SELECT count(*) AS count FROM ${peopleInProjectSql(env, id)}`
   );
   return row.count;
 };

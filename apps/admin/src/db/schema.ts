@@ -234,14 +234,18 @@ export const clients = sqliteTable(
      * and core the bot's id from it; null for a client without a bot.
      */
     teamsBot: text("teams_bot"),
-    /**
-     * Grasp's staff window, while staff opened one: JSON
-     * (`staffWindowSchema`, src/deploy/core-config.ts), when it opened,
-     * until when, and its scope. Every deploy makes core's `SIGN_IN.staff`
-     * from it, which the kickoff and staff's commands need; null while
-     * none is open.
-     */
-    staffWindow: text("staff_window"),
+    // `staff_window`, the staff window that is gone (Grasp's staff access
+    // is the organization's own setting, core's src/staff-access.ts), is
+    // still in the table but no longer declared here, so no statement of
+    // this admin names it (Drizzle's select and insert name every declared
+    // column): the admin before reads it during the rollout. Follow-up:
+    // drop onboarding_gate.staff_ended_at and clients.staff_window once
+    // every organisation runs the staff-access-switch release, in a
+    // hand-written migration: the snapshots already lack both, so
+    // `db:generate` won't produce the drop. Until then, no migration may
+    // rebuild this table (or `onboarding_gate`): a generated rebuild copies
+    // only the declared columns and would drop the column silently, under
+    // the code that still reads it.
     /**
      * When staff last changed what a deploy sets on its core: its sign-in
      * or a setting (src/clients/settings.ts). A rollout deploys a client
@@ -658,8 +662,8 @@ export const clientProvisions = sqliteTable("client_provisions", {
    * What its steps observed, to resume without repeating them: JSON
    * (`progressSchema`, src/hosting/operation.ts): each Worker's upload
    * fingerprint, its delivered secrets' fingerprint, the core origin its
-   * probe passed at, and its sending domain's zone. Fingerprints are keyed hashes: they tell nothing
-   * of a secret.
+   * probe passed at. Fingerprints are keyed hashes: they tell nothing of a
+   * secret.
    */
   progress: text(),
   /** The runner it was started for, then the one that last recorded a step: a run (src/runners.ts). */

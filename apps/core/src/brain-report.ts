@@ -68,8 +68,9 @@ import { brainErasureStateOf } from "./person-erasure.ts";
 //   answer is the state and, once erased, when: what was never erased
 //   answers as what never existed (the store reads its ledger alone).
 //
-// Not gated by the company's staff window, unlike the snapshot: the
-// report names nobody, and it is how Grasp runs the platform it operates.
+// Not gated by the company's staff access switch (staff-access.ts),
+// unlike the snapshot: the report names nobody, and it is how Grasp runs
+// the platform it operates.
 
 /** What a refused signed request answers: 401 when unsigned or signed otherwise, else 403. */
 const refused = (reason: ConsoleRefusal, requestId: string): Response => {

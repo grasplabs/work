@@ -1402,6 +1402,63 @@ describe("a turn a restart cuts off", () => {
     }
   );
 
+  it("reads its history and goes on with its turn when both start in the same moment after a restart, at every turn of the event loop between them", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const asking = await chatOf(userId);
+    // Gaps of 0 to 30 microtasks: wide enough that a few more awaits on
+    // either side, as code changes, leave the race inside them.
+    const gaps = 31;
+    // Every request held: the turn stays under way through each restart.
+    const held = Array.from({ length: gaps + 2 }, () =>
+      pausedReply(says("Still looking."), 0)
+    );
+    await fakeProviderFor([model], ...held.map(({ reply }) => reply));
+    const { session, request } = sessionOf(asking, userId);
+    try {
+      void session()
+        .run(request("turn-a", "Answer?"))
+        .catch(() => "cut short");
+      await vi.waitFor(
+        async () => {
+          await expect(activeTurnIn(session())).resolves.toBeDefined();
+        },
+        { timeout: 10_000 }
+      );
+      const read: string[] = [];
+      // A page's read and its follow, which goes on with the turn, the
+      // second started as many microtasks after the first as `gap` says:
+      // a read that took a viewer beside pi's open in its block waited
+      // with it until the block reset the object.
+      for (let gap = 0; gap < gaps; gap += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one restart at a time
+        await restart(session());
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const outcome = await runInDurableObject(
+          session(),
+          async (instance) => {
+            const conversation: unknown = Reflect.get(instance, "conversation");
+            if (!(conversation instanceof AgentConversation)) {
+              throw new TypeError("No conversation in the chat's object");
+            }
+            const reading = instance.history(userId, Number.MAX_SAFE_INTEGER);
+            for (let tick = 0; tick < gap; tick += 1) {
+              // oxlint-disable-next-line no-await-in-loop -- a microtask at a time
+              await Promise.resolve();
+            }
+            conversation.resumeUnderWay();
+            return await reading.then(() => "read", String);
+          }
+        );
+        read.push(outcome);
+      }
+      expect(read).toStrictEqual(Array.from({ length: gaps }, () => "read"));
+    } finally {
+      for (const { release } of held) {
+        release();
+      }
+    }
+  });
+
   it("ends a code step a restart cut off as failed, never runs it again, and asks the model on", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId);

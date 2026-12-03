@@ -9,7 +9,7 @@ import type {
   ListedConnection,
   ToolkitKeyField,
 } from "@grasp-os/shared/connect";
-import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -88,9 +88,9 @@ export const goTo = (started: { url: string } | undefined): void => {
 };
 
 /**
- * Whether this person can start connecting `integration`: never Grasp
- * staff, never an entry that isn't offered (core refuses admins too), never
- * one that needs the organization's own sign-in app (connect refuses it);
+ * Whether this person can start connecting `integration`: never an entry
+ * that isn't offered (core refuses admins too), never one that needs the
+ * organization's own sign-in app (connect refuses it);
  * a native suite's (`suite`) or a connector made from a URL for anyone, a
  * Composio toolkit and a connector reached through the company network for
  * admins (connect takes only a shared connection there, which only admins
@@ -100,7 +100,7 @@ export const canConnect = (
   integration: Integration,
   identity: Identity
 ): boolean => {
-  if (identity.staff || !integration.offered || integration.auth === "own") {
+  if (!integration.offered || integration.auth === "own") {
     return false;
   }
   if (integration.companyNetwork !== undefined) {
@@ -116,13 +116,13 @@ export const canConnect = (
 export const waitsForAdmin = (
   integration: Integration,
   identity: Identity
-): boolean => !canConnect(integration, identity) && !isMemberAdmin(identity);
+): boolean => !canConnect(integration, identity) && !isAdmin(identity.role);
 
 /** Whether this person can sign in again to `connection`, as core decides it. */
 export const canReconnect = (
   connection: ListedConnection,
   offered: boolean,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): boolean => canSignInAgain(connection, offered, identity);
 
 /**
@@ -133,7 +133,7 @@ export const canReconnect = (
  */
 export const signInAgainTarget = (
   integration: Integration,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): ListedConnection | undefined =>
   integration.connections.find(
     (connection) =>
@@ -449,7 +449,8 @@ const KeyEntry = ({
  * Signing in to a native provider or a connector made from a URL: who uses
  * it (an admin chooses), then signing in, or typing the key a connector's
  * server takes. A connector reached through the company network is shared
- * only, so there is nothing to choose.
+ * only, and so is whatever Grasp's staff connect, so there is nothing to
+ * choose.
  */
 const NativeConnect = ({
   integration,
@@ -466,8 +467,11 @@ const NativeConnect = ({
   const { attempt, begin, busy, failure, support } = useSignInStart();
   const { t } = useLingui();
   const address = integration.companyNetwork;
+  // Grasp's staff make no connection of their own (connect refuses it):
+  // only one for the company, with nothing to choose.
+  const mayOwn = address === undefined && !identity.staff;
   const [scope, setScope] = useState<ConnectionScope>(
-    again?.scope ?? (address === undefined ? "personal" : "shared")
+    again?.scope ?? (mayOwn ? "personal" : "shared")
   );
   const [key, setKey] = useState("");
   const withKey = integration.auth === "key";
@@ -545,9 +549,7 @@ const NativeConnect = ({
       }
       trust={<TrustLine words={trust()} />}
     >
-      {again === undefined &&
-      address === undefined &&
-      isAdmin(identity.role) ? (
+      {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeChoice onScope={setScope} scope={scope} />
       ) : null}
       {withKey ? (

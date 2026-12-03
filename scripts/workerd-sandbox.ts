@@ -10,7 +10,11 @@
  * comes from outside: this supervisor serves the sandbox host
  * (apps/core/src/on-prem/sandbox-host.ts) in a pool of workerd processes
  * and hands each call to an idle one, one call per process, so a kill ends
- * only that call. Threat model, and how each is closed:
+ * only that call. Core's own platform programs (the compiler, the type
+ * checker, Ultracite: `programHeader`) are the one exception, as hosted
+ * keeps them warm: a process that ran a program's call as asked is kept,
+ * holding it loaded, for that program's next call alone, one at a time.
+ * Threat model, and how each is closed:
  *
  * - A call never returns (a busy loop). At its deadline the supervisor
  *   answers for the App's code ("ran past its time"), kills the process's
@@ -42,6 +46,22 @@
  * - Starting workerd fails (missing, not executable, out of processes or
  *   descriptors). The failure is logged and retried with growing delays;
  *   nothing is killed without the process's own positive ID.
+ * - A program's process carries something of one call into the next, or
+ *   into untrusted code. Only a top-level session of a platform owner may
+ *   name a program (`programHeader`), whose key names the program and its
+ *   code's hash; its process serves that key's calls alone, never App code
+ *   and never another program, which always get a fresh process. A call
+ *   that core didn't say was over (`POST /end/<id>`, sent once it has the
+ *   answer: a stop, a crash, core gone or giving up) takes the process
+ *   with it. It is replaced after `programMaxCalls`, once a call
+ *   left it past `programMaxRssBytes`, or after `programIdleMs` idle; one
+ *   process per key. A kept process holds one of the pool's places until
+ *   it is gone, and an idle one gives it up, oldest first, the moment a
+ *   call needs a place and none is free: calls running and processes kept
+ *   together never pass the pool's places. Between two calls of one key it
+ *   keeps the program's own module state, as a warm isolate on Cloudflare
+ *   does, which keeps nothing of an App's input (apps/core/src/
+ *   platform-sandbox.ts, `programKey`).
  * - The supervisor goes away. Its processes are killed on its exit, and on
  *   SIGTERM or SIGINT when run on its own (`node scripts/workerd-sandbox.ts`).
  *   A SIGKILL can't be caught: the on-prem packaging runs the supervisor
@@ -95,6 +115,7 @@ import {
   sandboxMemoryHeader,
   sandboxOwnerHeader,
   sandboxParentHeader,
+  sandboxProgramHeader,
   sandboxSubOwnerHeader,
   sandboxVerdictHeader,
   sandboxWaitHeader,
@@ -102,6 +123,7 @@ import {
 import {
   checkUsageProbe,
   defaultUsageProbe,
+  processUsage,
   watchUsage,
 } from "./workerd-sandbox-usage.ts";
 import type { UsageProbe } from "./workerd-sandbox-usage.ts";
@@ -122,6 +144,7 @@ const capabilitySource = path.join(
 );
 const quietSource = path.join(repo, "packages/shared/src/quiet-isolate.ts");
 const callLimitsSource = path.join(repo, "apps/core/src/call-limits.ts");
+const headersSource = path.join(repo, "apps/core/src/sandbox-headers.ts");
 /** capnweb, as workerd loads it: one module importing only the runtime's. */
 const capnwebSource = path.join(
   repo,
@@ -146,6 +169,7 @@ export const callIdHeader = sandboxCallIdHeader;
 export const ownerHeader = sandboxOwnerHeader;
 export const subOwnerHeader = sandboxSubOwnerHeader;
 export const parentHeader = sandboxParentHeader;
+export const programHeader = sandboxProgramHeader;
 export const verdictHeader = sandboxVerdictHeader;
 
 /** What the supervisor is told; every field but `workerd` has a default. */
@@ -198,6 +222,19 @@ export interface SandboxSupervisorOptions {
   usageProbe?: UsageProbe;
   /** How long a process may take to start. */
   startupMs?: number;
+  /**
+   * How many calls a program's process serves before it is replaced. This
+   * and the two below hold everywhere at their defaults; tests set them
+   * lower to see each replacement (the command line takes none of them).
+   */
+  programMaxCalls?: number;
+  /**
+   * The resident memory a program's process may keep between calls: past
+   * it once a call ended, the process is replaced, not kept.
+   */
+  programMaxRssBytes?: number;
+  /** How long a program's process is kept with no call before it goes. */
+  programIdleMs?: number;
   /** Where the supervisor says what it did: one JSON line each, by default to stderr. */
   log?: (event: Record<string, unknown>) => void;
 }
@@ -220,6 +257,8 @@ export interface SandboxStats {
   /** Child sessions running, and those waiting for their parent's place. */
   children: number;
   waitingForParents: number;
+  /** Processes holding a platform program loaded, idle between its calls. */
+  programProcesses: number;
 }
 
 /** A running supervisor. */
@@ -278,13 +317,34 @@ const defaults = {
    * Cloudflare's 128 MB isolate holds it to: about 400 MB for one page.
    * The builder's owner holds half the pool by default, so with four
    * processes, builds may hold up to 2 GiB together, beside App code's
-   * 256 MiB each: what GRA-367's cgroup must leave room for.
+   * 256 MiB each: 2.5 GiB. A process kept loaded for a platform program
+   * between its calls, of any release, holds one of the pool's places, at
+   * most `programMaxRssBytes`, until it is gone, and gives it up when a
+   * call needs a place and none is free: running calls and kept processes
+   * together never pass the pool's size, four at most. Kept in the two
+   * places App code would use, two of them hold up to 1 GiB where App code
+   * holds 512 MiB, so at most 3 GiB with four processes (two builds and
+   * two kept; four kept with nothing running hold 2 GiB): what GRA-367's
+   * cgroup must leave room for.
    */
   maxMemoryLimitBytes: 1024 * MIB,
   platformOwners: defaultPlatformOwners,
   memoryPollMs: 100,
   usageProbe: defaultUsageProbe,
   startupMs: 10_000,
+  /**
+   * A program's process is replaced after this many calls, as an isolate
+   * Cloudflare keeps warm is recycled now and then, so nothing a long run
+   * of calls grows (V8's heap, its caches) stays for good.
+   */
+  programMaxCalls: 100,
+  /**
+   * A type check holds about 400 MB at its peak (above): a process that
+   * kept more than this after a call is replaced rather than kept.
+   */
+  programMaxRssBytes: 512 * MIB,
+  /** Kept a few minutes after its last call, then let go. */
+  programIdleMs: 5 * 60_000,
 };
 
 type Settings = typeof defaults & {
@@ -320,6 +380,7 @@ const sandbox :Workerd.Worker = (
     (name = "on-prem/sandbox-capability.ts", esModule = embed "sandbox-capability.js"),
     (name = "on-prem/sandbox-settings.ts", esModule = embed "sandbox-settings.js"),
     (name = "call-limits.ts", esModule = embed "call-limits.js"),
+    (name = "sandbox-headers.ts", esModule = embed "sandbox-headers.js"),
     # workerd resolves a bare specifier beside its importer: capnweb, and
     # the quiet module from @grasp-os/shared (packages/shared/src).
     (name = "on-prem/capnweb", esModule = embed "capnweb.js"),
@@ -360,6 +421,10 @@ const writeSandboxHost = (dir: string): string => {
   writeFileSync(
     path.join(dir, "call-limits.js"),
     stripTypeScriptTypes(readFileSync(callLimitsSource, "utf-8"))
+  );
+  writeFileSync(
+    path.join(dir, "sandbox-headers.js"),
+    stripTypeScriptTypes(readFileSync(headersSource, "utf-8"))
   );
   writeFileSync(path.join(dir, "capnweb.js"), readFileSync(capnwebSource));
   const config = path.join(dir, "sandbox-host.capnp");
@@ -419,6 +484,16 @@ interface HostProcess {
   exited: Promise<void>;
   gone: boolean;
   output: ProcessOutput;
+  /**
+   * The platform program it holds loaded, once a call of one ended well on
+   * it (`programHeader`): from then on it serves that program's calls
+   * alone, never another program's or untrusted code.
+   */
+  program?: string;
+  /** How many calls it served. */
+  calls: number;
+  /** Lets it go once idle too long, while it waits for its program's next call. */
+  idleTimer?: NodeJS.Timeout;
 }
 
 /** Kills `pid`'s whole process group at once; never without a positive ID. */
@@ -775,6 +850,32 @@ const ownerPattern = /^[A-Za-z0-9:_.-]{1,200}$/u;
 const placeOf = (owner: string, subOwner: string): string =>
   `${owner} ${subOwner}`;
 
+/** A platform program's key as core names one (`programHeader`). */
+const programPattern = /^[A-Za-z0-9:_.-]{1,200}$/u;
+
+/**
+ * The program a session names (`programHeader`): undefined for none, null
+ * for one it may not name, as it is no key, or the session is a child or
+ * not a platform owner's.
+ */
+const programOf = (
+  request: IncomingMessage,
+  owner: string,
+  parent: string | undefined,
+  platformOwners: readonly string[]
+): string | undefined | null => {
+  const named = request.headers[programHeader];
+  if (named === undefined) {
+    return undefined;
+  }
+  return typeof named === "string" &&
+    programPattern.test(named) &&
+    parent === undefined &&
+    platformOwners.includes(owner)
+    ? named
+    : null;
+};
+
 /**
  * The sub-owner a session names (`subOwnerHeader`): undefined for none,
  * null for one that is no owner's name.
@@ -850,6 +951,8 @@ class SandboxPool {
    * the pool never holds more than twice `processes` workerd at once.
    */
   #busy = 0;
+  /** Kept processes let go whose places come free once they are gone (`#letGo`). */
+  #dying = 0;
   /** Replacements being started, toward `processes` idle at all times. */
   #pending = 0;
   #inFlight = 0;
@@ -893,6 +996,12 @@ class SandboxPool {
   readonly #maxPerSubOwner: number;
   /** Verdicts on sessions, by call ID, oldest first. */
   readonly #verdicts = new Map<string, Verdict>();
+  /**
+   * The process holding each platform program loaded, idle between its
+   * calls, by the program's key: one each. Never in `#idle`: no other
+   * program's call, and no untrusted code, ever lands on one.
+   */
+  readonly #programs = new Map<string, HostProcess>();
 
   constructor(settings: Settings, dir: string) {
     this.#settings = settings;
@@ -926,6 +1035,7 @@ class SandboxPool {
       ),
       children: this.#children.size,
       waitingForParents: this.#childWaiting.size,
+      programProcesses: this.#programs.size,
     };
   }
 
@@ -970,6 +1080,10 @@ class SandboxPool {
     const live = [...this.#live];
     this.#live.clear();
     this.#idle.length = 0;
+    for (const host of this.#programs.values()) {
+      clearTimeout(host.idleTimer);
+    }
+    this.#programs.clear();
     this.#released.dispatchEvent(new Event("released"));
     // Serving or still starting: every one is killed, and a start under
     // way kills its own once it sees the pool stopping.
@@ -1383,15 +1497,22 @@ class SandboxPool {
     // child is refused, so the pool runs at most twice its size. A parent
     // that isn't running gives nothing.
     const parentOf = request.headers[parentHeader];
-    if (typeof parentOf === "string" && this.#childIds.has(parentOf)) {
-      refuse(400, "A child session can't be a parent.");
-      return;
-    }
-    if (typeof parentOf === "string" && !this.#running.has(parentOf)) {
-      refuse(409, "This session's parent has ended.");
+    const parentRefusal = this.#parentRefusal(parentOf);
+    if (parentRefusal !== undefined) {
+      refuse(...parentRefusal);
       return;
     }
     const parent = typeof parentOf === "string" ? parentOf : undefined;
+    // Core's own program, by its key: a top-level session of a platform
+    // owner only, never App code, which runs on a fresh process each call.
+    const program = programOf(request, owner, parent, settings.platformOwners);
+    if (program === null) {
+      refuse(
+        400,
+        `Only a platform owner's own session may name ${programHeader}.`
+      );
+      return;
+    }
     // A child is tracked under its parent from now, through every wait of
     // its admission (its owner's place, its parent's child place, a
     // process): its parent ending stops it there (`#endChildOf`), and it
@@ -1411,6 +1532,7 @@ class SandboxPool {
         refuse,
         parent,
         orphaned: orphaned.signal,
+        program,
       });
     } finally {
       admissions?.delete(orphaned);
@@ -1418,6 +1540,24 @@ class SandboxPool {
         this.#admissions.delete(parent);
       }
     }
+  }
+
+  /**
+   * Why a session naming `parentOf` as its parent is refused, if it is: a
+   * child can't be a parent, and a parent that isn't running gives nothing.
+   */
+  #parentRefusal(
+    parentOf: string | string[] | undefined
+  ): [number, string] | undefined {
+    if (typeof parentOf !== "string") {
+      return undefined;
+    }
+    if (this.#childIds.has(parentOf)) {
+      return [400, "A child session can't be a parent."];
+    }
+    return this.#running.has(parentOf)
+      ? undefined
+      : [409, "This session's parent has ended."];
   }
 
   /**
@@ -1457,6 +1597,7 @@ class SandboxPool {
       refuse,
       parent,
       orphaned,
+      program,
     }: {
       owner: string;
       callId: string;
@@ -1467,6 +1608,7 @@ class SandboxPool {
       refuse: (status: number, message: string) => void;
       parent: string | undefined;
       orphaned: AbortSignal;
+      program: string | undefined;
     }
   ): Promise<void> {
     const settings = this.#settings;
@@ -1556,6 +1698,7 @@ class SandboxPool {
           letGoOfChild();
           this.#endChildOf(callId);
         },
+        program,
       });
     } finally {
       this.#inFlight -= 1;
@@ -1582,6 +1725,8 @@ class SandboxPool {
       orphaned: AbortSignal | undefined;
       /** Called once the session is over for core. */
       ended: () => void;
+      /** The platform program it runs, by its key, if it is one (`programHeader`). */
+      program: string | undefined;
     }
   ): Promise<void> {
     const {
@@ -1594,6 +1739,7 @@ class SandboxPool {
       reserved,
       orphaned,
       ended,
+      program,
     } = session;
     // Gone: core closed its end, done or giving up.
     const caller = new AbortController();
@@ -1610,7 +1756,8 @@ class SandboxPool {
         AbortSignal.timeout(waitMs),
         ...(orphaned === undefined ? [] : [orphaned]),
       ]),
-      reserved
+      reserved,
+      program
     );
     if (host === undefined) {
       if (orphaned?.aborted === true) {
@@ -1622,7 +1769,7 @@ class SandboxPool {
     }
     if (caller.signal.aborted || orphaned?.aborted === true) {
       this.#busy -= 1;
-      this.#release(host);
+      this.#putBack(host);
       if (orphaned?.aborted === true) {
         refuse(409, "This session's parent has ended.");
       }
@@ -1637,11 +1784,17 @@ class SandboxPool {
     const finished = new AbortController();
     // Set once the session's end is seen, until its verdict is kept.
     let ending = false;
+    // Whether core said the call is over (`POST /end/<id>`), which it says
+    // only once it has the call's answer: the one ending that keeps a
+    // program's process. A close frame, a dropped socket or core's end of
+    // the connection shut says nothing of the call, which may still run.
+    let endedByCore = false;
     this.#running.set(callId, {
       cancel: () => {
         cancelled.abort();
       },
       finish: () => {
+        endedByCore = true;
         finished.abort();
       },
       ending: () => ending || host.gone,
@@ -1654,6 +1807,10 @@ class SandboxPool {
     );
     const upstream = connect(host.socket);
     upstream.on("error", ignore);
+    // How it ended, once it did: a program's process whose call core said
+    // was over, with no bound passed, is kept for the program's next
+    // (`#afterProgramCall`).
+    let endedWell = false;
     try {
       // The upgrade as core sent it, then the bytes both ways.
       let raw = `${request.method} ${request.url} HTTP/1.1\r\n`;
@@ -1694,11 +1851,25 @@ class SandboxPool {
       client.pipe(upstream, { end: false });
       upstream.pipe(client, { end: false });
       // A signal aborted already settles this at once: its event has fired.
-      await Promise.race([
-        closeOf(upstream),
-        abortOf(guard.signal),
-        abortOf(caller.signal),
-        abortOf(finished.signal),
+      // Which ended it: the host closing it, a bound, core's end of the
+      // connection gone or shut, or core's word that the call is over.
+      const endedBy = await Promise.race([
+        (async () => {
+          await closeOf(upstream);
+          return "host" as const;
+        })(),
+        (async () => {
+          await abortOf(guard.signal);
+          return "bound" as const;
+        })(),
+        (async () => {
+          await abortOf(caller.signal);
+          return "caller" as const;
+        })(),
+        (async () => {
+          await abortOf(finished.signal);
+          return endedByCore ? ("ended" as const) : ("caller" as const);
+        })(),
       ]);
       ending = true;
       // Over for core, whatever its process does now: its parent's child
@@ -1714,18 +1885,17 @@ class SandboxPool {
             endsAt
           );
       this.#judge(host, callId, endedAs, { deadlineMs, memoryLimitBytes });
+      endedWell =
+        endedBy === "ended" &&
+        endedAs.kind === "answered" &&
+        !guard.signal.aborted;
     } finally {
       this.#running.delete(callId);
       guard.stop();
       upstream.destroy();
       client.destroy();
       ended();
-      try {
-        await this.#retire(host);
-      } finally {
-        this.#busy -= 1;
-        this.#released.dispatchEvent(new Event("released"));
-      }
+      await this.#afterCall(host, program, endedWell);
     }
   }
 
@@ -2158,6 +2328,7 @@ class SandboxPool {
       exited,
       gone: false,
       output,
+      calls: 0,
     };
     this.#live.add(host);
     this.#settings.log({ event: "sandbox.process_started", pid });
@@ -2170,6 +2341,18 @@ class SandboxPool {
     await host.exited;
     host.gone = true;
     rmSync(host.socket, { force: true });
+    // One that held a program, gone while idle: nothing replaces it, as
+    // the program's next call loads it again on a fresh process.
+    if (this.#dropProgram(host)) {
+      this.#live.delete(host);
+      this.#settings.log({
+        event: "sandbox.process_exited",
+        pid: host.pid,
+        code: host.child.exitCode,
+      });
+      this.#released.dispatchEvent(new Event("released"));
+      return;
+    }
     const at = this.#idle.indexOf(host);
     if (!this.#live.delete(host) || at === -1) {
       // Retired, or busy: its call retires it.
@@ -2193,10 +2376,15 @@ class SandboxPool {
     this.#released.dispatchEvent(new Event("released"));
   }
 
-  /** An idle process for one call, or undefined once `signal` aborts first. */
+  /**
+   * An idle process for one call, or undefined once `signal` aborts first:
+   * for a platform program's call (`program`), one that holds it loaded if
+   * one is idle, else a fresh one.
+   */
   async #acquire(
     signal: AbortSignal,
-    reserved?: () => boolean
+    reserved?: () => boolean,
+    program?: string
   ): Promise<HostProcess | undefined> {
     // Gone already: nothing to wait for, no process to take.
     if (signal.aborted) {
@@ -2205,10 +2393,36 @@ class SandboxPool {
     // An idle process, while fewer calls run than the pool's size; for a
     // child, past it: each running parent has at most one, so the pool
     // never runs more than twice its size.
-    const take = (): HostProcess | undefined =>
-      reserved?.() === true || this.#busy < this.#settings.processes
-        ? this.#idle.shift()
-        : undefined;
+    // A process kept for a program holds one of the pool's places while
+    // kept: one taken for its program's call keeps that place, and one
+    // idle gives its place up (`#giveUpKept`) the moment a call needs a
+    // place and none is free.
+    const take = (): HostProcess | undefined => {
+      const { processes } = this.#settings;
+      if (reserved?.() !== true && this.#busy >= processes) {
+        return undefined;
+      }
+      const loaded =
+        program === undefined ? undefined : this.#programs.get(program);
+      if (loaded !== undefined && this.#dropProgram(loaded)) {
+        this.#settings.log({
+          event: "sandbox.program_reused",
+          pid: loaded.pid,
+          program,
+        });
+        return loaded;
+      }
+      if (reserved?.() === true) {
+        return this.#idle.shift();
+      }
+      // A place given up comes free once its process is gone (`#letGo`):
+      // one at a time, the oldest kept first, and none while one goes.
+      const used = (): number => this.#busy + this.#programs.size + this.#dying;
+      if (used() >= processes && this.#dying === 0) {
+        this.#giveUpKept(program);
+      }
+      return used() < processes ? this.#idle.shift() : undefined;
+    };
     this.#waiting += 1;
     try {
       let host = take();
@@ -2232,9 +2446,169 @@ class SandboxPool {
 
   /** Kills `host` once its one call is over, however it ended. */
   async #retire(host: HostProcess): Promise<void> {
+    clearTimeout(host.idleTimer);
     this.#live.delete(host);
     killGroup(host.pid);
     await host.exited;
+  }
+
+  /**
+   * After a call on `host`: kept for its program's next call, if it ran
+   * one and ended as asked (`#afterProgramCall`), otherwise killed; then
+   * its place is given back.
+   */
+  async #afterCall(
+    host: HostProcess,
+    program: string | undefined,
+    endedWell: boolean
+  ): Promise<void> {
+    let kept = false;
+    try {
+      if (program !== undefined && endedWell) {
+        kept = await this.#afterProgramCall(host, program);
+      } else {
+        await this.#retire(host);
+      }
+    } finally {
+      // No longer a running call's place before it is a kept one's, and
+      // only then is anyone waiting woken: none sees it counted twice.
+      this.#busy -= 1;
+      if (kept && program !== undefined) {
+        this.#keepProgram(host, program);
+      }
+      this.#released.dispatchEvent(new Event("released"));
+    }
+  }
+
+  /** Gives back `host`, taken for a call that never ran on it. */
+  #putBack(host: HostProcess): void {
+    if (host.program === undefined) {
+      this.#release(host);
+    } else {
+      this.#keepProgram(host, host.program);
+      this.#released.dispatchEvent(new Event("released"));
+    }
+  }
+
+  /**
+   * Lets the idle process kept longest for a program other than `except`
+   * go, giving its place up once it is gone: whether there was one.
+   */
+  #giveUpKept(except: string | undefined): boolean {
+    for (const [kept, host] of this.#programs) {
+      if (kept !== except && this.#dropProgram(host)) {
+        this.#letGo(host, kept, "place");
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Kills `host`, an idle process kept for `program` and taken out of the
+   * kept ones already, for `why`: its place counts as used (`#dying`) until
+   * it is gone, so no call starts beside the memory it still holds.
+   */
+  #letGo(host: HostProcess, program: string, why: string): void {
+    this.#settings.log({
+      event: "sandbox.program_replaced",
+      pid: host.pid,
+      program,
+      why,
+    });
+    this.#dying += 1;
+    void (async () => {
+      try {
+        await this.#retire(host);
+      } finally {
+        this.#dying -= 1;
+        this.#released.dispatchEvent(new Event("released"));
+      }
+    })();
+  }
+
+  /** Takes `host` out of the programs' idle processes: whether it was one. */
+  #dropProgram(host: HostProcess): boolean {
+    const { program } = host;
+    if (program === undefined || this.#programs.get(program) !== host) {
+      return false;
+    }
+    clearTimeout(host.idleTimer);
+    this.#programs.delete(program);
+    return true;
+  }
+
+  /**
+   * After a platform program's call that ended as asked on `host`: kept,
+   * holding `program` loaded, for that program's next call alone, unless
+   * it served as many calls as one may, kept more memory than one may,
+   * another process holds the program already (one each), or the
+   * supervisor is stopping: whether it is, as its caller keeps it once its
+   * call's place is given back. A call that ended any other way (a stop, a
+   * crash, its caller gone) never comes here: its process goes.
+   */
+  async #afterProgramCall(
+    host: HostProcess,
+    program: string
+  ): Promise<boolean> {
+    host.calls += 1;
+    const { programMaxCalls, programMaxRssBytes, usageProbe, log } =
+      this.#settings;
+    let why: string | undefined;
+    if (this.#stopping || host.gone) {
+      why = "gone";
+    } else if (host.program !== undefined && host.program !== program) {
+      // Never another program's: a process holds the one it first loaded.
+      why = "another program";
+    } else if (this.#programs.has(program)) {
+      why = "held";
+    } else if (host.calls >= programMaxCalls) {
+      why = "calls";
+    } else {
+      const usage = await processUsage(usageProbe, host.pid, () => host.gone);
+      if (usage.kind !== "usage") {
+        why = "unread";
+      } else if (usage.rssBytes > programMaxRssBytes) {
+        why = "memory";
+      }
+    }
+    if (why !== undefined) {
+      log({ event: "sandbox.program_replaced", pid: host.pid, program, why });
+      await this.#retire(host);
+      return false;
+    }
+    host.program = program;
+    return true;
+  }
+
+  /**
+   * Keeps `host` idle with `program` loaded, until its next call, its idle
+   * time is up, or a call needs its place (`#giveUpKept`). Its caller wakes
+   * those waiting for a place. A program's process of an earlier release
+   * is let go the same way, holding a place as any kept process does.
+   * Checked and kept with nothing awaited between: of two calls of one
+   * program whose last checks overlapped (`#afterProgramCall` reads the
+   * process's memory), one is kept and the other let go, its place held
+   * until it is gone (`#letGo`).
+   */
+  #keepProgram(host: HostProcess, program: string): void {
+    if (!this.#live.has(host)) {
+      // Gone already, and its place with it.
+      return;
+    }
+    if (this.#stopping || this.#programs.has(program)) {
+      this.#letGo(host, program, this.#stopping ? "gone" : "held");
+      return;
+    }
+    this.#programs.set(program, host);
+    const { programIdleMs, log } = this.#settings;
+    log({ event: "sandbox.program_kept", pid: host.pid, program });
+    host.idleTimer = setTimeout(() => {
+      if (this.#dropProgram(host)) {
+        this.#letGo(host, program, "idle");
+      }
+    }, programIdleMs);
+    host.idleTimer.unref();
   }
 
   /** Starts replacements until idle and starting processes fill the pool. */
@@ -2464,6 +2838,9 @@ export const startSandboxSupervisor = async (
     "maxCallBytes",
     "maxAnswerBytes",
     "startupMs",
+    "programMaxCalls",
+    "programMaxRssBytes",
+    "programIdleMs",
   ] as const) {
     const value = settings[name];
     if (!Number.isFinite(value) || value <= 0) {

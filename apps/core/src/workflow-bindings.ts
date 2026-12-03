@@ -4,7 +4,7 @@ import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { roleSchema } from "@grasp-os/shared/roles";
+import { requireAdmin, roleSchema } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   workflowBindingApprovalSchema,
@@ -21,7 +21,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
-import { memberRole } from "./auth/identity.ts";
+import { nameableRole } from "./auth/identity.ts";
 import {
   eventSources,
   permissions,
@@ -29,7 +29,7 @@ import {
   workflowBindingApprovals,
 } from "./db/core/schema.ts";
 import { modelSettings } from "./models.ts";
-import { requireMemberAdmin, stillAdminSql } from "./permissions.ts";
+import { stillAdminSql } from "./permissions.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import {
   bindingsOf,
@@ -48,8 +48,8 @@ import { sourcedTypesOf } from "./workflows/event-waits.ts";
 // Threat model, and how each is closed:
 //
 // - A declaration self-grants: an alias is served only by an active row
-//   here, written by an admin of the organization (never Grasp staff or a
-//   builder), re-checked in the writing statement, and audited.
+//   here, written by an admin of the organization (never a builder),
+//   re-checked in the writing statement, and audited.
 // - A binding to a resource the workflow can't use: a connector target
 //   must be a permission the workflow itself holds (subject the workflow,
 //   active, on that connection, allowing every operation), never its owner's, an App's or one of another
@@ -151,7 +151,8 @@ const requireBrainServes = async (
 
 /**
  * That a decision's deciders name people, teams and roles that exist: the
- * organization's members, its teams, and roles.
+ * organization's members (never Grasp's staff, `nameableRole`), its
+ * teams, and roles.
  */
 const requireDeciders = async (
   env: Env,
@@ -178,7 +179,13 @@ const requireDeciders = async (
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- as above
-    if ((await memberRole(env.DB, id)) === undefined) {
+    const role = await nameableRole(env, id);
+    if (role === "staff") {
+      throw invalid(
+        "deciders: Grasp's staff answer no decisions: name someone of this organization."
+      );
+    }
+    if (role === undefined) {
       throw invalid("deciders: There's no such member of the organization.");
     }
   }
@@ -430,7 +437,7 @@ export const approveWorkflowBinding = async (
   id: unknown,
   input: unknown
 ): Promise<WorkflowBindingApproval> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const workflow = await requireWorkflowRole(env, by, id, "user");
   const { alias, target, reviewed } = workflowResourceErrors.parse(
     "workflow.binding_invalid",
@@ -465,7 +472,7 @@ export const approveWorkflowBinding = async (
   // Only while `by` is still an admin and the workflow is live, read in
   // the batch. Versions never change, so every version declaring the
   // binding so declares what was reviewed.
-  const holds = sql`${stillAdminSql(by)} AND EXISTS (SELECT 1 FROM workflow_resources
+  const holds = sql`${stillAdminSql(env, by)} AND EXISTS (SELECT 1 FROM workflow_resources
     WHERE id = ${workflow.id} AND deleted_at IS NULL)`;
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
@@ -537,7 +544,7 @@ export const revokeWorkflowBinding = async (
   id: unknown,
   approval: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const workflow = await requireWorkflowRole(env, by, id, "user");
   const parsed = identifierSchema.safeParse(approval);
   if (!parsed.success) {
@@ -558,7 +565,7 @@ export const revokeWorkflowBinding = async (
           eq(workflowBindingApprovals.id, parsed.data),
           eq(workflowBindingApprovals.workflowResourceId, workflow.id),
           eq(workflowBindingApprovals.status, "active"),
-          stillAdminSql(by)
+          stillAdminSql(env, by)
         )
       ),
     outboxedIfChanged(db, {

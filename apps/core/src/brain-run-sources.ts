@@ -78,11 +78,12 @@ import { workflowRoleSql } from "./workflow-roles.ts";
  * column holding one.
  */
 export const holdsWorkflowSql = (
+  env: Pick<Env, "SIGN_IN">,
   person: string | SQLiteColumn,
   workflow: string | SQLiteColumn
 ): SQL => sql`(EXISTS (SELECT 1 FROM workflow_resources AS live
     WHERE live.id = ${workflow} AND live.deleted_at IS NULL)
-  AND ${workflowRoleSql(person, workflow)})`;
+  AND ${workflowRoleSql(env, person, workflow)})`;
 
 /** That run `run` (an ID, or a column holding one) was started by an App, as SQL. */
 const appStartedSql = (run: string | SQLiteColumn): SQL =>
@@ -171,7 +172,7 @@ const coveredRuns = (
  * through a team; so at 25,000 rows in use, some 125,000 to 200,000 rows
  * read a minute, every one by an index.
  */
-const markLost = async (env: Pick<Env, "DB">): Promise<void> => {
+const markLost = async (env: Pick<Env, "DB" | "SIGN_IN">): Promise<void> => {
   const rows = brainRunSources;
   const runs = workflowResourceRuns;
   await drizzle(env.DB)
@@ -193,7 +194,7 @@ const markLost = async (env: Pick<Env, "DB">): Promise<void> => {
         // As the partial index on rows in use is written, so it is used.
         sql.raw("in_use = 1"),
         eq(rows.removalOwed, false),
-        sql`NOT ${holdsWorkflowSql(rows.personId, rows.workflowId)}`
+        sql`NOT ${holdsWorkflowSql(env, rows.personId, rows.workflowId)}`
       )
     );
 };

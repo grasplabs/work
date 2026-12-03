@@ -172,7 +172,7 @@ export const urlConnectorId = (): string =>
  * What core sends connect when `person` asks for the connector `request`
  * names (core's connections.ts `addConnector`), with `origin` as the
  * deployment's: refused, as core refuses them, for fields that aren't a
- * connector's; it leaves the role and staff for connect to refuse.
+ * connector's; it leaves the role for connect to refuse.
  */
 export const generatedConnector = (
   person: ConnectionPerson,

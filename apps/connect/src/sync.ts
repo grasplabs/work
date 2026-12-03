@@ -77,7 +77,7 @@ const failedSchema = z.object({ failure: syncFailureSchema });
 //   its connector still lists, so core's sync run drops the source of a
 //   place unpicked or gone, and erases what it brought.
 // - Someone other than an admin picking: picks are an admin's alone,
-//   never Grasp staff's, each change one audit event, in the same batch.
+//   each change one audit event, in the same batch.
 // - A cursor as a link: a cursor is a position in an alphabet with no
 //   `/ ? # % :` (`syncCursorSchema`), from core and from the connector
 //   alike, and the connector builds every request itself.
@@ -148,8 +148,16 @@ const mayRead = (
   }
 };
 
-/** The error a connector's failure stands for. */
-const failureError = ({ code, retryAfterSeconds }: SyncFailure): Error => {
+/**
+ * The error a connector's failure stands for, with the provider's reason
+ * in its details where it named one, for core's log of it.
+ */
+const failureError = ({
+  code,
+  retryAfterSeconds,
+  reason,
+}: SyncFailure): Error => {
+  const named = reason === undefined ? undefined : { reason };
   switch (code) {
     case "restart": {
       return syncErrors.create("sync.restart");
@@ -158,15 +166,15 @@ const failureError = ({ code, retryAfterSeconds }: SyncFailure): Error => {
       return syncErrors.create(
         "sync.throttled",
         retryAfterSeconds === undefined
-          ? undefined
-          : { retryAfterMs: retryAfterSeconds * 1000 }
+          ? named
+          : { retryAfterMs: retryAfterSeconds * 1000, ...named }
       );
     }
     case "inactive": {
-      return syncErrors.create("sync.inactive");
+      return syncErrors.create("sync.inactive", named);
     }
     case "failed": {
-      return syncErrors.create("sync.provider_failed");
+      return syncErrors.create("sync.provider_failed", named);
     }
     default: {
       return code satisfies never;
@@ -412,8 +420,7 @@ export const listSyncPlaces = async (
 
 /**
  * Refuses, and audits the refusal, unless `person` is one of the company's
- * admins: never Grasp staff, who don't decide what a client's connections
- * bring in.
+ * admins.
  */
 const refuseUnlessAdmin = async (
   env: Env,
@@ -421,25 +428,21 @@ const refuseUnlessAdmin = async (
   connectionId: string,
   feed: string | null
 ): Promise<void> => {
-  let reason: "connection.staff_not_allowed" | "role.forbidden" | undefined;
-  if (person.staff) {
-    reason = "connection.staff_not_allowed";
-  } else if (!isAdmin(person.role)) {
-    reason = "role.forbidden";
-  }
-  if (reason === undefined) {
+  if (isAdmin(person.role)) {
     return;
   }
   await auditRefusal(
     env,
     person,
     "connection.sync_places",
-    { ...(feed === null ? {} : { feed }), outcome: "refused", reason },
+    {
+      ...(feed === null ? {} : { feed }),
+      outcome: "refused",
+      reason: "role.forbidden",
+    },
     connectionId
   );
-  throw reason === "role.forbidden"
-    ? roleErrors.create("role.forbidden")
-    : connectionErrors.create("connection.staff_not_allowed");
+  throw roleErrors.create("role.forbidden");
 };
 
 /**

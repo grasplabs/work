@@ -674,6 +674,43 @@ export const mcpHeaderValue = (value: string): string => {
   return `=?base64?${btoa(binary)}?=`;
 };
 
+/**
+ * Request `id` of `method` to the server at `endpoint`, as connect sends
+ * every 2026-07-28 request, the probe before sign-in (mcp-discovery.ts)
+ * included: its version, method and tool in its headers as in its body,
+ * and who sends it and what it can do in its `_meta`, which the
+ * specification requires of each request. `headers` (a call's
+ * `Mcp-Param-*`) go along. It never follows a redirect, which could carry
+ * it somewhere else.
+ */
+export const modernRequest = (
+  endpoint: string,
+  { id, method, params }: { id: number; method: string; params: object },
+  signal: AbortSignal,
+  headers: Readonly<Record<string, string>> = {}
+): Request => {
+  const sent = new Headers(headers);
+  sent.set("content-type", "application/json");
+  sent.set("accept", "application/json, text/event-stream");
+  sent.set("mcp-protocol-version", modernProtocolVersion);
+  sent.set("mcp-method", method);
+  if ("name" in params && typeof params.name === "string") {
+    sent.set("mcp-name", mcpHeaderValue(params.name));
+  }
+  return new Request(endpoint, {
+    method: "POST",
+    headers: sent,
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method,
+      params: { ...params, _meta: clientMeta },
+    }),
+    redirect: "manual",
+    signal,
+  });
+};
+
 /** A tool as a modern server lists it: nothing in it read yet. */
 export interface ListedServerTool {
   name: string;
@@ -748,14 +785,6 @@ export const modernMcpServer = (
   ): Promise<unknown> => {
     const id = nextId;
     nextId += 1;
-    const sent = new Headers(headers);
-    sent.set("content-type", "application/json");
-    sent.set("accept", "application/json, text/event-stream");
-    sent.set("mcp-protocol-version", modernProtocolVersion);
-    sent.set("mcp-method", method);
-    if (typeof params.name === "string") {
-      sent.set("mcp-name", mcpHeaderValue(params.name));
-    }
     let message: RpcResponse | undefined;
     const timeout = new AbortController();
     const timer = setTimeout(
@@ -768,19 +797,7 @@ export const modernMcpServer = (
     );
     try {
       const response = await send(
-        new Request(endpoint, {
-          method: "POST",
-          headers: sent,
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id,
-            method,
-            params: { ...params, _meta: clientMeta },
-          }),
-          // A redirect could carry the request somewhere else: never follow.
-          redirect: "manual",
-          signal: timeout.signal,
-        })
+        modernRequest(endpoint, { id, method, params }, timeout.signal, headers)
       );
       if (!response.ok) {
         await response.body?.cancel();

@@ -1,4 +1,4 @@
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { opportunityOf } from "../brain/opportunity-drafts.ts";
@@ -30,7 +30,7 @@ export const Route = createFileRoute("/_shell/brain/skills")({
   // opportunities: the page never waits.
   loader: ({ context: { core, identity }, deps: { opportunity } }) => ({
     opportunity:
-      opportunity === undefined || !isMemberAdmin(identity)
+      opportunity === undefined || !isAdmin(identity.role)
         ? undefined
         : loadFromCore(
             core,

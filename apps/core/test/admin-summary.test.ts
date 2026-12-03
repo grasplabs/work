@@ -30,7 +30,12 @@ import { published } from "./apps.ts";
 import { logHead } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { seedResourceRun } from "./runs.ts";
-import { coreOrigin, signedInApi, signedInWithRole } from "./sign-in.ts";
+import {
+  coreOrigin,
+  keepStaffOut,
+  signedInApi,
+  signedInWithRole,
+} from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's admin's summary of a client (src/admin-summary.ts): only the
@@ -392,7 +397,7 @@ describe("weekly active people", () => {
   });
 });
 
-describe("the admin summary once the company ended Grasp's staff access", () => {
+describe("the admin summary while the company keeps Grasp's staff out", () => {
   it("sends only what running the service needs: how the company uses Grasp is left out", async () => {
     const { api: admin } = await signedInApi(idp, "admin");
     const read = async () => {
@@ -400,11 +405,8 @@ describe("the admin summary once the company ended Grasp's staff access", () => 
       return adminSummarySchema.parse(await response.json());
     };
     const shared = await read();
-    await admin.onboardingGate.endStaffAccess();
+    await keepStaffOut(admin);
     const ended = await read();
-    await env.DB.prepare(
-      "UPDATE onboarding_gate SET staff_ended_at = NULL"
-    ).run();
 
     expect({
       shared: [shared.activity === null, shared.asked],

@@ -98,7 +98,7 @@ import { requireNotRevoked } from "./release-runner.ts";
 /** What a start or an attach names, besides the call itself. */
 export interface InvocationOpen {
   /** Who runs it, as core identified them: never from the request. */
-  readonly by: Pick<Identity, "userId" | "role" | "teams">;
+  readonly by: Pick<Identity, "userId" | "role" | "teams" | "staff">;
   /** The fingerprint of `by`'s access as core admitted it (`accessOf`). */
   readonly access: string;
   readonly app: AppId;

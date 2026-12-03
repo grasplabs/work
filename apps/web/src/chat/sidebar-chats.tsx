@@ -81,16 +81,15 @@ const useRowChanges = () => {
  * The sidebar's recent chats, as rows: each opens its chat on its own
  * page, by its title alone, marked while it is the open chat, with its menu
  * and renamed in place; All chats after them, the chats window; and the
- * question a delete asks first. No rows when the person has none, or
- * `enabled` is false.
+ * question a delete asks first. No rows when the person has none.
  */
-export const useRecentChats = ({
-  enabled,
-}: {
-  enabled: boolean;
-}): { rows: AppShellNavRow[]; more: AppShellNavMore; dialog: ReactNode } => {
+export const useRecentChats = (): {
+  rows: AppShellNavRow[];
+  more: AppShellNavMore;
+  dialog: ReactNode;
+} => {
   const { t } = useLingui();
-  const list = useChatList(enabled);
+  const list = useChatList();
   const { chats } = list;
   const readMore = useMoreChats();
   // Fewer than it lists while more come (those it had archived or

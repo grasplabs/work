@@ -431,7 +431,7 @@ const ForBuilders = ({
           </CardHeader>
           <CardContent>
             <div {...stylex.props(styles.actions)}>
-              <ExportDefinition app={app} identity={identity} />
+              <ExportDefinition app={app} />
               {canBuild(identity.role) && currentVersion !== null ? (
                 <SaveAsBlueprint
                   app={app.id}
@@ -448,7 +448,7 @@ const ForBuilders = ({
           </CardContent>
         </section>
       </Card>
-      {app.archived || identity.staff || !isAdmin(identity.role) ? null : (
+      {app.archived || !isAdmin(identity.role) ? null : (
         <Card asChild>
           <section aria-label={t`Its data`}>
             <CardHeader>
@@ -757,7 +757,7 @@ const AppSharing = ({
   identity: Identity;
 }) => (
   <Sharing
-    editable={sharesApp(app, identity)}
+    editable={sharesApp(app)}
     identity={identity}
     owner={app.owner}
     subject={{ kind: "app", id: app.id }}
@@ -916,11 +916,11 @@ const Connections = ({
           }
         </Read>
       </section>
-      <AppAccessRequests app={app} identity={identity} />
+      <AppAccessRequests app={app} />
       <Read notedAbove read={resources}>
         {(page) => <ResourceBindings decides={decides} page={page} />}
       </Read>
-      <AppWorkflows app={app} identity={identity} />
+      <AppWorkflows app={app} />
     </div>
   );
 };
@@ -1042,7 +1042,7 @@ export const AppSettings = ({
   within: "workspace" | "page";
 }) => {
   const { t, i18n } = useLingui();
-  const builds = buildsApp(app, identity);
+  const builds = buildsApp(app);
   const sections = shownSections(app, identity);
   // A section asked for by an address: there for whoever opens it;
   // anything else opens General.

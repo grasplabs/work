@@ -1,10 +1,9 @@
 /**
  * The kickoff in an organization's Steps (GRA-1099): bringing in Grasp's
  * first conversation with the sponsor, pasted or as a file, and the
- * sponsor's answers to what it left open, as the staff page in the
- * company's Grasp had it. Each goes to the company's own core
- * (src/clients/kickoff.ts), which reads the transcript for the ten things
- * Stephen needs before his first interview. The page shows which of them
+ * sponsor's answers to what it left open. Each goes to the company's own
+ * core (src/clients/kickoff.ts), which reads the transcript for the ten
+ * things Stephen needs before his first interview. The page shows which of them
  * it brought, and the questions it left; never what was said.
  */
 
@@ -130,10 +129,12 @@ const kickoffWords = wordsOf(kickoffErrors);
 /** What staff read when the company's core didn't take it, by why. */
 const refusals: Readonly<Record<KickoffRefusal, string>> = {
   not_deployed:
-    "The company has no Grasp to bring it to yet: it isn’t deployed, or the admin can’t reach it.",
+    "This organization has no Grasp to bring it to yet: it isn’t deployed, or the admin can’t reach it.",
   shut_out:
-    "The company doesn’t let Grasp’s staff in now: open a staff window from Setup first, or ask its admin.",
-  refused: "The company’s Grasp turned the request away.",
+    "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
+  older_release:
+    "This organization runs an older release, which lets Grasp’s staff in only while a staff window is open. Deploy a current release to it first.",
+  refused: "This organization’s Grasp turned the request away.",
   // Core's own, in its English (@grasp-os/shared/kickoff): one wording.
   "kickoff.too_short": kickoffWords("kickoff.too_short"),
   "kickoff.too_long": kickoffWords("kickoff.too_long"),
@@ -141,7 +142,8 @@ const refusals: Readonly<Record<KickoffRefusal, string>> = {
   "kickoff.not_read": kickoffWords("kickoff.not_read"),
   "kickoff.invalid": kickoffWords("kickoff.invalid"),
   "kickoff.purged": kickoffWords("kickoff.purged"),
-  not_answered: "The company’s Grasp didn’t answer. Try again in a moment.",
+  not_answered:
+    "This organization’s Grasp didn’t answer. Try again in a moment.",
 };
 
 /** The languages the reading can be written in, as staff pick one. */

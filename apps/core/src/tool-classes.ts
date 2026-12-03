@@ -16,7 +16,7 @@ import type {
   ToolClassSetting,
 } from "@grasp-os/shared/connect";
 import type { PermissionObject, Authority } from "@grasp-os/shared/permissions";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -44,8 +44,8 @@ import {
 // here, with an error the agent reads (`connect.class_off`). The ways it
 // can fail, which the tests start from: a class that is off reaches connect
 // anyway; a tool nobody classed counts as a harmless one; a change of
-// class leaves no trace, or is made by someone other than the company's own
-// admins (staff included); a class on for some teams lets everyone in.
+// class leaves no trace, or is made by someone other than the company's
+// admins; a class on for some teams lets everyone in.
 //
 // It binds the chat's agent only, wherever it works (the web chat, a chat
 // app), not Apps or workflows: their admins approve each binding, tool by
@@ -192,10 +192,8 @@ export const anyMailboxPointed = async (env: Env): Promise<boolean> => {
 };
 
 /**
- * Turns `toolClass` on for everyone or some teams, or off. Admins only, and
- * never Grasp staff, who are admins but never decide what a client's
- * agent may do; every change is audited, and one that changes nothing
- * records nothing. Throws `connection.invalid` for a class or audience that
+ * Turns `toolClass` on for everyone or some teams, or off. Admins only;
+ * every change is audited, and one that changes nothing records nothing. Throws `connection.invalid` for a class or audience that
  * isn't one, or a team the company doesn't have.
  */
 export const setToolClass = async (
@@ -205,9 +203,6 @@ export const setToolClass = async (
   audience: unknown
 ): Promise<void> => {
   requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const parsedClass = companyToolClassSchema.safeParse(toolClass);
   const parsedAudience = toolClassAudienceSchema.safeParse(audience);
   if (!(parsedClass.success && parsedAudience.success)) {

@@ -6,6 +6,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import type { Release } from "./app-releases.ts";
@@ -13,7 +14,6 @@ import { changeEntry, editableApp, findApp, releaseIdsOf } from "./apps.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { liveStoreOf, openStore, resetAppStore } from "./data-stores.ts";
 import { runMigrations } from "./migration-run.ts";
-import { requireMemberAdmin } from "./permissions.ts";
 import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 
 // A version's schema applied to its App's store as the version is made
@@ -221,8 +221,8 @@ const resetWith = async (env: Env, by: Identity, found: App): Promise<void> => {
 
 /**
  * Resets every record of App `app` for good, for one of the
- * organization's admins, never Grasp staff nor a builder: whether a
- * client's data goes is the client's decision, and a removal otherwise
+ * organization's admins, never a builder: whether a client's data goes
+ * is the client's decision, and a removal otherwise
  * keeps its history. Confirmed by the App's `name` exactly as it stands
  * now, checked here (`app.reset_name_mismatch`).
  */
@@ -232,7 +232,7 @@ export const resetAppData = async (
   app: unknown,
   name: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   // Resetting its data reads none of it.
   const found = await editableApp(env, by, app, { managing: true });
   if (typeof name !== "string" || name !== found.name) {

@@ -288,7 +288,7 @@ export const requireCallAuthority = async (
           AND approval.alias = ${binding.alias}
           AND approval.status = 'active')`;
   const { holds } = await drizzle(env.DB).get<{ holds: number }>(
-    sql`SELECT (${workflowRoleSql(run.principal, id)}
+    sql`SELECT (${workflowRoleSql(env, run.principal, id)}
       AND EXISTS (SELECT 1 FROM workflow_resources AS live
         WHERE live.id = ${id} AND live.deleted_at IS NULL)
       AND ${approvalHolds}
@@ -319,7 +319,7 @@ export const requireAppCallAuthority = async (
 ): Promise<void> => {
   const { workflowId: id } = run;
   const { holds } = await drizzle(env.DB).get<{ holds: number }>(
-    sql`SELECT (${workflowRoleSql(run.principal, id)}
+    sql`SELECT (${workflowRoleSql(env, run.principal, id)}
       AND EXISTS (SELECT 1 FROM workflow_resources AS live
         WHERE live.id = ${id} AND live.deleted_at IS NULL)
       AND EXISTS (SELECT 1 FROM permissions AS held

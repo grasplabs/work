@@ -6,7 +6,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { workflowResourceLifecycles } from "./db/core/schema.ts";
-import { requireNotStaff } from "./sharing.ts";
 import {
   getWorkflowResource,
   nextGeneration,
@@ -32,8 +31,6 @@ import {
 //   so of two opposite writes made from one read the second changes
 //   nothing; pausing a paused workflow, or resuming a running one, is no
 //   change either.
-// - Grasp staff changing a client's workflow: they read it, never change
-//   it, as with its owner and askability.
 //
 // Every change is audited in its own batch, only if it landed.
 
@@ -48,9 +45,9 @@ export const isPaused = async (env: Env, id: string): Promise<boolean> => {
 };
 
 /**
- * Pauses (`paused`) or resumes workflow `id`, for its builders, never
- * Grasp staff: only while it is still the other, so a pause of a paused
- * workflow changes nothing. A pause moves its policy generation on with
+ * Pauses (`paused`) or resumes workflow `id`, for its builders: only
+ * while it is still the other, so a pause of a paused workflow changes
+ * nothing. A pause moves its policy generation on with
  * it. Audited as `workflow.paused` or `workflow.resumed`. Answers the
  * workflow as it is then.
  */
@@ -60,7 +57,6 @@ const setPaused = async (
   id: unknown,
   paused: boolean
 ): Promise<WorkflowResource> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const db = drizzle(env.DB);
   const updatedAt = new Date();

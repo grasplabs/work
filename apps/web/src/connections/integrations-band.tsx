@@ -63,7 +63,7 @@ export const IntegrationsBand = ({
   identity,
 }: {
   integrations: readonly Integration[];
-  identity: Pick<Identity, "role" | "staff" | "userId">;
+  identity: Pick<Identity, "role" | "userId">;
 }) => {
   const { t } = useLingui();
   const appOf = useAppOf(identity);

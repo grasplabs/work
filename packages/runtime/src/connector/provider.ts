@@ -1,6 +1,11 @@
 import type { z } from "zod";
 
-import { egressHeader, egressKind, maxRetryAfterSeconds } from "./protocol.ts";
+import {
+  egressHeader,
+  egressKind,
+  maxRetryAfterSeconds,
+  providerReasonIn,
+} from "./protocol.ts";
 import { invalidCode, isWriteMethod as isWrite, ToolError } from "./server.ts";
 
 // How a connector's tools reach their provider: plain `fetch` through
@@ -88,9 +93,6 @@ export const retryAfterOf = (response: Response): number | undefined => {
     : Math.min(Math.max(seconds, 0), maxRetryAfterSeconds);
 };
 
-/** Providers' error codes and reasons are identifiers, such as `notFound`. */
-const providerErrorCode = /^[A-Za-z][\w.]{0,63}$/u;
-
 /**
  * The error connect's egress's own answer stands for. A refused request
  * never left; one whose answer the egress withheld (the provider was
@@ -145,11 +147,8 @@ const failureOf = async (
   const retryAfterSeconds = retryAfterOf(response);
   let code: string | undefined;
   try {
-    code = errorCodeOf(await response.json());
+    code = providerReasonIn({ reason: errorCodeOf(await response.json()) });
   } catch {
-    code = undefined;
-  }
-  if (code !== undefined && !providerErrorCode.test(code)) {
     code = undefined;
   }
   const named = code === undefined ? "" : ` (${code})`;
@@ -167,6 +166,7 @@ const failureOf = async (
         code: "throttled",
         retryAfterSeconds: retryAfterSeconds ?? defaultRetryAfterSeconds,
         notPerformed: true,
+        reason: code,
       }
     );
   }
@@ -176,26 +176,31 @@ const failureOf = async (
       ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
       notPerformed: !isWrite(method),
       outcomeUnknown: isWrite(method),
+      reason: code,
     });
   }
   if (status === 401 || status === 403) {
     return new ToolError(`${name} refused access${named}`, {
       code: "access_denied",
+      reason: code,
     });
   }
   if (status === 404) {
     return new ToolError(`${name} has no such item${named}`, {
       code: "not_found",
+      reason: code,
     });
   }
   if (invalidStatuses.includes(status)) {
     return new ToolError(`${name} refused the request${named}`, {
       code: invalidCode,
+      reason: code,
     });
   }
   return new ToolError(`${name} answered ${status}${named}`, {
     code: "failed",
     outcomeUnknown: status >= 500 && isWrite(method),
+    reason: code,
   });
 };
 

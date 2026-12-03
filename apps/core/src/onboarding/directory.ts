@@ -16,7 +16,7 @@ import type {
   OnboardingDirectory,
 } from "@grasp-os/shared/directory";
 import { onboardingPeopleMax } from "@grasp-os/shared/onboarding";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
@@ -152,10 +152,6 @@ export const readOnboardingDirectory = async (
   identity: Identity
 ): Promise<DirectoryPeople> => {
   requireAdmin(identity);
-  // The client's people are the client's: not Grasp staff's to read.
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const connection = await connectionOf(env);
   if (connection === undefined) {
     throw directoryErrors.create("directory.not_connected");
@@ -291,10 +287,6 @@ export const readDirectoryAccount = async (
   connectionId: unknown
 ): Promise<DirectoryPeople> => {
   requireAdmin(identity);
-  // The client's people are the client's: not Grasp staff's to read.
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   if (typeof connectionId !== "string" || signInConfig(env) === undefined) {
     throw directoryErrors.create("directory.invalid");
   }

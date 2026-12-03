@@ -22,10 +22,8 @@ import {
   openRpc,
   outcome,
   routed,
-  signedIn,
   signedInApi,
   signedInWithRole,
-  staffPerson,
   withSignIn,
 } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -320,19 +318,6 @@ describe("connecting an account", () => {
     expect(response.headers.get("location")).toBe(
       `${clientOrigin}/connectors?connectionError=connection.not_own_account`
     );
-  });
-
-  it("is refused to Grasp staff", async () => {
-    const session = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(session);
-    const { connections } = core.authenticate();
-    const started = await Promise.all(
-      (["personal", "shared"] as const).map(
-        async (scope) =>
-          await outcome(connections.start({ provider: "microsoft", scope }))
-      )
-    );
-    expect(started).toStrictEqual(["role.forbidden", "role.forbidden"]);
   });
 
   it("is refused for a suite whose connector the catalog doesn't list, as for a connector it doesn't", async () => {
@@ -1049,16 +1034,12 @@ describe("offering catalog entries", () => {
     ).resolves.toHaveLength(4);
   });
 
-  it("is changed by the organization's admins only, never by staff, and only for entries there can be", async () => {
+  it("is changed by the organization's admins only, and only for entries there can be", async () => {
     const admin = await person("admin");
     const anna = await person();
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core: staffCore } = await openRpc(staffSession);
-    const staff = staffCore.authenticate().connections;
     await expect(
       Promise.all([
         outcome(anna.connections.setOffered("native", "microsoft", false)),
-        outcome(staff.setOffered("native", "microsoft", false)),
         outcome(admin.connections.setOffered("native", "hubspot", false)),
         outcome(admin.connections.setOffered("composio", "Not A Slug", false)),
         // A slug, but of no toolkit Composio lists: a typo hides nothing.
@@ -1068,7 +1049,6 @@ describe("offering catalog entries", () => {
         outcome(admin.connections.setOffered("other" as never, "x", false)),
       ])
     ).resolves.toStrictEqual([
-      "role.forbidden",
       "role.forbidden",
       "connection.invalid",
       "connection.invalid",

@@ -115,7 +115,7 @@ const memberFigureOf = (root: Element, label: string): string[] => {
 /** A client whose core doesn't answer now (`error`), never having answered. */
 const unread = (
   client: GridRow,
-  error: "timeout" | "not_deployed"
+  error: "timeout" | "not_deployed" | "staff_access_off"
 ): ClientAdmin => ({
   client,
   state: "unreachable",
@@ -134,6 +134,8 @@ const waitingRow = gridRow({
   hostname: null,
 });
 const waitingAdmin = unread(waitingRow, "not_deployed");
+const offRow = gridRow({ id: "off", name: "Off" });
+const offAdmin = unread(offRow, "staff_access_off");
 
 /** What `section` of `client` says, its core not read as `admin` has it. */
 const sectionOf = async (
@@ -171,6 +173,7 @@ const sectionOf = async (
       "isn’t set up yet",
       "See how its setting up goes",
       "’s Grasp didn’t answer",
+      "has turned Grasp staff access off",
       "Try again",
     ].filter((words) => page.includes(words)),
   };
@@ -381,6 +384,12 @@ describe("an organization's sections without its core", () => {
       client: waitingRow,
       admin: waitingAdmin,
       state: ["isn’t set up yet", "See how its setting up goes"],
+    },
+    {
+      which: "one that turned Grasp staff access off",
+      client: offRow,
+      admin: offAdmin,
+      state: ["has turned Grasp staff access off", "Try again"],
     },
   ];
 

@@ -2,11 +2,7 @@ import type { WorkerEntry } from "@grasp-os/shared/release";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { WorkerUpload } from "../src/cloudflare/workers.ts";
-import {
-  liveDigest,
-  renderBindings,
-  uploadFingerprint,
-} from "../src/deploy/upload.ts";
+import { liveDigest, uploadFingerprint } from "../src/deploy/upload.ts";
 import { deployOrder, pendingMigrations } from "../src/deploy/versions.ts";
 
 const history = [
@@ -56,78 +52,6 @@ describe("Durable Object migrations to upload", () => {
     expect(() => pendingMigrations(history, "v3")).toThrow(
       expect.objectContaining({ code: "unknown_migration_tag" })
     );
-  });
-});
-
-describe("a Worker's bindings", () => {
-  const databases = new Map([["grasp-os-core", "uuid-core"]]);
-  const d1 = [{ binding: "DB", databaseName: "grasp-os-core", migrations: [] }];
-  const sender = "onboarding@mail.acme.grasp.test";
-
-  it("fills in each D1 database's id", () => {
-    expect(
-      renderBindings(
-        worker("core", [{ type: "d1", name: "DB", id: "$D1_DB_ID" }], d1),
-        databases,
-        sender
-      )
-    ).toStrictEqual([{ type: "d1", name: "DB", id: "uuid-core" }]);
-  });
-
-  it("refuses a placeholder it doesn't fill, and a D1 id that isn't its own binding's", () => {
-    const refused = [
-      [{ type: "kv_namespace", name: "KV", id: "$KV_KV_ID" }],
-      // Another binding's placeholder.
-      [{ type: "d1", name: "DB", id: "$D1_OTHER_ID" }],
-      // A literal id where the placeholder belongs.
-      [{ type: "d1", name: "DB", id: "uuid-elsewhere" }],
-      // A D1 binding with no database listed for it.
-      [{ type: "d1", name: "LOGS", id: "$D1_LOGS_ID" }],
-    ].map((bindings) => {
-      try {
-        renderBindings(worker("core", bindings, d1), databases, sender);
-        return "rendered";
-      } catch (error) {
-        return error instanceof Error && "code" in error ? error.code : "other";
-      }
-    });
-    expect(refused).toStrictEqual([
-      "unknown_placeholder",
-      "unknown_placeholder",
-      "unknown_placeholder",
-      "unknown_placeholder",
-    ]);
-  });
-
-  it("locks every mail binding to the onboarding sender, whatever senders the release names, and keeps its limits on recipients", () => {
-    expect(
-      renderBindings(
-        worker("core", [
-          { type: "send_email", name: "EMAIL" },
-          {
-            type: "send_email",
-            name: "WIDE",
-            allowed_sender_addresses: ["ceo@acme.test", sender],
-          },
-          {
-            type: "send_email",
-            name: "OPS",
-            destination_address: "ops@acme.test",
-          },
-        ]),
-        databases,
-        sender
-      )
-    ).toStrictEqual([
-      { type: "send_email", name: "EMAIL", allowed_sender_addresses: [sender] },
-      { type: "send_email", name: "WIDE", allowed_sender_addresses: [sender] },
-      {
-        type: "send_email",
-        name: "OPS",
-        destination_address: "ops@acme.test",
-        allowed_sender_addresses: [sender],
-      },
-    ]);
   });
 });
 

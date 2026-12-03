@@ -142,7 +142,7 @@ const settled = async (): Promise<void> => {
 
 const shown = async (
   session: ReturnType<typeof fakeWorkflows>["session"],
-  { app = ledger, staff = false } = {}
+  { app = ledger } = {}
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -150,7 +150,7 @@ const shown = async (
     ): Promise<T> => await run(session),
   };
   const rootRoute = createRootRoute({
-    component: () => <AppWorkflows app={app} identity={{ staff }} />,
+    component: () => <AppWorkflows app={app} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -300,18 +300,13 @@ describe("The workflows an App starts, for its builders", () => {
     unmount();
     const user = fakeWorkflows();
     await shown(user.session, { app: { ...ledger, role: "user" } });
-    const userAsked = [...user.asked];
-    unmount();
-    const staff = fakeWorkflows();
-    await shown(staff.session, { staff: true });
 
-    expect({ kept, userAsked, staffAsked: staff.asked }).toStrictEqual({
+    expect({ kept, userAsked: user.asked }).toStrictEqual({
       kept: {
         listed: [["summary", "Summarise the week"]],
         changes: false,
       },
       userAsked: [],
-      staffAsked: [],
     });
   });
 });

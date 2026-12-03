@@ -14,6 +14,7 @@ import type {
 import { readAtMost } from "@grasp-os/shared/http";
 import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import { coreStartKeyPrefix } from "@grasp-os/shared/workflow-resources";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -24,7 +25,6 @@ import { eventSources, triggerResources } from "../db/core/schema.ts";
 import { errorResponse } from "../errors.ts";
 import {
   liveSource,
-  requireSourceAdmin,
   sourceSecretKeyOf,
   sourceUnavailable,
 } from "../event-sources.ts";
@@ -505,7 +505,7 @@ export const sendTestEvent = async (
   id: unknown,
   input: unknown
 ): Promise<EventSourceTestResult> => {
-  requireSourceAdmin(by);
+  requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
     throw sourceUnavailable();

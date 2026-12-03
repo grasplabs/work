@@ -120,7 +120,7 @@ const shown = async ({
   } satisfies Waiting;
   const [shownItem] = inboxItems(
     waiting,
-    { role: "admin", staff: false, name: "Ada Admin" },
+    { role: "admin", name: "Ada Admin" },
     readAt
   );
   if (shownItem === undefined) {

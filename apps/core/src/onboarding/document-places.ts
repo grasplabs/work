@@ -18,7 +18,7 @@ import {
   shareDocumentSchema,
 } from "@grasp-os/shared/onboarding-documents";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
@@ -64,17 +64,13 @@ const connectionOf = async (
 
 /**
  * The connection the client's admin reads with: a working one of their
- * organization. The client's files are the client's: not Grasp staff's
- * to read.
+ * organization.
  */
 const readableConnection = async (
   env: Env,
   identity: Identity
 ): Promise<PlacesConnection> => {
   requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const connection = await connectionOf(env);
   if (connection === undefined) {
     throw placeErrors.create("place.not_connected");

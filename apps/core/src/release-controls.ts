@@ -8,6 +8,7 @@ import {
 import type { AppRelease } from "@grasp-os/shared/apps";
 import type { AppId } from "@grasp-os/shared/ids";
 import { identifierSchema } from "@grasp-os/shared/ids";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -16,7 +17,6 @@ import { findApp } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import { sdkReleaseManifests, sdkReleasePins } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { requireMemberAdmin } from "./permissions.ts";
 import { placeHold, releaseHold, revokeRelease } from "./release-retention.ts";
 
 // An admin's controls over an App's sealed releases (spec 16.3), as
@@ -24,10 +24,10 @@ import { placeHold, releaseHold, revokeRelease } from "./release-retention.ts";
 // holds keep them, revoking one, and placing or lifting a hold. What each
 // does, and what stops it going wrong, is in release-retention.ts. Here:
 //
-// - Someone else revoking or holding: the organization's own admins
-//   only, never Grasp staff, checked before the App is even looked up,
-//   so nobody else learns which Apps or releases exist; a demoted admin's
-//   session is refused by the write itself (release-retention.ts).
+// - Someone else revoking or holding: the organization's admins only,
+//   checked before the App is even looked up, so nobody else learns
+//   which Apps or releases exist; a demoted admin's session is refused
+//   by the write itself (release-retention.ts).
 // - Revoking or holding a version that wasn't sealed: refused
 //   (`version.not_sealed`); there is nothing to keep or stop.
 // - Releases of a removed App: answered as one that isn't there.
@@ -39,7 +39,7 @@ type Admin = Identity & Pick<Acting, "actor">;
 
 /** App `app`, for `by`, an admin of the organization. */
 const adminsApp = async (env: Env, by: Identity, app: unknown) => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   return await findApp(env, app);
 };
 

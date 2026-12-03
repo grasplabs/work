@@ -1,4 +1,4 @@
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { useLingui } from "@lingui/react/macro";
@@ -249,7 +249,7 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
     // A connector's tools as its admin blocks them (connector-tools.tsx),
     // not awaited either.
     const connectorTools =
-      parsed?.source === "connector" && isMemberAdmin(identity)
+      parsed?.source === "connector" && isAdmin(identity.role)
         ? loadFromCore(
             core,
             async (session) =>

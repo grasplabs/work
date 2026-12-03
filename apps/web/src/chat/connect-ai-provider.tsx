@@ -11,18 +11,17 @@ import { KeyIcon } from "@grasp-os/ui/lib/icons";
 import { Trans } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 
-import { useMemberAdmin } from "../use-member-admin.ts";
+import { useAdmin } from "../use-admin.ts";
 
 // What an answer shows while the organization has no AI provider to call:
 // every model call fails as `model.no_provider` until one of its admins
 // connects a provider and chooses a model (Settings › AI providers).
-// Never an error: a state with the way out. An admin who can connect one
-// gets the link; anyone else, Grasp staff included (who may read but
-// never change whose key pays), is told who can.
+// Never an error: a state with the way out. An admin gets the link;
+// anyone else is told who can.
 
 /** Connect an AI provider, under an answer that could not be given without one. */
 export const ConnectAiProvider = () => {
-  const canConnect = useMemberAdmin();
+  const canConnect = useAdmin();
   return (
     <Empty align="start" size="sm">
       <EmptyHeader>

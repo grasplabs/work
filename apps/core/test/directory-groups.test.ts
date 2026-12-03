@@ -21,7 +21,6 @@ import {
   outcome,
   signedIn,
   signedInApi,
-  staffPerson,
   whoami,
   withSignIn,
 } from "./sign-in.ts";
@@ -79,19 +78,12 @@ const everyCall = async (
 ];
 
 describe("the directory's groups as teams' source", () => {
-  it("are for the client's admins alone: a member and Grasp staff are refused everything", async () => {
+  it("are for the client's admins alone: a member is refused everything", async () => {
     await connectedDirectory(idp);
     const member = await signedInApi(idp, "user");
-    const staff = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(staff);
-    using staffApi = core.authenticate();
-    expect({
-      member: await everyCall(member.api),
-      staff: await everyCall(staffApi),
-    }).toStrictEqual({
-      member: Array.from({ length: 5 }, () => "role.forbidden"),
-      staff: Array.from({ length: 5 }, () => "role.forbidden"),
-    });
+    await expect(everyCall(member.api)).resolves.toStrictEqual(
+      Array.from({ length: 5 }, () => "role.forbidden")
+    );
   });
 
   it("are weighed by counts alone: the people a group holds, nested groups' each once, how many are members here, and the groups within", async () => {

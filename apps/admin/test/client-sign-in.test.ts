@@ -139,75 +139,35 @@ describe("a client's sign-in", () => {
     );
   });
 
-  describe("with Grasp's staff window", () => {
+  describe("with Grasp's staff sign-in", () => {
     const record = JSON.stringify({
       ...entra,
       admins: ["ada@acme.test"],
     });
-    const window = JSON.stringify({
-      opened: "2026-11-06T09:00:00.000Z",
-      until: "2026-11-13T09:00:00.000Z",
-      scope: "onboarding",
-    });
     const entraClientId = "01228906-bd5b-488e-b7c1-720f4dc12dc2";
     const googleClientId = "grasp-google-app.apps.googleusercontent.com";
+    const staffOf = (apps: {
+      entraClientId: string;
+      googleClientId?: string;
+    }) =>
+      signInConfigSchema.parse(
+        derivedCoreConfig({
+          clientId: "acme",
+          stage: "production",
+          signIn: record,
+          domain: "grasp.test",
+          apps,
+        }).SIGN_IN
+      ).staff;
 
-    it("lets Grasp's Workspace sign in with Google as admins of the onboarding while a window is open, on a client that signs in with Entra", () => {
-      const config = derivedCoreConfig({
-        clientId: "acme",
-        signIn: record,
-        domain: "grasp.test",
-        apps: { entraClientId, googleClientId },
-        staffWindow: window,
-      });
-      expect(signInConfigSchema.parse(config.SIGN_IN).staff).toStrictEqual({
-        google: { hostedDomain: "joingrasp.com", clientId: googleClientId },
-        role: "admin",
-        scope: "onboarding",
-        opened: "2026-11-06T09:00:00.000Z",
-        until: "2026-11-13T09:00:00.000Z",
-      });
-      expect(signInSettingProblem(config.SIGN_IN)).toBeNull();
-    });
-
-    it("gives none without a window, or with one longer than seven days", () => {
-      const staffOf = (staffWindow: string | null) =>
-        signInConfigSchema.parse(
-          derivedCoreConfig({
-            clientId: "acme",
-            signIn: record,
-            domain: "grasp.test",
-            apps: { entraClientId, googleClientId },
-            staffWindow,
-          }).SIGN_IN
-        ).staff;
+    it("lets Grasp's Workspace sign in with Google on every deploy, on a client that signs in with Entra, and nobody while the admin has no Google app", () => {
       expect({
-        none: staffOf(null),
-        tooLong: staffOf(
-          JSON.stringify({
-            opened: "2026-11-01T09:00:00.000Z",
-            until: "2026-11-13T09:00:00.000Z",
-            scope: "onboarding",
-          })
-        ),
-      }).toStrictEqual({ none: undefined, tooLong: undefined });
-    });
-
-    it("gives a window without Grasp's staff sign-in while the admin has no Google app", () => {
-      const config = derivedCoreConfig({
-        clientId: "acme",
-        signIn: record,
-        domain: "grasp.test",
-        apps: { entraClientId },
-        staffWindow: window,
+        withGoogle: staffOf({ entraClientId, googleClientId }),
+        withoutGoogle: staffOf({ entraClientId }),
+      }).toStrictEqual({
+        withGoogle: { clientId: googleClientId, hostedDomain: "joingrasp.com" },
+        withoutGoogle: undefined,
       });
-      expect(signInConfigSchema.parse(config.SIGN_IN).staff).toStrictEqual({
-        role: "admin",
-        scope: "onboarding",
-        opened: "2026-11-06T09:00:00.000Z",
-        until: "2026-11-13T09:00:00.000Z",
-      });
-      expect(signInSettingProblem(config.SIGN_IN)).toBeNull();
     });
   });
 });

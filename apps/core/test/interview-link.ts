@@ -8,7 +8,7 @@ import type { InterviewFact } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { vi } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
@@ -341,13 +341,37 @@ export const countedFor = async (model: string) => {
  * again, or it took a provider reply queued for the test's own drawing, or
  * its `model.call` landed amid the test's audit events, or it
  * gave the team to the brain before the test did. Deleting the alarm isn't
- * enough: the next agreement or drawing sets it again, and one already
- * going runs on.
+ * enough: the next agreement or drawing sets it again.
+ *
+ * An alarm already going when the hold begins runs on: one that fired
+ * between two tests, after the previous one's hold was lifted (each file's
+ * `mockIdp` restores every spy after each test), reached its own intake
+ * amid the next test and took that test's team. So the hold ends with the
+ * held alarm run once: workerd runs one alarm of an object at a time, so
+ * that run starts only once any alarm going before it has ended. The
+ * alarm is then set as it was.
  */
 export const holdAlarm = async (): Promise<void> => {
-  await runInDurableObject(onboardingStore(env), (instance) => {
-    vi.spyOn(instance, "alarm").mockResolvedValue();
-  });
+  const store = onboardingStore(env);
+  const { held, runs, set } = await runInDurableObject(
+    store,
+    async (instance, state) => {
+      const spy = vi.spyOn(instance, "alarm").mockResolvedValue();
+      const at = await state.storage.getAlarm();
+      // Long past, whatever a test's clock says (the onboarding's are a
+      // day on, `onTestDay`); workerd takes no time before 1.
+      await state.storage.setAlarm(1);
+      return { held: spy, runs: spy.mock.calls.length, set: at };
+    }
+  );
+  await expect
+    .poll(() => held.mock.calls.length, { timeout: 30_000 })
+    .toBeGreaterThan(runs);
+  if (set !== null) {
+    await runInDurableObject(store, async (_instance, state) => {
+      await state.storage.setAlarm(set);
+    });
+  }
 };
 
 /**

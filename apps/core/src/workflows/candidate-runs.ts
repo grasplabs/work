@@ -53,7 +53,6 @@ import {
   releaseSealQuietly,
   sealReferencedSql,
 } from "../sealed-artifacts.ts";
-import { requireNotStaff } from "../sharing.ts";
 import {
   loadCandidateBuild,
   releaseBuild,
@@ -113,7 +112,7 @@ import { snapshotFrom, snapshotOf, snapshotStored } from "./state-snapshots.ts";
 //   pinned by its manifest's hash, and verified on every load as a
 //   version's build is (`loadCandidateBuild`).
 // - Someone else's draft. Only the workflow's builders start, read or
-//   stop one, never Grasp staff.
+//   stop one.
 // - A test that starts or schedules anything. It is no run of a version:
 //   nothing binds it, no trigger, schedule or App can start it, and a
 //   sealed build has no task that starts a run. Its row is no
@@ -354,7 +353,6 @@ export const startCandidateRun = async (
    */
   item?: (runId: string) => typeof workflowItemTests.$inferInsert
 ): Promise<{ runId: string }> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   // A cheap refusal before anything is compiled; the row's own write
   // checks again, atomically (`allowed`).
@@ -736,7 +734,6 @@ export const candidateRunFor = async (
   id: unknown,
   runId: unknown
 ): Promise<WorkflowCandidateRun> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const row = typeof runId === "string" ? await rowOf(env, runId) : undefined;
   if (
@@ -805,7 +802,6 @@ export const candidateRunTrace = async (
   id: unknown,
   runId: unknown
 ): Promise<WorkflowCandidateTrace> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const row = typeof runId === "string" ? await rowOf(env, runId) : undefined;
   if (

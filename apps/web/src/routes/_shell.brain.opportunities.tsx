@@ -1,4 +1,4 @@
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { OpportunitiesPage } from "../brain/opportunities-page.tsx";
@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_shell/brain/opportunities")({
   // goes to the Brain. Core refuses them all the same; this only spares
   // them a refusal.
   beforeLoad: ({ context: { identity } }) => {
-    if (!isMemberAdmin(identity)) {
+    if (!isAdmin(identity.role)) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: "/brain", replace: true });
     }

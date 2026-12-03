@@ -248,26 +248,14 @@ describe("connecting a Composio toolkit", () => {
     });
   });
 
-  it("is only for admins, never Grasp staff, and asks Composio nothing for anyone else", async () => {
-    const people = [someone("user"), { ...someone("admin"), staff: true }];
-    const ends = await Promise.all(
-      people.map(async (person) => await outcome(start(person)))
-    );
-    expect(ends).toStrictEqual([
-      "role.forbidden",
-      "connection.staff_not_allowed",
-    ]);
+  it("is only for admins, and asks Composio nothing for anyone else", async () => {
+    const end = await outcome(start(someone("user")));
+    expect(end).toBe("role.forbidden");
     expect(composio.state.requests).toStrictEqual([]);
-    // Both were asked at once, so their events may be stored in either order.
     const refused = await events();
     expect(
-      refused
-        .map(({ action, detail }) => `${action} ${String(detail.reason)}`)
-        .toSorted()
-    ).toStrictEqual([
-      "connection.connect connection.staff_not_allowed",
-      "connection.connect role.forbidden",
-    ]);
+      refused.map(({ action, detail }) => `${action} ${String(detail.reason)}`)
+    ).toStrictEqual(["connection.connect role.forbidden"]);
   });
 
   it("needs the consent, word for word, and only tools the toolkit has and isn't retiring", async () => {
@@ -1429,33 +1417,25 @@ describe("changing what a connected Composio toolkit may do", () => {
     });
   });
 
-  it("is only for admins, never Grasp staff, recorded, and asks Composio nothing for anyone else", async () => {
+  it("is only for admins, recorded, and asks Composio nothing for anyone else", async () => {
     const connectionId = await connectHubSpot(someone("admin"));
     const before = await toolsNow(connectionId);
-    const people = [someone("user"), { ...someone("admin"), staff: true }];
-    const ends = await Promise.all(
-      people.map(
-        async (person) =>
-          await outcome(
-            change(person, connectionId, ["HUBSPOT_UPDATE_CONTACT"])
-          )
-      )
+    const end = await outcome(
+      change(someone("user"), connectionId, ["HUBSPOT_UPDATE_CONTACT"])
     );
     const all = await events();
     const refused = all.filter(({ action }) => action === "connection.tools");
 
     expect({
-      ends,
+      end,
       updates: updates(),
       unchanged: (await toolsNow(connectionId)) === before,
-      refused: refused
-        .map(({ detail }) => String(detail.reason))
-        .toSorted((a, b) => a.localeCompare(b)),
+      refused: refused.map(({ detail }) => String(detail.reason)),
     }).toStrictEqual({
-      ends: ["role.forbidden", "connection.staff_not_allowed"],
+      end: "role.forbidden",
       updates: [],
       unchanged: true,
-      refused: ["connection.staff_not_allowed", "role.forbidden"],
+      refused: ["role.forbidden"],
     });
   });
 

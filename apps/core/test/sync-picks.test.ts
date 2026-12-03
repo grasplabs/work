@@ -11,13 +11,10 @@ import { mockIdp } from "./idp.ts";
 import { signInConfig } from "./sign-in-config.ts";
 import {
   auditedDuring,
-  openRpc,
   outcome,
   routed,
-  signedIn,
   signedInApi,
   signedInWithRole,
-  staffPerson,
   unique,
 } from "./sign-in.ts";
 import { newTeam } from "./teams.ts";
@@ -26,10 +23,10 @@ import { connectDb, testBinding } from "./test-env.ts";
 // The places of a shared connection an admin picks to sync into the Brain
 // (sync-picks.ts), through core's RPC and the real connect, with Google
 // mocked behind it. These start from the ways it can fail: someone other
-// than the company's own admins listing or picking places, Grasp staff
-// among them; a page shown only the first read of a long listing, so a
-// save would drop every pick it didn't show; a connection that syncs no
-// picked places answered as if it did.
+// than the company's admins listing or picking places; a page shown only
+// the first read of a long listing, so a save would drop every pick it
+// didn't show; a connection that syncs no picked places answered as if it
+// did.
 
 const idp = mockIdp();
 
@@ -223,9 +220,6 @@ describe("picking a shared connection's places to sync", setUpTime, () => {
       signedInApi(idp, "user"),
       signedInWithRole(idp, "user"),
     ]);
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const [shared, personal] = await Promise.all([
       composioConnection(),
       composioConnection(owner),
@@ -271,8 +265,6 @@ describe("picking a shared connection's places to sync", setUpTime, () => {
       pickedOnToolkit: await outcome(
         admin.api.connections.pickSyncPlaces(pick)
       ),
-      staffLists: await outcome(staff.connections.syncPlaces(shared)),
-      staffPicks: await outcome(staff.connections.pickSyncPlaces(pick)),
       // A place that steps out of one path segment never leaves core.
       outOfPlace: await outcome(
         admin.api.connections.pickSyncPlaces({ ...pick, places: ["../me"] })
@@ -281,8 +273,6 @@ describe("picking a shared connection's places to sync", setUpTime, () => {
       shared: null,
       personal: null,
       pickedOnToolkit: "sync.not_found",
-      staffLists: "role.forbidden",
-      staffPicks: "role.forbidden",
       outOfPlace: "sync.invalid",
     });
   });

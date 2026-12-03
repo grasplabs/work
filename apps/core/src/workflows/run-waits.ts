@@ -493,15 +493,13 @@ export const runWaits = async (
 /** Who a snapshot's waits are shown to, as answering its decisions goes. */
 export interface WaitViewer {
   readonly userId: string;
-  /** Grasp staff answer no client's decision (decisions.ts). */
-  readonly staff?: boolean;
 }
 
 /**
  * `waits` with each decision's `canRespond` the viewer's (spec 10.7.2):
  * whether they may answer it there now, as the decision service has it
- * (`answerableByNow`: eligible, still pending), never for staff. Read in
- * one statement for every decision listed.
+ * (`answerableByNow`: eligible, still pending). Read in one statement
+ * for every decision listed.
  */
 export const withRespond = async (
   env: Env,
@@ -513,7 +511,7 @@ export const withRespond = async (
     const parsed = decisionWaitSchema.safeParse(wait);
     return parsed.success ? [parsed.data.id] : [];
   });
-  if (decisions.length === 0 || viewer.staff === true) {
+  if (decisions.length === 0) {
     return [...waits];
   }
   const db = drizzle(env.DB);

@@ -236,12 +236,6 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
       desk.sealed.owner,
       desk.sealed.app
     );
-    // Grasp staff build as admins do, but never decide a binding.
-    const staff = await reviewResourceBindings(
-      env,
-      { ...(await person("admin")), staff: true },
-      desk.sealed.app
-    );
     const member = await person("user");
     // A builder, of an App of their own, but not of this one.
     const { owner: otherBuilder } = await appWith(deskFiles());
@@ -250,7 +244,6 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
       choices: builders.resources.map(({ choices }) => choices),
       // The bound target named, for builders too: neither names a connection.
       labels: builders.resources.map(({ binding }) => binding?.label),
-      staff: staff.resources.map(({ choices }) => choices),
       member: await failure(
         async () => await reviewResourceBindings(env, member, desk.sealed.app)
       ),
@@ -262,7 +255,6 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
       states: { ai: "served", brain: "served" },
       choices: [null, null],
       labels: [{ connection: null }, { connection: null }],
-      staff: [null, null],
       member: "app.not_found",
       otherBuilder: "app.not_found",
     });

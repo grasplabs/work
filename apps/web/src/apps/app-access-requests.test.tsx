@@ -129,7 +129,7 @@ const settled = async (): Promise<void> => {
 
 const shown = async (
   session: ReturnType<typeof fakeCore>["session"],
-  { app = crm, staff = false } = {}
+  { app = crm } = {}
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -137,7 +137,7 @@ const shown = async (
     ): Promise<T> => await run(session),
   };
   const rootRoute = createRootRoute({
-    component: () => <AppAccessRequests app={app} identity={{ staff }} />,
+    component: () => <AppAccessRequests app={app} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -304,14 +304,10 @@ describe("Asking for access for an App, for its builders", () => {
     const archivedAsks = button("Ask for access") !== undefined;
     unmount();
     await shown(fakeCore().session, { app: { ...crm, role: "user" } });
-    const user = document.body.textContent;
-    unmount();
-    await shown(fakeCore().session, { staff: true });
 
-    expect({
-      archivedAsks,
-      user,
-      staff: document.body.textContent,
-    }).toStrictEqual({ archivedAsks: false, user: "", staff: "" });
+    expect({ archivedAsks, user: document.body.textContent }).toStrictEqual({
+      archivedAsks: false,
+      user: "",
+    });
   });
 });

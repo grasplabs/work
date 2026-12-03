@@ -54,7 +54,7 @@ const chat: ChatSummary = {
 /** The sidebar with the recent chats, and the phone's sheet: whether it is open, and a way to open it. */
 const Frame = () => {
   const { openMobile, setOpenMobile } = useSidebar();
-  const chats = useRecentChats({ enabled: true });
+  const chats = useRecentChats();
   return (
     <>
       <output>{openMobile ? "sheet open" : "sheet closed"}</output>
@@ -263,7 +263,7 @@ const dots = () =>
 
 /** The sidebar with the recent chats alone, and the toasts. */
 const RenameFrame = () => {
-  const chats = useRecentChats({ enabled: true });
+  const chats = useRecentChats();
   return (
     <>
       <AppShellSidebar>

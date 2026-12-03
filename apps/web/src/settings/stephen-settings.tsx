@@ -83,8 +83,8 @@ import { StephenCard } from "./stephen-card.tsx";
 // the next message (stephen-reach.ts, tool-classes.ts). On the library:
 // each part a compact, flush Section card of rows; what a row means sits
 // behind its info mark; a place or an app opens in a sheet. Every control
-// saves at once and reads the page again. The company's own admins change
-// it; Grasp staff only read it. The prototype's Microsoft 365 demo (its
+// saves at once and reads the page again. The company's admins change it,
+// Grasp staff among them. The prototype's Microsoft 365 demo (its
 // register, leave and expenses) stays behind.
 
 export const classNames = {
@@ -423,7 +423,7 @@ const AddPlace = ({
 
 /**
  * Settings › Stephen: his card, his places, and what he may do,
- * company-wide and per app; `editable` for the company's own admins.
+ * company-wide and per app; `editable` for the company's admins.
  */
 export const StephenSettings = ({
   reach,

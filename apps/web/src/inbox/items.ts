@@ -633,7 +633,7 @@ const readyOf = <T>(part: Loaded<T> | undefined): T | undefined =>
   part?.state === "ready" ? part.data : undefined;
 
 /**
- * Everyone's open calls of unknown outcome, for the organization's own
+ * Everyone's open calls of unknown outcome, for the organization's
  * admins to follow up with each person: only that person can say what
  * became of it, so there is nothing here to decide and nothing it blocks.
  * The admin's own are theirs to answer already (`outcomeItems`), so
@@ -643,7 +643,7 @@ const everyonesOutcomeItems = (
   waiting: Waiting,
   viewer: Viewer
 ): InboxItem[] => {
-  // The organization's own admins alone, as `readWaiting` reads them for.
+  // The organization's admins alone, as `readWaiting` reads them for.
   const everyones = decidesRequests(viewer)
     ? readyOf(waiting.everyonesOutcomes)
     : undefined;

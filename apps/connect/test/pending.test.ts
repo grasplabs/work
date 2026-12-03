@@ -746,8 +746,6 @@ describe("a side effect from chat", () => {
     const anna = someone();
     const ben = someone("admin");
     const staff: ConnectionPerson = { ...someone("admin"), staff: true };
-    // Staff signed in with Anna's own ID changes nothing either.
-    const annaAsStaff: ConnectionPerson = { ...anna, staff: true };
     const connectionId = await addConnection();
     await hold(inChat(anna), mail(connectionId));
     const held = await heldFor(anna);
@@ -755,7 +753,6 @@ describe("a side effect from chat", () => {
       outcome(confirm(ben, held, { authority: inChat(ben) })),
       outcome(confirm(ben, held, { authority: inChat(anna) })),
       outcome(confirm(staff, held, { authority: inChat(staff) })),
-      outcome(confirm(annaAsStaff, held)),
       // Anna's own session, with a capability for someone else...
       outcome(confirm(anna, held, { authority: inChat(ben) })),
       // ...for another agent, or the agent's own workflow...
@@ -771,7 +768,6 @@ describe("a side effect from chat", () => {
     const stillWaiting = await waitingFor(anna);
     expect({
       attempts,
-      staffList: await waitingFor(annaAsStaff),
       benList: await waitingFor(ben),
       ran: server.ran,
       stillWaiting: stillWaiting.map(({ id }) => id),
@@ -780,13 +776,11 @@ describe("a side effect from chat", () => {
         "connect.pending_not_found",
         "connect.pending_not_found",
         "connect.pending_not_found",
-        "connect.pending_not_found",
         "capability.invalid",
         "capability.invalid",
         "capability.invalid",
         "capability.invalid",
       ],
-      staffList: [],
       benList: [],
       ran: [],
       stillWaiting: [held.id],
@@ -805,7 +799,6 @@ describe("a side effect from chat", () => {
       "person",
       "person",
       "person",
-      "staff",
       "staff",
     ]);
   });

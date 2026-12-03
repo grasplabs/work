@@ -6,16 +6,7 @@
 import "@tanstack/react-start/server-only";
 import type { PlatformChange } from "@grasp-os/shared/platform-change";
 
-import { checkDeployedConfig, onboardingSender } from "./core-config.ts";
-
-/**
- * The only address client `clientId`'s mail may be from: the onboarding
- * sender's, which its `EMAIL` binding is locked to.
- */
-export const mailSenderOf = (
-  context: { router: { domain: string } },
-  clientId: string
-): string => onboardingSender(clientId, context.router.domain).address;
+import { checkDeployedConfig } from "./core-config.ts";
 
 /**
  * Client `clientId`'s core vars: its `derived` config and `change` as

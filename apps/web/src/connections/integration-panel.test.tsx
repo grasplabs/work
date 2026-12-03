@@ -28,12 +28,11 @@ import { integrationsOf } from "./integrations.ts";
 // against core's connections as the page reaches them over RPC, faked: an
 // admin connects a Composio toolkit in the library's consent dialog, for
 // everyone, consenting to its text word for word, and connecting sends the
-// tools chosen (reads on, changes off, to start) and that text;
-// members and Grasp's staff get nothing to connect it with; Microsoft 365
-// connects in the library's connect dialog, for everyone where an admin
-// chooses it and otherwise for the person alone, saying where they'll sign
-// in; and whoever may sign in to a lapsed native connection again finds it
-// under Manage.
+// tools chosen (reads on, changes off, to start) and that text; members
+// get nothing to connect it with; Microsoft 365 connects in the library's
+// connect dialog, for everyone where an admin chooses it and otherwise
+// for the person alone, saying where they'll sign in; and whoever may
+// sign in to a lapsed native connection again finds it under Manage.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -568,17 +567,10 @@ describe("an app's panel", () => {
     });
   });
 
-  it("gives members and Grasp's staff nothing to connect a toolkit with", async () => {
+  it("gives members nothing to connect a toolkit with", async () => {
     await opened("hubspot", [], person({ role: "user" }));
-    const member = buttons("Connect").length;
-    act(() => {
-      root?.unmount();
-    });
-    document.body.innerHTML = "";
-    await opened("hubspot", [], person({ staff: true }));
-    const staff = buttons("Connect").length;
 
-    expect({ member, staff }).toStrictEqual({ member: 0, staff: 0 });
+    expect(buttons("Connect")).toHaveLength(0);
   });
 
   it("offers signing in again to a lapsed native connection under Manage", async () => {

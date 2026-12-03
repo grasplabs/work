@@ -4,11 +4,11 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { mockIdp } from "./idp.ts";
 import {
-  openRpc,
   outcome,
   signedIn,
   signedInApi,
   staffPerson,
+  whoami,
 } from "./sign-in.ts";
 
 // An agent's wake-ups, as an admin's page makes them over `/rpc`. Agents
@@ -16,7 +16,8 @@ import {
 // These start from the ways it can fail: someone who isn't the company's
 // own admin making one; one for someone who isn't a member, or for an
 // agent the company doesn't have; a schedule that fires every minute; more
-// than an agent may have.
+// than an agent may have; one working for one of Grasp's staff, who would
+// then act in the company long after their visit.
 
 const idp = mockIdp();
 
@@ -49,11 +50,22 @@ describe("an agent's wake-ups", setUpTime, () => {
     ]);
   });
 
-  it("are the company's own admins' alone: never a member's, never Grasp staff's", async () => {
+  it("work for someone of the company's own, never one of Grasp's staff", async () => {
+    const { person, wakes } = await setUp();
+    const { userId: staff } = await whoami(
+      await signedIn(idp, "grasp-staff", staffPerson())
+    );
+
+    expect({
+      member: await outcome(
+        wakes.makeAgentWake(chatAgentId, said(person.userId))
+      ),
+      staff: await outcome(wakes.makeAgentWake(chatAgentId, said(staff))),
+    }).toStrictEqual({ member: "ok", staff: "agent.wake_staff" });
+  });
+
+  it("are the company's admins' alone, never a member's", async () => {
     const { admin, person, wakes } = await setUp();
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const made = await wakes.makeAgentWake(chatAgentId, said(person.userId));
 
     const tried = async (api: typeof wakes) => ({
@@ -69,10 +81,7 @@ describe("an agent's wake-ups", setUpTime, () => {
       pauses: refused,
       deletes: refused,
     };
-    expect({
-      member: await tried(person.api.connections),
-      staff: await tried(staff.connections),
-    }).toStrictEqual({ member: all, staff: all });
+    await expect(tried(person.api.connections)).resolves.toStrictEqual(all);
     // Still there, on, as it was made.
     await expect(wakes.agentWakes(chatAgentId)).resolves.toMatchObject([
       { id: made.id, state: "on", personId: person.userId },

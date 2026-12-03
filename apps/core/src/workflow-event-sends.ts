@@ -139,6 +139,7 @@ const senderOf = (intent: Pick<SendEventIntent, "app" | "principal">): string =>
  * the App may send it events for `principal` now, as SQL.
  */
 const maySendSql = (
+  env: Pick<Env, "SIGN_IN">,
   app: AppId,
   appVersion: number,
   principal: string,
@@ -157,7 +158,7 @@ const maySendSql = (
         AND run.workflow_resource_id = ${workflowId}
         AND run.status IN ('starting', 'running', 'paused')
         AND receipt.invoker_type = 'app' AND receipt.invoker_id = ${app})
-    AND ${appSendHoldsSql(app, appVersion, principal, workflow.data)}
+    AND ${appSendHoldsSql(env, app, appVersion, principal, workflow.data)}
     AND ${bindingNamesSql(app, alias, workflowId)})`;
 };
 
@@ -249,7 +250,7 @@ export const appWorkflowEventSends = (
       run === null ||
       !(await holds(
         env,
-        maySendSql(app, appVersion, onBehalfOf, workflow, bound, runId)
+        maySendSql(env, app, appVersion, onBehalfOf, workflow, bound, runId)
       ))
     ) {
       throw unavailable();
@@ -373,7 +374,7 @@ export const dispatchSendEventIntent = async (
       if (
         !(await holds(
           env,
-          sql`(${appSendHoldsSql(intent.app, intent.appVersion, intent.principal, intent.workflowId)} AND ${bindingNamesSql(intent.app, intent.workflow, intent.workflowId)})`
+          sql`(${appSendHoldsSql(env, intent.app, intent.appVersion, intent.principal, intent.workflowId)} AND ${bindingNamesSql(intent.app, intent.workflow, intent.workflowId)})`
         ))
       ) {
         throw workflowResourceErrors.create("workflow.event_denied");

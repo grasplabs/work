@@ -11,6 +11,7 @@ import type { AgentScope } from "./agent-scope.ts";
 import { appFor } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
+import { connectionOfSource } from "./brain-next-origins.ts";
 import {
   erasedForGoodAs,
   memoryKeyOf,
@@ -26,6 +27,7 @@ import type {
   SourceVersionRef,
 } from "./brain-next.ts";
 import { audienceOf } from "./chat-audiences.ts";
+import type { OutsideRead } from "./code-mode.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import { personErasures } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
@@ -511,7 +513,7 @@ const pinnedPeople = async (
     erased
       ? sql`SELECT value AS id FROM json_each(${ids})
           WHERE EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = value)`
-      : sql`SELECT value AS id FROM json_each(${ids}) WHERE ${activeMember(sql`value`)}`
+      : sql`SELECT value AS id FROM json_each(${ids}) WHERE ${activeMember(env, sql`value`)}`
   );
   const kept = new Set(rows.map(({ id }) => id));
   return pins.flatMap(({ source, userId }) =>
@@ -776,7 +778,7 @@ const readableApps = async (
   }
   const [permissions, person] = await Promise.all([
     grantedPermissions(env, chatAuthority(scope)),
-    memberOf(env.DB, scope.personId),
+    memberOf(env, scope.personId),
   ]);
   if (person === undefined) {
     return [];
@@ -880,6 +882,38 @@ const memoryPinOf = (source: string): MemoryPin | undefined =>
   brainMemoryOf(source, brainProfileMemoryPrefix) ??
   brainMemoryOf(source, brainRestingMemoryPrefix) ??
   brainMemoryOf(source, brainCompanyMemoryPrefix);
+
+/**
+ * The outside system a run's source names, if it hands over what a
+ * connection gave: a connection call's read, granted (`connectionRead`)
+ * or not (`ungrantedRead`); or, without the run calling it, what the
+ * Brain kept of it (`connectionOfSource`), a version recalled or a memory
+ * handed over drawn from one. What a run's result names as read from
+ * outside (code-mode.ts `describeRun`'s `readFrom`), from the run's own
+ * record, never from anything it read: with no connection for a source
+ * kept from one under a key that names none. A memory a read rests on
+ * but didn't hand over (`brainRestingMemoryRead`) hands over nothing.
+ */
+export const outsideReadOf = (source: string): OutsideRead | undefined => {
+  const granted = connectionReadOf(source);
+  if (granted !== undefined) {
+    return { connectionId: granted.connectionId, action: granted.action };
+  }
+  const ungranted = ungrantedReadOf(source);
+  if (ungranted !== undefined) {
+    return { connectionId: ungranted, action: null };
+  }
+  const kept =
+    versionPinOf(source)?.source ??
+    (source.startsWith(brainRestingMemoryPrefix)
+      ? undefined
+      : memoryPinOf(source)?.basis?.source);
+  const connectionId =
+    kept === undefined || kept === null ? undefined : connectionOfSource(kept);
+  return connectionId === undefined
+    ? undefined
+    : { connectionId, told: "brain" };
+};
 
 /** A pinned version's source, as one string. */
 const sourceKey = ({ producer, id }: SourceVersionRef["source"]): string =>

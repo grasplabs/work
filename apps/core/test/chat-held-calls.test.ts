@@ -61,7 +61,7 @@ describe("App writes held in a chat's own object", () => {
     const again = await chat.holdOf("once", now);
     const wrong = await outcome(
       chat.object.decideHeldAppCall(
-        chat.userId,
+        { userId: chat.userId, staff: false },
         "web",
         held.id,
         { confirm: true, requestHash: "0".repeat(64) },
@@ -69,7 +69,7 @@ describe("App writes held in a chat's own object", () => {
       )
     );
     const confirmed = await chat.object.decideHeldAppCall(
-      chat.userId,
+      { userId: chat.userId, staff: false },
       "web",
       held.id,
       { confirm: true, requestHash: held.requestHash },
@@ -77,7 +77,7 @@ describe("App writes held in a chat's own object", () => {
     );
     const twice = await outcome(
       chat.object.decideHeldAppCall(
-        chat.userId,
+        { userId: chat.userId, staff: false },
         "web",
         held.id,
         { confirm: false },
@@ -116,7 +116,7 @@ describe("App writes held in a chat's own object", () => {
     const listed = await chat.object.heldAppCalls(chat.userId, "web", later);
     const confirmed = await outcome(
       chat.object.decideHeldAppCall(
-        chat.userId,
+        { userId: chat.userId, staff: false },
         "web",
         held.id,
         { confirm: true, requestHash: held.requestHash },

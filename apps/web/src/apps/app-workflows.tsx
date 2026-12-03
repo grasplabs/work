@@ -1,5 +1,4 @@
 import type { ViewedApp } from "@grasp-os/shared/apps";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import type {
   AppWorkflowBinding,
@@ -56,7 +55,7 @@ import { buildsApp } from "./app-role.ts";
 
 // The workflows an App starts, on the App's Resources tab, for its
 // builders (`workflowResources.appBindings`, which core lets them read
-// and nobody else, never Grasp staff): each alias the App's code starts a
+// and nobody else): each alias the App's code starts a
 // workflow by, whose live version it starts. A binding is part of the
 // App's version: a builder changes what an alias binds in the App's
 // draft (`apps.define` with `bindWorkflow`, to a workflow they have a
@@ -312,15 +311,9 @@ interface Read {
  * The workflows an App binds, for its builders, read when the Resources
  * tab opens.
  */
-export const AppWorkflows = ({
-  app,
-  identity,
-}: {
-  app: ViewedApp;
-  identity: Pick<Identity, "staff">;
-}) => {
+export const AppWorkflows = ({ app }: { app: ViewedApp }) => {
   const core = useCore();
-  const builds = buildsApp(app, identity);
+  const builds = buildsApp(app);
   // The draft a change goes into, followed as builders write it.
   const { draft } = useDraft(
     builds ? { kind: "app", id: app.id } : undefined,

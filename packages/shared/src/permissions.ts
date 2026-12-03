@@ -602,7 +602,7 @@ export interface PermissionsApi {
   request: (request: PermissionRequest) => Promise<Permission>;
   /**
    * Grants a requested permission, the admin's own request included.
-   * Admins only, never Grasp staff; audited. `reviewed.version` is the
+   * Admins only; audited. `reviewed.version` is the
    * version of the App
    * the admin reviewed, the one current as they decided (null for an
    * agent's permission, or an App with none current): the grant approves
@@ -612,12 +612,12 @@ export interface PermissionsApi {
   grant: (id: string, reviewed: GrantReview) => Promise<Permission>;
   /**
    * Revokes a permission; the next call that needs it is refused. Admins
-   * only, never Grasp staff; audited.
+   * only; audited.
    */
   revoke: (id: string) => Promise<Permission>;
   /**
    * Declines a requested permission, which can then never be granted.
-   * Admins only, never Grasp staff; audited as a revoke. Refused with
+   * Admins only; audited as a revoke. Refused with
    * `permission.not_requested`, changing nothing, once it is no longer
    * requested: a decline read before someone granted it leaves the grant.
    */

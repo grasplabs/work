@@ -495,7 +495,6 @@ export const recordProviderId = async (
 /** Binding kinds that name no resource of the client's: nothing to map. */
 const unmappedBindings = new Set([
   "assets",
-  "send_email",
   "version_metadata",
   "worker_loader",
 ]);
@@ -517,9 +516,11 @@ export interface RenderOptions {
    * by a service binding (10143, GRA-430), so each service binding binds
    * the connect gateway instead, its props naming the client's own script
    * (@grasp-os/shared/connect-gateway, GRA-1217): this one, the gateway of
-   * the namespace's stage (@grasp-os/shared/names). Unset elsewhere.
+   * the namespace's stage (@grasp-os/shared/names). A `send_email`
+   * binding binds its `Mail` entrypoint, its props naming the client, so
+   * the client holds no sender of its own.
    */
-  connectGateway?: string;
+  connectGateway: string;
   /**
    * Where the Worker makes its Durable Objects: in the EU-restricted
    * namespace (unset, the default), or in none, for an organization that
@@ -538,8 +539,9 @@ export interface RenderedWorker {
  * `worker`'s bindings mapped onto client `placement`'s `inventory`: each
  * D1 binding to its database's observed id, each R2 binding to its
  * bucket in the jurisdiction the inventory records, each service to the
- * client's own script and each Durable Object binding to a live class of
- * the Worker's own script. A resource that isn't the placement's own (another
+ * client's own script through the gateway, the mail to the gateway's
+ * `Mail`, and each Durable Object binding to a live class of the Worker's
+ * own script. A resource that isn't the placement's own (another
  * client's, deployment's or destination's), isn't recorded, or is
  * tombstoned stops it, as does any binding kind it doesn't map, any
  * placeholder left and any binding named for the Durable Object
@@ -549,7 +551,7 @@ export const renderClientWorker = (
   worker: WorkerEntry,
   placement: ClientPlacement,
   inventory: readonly ClientResource[],
-  { connectGateway, durableObjects = "eu" }: RenderOptions = {}
+  { connectGateway, durableObjects = "eu" }: RenderOptions
 ): RenderedWorker => {
   const byRole = new Map(inventory.map((row) => [row.role, row]));
   const resource = (
@@ -641,10 +643,6 @@ export const renderClientWorker = (
           `worker:${String(binding.service)}`,
           "worker_script"
         ).physicalName;
-        if (connectGateway === undefined) {
-          rendered.service = script;
-          break;
-        }
         // The gateway forwards to the default entrypoint alone.
         if (binding.entrypoint !== undefined) {
           throw new InventoryError(
@@ -659,6 +657,17 @@ export const renderClientWorker = (
           name: binding.name,
           service: connectGateway,
           props: { script } satisfies ConnectGatewayProps,
+        };
+      }
+      case "send_email": {
+        // Only what the binding is, the gateway's mail and its props: no
+        // sender, recipient or other limit of the release's reaches it.
+        return {
+          type: "service",
+          name: binding.name,
+          service: connectGateway,
+          entrypoint: "Mail",
+          props: { organization: placement.clientId },
         };
       }
       case "durable_object_namespace": {

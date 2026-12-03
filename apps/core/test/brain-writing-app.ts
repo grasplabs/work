@@ -65,7 +65,7 @@ export const teamOf = async (...members: Member[]): Promise<string> => {
 /** `member` as their session has them now, their teams included. */
 export const signedIn = async (member: Member): Promise<Member> => ({
   ...member,
-  teams: await teamsOf(env.DB, member.userId),
+  teams: await teamsOf(env, member.userId),
 });
 
 /**

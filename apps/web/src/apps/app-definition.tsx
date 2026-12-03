@@ -1,5 +1,4 @@
 import type { ViewedApp } from "@grasp-os/shared/apps";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { useAction } from "@grasp-os/ui/hooks/use-action";
@@ -16,8 +15,8 @@ import { buildsApp } from "./app-role.ts";
 // builds (`apps.definition`, definition-export.ts), saved as JSON for
 // another deployment or `vp run package:definition` to take. Core builds
 // it without secrets, audits each export and refuses it to anyone but the
-// App's builders, Grasp staff among them; a page offers it to them alone,
-// and only once a version is current, as there is nothing to export before.
+// App's builders; a page offers it to them alone, and only once a version
+// is current, as there is nothing to export before.
 
 const nonSlug = /[^a-z0-9]+/gu;
 const slugEnds = /^-|-$/gu;
@@ -31,20 +30,13 @@ const fileName = (name: string, version: number): string => {
   return `${slug === "" ? "App" : slug}-v${version}.json`;
 };
 
-/** Whether `identity` may export `app`'s definition. */
+/** Whether the viewer may export `app`'s definition. */
 const exportsDefinition = (
-  app: Pick<ViewedApp, "role" | "currentVersion">,
-  identity: Pick<Identity, "staff">
-): boolean => buildsApp(app, identity) && app.currentVersion !== null;
+  app: Pick<ViewedApp, "role" | "currentVersion">
+): boolean => buildsApp(app) && app.currentVersion !== null;
 
 /** Saves the App's definition package, for its builders. */
-export const ExportDefinition = ({
-  app,
-  identity,
-}: {
-  app: ViewedApp;
-  identity: Pick<Identity, "staff">;
-}) => {
+export const ExportDefinition = ({ app }: { app: ViewedApp }) => {
   const { t } = useLingui();
   const core = useCore();
   const save = useAction(
@@ -66,7 +58,7 @@ export const ExportDefinition = ({
       errorText: t`Could not export`,
     }
   );
-  if (!exportsDefinition(app, identity)) {
+  if (!exportsDefinition(app)) {
     return null;
   }
   // The error goes under the buttons of the card it sits in: a whole line

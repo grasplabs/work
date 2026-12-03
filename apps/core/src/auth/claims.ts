@@ -1,4 +1,3 @@
-import { staffWindowOpen } from "@grasp-os/shared/deployment-config";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import type { SignInRefusal } from "@grasp-os/shared/sign-in";
 
@@ -86,8 +85,7 @@ const checkGoogle = (
 export const checkClaims = (
   config: SignInConfig,
   providerId: string,
-  claims: Claims,
-  now: number
+  claims: Claims
 ): ClaimsRefusal | undefined => {
   if (providerId === providerIds.entra && config.entra) {
     return checkEntra(claims, config.entra.tenantId, config.domains);
@@ -98,11 +96,8 @@ export const checkClaims = (
       (inDomains(claims, config.domains) ? undefined : "domain_not_allowed")
     );
   }
-  if (providerId === providerIds.staff && config.staff?.google) {
-    if (!staffWindowOpen(config, now)) {
-      return "staff_window_closed";
-    }
-    return checkGoogle(claims, config.staff.google.hostedDomain);
+  if (providerId === providerIds.staff && config.staff) {
+    return checkGoogle(claims, config.staff.hostedDomain);
   }
   return "provider_unknown";
 };

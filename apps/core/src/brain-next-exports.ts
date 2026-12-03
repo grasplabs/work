@@ -1,3 +1,4 @@
+import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
@@ -7,7 +8,7 @@ import { z } from "zod";
 
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
-import { identifyFull } from "./auth/identity.ts";
+import { identify } from "./auth/identity.ts";
 import {
   brainExportFile,
   brainExportStatus,
@@ -20,23 +21,24 @@ import {
 } from "./brain-next.ts";
 import { installShippedSkills } from "./brain-skills.ts";
 import { errorResponse } from "./errors.ts";
+import { routeMember } from "./staff-audit.ts";
 
 // Exports of the Brain and their restore, over core's own site (GRA-1755):
 // a signed-in person's request from core's own pages, never another site's,
 // and every file an attachment never cached.
 //
 // - `POST /api/brain/exports`: starts an export of the company's Brain,
-//   for an admin, never staff.
+//   for an admin.
 // - `GET /api/brain/exports?id=`: where it is, with its files once done;
-//   `&file=` downloads one. For an admin, never staff.
+//   `&file=` downloads one. For an admin.
 // - `POST /api/brain/restore` `{ exportId }` and `GET ?id=`: an admin's
 //   restore of the company's export into a shared store that holds nothing.
 // - `POST /api/brain/own-export`, `GET` and `GET ?id=&file=` (GRA-1839): a
 //   signed-in person's own export, of what only they may read: started,
 //   followed and downloaded by that person alone, whoever they are in the
 //   company. No request names a person: it is the session's, so nobody
-//   else, an admin or staff among them, reaches it (staff sessions don't
-//   reach the workspace at all). Audited on the person, as their own.
+//   else, an admin or staff among them, reaches it. Audited on the
+//   person, as their own.
 //
 // Each start is in the audit log before it applies, with its outcome after;
 // each download before its file is answered. Events name the export's
@@ -80,13 +82,14 @@ const answer = (body: unknown): Response =>
   Response.json(body, { headers: { "cache-control": "no-store" } });
 
 /**
- * The signed-in person behind a request from core's own site, or the
- * response that refuses it.
+ * The signed-in person behind a request from core's own site to `route`,
+ * on record if they are staff, or the response that refuses it.
  */
 const personOf = async (
   request: Request,
   env: Env,
-  requestId: string
+  requestId: string,
+  route: string
 ): Promise<Identity | Response> => {
   const fetchSite = request.headers.get("sec-fetch-site");
   if (fetchSite !== null && !sameSiteFetches.has(fetchSite)) {
@@ -96,16 +99,16 @@ const personOf = async (
       requestId
     );
   }
-  const person = await identifyFull(env, request.headers);
+  const person = await routeMember(
+    env,
+    await identify(env, request.headers),
+    route
+  );
   return (
     person ??
     errorResponse(401, authErrors.create("auth.unauthenticated"), requestId)
   );
 };
-
-/** Whether `person` may act for the company: an admin of it, never staff. */
-const actsForCompany = (person: Identity): boolean =>
-  !person.staff && isAdmin(person.role);
 
 /** A start's JSON body as `schema` reads it, or undefined. */
 const bodyOf = async <T>(
@@ -143,7 +146,7 @@ const entryOf = (
   detail: Record<string, AuditDetailValue>,
   target: { type: string; id: string } = organization
 ) => ({
-  actor: { type: "person", userId: person.userId } as const,
+  actor: actorOf(person),
   action,
   target,
   requestId,
@@ -262,11 +265,11 @@ export const brainExportsResponse = async (
   if (request.method !== "GET" && request.method !== "POST") {
     return notFound(requestId);
   }
-  const person = await personOf(request, env, requestId);
+  const person = await personOf(request, env, requestId, "brain.exports");
   if (person instanceof Response) {
     return person;
   }
-  if (!actsForCompany(person)) {
+  if (!isAdmin(person.role)) {
     return errorResponse(403, roleErrors.create("role.forbidden"), requestId);
   }
   return request.method === "POST"
@@ -287,7 +290,7 @@ export const brainOwnExportResponse = async (
   if (request.method !== "GET" && request.method !== "POST") {
     return notFound(requestId);
   }
-  const person = await personOf(request, env, requestId);
+  const person = await personOf(request, env, requestId, "brain.own_export");
   if (person instanceof Response) {
     return person;
   }
@@ -345,7 +348,7 @@ export const brainOwnExportResponse = async (
 
 /**
  * An admin's restore of the company's export: started with `POST`,
- * followed with `GET` (above). Never staff's, never a member's.
+ * followed with `GET` (above). Never a member's.
  */
 export const brainRestoreResponse = async (
   request: Request,
@@ -355,11 +358,11 @@ export const brainRestoreResponse = async (
   if (request.method !== "GET" && request.method !== "POST") {
     return notFound(requestId);
   }
-  const person = await personOf(request, env, requestId);
+  const person = await personOf(request, env, requestId, "brain.restore");
   if (person instanceof Response) {
     return person;
   }
-  if (!actsForCompany(person)) {
+  if (!isAdmin(person.role)) {
     return errorResponse(403, roleErrors.create("role.forbidden"), requestId);
   }
   if (request.method === "GET") {

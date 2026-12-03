@@ -1,9 +1,8 @@
 import { authErrors } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { identify, identifyFull, signedInSession } from "./auth/identity.ts";
+import { identify, signedInSession } from "./auth/identity.ts";
 import type { SignedInSession } from "./auth/identity.ts";
-import { reachesWorkspace } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 
 // What a guest's session reaches (GRA-2235), named here and nowhere else.
@@ -68,22 +67,6 @@ export const identifyAppUser = async (
   }
   const signedIn = await signedInSession(env, headers, { guests: true });
   return signedIn?.person;
-};
-
-/**
- * Who a request to `route` comes from, as `identifyFull` says (Grasp
- * staff are nobody), or a guest when `route` is open to guests.
- */
-export const identifyAppUserFull = async (
-  env: Env,
-  headers: Headers,
-  route: GuestRoute
-): Promise<Identity | undefined> => {
-  if (!guestRoutes.includes(route)) {
-    return await identifyFull(env, headers);
-  }
-  const person = await identifyAppUser(env, headers, route);
-  return person !== undefined && reachesWorkspace(person) ? person : undefined;
 };
 
 /**

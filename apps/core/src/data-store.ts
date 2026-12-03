@@ -1,5 +1,6 @@
 import type { UploadState } from "@grasp-os/shared/app-files";
 import type { AuditActor } from "@grasp-os/shared/audit";
+import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ReadScope } from "@grasp-os/shared/store-queries";
@@ -21,6 +22,7 @@ import type {
   FileReader,
   Publishable,
 } from "./file-host.ts";
+import { watcherHandlers } from "./socket-watchers.ts";
 import type { StoreDeletionMark } from "./store-deletion.ts";
 import { StoreHost } from "./store-host.ts";
 import type {
@@ -34,15 +36,19 @@ import type {
   TableFacts,
 } from "./store-host.ts";
 import { storeOutboxConsumers } from "./store-outbox-consumers.ts";
-import { StoreWatches } from "./store-watches.ts";
-import type { StoreWatcher } from "./store-watches.ts";
+import {
+  acceptStoreWatch,
+  endStoreWatches,
+  tellStoreWatches,
+} from "./store-watches.ts";
 
 // A business store: one Durable Object per store, named by the store's ID
 // (data-stores.ts), with a SQLite database of its own. What it does, and
 // its threat model, is in its host (store-host.ts); this is its RPC
-// surface, which only core reaches. It also keeps the live queries core
-// follows of the store (store-watches.ts), told of every write that moves
-// a table's generation as soon as its transaction is over.
+// surface, which only core reaches. It also takes the sockets of the live
+// queries core follows of the store (store-watches.ts), each told of every
+// write that moves a table its query read, as soon as its transaction is
+// over.
 
 /**
  * A business store's Durable Object: the store's host (`StoreHost`) with
@@ -50,15 +56,11 @@ import type { StoreWatcher } from "./store-watches.ts";
  * the store's RPC surface, and take nothing a caller could choose to bend
  * time or delivery with.
  */
-/** How often the alarm sweeps the watches of pages gone without a word. */
-const watchSweepMs = 5 * 60 * 1000;
-
 /** The key a discarded fixture store keeps, alone (`discardFixture`). */
 const discardedKey = "grasp_fixture_discarded";
 
 export class DataStore extends CoreObject {
   readonly #host: StoreHost;
-  readonly #watches = new StoreWatches();
   /** The fixture store this object was found to be (`#admitScope`). */
   #fixtureOf: string | undefined;
 
@@ -66,7 +68,7 @@ export class DataStore extends CoreObject {
     super(ctx, env);
     this.#host = new StoreHost(ctx, this.env);
     this.#host.onTablesMoved = (moved) => {
-      this.#watches.changed(moved);
+      tellStoreWatches(ctx, moved);
     };
     // A discarded fixture store wakes to nothing: no tables made again, no
     // alarm armed (`discardFixture`).
@@ -341,7 +343,7 @@ export class DataStore extends CoreObject {
   /** `FileHost.publish`; its audit event, and orphan expiry, after. */
   async publish(
     storeId: StoreId,
-    principal: string,
+    principal: { userId: string; staff: boolean },
     resource: string,
     fileId: string,
     verified: boolean,
@@ -416,7 +418,7 @@ export class DataStore extends CoreObject {
   /** `FileHost.delete`; its audit event, and the purge, after. */
   async deleteFile(
     storeId: StoreId,
-    principal: string,
+    principal: { userId: string; staff: boolean },
     resource: string,
     fileId: string,
     key?: string
@@ -443,50 +445,34 @@ export class DataStore extends CoreObject {
   }
 
   /**
-   * Keeps `watcher` for a live query of `principal`'s that read the
-   * tables of `readSet` at those generations (`StoreWatches.watch`):
-   * told of every write that changes one of them. Answers the watch's ID,
-   * and whether a write moved past what it read already.
+   * Takes core's socket for a live query of the store (store-watches.ts),
+   * told of every write that moves a table it read. A discarded store
+   * takes none (404), nor one for another store (400): core lets go of the
+   * query.
    */
-  async watch(
-    storeId: StoreId,
-    principal: string,
-    readSet: Record<string, number>,
-    watcher: StoreWatcher
-  ): Promise<{ id: string; moved: boolean }> {
-    const host = this.#live();
-    const made = await this.#watches.watch(principal, readSet, watcher, () =>
-      host.generations(storeId, Object.keys(readSet))
-    );
-    // While it holds watches, the alarm sweeps the dead ones within
-    // `watchSweepMs`: one set later (a receipt's expiry) is brought
-    // forward, and runs whatever it was for then too.
-    const sweepAt = Date.now() + watchSweepMs;
-    const alarm = await this.ctx.storage.getAlarm();
-    if (alarm === null || alarm > sweepAt) {
-      await this.ctx.storage.setAlarm(sweepAt);
+  override fetch(request: Request): Response {
+    if (this.#discarded()) {
+      return new Response(null, { status: 404 });
     }
-    return made;
-  }
-
-  /**
-   * Moves watch `id` on to what its query read again
-   * (`StoreWatches.rewatch`): false once this object no longer has it.
-   */
-  rewatch(
-    storeId: StoreId,
-    id: string,
-    readSet: Record<string, number>
-  ): boolean {
-    const host = this.#live();
-    return this.#watches.rewatch(id, readSet, () =>
-      host.generations(storeId, Object.keys(readSet))
+    const host = this.#host;
+    return acceptStoreWatch(this.ctx, request, (storeId, tables) =>
+      host.generations(storeIdSchema.parse(storeId), [...tables])
     );
   }
 
-  /** Lets go of watch `id`. */
-  unwatch(id: string): void {
-    this.#watches.unwatch(id);
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketMessage(socket: WebSocket): void {
+    watcherHandlers.message(socket);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketClose(socket: WebSocket, code: number): void {
+    watcherHandlers.close(socket, code);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketError(socket: WebSocket): void {
+    watcherHandlers.error(socket);
   }
 
   /**
@@ -520,14 +506,14 @@ export class DataStore extends CoreObject {
   /**
    * Empties everything the object holds, and its alarm, and marks it
    * discarded, so it refuses every call after (`#live`) and wakes to
-   * nothing. Its live queries too: nothing is written to it again, so they
-   * would only hold their watchers until the object is evicted.
+   * nothing. Its live queries' sockets end too: nothing is written to it
+   * again.
    */
   async #discard(): Promise<void> {
     await this.ctx.storage.deleteAll();
     this.ctx.storage.kv.put(discardedKey, true);
     await this.ctx.storage.deleteAlarm();
-    this.#watches.clear();
+    endStoreWatches(this.ctx);
   }
 
   /**
@@ -603,8 +589,7 @@ export class DataStore extends CoreObject {
   }
 
   /**
-   * `StoreHost.runAlarm`, with the deployment's outbox consumers, and a
-   * sweep of the live queries whose watchers are gone; nothing
+   * `StoreHost.runAlarm`, with the deployment's outbox consumers; nothing
    * for a discarded fixture store, which arms no alarm again.
    */
   override async alarm(): Promise<void> {
@@ -612,12 +597,5 @@ export class DataStore extends CoreObject {
       return;
     }
     await this.#live().runAlarm(storeOutboxConsumers(this.env));
-    if (this.#watches.size > 0) {
-      await this.#watches.sweep();
-      const next = await this.ctx.storage.getAlarm();
-      if (next === null || next > Date.now() + watchSweepMs) {
-        await this.ctx.storage.setAlarm(Date.now() + watchSweepMs);
-      }
-    }
   }
 }

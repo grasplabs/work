@@ -79,7 +79,7 @@ const offeredShapes = [
   "planet",
 ] as const satisfies readonly AgentFigureShape[];
 
-// A new agent: one of the company's, for its own admins, or one of the person's own, for anyone
+// A new agent: one of the company's, for its admins, or one of the person's own, for anyone
 // (core's agents.ts). Grasp asks what it should be, one question at a time,
 // on Damsko's Questionnaire, the way a chat asks: what it should do (a starting point or the
 // person's own words), what to call it, its shape and its colours, who may ask it, whether it
@@ -451,7 +451,7 @@ export const NewAgent = ({
   personId: string;
   /** The names other agents have: core keeps each name to one agent, in any case or accent. */
   taken: readonly string[];
-  /** Whether they may make one for the company: its own admins. */
+  /** Whether they may make one for the company: its admins. */
   company: boolean;
   /** Whether the company lets people have agents of their own. */
   own: boolean;
