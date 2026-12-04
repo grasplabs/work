@@ -52,6 +52,13 @@ const styles = stylex.create({
       [wide]: "calc((100% - min(68rem, calc(100vw - 4rem))) / 2)",
     },
   },
+  // The plan and Grasp's note over it, one column: beside the message, never pushed under it.
+  side: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space[4],
+    minWidth: 0,
+  },
   // Copy on the end edge of the message's foot, where the hand goes on.
   foot: { display: "flex", justifyContent: "flex-end" },
 });
@@ -72,8 +79,11 @@ export const TeamStep = ({
   const refresh = useRefresh();
   const written = [
     t`Hi everyone,`,
-    t`We want to spend less time on repetitive work, so there’s more time for our clients. This is about how work flows, not about jobs.`,
-    t`This week you’ll get a short personal link to talk with Stephen, Grasp’s AI interviewer. It takes 20 minutes at most, by voice or by typing.`,
+    t`As you may have heard, we’re working with Grasp to map out where we as an organization can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters.`,
+    t`To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes.`,
+    t`That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link.`,
+    t`With everything you share, we’ll make a clear overview of where AI can really help us, so we can then make the best improvements together.`,
+    t`Thanks in advance for thinking along!`,
     admin,
   ].join("\n\n");
   const message = kept ?? written;
@@ -220,27 +230,32 @@ export const TeamStep = ({
           }
           value={message}
         />
-        {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
-        {view.agreed ? null : (
-          <Text color="muted" size="sm">
-            {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
-          </Text>
-        )}
-        {planned ? (
-          <SendPlanForm
-            choice={choice}
-            onChange={choose}
-            onWrong={(field, now) => {
-              setWrong((before) => ({ ...before, [field]: now }));
-            }}
-            summary={
-              <output aria-live="polite">
-                <Text as="span">{next}</Text>
-              </output>
-            }
-            teams={teams}
-            today={today}
-          />
+        {/* The plan's column: Grasp's note over the plan, so the plan stays beside the message. */}
+        {planned || !view.agreed ? (
+          <div {...stylex.props(styles.side)}>
+            {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
+            {view.agreed ? null : (
+              <Text color="muted" size="sm">
+                {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
+              </Text>
+            )}
+            {planned ? (
+              <SendPlanForm
+                choice={choice}
+                onChange={choose}
+                onWrong={(field, now) => {
+                  setWrong((before) => ({ ...before, [field]: now }));
+                }}
+                summary={
+                  <output aria-live="polite">
+                    <Text as="span">{next}</Text>
+                  </output>
+                }
+                teams={teams}
+                today={today}
+              />
+            ) : null}
+          </div>
         ) : null}
         <TopError>{failure}</TopError>
       </div>
