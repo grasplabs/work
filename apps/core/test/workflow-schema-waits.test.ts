@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { createApp } from "../src/apps.ts";
 import { releaseContracts } from "../src/release-contracts.ts";
 import {
   approveWorkflowBinding,
@@ -18,6 +19,7 @@ import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { eventTypeKey } from "../src/workflows/event-envelopes.ts";
 import { admitRunEvent } from "../src/workflows/run-events.ts";
+import { readAnything } from "../src/workflows/run-evidence.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
 import { allEvents } from "./audit-events.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
@@ -63,9 +65,10 @@ const fromApp = "https://grasp.test/apps/replies";
 /**
  * A workflow of `by`'s on input `{ who }`, published and its event
  * binding `replies` approved by `admin`: after an hour's wait, it listens
- * through `replies` for a reply or a bounce, each of data `{ from }`.
+ * through `replies` for a reply or a bounce, each of data `{ from }`;
+ * a reply an App's page may send too, with `browser`.
  */
-const eventWorkflow = async () => {
+const eventWorkflow = async ({ browser = false } = {}) => {
   const admin = await person("admin");
   const by = await person("builder");
   const contract = `replies-${unique()}`;
@@ -74,7 +77,7 @@ const eventWorkflow = async () => {
     key: contract,
     kind: "event",
     events: {
-      [received]: { data, browser: false },
+      [received]: { data, browser },
       [bounced]: { data, browser: false },
     },
   });
@@ -509,6 +512,34 @@ describe("a grasp-workflow/2 event wait's generated code on the run host", () =>
         },
       ],
     });
+  });
+
+  it("marks a run that takes an event from outside, so the Brain is handed only how it ended, and not one that takes an event an App holding nothing sent", async () => {
+    const paged = await eventWorkflow({ browser: true });
+    const app = await createApp(env, paged.by, { name: `Replies ${unique()}` });
+    const [fromOutside, fromTheApp] = [
+      await waitingRun(paged),
+      await waitingRun(paged),
+    ];
+    const event = (runId: string, from: string) => ({
+      workflowId: paged.workflow.id,
+      runId,
+      binding: "replies",
+      type: received,
+      data: { from: "ada@acme.test" },
+      key: unique(),
+      source: from,
+      sender: from,
+    });
+    // A reply to the run's mail, as core's mail ingress admits it.
+    await admitRunEvent(env, event(fromOutside, "mailto:ada@acme.test"));
+    // A page's send of an App that holds no source.
+    await admitRunEvent(env, event(fromTheApp, fromApp), app.id);
+
+    expect({
+      outside: await readAnything(env, fromOutside),
+      app: await readAnything(env, fromTheApp),
+    }).toStrictEqual({ outside: true, app: false });
   });
 
   it("answers `{ timedOut: true }` once its sealed timeout passes, which a later step reads", async () => {

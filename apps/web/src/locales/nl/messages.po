@@ -19568,6 +19568,10 @@ msgid "This App can't take this file."
 msgstr "Deze app kan dit bestand niet aannemen."
 
 #: src/error-words.ts
+msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
+msgstr "Deze app kan niet naar het Brain schrijven: hij kan gegevens bevatten die niet iedereen in het bedrijf mag zien, of die van mensen buiten het bedrijf komen, en iedereen in het bedrijf leest het Brain. Gebruik een app die geen van beide bevat om naar het Brain te schrijven."
+
+#: src/error-words.ts
 msgid "This App changed since you opened it. Reload the page."
 msgstr "Deze app is veranderd sinds je hem opende. Laad de pagina opnieuw."
 
@@ -19627,6 +19631,10 @@ msgid "This App isn't allowed to open links to this site."
 msgstr "Deze app mag geen links naar deze site openen."
 
 #: src/error-words.ts
+msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
+msgstr "Deze app bewaart wat mensen buiten het bedrijf hem via een e-mailadres of een webhook sturen, dus hij kan niet met een gast gedeeld worden. Met mensen in het bedrijf kan hij nog wel gedeeld worden."
+
+#: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "Deze app had te veel rekenkracht nodig en is gestopt. Laat het weten aan wie de app heeft gebouwd."
 
@@ -19645,6 +19653,10 @@ msgstr "Deze app liep tegen een probleem aan. Laat het weten aan wie de app heef
 #: src/error-words.ts
 msgid "This App ran into a problem. Try again, and if it keeps happening, tell the person who built it."
 msgstr "Deze app liep tegen een probleem aan. Probeer het opnieuw, en gebeurt het steeds, laat het dan weten aan wie de app heeft gebouwd."
+
+#: src/error-words.ts
+msgid "This App reads company data, from a connection or the Brain, so it can't be shared with a guest."
+msgstr "Deze app leest bedrijfsgegevens uit een verbinding of het Brain, dus hij kan niet met een gast gedeeld worden."
 
 #: src/error-words.ts
 msgid "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again."

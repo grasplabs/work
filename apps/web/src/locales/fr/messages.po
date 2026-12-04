@@ -19568,6 +19568,10 @@ msgid "This App can't take this file."
 msgstr "Cette application ne peut pas accepter ce fichier."
 
 #: src/error-words.ts
+msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
+msgstr "Cette application ne peut pas écrire dans le Brain : elle peut contenir des données que tout le monde dans l’entreprise n’est pas autorisé à voir, ou qui viennent de personnes extérieures à l’entreprise, et tout le monde dans l’entreprise lit le Brain. Pour écrire dans le Brain, utilisez une application qui ne contient ni l’un ni l’autre."
+
+#: src/error-words.ts
 msgid "This App changed since you opened it. Reload the page."
 msgstr "Cette application a changé depuis que vous l’avez ouverte. Rechargez la page."
 
@@ -19627,6 +19631,10 @@ msgid "This App isn't allowed to open links to this site."
 msgstr "Cette application n’est pas autorisée à ouvrir des liens vers ce site."
 
 #: src/error-words.ts
+msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
+msgstr "Cette application conserve ce que des personnes extérieures à l’entreprise lui envoient via une adresse e-mail ou un webhook : elle ne peut donc pas être partagée avec un invité. Elle peut toujours être partagée avec des personnes de l’entreprise."
+
+#: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "Cette application a demandé trop de puissance de calcul et a été arrêtée. Prévenez la personne qui l’a créée."
 
@@ -19645,6 +19653,10 @@ msgstr "Cette application a rencontré un problème. Prévenez la personne qui l
 #: src/error-words.ts
 msgid "This App ran into a problem. Try again, and if it keeps happening, tell the person who built it."
 msgstr "Cette application a rencontré un problème. Réessayez, et si cela se reproduit, prévenez la personne qui l’a créée."
+
+#: src/error-words.ts
+msgid "This App reads company data, from a connection or the Brain, so it can't be shared with a guest."
+msgstr "Cette application lit des données de l’entreprise, depuis une connexion ou le Brain : elle ne peut donc pas être partagée avec un invité."
 
 #: src/error-words.ts
 msgid "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again."

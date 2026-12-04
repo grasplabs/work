@@ -26,8 +26,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { revocationsOf, tellKept } from "./access-revocations.ts";
 import { appsBuiltBy } from "./app-access.ts";
 import {
+  guestRefusalOf,
   hasSources,
-  holdsAnySource,
+  heldBy,
   readerOf,
   sourcesOf,
   unreadableBy,
@@ -351,8 +352,9 @@ const requireReadable = async (
 
 /**
  * Refuses sharing `app` with a guest, whoever shares it, when the App
- * holds any source (`holdsAnySource`, GRA-2235), with
- * `app.guest_sources`; the refusal is audited. The same rule holds on
+ * holds any source (`guestRefusalOf`, GRA-2235): with `app.guest_sources`
+ * for the company's data, or `app.guest_outside` for only what anyone
+ * outside sent it; the refusal is audited. The same rule holds on
  * each of the guest's requests (app-access.ts `requireAppRole`).
  */
 const requireGuestShareable = async (
@@ -361,7 +363,8 @@ const requireGuestShareable = async (
   app: App,
   member: NewSubjectMember
 ): Promise<void> => {
-  if (!(await holdsAnySource(env, app.id))) {
+  const reason = guestRefusalOf(await heldBy(env, app.id));
+  if (reason === undefined) {
     return;
   }
   const db = drizzle(env.DB);
@@ -374,11 +377,11 @@ const requireGuestShareable = async (
         memberType: member.type,
         member: member.id,
         role: member.role,
-        reason: "app.guest_sources",
+        reason,
       },
     }),
   ]);
-  throw appErrors.create("app.guest_sources");
+  throw appErrors.create(reason);
 };
 
 /** Whom an App is shared with, in the order they were shared or changed. */
@@ -471,6 +474,24 @@ export const addMember = async (
       peopleOf(member),
       member.role === "user" ? storedEvent(event.id) : sql`0`
     ),
+    // Shared with a guest: the App holds what they write from now on,
+    // for good (app-provenance.ts `guestsIn`). Read in this batch, once
+    // the share is written: a guest stays a guest (members.ts).
+    ...(member.type === "person"
+      ? [
+          db
+            .update(apps)
+            .set({ guestSharedAt: row.addedAt })
+            .where(
+              and(
+                eq(apps.id, found.id),
+                isNull(apps.guestSharedAt),
+                guestNow(member.id),
+                sql`EXISTS (SELECT 1 FROM ${appMembers} WHERE ${rowOf(found, member)})`
+              )
+            ),
+        ]
+      : []),
   ]);
   await tellKept(env, results[2]);
   // Archived before the batch ran: it wrote nothing (`ifNotArchived`).

@@ -388,7 +388,7 @@ export const dispatchSendEventIntent = async (
       admitted = await unlessAccepted(env, delivery, refusal);
     }
     requireLive(entry.signal);
-    admitted ??= await admitRunEvent(env, delivery, true);
+    admitted ??= await admitRunEvent(env, delivery, intent.app);
     requireLive(entry.signal);
     await audited(env, actor, "workflow.event.sent", target, {
       ...detail,

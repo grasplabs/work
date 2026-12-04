@@ -72,6 +72,13 @@ const workflowName = (of: SpendingWorkflow, i18n: I18n): string => {
   return i18n._(msg`${workflow} in ${ph({ app })}`);
 };
 
+/**
+ * Less than this many dollars reads as $0.00: nothing to chart or break
+ * down, such as the tiny call that tests a key as it is connected. Drawn,
+ * it would be a rising line over an axis of $0.00s.
+ */
+const centMin = 0.005;
+
 /** Less than this many dollars is nothing left over: sums of floats round. */
 const leftOverMin = 0.0001;
 
@@ -144,8 +151,8 @@ const runningTotal = (
 
 /**
  * The month's spend at a glance: the total, where it ends at this pace,
- * and the month so far as one area, day by day; one line when nothing was
- * spent. The Spend card shows it over where it went.
+ * and the month so far as one area, day by day; the total alone while
+ * it is under a cent. The Spend card shows it over where it went.
  */
 const SpendSummary = ({ spend }: { spend: ModelMonthSpend }) => {
   const { t, i18n } = useLingui();
@@ -158,7 +165,7 @@ const SpendSummary = ({ spend }: { spend: ModelMonthSpend }) => {
       {/* Nothing spent yet: the figure says it, with no pace to tell. */}
       <Stat
         change={
-          ending === null || spend.total === 0
+          ending === null || spend.total < centMin
             ? ""
             : t`About ${ending} by the end of the month`
         }
@@ -166,7 +173,7 @@ const SpendSummary = ({ spend }: { spend: ModelMonthSpend }) => {
         unstyled
         value={total}
       />
-      {spend.total === 0 ? null : (
+      {spend.total < centMin ? null : (
         <ChartContainer
           aria-label={t`Spend so far this month, day by day`}
           config={{ spend: { label: t`Spend` } }}
@@ -223,7 +230,7 @@ export const SpendCard = ({
     <SettingsGroup title={t`Spend`}>
       <div {...stylex.props(styles.body)}>
         <SpendSummary spend={month} />
-        {month.total === 0 ? null : (
+        {month.total < centMin ? null : (
           <>
             <ChartBarList
               aria-label={t`Where it went this month`}

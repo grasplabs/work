@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f859fcdc-d883-451b-8d76-c60c0dbff00c",
+  "id": "77f642c0-5fa1-4180-a7cb-e7100418908c",
   "prevId": "7644d143-25eb-45ba-aa49-822dfc23d098",
   "tables": {
     "access_revocations": {
@@ -2659,6 +2659,13 @@
         },
         "draft_erase_tried_at": {
           "name": "draft_erase_tried_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "guest_shared_at": {
+          "name": "guest_shared_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
@@ -10667,13 +10674,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "workflow_resource_id": {
           "name": "workflow_resource_id",
           "type": "text",
@@ -12573,6 +12573,13 @@
         },
         "captured_at": {
           "name": "captured_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "outside_data_at": {
+          "name": "outside_data_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

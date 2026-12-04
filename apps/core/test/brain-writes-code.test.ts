@@ -1,5 +1,6 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { redact } from "@grasp-os/shared/redact";
+import { guestRole } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -10,7 +11,11 @@ import {
 } from "../../../packages/brain-next/test/export-reads.ts";
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
-import { holdingsOf, holdsAnySource } from "../src/app-provenance.ts";
+import {
+  guestRefusalOf,
+  heldBy as heldByApp,
+  holdingsOf,
+} from "../src/app-provenance.ts";
 import { removeApp } from "../src/app-removal.ts";
 import { resetAppData } from "../src/app-schema.ts";
 import { setArchived } from "../src/app-status.ts";
@@ -32,6 +37,7 @@ import { allEvents } from "./audit-events.ts";
 import {
   answerOf,
   appOf,
+  brainGranted,
   byAgent,
   eventsOf,
   fact,
@@ -43,6 +49,7 @@ import {
   published,
   rememberedSchema,
   requestOf,
+  sealedAppOf,
   storeOf,
   signedIn,
   someText,
@@ -51,6 +58,7 @@ import {
   teamOf,
 } from "./brain-writing-app.ts";
 import type { App, Member } from "./brain-writing-app.ts";
+import { triggerFed } from "./outside-fed.ts";
 import { failure as failureOf, person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -538,12 +546,12 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       found: idsOf(await onPage(app, ada, "find", { name })),
       // It declares no recall, yet holds the Brain: it takes no guests
       // (guest-apps.test.ts holds a guest to that).
-      takesNoGuests: await holdsAnySource(env, app.app),
+      held: guestRefusalOf(await heldByApp(env, app.app)),
     }).toStrictEqual({
       agent: { failed: "permission.brain_write_caller" },
       codeMode: { failed: "permission.brain_write_caller" },
       found: [],
-      takesNoGuests: true,
+      held: "app.guest_sources",
     });
   });
 
@@ -625,7 +633,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
     });
   });
 
-  it("writes only while everything the App can reach is everyone's: a team's part of the Brain, a personal connection, a shared one only a team's audience holds and another App each refuse, for good", async () => {
+  it("writes only while everything the App can reach is everyone's: a team's part of the Brain, a personal connection, a shared one only a team's audience holds, another App and what anyone outside writes to each refuse, for good", async () => {
     const admin = await person("admin");
     const ada = await signedIn(await person("builder"));
     const team = await teamOf(ada);
@@ -638,6 +646,10 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
     const everyoneShared = await appOf(ada, admin);
     // One reaching an App that can't be placed.
     const cantPlace = await appOf(ada, admin);
+    // One a workflow calls that mail to an email trigger's address
+    // starts: anyone outside may write what it keeps.
+    const mailed = await appOf(ada, admin);
+    const { workflow: intake } = await triggerFed(admin, "email");
     // A personal connection, granted and then revoked: it still counts.
     const connection = `connection-mailbox-${unique()}`;
     const now = Date.now();
@@ -691,6 +703,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       grant("workflow", workflow, "app", reached.app, ["call"]),
       grant("app", cantPlace.app, "workflow", unplaced, ["start"]),
       grant("workflow", unplaced, "app", crypto.randomUUID(), ["call"]),
+      grant("workflow", intake, "app", mailed.app, ["call"]),
     ]);
 
     const tried = async (app: App) =>
@@ -704,6 +717,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       // Everyone's: written.
       everyoneShared: entityOf(await tried(everyoneShared)) !== "",
       cantPlace: await tried(cantPlace),
+      mailed: await tried(mailed),
     }).toStrictEqual({
       teamBrain: { failed: "permission.brain_write_reach" },
       mailbox: { failed: "permission.brain_write_reach" },
@@ -712,6 +726,51 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       teamShared: { failed: "permission.brain_write_reach" },
       everyoneShared: true,
       cantPlace: { failed: "permission.brain_write_unplaced" },
+      mailed: { failed: "permission.brain_write_reach" },
+    });
+  });
+
+  it("writes nothing from an App once shared with a guest, their share ended before it was granted the Brain; one never shared writes", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const asAda = await signedIn(ada);
+    const once = await sealedAppOf(ada);
+    const never = await sealedAppOf(ada);
+    // Someone outside the company, shared the App while it holds
+    // nothing (one that holds the Brain takes no guests), who may write
+    // to its store through its pages; the share ended since.
+    const guest = await person("user");
+    await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
+      .bind(guestRole, guest.userId)
+      .run();
+    await addMember(env, ada, once.app, {
+      type: "person",
+      id: guest.userId,
+      role: "user",
+    });
+    await removeMember(env, ada, once.app, {
+      type: "person",
+      id: guest.userId,
+    });
+    const [granted, control] = [
+      { ...once, permissionId: await brainGranted(once, ada, admin) },
+      { ...never, permissionId: await brainGranted(never, ada, admin) },
+    ];
+
+    expect({
+      once: await onPage(
+        granted,
+        asAda,
+        "remember",
+        fact(`Guestco ${unique()}`)
+      ),
+      never:
+        entityOf(
+          await onPage(control, asAda, "remember", fact(`Ownco ${unique()}`))
+        ) !== "",
+    }).toStrictEqual({
+      once: { failed: "permission.brain_write_reach" },
+      never: true,
     });
   });
 
