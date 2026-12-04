@@ -299,6 +299,13 @@ export class AppsApi extends RunApi {
               // An App that may read through its person's own connection
               // (their mailbox: app-provenance.ts) hands over what only
               // they may read: the chat is marked first (private-reads.ts).
+              // From the walk before the call, unlike the outside-text
+              // note: not covered is a grant on a personal or restricted
+              // connection approved while the call ran, whose data another
+              // call wrote to the store before this one read it. Accepted
+              // because covering it costs a second walk through connect
+              // on every call, for a window that needs an approval and
+              // another call to both land inside this one.
               await markIfReadsPrivate(
                 this.env,
                 scope,

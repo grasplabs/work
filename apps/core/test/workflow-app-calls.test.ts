@@ -543,6 +543,52 @@ describe("a workflow calling an App's functions", () => {
     }).toStrictEqual({ written: true, read: true, marked: 1 });
   });
 
+  it("takes what an App answers as outside data when what it holds can't be read once it answered, and the answer still arrives", async () => {
+    const set = await waitingRun();
+    await requestGranted(
+      idp,
+      set.builder,
+      callRequest(set.workflow.id, set.app, set.titles)
+    );
+    // D1 refusing the walk's read of guests' shares (app-provenance.ts
+    // `guestsIn`), which only the read once the App answered asks: the
+    // App's call itself goes through.
+    const failingWalk = new Proxy(serving.DB, {
+      get: (target, property): unknown => {
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") {
+          return value;
+        }
+        if (property === "prepare") {
+          return (query: string): unknown => {
+            if (query.includes('"guest_shared_at" is not null')) {
+              throw new Error("D1 is unavailable (a test's)");
+            }
+            return Reflect.apply(value, target, [query]);
+          };
+        }
+        return value.bind(target);
+      },
+    });
+    const ran = await ranAs(
+      set.runId,
+      moduleOf(
+        `return await step.do("listed", { key: "task", description: "listed" }, async () => ({ output: await env.notes.call(${JSON.stringify(set.titles)}, {}) }));`
+      ),
+      { on: { ...serving, DB: failingWalk } }
+    );
+    const row = await env.DB.prepare(
+      "SELECT outside_data_at IS NOT NULL AS marked FROM workflow_resource_runs WHERE id = ?"
+    )
+      .bind(set.runId)
+      .first<{ marked: number }>();
+
+    expect({ ended: ran.ended, marked: row?.marked }).toStrictEqual({
+      ended: { output: [] },
+      marked: 1,
+    });
+  });
+
   it("keeps calling the same function after the App renamed it", async () => {
     const { builder, acting, app, workflow, create, titles, source } =
       await setUp();

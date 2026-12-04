@@ -59,7 +59,8 @@ import type { InvocationOrigin } from "./resource-adapter.ts";
 //   and the person's role), and nothing anyone outside the company could
 //   write to it (`outside`: an email address's or a webhook's trigger, an
 //   event binding that takes events from outside, a guest it or an App
-//   it reaches is shared with now): a memory is recalled into every chat
+//   it reaches was ever shared with, the share ended or not): a memory
+//   is recalled into every chat
 //   as the company's own words. A grant counts once given, revoked or
 //   not: the App may still hold what it read.
 //   What the walk can't place refuses too, in words of its own: it need
