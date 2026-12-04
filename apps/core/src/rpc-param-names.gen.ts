@@ -205,7 +205,6 @@ export const rpcParamNames: ParamNames = {
     "connectWithKey": ["request"],
     "connectionToolChoices": ["connectionId"],
     "connectorTools": ["connector"],
-    "createHttp": ["connection"],
     "declineAgent": ["agentId"],
     "deleteAgent": ["agentId"],
     "deleteAgentWake": ["wakeId"],

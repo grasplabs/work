@@ -1,4 +1,4 @@
-import { isTooLargeSentence } from "@grasp-os/shared/packages";
+import { isTooLargeSentence, packageFileName } from "@grasp-os/shared/packages";
 import { parse } from "es-module-lexer/js";
 
 /**
@@ -300,19 +300,6 @@ const typescriptExtension = /\.tsx?$/u;
 
 /** The prefix of every approved package's module (`packageModuleName`). */
 export const packageModulePrefix = "pkg~";
-
-/**
- * The file the package builder builds an approved package's entry to,
- * e.g. `date-fns~format.js`, which the files of its build import it by.
- */
-export const packageFileName = (entry: string): string =>
-  // `~` as `@` first, so `~` stands only for `/`: no two entries (`a~b` and
-  // `a/b`, say) share a name, in only the characters a release artifact's
-  // path takes. An entry (`packageEntrySchema`) has `@` only as its first
-  // character, a scope's, and never starts with `~`, so an `@` after the
-  // first is always a `~`, and no entry's file is a chunk's
-  // (`packageChunkPrefix`).
-  `${entry.replaceAll("~", "@").replaceAll("/", "~")}.js`;
 
 /**
  * The flat name a file of an approved package's build is loaded under,
