@@ -1438,6 +1438,10 @@ msgstr "{name}: paused"
 msgid "{name}: runs"
 msgstr "{name}: runs"
 
+#: src/workflows/workflow-section.tsx
+msgid "{name}'s page"
+msgstr "{name}'s page"
+
 #: src/agents/agent-section.tsx
 msgid "{name}'s pages"
 msgstr "{name}'s pages"
@@ -20382,8 +20386,8 @@ msgstr "runs"
 msgid "Runs"
 msgstr "Runs"
 
-#: src/routes/_shell.workflows.$workflow.tsx
 #: src/workflows/runs-panel.tsx
+#: src/workflows/workflow-section.tsx
 msgctxt "a workflow's runs"
 msgid "Runs"
 msgstr "Runs"
@@ -21453,6 +21457,7 @@ msgid "Settings"
 msgstr "Settings"
 
 #: src/routes/_shell.workflows.$workflow.tsx
+#: src/workflows/workflow-section.tsx
 msgctxt "a workflow's view"
 msgid "Settings"
 msgstr "Settings"
@@ -27862,6 +27867,10 @@ msgstr "Waiting for an admin's approval"
 msgid "Waiting for an answer"
 msgstr "Waiting for an answer"
 
+#: src/workflows/workflow-section.tsx
+msgid "Waiting for its trigger to be allowed"
+msgstr "Waiting for its trigger to be allowed"
+
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"
 msgstr "Waiting for more voices"
@@ -29555,6 +29564,7 @@ msgstr "workflow.json"
 #: src/settings/stephen-settings.tsx
 #: src/workflows/run-page.tsx
 #: src/workflows/workflow-rows.tsx
+#: src/workflows/workflow-section.tsx
 msgid "Workflows"
 msgstr "Workflows"
 

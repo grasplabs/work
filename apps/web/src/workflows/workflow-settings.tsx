@@ -65,36 +65,37 @@ import { WorkflowTriggers } from "./workflow-triggers.tsx";
 // versions, as an App's History has them (drafts/draft-history.tsx). Each
 // section is an address of its own (`?section=`).
 
-const sectionLabels: Record<WorkflowSettingsSection, MessageDescriptor> = {
-  general: msg({
-    message: "General",
-    context: "a workflow's settings section",
-  }),
-  sharing: msg({
-    message: "Sharing",
-    context: "a workflow's settings section",
-  }),
-  triggers: msg({
-    message: "Triggers",
-    context: "a workflow's settings section",
-  }),
-  files: msg({
-    message: "Files and apps",
-    context: "a workflow's settings section",
-  }),
-  parameters: msg({
-    message: "Parameters",
-    context: "a workflow's settings section",
-  }),
-  definition: msg({
-    message: "Definition",
-    context: "a workflow's settings section",
-  }),
-  history: msg({
-    message: "History",
-    context: "a workflow's settings section",
-  }),
-};
+export const sectionLabels: Record<WorkflowSettingsSection, MessageDescriptor> =
+  {
+    general: msg({
+      message: "General",
+      context: "a workflow's settings section",
+    }),
+    sharing: msg({
+      message: "Sharing",
+      context: "a workflow's settings section",
+    }),
+    triggers: msg({
+      message: "Triggers",
+      context: "a workflow's settings section",
+    }),
+    files: msg({
+      message: "Files and apps",
+      context: "a workflow's settings section",
+    }),
+    parameters: msg({
+      message: "Parameters",
+      context: "a workflow's settings section",
+    }),
+    definition: msg({
+      message: "Definition",
+      context: "a workflow's settings section",
+    }),
+    history: msg({
+      message: "History",
+      context: "a workflow's settings section",
+    }),
+  };
 
 // How wide a section's column grows, as an App's settings have it
 // (apps/app-settings.tsx): Damsko has no token for a settings page's
@@ -524,18 +525,21 @@ export const WorkflowSettings = ({
     asked === undefined || !sections.includes(asked) ? "general" : asked;
   return (
     <div {...stylex.props(styles.settings)}>
-      <TabsNav aria-label={t`Settings sections`} variant="line">
-        {sections.map((each) => (
-          <SectionLink
-            current={each === section}
-            key={each}
-            section={each}
-            workflow={read.resource.id}
-          >
-            {i18n._(sectionLabels[each])}
-          </SectionLink>
-        ))}
-      </TabsNav>
+      {/* Its builders find the sections in the sidebar (workflow-section.tsx). */}
+      {read.draft === undefined ? (
+        <TabsNav aria-label={t`Settings sections`} variant="line">
+          {sections.map((each) => (
+            <SectionLink
+              current={each === section}
+              key={each}
+              section={each}
+              workflow={read.resource.id}
+            >
+              {i18n._(sectionLabels[each])}
+            </SectionLink>
+          ))}
+        </TabsNav>
+      ) : null}
       <div {...stylex.props(styles.scroll)}>
         <div {...stylex.props(styles.column)}>
           <SectionBody read={read} section={section} />

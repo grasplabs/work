@@ -18,14 +18,12 @@ import type {
   TriggerKind,
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
-import { Button } from "@grasp-os/ui/components/button";
 import { Icon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
 import { duration, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
   createFileRoute,
-  Link,
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
@@ -301,7 +299,6 @@ const WorkflowBar = ({
   onFiles,
   onOpenRun,
   onShared,
-  runsShown,
 }: {
   resource: WorkflowResource;
   blocked: TriggerBlock | null;
@@ -328,10 +325,7 @@ const WorkflowBar = ({
   /** Opens the page of a run Run started. */
   onOpenRun: (id: string) => void;
   onShared: () => void;
-  /** Whether its runs show beside the canvas, and how to show or hide them; none on another view. */
-  runsShown?: { open: boolean; onOpenChange: (open: boolean) => void };
 }) => {
-  const { t } = useLingui();
   const viewNames = useViewNames();
   const live = resource.currentVersion;
   const label = workflowLabel(resource);
@@ -351,32 +345,6 @@ const WorkflowBar = ({
     <ItemBar
       actions={
         <>
-          {runsShown === undefined ? null : (
-            <Button
-              aria-pressed={runsShown.open}
-              onClick={() => {
-                runsShown.onOpenChange(!runsShown.open);
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              {t({ message: "Runs", context: "a workflow's runs" })}
-            </Button>
-          )}
-          {view === "settings" ? null : (
-            <Button asChild size="sm" variant="ghost">
-              <Link
-                params={{ workflow: resource.id }}
-                search={(held) => ({
-                  project: held.project,
-                  view: "settings",
-                })}
-                to="/workflows/$workflow"
-              >
-                {t({ message: "Settings", context: "a workflow's view" })}
-              </Link>
-            </Button>
-          )}
           <StartIndependentRun
             live={live}
             onFiles={onFiles}
@@ -626,11 +594,6 @@ const WorkflowResourceView = ({
           running={chat.busy}
           paused={paused}
           pauses={pauses}
-          runsShown={
-            view === undefined
-              ? { open: runsOpen, onOpenChange: setRunsOpen }
-              : undefined
-          }
           view={view}
         />
       }

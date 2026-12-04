@@ -1438,6 +1438,10 @@ msgstr "{name}: pausiert"
 msgid "{name}: runs"
 msgstr "{name}: läuft"
 
+#: src/workflows/workflow-section.tsx
+msgid "{name}'s page"
+msgstr "Seite von {name}"
+
 #: src/agents/agent-section.tsx
 msgid "{name}'s pages"
 msgstr "Seiten von {name}"
@@ -20382,8 +20386,8 @@ msgstr "Läufe"
 msgid "Runs"
 msgstr "Ausführungen"
 
-#: src/routes/_shell.workflows.$workflow.tsx
 #: src/workflows/runs-panel.tsx
+#: src/workflows/workflow-section.tsx
 msgctxt "a workflow's runs"
 msgid "Runs"
 msgstr "Ausführungen"
@@ -21453,6 +21457,7 @@ msgid "Settings"
 msgstr "Einstellungen"
 
 #: src/routes/_shell.workflows.$workflow.tsx
+#: src/workflows/workflow-section.tsx
 msgctxt "a workflow's view"
 msgid "Settings"
 msgstr "Einstellungen"
@@ -27862,6 +27867,10 @@ msgstr "Wartet auf die Freigabe eines Admins"
 msgid "Waiting for an answer"
 msgstr "Wartet auf eine Antwort"
 
+#: src/workflows/workflow-section.tsx
+msgid "Waiting for its trigger to be allowed"
+msgstr "Wartet auf die Freigabe des Auslösers"
+
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"
 msgstr "Wartet auf mehr Stimmen"
@@ -29555,6 +29564,7 @@ msgstr "workflow.json"
 #: src/settings/stephen-settings.tsx
 #: src/workflows/run-page.tsx
 #: src/workflows/workflow-rows.tsx
+#: src/workflows/workflow-section.tsx
 msgid "Workflows"
 msgstr "Workflows"
 
