@@ -1941,7 +1941,7 @@ const brainWriteRefusals = {
     table: z.string(),
   }),
   "permission.brain_write_reach": z.strictObject({
-    reach: z.enum(["connection", "team_brain", "app"]),
+    reach: z.enum(["connection", "team_brain", "app", "outside"]),
   }),
   "permission.brain_write_unplaced": z.undefined(),
 } as const;

@@ -19559,6 +19559,10 @@ msgid "This App can't take this file."
 msgstr "This App can't take this file."
 
 #: src/error-words.ts
+msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
+msgstr "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
+
+#: src/error-words.ts
 msgid "This App changed since you opened it. Reload the page."
 msgstr "This App changed since you opened it. Reload the page."
 
@@ -19618,6 +19622,10 @@ msgid "This App isn't allowed to open links to this site."
 msgstr "This App isn't allowed to open links to this site."
 
 #: src/error-words.ts
+msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
+msgstr "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
+
+#: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "This App needed too much computing power and was stopped. Tell the person who built it."
 
@@ -19636,6 +19644,10 @@ msgstr "This App ran into a problem. Tell the person who built it."
 #: src/error-words.ts
 msgid "This App ran into a problem. Try again, and if it keeps happening, tell the person who built it."
 msgstr "This App ran into a problem. Try again, and if it keeps happening, tell the person who built it."
+
+#: src/error-words.ts
+msgid "This App reads company data, from a connection or the Brain, so it can't be shared with a guest."
+msgstr "This App reads company data, from a connection or the Brain, so it can't be shared with a guest."
 
 #: src/error-words.ts
 msgid "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again."

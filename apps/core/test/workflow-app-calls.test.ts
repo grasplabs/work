@@ -1,14 +1,22 @@
 import { applyOperation, readDefinition } from "@grasp-os/runtime/definition";
 import type { DefinitionOperation } from "@grasp-os/runtime/definition";
+import {
+  triggerIdSchema,
+  workflowResourceIdSchema,
+} from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
+import { guestRole } from "@grasp-os/shared/roles";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { callAppFunction } from "../src/app-functions.ts";
+import { createTriggerResource } from "../src/trigger-resources.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { startWorkflow } from "../src/workflow-starts.ts";
 import {
   candidateRunFor,
   startCandidateRun,
@@ -17,16 +25,20 @@ import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { holdingFirst } from "./brain-writing-app.ts";
 import { functionRuns } from "./function-runs.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive, restoredAndPublished } from "./live-version.ts";
+import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import {
   moduleOf,
   newerEngine,
   ranAs,
   refusedAs,
+  serving,
 } from "./sealed-run-harness.ts";
 import { refusal, signedInApi, unique } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A grasp-workflow/2 workflow calling an App's functions through
@@ -340,6 +352,240 @@ describe("a workflow calling an App's functions", () => {
       origin: "workflow",
       kind: "mutation",
       depth: 0,
+    });
+  });
+
+  it("hands the Brain what a run returned from an App holding nothing, and only how a run ended once the App may hold a connection's data", async () => {
+    const { builder, acting, app, workflow, create, titles } = await setUp();
+    await publishDefinition(
+      env,
+      acting,
+      workflow.id,
+      writingNotes(app, create, titles)
+    );
+    await requestGranted(idp, builder, callRequest(workflow.id, app, create));
+    await requestGranted(idp, builder, callRequest(workflow.id, app, titles));
+    const runOf = async (title: string) => {
+      const { runId } = await builder.api.workflowResources.start(workflow.id, {
+        expected: 1,
+        args: { title },
+        key: unique(),
+      });
+      await ended(builder, workflow.id, runId);
+      return runId;
+    };
+    const before = await runOf(`Before ${unique()}`);
+    // The App is granted a connection: what it answers may now hold a
+    // third party's words, read or not.
+    await storedGrant(
+      { type: "app", id: app },
+      { type: "connection", id: `connection-${unique()}` },
+      ["mail.search"],
+      `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`
+    );
+    const after = await runOf(`After ${unique()}`);
+    const [keptBefore, keptAfter] = [
+      await keptOnceHandedOver(builder.userId, before),
+      await keptOnceHandedOver(builder.userId, after),
+    ];
+
+    expect({
+      before: keptBefore?.startsWith("Workflow run completed.\n\n{"),
+      after: keptAfter,
+    }).toStrictEqual({ before: true, after: "Workflow run completed." });
+  });
+
+  it("hands the Brain only how a schedule's run ended once it read an App a guest wrote to through its page, their share ended since", async () => {
+    const { builder, acting, app, workflow, create, titles } = await setUp();
+    await publishDefinition(
+      env,
+      acting,
+      workflow.id,
+      writingNotes(app, create, titles)
+    );
+    await requestGranted(idp, builder, callRequest(workflow.id, app, create));
+    await requestGranted(idp, builder, callRequest(workflow.id, app, titles));
+    // Someone outside the company, the App shared with them as its user.
+    const guest = await signedInApi(idp, "user");
+    await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
+      .bind(guestRole, guest.userId)
+      .run();
+    await builder.api.apps.members.add(app, {
+      type: "person",
+      id: guest.userId,
+      role: "user",
+    });
+    const written = `From outside ${unique()}`;
+    const { result } = await callAppFunction(
+      env,
+      // As a guest's page calls: core reads that they are one.
+      { userId: guest.userId, role: "user", teams: [] },
+      app,
+      JSON.stringify({
+        reference: { name: "notes.create", kind: "mutation" },
+        args: { title: written },
+      }),
+      "page"
+    );
+    // The engagement over: what they wrote stays in the App's store.
+    await builder.api.apps.members.remove(app, {
+      type: "person",
+      id: guest.userId,
+    });
+    // A schedule starts its runs with its own input: nothing from outside.
+    const trigger = await createTriggerResource(env, acting, {
+      kind: "schedule",
+      workflowId: workflow.id,
+      config: {
+        schedule: { cron: "0 0 1 1 *", timeZone: "UTC" },
+        input: { title: "Scheduled" },
+        missedOccurrences: "coalesce",
+      },
+    });
+    await requestGranted(idp, builder, {
+      subject: {
+        type: "trigger",
+        triggerId: triggerIdSchema.parse(trigger.id),
+      },
+      object: {
+        type: "workflow",
+        workflowId: workflowResourceIdSchema.parse(workflow.id),
+      },
+      actions: ["start"],
+      binding: `START_${unique().toUpperCase().replaceAll("-", "_")}`,
+    });
+    const { runId } = await startWorkflow(
+      env,
+      { type: "trigger", triggerId: trigger.id },
+      workflow.id,
+      { expected: 1, args: { title: "Scheduled" }, key: unique() }
+    );
+    if (runId === null) {
+      throw new Error("The start admitted no run");
+    }
+    const run = await ended(builder, workflow.id, runId);
+
+    expect({
+      written: result.ok,
+      read: JSON.stringify(run.result).includes(written),
+      kept: await keptOnceHandedOver(builder.userId, runId),
+    }).toStrictEqual({
+      written: true,
+      read: true,
+      kept: "Workflow run completed.",
+    });
+  });
+
+  it("takes what an App answers as outside data once a guest it was shared with while the run's call ran wrote what it read", async () => {
+    const set = await waitingRun();
+    await requestGranted(
+      idp,
+      set.builder,
+      callRequest(set.workflow.id, set.app, set.titles)
+    );
+    // Someone outside the company, not yet sharing the App.
+    const guest = await signedInApi(idp, "user");
+    await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
+      .bind(guestRole, guest.userId)
+      .run();
+    // The run's call of `titles` held as the App's query reads its store:
+    // the App resolved and run, what it holds asked before if at all.
+    const reached = Promise.withResolvers<null>();
+    const held = Promise.withResolvers<null>();
+    const holding = holdingFirst(
+      serving.DATA_STORES,
+      "read",
+      async () => {
+        reached.resolve(null);
+        await held.promise;
+      },
+      () => true
+    );
+    const during = ranAs(
+      set.runId,
+      moduleOf(
+        `return await step.do("listed", { key: "task", description: "listed" }, async () => ({ output: await env.notes.call(${JSON.stringify(set.titles)}, {}) }));`
+      ),
+      { on: { ...serving, DATA_STORES: holding } }
+    );
+    await reached.promise;
+    // Shared with the guest, who writes through its page, as it runs.
+    await set.builder.api.apps.members.add(set.app, {
+      type: "person",
+      id: guest.userId,
+      role: "user",
+    });
+    const written = `From outside ${unique()}`;
+    const { result } = await callAppFunction(
+      env,
+      { userId: guest.userId, role: "user", teams: [] },
+      set.app,
+      JSON.stringify({
+        reference: { name: "notes.create", kind: "mutation" },
+        args: { title: written },
+      }),
+      "page"
+    );
+    held.resolve(null);
+    const ran = await during;
+    // What decides what the run hands the Brain (run-evidence.ts): a run
+    // marked hands it only how it ended.
+    const row = await env.DB.prepare(
+      "SELECT outside_data_at IS NOT NULL AS marked FROM workflow_resource_runs WHERE id = ?"
+    )
+      .bind(set.runId)
+      .first<{ marked: number }>();
+
+    expect({
+      written: result.ok,
+      read: JSON.stringify(ran.ended).includes(written),
+      marked: row?.marked,
+    }).toStrictEqual({ written: true, read: true, marked: 1 });
+  });
+
+  it("takes what an App answers as outside data when what it holds can't be read once it answered, and the answer still arrives", async () => {
+    const set = await waitingRun();
+    await requestGranted(
+      idp,
+      set.builder,
+      callRequest(set.workflow.id, set.app, set.titles)
+    );
+    // D1 refusing the walk's read of guests' shares (app-provenance.ts
+    // `guestsIn`), which only the read once the App answered asks: the
+    // App's call itself goes through.
+    const failingWalk = new Proxy(serving.DB, {
+      get: (target, property): unknown => {
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") {
+          return value;
+        }
+        if (property === "prepare") {
+          return (query: string): unknown => {
+            if (query.includes('"guest_shared_at" is not null')) {
+              throw new Error("D1 is unavailable (a test's)");
+            }
+            return Reflect.apply(value, target, [query]);
+          };
+        }
+        return value.bind(target);
+      },
+    });
+    const ran = await ranAs(
+      set.runId,
+      moduleOf(
+        `return await step.do("listed", { key: "task", description: "listed" }, async () => ({ output: await env.notes.call(${JSON.stringify(set.titles)}, {}) }));`
+      ),
+      { on: { ...serving, DB: failingWalk } }
+    );
+    const row = await env.DB.prepare(
+      "SELECT outside_data_at IS NOT NULL AS marked FROM workflow_resource_runs WHERE id = ?"
+    )
+      .bind(set.runId)
+      .first<{ marked: number }>();
+
+    expect({ ended: ran.ended, marked: row?.marked }).toStrictEqual({
+      ended: { output: [] },
+      marked: 1,
     });
   });
 
