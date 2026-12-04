@@ -349,6 +349,7 @@ export const mailerApp = async (
     binding,
     approval,
     permission: requested.id,
+    connectionId,
   };
 };
 

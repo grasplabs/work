@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2216e9a4-dcdf-447f-8770-3e686f7621e5",
+  "id": "e41b6c76-32fb-4984-af4a-31ad0b4f870e",
   "prevId": "f94c63d3-58e5-413c-97eb-fbf203916070",
   "tables": {
     "ai_provider_keys": {
@@ -909,13 +909,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "tool_list_protocol_version": {
-          "name": "tool_list_protocol_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "tool_list_tried_at": {
           "name": "tool_list_tried_at",
           "type": "integer",
@@ -1557,93 +1550,6 @@
         "given_up_revocations_connection_id_connections_id_fk": {
           "name": "given_up_revocations_connection_id_connections_id_fk",
           "tableFrom": "given_up_revocations",
-          "tableTo": "connections",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "http_connections": {
-      "name": "http_connections",
-      "columns": {
-        "connection_id": {
-          "name": "connection_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "path_prefixes": {
-          "name": "path_prefixes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "methods": {
-          "name": "methods",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "credential_header": {
-          "name": "credential_header",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "credential_kind": {
-          "name": "credential_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "sealed": {
-          "name": "sealed",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "http_connections_connection_id_connections_id_fk": {
-          "name": "http_connections_connection_id_connections_id_fk",
-          "tableFrom": "http_connections",
           "tableTo": "connections",
           "columnsFrom": [
             "connection_id"

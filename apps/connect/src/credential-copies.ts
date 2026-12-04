@@ -1,5 +1,5 @@
 // Copies of a credential an API echoes back, replaced before what it
-// answered reaches an App or a connector: http-connections.ts and egress.ts.
+// answered reaches a connector: egress.ts.
 
 /** What every copy of the credential an API echoes back is replaced with. */
 const credentialPlaceholder = "[credential]";

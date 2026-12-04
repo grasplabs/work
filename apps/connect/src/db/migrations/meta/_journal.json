@@ -376,8 +376,15 @@
     {
       "idx": 53,
       "version": "6",
-      "when": 1796369803040,
-      "tag": "0053_tool_list_protocol_version",
+      "when": 1796354657597,
+      "tag": "0053_http_connections_removed",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1796386326171,
+      "tag": "0054_tool_list_protocol_version",
       "breakpoints": true
     }
   ]
