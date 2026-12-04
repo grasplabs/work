@@ -7,26 +7,6 @@ import { i18n } from "@lingui/core";
 export const formatList = (items: readonly string[]): string =>
   new Intl.ListFormat(i18n.locale, { type: "conjunction" }).format(items);
 
-/**
- * A list as formatList writes it, in its parts: each item's place, by its
- * index, and the words between them, so the items can be drawn as links.
- */
-export const listParts = (
-  items: readonly string[]
-): ({ item: number } | { words: string })[] => {
-  const parts = new Intl.ListFormat(i18n.locale, {
-    type: "conjunction",
-  }).formatToParts(items);
-  return parts.map((part, at) =>
-    part.type === "element"
-      ? {
-          item: parts.slice(0, at).filter(({ type }) => type === "element")
-            .length,
-        }
-      : { words: part.value }
-  );
-};
-
 /** A date and time as the page's language writes it, such as "3 Oct 2026, 14:05". */
 export const formatDateTime = (value: string | number | Date): string =>
   new Intl.DateTimeFormat(i18n.locale, {

@@ -57,20 +57,18 @@ import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { openChat } from "../../chat/chat-layout.ts";
 import { useChatAsk } from "../../chat/global-chat.tsx";
 import { NotionLogo } from "../../connections/brand-logos.ts";
 import { formatList } from "../../format.ts";
-import { partOfDay } from "../day.ts";
 import { untilDamsko } from "../until-damsko.ts";
-import { apps, toolCards } from "./clean-day.tsx";
-import type { CleanApp } from "./clean.tsx";
+import { apps, toolCards } from "./apps.tsx";
+import type { CleanApp } from "./apps.tsx";
 import { DoneMark } from "./done-mark.tsx";
 import { arrival, Fold } from "./fold.tsx";
-import type { LabDay } from "./lab-day.ts";
 import {
   DealBody,
   DraftsBody,
@@ -81,8 +79,9 @@ import {
   useMeetingMove,
   useReplies,
 } from "./rich.tsx";
+import type { LabDay } from "./sample-cards.ts";
+import type { ToolDay } from "./sample-tools.ts";
 import { sessionStore } from "./session.ts";
-import type { ToolDay } from "./tools-day.ts";
 import {
   ApproveBody,
   ReplyBody,
@@ -321,6 +320,19 @@ export const dayStyles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
+  // The foot's note: muted, at its end, wrapping under the buttons when
+  // the card has no room beside them.
+  note: {
+    flexGrow: 1,
+    flexBasis: "14rem",
+    minWidth: 0,
+    margin: 0,
+    paddingInlineStart: space["2"],
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
+    textAlign: "end",
+  },
 });
 
 /** Where an item stands: open, finished, or put off until later. */
@@ -374,6 +386,8 @@ interface Extra {
 interface Flow {
   label: string;
   disabled?: boolean;
+  /** Why it is held back, beside it while it is: what to do first. */
+  held?: string | undefined;
   onPress: () => unknown;
   cancel: () => void;
 }
@@ -464,7 +478,7 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
         one: "Send # drafted reply",
         other: "Send # drafted replies",
       }),
-      body: <DraftsBody bare drafts={day.drafts} />,
+      body: <DraftsBody drafts={day.drafts} />,
       ask: plural(drafted, {
         one: "Go through the reply you drafted for me. Flag it if it promises something, mentions a price or date, or needs an attachment, so I know whether to read it before sending.",
         other:
@@ -474,7 +488,14 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
         replyId === null || reply === undefined
           ? undefined
           : {
-              label: t({ message: "Send", context: "sends a drafted reply" }),
+              // Failed, the row above says why; the footer tries again.
+              label:
+                reply.stage === "failed"
+                  ? t({
+                      message: "Try again",
+                      context: "a draft's main action failed",
+                    })
+                  : t({ message: "Send", context: "sends a drafted reply" }),
               disabled: reply.stage !== "ready" && reply.stage !== "failed",
               onPress: async () => {
                 await replies.send(replyId);
@@ -529,6 +550,9 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
         ? {
             label: t`Save changes`,
             disabled: move.unchanged,
+            held: move.unchanged
+              ? t`Change the time or the guests first`
+              : undefined,
             onPress: move.save,
             cancel: move.toggle,
           }
@@ -566,6 +590,7 @@ const useThings = (day: LabDay, tools: ToolDay): Thing[] => {
             ? {
                 label: t`Send back`,
                 disabled: note.empty,
+                held: note.empty ? t`Say what to change first` : undefined,
                 onPress: note.send,
                 cancel: note.toggle,
               }
@@ -775,6 +800,47 @@ interface Pressing {
   status: ActionStatus;
 }
 
+/** An action's outcome: whether it went through, and what it gave. */
+type Attempt<T> = { went: true; value: T } | { went: false };
+
+/** Runs an action and says whether it went through, rather than throwing. */
+const attempt = async <T,>(work: () => Promise<T>): Promise<Attempt<T>> => {
+  try {
+    return { went: true, value: await work() };
+  } catch {
+    return { went: false };
+  }
+};
+
+/**
+ * What a card's foot says after its buttons: why its action is held back
+ * (what the held button names as its description), or why it didn't go
+ * through, said at once to a screen reader. One line at the foot's end,
+ * under the buttons where the card is narrow.
+ */
+const FootNote = ({
+  held,
+  heldId,
+  problem,
+}: {
+  held: string | undefined;
+  heldId: string;
+  problem: string | undefined;
+}) => {
+  if (held !== undefined) {
+    return (
+      <p id={heldId} {...stylex.props(dayStyles.note)}>
+        {held}
+      </p>
+    );
+  }
+  return problem === undefined ? null : (
+    <p role="alert" {...stylex.props(dayStyles.note)}>
+      {problem}
+    </p>
+  );
+};
+
 /** A card's foot: its main action, then its other ways in, ask in chat, later and done, as icons. */
 const Foot = ({
   thing,
@@ -782,8 +848,14 @@ const Foot = ({
   run,
   later,
   filled,
+  problem,
+  report,
 }: {
   thing: Thing;
+  /** Why its last action didn't go through, until it is tried again. */
+  problem: string | undefined;
+  /** Whether its action went through: failed, says so and keeps what was typed. */
+  report: (failed: boolean) => void;
   /** The main action filled in the brand colour, not outlined (the comparison on Foundations). */
   filled: boolean;
   pressing: Pressing | undefined;
@@ -793,16 +865,24 @@ const Foot = ({
   const { t } = useLingui();
   const ask = useChatAsk();
   const { main, flow } = thing;
+  const heldId = `${useId()}-held`;
   const busy = pressing !== undefined;
   const look = filled ? "default" : "outline";
   if (flow !== undefined) {
     return (
       <div {...stylex.props(dayStyles.foot, untilDamsko.regularLabels)}>
         <span>
+          {/* Held back, it stays in reach and says what to do first. */}
           <Button
+            aria-describedby={flow.held === undefined ? undefined : heldId}
             disabled={flow.disabled}
+            focusableWhenDisabled={flow.held !== undefined}
             onClick={async () => {
-              await flow.onPress();
+              report(false);
+              const done = await attempt(async () => {
+                await flow.onPress();
+              });
+              report(!done.went);
             }}
             variant={look}
           >
@@ -822,6 +902,11 @@ const Foot = ({
         >
           <Icon icon={XIcon} />
         </Button>
+        <FootNote
+          held={flow.disabled === true ? flow.held : undefined}
+          heldId={heldId}
+          problem={problem}
+        />
       </div>
     );
   }
@@ -925,6 +1010,7 @@ const Foot = ({
       >
         <Icon icon={CheckIcon} />
       </Button>
+      <FootNote held={undefined} heldId={heldId} problem={problem} />
     </div>
   );
 };
@@ -1097,13 +1183,26 @@ export const ThingCard = ({
   const open = life.status === "open";
   const small = thing.small !== undefined && !life.working;
   // The work with a quick progress, a tick, and then the card folds.
+  const [problem, setProblem] = useState<string>();
+  const failed = t`That didn't go through, and nothing changed. Try again.`;
   const run = async (which: "main" | "check") => {
+    setProblem(undefined);
     setPressing({ which, status: "loading" });
     const marked = t({ message: "Marked done", context: "a card's result" });
-    const [result] = await Promise.all([
-      which === "main" ? thing.main.finish?.() : marked,
+    const [done] = await Promise.all([
+      attempt(async () =>
+        which === "main" ? await thing.main.finish?.() : marked
+      ),
       wait(durations.open),
     ]);
+    if (!done.went) {
+      // Nothing changed: the card stays as it was, what was typed in it
+      // too, and says so; pressed again, it tries again.
+      setPressing(undefined);
+      setProblem(failed);
+      return;
+    }
+    const result = done.value;
     if (result === undefined) {
       setPressing(undefined);
       return;
@@ -1161,7 +1260,11 @@ export const ThingCard = ({
             <div {...stylex.props(dayStyles.body)}>
               {thing.body}
               <Foot
+                report={(didFail) => {
+                  setProblem(didFail ? failed : undefined);
+                }}
                 filled={filled}
+                problem={problem}
                 later={later}
                 pressing={pressing}
                 run={(which) => {
@@ -1302,6 +1405,14 @@ export const useDay = (day: LabDay, tools: ToolDay) => {
   return { things, open, lifeOf, livedOf };
 };
 
+/** The part of the day it is, at `hour`, for the greeting. */
+const partOfDay = (hour: number): "morning" | "afternoon" | "evening" => {
+  if (hour < 12) {
+    return "morning";
+  }
+  return hour < 18 ? "afternoon" : "evening";
+};
+
 /** The greeting, by the part of the day, and the person's first name. */
 const useGreeting = (name: string | undefined) => {
   const { t } = useLingui();
@@ -1438,7 +1549,7 @@ const useLookedAt = (
   };
 };
 
-export const StreamDay = ({
+export const DayView = ({
   day,
   tools,
   name,

@@ -1,27 +1,28 @@
-import { useLingui } from "@lingui/react";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { dayViews } from "../inbox/day.ts";
-import type { DayView } from "../inbox/day.ts";
+import { DayPage } from "../inbox/day/day-page.tsx";
 import { InboxPage } from "../inbox/inbox-page.tsx";
 import { InboxPending } from "../inbox/inbox-pending.tsx";
 import { inboxItems, unread } from "../inbox/items.ts";
 import { readWaiting } from "../inbox/read-waiting.ts";
 import { ReportItem } from "../inbox/report-row.tsx";
-import { sampleDayFor } from "../inbox/sample-day.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 
 // The Inbox at its address: what waits on the person, each item with its
 // actions (inbox-page.tsx), and, while the company has a programme with
 // Grasp, the weekly report: a row at the head once it is ready, a quiet
-// row at the foot on every other day. The sidebar's Inbox leads here, with
-// how many wait; the open item (`?item=`) is the address.
+// row at the foot on every other day. The sidebar's Home leads here, with
+// how many wait; the open item (`?item=`) is the address. Grasp's staff
+// see the day as Grasp would draw it instead, on sample cards
+// (inbox/day/day-page.tsx), until it is drawn from what Grasp knows.
 
 const Inbox = () => {
   const { waiting, readAt, programme, report } = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
-  const { item, v } = Route.useSearch();
-  const { i18n } = useLingui();
+  const { item } = Route.useSearch();
+  if (identity.staff) {
+    return <DayPage name={identity.name} />;
+  }
   const reportItem =
     programme === null || report === undefined ? undefined : (
       <ReportItem programme={programme} report={report} />
@@ -33,13 +34,10 @@ const Inbox = () => {
     // beside the bar too.
     <InboxPage
       chosen={item}
-      day={sampleDayFor(i18n.locale)}
       foot={ready ? reportItem : undefined}
       items={inboxItems(waiting, identity, readAt)}
-      name={identity.name}
       notLoaded={unread(waiting)}
       tail={ready ? undefined : reportItem}
-      view={v ?? "day"}
     />
   );
 };
@@ -50,16 +48,8 @@ export const Route = createFileRoute("/_shell/inbox")({
   codeSplitGroupings: [["loader", "component"]],
   // The open item. A value it doesn't know (an edited address) is left
   // out, as every other page's address does, rather than an error page.
-  // The open item, and how the day is laid out (`?v=`): by time when none.
-  validateSearch: (
-    search: Record<string, unknown>
-  ): { item?: string; v?: DayView } => {
-    const v = dayViews.find((each) => each === search.v);
-    return {
-      ...(typeof search.item === "string" ? { item: search.item } : {}),
-      ...(v === undefined ? {} : { v }),
-    };
-  },
+  validateSearch: (search: Record<string, unknown>): { item?: string } =>
+    typeof search.item === "string" ? { item: search.item } : {},
   pendingComponent: InboxPending,
   loader: async ({ abortController, context: { core, identity } }) => {
     const [waiting, read] = await Promise.all([

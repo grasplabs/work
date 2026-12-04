@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useSidebar } from "@grasp-os/ui/components/sidebar";
+import { createContext, use, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { motion } from "./motion.stylex.ts";
@@ -34,29 +35,75 @@ const keep = (key: string, folded: boolean) => {
 };
 
 /**
- * Whether the card lies over the sidebar, and the toggle that moves it there
- * and back. The choice is kept under `key`, as Damsko keeps whether the
- * sidebar is open ("false" is folded). The sidebar is out of reach (inert)
- * while covered.
+ * Whether the card lies over the sidebar. Damsko's own state says
+ * "expanded" throughout, as the sidebar stays open underneath, so a page
+ * that offers the fold where the sidebar is away (one with no page bar,
+ * such as the chat's start) reads this instead. Given by the frame
+ * (app-frame.tsx).
  */
-export const useGlide = (key: string) => {
-  const [folded, setFolded] = useState(() => foldedIn(key));
-  const moving = useRef(false);
-  const faded = useRef<Animation[]>([]);
+export const Folded = createContext(false);
 
+/** Whether the sidebar is folded away under the card. */
+export const useFolded = (): boolean => use(Folded);
+
+/**
+ * Keeps the covered sidebar out of reach (inert) while the card lies over
+ * it. Damsko draws the sidebar again when the window crosses to a phone's
+ * width and back, so it is set again then too. Called inside Damsko's
+ * SidebarProvider.
+ */
+export const useCovered = (folded: boolean) => {
+  const { isMobile } = useSidebar();
   useEffect(() => {
     const sidebar = document.querySelector<HTMLElement>(
       '[data-slot="sidebar-container"]'
     );
     if (sidebar !== null) {
-      sidebar.inert = folded;
+      sidebar.inert = folded && !isMobile;
     }
-  }, [folded]);
+  }, [folded, isMobile]);
+};
 
-  const toggle = () => {
-    if (moving.current) {
+/**
+ * Where focus goes once the sidebar is folded or shown, when it stood where
+ * the change takes it away: folding covers the sidebar, showing it hides the
+ * page bar's fold button. It goes to the fold button that stays in reach.
+ */
+const keepFocus = (sidebar: HTMLElement | null, folding: boolean) => {
+  const from = document.activeElement;
+  const lost =
+    from instanceof HTMLElement &&
+    (folding
+      ? sidebar?.contains(from) === true
+      : from.matches('[data-sidebar="trigger"]') &&
+        sidebar?.contains(from) !== true);
+  return () => {
+    if (!lost) {
       return;
     }
+    const triggers = [
+      ...document.querySelectorAll<HTMLElement>('[data-sidebar="trigger"]'),
+    ];
+    triggers
+      .find((each) => (sidebar?.contains(each) === true) !== folding)
+      ?.focus();
+  };
+};
+
+/**
+ * Whether the card lies over the sidebar, and the toggle that moves it there
+ * and back. The choice is kept under `key`, as Damsko keeps whether the
+ * sidebar is open ("false" is folded). The sidebar is out of reach while
+ * covered (`useCovered`).
+ */
+export const useGlide = (key: string) => {
+  const [folded, setFolded] = useState(() => foldedIn(key));
+  // The glide under way: a press during it turns the card back from
+  // where it stands, rather than being lost.
+  const gliding = useRef<Animation | null>(null);
+  const faded = useRef<Animation[]>([]);
+
+  const toggle = () => {
     const next = !folded;
     // After Damsko's own write under the same key, which follows the
     // sidebar it keeps open underneath.
@@ -76,8 +123,13 @@ export const useGlide = (key: string) => {
       mover === null ||
       sidebar === null ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const refocus = keepFocus(sidebar, next);
     if (still) {
-      setFolded(next);
+      gliding.current?.cancel();
+      flushSync(() => {
+        setFolded(next);
+      });
+      refocus();
       return;
     }
     const time = Number(motion.drawer.replace(/ms$/u, ""));
@@ -90,12 +142,13 @@ export const useGlide = (key: string) => {
     flushSync(() => {
       setFolded(next);
     });
+    refocus();
+    gliding.current?.cancel();
     const to = getComputedStyle(mover).marginInlineStart;
     if (from === to) {
       return;
     }
-    moving.current = true;
-    const glide = mover.animate(
+    gliding.current = mover.animate(
       [{ marginInlineStart: from }, { marginInlineStart: to }],
       { duration: time, easing: motion.easeDrawer }
     );
@@ -125,9 +178,6 @@ export const useGlide = (key: string) => {
             }
       )
     );
-    glide.onfinish = () => {
-      moving.current = false;
-    };
   };
 
   return { folded, toggle };

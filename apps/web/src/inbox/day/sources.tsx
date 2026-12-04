@@ -31,7 +31,6 @@ import {
 } from "../../connections/brand-logos.ts";
 import { Pill } from "../pill.tsx";
 import type { PillTone } from "../pill.tsx";
-import type { LabDay, LabPerson, LabSource, LabSourceKind } from "./lab-day.ts";
 import {
   Face,
   Peek,
@@ -43,6 +42,12 @@ import {
   PeekSlot,
 } from "./peek.tsx";
 import { photoOf } from "./photos.ts";
+import type {
+  LabDay,
+  LabPerson,
+  LabSource,
+  LabSourceKind,
+} from "./sample-cards.ts";
 
 // The data on a card as pills that say more when rested on (lab.tsx):
 // a source is its app's pill, in a tone near the brand's own, its logo

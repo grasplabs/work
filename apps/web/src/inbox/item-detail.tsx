@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@grasp-os/ui/components/alert-dialog";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Card,
@@ -64,7 +65,6 @@ import { kindLabel, kindMark } from "./inbox-kind.tsx";
 import type { InboxItem, InboxSource, Target } from "./items.ts";
 import { JsonBlock } from "./json-block.tsx";
 import { isUnresolvable, OutcomeDetails } from "./outcome-details.tsx";
-import { Pill } from "./pill.tsx";
 import { RequestDetails } from "./request-details.tsx";
 import { TargetLink } from "./target-link.tsx";
 
@@ -371,15 +371,15 @@ const ItemFrame = ({
             </CardTitle>
           </span>
           <span {...stylex.props(styles.marks)}>
-            <Pill lead={{ icon: kindMark[item.kind] }} size="sm">
+            <Badge icon={kindMark[item.kind]} size="sm">
               {i18n._(kindLabel[item.kind])}
-            </Pill>
+            </Badge>
             {item.urgent ? (
-              <Pill size="sm" tone="warning">
+              <Badge size="sm" variant="warning">
                 <Trans context="inbox: something waits on this item">
                   Blocks work
                 </Trans>
-              </Pill>
+              </Badge>
             ) : null}
           </span>
           {item.date === "" ? null : (

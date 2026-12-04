@@ -267,8 +267,8 @@ export const AppSidebar = ({
     <>
       <AppShellSidebar
         mark={
-          // The mark is the way home: the chat's start.
-          <Link to="/" {...stylex.props(styles.home, focusRing)}>
+          // The mark is the way home: the day's cards (Home, /inbox).
+          <Link to="/inbox" {...stylex.props(styles.home, focusRing)}>
             <Icon icon={GraspMark} label="Grasp" />
           </Link>
         }

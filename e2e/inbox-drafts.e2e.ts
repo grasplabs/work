@@ -2,41 +2,67 @@ import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { test } from "./csp.ts";
-import { peopleIn } from "./people.ts";
+import { peopleIn, signInStaff } from "./people.ts";
+import type { Person } from "./people.ts";
 import { expectNoError } from "./said.ts";
 
-// The Inbox's cards worked in place, on the Directions board's sample day
-// (/inbox?v=lab): a drafted reply changed, sent and taken back; all the
-// replies sent one after another, the one Gmail refuses tried again; the
-// meeting moved to a time that runs into others' and moved back; the
-// deal's onboarding moved on and back. Then the day (/inbox?v=day): a card
-// finished, undone, finished and reopened, the list shown whole and a row
-// bringing its card into view, a thumbs down and its why, and Ask in chat.
-// Every board shows the same cards, one state for the session, so each
-// test works in the first.
+// Home (/inbox): Grasp's staff see the sample day, everyone else what
+// really waits on them. On the day, its cards worked in place: a drafted
+// reply changed, sent and taken back; all the replies sent one after
+// another, the one Gmail refuses tried again; the meeting moved to a time
+// that runs into others' and moved back; the deal's onboarding moved on
+// and back; a card finished, undone, finished and reopened, the list shown
+// whole and a row bringing its card into view, a rating, and Ask in chat.
+// Home in the sidebar opens it, and the sidebar folds and shows again from
+// the keyboard. The day keeps one state for the session, so each test
+// works in a session of its own.
 
-/** How long the board may take to show. */
+/** How long the day may take to show. */
 const pageRead = { timeout: 20_000 };
 
-const board = async (page: Page) => {
-  await page.goto("/inbox?v=lab");
-  await expect(
-    page.getByRole("list", { name: "5 replies drafted" }).first()
-  ).toBeVisible(pageRead);
+/** Grasp's staff, on the sample day. */
+const day = async (pageOf: (person: Person) => Promise<Page>) => {
+  const page = await pageOf(await signInStaff());
+  await page.goto("/inbox");
+  await expect(page.getByRole("list", { name: "Today's cards" })).toBeVisible(
+    pageRead
+  );
+  return page;
 };
 
-test("a drafted reply changes in place, sends, and comes back with Undo as it was changed", async ({
+test("someone not of Grasp's staff sees what waits on them at Home, and no sample day", async ({
   pageOf,
 }) => {
   const { admin } = peopleIn("inbox");
   const page = await pageOf(admin);
-  await board(page);
+  await page.goto("/inbox");
+  await expect(
+    page
+      .getByRole("list", { name: "What waits on you" })
+      .or(page.getByText("Nothing waits for you"))
+  ).toBeVisible(pageRead);
+  await expect(page.getByRole("list", { name: "Today's cards" })).toHaveCount(
+    0
+  );
+  await expect(page.getByText("5 replies drafted")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: /^Good (?:morning|afternoon|evening)/u })
+  ).toHaveCount(0);
+  await expectNoError(page);
+});
 
-  await page
-    .getByRole("button", { name: /^Copy of invoice 2024-118/u })
-    .first()
-    .click();
-  const reply = page.getByRole("region", {
+test("a drafted reply changes in place, sends from its card, and comes back with Undo as it was changed", async ({
+  pageOf,
+}) => {
+  const page = await day(pageOf);
+  const card = page.locator('[data-thing="drafts"]');
+  const row = card
+    .getByRole("listitem")
+    .filter({ hasText: "Copy of invoice 2024-118" })
+    .first();
+
+  await card.getByRole("button", { name: "Copy of invoice 2024-118" }).click();
+  const reply = card.getByRole("region", {
     name: "Reply: Re: Copy of invoice 2024-118",
   });
   await expect(reply).toBeVisible();
@@ -45,21 +71,22 @@ test("a drafted reply changes in place, sends, and comes back with Undo as it wa
   // Its words change in place, and someone joins it.
   const message = reply.getByRole("textbox", { name: "Message" });
   await message.fill("Hi Marieke,\n\nHere it is again, attached.\n\nSanne");
-  await reply
-    .getByRole("textbox", { name: "Add someone" })
-    .first()
-    .fill("femke@noordkade.example");
-  await reply
-    .getByRole("textbox", { name: "Add someone" })
-    .first()
-    .press("Enter");
+  const add = reply.getByRole("textbox", { name: "Add someone" }).first();
+  await add.fill("femke@noordkade.example");
+  await add.press("Enter");
   await expect(reply.getByText("Femke", { exact: true })).toBeVisible();
 
-  // Sent, it says so with Undo; taken back, it is the reply as changed.
-  await reply.getByRole("button", { name: "Send" }).click();
-  await expect(reply.getByText(/^Reply sent/u)).toBeVisible();
-  await reply.getByRole("button", { name: "Undo" }).click();
-  await expect(reply.getByRole("button", { name: "Send" })).toBeVisible();
+  // Sent from the card's footer (its last Send: the rows have their own),
+  // the reply folds and its row says so, with Undo.
+  await card.getByRole("button", { name: "Send", exact: true }).last().click();
+  await expect(reply).toHaveCount(0);
+  await expect(
+    row.getByRole("button", { name: /^Sent Copy of invoice 2024-118/u })
+  ).toBeVisible();
+
+  // Taken back and opened again, it is the reply as changed.
+  await row.getByRole("button", { name: "Undo" }).click();
+  await card.getByRole("button", { name: "Copy of invoice 2024-118" }).click();
   await expect(message).toHaveValue(
     "Hi Marieke,\n\nHere it is again, attached.\n\nSanne"
   );
@@ -74,58 +101,59 @@ test("a drafted reply changes in place, sends, and comes back with Undo as it wa
 test("Send all sends the replies one after another, and the one that fails is tried again", async ({
   pageOf,
 }) => {
-  const { admin } = peopleIn("inbox");
-  const page = await pageOf(admin);
-  await board(page);
-  const list = page.getByRole("list", { name: "5 replies drafted" }).first();
+  const page = await day(pageOf);
+  const card = page.locator('[data-thing="drafts"]');
 
-  await page.getByRole("button", { name: "Send all 5" }).first().click();
-  await expect(page.getByText("Sending 1 of 5").first()).toBeVisible();
-  await expect(page.getByText("Sending 5 of 5").first()).toBeVisible();
-  await expect(page.getByText(/^Sending \d of 5$/u)).toHaveCount(0, pageRead);
+  await card.getByRole("button", { name: "Send all 5" }).click();
+  await expect(card.getByText("Sending 1 of 5").first()).toBeVisible();
+  await expect(card.getByText("Sending 5 of 5").first()).toBeVisible();
+  await expect(card.getByText(/^Sending \d of 5$/u)).toHaveCount(0, pageRead);
 
-  // Every one went but Daan's, each with its Undo.
-  await expect(list.getByRole("button", { name: "Undo" })).toHaveCount(3);
-  await page.getByRole("button", { name: "+2 more" }).first().click();
-  await expect(list.getByRole("button", { name: "Undo" })).toHaveCount(4);
-  const daan = list
+  // Every one went but Daan's, each with its Undo; Daan's shows even
+  // under "+2 more", and says why it wasn't sent.
+  await expect(card.getByRole("button", { name: "Undo" })).toHaveCount(4);
+  const daan = card
     .getByRole("listitem")
-    .filter({ hasText: "Access to the dashboard" });
-  await expect(daan.getByText("Not sent")).toBeVisible();
+    .filter({ hasText: "Access to the dashboard" })
+    .first();
+  await expect(
+    daan.getByRole("button", { name: /^Not sent Access to the dashboard/u })
+  ).toBeVisible();
+  await expect(daan.getByRole("alert")).toHaveText(
+    "Gmail didn't take it: the address bounced. Check it, then try again."
+  );
+  await expect(daan.getByRole("button", { name: "Edit" })).toBeVisible();
 
-  // Opened, it says why; tried again, it goes.
-  await daan
-    .getByRole("button", { name: /^Not sent Access to the dashboard/u })
-    .click();
-  const reply = page.getByRole("region", {
-    name: "Reply: Re: Access to the dashboard",
-  });
-  await expect(reply.getByRole("alert")).toHaveText("Gmail didn't take it.");
-  await reply.getByRole("button", { name: "Try again" }).click();
-  await expect(reply.getByText(/^Reply sent/u)).toBeVisible();
-  // Each row's Undo, and the open reply's own.
-  await expect(list.getByRole("button", { name: "Undo" })).toHaveCount(6);
-  await expect(page.getByRole("button", { name: /^Send all/u })).toHaveCount(0);
+  // The footer sends what is left, not all; then nothing is left to send.
+  await card.getByRole("button", { name: "Send 1 remaining" }).click();
+  await expect(
+    daan.getByRole("button", { name: /^Sent Access to the dashboard/u })
+  ).toBeVisible(pageRead);
+  await expect(daan.getByRole("alert")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Undo" })).toHaveCount(5);
+  await expect(
+    card.getByRole("button", { name: /^Send \d+ remaining$/u })
+  ).toHaveCount(0);
   await expectNoError(page);
 });
 
 test("the meeting moves to a time that runs into others', saves, and moves back with Undo", async ({
   pageOf,
 }) => {
-  const { admin } = peopleIn("inbox");
-  const page = await pageOf(admin);
-  await board(page);
+  const page = await day(pageOf);
+  const card = page.locator('[data-thing="meeting"]');
 
-  await page.getByRole("button", { name: "Move" }).first().click();
-  // The move is open on every board at once: one state for the session.
-  const change = page
-    .getByRole("region", { name: "Event change: Van Dijk renewal" })
-    .first();
+  await card.getByRole("button", { name: "Move" }).click();
+  const change = card.getByRole("region", {
+    name: "Event change: Van Dijk renewal",
+  });
   await expect(change).toBeVisible();
   // Unchanged, there is nothing to save yet.
-  await expect(
-    change.getByText("Change the time or the guests first")
-  ).toBeVisible();
+  const save = card.getByRole("button", { name: "Save changes" });
+  await expect(save).toHaveAttribute("aria-disabled", "true");
+  await expect(save).toHaveAccessibleDescription(
+    "Change the time or the guests first"
+  );
 
   await change.getByRole("button", { name: /11:00.* → 11:30/u }).click();
   await page.getByRole("combobox", { name: "Starts" }).click();
@@ -133,19 +161,18 @@ test("the meeting moves to a time that runs into others', saves, and moves back 
   await page.keyboard.press("Escape");
   await expect(change.getByText("Conflicts")).toBeVisible();
 
-  await change.getByRole("button", { name: "Save changes" }).click();
-  await expect(change.getByText(/^Event updated/u)).toBeVisible();
+  await save.click();
   await expect(
-    page.getByRole("link", { name: /^12:30.* · 30 min$/u }).first()
+    card.getByRole("link", { name: /^12:30.* · 30 min$/u })
   ).toBeVisible();
   // The card's title says the new time too.
   await expect(
-    page.getByRole("heading", { name: /^Van Dijk renewal at 12:30/u }).first()
+    card.getByRole("link", { name: /^Van Dijk renewal at 12:30/u })
   ).toBeVisible();
 
-  await change.getByRole("button", { name: "Undo" }).click();
+  await card.getByRole("button", { name: "Undo" }).click();
   await expect(
-    page.getByRole("link", { name: /^11:00.* · 30 min$/u }).first()
+    card.getByRole("link", { name: /^11:00.* · 30 min$/u })
   ).toBeVisible();
   await expectNoError(page);
 });
@@ -153,9 +180,7 @@ test("the meeting moves to a time that runs into others', saves, and moves back 
 test("the deal's onboarding moves to another step, saved to Attio, and back with Undo", async ({
   pageOf,
 }) => {
-  const { admin } = peopleIn("inbox");
-  const page = await pageOf(admin);
-  await board(page);
+  const page = await day(pageOf);
   const steps = page.getByRole("list", { name: "Onboarding" }).first();
 
   await steps.getByRole("button", { name: /Warehouse live/u }).click();
@@ -178,11 +203,8 @@ test("the deal's onboarding moves to another step, saved to Attio, and back with
 test("on the day, a card finishes to its head with Undo and then Reopen, the list keeps step, and a rating stays until pressed again", async ({
   pageOf,
 }) => {
-  const { admin } = peopleIn("inbox");
-  const page = await pageOf(admin);
-  await page.goto("/inbox?v=day");
+  const page = await day(pageOf);
   const stream = page.getByRole("list", { name: "Today's cards" });
-  await expect(stream).toBeVisible(pageRead);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     /^Good (?:morning|afternoon|evening) /u
   );
@@ -237,11 +259,8 @@ test("on the day, a card finishes to its head with Undo and then Reopen, the lis
 test("on the day, Ask in chat opens the chat with that card's question", async ({
   pageOf,
 }) => {
-  const { admin } = peopleIn("inbox");
-  const page = await pageOf(admin);
-  await page.goto("/inbox?v=day");
+  const page = await day(pageOf);
   const stream = page.getByRole("list", { name: "Today's cards" });
-  await expect(stream).toBeVisible(pageRead);
   await stream
     .locator('[data-thing="meeting"]')
     .getByRole("button", { name: "Ask in chat" })
@@ -249,4 +268,49 @@ test("on the day, Ask in chat opens the chat with that card's question", async (
   await expect(
     page.getByText(/^Prepare me for the Van Dijk renewal at /u).first()
   ).toBeVisible(pageRead);
+});
+
+test("Home in the sidebar opens the day, and the sidebar folds and comes back from the keyboard", async ({
+  pageOf,
+}) => {
+  const page = await pageOf(await signInStaff());
+  await page.goto("/");
+  const home = page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: /^Home/u });
+  await home.click();
+  await expect(page).toHaveURL(/\/inbox$/u);
+  await expect(page.getByRole("list", { name: "Today's cards" })).toBeVisible(
+    pageRead
+  );
+  await expect(home).toHaveAttribute("aria-current", "page");
+
+  // Folded, the sidebar is out of reach and focus moves to the fold
+  // button in the page's bar; shown again, back to the sidebar's own.
+  const sidebar = page.locator('[data-slot="sidebar-container"]');
+  const focused = page.locator(":focus");
+  await sidebar
+    .getByRole("button", { name: "Show or hide the sidebar" })
+    .focus();
+  await page.keyboard.press("Enter");
+  await expect(sidebar).toHaveJSProperty("inert", true);
+  await expect(focused).toHaveAccessibleName("Show or hide the sidebar");
+  await expect(sidebar.locator(":focus")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(sidebar).toHaveJSProperty("inert", false);
+  await expect(
+    sidebar.getByRole("button", { name: "Show or hide the sidebar" })
+  ).toBeFocused();
+
+  // Folded on a page with no bar of its own (the chat's start), the page
+  // still offers the button that brings the sidebar back.
+  await page.keyboard.press("Enter");
+  await expect(sidebar).toHaveJSProperty("inert", true);
+  await page.goto("/");
+  const open = page
+    .getByRole("main")
+    .getByRole("button", { name: "Show or hide the sidebar" });
+  await open.click();
+  await expect(sidebar).toHaveJSProperty("inert", false);
+  await expectNoError(page);
 });

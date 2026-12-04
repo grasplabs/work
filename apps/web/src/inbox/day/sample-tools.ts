@@ -1,8 +1,8 @@
-// The sample day's cards from other tools (clean-day.tsx): a document to
+// The sample day's cards from other tools (apps.tsx): a document to
 // approve in SharePoint, a mention in Notion, an issue in Linear, a
 // comment in Google Docs, a lead in HubSpot, a task in Asana, a call in
 // Zoom, a comment in Figma, a question in Teams, and one from a tool
-// Grasp has no card of its own for. Like lab-day.ts these are the Brain's
+// Grasp has no card of its own for. Like sample-cards.ts these are the Brain's
 // words, written in the person's language, so not the catalog's.
 
 /** Who wrote something a card shows. */

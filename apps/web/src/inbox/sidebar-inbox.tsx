@@ -42,7 +42,7 @@ const reads = new WeakMap<
 
 /**
  * What waits on `identity` and needs them, read without marking anything
- * read; none when core couldn't say any of it (the dot then shows nothing).
+ * read; none when core couldn't say any of it (the Home row then counts nothing).
  */
 const readFor = (
   identity: Identity

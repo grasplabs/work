@@ -1,6 +1,4 @@
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
-import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
+import type { IconData } from "@grasp-os/ui/lib/icons";
 
 import {
   AsanaLogo,
@@ -17,18 +15,7 @@ import {
   SlackLogo,
   ZoomAppLogo,
 } from "../../connections/brand-logos.ts";
-import { CleanCard } from "./clean.tsx";
-import type { CleanApp } from "./clean.tsx";
-import type { LabDay } from "./lab-day.ts";
-import {
-  DealBody,
-  DraftsBody,
-  MeetingBody,
-  MessageBody,
-  useMeetingTitle,
-} from "./rich.tsx";
-import type { OpenLook, RowLayout } from "./rich.tsx";
-import type { ToolDay } from "./tools-day.ts";
+import type { ToolDay } from "./sample-tools.ts";
 import {
   ApproveBody,
   CallBody,
@@ -38,24 +25,21 @@ import {
   TaskBody,
 } from "./tools.tsx";
 
-// The clean day (Strak): every card of the sample day on the clean card
-// (clean.tsx), the ones that wait on the person whole, the rest small,
-// one line each, to open when wanted. SharePoint and Microsoft Teams show
-// Microsoft's mark (the product's own, as Hunter's logo for microsoft.com
-// draws it too); Zoom shows its app mark (the camera on blue, drawn from
-// Zoom's guide, as Simple Icons has only the wordmark), Personio its mark
-// from Simple Icons.
+// The apps the sample day's cards come from, and its cards from other
+// tools. SharePoint and Microsoft Teams show Microsoft's mark (the
+// product's own, as Hunter's logo for microsoft.com draws it too); Zoom
+// shows its app mark (the camera on blue, drawn from Zoom's guide, as
+// Simple Icons has only the wordmark), Personio its mark from Simple Icons.
 
-const styles = stylex.create({
-  cards: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["4"],
-    margin: 0,
-    padding: 0,
-    listStyleType: "none",
-  },
-});
+/** An app the card's work is in: its mark, its name, and the account or a short line about it. */
+export interface CleanApp {
+  mark?: IconData | undefined;
+  name: string;
+  /** "sanne@noordkade.nl", "Noordkade workspace". */
+  line: string;
+  /** The app itself. */
+  href: string;
+}
 
 const account = "sanne@noordkade.nl";
 
@@ -182,70 +166,3 @@ export const toolCards = (tools: ToolDay, approve: string, leave: string) => [
     ),
   },
 ];
-
-/** The day on clean cards: what waits on the person whole, the rest small. */
-export const CleanDay = ({
-  day,
-  tools,
-  layout,
-  look,
-}: {
-  day: LabDay;
-  tools: ToolDay;
-  layout?: RowLayout;
-  look?: OpenLook;
-}) => {
-  const { t } = useLingui();
-  const meetingTitle = useMeetingTitle(day.meeting);
-  const whole = new Set(["sharepoint"]);
-  return (
-    <ul aria-label={t`Today`} {...stylex.props(styles.cards)}>
-      <CleanCard
-        app={apps.gmail}
-        detail={day.drafts.chip}
-        title={day.drafts.title}
-        why={day.drafts.why}
-      >
-        <DraftsBody drafts={day.drafts} layout={layout} look={look} />
-      </CleanCard>
-      <CleanCard
-        app={apps.calendar}
-        detail={day.meeting.span}
-        title={meetingTitle}
-        why={day.meeting.why}
-      >
-        <MeetingBody meeting={day.meeting} />
-      </CleanCard>
-      <CleanCard
-        app={apps.slack}
-        detail={day.message.channel}
-        title={day.message.title}
-        why={day.message.why}
-      >
-        <MessageBody message={day.message} />
-      </CleanCard>
-      <CleanCard
-        app={apps.attio}
-        detail={`${day.deal.amount} · ${day.deal.stage}`}
-        title={day.deal.title}
-        why={day.deal.why}
-      >
-        <DealBody deal={day.deal} />
-      </CleanCard>
-      {toolCards(tools, t`Approve`, t`Approve leave`).map(
-        ({ card, app, body }) => (
-          <CleanCard
-            app={app}
-            detail={card.detail}
-            key={card.id}
-            small={!whole.has(card.id)}
-            title={card.title}
-            why={card.why}
-          >
-            {body}
-          </CleanCard>
-        )
-      )}
-    </ul>
-  );
-};

@@ -32,7 +32,7 @@ import {
   ChatPanelsBeside,
   useChatCover,
 } from "./panels/chat-panels-beside.tsx";
-import { useGlide } from "./sidebar-glide.ts";
+import { Folded, useCovered, useGlide } from "./sidebar-glide.ts";
 
 /**
  * Where the person's sidebar choices are kept in this browser: whether it
@@ -217,6 +217,18 @@ const useDockHeight = (on: boolean): number | null => {
 };
 
 /**
+ * Folded, the sidebar is open under the card and out of reach
+ * (sidebar-glide.ts), and this says "folded" where Damsko's page bar looks
+ * (its fold button shows when a folded sidebar stands in the frame).
+ */
+const Covered = ({ folded }: { folded: boolean }) => {
+  useCovered(folded);
+  return folded ? (
+    <span data-slot="sidebar" data-state="collapsed" hidden />
+  ) : null;
+};
+
+/**
  * The signed-in product's frame, composed from Damsko's AppShell parts:
  * the sidebar (AppShellSidebar, in app-sidebar.tsx) beside the page, or a
  * sheet from the start on a narrow window, folded as the person left it
@@ -306,37 +318,34 @@ export const AppFrame = ({
       {/* The sidebar itself stays open and still; its toggle glides the
           card over it (sidebar-glide.ts). The key still keeps its groups. */}
       <SidebarProvider onOpenChange={handleFold} open storageKey={sidebarKey}>
-        <AppSidebar core={core} identity={identity} />
-        {/* Folded, the sidebar is open under the card, so this says
-            "folded" where Damsko's page bar looks (its fold button shows
-            when a folded sidebar stands in the frame). */}
-        {folded ? (
-          <span data-slot="sidebar" data-state="collapsed" hidden />
-        ) : null}
-        {panels === undefined ? (
-          card
-        ) : (
-          <ChatPanelsBeside
-            card={card}
-            cover={cover}
-            panels={panels}
-            style={[styles.over, folded && styles.roomGlided]}
-          />
-        )}
-        {dock === undefined ? null : (
-          <div {...stylex.props(styles.dockLayer)}>
-            <div
-              data-slot="app-shell-dock"
-              inert={panels?.covered === true}
-              {...stylex.props(
-                styles.dock,
-                panels?.covered === true && styles.covered
-              )}
-            >
-              <div {...stylex.props(styles.docked)}>{dock}</div>
+        <Folded value={folded}>
+          <AppSidebar core={core} identity={identity} />
+          <Covered folded={folded} />
+          {panels === undefined ? (
+            card
+          ) : (
+            <ChatPanelsBeside
+              card={card}
+              cover={cover}
+              panels={panels}
+              style={[styles.over, folded && styles.roomGlided]}
+            />
+          )}
+          {dock === undefined ? null : (
+            <div {...stylex.props(styles.dockLayer)}>
+              <div
+                data-slot="app-shell-dock"
+                inert={panels?.covered === true}
+                {...stylex.props(
+                  styles.dock,
+                  panels?.covered === true && styles.covered
+                )}
+              >
+                <div {...stylex.props(styles.docked)}>{dock}</div>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </Folded>
       </SidebarProvider>
       <Toaster />
     </>

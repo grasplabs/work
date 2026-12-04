@@ -43,10 +43,10 @@ import { untilDamsko } from "../until-damsko.ts";
 import { Fold } from "./fold.tsx";
 import { photoOf } from "./photos.ts";
 import { Inset } from "./rich.tsx";
+import type { ToolCard } from "./sample-tools.ts";
 import { sessionStore } from "./session.ts";
-import type { ToolCard } from "./tools-day.ts";
 
-// What the cards from other tools hold (clean-day.tsx), each made for its
+// What the cards from other tools hold (apps.tsx), each made for its
 // work and each working in place, its state kept for the session: a
 // document to approve or send back with a note, a mention or a comment to
 // answer, an issue's status, a lead to take, a task to tick off, a call to

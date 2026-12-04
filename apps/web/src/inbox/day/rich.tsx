@@ -27,11 +27,11 @@ import {
   CheckIcon,
   Icon,
   ListChecksIcon,
-  SendIcon,
   SparklesIcon,
   VideoIcon,
 } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Fragment, useState } from "react";
@@ -59,9 +59,9 @@ import type { TaskDraftValue } from "../draft/task.tsx";
 import { Pill } from "../pill.tsx";
 import { DoneMark } from "./done-mark.tsx";
 import { Fold } from "./fold.tsx";
-import type { LabDay, LabDraft, LabPerson, LabPrep } from "./lab-day.ts";
 import { Face, PeekLead } from "./peek.tsx";
 import { photoOf } from "./photos.ts";
+import type { LabDay, LabDraft, LabPerson, LabPrep } from "./sample-cards.ts";
 import { sessionStore } from "./session.ts";
 import {
   AppPill,
@@ -131,12 +131,6 @@ const styles = stylex.create({
 /** How many drafts the card shows before the rest open in place. */
 const firstShown = 3;
 
-/** How a draft's row says what it is (Basis board, #basis-replies). */
-export type RowLayout = "inline" | "stacked" | "timed";
-
-/** How the open reply stands apart from the rows (Basis board, #basis-replies). */
-export type OpenLook = "lift" | "space" | "dim";
-
 /** Where a drafted reply stands in the card. */
 export type Stage = "ready" | "sending" | "sent" | "failed" | "dismissed";
 
@@ -172,29 +166,26 @@ export const FaceHover = ({ draft }: { draft: LabDraft }) => (
   </HoverCard>
 );
 
-/** One drafted reply: its sender, what it answers, its first line, and Send; sent, Undo; failed, Try again. */
+/**
+ * One drafted reply: its sender, what it answers, its first line, and
+ * Send; sent, Undo; failed, why in its place, with Edit and Try again.
+ */
 export const DraftRow = ({
   draft,
   stage,
   preview,
+  problem,
   expanded,
   onSend,
   onUndo,
   onReview,
-  layout = "stacked",
-  dimmed = false,
-  footed = false,
 }: {
-  /** Another reply is open: this row steps back. */
-  dimmed?: boolean;
-  /** The card's own footer sends this open reply: the row shows no Send of its own. */
-  footed?: boolean;
   draft: LabDraft;
   stage: Stage;
-  /** Its words: the subject and the first line on one line, or the first line under it, or under it with the time. */
-  layout?: RowLayout;
   /** The reply's first line as it stands now. */
   preview?: string;
+  /** Why it wasn't sent, in place of its first line while it failed. */
+  problem?: string | undefined;
   /** Whether the reply is open under the row. */
   expanded?: boolean;
   onSend: () => void;
@@ -244,14 +235,25 @@ export const DraftRow = ({
     }
     if (stage === "failed") {
       return (
-        <Button onClick={onSend} size="xs" variant="outline">
-          {t({ message: "Try again", context: "a draft's main action failed" })}
-        </Button>
+        <>
+          {/* Open, the reply is there to change: the card's footer tries again. */}
+          {expanded === true ? null : (
+            <Button onClick={onReview} size="xs" variant="ghost">
+              {t({ message: "Edit", context: "opens a reply that failed" })}
+            </Button>
+          )}
+          <Button onClick={onSend} size="xs" variant="outline">
+            {t({
+              message: "Try again",
+              context: "a draft's main action failed",
+            })}
+          </Button>
+        </>
       );
     }
     if (
       stage === "dismissed" ||
-      (footed && (stage === "ready" || stage === "sending"))
+      (expanded === true && (stage === "ready" || stage === "sending"))
     ) {
       return null;
     }
@@ -267,56 +269,33 @@ export const DraftRow = ({
     );
   };
   const line = preview ?? draft.preview;
+  const failed = stage === "failed" && problem !== undefined;
   return (
-    <Item
-      active={expanded}
-      onClick={onReview}
-      size={layout === "inline" ? "xs" : "sm"}
-    >
+    <Item active={expanded} onClick={onReview} size="sm">
       <ItemMedia style={styles.centred}>
-        <span
-          {...stylex.props(styles.trigger, styles.above, dimmed && styles.dim)}
-        >
+        <span {...stylex.props(styles.trigger, styles.above)}>
           <FaceHover draft={draft} />
         </span>
       </ItemMedia>
       <ItemContent style={styles.line}>
         {/* The title is the row's press: the whole line opens the reply. */}
         <ItemTitle>
-          <span
-            {...stylex.props(
-              styles.oneLine,
-              styles.plain,
-              dimmed && styles.dim
-            )}
-          >
+          <span {...stylex.props(styles.oneLine, styles.plain)}>
             {lead()}
             {draft.subject}
-            {layout === "inline" ? (
-              <span {...stylex.props(styles.preview, styles.after)}>
-                {line}
-              </span>
-            ) : null}
           </span>
         </ItemTitle>
-        {layout === "inline" ? null : (
-          <ItemDescription>
-            <span {...stylex.props(styles.oneLine, dimmed && styles.dim)}>
-              {line}
-            </span>
-          </ItemDescription>
-        )}
+        <ItemDescription>
+          {/* Failed, why it wasn't sent stands where its first line was,
+              said at once to a screen reader; whole, however long. */}
+          {failed ? (
+            <span role="alert">{problem}</span>
+          ) : (
+            <span {...stylex.props(styles.oneLine)}>{line}</span>
+          )}
+        </ItemDescription>
       </ItemContent>
-      {layout === "timed" ? (
-        <ItemActions style={styles.centred}>
-          <Text as="span" color="muted" size="sm">
-            {draft.source.when}
-          </Text>
-          {action()}
-        </ItemActions>
-      ) : (
-        <ItemActions style={styles.centred}>{action()}</ItemActions>
-      )}
+      <ItemActions style={styles.centred}>{action()}</ItemActions>
     </Item>
   );
 };
@@ -326,6 +305,21 @@ const sendingFor = 900;
 
 /** The sample's one reply that fails on its first send, to show failing and trying again. */
 const failsFirst = "daan";
+
+/**
+ * Why Gmail didn't send a reply: its address bounced, or no reason given
+ * (a refusal the send didn't explain).
+ */
+export type Failure = "bounced" | "unknown";
+
+/** What a person reads for a reply Gmail didn't send: what happened, and what to do. */
+export const useFailureWords = () => {
+  const { t } = useLingui();
+  return (failure: Failure): string =>
+    failure === "bounced"
+      ? t`Gmail didn't take it: the address bounced. Check it, then try again.`
+      : t`Gmail didn't take it, so nothing was sent. Try again in a moment.`;
+};
 
 /**
  * A body parted from its sign-off: the last paragraph ("Groet,\nSanne")
@@ -401,6 +395,8 @@ interface Reply {
   value: ReplyDraftValue;
   doneAt?: string;
   failedOnce?: boolean;
+  /** Why it failed, while it did. */
+  failure?: Failure | undefined;
 }
 
 /** The reply open in a day's card, by card, so its footer can send it. */
@@ -447,13 +443,18 @@ export const useReplies = (drafts: LabDay["drafts"]) => {
     change(id, { stage: "sending" });
     await wait(sendingFor);
     if (id === failsFirst && replyFor(id)?.failedOnce !== true) {
-      change(id, { stage: "failed", failedOnce: true });
+      change(id, { stage: "failed", failedOnce: true, failure: "bounced" });
       return;
     }
-    change(id, { stage: "sent", doneAt: now() });
+    change(id, { stage: "sent", doneAt: now(), failure: undefined });
   };
-  const left = drafts.items.filter(({ id }) => replies[id]?.stage === "ready");
+  // What is left to send: the ready ones and the ones that failed.
+  const left = drafts.items.filter(({ id }) => {
+    const stage = replies[id]?.stage;
+    return stage === "ready" || stage === "failed";
+  });
   const count = left.length;
+  const failed = left.some(({ id }) => replies[id]?.stage === "failed");
   const sendAll = async () => {
     const ids = left.map(({ id }) => id);
     for (const [index, id] of ids.entries()) {
@@ -471,10 +472,18 @@ export const useReplies = (drafts: LabDay["drafts"]) => {
   };
   const sendingWords = ({ at: place, of: total }: { at: number; of: number }) =>
     t`Sending ${place} of ${total}`;
-  const sendAllWords = (total: number) =>
-    total === 1
+  // After one failed, what is left, not all: they didn't all go.
+  const sendAllWords = (total: number) => {
+    if (failed) {
+      return plural(total, {
+        one: "Send # remaining",
+        other: "Send # remaining",
+      });
+    }
+    return total === 1
       ? t({ message: "Send it", context: "sends the last drafted reply" })
       : t`Send all ${total}`;
+  };
   const [opened, setOpened] = openStore.useValue(key, null);
   return {
     replies,
@@ -514,70 +523,39 @@ export const Inset = ({
 
 /**
  * The morning's drafted replies: a compact row each, which opens the
- * reply itself (the Draft family's ReplyDraft) under it, to change
- * every field in place; each sends there or from its row, sending then
- * sent with Undo, or failed with Try again; and all at once, one after
- * another, each still to be taken back. What the person changed and sent
- * stays for the session.
+ * reply itself (the Draft family's ReplyDraft) under it, to change every
+ * field in place; each sends from its row or the card's footer, sending
+ * then sent with Undo, or failed with why and Try again. The card's
+ * footer sends them all, one after another. What the person changed and
+ * sent stays for the session.
  */
-export const DraftsBody = ({
-  drafts,
-  layout = "stacked",
-  look = "lift",
-  opened,
-  bare = false,
-}: {
-  drafts: LabDay["drafts"];
-  layout?: RowLayout;
-  look?: OpenLook;
-  /** In a frame whose footer sends them all: no Send all of its own. */
-  bare?: boolean;
-  /** The reply open at first (the Basis board's specimens). */
-  opened?: string;
-}) => {
+export const DraftsBody = ({ drafts }: { drafts: LabDay["drafts"] }) => {
   const { t } = useLingui();
-  const [ownOpen, setOwnOpen] = useState<string | undefined>(opened);
   const [all, setAll] = useState(false);
-  const {
-    replies,
-    change,
-    send,
-    sendAll,
-    count,
-    batch,
-    sendingWords,
-    sendAllWords,
-    opened: sharedOpen,
-    open: setSharedOpen,
-  } = useReplies(drafts);
-  // In a day's card the open reply is the card's, so its footer can send it.
-  const open = bare ? (sharedOpen ?? undefined) : ownOpen;
-  const setOpen = (id: string | undefined) => {
-    if (bare) {
-      setSharedOpen(id ?? null);
-    } else {
-      setOwnOpen(id);
-    }
-  };
+  const failureWords = useFailureWords();
+  const { replies, change, send, opened, open } = useReplies(drafts);
   const first = drafts.items.slice(0, firstShown);
   const others = drafts.items.slice(firstShown);
-  const more = all ? 0 : others.length;
-  const problem = t`Gmail didn't take it.`;
+  // A reply that wasn't sent never hides behind "+2 more": it needs the
+  // person, so the rest show with it.
+  const shown = all || others.some(({ id }) => replies[id]?.stage === "failed");
+  const more = shown ? 0 : others.length;
   /** A draft's row, and its reply growing open under it. */
   const entry = (draft: (typeof drafts.items)[number]) => {
     const reply = replies[draft.id];
     const stage = reply?.stage ?? "ready";
-    const expanded = open === draft.id;
+    const expanded = opened === draft.id;
+    const problem =
+      stage === "failed"
+        ? failureWords(reply?.failure ?? "unknown")
+        : undefined;
     return (
       <Fragment key={draft.id}>
         <DraftRow
-          dimmed={look === "dim" && open !== undefined && !expanded}
           draft={draft}
           expanded={expanded}
-          footed={bare && expanded}
-          layout={layout}
           onReview={() => {
-            setOpen(expanded ? undefined : draft.id);
+            open(expanded ? null : draft.id);
           }}
           onSend={() => {
             void send(draft.id);
@@ -586,6 +564,7 @@ export const DraftsBody = ({
             change(draft.id, { stage: "ready" });
           }}
           preview={previewOf(reply?.value.body ?? draft.body)}
+          problem={problem}
           stage={stage}
         />
         {reply === undefined ? null : (
@@ -594,18 +573,14 @@ export const DraftsBody = ({
             as="li"
             onOpened={reveal}
             open={expanded}
-            style={[
-              styles.revealed,
-              look === "lift" && styles.lifted,
-              look === "space" && styles.spaced,
-            ]}
+            style={[styles.revealed, styles.lifted]}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 // Back to the row it opened from.
                 event.currentTarget.previousElementSibling
                   ?.querySelector<HTMLElement>("[data-row-press]")
                   ?.focus();
-                setOpen(undefined);
+                open(null);
               } else if (
                 event.key === "Enter" &&
                 (event.metaKey || event.ctrlKey) &&
@@ -620,8 +595,7 @@ export const DraftsBody = ({
               doneAt={reply.doneAt}
               draft={reply.value}
               fill
-              footless={bare}
-              flat={look !== "lift"}
+              footless
               onDismiss={() => {
                 change(draft.id, { stage: "dismissed" });
               }}
@@ -652,39 +626,19 @@ export const DraftsBody = ({
             leaves a separator of its own behind. */}
         <ItemGroup aria-label={drafts.title} separated>
           {first.map((draft) => entry(draft))}
-          {all ? others.map((draft) => entry(draft)) : null}
+          {shown ? others.map((draft) => entry(draft)) : null}
         </ItemGroup>
       </Inset>
-      {(bare || (count === 0 && batch === null)) && more === 0 ? null : (
+      {more === 0 ? null : (
         <div {...stylex.props(styles.row)}>
-          {bare || (count === 0 && batch === null) ? null : (
-            <Button
-              onClick={() => {
-                void sendAll();
-              }}
-              status={batch === null ? "idle" : "loading"}
-            >
-              <Icon icon={SendIcon} />
-              {sendAllWords(batch?.of ?? count)}
-            </Button>
-          )}
-          {more === 0 ? null : (
-            <Button
-              onClick={() => {
-                setAll(true);
-              }}
-              variant="ghost"
-            >
-              {t`+${more} more`}
-            </Button>
-          )}
-          {batch === null ? null : (
-            <output>
-              <Text as="span" color="muted" size="sm">
-                {sendingWords(batch)}
-              </Text>
-            </output>
-          )}
+          <Button
+            onClick={() => {
+              setAll(true);
+            }}
+            variant="ghost"
+          >
+            {t`+${more} more`}
+          </Button>
         </div>
       )}
     </div>

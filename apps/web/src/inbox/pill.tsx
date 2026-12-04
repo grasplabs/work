@@ -14,7 +14,7 @@ import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { photoOf } from "./lab/photos.ts";
+import { photoOf } from "./day/photos.ts";
 
 // A pill in the Inbox: Damsko's Badge (its status shape, 22px high), with
 // the geometry of Haz's pills (inbox-preview/pills-ref/principles.md)
