@@ -122,7 +122,6 @@ describe("a call over a connection", () => {
           // follows a query.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
           queries: {} as never,
-          limited: new Set(),
         }),
       "frame",
       identity

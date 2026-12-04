@@ -361,7 +361,6 @@ describe("Grasp staff's views, audited", () => {
           // past its check to follow a query.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
           queries: {} as never,
-          limited: new Set(),
         })
     );
 
@@ -481,7 +480,6 @@ describe("Grasp staff's views, audited", () => {
       // doesn't exist, so none follows a query.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
       queries: {} as never,
-      limited: new Set(),
     });
     // Closing lets go of what the frame follows: it reads and changes
     // nothing of the client's.

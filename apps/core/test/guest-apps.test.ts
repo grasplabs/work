@@ -5,11 +5,13 @@ import {
   pagePersonHeader,
 } from "@grasp-os/shared/pages";
 import { guestRole } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
+import { PagesRpc } from "../src/pages-rpc.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -993,6 +995,40 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
       marked: 0,
       afterBrain: ["guest's note"],
       memberBrain: "ok",
+    });
+  });
+
+  it("loses it on their next call once removed, on a connection whose reading of their session still holds", async () => {
+    const shared = await desk();
+    const { builder, app, release } = shared;
+    const admin = await signedInApi(idp, "admin");
+    const guest = await signedInGuest();
+    await share(builder, app, guest);
+    const lease = await leaseOf(guest, app);
+    if (lease.refused !== undefined) {
+      throw new Error(`The guest's page was refused: ${lease.refused}`);
+    }
+    // Their page's frame as core holds it on their connection, whose last
+    // reading of their session is from before they were removed: within
+    // the connection's recheck, before anything tells it.
+    const who = await guest.api.whoami();
+    const check = async (): Promise<Identity> => await Promise.resolve(who);
+    const frame = await new PagesRpc(env, check, () => check).frame(
+      app,
+      lease.lease
+    );
+    const notes = JSON.stringify({
+      reference: {
+        name: "desk.notes",
+        kind: release.app.functions["desk.notes"]?.kind,
+      },
+      args: {},
+    });
+    const before = await outcome(frame.call(notes));
+    await admin.api.members.remove(guest.userId);
+    expect({ before, after: await outcome(frame.call(notes)) }).toStrictEqual({
+      before: "ok",
+      after: "auth.unauthenticated",
     });
   });
 

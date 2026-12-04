@@ -118,13 +118,6 @@ interface FunctionCaller {
    * its reads (`Invocation.refusalsKept`).
    */
   readonly refusalsKept?: Set<string>;
-  /**
-   * A page's call's count against the person's requests of the App's
-   * pages (pages-rpc.ts), started with the call: awaited by every gate
-   * after the call's start, so nothing the call staged commits, and no
-   * resource is asked, past what the person may ask (page-calls.ts).
-   */
-  readonly counted?: () => Promise<void>;
 }
 
 /**
@@ -246,7 +239,6 @@ export const invocationFor = (
     sources = invocationSources(),
     agent,
     refusalsKept,
-    counted,
   }: FunctionCaller
 ): Invocation => {
   // SAFETY: a release's resource ID is the App it was sealed for.
@@ -272,16 +264,12 @@ export const invocationFor = (
   // Whether any admission so far let them in as a builder.
   let built = false;
   const authorize = async () => {
-    const start = starting;
-    const fromAdmission = start
+    const fromAdmission = starting
       ? rolesAdmitted(admission, release, stillAllowed)
       : undefined;
     starting = false;
     admitted =
       fromAdmission ?? (await rolesNow(env, by, release, stillAllowed));
-    if (!start) {
-      await counted?.();
-    }
     built ||= admitted.appBuilder;
     return admitted;
   };
@@ -522,8 +510,6 @@ interface FunctionCallOptions {
   readonly receiptScope?: string;
   /** A live query's kept refusals (`FunctionCaller.refusalsKept`). */
   readonly refusalsKept?: Set<string>;
-  /** A page's call's count (`FunctionCaller.counted`). */
-  readonly counted?: () => Promise<void>;
 }
 
 /**
@@ -802,7 +788,6 @@ const invokedCall = async (
     tellsForm,
     receiptScope,
     refusalsKept,
-    counted,
   } = options;
   try {
     const invocation = invocationFor(env, release, {
@@ -814,7 +799,6 @@ const invokedCall = async (
       ...(stillAllowed === undefined ? {} : { stillAllowed }),
       ...(agent === undefined ? {} : { agent }),
       ...(refusalsKept === undefined ? {} : { refusalsKept }),
-      ...(counted === undefined ? {} : { counted }),
       sources,
     });
     // Only a page waits for its commit to be read (client-optimistic.ts).
@@ -1176,7 +1160,7 @@ export const callPageFunction = async (
   admitted: AdmittedCall,
   request: unknown,
   deadline: number,
-  options: Pick<FunctionCallOptions, "tellsForm" | "counted"> = {}
+  options: Pick<FunctionCallOptions, "tellsForm"> = {}
 ): Promise<FunctionAnswer> => {
   const mutation = workflowMutationOf(request);
   return mutation === undefined

@@ -38,9 +38,9 @@ import { auditedDuring, openRpc, outcome, signedInApi } from "./sign-in.ts";
 // is `sensitive`, until an admin classifies it `ordinary`, which a grant
 // to the App takes back. The sample App runs for real, sealed as each
 // version becomes current, and what it holds stands for a client's data.
-// A page calls its functions through core's function route under its
-// frame's lease (app-function-route.ts) and follows them live over its
-// connection (`watchQuery`), as the page relays both.
+// A page calls its functions and follows them live over its frame on the
+// page's connection, opened with the frame's lease (`pages.frame`), as the
+// page relays both.
 
 const idp = mockIdp();
 
@@ -307,8 +307,8 @@ const requestFor = async (
 
 /**
  * What `person`'s page gets calling `contractId` of `app` as the build
- * `lease` names (none: no lease of core's), through core's function
- * route as the page relays it: the function's result, or the refusal's
+ * `lease` names (none: no lease of core's), over a frame on their
+ * connection as the page relays it: the function's result, or the refusal's
  * code thrown, as the page rejects it.
  */
 const called = async (

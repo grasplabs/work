@@ -39,7 +39,7 @@ import {
 
 // Optimistic updates (client-optimistic.ts): a mutation call's update
 // shows on the person's own page at once, over core's results, through
-// the real client, core's function route, its connection and the store.
+// the real client, core's connection and the store.
 // It stays until core's result of each query it changed includes the
 // commit, by the generations the answer and the push name, and goes at
 // once when the mutation fails or access ends. The network between page

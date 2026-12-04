@@ -25,7 +25,7 @@ import { publishOverRpc } from "./workflow-publishing.ts";
 // alias the App's app.ts declares, the App's version made current, its
 // `start` grant asked for by its builder and granted by an admin, and
 // its runs started, followed and controlled by a
-// person or by the App's page over core's function route:
+// person or by the App's page over its connection to core:
 //
 //   const { signedIn, boundApp } = jsonWorkflowAppsOf(idp);
 //   const { builder, app, workflow, reference } = await boundApp({ hold: "1 hour" });

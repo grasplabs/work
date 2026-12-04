@@ -20,6 +20,7 @@ import { z } from "zod";
 import { loadRelease } from "../src/app-releases.ts";
 import { PagesRpc } from "../src/pages-rpc.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { sessionRecheckMs } from "../src/session-check.ts";
 import { newTeam } from "./admin-teams.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -422,6 +423,38 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       ok: true,
       value: ["First", "Second"],
     });
+  });
+
+  it("reads the session again beside a write's admission once the connection's reading expired: three requests to the database, and the session's three", async () => {
+    const served = await servedApp();
+    const { db, asked } = countingRequests();
+    // The builder's page's connection, its isolate's database counted.
+    const { core } = await openRpc(served.builder.session, {
+      coreEnv: { ...env, DB: db },
+    });
+    const frame = core.authenticate().pages.frame(served.app, served.lease);
+    const write = async (title: string): Promise<unknown> =>
+      await resultOf(
+        frame.call(
+          requestFor(served, "notes.create", { title }, crypto.randomUUID())
+        )
+      );
+    await write("First");
+    // The click after the page sat idle: the reading is older than it holds.
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: Date.now() + sessionRecheckMs + 1000,
+    });
+    try {
+      asked.length = 0;
+      await expect(write("Second")).resolves.toMatchObject({ ok: true });
+      // The admission, and beside it the session read again (its
+      // session, its person, their membership); then the gate before the
+      // commit and the build before the answer.
+      expect(asked).toHaveLength(6);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads a live query again after a write within two requests to the database", async () => {
@@ -963,50 +996,6 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     }
   });
 
-  it("refuses a flood of writes past the person's requests, committing none of those it refuses, though their count is not waited for before they run", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
-    try {
-      const served = await servedApp();
-      const frame = served.builder.api.pages.frame(served.app, served.lease);
-      const { burst } = pageLimits.requests;
-      // Twice what the person may ask, all at once: every count is under
-      // way before any answers.
-      const answered = await Promise.all(
-        Array.from(
-          { length: burst * 2 },
-          async (_, at) =>
-            await outcome(
-              frame.call(
-                requestFor(
-                  served,
-                  "notes.create",
-                  { title: `Note ${String(at)}` },
-                  crypto.randomUUID()
-                )
-              )
-            )
-        )
-      );
-      // Opening the page counted one. A minute on, the person may ask again.
-      vi.setSystemTime(Date.now() + 60_000);
-      const titles = z
-        .object({ ok: z.literal(true), value: z.array(z.string()) })
-        .parse(await titlesOf(served)).value;
-      const admitted = answered.filter((each) => each === "ok").length;
-      expect({
-        admitted,
-        refused: answered.filter((each) => each === "page.rate_limited").length,
-        written: titles.length,
-      }).toStrictEqual({
-        admitted: burst - 1,
-        refused: burst + 1,
-        written: burst - 1,
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("refuses a call of a revoked release before it runs, as the build revoked, and tells the page so", async () => {
     const served = await servedApp();
     const admin = await person("admin");
@@ -1425,6 +1414,83 @@ describe(
         await expect(
           outcome(callAs(served.builder, served.app, titles, served.lease))
         ).resolves.toBe("page.rate_limited");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("refuses every call past the person's requests before any of it runs: a query, a mutation, an action, a workflow's start, a preview's write", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      try {
+        const served = await servedApp();
+        const { own } = await previewed(served);
+        const { db, asked } = countingRequests();
+        const coreEnv = { ...env, DB: db };
+        const frame = await frameAsHeld(served, coreEnv);
+        const preview = await frameAsHeld(served, coreEnv, own.lease);
+        // The person's requests spent, one after another.
+        const titles = requestFor(served, "notes.titles", {});
+        for (let spent = 0; spent <= pageLimits.requests.burst; spent += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one request after another
+          if ((await outcome(frame.call(titles))) === "page.rate_limited") {
+            break;
+          }
+        }
+        asked.length = 0;
+        const refused = await Promise.all([
+          outcome(frame.call(titles)),
+          outcome(
+            frame.call(
+              requestFor(
+                served,
+                "notes.create",
+                { title: "Mutation" },
+                crypto.randomUUID()
+              )
+            )
+          ),
+          outcome(frame.call(slowStart(served, "Action"))),
+          outcome(
+            frame.call(
+              JSON.stringify({
+                reference: {
+                  name: "workflows.followUp.mutations.start",
+                  kind: "mutation",
+                },
+                args: { args: {} },
+                idempotencyKey: crypto.randomUUID(),
+              })
+            )
+          ),
+          outcome(
+            preview.call(
+              requestFor(
+                served,
+                "notes.create",
+                { title: "Preview" },
+                crypto.randomUUID()
+              )
+            )
+          ),
+        ]);
+        // A minute on, the person may ask again: to look.
+        vi.setSystemTime(Date.now() + 60_000);
+        expect({
+          refused,
+          // Each read only what it is admitted on, beside its count: nothing
+          // of a call that ran (its gate before a commit, its build's
+          // delivery before its answer) was asked.
+          asked,
+          written: await titlesOf(served),
+          previewWritten: await resultOf(
+            callAs(served.builder, served.app, titles, own.lease)
+          ),
+        }).toStrictEqual({
+          refused: Array.from({ length: 5 }, () => "page.rate_limited"),
+          asked: Array.from({ length: 5 }, () => "a batch of 12"),
+          written: { ok: true, value: [] },
+          previewWritten: { ok: true, value: [] },
+        });
       } finally {
         vi.useRealTimers();
       }

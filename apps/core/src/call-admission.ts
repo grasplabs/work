@@ -44,9 +44,8 @@ import type { LeasedBuild, Standing } from "./page-delivery.ts";
 // as it arrives (page-calls.ts), a streaming action's once its body has,
 // so between it and the call's first gate lies only core's own work, of
 // milliseconds, unless the release had to be verified from storage, which
-// can take seconds: then that gate reads again (`rolesAdmitted`, and a
-// draft's `DraftRun.cold`), as does one after a caller's own check (an
-// agent's permission).
+// can take seconds: then that gate reads again (`rolesAdmitted`), as does
+// one after a caller's own check (an agent's permission).
 
 /** A call of an App's functions as core admitted it, from one snapshot. */
 export interface AdmittedCall {

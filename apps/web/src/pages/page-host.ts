@@ -451,7 +451,7 @@ const refusalCodeOf = async (response: Response): Promise<unknown> => {
  * What core's answer to one of a frame's file requests means for the
  * frame: someone else's session (`principal-changed`), a refusal for the
  * build it runs (`build`, which the page then asks core about at once, as
- * for a function call), or nothing.
+ * for a refused call), or nothing.
  */
 export const fileRefusal = async (
   response: Response
@@ -1327,8 +1327,8 @@ export const appPage = (
       hold.close();
     });
     // A request of core's own channels (files, links), as the page sends
-    // it: one refused as someone else's, or for the build, is handled as
-    // a function call's is.
+    // it: one refused as someone else's stops the frame, and one refused
+    // for the build has the page ask core about it.
     const coreFetch = async (
       path: string,
       init: RequestInit
@@ -1350,8 +1350,7 @@ export const appPage = (
       target: appTarget(bundle, refused, hold, confirm, opening, acted),
       // Core's file channel, under the page's lease, with the person's
       // session: a plain request of the page's own origin, naming the
-      // person the frame is for. One core refuses as someone else's, or
-      // for the build, is handled as a function call's is.
+      // person the frame is for, refused as `coreFetch` handles it.
       files: fileChannel({
         app,
         lease: bundle.lease,

@@ -34,11 +34,12 @@ import { z } from "zod";
 
 import { sealedPages } from "./app-releases.ts";
 import { appFor, findVersion, getApp, listApps, usableApp } from "./apps.ts";
+import { readCall } from "./call-admission.ts";
 import { appHost } from "./durable-objects.ts";
 import type { GuestRpc } from "./guest-access.ts";
 import { isStub } from "./page-callbacks.ts";
 import type { PageCallback } from "./page-callbacks.ts";
-import { pageCall } from "./page-calls.ts";
+import { buildOf, pageCall } from "./page-calls.ts";
 import {
   deliveryOf,
   delivering,
@@ -57,6 +58,7 @@ import {
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import { auditStaffRoute } from "./staff-audit.ts";
 import { Subscription } from "./subscription.ts";
 import {
   confirmPageDecision,
@@ -138,10 +140,12 @@ export const admitted = async (
 };
 
 /**
- * Counts a call of a draft's preview as a request of the person's
- * (`admitted`), for an App whose role core has checked already.
+ * Counts one request of the person's of App `app`'s pages (`admitted`),
+ * for an App whose role core checks already, or checks beside it: a
+ * page's call (`PageFrameRpc.call`), a call of a draft's preview.
+ * `page.rate_limited` past what one person's pages of an App may ask.
  */
-export const admitPreviewCall = async (
+export const countedRequest = async (
   env: Env,
   by: Pick<Identity, "userId">,
   app: AppId
@@ -149,50 +153,6 @@ export const admitPreviewCall = async (
   if (!(await appHost(env, app).admitRequest(by.userId))) {
     throw rateLimited();
   }
-};
-
-/**
- * A page's call's count against `by`'s requests of App `app`'s pages
- * (`App.admitRequest`, `pageLimits.requests`), started now and not waited
- * for until something the call would leave behind needs it (page-calls.ts
- * says where): what it answers throws `page.rate_limited` once the count
- * is refused, and the App's object failing as it does. Each count settles
- * `limited`, the Apps whose last count on this connection was refused: a
- * call of one of those waits for its own count before it runs, until a
- * count is admitted again.
- */
-const callCount = (
-  env: Env,
-  by: Pick<Identity, "userId">,
-  app: AppId,
-  limited: Set<AppId>
-): (() => Promise<void>) => {
-  // Settled whether or not anyone waits for it: a call refused before it
-  // needed its count leaves nothing unhandled.
-  const counting = (async (): Promise<
-    { admitted: boolean } | { failed: unknown }
-  > => {
-    try {
-      const taken = await appHost(env, app).admitRequest(by.userId);
-      if (taken) {
-        limited.delete(app);
-      } else {
-        limited.add(app);
-      }
-      return { admitted: taken };
-    } catch (error) {
-      return { failed: error };
-    }
-  })();
-  return async () => {
-    const counted = await counting;
-    if ("failed" in counted) {
-      throw counted.failed;
-    }
-    if (!counted.admitted) {
-      throw rateLimited();
-    }
-  };
 };
 
 /** `answer`, if it is no more than a page takes in one call. */
@@ -449,8 +409,6 @@ interface FrameConnection {
   readonly lease: PageLease | undefined;
   /** The connection's live queries, bounded for the whole tab. */
   readonly queries: QuerySubscriptions;
-  /** The Apps whose last call count on the connection was refused (`callCount`). */
-  readonly limited: Set<AppId>;
 }
 
 /**
@@ -665,30 +623,40 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
 
   /**
    * One call of the App's functions (page-calls.ts): `request` as the
-   * page's client wrote it. Counted against the person's requests of the
-   * App's pages without waiting for the count, unless the last count of
-   * the App on this connection was refused (`callCount`).
+   * page's client wrote it. The connection's session (read again once its
+   * reading is a few seconds old), what the call is admitted on
+   * (call-admission.ts) and its count against the person's requests of
+   * the App's pages (`countedRequest`) are read together, and nothing of
+   * the call runs until all three pass. A staff member's call is in the
+   * client's audit log by its App, as each is made (staff-audit.ts).
    */
   async call(request: string): Promise<unknown> {
-    const by = await this.#person();
-    const { env, app, lease, check, limited } = this.#connection;
+    this.#open();
+    const { env, app, lease, check, userId } = this.#connection;
+    const [by, rows] = await Promise.all([
+      this.#person(),
+      readCall(env, userId, app, buildOf(lease)),
+      countedRequest(env, { userId }, app),
+    ]);
+    await auditStaffRoute(env, by, "app.functions", { app });
+    // Counted and audited, as a request that can't be read always was.
     if (
       typeof request !== "string" ||
       request.length > functionRequestMaxBytes
     ) {
       throw pageErrors.create("page.invalid");
     }
-    const counted = callCount(env, by, app, limited);
-    if (limited.has(app)) {
-      await counted();
-    }
     return await pageCall(env, {
       by,
-      app,
+      rows,
       lease,
       request,
-      current: async () => await check(),
-      counted,
+      // Read anew, its membership with it, never the reading the call
+      // began on: what a keyed action's answer is checked against.
+      current: async () => {
+        check.forget?.();
+        return await check();
+      },
     });
   }
 
@@ -753,9 +721,6 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
   /** This connection's live queries (query-subscriptions.ts). */
   readonly #queries: QuerySubscriptions;
 
-  /** The Apps whose last call count on this connection was refused. */
-  readonly #limited = new Set<AppId>();
-
   constructor(
     env: Env,
     check: SessionCheck,
@@ -804,7 +769,6 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
         app: id,
         lease: await readLease(this.#env, by.userId, id, lease),
         queries: this.#queries,
-        limited: this.#limited,
       });
     });
   }

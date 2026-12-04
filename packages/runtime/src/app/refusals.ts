@@ -20,9 +20,9 @@ export const fencingCodes: ReadonlySet<string> = new Set([
  * Whether a refusal means the person, or the build they run, no longer
  * gets the App's data: the client clears every cached result on one.
  * Every sign-in refusal does (`auth.*`): `auth.principal_changed` among
- * them, which core answers when the browser's session is someone else's
- * than the page's (its function route), so nothing held for the person
- * before stays.
+ * them, which core answers when the session is someone else's than the
+ * page's (a frame's call, a streaming call), so nothing held for the
+ * person before stays.
  */
 export const fences = (code: string): boolean =>
   fencingCodes.has(code) || code.startsWith("auth.");

@@ -9,7 +9,6 @@ import { functionErrors } from "@grasp-os/shared/functions";
 import type { AppErrorPayload } from "@grasp-os/shared/functions";
 import { readAtMost } from "@grasp-os/shared/http";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
 import { isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -47,7 +46,7 @@ import {
   callerNow,
   readCall,
 } from "./call-admission.ts";
-import type { AdmittedCall } from "./call-admission.ts";
+import type { AdmittedCall, CallRows } from "./call-admission.ts";
 import { callDraftOn } from "./draft-runs.ts";
 import { appHost, appPreview } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
@@ -60,7 +59,6 @@ import {
   requireDelivery,
 } from "./page-delivery.ts";
 import type { PageLease, Standing } from "./page-delivery.ts";
-import { isWorkflowMutationPath } from "./page-workflows.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // How a page calls its App's functions (spec 32.6). A running App's page
@@ -98,25 +96,18 @@ import { routeMember } from "./staff-audit.ts";
 //   (`auth.principal_changed`). Another site can't call as them either:
 //   the connection is taken only from the deployment's own pages
 //   (`Origin`, rpc.ts), and only its session's person calls on it.
-// - A session that ended. The connection reads it again before a call
+// - A session that ended. The connection reads it again with a call
 //   once its reading is a few seconds old, at once when the person's
 //   object says it may have ended, and again before the answer goes back
 //   (rpc.ts, call-context.ts). Who they are now (a member and their role
 //   and teams, or a guest) is read with the call's admission, in its own
-//   batch (`callerNow`).
+//   batch (`callerNow`), and a keyed action's answer goes out only on a
+//   reading made for it (`stillTheirs`).
 // - Skipping the rate limits. Every call is counted against the person's
 //   requests of the App's pages, whether on the release or a draft, by the
 //   App's own object, which every connection of every person to the App
-//   ends at. The count starts with the call and is not waited for before
-//   the call runs: a refusal still stops everything the call would leave
-//   behind, as each step that leaves something waits for it (`counted`):
-//   an action or a workflow's start before it runs, a mutation's commit
-//   and each resource request before they are made, and every answer
-//   before it goes back. So past the limit a call may run its query's or
-//   mutation's own code once, on what the person may read anyway, and
-//   commits nothing and answers nothing; once a count on the connection
-//   was refused, every call on it waits for its own count first, until
-//   one is admitted again (pages-rpc.ts).
+//   ends at. The count is read beside the call's session and its
+//   admission, and nothing of the call runs until all three pass.
 // - A request or an answer too large: the connection refuses a message
 //   past its bound before anything parses it (rpc.ts), the frame a
 //   request past `functionRequestMaxBytes`, and the call reads one no
@@ -264,7 +255,7 @@ const boundedBody = async (request: Request): Promise<string> => {
 };
 
 /** The release's build a lease names, if it names one: a draft's has none. */
-const buildOf = (lease: PageLease | undefined) =>
+export const buildOf = (lease: PageLease | undefined) =>
   lease?.kind === "release" ? lease.build : undefined;
 
 /**
@@ -655,38 +646,16 @@ const keyedAnswer = async (
 };
 
 /**
- * Whether `request` asks for what takes effect as it runs, outside any
- * commit: an action, or the start of one of the App's workflows (a
- * workflow reference's mutation, page-workflows.ts). Its count is waited
- * for before it runs (see the header). One that doesn't read as a call
- * is refused by the call, which runs nothing.
- */
-const takesEffectAsItRuns = (request: string): boolean => {
-  let call: FunctionRequest;
-  try {
-    call = readFunctionRequest(request);
-  } catch {
-    return false;
-  }
-  return (
-    call.reference.kind === "action" ||
-    isWorkflowMutationPath(call.reference.name)
-  );
-};
-
-/**
  * A page's call of its App's functions, admitted (see the header): an
  * action under a key through its invocation; any other call on what the
  * lease names, the App's current release inside its build's delivery or
- * the builder's draft, each step that leaves something waiting for the
- * call's count (`counted`). Answers the call's `FunctionAnswer`, whatever
- * its result.
+ * the builder's draft. Answers the call's `FunctionAnswer`, whatever its
+ * result.
  */
 const admittedPageCall = async (
   env: Env,
   admittedCall: PageCall,
-  request: string,
-  counted: () => Promise<void>
+  request: string
 ): Promise<unknown> => {
   const {
     person,
@@ -705,7 +674,6 @@ const admittedPageCall = async (
         deadline,
         origin: "page",
         admitted: admittedCall.roles,
-        counted,
       })
     );
   }
@@ -720,7 +688,6 @@ const admittedPageCall = async (
         await callPageFunction(env, person, admittedCall, request, deadline, {
           // A page's keyed mutation commits its form with its writes.
           tellsForm: true,
-          counted,
         })
       ),
     admittedCall.standing
@@ -739,59 +706,42 @@ const admittedPageCall = async (
 /**
  * A page's call of its App's functions (see the header), as the frame's
  * way to its App on the tab's connection hands it over (pages-rpc.ts,
- * `PageFrameRpc.call`): `by` is who the connection's session says calls,
- * the person the frame is for; `app` and `lease` the frame's; `current`
- * reads its session again; `counted` is the call's count against the
- * person's requests of the App's pages, started with the call, which
- * throws `page.rate_limited` once it is refused. Who calls now, their
- * role in the App and what else the call is admitted on are read in one
- * batch (call-admission.ts). Answers the call's `FunctionAnswer`,
+ * `PageFrameRpc.call`), once counted: `by` is who the connection's session
+ * says calls, the person the frame is for; `rows` what the call is
+ * admitted on, read in one batch (call-admission.ts); `lease` the frame's;
+ * `current` reads its session again. Answers the call's `FunctionAnswer`,
  * whatever its result; throws a refusal of the call itself.
  */
 export const pageCall = async (
   env: Env,
   {
     by,
-    app,
+    rows,
     lease,
     request,
     current,
-    counted,
   }: {
     readonly by: Identity;
-    readonly app: AppId;
+    readonly rows: CallRows;
     readonly lease: PageLease | undefined;
     readonly request: string;
     readonly current: () => Promise<Identity | undefined>;
-    readonly counted: () => Promise<void>;
   }
 ): Promise<unknown> => {
-  let answer: unknown;
-  try {
-    const rows = await readCall(env, by.userId, app, buildOf(lease));
-    const person = callerNow(by, rows);
-    if (person === undefined) {
-      throw authErrors.create("auth.unauthenticated");
-    }
-    const admittedCall: PageCall = {
+  const person = callerNow(by, rows);
+  if (person === undefined) {
+    throw authErrors.create("auth.unauthenticated");
+  }
+  return await admittedPageCall(
+    env,
+    {
       ...(await admittedFrom(env, person, rows)),
       person,
       lease,
       current,
-    };
-    if (takesEffectAsItRuns(request)) {
-      await counted();
-    }
-    answer = await admittedPageCall(env, admittedCall, request, counted);
-  } catch (error) {
-    // Past the person's requests, that is what they hear, whatever else
-    // refused the call.
-    await counted();
-    throw error;
-  }
-  // Past the person's requests nothing is answered, whatever ran.
-  await counted();
-  return answer;
+    },
+    request
+  );
 };
 
 /**

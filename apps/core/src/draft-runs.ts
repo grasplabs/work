@@ -149,13 +149,6 @@ export interface DraftRun {
   readonly release: Release;
   /** The stable IDs its definition gives its schema (app-definition.ts). */
   readonly ids: SchemaIds;
-  /**
-   * Whether its sealed code was read from storage for this call rather
-   * than found in this isolate: a read that may take long, after which a
-   * call admitted before reads its roles again at its start, as a
-   * release's call does after verifying its release (`rolesAdmitted`).
-   */
-  readonly cold: boolean;
 }
 
 /**
@@ -363,7 +356,6 @@ export const draftRunOf = async (
   if (shown.run === undefined) {
     throw appErrors.create("app.not_running");
   }
-  const cold = !sealedDrafts.has(shown.run.seal);
   const release = await releaseOfRun(env, app, shown.run);
   if (release === undefined) {
     throw appErrors.create("app.preview_outdated");
@@ -377,7 +369,6 @@ export const draftRunOf = async (
     seed,
     release,
     ids: shown.run.ids,
-    cold,
   };
 };
 
@@ -405,14 +396,11 @@ const builderGate =
  * `first`, the roles its first check let it in on: the call's start is
  * decided on them, as a release's call starts on its admission
  * (app-functions.ts `invocationFor`), and every later gate (each commit,
- * and who calls read after the start) reads its builder again (`read`),
- * then waits for the call's count (`counted`), so nothing it staged
- * commits past what the person may ask.
+ * and who calls read after the start) reads its builder again (`read`).
  */
 const gateFrom = (
   read: () => Promise<WriterRoles>,
-  first: WriterRoles,
-  counted?: () => Promise<void>
+  first: WriterRoles
 ): (() => Promise<WriterRoles>) => {
   let starting = true;
   return async () => {
@@ -420,9 +408,7 @@ const gateFrom = (
       starting = false;
       return first;
     }
-    const roles = await read();
-    await counted?.();
-    return roles;
+    return await read();
   };
 };
 
@@ -678,12 +664,9 @@ export interface DraftCallOptions {
   /**
    * The roles a page's call was admitted on, read in its own batch with
    * everything else it was admitted on (call-admission.ts): its first
-   * gate, unless `run` was read from storage meanwhile. Without them, its
-   * first gate reads them.
+   * gate. Without them, its first gate reads them.
    */
   readonly admitted?: WriterRoles;
-  /** A page's call's count (app-functions.ts `FunctionCaller.counted`). */
-  readonly counted?: () => Promise<void>;
 }
 
 /**
@@ -805,14 +788,11 @@ export const callDraft = async (
     const read = builderGate(env, by.userId, run.app);
     // Before anything is read, the store made or opened: the builder as
     // the call was admitted, or read now, and its deadline.
-    const first =
-      options.admitted === undefined || run.cold
-        ? await read()
-        : options.admitted;
+    const first = options.admitted ?? (await read());
     if (Date.now() >= deadline) {
       throw functionErrors.create("function.deadline_exceeded");
     }
-    const authorize = gateFrom(read, first, options.counted);
+    const authorize = gateFrom(read, first);
     if (isWorkflowQueryPath(call.reference.name)) {
       return answerOf(draftWorkflowQuery(run.release, call), run);
     }
