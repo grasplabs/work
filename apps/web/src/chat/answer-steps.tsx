@@ -722,7 +722,10 @@ export const AnswerSteps = ({
     each.kind === "step" ? [each.step] : []
   );
   const current = steps.find(({ status }) => stepWorking(status));
-  const working = live || current !== undefined;
+  // A step whose calls wait for the person: the work waits on them, not on Grasp.
+  const waits =
+    current === undefined && steps.some(({ status }) => status === "waiting");
+  const working = (live || current !== undefined) && !waits;
   const needed = work.filter(
     (each) => each.kind === "step" && needsYou(each.step.status)
   );
@@ -744,9 +747,9 @@ export const AnswerSteps = ({
               <TraceTitle>
                 {working ? (
                   <Shimmer>{current?.active ?? workingLabel}</Shimmer>
-                ) : (
-                  line
-                )}
+                ) : null}
+                {waits ? t`Waiting for you` : null}
+                {working || waits ? null : line}
               </TraceTitle>
             </TraceLine>
           </TraceCollapsibleTrigger>

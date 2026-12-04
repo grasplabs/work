@@ -1122,8 +1122,9 @@ describe(ChatThread, () => {
     }).toStrictEqual({
       // Closed, the failed step and the one waiting for the person stay in view.
       closed: {
-        line: "Thought for 5s",
-        kept: ["Reading notes.md", "Running a code step"],
+        // The work waits on the person, and its line says so.
+        line: "Waiting for you",
+        kept: ["Read notes.md", "Running a code step"],
         says: ["Failed", "Waiting for you"],
       },
       // Opened, all of it, as it happened: the thought, then each step.
@@ -1131,7 +1132,7 @@ describe(ChatThread, () => {
         "Checking the invoices",
         "Searched the brain for open invoices",
         "Ran a code step",
-        "Reading notes.md",
+        "Read notes.md",
         "Running a code step",
       ],
       input: true,

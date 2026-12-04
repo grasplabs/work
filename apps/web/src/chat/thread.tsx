@@ -365,8 +365,9 @@ const useAnswerSteps = (): ((
           recovered: context.recovered.has(callId),
           held: context.held.has(callId),
         });
-        // A step that never finished reads as it went: "Searching the brain", stopped.
-        const finished = stepFinished(status);
+        // A step that never finished reads as it went: "Searching the brain",
+        // stopped; one that failed, as what it did, with that it failed.
+        const finished = stepFinished(status) || status === "failed";
         if (step.kind === "tool") {
           return {
             id: callId,
