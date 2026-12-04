@@ -3,7 +3,7 @@ import { escapeHtml } from "../mail-outbox.ts";
 // How the onboarding's mails look (mail-text.ts holds what they say): the
 // interview's own start page, as Damsko draws it. Damsko's calm dither
 // across the head with Grasp's mark, Stephen's orb, one serif title over
-// one sans body, the ink button, and the promises in a card. The pictures
+// one sans body, the ink button and a line or two under it. The pictures
 // are the web app's (apps/web/public/mail), from the deployment's own
 // address; without one the mail goes without them.
 //
@@ -13,9 +13,6 @@ import { escapeHtml } from "../mail-outbox.ts";
 
 const colour = {
   ground: "#fbfdfc",
-  card: "#ffffff",
-  border: "#e3e9e6",
-  hairline: "#edf1ee",
   ink: "#062d22",
   night: "#03140e",
   primary: "#0b3d2e",
@@ -42,12 +39,7 @@ export interface MailLayout {
   button?: { text: string; href: string };
   /** A small line under the button. */
   note?: string;
-  /** A heading and its points, each with its lead, in a card. */
-  promises?: {
-    heading: string;
-    points: readonly (readonly [lead: string, text: string])[];
-  };
-  /** At the foot: who answers, and who signs. */
+  /** Small lines at the foot. */
   footer: readonly string[];
 }
 
@@ -74,19 +66,6 @@ const row = (content: string, style: string): string =>
  */
 const buttonOf = ({ text: words, href }: NonNullable<MailLayout["button"]>) =>
   `<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto"><tr><td bgcolor="${colour.primary}" style="background:${colour.primary};border:1px solid ${colour.night};border-radius:10px"><a href="${href}" style="display:inline-block;padding:14px 26px;font-family:${sans};font-size:15px;font-weight:600;line-height:20px;color:#ffffff;text-decoration:none;border-radius:10px">${escapeHtml(words)}</a></td></tr></table>`;
-
-const promisesOf = ({
-  heading,
-  points,
-}: NonNullable<MailLayout["promises"]>): string => {
-  const items = points
-    .map(
-      ([lead, words], index) =>
-        `<tr><td style="padding:14px 0;${index === 0 ? "" : `border-top:1px solid ${colour.hairline};`}"><p style="${text(14, 22, colour.body)}"><strong style="font-weight:600;color:${colour.ink}">${escapeHtml(lead)}</strong> ${escapeHtml(words)}</p></td></tr>`
-    )
-    .join("");
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${colour.card}" style="background:${colour.card};border:1px solid ${colour.border};border-radius:16px;padding:22px 24px 8px"><p style="${text(15, 22, colour.ink, "font-weight:600;padding-bottom:4px")}">${escapeHtml(heading)}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${items}</table></td></tr></table>`;
-};
 
 /** The whole HTML of a mail laid out as `layout` says. */
 export const mailHtml = (layout: MailLayout): string => {
@@ -120,9 +99,6 @@ export const mailHtml = (layout: MailLayout): string => {
           `<p style="${text(13, 20, colour.muted)}">${escapeHtml(layout.note)}</p>`,
           "padding:0 48px 8px;text-align:center"
         ),
-    layout.promises === undefined
-      ? ""
-      : row(promisesOf(layout.promises), "padding:28px 24px 0"),
     row(
       layout.footer
         .map(
