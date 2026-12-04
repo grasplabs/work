@@ -56,11 +56,19 @@ mockSessionIdp();
 const slowNetwork = (transport: ClientTransport) => {
   const pushes: (() => void)[] = [];
   const answers: (() => void)[] = [];
+  const requests: (() => void)[] = [];
   const losses: (() => void)[] = [];
-  const holding = { pushes: false, answers: false };
+  const holding = { pushes: false, answers: false, requests: false };
   return {
     transport: {
       call: async (request: string) => {
+        if (holding.requests) {
+          const { promise, resolve } = Promise.withResolvers<null>();
+          requests.push(() => {
+            resolve(null);
+          });
+          await promise;
+        }
         const answer = await transport.call(request);
         if (holding.answers) {
           const { promise, resolve } = Promise.withResolvers<null>();
@@ -109,6 +117,15 @@ const slowNetwork = (transport: ClientTransport) => {
     },
     holdAnswers: () => {
       holding.answers = true;
+    },
+    /** Holds each call on its way to core, until let go. */
+    holdRequests: () => {
+      holding.requests = true;
+    },
+    heldRequests: () => requests.length,
+    /** Lets the newest held call go on to core. */
+    releaseNewestRequest: () => {
+      requests.pop()?.();
     },
     heldAnswers: () => answers.length,
     /** Delivers the held answer at `index`, in the order they came. */
@@ -179,6 +196,16 @@ const addFirst =
         ...page,
         items: [guessed(title), ...page.items],
       });
+    }
+  };
+
+/** An update that shows the note `id` with the edit's title. */
+const retitled =
+  (api: ReturnType<typeof apiOf>, id: Id<"notes">) =>
+  (localStore: OptimisticLocalStore, { title }: { title: string }): void => {
+    const shownNote = localStore.getQuery(api.get, { id });
+    if (shownNote) {
+      localStore.setQuery(api.get, { id }, { ...shownNote, title });
     }
   };
 
@@ -307,35 +334,117 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     });
   });
 
-  it("keeps several in flight in the order they were sent, whichever core answers first", async () => {
+  it("sends two quick edits of one field in the order made, so the last is kept, though the page moved on", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const { client: writer } = clientFor(opened);
+    const id = await writer.mutation(api.create, { title: "Draft" });
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const client = new GraspClient(network.transport);
+    const note = reading(client, api.get, { id });
+    await eventually(() => {
+      expect(note.now().value).toMatchObject({ title: "Draft" });
+    });
+    network.holdRequests();
+
+    const edits = ["First", "Second"].map(
+      async (title) =>
+        await client.mutation(
+          api.update,
+          { id, title, body: "" },
+          { optimisticUpdate: retitled(api, id) }
+        )
+    );
+    const shownAtOnce = note.now().value;
+    // The page moves on; what it sent goes on.
+    note.stop();
+    // Each time, the newest call waiting goes to core first: only the
+    // order the client sends them in keeps the last edit last.
+    const sentAtOnce: number[] = [];
+    for (let call = 0; call < 2; call += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one call after the other
+      await until(() => network.heldRequests() > 0);
+      sentAtOnce.push(network.heldRequests());
+      network.releaseNewestRequest();
+    }
+    await Promise.all(edits);
+
+    expect({
+      shownAtOnce,
+      sentAtOnce,
+      stored: await writer.query(api.get, { id }),
+    }).toMatchObject({
+      shownAtOnce: { title: "Second" },
+      sentAtOnce: [1, 1],
+      stored: { title: "Second" },
+    });
+  });
+
+  it("sends an edit queued behind one that fails, and shows it", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const { client: writer } = clientFor(opened);
+    const id = await writer.mutation(api.create, { title: "Draft" });
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const client = new GraspClient(network.transport);
+    const note = reading(client, api.get, { id });
+    await eventually(() => {
+      expect(note.now().value).toMatchObject({ title: "Draft" });
+    });
+    network.holdAnswers();
+
+    const edit = async (title: string) =>
+      await client.mutation(
+        api.update,
+        { id, title, body: "" },
+        { optimisticUpdate: retitled(api, id) }
+      );
+    // A title the App refuses, and a good one queued behind it.
+    const refusedEdit = Promise.allSettled([edit(" ")]);
+    const keptEdit = edit("Kept");
+    await until(() => network.heldAnswers() === 1);
+    network.releaseAnswer(0);
+    await until(() => network.heldAnswers() === 1);
+    network.releaseAnswer(0);
+    const [refused] = await refusedEdit;
+    await keptEdit;
+
+    await eventually(() => {
+      expect(note.now().value).toMatchObject({ title: "Kept" });
+    });
+    expect({
+      refused: refused?.status,
+      stored: await writer.query(api.get, { id }),
+    }).toMatchObject({
+      refused: "rejected",
+      stored: { title: "Kept" },
+    });
+  });
+
+  it("shows three new notes at once, and sends them one after another in the order made", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const network = slowNetwork(pageTransport(opened, opened.pages));
     const { client, list } = await listedOver(opened, network);
     network.holdAnswers();
-    network.holdPushes();
 
-    const first = client.mutation(
-      api.create,
-      { title: "One" },
-      { optimisticUpdate: addFirst(api) }
+    const created = ["One", "Two", "Three"].map(
+      async (title) =>
+        await client.mutation(
+          api.create,
+          { title },
+          { optimisticUpdate: addFirst(api) }
+        )
     );
-    await until(() => network.heldAnswers() === 1);
-    const second = client.mutation(
-      api.create,
-      { title: "Two" },
-      { optimisticUpdate: addFirst(api) }
-    );
-    expect(shown(list.now())).toStrictEqual(["Two", "One"]);
-    await until(() => network.heldAnswers() === 2);
-    // The second answers first: both guesses stay, in their order.
-    network.releaseAnswer(1);
-    await second;
-    expect(shown(list.now())).toStrictEqual(["Two", "One"]);
-    network.releaseAnswer(0);
-    await first;
-    expect(shown(list.now())).toStrictEqual(["Two", "One"]);
-    network.releasePushes();
+    const shownAtOnce = shown(list.now());
+    const sentEachTime: number[] = [];
+    for (let answer = 0; answer < 3; answer += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one answer after the other
+      await until(() => network.heldAnswers() === 1);
+      sentEachTime.push(network.heldAnswers());
+      network.releaseAnswer(0);
+    }
+    await Promise.all(created);
 
     await eventually(() => {
       expect(
@@ -343,17 +452,13 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
       ).toStrictEqual([]);
     });
     expect({
+      shownAtOnce,
+      sentEachTime,
       shown: shown(list.now()),
-      seen: list.seen().slice(1).map(titlesIn),
     }).toStrictEqual({
-      shown: ["Two", "One"],
-      seen: [
-        ["One"],
-        ...list
-          .seen()
-          .slice(2)
-          .map(() => ["Two", "One"]),
-      ],
+      shownAtOnce: ["Three", "Two", "One"],
+      sentEachTime: [1, 1, 1],
+      shown: ["Three", "Two", "One"],
     });
   });
 

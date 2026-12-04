@@ -9,6 +9,7 @@ import {
 } from "@grasp-os/runtime/app";
 import type { Id } from "@grasp-os/runtime/app";
 import { useMutation } from "@grasp-os/runtime/react";
+import type { OptimisticLocalStore } from "@grasp-os/runtime/react";
 import { act } from "react";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -88,6 +89,13 @@ const renewPerson = reference(
   v.null()
 );
 
+const activatePerson = reference(
+  "mutation",
+  "people.activate",
+  v.object({ id: v.id("people"), active: v.boolean() }),
+  v.null()
+);
+
 const scorePerson = reference(
   "mutation",
   "people.score",
@@ -139,13 +147,13 @@ const argsOf = ({ search, sort, filters }: DataTableState<Person>) => {
 
 /** A host whose query answers `people` a page at a time, and whose mutations do as `saved` says. */
 const hostOf = (
-  saved: (sent: Sent) => Answer = () => ({ value: null }),
+  saved: (sent: Sent) => Answer | Promise<Answer> = () => ({ value: null }),
   records: readonly unknown[] = people
 ) =>
-  testHost((sent) =>
+  testHost(async (sent) =>
     sent.contractId === "people.list"
       ? pageOf(records, sent.pagination)
-      : saved(sent)
+      : await saved(sent)
   );
 
 /** An archive that does nothing, and succeeds. */
@@ -227,11 +235,29 @@ const PeopleTable = ({
 const peopleTable = <PeopleTable opened={[]} selected={[]} />;
 
 /**
- * The data table with names edited through a rename that shows itself at
- * once in the list's pages (an optimistic update).
+ * The data table with names, scores and whether each is active edited
+ * through mutations that show themselves at once in the list's pages (an
+ * optimistic update).
  */
 const OptimisticPeople = () => {
   const rename = useMutation(renamePerson);
+  const score = useMutation(scorePerson);
+  const activate = useMutation(activatePerson);
+  /** Shows `fields` of the row `id` at once, in every page of the list. */
+  const shownAtOnce =
+    (id: string, fields: Partial<Person>) =>
+    (localStore: OptimisticLocalStore): void => {
+      for (const page of localStore.getAllQueries(listPeople)) {
+        if (page.value !== undefined) {
+          localStore.setQuery(listPeople, page.args, {
+            ...page.value,
+            items: page.value.items.map((item) =>
+              item._id === id ? { ...item, ...fields } : item
+            ),
+          });
+        }
+      }
+    };
   return (
     <DataTable
       args={argsOf}
@@ -241,20 +267,23 @@ const OptimisticPeople = () => {
           edit: async (row, name) =>
             await rename(
               { id: row._id, name },
-              {
-                optimisticUpdate: (localStore) => {
-                  for (const page of localStore.getAllQueries(listPeople)) {
-                    if (page.value !== undefined) {
-                      localStore.setQuery(listPeople, page.args, {
-                        ...page.value,
-                        items: page.value.items.map((item) =>
-                          item._id === row._id ? { ...item, name } : item
-                        ),
-                      });
-                    }
-                  }
-                },
-              }
+              { optimisticUpdate: shownAtOnce(row._id, { name }) }
+            ),
+        },
+        {
+          field: "score",
+          edit: async (row, value) =>
+            await score(
+              { id: row._id, score: value },
+              { optimisticUpdate: shownAtOnce(row._id, { score: value }) }
+            ),
+        },
+        {
+          field: "active",
+          edit: async (row, active) =>
+            await activate(
+              { id: row._id, active },
+              { optimisticUpdate: shownAtOnce(row._id, { active }) }
             ),
         },
       ]}
@@ -264,6 +293,32 @@ const OptimisticPeople = () => {
       search="Search people"
     />
   );
+};
+
+/**
+ * A host whose saves answer only when the test lets each go, in the order
+ * they came (`release`), and the client it serves.
+ */
+const heldSaves = () => {
+  const held: (() => void)[] = [];
+  const host = hostOf(async () => {
+    const { promise, resolve } = Promise.withResolvers<null>();
+    held.push(() => {
+      resolve(null);
+    });
+    await promise;
+    return { value: null };
+  });
+  return {
+    ...host,
+    /** Lets every save held so far answer, and waits for what follows. */
+    release: async () => {
+      for (const answer of held.splice(0)) {
+        answer();
+      }
+      await settle();
+    },
+  };
 };
 
 /** The names in the data table's rows, in order. */
@@ -410,9 +465,8 @@ describe("a data table", () => {
     ).toBeNull();
   });
 
-  it("shows an edit its App shows at once as done and usable, and sends a second edit only after the first", async () => {
-    // Saves the host never answers while the test looks.
-    const { client, calls } = hostOf(() => "pending");
+  it("shows an edit its App shows at once as done and usable, and a second edit at once too, sent after the first", async () => {
+    const { client, calls, release } = heldSaves();
     await rendered(client, <OptimisticPeople />);
     await click(named("Edit Name for Ada"));
     await typeInto(named("Edit Name for Ada"), "Ada Lovelace");
@@ -429,13 +483,17 @@ describe("a data table", () => {
     await click(renamed);
     await typeInto(named("Edit Name for Ada Lovelace"), "Ada King");
     await press(named("Edit Name for Ada Lovelace"), "Enter");
+    const second = {
+      shown: named("Edit Name for Ada King").textContent,
+      spinners: document.querySelectorAll('[data-slot="spinner"]').length,
+      sent: calls.map(({ input }) => input.name),
+    };
+    await release();
+    await release();
 
     expect({
       first,
-      second: {
-        shown: named("Edit Name for Ada Lovelace").textContent,
-        spinners: document.querySelectorAll('[data-slot="spinner"]').length,
-      },
+      second,
       sent: calls.map(({ input }) => input.name),
     }).toStrictEqual({
       first: {
@@ -444,9 +502,35 @@ describe("a data table", () => {
         disabled: false,
         spinners: 0,
       },
-      second: { shown: "Ada King", spinners: 0 },
-      // The second waits for the first: the last edit is the one kept.
-      sent: ["Ada Lovelace"],
+      // The second waits for the first to answer: the last edit is kept.
+      second: { shown: "Ada King", spinners: 0, sent: ["Ada Lovelace"] },
+      sent: ["Ada Lovelace", "Ada King"],
+    });
+  });
+
+  it("shows a number and a switch its App shows at once as done, however the number was typed", async () => {
+    const { client, release } = heldSaves();
+    await rendered(client, <OptimisticPeople />);
+    await click(named("Edit Score for Ada"));
+    await typeInto(named("Edit Score for Ada"), "1.50");
+    await press(named("Edit Score for Ada"), "Enter");
+    await click(named("Edit Active for Ada"));
+    const shown = {
+      score: named("Edit Score for Ada").textContent,
+      scoreCell: named("Edit Score for Ada").tagName,
+      active: named("Edit Active for Ada").getAttribute("aria-checked"),
+      activeDisabled: named("Edit Active for Ada").hasAttribute("disabled"),
+      spinners: document.querySelectorAll('[data-slot="spinner"]').length,
+    };
+    await release();
+    await release();
+
+    expect(shown).toStrictEqual({
+      score: new Intl.NumberFormat().format(1.5),
+      scoreCell: "BUTTON",
+      active: "false",
+      activeDisabled: false,
+      spinners: 0,
     });
   });
 
@@ -551,14 +635,19 @@ describe("a data table", () => {
     await click(named("Edit Team for Ada"));
     await typeInto(named("Edit Team for Ada"), "support");
     await leave(named("Edit Team for Ada"));
+    const cell = named("Edit Team for Ada");
     expect({
       alert: find('[role="alert"]').textContent,
-      cell: named("Edit Team for Ada").tagName,
-      shown: named("Edit Team for Ada").textContent,
+      cell: cell.tagName,
+      shown: cell.textContent,
+      describedBy: cell.getAttribute("aria-describedby"),
+      focused: document.activeElement === cell,
     }).toStrictEqual({
       alert: "Support is full.",
       cell: "BUTTON",
       shown: "sales",
+      describedBy: find('[role="alert"]').id,
+      focused: true,
     });
   });
 

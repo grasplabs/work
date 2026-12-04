@@ -82,14 +82,14 @@ export type { DataTableText } from "../internal/data-table-text.ts";
 //   selected by their `_id` (a data table with bulk actions needs one), and the
 //   selection is of the rows loaded now; a row gone from the list drops out.
 // - An inline edit saved twice, lost, or overtaken: Enter and the blur
-//   after it are one edit; a cell's saves are sent one after another, in
-//   the order the person made them, so the last edit is the one kept; a
-//   failure says why, the cell showing its value again, or for text the
-//   editor open again with what was typed.
-// - An edit that looks like it is still loading: an edit whose App shows
-//   it at once (an optimistic update) leaves the cell as it is, usable,
-//   with no spinner, as does one waiting behind an earlier save of the
-//   cell; only one whose result the row doesn't show yet waits visibly.
+//   after it are one edit; the App's client sends edits with an
+//   optimistic update in the order made, so the last is the one kept;
+//   only the latest edit's outcome is the cell's, a failure saying why,
+//   a choice showing its value again, text opening again with what was
+//   typed.
+// - An edit that looks like it is still loading: one the row shows at
+//   once (an optimistic update) leaves the cell as it is, usable, with no
+//   spinner; only one whose value the row doesn't show yet waits visibly.
 // - An action failing unseen: a row's or bulk action's failure is shown
 //   above the table, as an edit's is in its cell.
 // - A failed query blanking the page: the data table shows the failure in its
@@ -344,91 +344,9 @@ const CellValue = <Row,>({
   );
 };
 
-/**
- * A save of a cell under way: as typed, its value, and whether it waits
- * behind an earlier save of the cell.
- */
-interface Saving {
-  readonly id: number;
-  readonly typed: string;
-  readonly value: unknown;
-  readonly queued: boolean;
-}
-
-/**
- * A cell's saves, sent one after another in the order the person made
- * them, so the last edit is the one kept: the latest under way
- * (`saving`), and `save`, which sends one in its turn and answers how it
- * went.
- */
-const useOrderedSaves = () => {
-  const [saving, setSaving] = useState<Saving>();
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const made = useRef(0);
-  const inFlight = useRef(0);
-  const save = async (
-    typed: string,
-    value: unknown,
-    send: () => Promise<void>
-  ): Promise<{ ok: true } | { ok: false; error: unknown }> => {
-    made.current += 1;
-    const id = made.current;
-    const mine: Saving = { id, typed, value, queued: inFlight.current > 0 };
-    inFlight.current += 1;
-    setSaving(mine);
-    const previous = queue.current;
-    const turn = (async () => {
-      await previous;
-      setSaving((current) =>
-        current?.id === id ? { ...mine, queued: false } : current
-      );
-      await send();
-    })();
-    queue.current = (async () => {
-      try {
-        await turn;
-      } catch {
-        // Its own caller hears of it.
-      }
-    })();
-    let answer: { ok: true } | { ok: false; error: unknown };
-    try {
-      await turn;
-      answer = { ok: true };
-    } catch (error) {
-      answer = { ok: false, error };
-    }
-    inFlight.current -= 1;
-    setSaving((current) => (current?.id === id ? undefined : current));
-    return answer;
-  };
-  return { saving, save };
-};
-
-/**
- * How a cell shows `saving`: a save the row doesn't show yet (`unshown`),
- * shown as it is saved unless it waits behind another, when the cell
- * shows it as done (`shownRow`).
- */
-const savingShown = <Row,>(
-  row: Row,
-  column: ReadColumn<Row>,
-  kind: EditorKind,
-  saving: Saving | undefined
-): { unshown: Saving | undefined; shownRow: Row } => {
-  const unshown =
-    saving !== undefined &&
-    saving.typed !== draftOf(valueOf(row, column.field), kind)
-      ? saving
-      : undefined;
-  return {
-    unshown,
-    shownRow:
-      unshown?.queued === true
-        ? { ...row, [column.field]: unshown.value }
-        : row,
-  };
-};
+/** Whether a cell's value is `saved`, as an edit saved it. */
+const shows = (value: unknown, saved: unknown): boolean =>
+  JSON.stringify(value ?? null) === JSON.stringify(saved ?? null);
 
 /** The input an editor types into, by what it edits. */
 const inputTypes: Readonly<Record<EditorKind, string>> = {
@@ -457,11 +375,19 @@ const EditableCell = <Row,>({
   const value = valueOf(row, column.field);
   const { descriptor } = column;
   const [draft, setDraft] = useState<string>();
-  const { saving, save: saveInTurn } = useOrderedSaves();
+  // The cell's latest edit while it is saved: as typed, and as saved. The
+  // App's client sends edits in the order made; each has its own outcome,
+  // and only the latest's is the cell's.
+  const [saving, setSaving] = useState<{
+    readonly typed: string;
+    readonly value: unknown;
+  }>();
+  const edits = useRef(0);
   // Whether the editor is open for an edit not yet saved: Enter and the
   // blur that follows it are one edit.
   const open = useRef(false);
-  // Back to the cell once an edit the person ended there (Enter, Escape) closes.
+  // Back to the cell once an edit the person ended there (Enter, Escape,
+  // a choice) closes.
   const refocus = useRef(false);
   const [failure, setFailure] = useState<string>();
   const failureId = useId();
@@ -470,23 +396,37 @@ const EditableCell = <Row,>({
     if (column.edit === undefined) {
       return;
     }
-    const { edit } = column;
+    edits.current += 1;
+    const edit = edits.current;
+    setSaving({ typed, value: next });
     setFailure(undefined);
     setDraft(undefined);
-    const saved = await saveInTurn(typed, next, async () => {
-      await edit(row, next);
-    });
-    if (!saved.ok) {
-      setFailure(messageOf(saved.error, text));
-      // A choice shows the value it has again, saying why; what was typed
-      // opens again, to save again rather than type it anew.
+    let failed: string | undefined;
+    try {
+      await column.edit(row, next);
+    } catch (error) {
+      failed = messageOf(error, text);
+    }
+    // A newer edit of the cell has its own outcome.
+    if (edit !== edits.current) {
+      return;
+    }
+    setSaving(undefined);
+    if (failed !== undefined) {
+      setFailure(failed);
+      // What was typed opens again, to save again rather than type anew;
+      // a choice shows its value again.
       if (kind !== "choice") {
         open.current = true;
-        setDraft((current) => current ?? typed);
+        setDraft(typed);
       }
     }
   };
-  const { unshown, shownRow } = savingShown(row, column, kind, saving);
+  // A save the row doesn't show yet (its App has no optimistic update):
+  // shown as it is saved. One the row shows leaves the cell as it is,
+  // usable.
+  const waiting =
+    saving !== undefined && !shows(value, saving.value) ? saving : undefined;
   const describedBy = failure === undefined ? undefined : failureId;
   const failureShown =
     failure === undefined ? null : (
@@ -501,9 +441,9 @@ const EditableCell = <Row,>({
           aria-describedby={describedBy}
           aria-label={name}
           checked={
-            unshown === undefined ? value === true : unshown.value === true
+            waiting === undefined ? value === true : waiting.value === true
           }
-          disabled={unshown !== undefined && !unshown.queued}
+          disabled={waiting !== undefined}
           onCheckedChange={(checked) => {
             void save(String(checked), checked);
           }}
@@ -512,10 +452,11 @@ const EditableCell = <Row,>({
       </div>
     );
   }
-  if (draft === undefined && (unshown === undefined || unshown.queued)) {
+  if (draft === undefined && waiting === undefined) {
     return (
       <div className="flex flex-col gap-1">
         <Button
+          aria-describedby={describedBy}
           aria-label={name}
           onClick={() => {
             open.current = true;
@@ -532,7 +473,7 @@ const EditableCell = <Row,>({
           type="button"
           variant="ghost"
         >
-          <CellValue column={column} row={shownRow} text={text} />
+          <CellValue column={column} row={row} text={text} />
         </Button>
         {failureShown}
       </div>
@@ -571,8 +512,8 @@ const EditableCell = <Row,>({
   };
   const choices = descriptor?.kind === "enum" ? descriptor.values : [];
   // Saving a value the row doesn't show yet: shown as typed, until saved.
-  const shown = draft ?? unshown?.typed ?? "";
-  const waiting = draft === undefined;
+  const shown = draft ?? waiting?.typed ?? "";
+  const disabled = draft === undefined;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
@@ -582,17 +523,18 @@ const EditableCell = <Row,>({
             aria-invalid={failure !== undefined}
             aria-label={name}
             autoFocus
-            disabled={waiting}
+            disabled={disabled}
             onBlur={() => {
-              refocus.current = false;
-              // A failed save stays open, its reason shown, to choose again.
-              if (!waiting && failure === undefined) {
+              // Left without choosing: closed, the cell not taking focus.
+              if (open.current) {
+                refocus.current = false;
                 open.current = false;
                 setDraft(undefined);
               }
             }}
             onChange={(event) => {
               setDraft(event.target.value);
+              refocus.current = true;
               commit(event.target.value);
             }}
             onKeyDown={keys}
@@ -613,7 +555,7 @@ const EditableCell = <Row,>({
             aria-invalid={failure !== undefined}
             aria-label={name}
             autoFocus
-            disabled={waiting}
+            disabled={disabled}
             onBlur={() => {
               // Left for elsewhere, an edit still open: saved, and the cell
               // doesn't take focus back.
@@ -630,7 +572,7 @@ const EditableCell = <Row,>({
             value={shown}
           />
         )}
-        {waiting ? <Spinner aria-hidden /> : null}
+        {disabled ? <Spinner aria-hidden /> : null}
       </div>
       {failureShown}
     </div>

@@ -20,6 +20,15 @@ import {
   uncertainScope,
 } from "./submission-verdict.ts";
 
+/** `done` once it settled, whatever it settled as: its caller hears how. */
+const settledOf = async (done: Promise<unknown>): Promise<void> => {
+  try {
+    await done;
+  } catch {
+    // Its own caller hears of it.
+  }
+};
+
 /** A submission in flight, by its scoped key. */
 interface Submission {
   readonly input: string;
@@ -45,6 +54,13 @@ export class Submissions {
   readonly #uncertainKeys = new Map<string, number>();
   /** Where a mutation's optimistic update is held (client-optimistic.ts). */
   readonly #layers: OptimisticLayers;
+  /**
+   * The last mutation sent with an optimistic update, settled either way:
+   * the next one is sent once it has answered, so they commit in the
+   * order the page made them, as their layers show them. Their wait is
+   * hidden behind those layers; a mutation without one goes at once.
+   */
+  #ordered: Promise<void> = Promise.resolve();
 
   constructor(
     fence: AccessFence,
@@ -152,7 +168,9 @@ export class Submissions {
     // Bound to the fence it was called under: never sent again for whoever
     // has access after it.
     const { generation } = this.#fence;
+    const after = layer === undefined ? undefined : this.#ordered;
     const run = async (): Promise<unknown> => {
+      await after;
       const started = Date.now();
       let lostSince: number | undefined;
       for (let tries = 1; ; tries += 1) {
@@ -197,6 +215,9 @@ export class Submissions {
       }
     };
     const done = run();
+    if (layer !== undefined) {
+      this.#ordered = settledOf(done);
+    }
     this.#submissions.set(held.scoped, { input: held.input, done });
     try {
       return await done;
