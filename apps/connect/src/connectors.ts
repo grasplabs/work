@@ -7,15 +7,22 @@ import type {
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { log } from "@grasp-os/shared/log";
 import { exports } from "cloudflare:workers";
 
 import type { NativeConnector } from "./bundled-connectors.ts";
+import { endRun, openRun, writesIn } from "./call-writes.ts";
 import type { Connection } from "./connections.ts";
 import { loadConnector } from "./connector-isolate.ts";
 import { connectorFor } from "./connector-lookup.ts";
 import type { EgressProps } from "./egress.ts";
 import { callTimeoutMs, mcpServer } from "./mcp.ts";
-import type { McpServer, McpTool, NativeMcpServer } from "./mcp.ts";
+import type {
+  McpServer,
+  McpTool,
+  McpToolResult,
+  NativeMcpServer,
+} from "./mcp.ts";
 import { connectorCredentialFor } from "./tokens.ts";
 
 // Native connectors: our own MCP servers (packages/connectors), shipped in
@@ -146,27 +153,87 @@ export const nativeAction = async (
 };
 
 /**
- * A native connector's server in a fresh isolate, its egress `props`,
- * read up to `maxBytes` an answer within `timeoutMs` in all.
+ * A result of a call whose connector broke the one-write rule after its
+ * write went out (call-writes.ts): of unknown outcome, whatever it said,
+ * so its key is spent and it is never sent again under it (call.ts).
  */
-const serverWith = (
+const brokeOneWrite: McpToolResult = {
+  output: JSON.stringify(
+    "The connector sent a request after its write: what the call did is unknown"
+  ),
+  provenance: [],
+  isError: true,
+  notPerformed: false,
+  outcomeUnknown: true,
+  effectAbsent: false,
+  change: undefined,
+};
+
+/**
+ * A native connector's server in a fresh isolate, one run of it, its
+ * egress `props`, read up to `maxBytes` an answer within `timeoutMs` in
+ * all, which is also how long its egress stays open. A run whose routes
+ * can write is opened in its object first (call-writes.ts), and ended
+ * when the server has answered (a call, a sync page, a poll): nothing of
+ * the connector's code goes out after that, and a call its connector
+ * broke the one-write rule in is of unknown outcome.
+ */
+const serverWith = async (
   env: Env,
   { code }: NativeConnector,
-  props: EgressProps,
+  props: Omit<EgressProps, "run" | "expiresAt">,
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
-): NativeMcpServer => {
+): Promise<NativeMcpServer> => {
+  const run = crypto.randomUUID();
+  // The egress closes when connect's MCP client gives up on the call.
+  const expiresAt = Date.now() + timeoutMs;
+  const counted = writesIn(props.routes);
+  if (counted) {
+    await openRun(env, run, expiresAt);
+  }
   const entrypoint = loadConnector(
     env.LOADER,
     code,
-    exports.ConnectorEgress({ props })
+    exports.ConnectorEgress({ props: { ...props, run, expiresAt } })
   ).getEntrypoint();
-  return mcpServer(
+  const server = mcpServer(
     connectorEndpoint,
     async (request) => await entrypoint.fetch(request),
     maxBytes,
     timeoutMs
   );
+  if (!counted) {
+    return server;
+  }
+  return {
+    ...server,
+    call: async (name, input, meta) => {
+      let result: McpToolResult;
+      try {
+        result = await server.call(name, input, meta);
+      } catch (error) {
+        await endRun(env, run);
+        throw error;
+      }
+      if (!(await endRun(env, run))) {
+        return result;
+      }
+      log.warn("call.one_write_refused", {
+        connector: props.connector,
+        callId: props.callId,
+        action: name,
+      });
+      return brokeOneWrite;
+    },
+    send: async (method, params) => {
+      try {
+        return await server.send(method, params);
+      } finally {
+        await endRun(env, run);
+      }
+    },
+  };
 };
 
 /**
@@ -181,7 +248,7 @@ const isolateServer = async (
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
 ): Promise<NativeMcpServer> =>
-  serverWith(
+  await serverWith(
     env,
     connector,
     {
@@ -191,8 +258,6 @@ const isolateServer = async (
       credentialHosts: connector.manifest.credentialHosts,
       ...egress,
       ...(await connectorCredentialFor(env, connection.id)),
-      // The egress closes when connect's MCP client gives up on the call.
-      expiresAt: Date.now() + timeoutMs,
     },
     maxBytes,
     timeoutMs
@@ -220,14 +285,14 @@ const addressesTimeoutMs = 10_000;
  * reads meet pauses none, the account's own either, as a sign-in's
  * lookup never has.
  */
-export const addressesServer = (
+export const addressesServer = async (
   env: Env,
   connector: NativeConnector,
   routes: readonly Route[],
   credential: EgressProps["credential"],
   connectionHosts: Readonly<Record<string, string>>
-): NativeMcpServer =>
-  serverWith(
+): Promise<NativeMcpServer> =>
+  await serverWith(
     env,
     connector,
     {
@@ -240,7 +305,6 @@ export const addressesServer = (
       routes: [...routes],
       values: {},
       credential,
-      expiresAt: Date.now() + addressesTimeoutMs,
       answerBytes: addressesAnswerBytes,
     },
     addressesAnswerBytes,

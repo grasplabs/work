@@ -233,6 +233,8 @@ import { webhookPost } from "./webhooks.ts";
 
 // The egress handler of native connectors' isolates (src/connectors.ts).
 export { ConnectorEgress } from "./egress.ts";
+// The writes of each run of a connector that can write (src/call-writes.ts).
+export { CallWrites } from "./call-writes.ts";
 
 /**
  * The keys a capability may be made with: the current, then the previous.

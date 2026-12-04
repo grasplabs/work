@@ -4,16 +4,18 @@ import {
   egressTooLargeMessage,
   filledHost,
   httpMethods,
+  isWriteMethod,
   pathMatches,
   redirectHostMatches,
   requestHost,
   routeSchema,
 } from "@grasp-os/runtime/connector";
 import type { EgressKind, Route } from "@grasp-os/runtime/connector";
-import { log } from "@grasp-os/shared/log";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 
+import { admit, writesIn } from "./call-writes.ts";
 import { outbound } from "./company-network.ts";
 import { credentialForms, withoutCredential } from "./credential-copies.ts";
 import { pauseAsked } from "./pause.ts";
@@ -72,22 +74,31 @@ import type { SessionRoute } from "./tokens.ts";
 // provider can't name a call's resource in the path (Google Drive), the
 // connector's own code holds the call to it.
 //
+// A run of the connector's code sends at most one write (a route whose
+// method isn't GET or HEAD), as its last request, by `fetch` or by the
+// SDK's `api` alike (call-writes.ts, GRA-2335): a second write, any
+// request after a write, and a write while another request of the run
+// is out (its answer's headers not back) are refused before they leave.
+// Connect's "nothing was done" and "outcome unknown" rest on that rule; a
+// run refused after its write went out is a call of unknown outcome
+// (connectors.ts `serverWith`), whatever its connector says.
+//
 // A provider's 429 goes back to the connector as it is. Whether its call
 // did nothing (`notPerformedMetaKey`) is the connector's to say: this
-// handler sees one request at a time, can't tell whether an earlier
-// request of the same call already wrote, and can't cheaply tell connect's
-// side of the call. But a rate limit from a host the credential goes to is
-// the account's, not the call's: the handler pauses the connection for as
-// long as the provider asks (`pauseAsked`), on the row every call reads
-// its credential from, so every caller waits with it instead of each
-// finding out on its own. The answer passed on says how long the pause
-// has left, in `retry-after`. Calls already past the credential read
-// still go out; their provider refuses them as it refused this one. The
-// answer of a download a route is redirected to counts as that route's
-// host's: the vendor's own storage, reached because that host sent the
-// call there. A rate limit from another host (a public API's, a second
-// server's) isn't the connection's, and pauses nothing: on a shared
-// connection, a third party's limit would stall everyone's work on it.
+// handler can't tell a rate limit its connector's vendor reports some
+// other way (`isThrottled`). But a rate limit from a host the credential
+// goes to is the account's, not the call's: the handler pauses the
+// connection for as long as the provider asks (`pauseAsked`), on the row
+// every call reads its credential from, so every caller waits with it
+// instead of each finding out on its own. The answer passed on says how
+// long the pause has left, in `retry-after`. Calls already past the
+// credential read still go out; their provider refuses them as it refused
+// this one. The answer of a download a route is redirected to counts as
+// that route's host's: the vendor's own storage, reached because that
+// host sent the call there. A rate limit from another host (a public
+// API's, a second server's) isn't the connection's, and pauses nothing:
+// on a shared connection, a third party's limit would stall everyone's
+// work on it.
 
 /**
  * Largest provider response a connector may read, in bytes: room for the
@@ -169,6 +180,13 @@ const egressPropsSchema = z.strictObject({
   connectionId: z.string().min(1).nullable(),
   /** Which call, for the log: its capability's ID. */
   callId: z.string().min(1),
+  /**
+   * Which run of the connector's code this is, for the one-write rule
+   * (call-writes.ts): one isolate's. Never `callId`: a recovery's lookup
+   * and its send (call.ts `recover`) share their capability's ID, each in
+   * an isolate of its own.
+   */
+  run: z.string().min(1),
   /** The connector's hosts, as declared: templates unfilled. */
   hosts: z.array(z.string().min(1)).min(1),
   /** Those of `hosts` the credential goes to. */
@@ -510,6 +528,34 @@ const sentWithSession = async (
   return await send(renewed.credential);
 };
 
+/** Says nothing: a request of a run that only reads isn't counted. */
+const uncounted = async (): Promise<void> => {
+  // Nothing to say.
+};
+
+/**
+ * A request of `call` checked against the one-write rule and counted, in
+ * one step of its run's object (call-writes.ts), where the run can write:
+ * how to say its answer's headers are back, or why it is refused. A run
+ * that only reads can't break the rule, and isn't counted. One whose
+ * object can't be reached is refused, failing closed.
+ */
+const counted = async (
+  env: Env,
+  { run, routes }: EgressProps,
+  method: string
+): Promise<(() => Promise<void>) | "no_call" | "one_write"> => {
+  if (!writesIn(routes)) {
+    return uncounted;
+  }
+  try {
+    return await admit(env, run, isWriteMethod(method));
+  } catch (error) {
+    log.warn("egress.writes_unreached", errorFields(error));
+    return "no_call";
+  }
+};
+
 /**
  * The egress handler. Reached only as a connector isolate's
  * `globalOutbound`, with props connect sets for one call; without them
@@ -549,6 +595,23 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
     const route = routeFor(call, method, declared, url);
     if (route === undefined) {
       return refuse(call, "route", url, method);
+    }
+    const admitted = await counted(this.env, call, method);
+    if (admitted === "no_call") {
+      return refuse(call, "no_call", url, method);
+    }
+    if (admitted === "one_write") {
+      log.warn("egress.refused", {
+        connector,
+        callId,
+        reason: "one_write",
+        host: declared,
+        method,
+      });
+      return egressAnswer(
+        egressKind.refused,
+        "A call sends at most one write, as its last request: nothing was sent"
+      );
     }
     const carries = credentialHosts.includes(declared);
     const send = async (
@@ -594,54 +657,65 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
       }
     };
     const credentials = [credential];
-    let response =
-      carries && call.session !== undefined && call.connectionId !== null
-        ? await sentWithSession(
-            this.env,
-            {
-              ...call,
-              connectionId: call.connectionId,
-              session: call.session,
-            },
-            method,
-            send,
-            credentials
-          )
-        : await send(credential);
-    if (response === "refused") {
-      log.warn("egress.refused", {
+    /** The answer, the download's where the route's redirect leads to one. */
+    const answered = async (): Promise<Response> => {
+      const sent =
+        carries && call.session !== undefined && call.connectionId !== null
+          ? await sentWithSession(
+              this.env,
+              {
+                ...call,
+                connectionId: call.connectionId,
+                session: call.session,
+              },
+              method,
+              send,
+              credentials
+            )
+          : await send(credential);
+      if (sent === "refused") {
+        log.warn("egress.refused", {
+          connector,
+          callId,
+          reason: "connection_changed",
+          host: declared,
+          method,
+        });
+        return egressAnswer(
+          egressKind.refused,
+          "The connection was disconnected, needs signing in again, or was connected again elsewhere since this call began: nothing was sent"
+        );
+      }
+      if (sent === undefined) {
+        return egressAnswer(egressKind.failed);
+      }
+      // Hosts, methods, declared paths and statuses only: never the path
+      // as sent, the query, headers or bodies (R17, EG7).
+      log.info("egress.request", {
         connector,
         callId,
-        reason: "connection_changed",
         host: declared,
         method,
+        route: route.path,
+        status: sent.status,
       });
-      return egressAnswer(
-        egressKind.refused,
-        "The connection was disconnected, needs signing in again, or was connected again elsewhere since this call began: nothing was sent"
-      );
-    }
-    if (response === undefined) {
-      return egressAnswer(egressKind.failed);
-    }
-    // Hosts, methods, declared paths and statuses only: never the path as
-    // sent, the query, headers or bodies (R17, EG7).
-    log.info("egress.request", {
-      connector,
-      callId,
-      host: declared,
-      method,
-      route: route.path,
-      status: response.status,
-    });
-    // A download: the provider sends the file's pre-authenticated URL on
-    // its storage host. It is fetched here, once, with nothing of the
-    // connector's request (the token least of all: that URL carries its
-    // own authority, and isn't the token's audience), and the connector
-    // gets only its answer, never the URL. A second redirect is refused
-    // below, as any other is.
-    if (companyNetwork === undefined) {
-      response = await throughDownload(call, route, target, response);
+      // A download: the provider sends the file's pre-authenticated URL on
+      // its storage host. It is fetched here, once, with nothing of the
+      // connector's request (the token least of all: that URL carries its
+      // own authority, and isn't the token's audience), and the connector
+      // gets only its answer, never the URL. A second redirect is refused
+      // below, as any other is.
+      return companyNetwork === undefined
+        ? await throughDownload(call, route, target, sent)
+        : sent;
+    };
+    let response: Response;
+    try {
+      response = await answered();
+    } finally {
+      // Its answer's headers are back, or there is none: no longer out,
+      // whether or not the connector ever reads its body.
+      await admitted();
     }
     if (ownAnswers.has(response)) {
       return response;

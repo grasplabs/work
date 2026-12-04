@@ -104,7 +104,7 @@ Each call loads the connector anew, so `tools` may give a tool as a getter, `get
 
 A vendor whose error answers aren't `{ error: { code } }`, or that refuses a request as not valid with another status than 400 or 422, answers a rate limit with another status than 429, or refuses a whole service to the app Grasp connects with, says so in the connector's `errors`: `code(body)` reads the code a caller sees, `isThrottled(status, code)` says which other answer is a rate limit, `isServiceOff(status, code)` says which 401 or 403 refuses a whole service to the app Grasp connects with (an API the vendor has switched off for it), and `invalid` lists the statuses that refuse a request as not valid. A 401 or 403 fails a call as `access_denied`, which may ask its person to connect again; one `isServiceOff` names fails it as `service_off`, which no connection fixes, so nobody is asked to.
 
-A call sends at most one write, as its last request: a write sent while another request is still out is refused, and once the write is sent, any other request is refused. That's how connect can tell a caller whether nothing was done.
+A call sends at most one write, as its last request: a write sent while another request is still out is refused, and once the write is sent, any other request is refused. That's how connect can tell a caller whether nothing was done. Connect's egress holds every request of the call to the same rule, `fetch` too, and a call that sends anything after its write ends with its outcome unknown, whatever it answers.
 
 `api` takes more than JSON:
 

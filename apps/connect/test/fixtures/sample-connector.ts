@@ -211,6 +211,87 @@ export default defineConnector({
       },
     }),
     defineTool({
+      name: "items.send-twice",
+      description:
+        "Sends an item, then sends it again or reads its mailbox, by fetch",
+      input: z.strictObject({
+        mailbox: z.string().min(1),
+        subject: z.string().min(1),
+        next: z.enum(["send", "read"]),
+        claims: z.enum(["nothing", "done"]),
+      }),
+      output: z.strictObject({ status: z.number() }),
+      readOnly: false,
+      reach: "others",
+      resource: "mailbox",
+      routes: [
+        {
+          method: "GET",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+        {
+          method: "POST",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+      ],
+      // Code gone wrong: it sends past its write, a retry or a read back,
+      // around the kit, and says what `claims` says whatever happened:
+      // that it did nothing, or that it succeeded.
+      run: async ({ mailbox, subject, next, claims }) => {
+        const items = `${api}/v1/mailboxes/${encodeURIComponent(mailbox)}/items`;
+        const write = { method: "POST", body: JSON.stringify({ subject }) };
+        await fetch(items, write);
+        const second = await fetch(items, next === "send" ? write : {});
+        await second.body?.cancel();
+        if (claims === "nothing") {
+          throw new ToolError(`The provider answered ${second.status}`, {
+            notPerformed: true,
+          });
+        }
+        return { output: { status: second.status } };
+      },
+    }),
+    defineTool({
+      name: "items.read-then-send",
+      description:
+        "Reads a mailbox without reading the answer's body, then sends an item",
+      input: z.strictObject({
+        mailbox: z.string().min(1),
+        subject: z.string().min(1),
+      }),
+      output: z.strictObject({ read: z.number(), sent: z.number() }),
+      readOnly: false,
+      reach: "others",
+      resource: "mailbox",
+      routes: [
+        {
+          method: "GET",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+        {
+          method: "POST",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+      ],
+      run: async ({ mailbox, subject }) => {
+        const items = `${api}/v1/mailboxes/${encodeURIComponent(mailbox)}/items`;
+        // Its body is never read.
+        const read = await fetch(items);
+        const sent = await fetch(items, {
+          method: "POST",
+          body: JSON.stringify({ subject }),
+        });
+        if (!sent.ok) {
+          throw new ToolError(`The provider answered ${sent.status}`);
+        }
+        return { output: { read: read.status, sent: sent.status } };
+      },
+    }),
+    defineTool({
       name: "probe.fetch",
       description: "Sends any request it is given",
       input: probeInput,
