@@ -231,9 +231,9 @@ const styles = stylex.create({
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
-    // The mark's tile, at Avatar's (and BrandIcon's) default size.
-    width: size.avatarDefault,
-    height: size.avatarDefault,
+    // The mark's tile, at Avatar's (and BrandIcon's) small size.
+    width: size.avatarSm,
+    height: size.avatarSm,
     borderRadius: radius.lg,
     cornerShape: radius.shape,
     backgroundColor: colors.card,
@@ -485,14 +485,14 @@ const useStartSteps = (): StageStep[] => {
 /** A step's mark: the app's logo, the agent's orb, or the kind's icon. */
 const Mark = ({ step }: { step: StageStep }) => {
   if (step.orb !== undefined) {
-    return <Orb orb={step.orb} size="md" />;
+    return <Orb orb={step.orb} size="sm" />;
   }
   const tile = (
     <span {...stylex.props(styles.tile)}>
       {step.logo === undefined ? (
         <Icon icon={step.icon ?? PlusIcon} />
       ) : (
-        <AppMark app={step.logo} size="md" />
+        <AppMark app={step.logo} size="sm" />
       )}
     </span>
   );

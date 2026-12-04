@@ -123,6 +123,8 @@ const styles = stylex.create({
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
   },
+  // Its builders' canvas fills the card under the bar, edge to edge.
+  bleed: { padding: 0 },
   // The room below the reference's shell gives a page stands outside what
   // scrolls, so the runs stop short of the card's foot.
   runs: {
@@ -353,6 +355,8 @@ const WorkflowBar = ({
           )}
           {builder ? (
             <ShareWithTeam
+              // Delen is a row of its sidebar (workflow-section.tsx).
+              alone
               draft={draft}
               members={members ?? []}
               onShared={onShared}
@@ -455,7 +459,11 @@ const BuilderViews = ({
     <>
       {/* Kept while another view shows: its zoom and layout stay. */}
       {draft === undefined ? null : (
-        <div {...stylex.props(view === undefined ? styles.flow : styles.away)}>
+        <div
+          {...stylex.props(
+            view === undefined ? [styles.flow, styles.bleed] : styles.away
+          )}
+        >
           {draft.state === "ready" ? (
             <SavedCanvas
               run={run}
@@ -628,7 +636,6 @@ const WorkflowResourceView = ({
                 open({ view: "settings", section: "files" });
               }}
               onOpenRun={openRun}
-              primary
               workflow={resource.id}
             />
           }

@@ -8,15 +8,15 @@ import type { BuildNode, Drawing, Spot } from "./build-model.ts";
 // lane's own column, or across the band between two rows, so no line ever
 // crosses a card.
 
-export const CARD_W = 300;
-export const CARD_H = 72;
-const GAP = 56;
+export const CARD_W = 256;
+export const CARD_H = 56;
+const GAP = 40;
 // Between two lanes side by side.
-const LANE_GAP = 48;
+const LANE_GAP = 32;
 // From a branching step's foot to its lanes: room for the lane's name on its line.
-const DROP = 88;
+const DROP = 72;
 // A lane's port on the branching step's foot, from its centre.
-const LANE_PORT = 72;
+const LANE_PORT = 56;
 // The world's axis and where the trigger stands.
 export const AXIS_X = 1200;
 export const TOP_Y = 48;

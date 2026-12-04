@@ -170,6 +170,13 @@ const styles = stylex.create({
     userSelect: "none",
     boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
   },
+  // A saved workflow's canvas fills its page card under the bar: no room,
+  // no frame, its foot's corners the card's own.
+  pageBleed: { padding: 0 },
+  stageBleed: {
+    borderRadius: `0 0 ${radius.md} ${radius.md}`,
+    boxShadow: "none",
+  },
   panning: { cursor: "grab" },
   commenting: { cursor: "crosshair" },
   world: {
@@ -216,10 +223,10 @@ const styles = stylex.create({
     zIndex: 1,
     display: "flex",
     alignItems: "center",
-    gap: space["3"],
+    gap: space["2"],
     boxSizing: "border-box",
-    paddingInline: space["4"],
-    borderRadius: `calc(${radius.lg} + ${space["4"]})`,
+    paddingInline: space["3"],
+    borderRadius: `calc(${radius.lg} + ${space["3"]})`,
     cornerShape: radius.shape,
     backgroundColor: colors.card,
     color: colors.foreground,
@@ -1354,6 +1361,22 @@ const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
 };
 
 /** The build canvas: a trigger, the steps a person adds, and the lines between them. */
+/** A saved workflow's canvas fills its page card; the playground's stays framed. */
+const bleedOf = (saved: boolean) =>
+  saved
+    ? { page: styles.pageBleed, stage: styles.stageBleed }
+    : { page: null, stage: null };
+
+/** Puts the cursor where "Or ask Grasp" types: a saved workflow's page's one chat, beside the canvas, or the canvas's composer. */
+const focusAsk = (saved: boolean, composer: HTMLElement | null): void => {
+  const box = saved
+    ? document.querySelector<HTMLElement>(
+        '[data-slot="app-shell-panels"] [role="textbox"]'
+      )
+    : composer?.querySelector<HTMLElement>("[contenteditable], textarea");
+  box?.focus();
+};
+
 /**
  * Run in the toolbar: a saved workflow's own, real one, where no sample
  * plays on its board (`handlePlay` does nothing); the sample run anywhere else.
@@ -1381,6 +1404,7 @@ export const BuildCanvas = ({
 }) => {
   const { t } = useLingui();
   const saved = document !== undefined;
+  const bleed = bleedOf(saved);
   const offers = useOffers();
   const history = useHistory(initial);
   const { board, commit } = history;
@@ -1759,9 +1783,7 @@ export const BuildCanvas = ({
       setAskedAt(null);
     },
     handleAsk: () => {
-      composer
-        ?.querySelector<HTMLElement>("[contenteditable], textarea")
-        ?.focus();
+      focusAsk(saved, composer);
     },
   };
 
@@ -1773,7 +1795,7 @@ export const BuildCanvas = ({
   const snapping = snappingOf(draft);
   const slot = shownSlot(board, hold !== null);
   return (
-    <div {...stylex.props(styles.page)}>
+    <div {...stylex.props(styles.page, bleed.page)}>
       <div
         data-build-stage=""
         onPointerDown={handleDown}
@@ -1781,6 +1803,7 @@ export const BuildCanvas = ({
         onPointerUp={handleUp}
         {...stylex.props(
           styles.stage,
+          bleed.stage,
           flowOf("reference"),
           mode === "pan" && styles.panning,
           mode === "comment" && styles.commenting
@@ -1907,7 +1930,7 @@ export const BuildCanvas = ({
         )}
         {showPalette ? (
           <div data-build-palette="" {...stylex.props(styles.palette)}>
-            <NodesPanel palette={paletteActs} />
+            <NodesPanel palette={paletteActs} real={saved} />
           </div>
         ) : null}
         <Chrome

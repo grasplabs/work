@@ -14,6 +14,7 @@ import {
   treeOf,
 } from "./build-graph.ts";
 import type { Board } from "./build-graph.ts";
+import { CARD_H, CARD_W } from "./build-layout.ts";
 import { documentOf } from "./build-model.ts";
 
 // The board is read as the format reads it: only what a line from the
@@ -164,8 +165,8 @@ describe("the board read as a workflow", () => {
     expect(slot).not.toBeNull();
     const { x = 0, y = 0 } = slot ?? {};
     // The slot catches anywhere on its block, not only at its middle.
-    expect(overSlot(board, x + 120, y + 60)).toBeTruthy();
-    expect(overSlot(board, x + 400, y + 60)).toBeFalsy();
+    expect(overSlot(board, x + CARD_W * 0.4, y + CARD_H * 0.8)).toBeTruthy();
+    expect(overSlot(board, x + CARD_W * 1.3, y + CARD_H * 0.8)).toBeFalsy();
     expect(treeOf(board).flaws.get(mail)).toBe("loose");
   });
 

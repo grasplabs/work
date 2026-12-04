@@ -863,7 +863,10 @@ export const ShareWithTeam = ({
   members,
   running,
   onShared,
+  alone = false,
 }: {
+  /** Publish alone in the bar, where the page offers Share elsewhere (a workflow's sidebar). */
+  alone?: boolean;
   shared: Shared;
   /** The App, on an App's page: its address and live version's label. */
   app?: App;
@@ -918,16 +921,18 @@ export const ShareWithTeam = ({
   return (
     <>
       <span {...stylex.props(styles.wide)}>
-        <Button
-          onClick={() => {
-            setSharing(true);
-          }}
-          size="sm"
-          variant="outline"
-        >
-          <Icon icon={UsersIcon} />
-          {t`Share`}
-        </Button>
+        {alone ? null : (
+          <Button
+            onClick={() => {
+              setSharing(true);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            <Icon icon={UsersIcon} />
+            {t`Share`}
+          </Button>
+        )}
         <Button
           disabled={draft === undefined}
           onClick={openPublish}
