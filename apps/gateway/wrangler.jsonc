@@ -88,13 +88,55 @@
         },
       ],
       "durable_objects": {
-        "bindings": [{ "name": "MAIL_QUOTA", "class_name": "MailQuota" }],
+        "bindings": [
+          { "name": "MAIL_QUOTA", "class_name": "MailQuota" },
+          { "name": "BUILDERS", "class_name": "BuilderInstance" },
+        ],
       },
       "ratelimits": [
         {
           "name": "MAIL_LIMIT",
           "namespace_id": "2010",
           "simple": { "limit": 200, "period": 60 },
+        },
+        {
+          "name": "BUILD_LIMIT",
+          "namespace_id": "2011",
+          "simple": { "limit": 120, "period": 60 },
+        },
+      ],
+      // The package builder (src/builder.ts), on staging alone until
+      // core builds through it there; production's is declared with that
+      // cutover, so no production deploy before it creates any of it. A
+      // fixed pool of objects, each owning one container of the builder's
+      // image (packages/builder), which the deploy builds from the
+      // context `node packages/builder/image.ts` writes and pushes to the
+      // account's registry, pinned by digest; npm tarballs kept in the
+      // stage's bucket, in the EU; an organization's builds held to 120 a
+      // minute. Its migration follows the top level's, which staging would
+      // otherwise inherit.
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["MailQuota"] },
+        { "tag": "v2", "new_sqlite_classes": ["BuilderInstance"] },
+      ],
+      "containers": [
+        {
+          "name": "grasp-package-builder-staging",
+          "class_name": "BuilderInstance",
+          "scheduling_policy": "durable_object",
+          "images": {
+            "builder": {
+              "dockerfile": "../../packages/builder/Dockerfile",
+              "build_context": "../../packages/builder/image",
+            },
+          },
+        },
+      ],
+      "r2_buckets": [
+        {
+          "binding": "PACKAGES",
+          "bucket_name": "grasp-packages-staging",
+          "jurisdiction": "eu",
         },
       ],
     },

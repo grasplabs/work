@@ -60,6 +60,14 @@ export const platformWorkerName = (
 export const adminDatabaseName = (stage: Stage): string =>
   platformWorkerName("admin", stage);
 
+/**
+ * The R2 bucket the gateway's package builder keeps npm tarballs in, by
+ * their integrity (apps/gateway/src/builder.ts), in `stage`: created in
+ * the EU jurisdiction before the gateway's first deploy (deploy-platform).
+ */
+export const packagesBucketName = (stage: Stage): string =>
+  staged(`${namePrefix}packages`, stage);
+
 /** The R2 bucket the admin imports releases from, in `stage`. */
 export const releasesBucketName = (stage: Stage): string =>
   staged(`${namePrefix}releases`, stage);

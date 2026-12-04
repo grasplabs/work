@@ -11,6 +11,15 @@
 // its stage's clients' dispatch namespace alone, the one its router binds.
 import { clientConnectScriptPattern } from "./names.ts";
 
+/**
+ * The service a release's package builder binding names
+ * (`PACKAGE_BUILDER`): in a Workers for Platforms namespace, the admin
+ * binds it to the gateway's `Builder` entrypoint, its props naming the
+ * organization (apps/gateway's src/builder.ts), as it binds the mail to
+ * `Mail`.
+ */
+export const packageBuilderService = "grasp-package-builder";
+
 /** What the admin sets on a placed core's binding to the gateway. */
 export interface ConnectGatewayProps {
   /** The client's connect script in the namespace: `grasp-<deployment id>-connect`. */
