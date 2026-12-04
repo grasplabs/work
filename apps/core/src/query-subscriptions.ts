@@ -347,6 +347,18 @@ interface Evaluation {
   closed: boolean;
   /** The roles its latest result was read under (`rolesOf`). */
   roles?: string;
+  /**
+   * The writes of the connection's own person the store told of
+   * (`StoreTold.mine`) that no push has included yet: the generation each
+   * moved its table to. A read that includes one and finds the same
+   * result still tells the person's page so, by a push of its generations
+   * alone, so the page knows its optimistic update is in
+   * (client-optimistic.ts). Anyone else's write that changed nothing they
+   * read still pushes nothing.
+   */
+  readonly mine: Map<string, number>;
+  /** Whether the read under way pushed already (`#publish`). */
+  published: boolean;
 }
 
 /**
@@ -720,14 +732,19 @@ const refusalResult = (error: unknown): Result => ({
 });
 
 /**
- * The push of `result` named `revision`, and its size: a refusal in its
- * place past the answer bound.
+ * The push of `result` named `revision`, read at `generations`, and its
+ * size: a refusal in its place past the answer bound.
  */
 const pushOf = (
   result: Result,
-  revision: number
+  revision: number,
+  generations: Record<string, number>
 ): { readonly push: QuerySnapshotPush; readonly bytes: number } => {
-  const push: QuerySnapshotPush = { revision, result };
+  const push: QuerySnapshotPush = {
+    revision,
+    result,
+    ...(result.ok ? { generations } : {}),
+  };
   const bytes = jsonBytes(push, pageLimits.answerBytes + 1);
   if (bytes <= pageLimits.answerBytes) {
     return { push, bytes };
@@ -738,6 +755,15 @@ const pushOf = (
   };
   return { push: refusal, bytes: jsonBytes(refusal, pageLimits.answerBytes) };
 };
+
+/**
+ * The generation of each table a read saw: none for a read of nothing a
+ * write moves (a workflow's runs, the people), which read every table it
+ * read, none, at any generation.
+ */
+const readGenerations = (
+  reads: { readonly readSet: Record<string, number> } | undefined
+): Record<string, number> => reads?.readSet ?? {};
 
 /**
  * What a result is compared by with the one pushed last: equal results
@@ -926,6 +952,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       torn: 0,
       refusalsKept: new Set(),
       closed: false,
+      mine: new Map(),
+      published: false,
     };
     this.#evaluations.set(key, evaluation);
     return evaluation;
@@ -970,8 +998,26 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    */
   #storeTold(
     evaluation: Evaluation,
-    told: { tables: string[]; generations: Record<string, number> }
+    told: {
+      tables: string[];
+      generations: Record<string, number>;
+      mine: boolean;
+    }
   ): void {
+    if (told.mine) {
+      for (const table of told.tables) {
+        evaluation.mine.set(
+          table,
+          Math.max(
+            evaluation.mine.get(table) ?? 0,
+            told.generations[table] ?? Number.POSITIVE_INFINITY
+          )
+        );
+      }
+      // Told only once the read under way pushed, which may have read it
+      // all the same: read again, to push it.
+      evaluation.dirty ||= evaluation.running && evaluation.published;
+    }
     if (!evaluation.running) {
       this.#changed(evaluation);
       return;
@@ -1054,6 +1100,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     evaluation.running = true;
     evaluation.dirty = false;
     evaluation.seen = undefined;
+    evaluation.published = false;
     this.#running += 1;
     try {
       await this.#readAndPush(evaluation);
@@ -1169,7 +1216,10 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     } else {
       // Waited for the budget no more once a read went through.
       evaluation.budgetWaitMs = 0;
-      this.#publish(evaluation, result, await digestOf(result), before.roles);
+      this.#publish(evaluation, result, await digestOf(result), {
+        roles: before.roles,
+        generations: readGenerations(reads),
+      });
     }
     // A store that won't take the watch now lets go of the query, which
     // the page follows again, from a fresh read, later. The result pushed
@@ -1462,10 +1512,25 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     result: Result,
     /** `result`'s digest (`digestOf`). */
     digest: string,
-    roles: string
+    {
+      roles,
+      generations,
+    }: {
+      readonly roles: string;
+      /** What the read saw of each table (`QuerySnapshotPush.generations`). */
+      readonly generations: Record<string, number>;
+    }
   ): void {
     if (evaluation.closed) {
       return;
+    }
+    evaluation.published = true;
+    // The person's own writes this read includes (`Evaluation.mine`).
+    const mine = [...evaluation.mine].filter(
+      ([table, generation]) => (generations[table] ?? -1) >= generation
+    );
+    for (const [table] of mine) {
+      evaluation.mine.delete(table);
     }
     const { shown } = evaluation;
     // Only one read under the same roles: one read under others is never
@@ -1474,6 +1539,41 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     // pushes nothing, and so never tells them the table was written.
     const same =
       shown !== undefined && shown.roles === roles && shown.digest === digest;
+    if (same && mine.length > 0) {
+      // After a write of their own, which they know of: numbered as a push
+      // of its own, kept as the full result, and sent as its generations
+      // alone to whoever had the result already, so their page knows its
+      // optimistic update is in and renders nothing again; to whoever
+      // hadn't (or lost it past the connection's bound, `#catchUp`) whole.
+      const had = shown.seq;
+      evaluation.revision += 1;
+      const snapshot: Snapshot = {
+        ...pushOf(result, evaluation.revision, generations),
+        roles,
+        seq: evaluation.revision,
+      };
+      const push: QuerySnapshotPush = {
+        revision: evaluation.revision,
+        generations,
+      };
+      const told: Snapshot = {
+        push,
+        bytes: jsonBytes(push, pageLimits.answerBytes),
+        roles,
+        seq: evaluation.revision,
+      };
+      evaluation.latest = snapshot;
+      evaluation.shown = { roles, seq: snapshot.seq, digest };
+      for (const listener of evaluation.listeners) {
+        this.#offer(
+          evaluation,
+          listener,
+          listener.sent >= had ? told : snapshot
+        );
+      }
+      QuerySubscriptions.#forgetDelivered(evaluation);
+      return;
+    }
     if (same) {
       // Nothing new, but whoever hasn't had it yet gets it: as the push
       // still held for one, or else as this read, numbered as shown.
@@ -1482,7 +1582,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         held?.seq === shown.seq
           ? held
           : {
-              ...pushOf(result, shown.seq),
+              ...pushOf(result, shown.seq, generations),
               roles,
               seq: shown.seq,
             };
@@ -1494,7 +1594,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       return;
     }
     evaluation.revision += 1;
-    const { push, bytes } = pushOf(result, evaluation.revision);
+    const { push, bytes } = pushOf(result, evaluation.revision, generations);
     const snapshot: Snapshot = {
       push,
       bytes,
@@ -1594,6 +1694,14 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         listener.sent = sentBefore;
         listener.behind = true;
         listener.behindBytes = 0;
+        // Nor what was to follow it as its generations alone (`#publish`),
+        // which needs this result delivered first: the page catches up on
+        // the latest whole (`#catchUp`).
+        const next = listener.pending;
+        if (next !== undefined && !("result" in next.push)) {
+          listener.pending = undefined;
+          this.#unsent -= next.bytes;
+        }
       } else if (!listener.released) {
         await listener.toPage(snapshot.push);
       }

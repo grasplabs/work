@@ -110,7 +110,7 @@ const declared = new Map<string, unknown>();
  * and every read and call it was sent, in order.
  */
 export const testHost = (
-  answer: (sent: Sent) => Answer,
+  answer: (sent: Sent) => Answer | Promise<Answer>,
   { holdUploads = false }: { readonly holdUploads?: boolean } = {}
 ) => {
   const reads: Sent[] = [];
@@ -124,7 +124,7 @@ export const testHost = (
       const sent = sentOf(body);
       calls.push(sent);
       await Promise.resolve();
-      const answered = answer(sent);
+      const answered = await answer(sent);
       if (answered === "pending") {
         // Never settles: the call is still under way.
         await Promise.withResolvers<never>().promise;
@@ -137,7 +137,7 @@ export const testHost = (
       const sent = sentOf(body);
       reads.push(sent);
       await Promise.resolve();
-      const answered = answer(sent);
+      const answered = await answer(sent);
       if (answered !== "pending") {
         onSnapshot({ revision: 1, result: resultOf(answered) });
       }

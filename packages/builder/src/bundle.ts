@@ -1,34 +1,32 @@
 /**
- * A process of a build (run.ts starts it, as the user its task is for,
- * and bounds its time and memory), doing its task (task.ts) and printing
- * one line of JSON: what it did, or why it can't, a refusal or, for what
- * may pass (the disk, the registry), unavailable.
- *
- * - `store`: the lock's versions fetched and unpacked, and the lock laid
- *   out (store.ts), as the store's user.
- * - `bundle`: one Rolldown build, as the build's user, of the entries an
- *   App takes of a lock laid out by the store, each built down to the
- *   names the App takes of it, the code they share split into chunks,
- *   written to `outDir`; or the names an entry turned out not to export,
- *   to build again without.
- * - `types`: the lock's types object (types.ts), written to `outFile`.
+ * The entries an App takes of a lock laid out by the store (store.ts),
+ * bundled with Rolldown for a page or an App's server: each entry built
+ * down to the names the App takes of it, the code they share split into
+ * chunks.
  *
  * Each entry starts from a module standing in for it that imports it and
  * re-exports the names the App takes (`entryModuleOf`), so Rolldown's own
  * tree shaking cuts the entry down; one taken whole is the entry itself,
  * or for a CommonJS one, its namespace as `"*"`.
+ *
+ * An entry that turns out not to export a name the App takes is built
+ * again without it, for the App's own check to refuse the import. A build
+ * that fails is told apart entry by entry, each alone, so only the
+ * entries that can't build are refused and the rest build together.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { text as textFrom } from "node:stream/consumers";
 
 import {
   entryLoads,
+  entryPackage,
   kitPeers,
+  packageChunkPrefix,
   packageFileName,
+  tooLargeSentence,
   wholeEntry,
 } from "@grasp-os/shared/packages";
+import type { PackageBuildAnswer } from "@grasp-os/shared/packages";
 import { build } from "rolldown";
 import type { Plugin } from "rolldown";
 import { esmExternalRequirePlugin } from "rolldown/plugins";
@@ -36,10 +34,8 @@ import { parseSync } from "rolldown/utils";
 
 import { graspPlugin } from "./plugin.ts";
 import { conditionsOf } from "./settings.ts";
-import { isSystemError, StoreError, storeAt } from "./store.ts";
-import { childTaskSchema } from "./task.ts";
-import type { ChildAnswer, ChildTask } from "./task.ts";
-import { packageTypes } from "./types.ts";
+import type { BuilderLimits, BuildTarget } from "./settings.ts";
+import { isSystemError } from "./store.ts";
 
 /** The id of the module standing in for entry `entry`. */
 const entryPrefix = "\0grasp-entry:";
@@ -115,14 +111,25 @@ const plain = (text: string): string =>
   // oxlint-disable-next-line no-control-regex -- the escape that starts each colour
   text.replaceAll(/\u001B\[[0-9;]*m/gu, "");
 
-const bundle = async (
-  task: Extract<ChildTask, { mode: "bundle" }>
-): Promise<ChildAnswer> => {
+/** What one bundle came to. */
+type Bundled =
+  | { ok: true; files: Map<string, string>; commonJs: string[] }
+  | { ok: false; output: true }
+  | { ok: false; missing: [string, string][] }
+  | { ok: false; refusal: string };
+
+/** One Rolldown build of `entries`, each taking its names, from the App's packages at `appDir`. */
+const bundleOnce = async (
+  appDir: string,
+  target: BuildTarget,
+  entries: [string, string[]][],
+  limits: BuilderLimits
+): Promise<Bundled> => {
   const refusals: string[] = [];
   const commonJs = new Set<string>();
-  const taken = new Map(task.entries);
-  const importer = path.join(task.appDir, "app.js");
-  const entries: Plugin = {
+  const taken = new Map(entries);
+  const importer = path.join(appDir, "app.js");
+  const entryPlugin: Plugin = {
     name: "grasp-entries",
     resolveId: {
       order: "pre",
@@ -160,25 +167,25 @@ const bundle = async (
     },
   };
   try {
-    await build({
+    const { output } = await build({
       input: Object.fromEntries(
-        task.entries.map(([entry]) => [
+        entries.map(([entry]) => [
           packageFileName(entry).slice(0, -".js".length),
           `${entryPrefix}${entry}`,
         ])
       ),
-      cwd: task.appDir,
+      cwd: appDir,
       platform: "browser",
       // A package's own tsconfig.json says nothing of how it is bundled here.
       tsconfig: false,
-      resolve: { conditionNames: conditionsOf[task.target] },
+      resolve: { conditionNames: conditionsOf[target] },
       transform: { define: { "process.env.NODE_ENV": '"production"' } },
       plugins: [
-        entries,
-        graspPlugin(path.dirname(task.appDir), task.target, refusals),
+        entryPlugin,
+        graspPlugin(path.dirname(appDir), target, refusals),
         // A page's React is the kit's, never bundled; a CommonJS require
         // of it becomes an import, as a page has no `require`.
-        ...(task.target === "browser"
+        ...(target === "browser"
           ? [esmExternalRequirePlugin({ external: [...kitPeers] })]
           : []),
       ],
@@ -192,19 +199,34 @@ const bundle = async (
         }
       },
       output: {
-        dir: task.outDir,
         format: "esm",
         entryFileNames: "[name].js",
         chunkFileNames: "~[hash].js",
         hashCharacters: "base36",
         minify: true,
       },
-      write: true,
+      // Kept in memory: the answer is these files.
+      write: false,
     });
-    return { ok: true, commonJs: [...commonJs].toSorted() };
+    const files = new Map<string, string>();
+    for (const chunk of output) {
+      if (chunk.type === "chunk") {
+        // As the answer carries it, in JSON; the whole answer is measured
+        // once, as it is printed (process.ts).
+        if (
+          Buffer.byteLength(JSON.stringify(chunk.code)) > limits.moduleBytes
+        ) {
+          return { ok: false, output: true };
+        }
+        files.set(chunk.fileName, chunk.code);
+      }
+    }
+    return { ok: true, files, commonJs: [...commonJs].toSorted() };
   } catch (error) {
+    // The machine's (a full disk, too many open files): the build's
+    // process answers for it, never as the package's refusal.
     if (isSystemError(error)) {
-      return { ok: false, unavailable: String(field(error, "code")) };
+      throw error;
     }
     const listed = field(error, "errors");
     const logs: unknown[] = Array.isArray(listed) ? listed : [error];
@@ -223,87 +245,96 @@ const bundle = async (
       return { ok: false, missing };
     }
     const [first] = logs;
-    return {
-      ok: false,
-      refusal:
-        refusals[0] ??
-        plain(first instanceof Error ? first.message : textOf(first, "message"))
-          .split("\n")[0]
-          ?.replace(/^\[[A-Z_]+\] /u, "")
-          .slice(0, 500) ??
-        "The packages can't be built.",
-    };
+    const why =
+      refusals[0] ??
+      plain(first instanceof Error ? first.message : textOf(first, "message"))
+        .split("\n")[0]
+        ?.replace(/^\[[A-Z_]+\] /u, "") ??
+      "The packages can't be built.";
+    return { ok: false, refusal: why.slice(0, 500) };
   }
 };
 
-/** A failure answered as a refusal (the store's, the same every time) or as unavailable (anything else: the disk, the registry, a bug). */
-const failed = (
-  error: unknown
-): { ok: false; refusal: string } | { ok: false; unavailable: string } => {
-  if (error instanceof StoreError) {
-    return error.kind === "refused"
-      ? { ok: false, refusal: error.message }
-      : { ok: false, unavailable: error.message };
+/** The answer for the built `todo`, from the files the bundle made. */
+const answered = (
+  todo: readonly string[],
+  files: ReadonlyMap<string, string>,
+  commonJs: string[],
+  refused: Record<string, string[]>
+): PackageBuildAnswer => {
+  const modules: Record<string, string> = {};
+  const chunks: Record<string, string> = {};
+  const byFile = new Map(todo.map((entry) => [packageFileName(entry), entry]));
+  for (const [file, text] of files) {
+    const entry = byFile.get(file);
+    if (entry !== undefined) {
+      modules[entry] = text;
+    } else if (file.startsWith(packageChunkPrefix)) {
+      chunks[file] = text;
+    }
   }
-  return {
-    ok: false,
-    unavailable:
-      error instanceof Error
-        ? error.message.slice(0, 500)
-        : "The build stopped.",
-  };
+  return { ok: true, modules, chunks, refused, commonJs };
 };
 
-/** `task` done, its failures answered as a refusal (the package's, or a limit's) or as unavailable (anything else: the disk, the registry, a bug). */
-const run = async (task: ChildTask): Promise<ChildAnswer> => {
-  if (task.mode === "store") {
-    const store = storeAt(
-      task.storeDir,
-      task.packagesUrl,
-      task.limits,
-      task.work
-    );
-    const { downloads } = store;
-    try {
-      if (!task.layout) {
-        await store.fetchedAll(task.lock, new Set(task.optional));
-        return { ok: true, appDir: "", downloads };
+/**
+ * `entries` built for `target` from the App's packages at `appDir`, each
+ * with the names taken of it: each entry's module, the chunks they share,
+ * why each one that can't build doesn't, and which stand in for a
+ * CommonJS module.
+ */
+export const bundled = async (
+  appDir: string,
+  target: BuildTarget,
+  entries: readonly (readonly [string, readonly string[]])[],
+  limits: BuilderLimits
+): Promise<PackageBuildAnswer> => {
+  const refused: Record<string, string[]> = {};
+  const namesOf = new Map(
+    entries.map(([entry, names]) => [entry, new Set(names)])
+  );
+  let todo = entries.map(([entry]) => entry);
+  while (todo.length > 0) {
+    const taken = todo.map((entry): [string, string[]] => [
+      entry,
+      [...(namesOf.get(entry) ?? [])],
+    ]);
+    // oxlint-disable-next-line no-await-in-loop -- built again only after the last build says why
+    const ran = await bundleOnce(appDir, target, taken, limits);
+    if (ran.ok) {
+      return answered(todo, ran.files, ran.commonJs, refused);
+    }
+    if ("output" in ran) {
+      // Past what core takes of an answer: each entry refused for it.
+      for (const entry of todo) {
+        refused[entry] = [
+          tooLargeSentence(entryPackage(entry), todo.length === 1),
+        ];
       }
-      return { ok: true, appDir: await store.laidOut(task.lock), downloads };
-    } catch (error) {
-      return { ...failed(error), downloads };
+      return { ok: true, modules: {}, chunks: {}, refused, commonJs: [] };
     }
-  }
-  try {
-    if (task.mode === "bundle") {
-      return await bundle(task);
+    if ("missing" in ran) {
+      for (const [entry, name] of ran.missing) {
+        namesOf.get(entry)?.delete(name);
+      }
+      continue;
     }
-    const store = storeAt(task.storeDir, "", task.limits);
-    const types = await packageTypes(
-      store,
-      task.lock,
-      task.types,
-      task.limits.typesBytes
-    );
-    await writeFile(task.outFile, types);
-    return { ok: true, typesBytes: types.byteLength };
-  } catch (error) {
-    return failed(error);
+    const failing = new Map<string, string[]>();
+    if (todo.length > 1) {
+      for (const [entry, names] of taken) {
+        // oxlint-disable-next-line no-await-in-loop -- one entry at a time
+        const alone = await bundled(appDir, target, [[entry, names]], limits);
+        const reasons = alone.ok ? alone.refused[entry] : undefined;
+        if (reasons !== undefined) {
+          failing.set(entry, reasons);
+        }
+      }
+    }
+    // Each builds alone and not all together: refused together.
+    for (const entry of failing.size === 0 ? todo : failing.keys()) {
+      refused[entry] = failing.get(entry) ?? [ran.refusal];
+    }
+    todo =
+      failing.size === 0 ? [] : todo.filter((entry) => !failing.has(entry));
   }
+  return { ok: true, modules: {}, chunks: {}, refused, commonJs: [] };
 };
-
-// The first the kernel kills when the host runs out of memory, never the
-// server that answers for it (main.ts). Raising it takes no right.
-try {
-  writeFileSync("/proc/self/oom_score_adj", "1000");
-} catch {
-  // Not Linux.
-}
-
-// The task comes on standard input: no file of the server's to read.
-const task = childTaskSchema.parse(JSON.parse(await textFrom(process.stdin)));
-// Done once its answer is out: nothing left running (a stream it stopped
-// reading, say) can turn the answer into a stopped process.
-process.stdout.write(`${JSON.stringify(await run(task))}\n`, () => {
-  process.exit(0);
-});

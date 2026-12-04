@@ -15,7 +15,11 @@ import {
   pageLimits,
   pagePersonHeader,
 } from "@grasp-os/shared/pages";
-import type { PageBundle, PreviewStart } from "@grasp-os/shared/pages";
+import type {
+  PageBundle,
+  PreviewStart,
+  PreviewStartReason,
+} from "@grasp-os/shared/pages";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { RpcStub } from "capnweb";
@@ -35,7 +39,7 @@ import { cancelStream, followStream } from "./page-stream.ts";
 import { takeEarlyOpen } from "./preview-opens.ts";
 import type { PreviewOpening } from "./preview-opens.ts";
 import { PreviewUpdates } from "./preview-updates.ts";
-import type { PreviewHealth } from "./preview-updates.ts";
+import type { PreviewHealth, PreviewReset } from "./preview-updates.ts";
 import { tabLink } from "./tab-link.ts";
 import type { FrameLink } from "./tab-link.ts";
 
@@ -124,10 +128,11 @@ export type PageState =
    */
   | { status: "behind" }
   /**
-   * Another version to show, or the App's preview starting afresh: `full`
-   * once its frame took what one frame takes (preview-updates.ts).
+   * Another version to show, or the App's preview starting afresh, for
+   * `why` (preview-updates.ts): `full` once its frame took what one frame
+   * takes.
    */
-  | { status: "updated"; full?: true }
+  | { status: "updated"; full?: true; why?: PreviewReset }
   | { status: "signed-out" }
   /**
    * `detail`: what core or the browser said of it, for the technical
@@ -802,6 +807,11 @@ const refusedInPreview = async (): Promise<never> => {
  */
 export interface PreviewFollow {
   problem: () => void;
+  /**
+   * A call of the frame (a mutation's, an action's) was answered: it may
+   * have written the preview's test data.
+   */
+  called: () => void;
   followUpdates: NonNullable<FrameTarget["followUpdates"]>;
   /** The build of the page code the frame runs now (preview-updates.ts). */
   runningAt: () => PreviewAt;
@@ -996,6 +1006,7 @@ export const previewTarget = (
       if (failedByDraft(answer)) {
         follow?.problem();
       }
+      follow?.called();
       return answer;
     },
     streamFunction: async (what, request, onFrame, onEnded) => {
@@ -1128,7 +1139,7 @@ interface FrameSource<Bundle extends FrameCode> {
 }
 
 /** How a frame's start went, as the page measured it (`PreviewStart`). */
-export type FrameStart = Omit<PreviewStart, "modules" | "cold">;
+export type FrameStart = Omit<PreviewStart, "modules" | "cold" | "why">;
 
 /**
  * Runs what `source` opens in `frame`: loads the frame's document for the
@@ -1507,13 +1518,16 @@ export interface DraftTellings {
 /**
  * What the page runs for a preview of the draft of `app`, for one frame
  * (`runPreview`), and `stateOf`, which says the frame's state to
- * `onState` with whether a problem is being fixed over it.
+ * `onState` with whether a problem is being fixed over it. `onCalled`
+ * hears each of the frame's calls answered, which may have written its
+ * test data.
  */
 export const previewPage = (
   { app, point, version }: PreviewOpening,
   location: FrameLocation,
   onState: (state: PageState) => void,
-  tellings?: DraftTellings
+  tellings?: DraftTellings,
+  onCalled?: () => void
 ): {
   source: Omit<FrameSource<PreviewBundle>, "core">;
   stateOf: (state: PageState) => void;
@@ -1557,8 +1571,8 @@ export const previewPage = (
             reset: (why) => {
               onState(
                 why === "full"
-                  ? { status: "updated", full: true }
-                  : { status: "updated" }
+                  ? { status: "updated", full: true, why }
+                  : { status: "updated", why }
               );
             },
             moved: (next) => {
@@ -1575,6 +1589,9 @@ export const previewPage = (
         const target = previewTarget(link, bundle, location, {
           problem: () => {
             updates.problem();
+          },
+          called: () => {
+            onCalled?.();
           },
           followUpdates: (toFrame) => {
             updates.follow(toFrame);
@@ -1609,13 +1626,13 @@ export const previewPage = (
 
 /**
  * Tells core how a preview's start went (`apps.preview.started`), for its
- * log: with how many modules its frame loads, and whether core staged
- * its build for it.
+ * log: why it started, how many modules its frame loads, and whether core
+ * staged its build for it.
  */
 const reportStart = async (
   core: CoreConnection,
   app: string,
-  start: FrameStart,
+  start: FrameStart & { why: PreviewStartReason },
   bundle: PreviewBundle | undefined
 ): Promise<void> => {
   const { refresh, cold } = bundle ?? {};
@@ -1644,7 +1661,8 @@ const reportStart = async (
  * that can't come in that way starts the frame afresh, as a new version
  * of an App does (`updated`). It starts on the open its route began as
  * the App became known (preview-opens.ts), if one is there for it, and
- * opens it itself otherwise.
+ * opens it itself otherwise. `onCalled` hears each of the frame's calls
+ * answered (`previewPage`).
  */
 export const runPreview = (
   frame: HTMLIFrameElement,
@@ -1653,9 +1671,17 @@ export const runPreview = (
   location: FrameLocation,
   onState: (state: PageState) => void,
   onOpened: (appName: string) => void,
-  tellings?: DraftTellings
+  why: PreviewStartReason,
+  tellings?: DraftTellings,
+  onCalled?: () => void
 ): (() => void) => {
-  const { source, stateOf } = previewPage(opening, location, onState, tellings);
+  const { source, stateOf } = previewPage(
+    opening,
+    location,
+    onState,
+    tellings,
+    onCalled
+  );
   // Taken by the frame's first open, never by a frame stopped before it
   // opened (as React's first mount of it in development is): its open
   // opens afresh when there was none, or it failed, and so does each try
@@ -1674,7 +1700,7 @@ export const runPreview = (
       // Told on the tab's connection, not the frame's way to it, which a
       // start that failed has let go of already.
       started: (start, bundle) => {
-        void reportStart(core, opening.app, start, bundle);
+        void reportStart(core, opening.app, { ...start, why }, bundle);
       },
     },
     stateOf,

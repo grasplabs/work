@@ -88,7 +88,8 @@ export const followed = async (
     !closed && failure === undefined && attempt === of;
   const pushed = (of: Attempt, push: unknown): void => {
     const read = readPush(push);
-    if (!current(of) || read === undefined) {
+    // One that only says it was read again holds nothing new for a test.
+    if (!current(of) || read?.settled === undefined) {
       return;
     }
     lostInARow = 0;
