@@ -973,6 +973,38 @@ describe("connector events", () => {
     await expect(sources()).resolves.toMatchObject([{ failures: 0 }]);
   });
 
+  it("never hold a 403 that asks to wait against the connection, however often it comes: wait as long as Graph asks, and record it as failed", async () => {
+    const outlook = await connected();
+    await sync([listener(outlook)]);
+    let failedAt = 0;
+    for (let attempt = 1; attempt <= failedLimit; attempt += 1) {
+      instead = () =>
+        Response.json(
+          { error: { code: "TooManyRequests" } },
+          { status: 403, headers: { "retry-after": "300" } }
+        );
+      // Each try once the last one's wait, and the connection's pause, are over.
+      later(300_000);
+      failedAt = Date.now();
+      // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
+      await sync([listener(outlook)]);
+    }
+    const events = await audit.events();
+    const recorded = events
+      .filter(
+        ({ action, target }) =>
+          target?.id === outlook.id &&
+          ["connection.events.refused", "connection.events.failed"].includes(
+            action
+          )
+      )
+      .map(({ action }) => action);
+    expect({ sources: await sources(), recorded }).toMatchObject({
+      sources: [{ failures: failedLimit, poll_at: failedAt + 300_000 }],
+      recorded: ["connection.events.failed"],
+    });
+  });
+
   it("wait out a pause of the connection without counting a failure", async () => {
     const outlook = await connected();
     await sync([listener(outlook)]);

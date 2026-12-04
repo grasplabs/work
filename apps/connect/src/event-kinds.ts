@@ -433,6 +433,12 @@ const failureOf = async (
   response: Response
 ): Promise<SourceError | undefined> => {
   const { status } = response;
+  // Told before throttling: a service not switched on that also asks to
+  // wait keeps its hour between tries (events.ts `failedWait`).
+  const serviceOff =
+    status === 403 &&
+    isServiceOff !== undefined &&
+    isServiceOff(status, await errorJsonOf(response));
   const paused = (await pausedFor(name, access, response)) !== undefined;
   if (status === 429 || status === 503 || paused) {
     // The provider's own wait, if it names one: the pause holds every
@@ -444,6 +450,7 @@ const failureOf = async (
       ...(seconds === undefined ? {} : { retryAfterMs: seconds * 1000 }),
       status,
       throttled: true,
+      serviceOff,
     });
   }
   if (status === 410 || resyncStatuses.includes(status)) {
@@ -455,10 +462,6 @@ const failureOf = async (
   if (response.ok) {
     return undefined;
   }
-  const serviceOff =
-    status === 403 &&
-    isServiceOff !== undefined &&
-    isServiceOff(status, await errorJsonOf(response));
   return new SourceError(
     serviceOff
       ? `The service isn't switched on for Grasp at ${name}`
