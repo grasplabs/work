@@ -324,12 +324,11 @@ describe("removing a member, as other writes cross it", () => {
     });
   });
 
-  it("is made once, sessions ended and recorded once, when D1's answers to its batches are lost", async () => {
+  it("is made once, sessions ended and recorded once, when D1's answer to its batch is lost", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
-    // The ban's batch, then the clean-up's, each land with their answer
-    // lost once.
-    const { db, lost } = losingDb(banWritten, /^delete from "members"/u);
+    // The removal's batch lands, its answer lost once.
+    const { db, lost } = losingDb(banWritten);
     const { core } = await openRpc(admin.session, {
       coreEnv: { ...env, DB: db },
     });
@@ -358,7 +357,7 @@ describe("removing a member, as other writes cross it", () => {
       ),
       signIn: again.session,
     }).toStrictEqual({
-      lost: 2,
+      lost: 1,
       removal: "ok",
       recorded: 1,
       banned: 1,

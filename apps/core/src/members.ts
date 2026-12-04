@@ -340,19 +340,19 @@ const heldAsAdmin = (userId: string): SQL => sql`EXISTS (
 )`;
 
 /**
- * Removes `userId` for good, in one batch (auth/bans.ts): while their
- * membership and teams are still there to say what they reached, a
+ * Removes `userId` for good, in one batch (auth/bans.ts). First, while
+ * their membership and teams are still there to say what they reached, a
  * revocation for every App they reached in the role they have as it runs
  * (every App for an admin, as one row however many Apps there are:
  * access-revocations.ts; otherwise the Apps they own or are shared with)
- * and the removal's audit event, then the ban and the end of every
- * session they have. Each holds only while the ban is this one's to make,
- * so a batch landed already does nothing again; the database refuses it
- * should it take the company's last admin (migration 0319). Then, in a
- * batch of its own, their team memberships, pins, membership, sign-in
- * code, chat accounts, notifications and asks still waiting go, each only
- * while they are removed: what a failed one left goes when the removal is
- * tried again. Returns the revocations it kept.
+ * and the removal's audit event; then the ban and the end of every
+ * session they have. Those hold only while the ban is this one's to make,
+ * so a batch that landed already records and revokes nothing again; the
+ * database refuses it should it take the company's last admin (migration
+ * 0319). Then their team memberships, pins, membership, sign-in code,
+ * chat accounts, notifications and asks still waiting go, each only while
+ * they are removed: what a removal made before a failure left goes when
+ * it is tried again. Returns the revocations it kept.
  */
 const recordRemoval = async (
   env: Env,
@@ -368,6 +368,7 @@ const recordRemoval = async (
     new Date()
   );
   const removing = banning(userId);
+  const removed = removedSql(userId);
   const [keptForAll, keptForSome] = await keepingAnAdmin(
     by,
     retriedBatch(
@@ -395,59 +396,53 @@ const recordRemoval = async (
                 ),
               ]),
           ...statements,
+          db
+            .delete(teamMembers)
+            .where(and(eq(teamMembers.userId, userId), removed)),
+          // What an admin pinned of their teams: no use for someone removed.
+          db.delete(teamPins).where(and(eq(teamPins.userId, userId), removed)),
+          db
+            .delete(members)
+            .where(
+              and(
+                eq(members.organizationId, organizationId),
+                eq(members.userId, userId),
+                removed
+              )
+            ),
+          // A sign-in code a guest still holds (auth/guest-codes.ts): its
+          // row names their address.
+          db
+            .delete(verifications)
+            .where(
+              and(
+                signInCodeOf(
+                  sql`(SELECT lower(${users.email}) FROM ${users} WHERE ${users.id} = ${userId})`
+                ),
+                removed
+              )
+            ),
+          // Their chat accounts too: the agent no longer knows them on any
+          // platform.
+          db
+            .delete(channelAccounts)
+            .where(and(eq(channelAccounts.userId, userId), removed)),
+          db
+            .delete(notifications)
+            .where(and(eq(notifications.personId, userId), removed)),
+          // The asks of theirs that wait: nobody decides a removed person's
+          // ask.
+          db
+            .delete(skillShares)
+            .where(
+              and(
+                eq(skillShares.requestedBy, userId),
+                eq(skillShares.status, "pending"),
+                removed
+              )
+            ),
         ])
     )
-  );
-  const removed = removedSql(userId);
-  await retriedBatch(
-    async () =>
-      await auditedBatch(env, db, [
-        db
-          .delete(teamMembers)
-          .where(and(eq(teamMembers.userId, userId), removed)),
-        // What an admin pinned of their teams: no use for someone removed.
-        db.delete(teamPins).where(and(eq(teamPins.userId, userId), removed)),
-        db
-          .delete(members)
-          .where(
-            and(
-              eq(members.organizationId, organizationId),
-              eq(members.userId, userId),
-              removed
-            )
-          ),
-        // A sign-in code a guest still holds (auth/guest-codes.ts): its
-        // row names their address.
-        db
-          .delete(verifications)
-          .where(
-            and(
-              signInCodeOf(
-                sql`(SELECT lower(${users.email}) FROM ${users} WHERE ${users.id} = ${userId})`
-              ),
-              removed
-            )
-          ),
-        // Their chat accounts too: the agent no longer knows them on any
-        // platform.
-        db
-          .delete(channelAccounts)
-          .where(and(eq(channelAccounts.userId, userId), removed)),
-        db
-          .delete(notifications)
-          .where(and(eq(notifications.personId, userId), removed)),
-        // The asks of theirs that wait: nobody decides a removed person's
-        // ask.
-        db
-          .delete(skillShares)
-          .where(
-            and(
-              eq(skillShares.requestedBy, userId),
-              eq(skillShares.status, "pending"),
-              removed
-            )
-          ),
-      ])
   );
   return [...keptForAll, ...keptForSome];
 };
