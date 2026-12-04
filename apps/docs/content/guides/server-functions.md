@@ -91,7 +91,7 @@ A mutation may run more than once: again when what it read changed before it com
 
 Variables outside a function are shared between calls and between people, as on any server: a value one call leaves there, the next call may find, whoever makes it. The same goes for what any code, a package's included, writes to `globalThis` or to a built-in object. Never keep a person's data outside a function, and don't count on it lasting either: keep what must last in the App's data. Don't patch globals or built-ins.
 
-Never deep-merge parsed or outside data, such as text a person sent or a webhook's or connection's payload, into your own objects: copy the fields you need, or use `structuredClone`.
+Never deep-merge parsed or outside data, such as text a person sent or a webhook's or connection's payload: copy the fields you need into a new object (`{ ...defaults, theme: input.theme }`).
 
 ## Actions
 

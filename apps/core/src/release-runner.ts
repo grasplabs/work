@@ -95,18 +95,18 @@ import { sessionHost } from "./sandboxed.ts";
 //   isolate take it before any App module loads (call-modules.ts), so how
 //   every answer is read doesn't change. App code that tampers on purpose
 //   can forge only its own answers, which core checks again (below).
-// - A person's text plants a value on `Object.prototype` or
-//   `Array.prototype` through a careless deep merge in App code: after
-//   each call the run module puts back every string-keyed property there
-//   that holds no function, as the App's modules left it once loaded (the
-//   call runtime's `keepPrototypes`), so it lasts until its call ends,
-//   never to the next caller's. A call running alongside may see it
-//   meanwhile: checks the App makes itself can be fooled so, never core's
-//   (who calls, row rules), and it runs no code and reaches no other App.
-//   The run module reads an error's `code` and `details` only where they
-//   are its own, so none rides on a platform error. On-prem, a call's own
-//   process, it lasts no longer than its call either. The guide says never
-//   to deep-merge parsed or outside data.
+// - App code that deep-merges outside input (text a person sent, a
+//   webhook's payload) changes a built-in object, `Object.prototype` say:
+//   built-ins are shared by every call of the App's isolate, so every later
+//   call of that App and kind sees it until the isolate restarts. Accepted:
+//   it can give wrong results from the App's own checks, or make the App
+//   fail for its users, never change who core says is calling, core's row
+//   rules and permissions, or another App's or organisation's calls (what
+//   crosses back is data, read again by `settledSchema`, and a platform
+//   error's code counts only when the host raised it in that call). The
+//   run module reads an error's `code` and `details` only where they are
+//   its own, so none rides on a platform error. The guide says never to
+//   deep-merge parsed or outside data.
 // - An App module fails as it loads in the live isolate: the Loader would
 //   keep that start's failure under its name for every call. The isolate
 //   its registration is read in as it is sealed loads the same call
@@ -175,16 +175,10 @@ const answerMaxLength = functionResultMaxBytes;
  * with what the call wrote. Everything in the isolate is untrusted, this
  * module too: core checks all of it again.
  */
-const runMain = `import { runCall, jsonAnswer, keepPrototypes, stringify } from ${JSON.stringify(callModule)};
+const runMain = `import { runCall, jsonAnswer, stringify } from ${JSON.stringify(callModule)};
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { runFunction } from ${JSON.stringify(kitModuleName(serverRunner))};
 import registered from ${JSON.stringify(appModuleName(serverEntryPath))};
-
-// Taken once the App's modules have loaded (this module's imports), so
-// what they add to the prototypes as they load stays; what a call plants
-// there of parsed data is gone once it ends (the call runtime's
-// \`keepPrototypes\`).
-const restorePrototypes = keepPrototypes();
 
 // An error's \`code\` or \`details\`, only where it is its own: never what
 // App code planted on \`Object.prototype\`, which every object would show.
@@ -277,12 +271,6 @@ export class Run extends WorkerEntrypoint {
       return { ...answer, lines };
     } catch (error) {
       return { ...failed(error), lines: [] };
-    } finally {
-      try {
-        restorePrototypes();
-      } catch {
-        // The call's answer stands.
-      }
     }
   }
 }

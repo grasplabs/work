@@ -359,30 +359,6 @@ describe(
       });
     });
 
-    it("never hand the next caller what a person's text planted on a prototype through a careless merge", async () => {
-      const sealed = await sealedApp();
-      const { owner, other } = sealed;
-      const planted = await call(sealed, other, "notes.saveSettings", {
-        text: '{"constructor":{"prototype":{"isAdmin":true}}}',
-      });
-      expect({
-        planted: planted.ok,
-        owner: valueOf(await call(sealed, owner, "notes.amIAdmin")),
-        other: valueOf(await call(sealed, other, "notes.amIAdmin")),
-      }).toStrictEqual({ planted: true, owner: false, other: false });
-    });
-
-    it("keep what packages add to the prototypes as they load, or on first use, for every call", async () => {
-      const sealed = await sealedApp();
-      const { owner, other } = sealed;
-      const used = [
-        valueOf(await call(sealed, owner, "notes.prototypes")),
-        valueOf(await call(sealed, other, "notes.prototypes")),
-      ];
-      const expected = [3, 6, "a package, as it loaded"];
-      expect(used).toStrictEqual([expected, expected]);
-    });
-
     it("read what they need before the Loader starts their isolate, so one failed read fails one call", async () => {
       // Core's static assets, failing the first read of the call runtime.
       let refused = false;
@@ -528,14 +504,18 @@ describe(
       const another = await sealedApp();
       await call(first, first.owner, "notes.poison");
       expect({
-        // Its own App's next caller finds what it wrote to a global and to
-        // a class of the App's code (accepted: release-runner.ts), never a
-        // value it planted on Object.prototype, put back once its call ended.
+        // Its own App's next caller finds what it wrote to a global, to a
+        // built-in object and to a class of the App's code (accepted:
+        // release-runner.ts).
         sameApp: valueOf(await call(first, first.other, "notes.probe")),
         // Another App, the same code: nothing of it.
         anotherApp: valueOf(await call(another, another.owner, "notes.probe")),
       }).toStrictEqual({
-        sameApp: ["by the first caller", "clean", "by the first caller"],
+        sameApp: [
+          "by the first caller",
+          "by the first caller",
+          "by the first caller",
+        ],
         anotherApp: ["clean", "clean", "clean"],
       });
     });

@@ -12,8 +12,9 @@ import { fixedOf, installMutationRuntime } from "./mutation-runtime.ts";
 import type { Fixed, MutationStart } from "./mutation-runtime.ts";
 
 // What one call of an App's server functions has of its isolate that no
-// other call has. Core keeps one isolate per App build and runs every
-// call of it there, by everyone in the organisation, one after another
+// other call has. Core keeps one isolate per App, kind (live, preview,
+// a test run) and build, and runs every call of it there, by everyone in
+// the organisation, one after another
 // and at once (core's release-runner.ts). Everything else a call has is
 // made for it and handed down: its context and channel (run-function.ts),
 // and on core's side its budget, its transaction and who it is for
@@ -57,58 +58,6 @@ const { stringify } = JSON;
 export const jsonAnswer = (value: unknown): string | undefined => {
   const json = readJsonValue(value, 1, valueDepth);
   return json === undefined ? undefined : stringify(json);
-};
-
-const { defineProperty, getOwnPropertyDescriptor, getOwnPropertyNames } =
-  Object;
-
-/**
- * The prototypes a careless deep merge of parsed text writes to: through
- * `__proto__` or `constructor.prototype` of a plain object, or of an array
- * at the merged path.
- */
-const mergedInto = [Object.prototype, Array.prototype];
-
-/**
- * Takes the prototypes' own properties as they are now, once the App's
- * modules have loaded (what a package adds as it loads stays), and answers
- * what puts back, after each call, every string-keyed property holding a
- * value that isn't a function: removed if the call added it, as it was if
- * the call changed it. That is all parsed text can write there, so a value
- * a person's text planted through a careless merge lasts until its call
- * ends, never to the next caller's; a call running alongside may see it
- * meanwhile. Functions, accessors and symbols stay as a call left them, as
- * a package may patch a method on first use.
- */
-export const keepPrototypes = (): (() => void) => {
-  const kept = mergedInto.map((prototype) => ({
-    prototype,
-    before: new Map(
-      getOwnPropertyNames(prototype).map((key) => [
-        key,
-        getOwnPropertyDescriptor(prototype, key),
-      ])
-    ),
-  }));
-  return () => {
-    for (const { prototype, before } of kept) {
-      for (const key of getOwnPropertyNames(prototype)) {
-        const now = getOwnPropertyDescriptor(prototype, key);
-        const was = before.get(key);
-        if (
-          now !== undefined &&
-          "value" in now &&
-          typeof now.value !== "function"
-        ) {
-          if (was === undefined) {
-            Reflect.deleteProperty(prototype, key);
-          } else if (!Object.is(now.value, was.value)) {
-            defineProperty(prototype, key, was);
-          }
-        }
-      }
-    }
-  };
 };
 
 /** A line one call wrote with `console`, as the isolate hands it back. */

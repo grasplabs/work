@@ -21,10 +21,10 @@ const callRuntimeModule = "grasp-call-runtime.js";
 export const callModule = "grasp-call.js";
 
 /** The call module's source. */
-export const callMain = `import { installCallRuntime, jsonAnswer, keepPrototypes } from ${JSON.stringify(callRuntimeModule)};
+export const callMain = `import { installCallRuntime, jsonAnswer } from ${JSON.stringify(callRuntimeModule)};
 
 export const runCall = installCallRuntime();
-export { jsonAnswer, keepPrototypes };
+export { jsonAnswer };
 export const stringify = JSON.stringify;
 `;
 

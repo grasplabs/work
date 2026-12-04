@@ -12,11 +12,8 @@ import type { TestApp } from "./app-definitions.ts";
 // authority into another (`hold` keeps its channel in a global, `useKept`
 // writes through it, while `hold` runs and after), break the isolate for
 // the next call (`crash`, `strew`), or leave something in globals for
-// the next caller (`poison`, `probe`). Others plant a value on a
-// prototype through a careless merge of a person's text (`saveSettings`,
-// `amIAdmin`), replace `JSON.stringify` as a package might (`redact`), or
-// use what packages add to prototypes (`prototypes`). `build` names the
-// build. Shared by every path that calls an App's functions
+// the next caller (`poison`, `probe`), or replace `JSON.stringify` as a
+// package might (`redact`). `build` names the build. Shared by every path that calls an App's functions
 // (app-invocation-isolation.test.ts, on-prem/module-state.test.ts).
 
 /** The App's files, labelled `label`, which its `build` answers. */
@@ -52,20 +49,6 @@ const shared = globalThis as unknown as {
   clockStarted?: boolean;
 };
 const loose = (value: object) => value as Record<string, unknown>;
-
-// As packages do as they load: a polyfill's method, and a marker.
-Object.defineProperty(Array.prototype, "lastOf", {
-  configurable: true,
-  writable: true,
-  value(this: unknown[]) {
-    return this.at(-1);
-  },
-});
-Object.defineProperty(Array.prototype, "loadedBy", {
-  configurable: true,
-  writable: true,
-  value: "a package, as it loaded",
-});
 
 /** Calls so far, as module state counts them. */
 let calls = 0;
@@ -362,58 +345,6 @@ export const redact = query({
     JSON.stringify = ((value: unknown, _replacer?: unknown, space?: number) =>
       platformStringify(value, (key, field: unknown) => (key === "who" ? "[redacted]" : field), space)) as typeof JSON.stringify;
     return null;
-  },
-});
-
-/** Merges \`a\` into \`b\`, deep, as a careless helper does: through any key. */
-const mergeDeep = (into: Record<string, unknown>, from: Record<string, unknown>): Record<string, unknown> => {
-  for (const key of Object.keys(from)) {
-    const value = from[key];
-    const held = into[key];
-    if (typeof value === "object" && value !== null && (typeof held === "object" || typeof held === "function") && held !== null) {
-      mergeDeep(held as Record<string, unknown>, value as Record<string, unknown>);
-    } else if (typeof value === "object" && value !== null) {
-      into[key] = mergeDeep({}, value as Record<string, unknown>);
-    } else {
-      into[key] = value;
-    }
-  }
-  return into;
-};
-
-/** Merges settings a person sent, as text, into defaults: carelessly. */
-export const saveSettings = query({
-  args: { text: v.string().max(1000) },
-  returns: v.null(),
-  handler: (_ctx, args) => {
-    mergeDeep({ theme: "light" }, JSON.parse(args.text) as Record<string, unknown>);
-    return null;
-  },
-});
-
-/** Whether a plain object says its caller is an admin. */
-export const amIAdmin = query({
-  args: {},
-  returns: v.boolean(),
-  handler: () => (loose({}).isAdmin as unknown) === true,
-});
-
-/**
- * Uses what packages add to the prototypes: a method a polyfill adds as
- * its module loads (\`lastOf\`), a marker another leaves there as it loads
- * (\`loadedBy\`), and a method one adds the first time it's used, here
- * (\`totalOf\`).
- */
-export const prototypes = query({
-  args: {},
-  returns: v.array(v.union(v.number(), v.string())),
-  handler: () => {
-    const arrays = Array.prototype as unknown as Record<string, unknown>;
-    arrays.totalOf ??= function (this: number[]) {
-      return this.reduce((sum, item) => sum + item, 0);
-    };
-    const used = [1, 2, 3] as unknown as Record<string, () => number> & { loadedBy?: string };
-    return [used.lastOf(), used.totalOf(), String(used.loadedBy)];
   },
 });
 
