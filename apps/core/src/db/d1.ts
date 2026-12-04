@@ -32,6 +32,16 @@ export const isLastAdminRefusal = (error: unknown): boolean =>
     isLastAdminRefusal(error.cause));
 
 /**
+ * Whether D1 refused a membership for someone an admin removed: the
+ * trigger of migration 0318 aborts it, whoever writes it and whenever it
+ * read them.
+ */
+export const isRemovedRefusal = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error.message.includes("someone removed stays out") ||
+    isRemovedRefusal(error.cause));
+
+/**
  * What D1 says when it couldn't be reached for a moment or reset under
  * the call (Cloudflare's own list of errors worth retrying), never a
  * refusal of what was asked: a constraint, a syntax error, a limit.

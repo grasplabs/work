@@ -55,6 +55,7 @@ import {
   users,
   verifications,
 } from "../db/core/schema.ts";
+import { isRemovedRefusal, retriedBatch } from "../db/d1.ts";
 import { pinTeamMember, placeMember } from "../directory-teams.ts";
 import { directoryKinds, tieSignedIn } from "../directory-ties.ts";
 import {
@@ -629,6 +630,10 @@ const ensureMember = async (
     try {
       joined = await join(userId, joining.configuredAdmin ? "admin" : "user");
     } catch (error) {
+      // Removed since the check above: refused as anyone removed is.
+      if (isRemovedRefusal(error)) {
+        return false;
+      }
       // Another sign-in of theirs made them a member first.
       if ((await membershipIdOf(env, userId)) === undefined) {
         throw error;
@@ -645,8 +650,22 @@ const ensureMember = async (
       sql`EXISTS (SELECT 1 FROM ${members} WHERE ${members.id} = ${joined})`,
       now
     );
+    // Safe to run again: the take-up holds only while the invitation is
+    // open. Should it still fail, they stay a user, its admin told by the
+    // log which invitation is left open.
     if (first !== undefined) {
-      await auditedBatch(env, db, [first, ...rest]);
+      try {
+        await retriedBatch(
+          async () => await auditedBatch(env, db, [first, ...rest])
+        );
+      } catch (error) {
+        log.error("member.invitation_not_taken_up", {
+          userId,
+          membershipId: joined,
+          invitationId: joining.invitation.id,
+          ...errorFields(error),
+        });
+      }
     }
   }
   if (joining.configuredAdmin) {

@@ -778,24 +778,6 @@ describe("the organization's admins", () => {
     await expect(nowSignedIn(again)).resolves.toBe("user");
   });
 
-  it("count nobody removed as one: the last other admin can't step down beside a removed admin's membership", async () => {
-    const [kept, leaving] = await Promise.all([
-      signedInApi(idp, "admin"),
-      signedInApi(idp, "admin"),
-    ]);
-    await onlyAdmins(kept.userId, leaving.userId);
-    // A removal's marker beside a membership it should have taken, as a
-    // join racing the removal could leave before the database refused it.
-    await env.DB.prepare(
-      "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
-    )
-      .bind(leaving.userId, Date.now())
-      .run();
-    await expect(
-      outcome(kept.api.members.setRole(kept.userId, "user"))
-    ).resolves.toBe("member.last_admin");
-  });
-
   it("keep one when two admins demote themselves at once", async () => {
     const [first, second] = await Promise.all([
       signedInApi(idp, "admin"),

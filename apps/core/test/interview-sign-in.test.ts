@@ -357,10 +357,18 @@ describe("signing in for an interview while the gate is closed", () => {
     const signingIn = await outcome(
       signedInAs(address, { ...env, DB: racing })
     );
+    // Sent back as anyone removed is.
+    const refusedWith = new URL(
+      signingIn.split("Sign-in refused: ")[1] ?? "",
+      "https://x.test"
+    ).searchParams.get("error");
     expect({
-      signedIn: signingIn === "ok",
+      refusedWith,
       memberships: await membershipsOf(address),
-    }).toStrictEqual({ signedIn: false, memberships: 0 });
+    }).toStrictEqual({
+      refusedWith: "unable to create session",
+      memberships: 0,
+    });
   });
 
   it("makes them one member when they sign in from two tabs at once as the gate opens", async () => {
