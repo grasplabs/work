@@ -1252,7 +1252,7 @@ const timesOf = (read: z.infer<typeof readSchema>) => ({
 });
 
 describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
-  it("are the same in every attempt of one submission, and new for another", async () => {
+  it("are the same in every run of one attempt, and new for the next attempt or another submission", async () => {
     const dice = await sealedNotes(diceFiles);
     const roll = async (key: string) => {
       const answered = await callAppFunction(
@@ -1297,7 +1297,11 @@ describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
       globalFile: before.now,
     };
     expect({
-      again,
+      // A retry under the same key is an attempt of its own: nothing of
+      // the first committed, so nothing of it is kept for the retry.
+      newForRetry: randomnessOf(again.before).map(
+        (value, index) => value === randomnessOf(before)[index]
+      ),
       // Held still while it ran, every way it is read, in the queries it
       // ran too.
       times: [before, after, ...nested].map(timesOf),
@@ -1317,7 +1321,7 @@ describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
       aUuid: z.uuidv4().safeParse(before.uuid).success,
       unseeded: first.unseeded,
     }).toStrictEqual({
-      again: first,
+      newForRetry: [false, false, false, false],
       times: [startedAt, startedAt, startedAt, startedAt],
       timeline: [true, true, true],
       whenStarted: true,
