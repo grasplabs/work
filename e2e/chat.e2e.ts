@@ -472,12 +472,12 @@ test("a person comes back to a chat that answered while they were away, sees its
   ).toBeVisible();
 
   // Read now, on core: back on Chat's start, the row has no dot, and its
-  // title is in the regular weight again.
+  // title is in the sections' weight again.
   await sidebar.getByRole("link", { name: "Chat", exact: true }).click();
   await expect(page).toHaveURL(/\/$/u);
   await expect(
     sidebar.getByRole("link", { name: title, exact: true })
-  ).toHaveCSS("font-weight", "400");
+  ).toHaveCSS("font-weight", "500");
 });
 
 /**
