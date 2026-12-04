@@ -99,22 +99,17 @@
           "namespace_id": "2010",
           "simple": { "limit": 200, "period": 60 },
         },
-        {
-          "name": "BUILD_LIMIT",
-          "namespace_id": "2011",
-          "simple": { "limit": 120, "period": 60 },
-        },
       ],
       // The package builder (src/builder.ts), on staging alone until
       // core builds through it there; production's is declared with that
-      // cutover, so no production deploy before it creates any of it. A
-      // fixed pool of objects, each owning one container of the builder's
-      // image (packages/builder), which the deploy builds from the
-      // context `node packages/builder/image.ts` writes and pushes to the
-      // account's registry, pinned by digest; npm tarballs kept in the
-      // stage's bucket, in the EU; an organization's builds held to about
-      // 120 a minute, a backstop only (src/builder.ts). Its migration
-      // follows the top level's, which staging would otherwise inherit.
+      // cutover, so no production deploy before it creates any of it. An
+      // object for each build, which starts a container of the builder's
+      // image (packages/builder) for it and destroys it with the answer;
+      // the deploy builds the image from the context `node
+      // packages/builder/image.ts` writes and pushes it to the account's
+      // registry, pinned by digest; npm tarballs kept in the stage's
+      // bucket, in the EU. Its migration follows the top level's, which
+      // staging would otherwise inherit.
       "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["MailQuota"] },
         { "tag": "v2", "new_sqlite_classes": ["BuilderInstance"] },
@@ -124,9 +119,11 @@
           "name": "grasp-package-builder-staging",
           "class_name": "BuilderInstance",
           "scheduling_policy": "durable_object",
-          // Its own logs (the builder's `builder.*` lines) in Workers Logs:
-          // for a Durable Object's container, Wrangler applies only the
-          // container's own setting, never the Worker's above.
+          // A container's own output in Workers Logs, as Cloudflare
+          // documents it (for a Durable Object's container, Wrangler
+          // applies only this setting). None arrived on staging, so the
+          // builder's log record comes back with each answer and the
+          // gateway logs it (src/builder-instance.ts).
           "observability": { "enabled": true },
           "images": {
             "builder": {

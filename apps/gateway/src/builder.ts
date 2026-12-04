@@ -11,14 +11,18 @@ import type { BuilderInstance } from "./builder-instance.ts";
 // reaches it: the gateway has no address, and the container is reached
 // only through the Durable Object that owns it.
 //
-// `Builder` takes only a build or a types request, and hands it to one of
-// a fixed pool of `BuilderInstance` objects (builder-instance.ts), each
-// owning one container, chosen by the organization and App, so one App's
-// builds find its packages already unpacked: Cloudflare's own pattern for
-// a pool of containers, as the `durable_object` scheduling policy has no
-// autoscaling and no instance cap (`builderPool` is the cap). Every object
-// is in the EU jurisdiction. The container's one way out is the package
-// store (package-store.ts).
+// `Builder` takes only a build or a types request, and hands each to a
+// `BuilderInstance` of its own (builder-instance.ts), in the EU
+// jurisdiction, which starts a fresh container for it and throws it away
+// with the answer: no build sees another's files, and nothing is kept
+// between builds but the tarballs in the package store (package-store.ts),
+// the container's one way out, and core's own cache of what was built.
+//
+// How many build at once is core's to bound: one build in flight per App,
+// and what was built kept and reused (core's cutover to this builder). No
+// rate limit of the gateway's: Cloudflare's is approximate (measured on
+// staging: a steady flood passed it whole), and each build is bounded by
+// its own time (builder-instance.ts).
 //
 // Until core calls it (its cutover to this builder), only the deploy's
 // smoke test does (scripts/builder-smoke.ts).
@@ -26,34 +30,10 @@ import type { BuilderInstance } from "./builder-instance.ts";
 /** What the package builder binds. */
 interface BuilderEnv {
   BUILDERS: DurableObjectNamespace<BuilderInstance>;
-  /** About how many builds an organization may ask for a minute (wrangler.jsonc): a backstop. */
-  BUILD_LIMIT: RateLimit;
 }
-
-/** How many containers build, at most: the pool's only cap. */
-export const builderPool = 2;
 
 /** A request's body, at most: a lock and what an App imports of it. */
 const requestBytes = 4 * 1024 * 1024;
-
-/**
- * Pool member `member`, in the EU jurisdiction: the only place a builder
- * object is named, so none runs outside the EU.
- */
-export const builderObject = (
-  namespace: DurableObjectNamespace<BuilderInstance>,
-  member: number
-): DurableObjectStub<BuilderInstance> =>
-  namespace.get(namespace.jurisdiction("eu").idFromName(`builder-${member}`));
-
-/** Which pool member builds for `owner`: the same one every time, by its SHA-256. */
-const memberOf = async (owner: string): Promise<number> => {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(owner)
-  );
-  return new DataView(digest).getUint32(0) % builderPool;
-};
 
 /** The organization a binding's props name, or undefined for none. */
 const organizationOf = (props: unknown): string | undefined => {
@@ -96,7 +76,7 @@ const bodyOf = async (request: Request): Promise<Uint8Array | undefined> => {
 };
 
 export class Builder extends WorkerEntrypoint<BuilderEnv> {
-  /** A build (`POST /build`) or types request (`POST /types`), handed to the organization's App's builder. */
+  /** A build (`POST /build`) or types request (`POST /types`), handed to a builder of its own. */
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (
@@ -105,42 +85,18 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     ) {
       return refused(404, "Not found.");
     }
-    const organization = organizationOf(Reflect.get(this.ctx, "props"));
-    if (organization === undefined) {
+    if (organizationOf(Reflect.get(this.ctx, "props")) === undefined) {
       return refused(403, "Not a builder here.");
-    }
-    // A backstop only, against one organization's sudden burst: Cloudflare's
-    // rate limit counts on each machine and shares the counts in the
-    // background, per location, so it cuts a burst at about its limit but
-    // lets a steady flood through (measured on staging: 600 requests of
-    // one organization in 48 s all passed its 120 a minute). What bounds
-    // the container is the builder's own admission: 2 requests an
-    // organization and 32 in all, each further one answered busy.
-    const { success } = await this.env.BUILD_LIMIT.limit({ key: organization });
-    if (!success) {
-      return refused(
-        429,
-        "More builds than an organization asks for a minute."
-      );
-    }
-    const app = request.headers.get("x-grasp-app") ?? "";
-    if (!clientIdPattern.test(app)) {
-      return refused(400, "The request names no App.");
     }
     const body = await bodyOf(request);
     if (body === undefined) {
       return refused(413, "The request is too large.");
     }
-    // Only what the builder reads: the body, its type and whose it is (its
-    // queue holds each organization to its share).
-    const member = await memberOf(`${organization}:${app}`);
-    return await builderObject(this.env.BUILDERS, member).fetch(
+    const builders = this.env.BUILDERS.jurisdiction("eu");
+    return await builders.get(builders.newUniqueId()).fetch(
       new Request(`http://builder${pathname}`, {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-grasp-organization": organization,
-        },
+        headers: { "content-type": "application/json" },
         body,
       })
     );

@@ -6,8 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 // container, which no test runs: the ways in it refuses, and the package
 // store its container fetches from. The ways it can fail, tried here:
 // 1. Something but a build or types request, or a caller the admin didn't
-//    bind (no organization), reaches the builder's container; or one
-//    organization floods it past its rate.
+//    bind (no organization), reaches the builder's container.
 // 2. The store serves a tarball that isn't the version the build asked
 //    for: one whose bytes don't match the integrity named, one kept for
 //    another package under the same integrity, or one a path that isn't a
@@ -17,8 +16,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 // 4. A failure of the bucket, which may pass, becomes a refusal kept for
 //    good; or a cold tarball reaches the builder only once it is saved,
 //    so the builder's progress rule cuts a large one.
-// 5. A container stops under a request longer than its inactivity
-//    timeout, or is kept awake while nothing is served.
+// 5. A build's container outlives its answer, or a container lost before
+//    it answers is a failure of the gateway's rather than the builder
+//    unavailable. (The backstop past `requestMs` can't be driven here: the
+//    tests' clock can't settle a promise of the object's.)
 
 /** A tarball's bytes and their integrity, as a lock names it. */
 const tarball = async (text: string) => {
@@ -57,6 +58,53 @@ const statusOf = async (answer: Promise<Response>): Promise<number> => {
   return status;
 };
 
+/** A stand-in for the platform's container, its builder answering a build with `build`, each call it takes listed. */
+const standIn = (build: () => Promise<Response>) => {
+  const calls: string[] = [];
+  return {
+    calls,
+    running: false,
+    images: { builder: "image" },
+    interceptOutboundHttp: async () => {
+      await Promise.resolve();
+    },
+    start: () => {
+      calls.push("start");
+    },
+    destroy: async () => {
+      calls.push("destroy");
+      await Promise.resolve();
+    },
+    getTcpPort: () => ({
+      fetch: async (url: string | Request) => {
+        const { pathname } = new URL(url instanceof Request ? url.url : url);
+        calls.push(pathname === "/health" ? "health" : "build");
+        return pathname === "/health" ? new Response("ok") : await build();
+      },
+    }),
+  };
+};
+
+/** `container` as builder object `name`'s, asked one build: its answer's status, body and log header. */
+const askedWith = async (name: string, container: object) => {
+  const builders = env.BUILDERS;
+  if (builders === undefined) {
+    throw new Error("No BUILDERS namespace in the tests");
+  }
+  const stub = builders.get(builders.idFromName(name));
+  return await runInDurableObject(stub, async (instance, state) => {
+    Object.defineProperty(state, "container", { value: container });
+    const answer = await instance.fetch(
+      new Request("http://builder/build", { method: "POST", body: "{}" })
+    );
+    return {
+      status: answer.status,
+      body: await answer.text(),
+      header: answer.headers.get("x-builder-log"),
+    };
+  });
+};
+
 describe("the gateway's package builder", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -77,43 +125,20 @@ describe("the gateway's package builder", () => {
       ).resolves.toStrictEqual([404, 404, 404]);
     });
 
-    it("takes them only from an organization the admin bound, for an App", async () => {
+    it("takes them only from an organization the admin bound, and refuses a body by its stated size", async () => {
       const unbound = exports.Builder({ props: {} });
       const build = { method: "POST", body: "{}" };
-
-      await expect(
-        Promise.all([
-          statusOf(unbound.fetch("http://builder/build", build)),
-          statusOf(builder.fetch("http://builder/build", build)),
-        ])
-      ).resolves.toStrictEqual([403, 400]);
-    });
-
-    it("holds one organization to its rate while another passes, and refuses a body by its stated size", async () => {
-      const flood = exports.Builder({ props: { organization: "flood" } });
-      const other = exports.Builder({ props: { organization: "other" } });
-      const build = { method: "POST", body: "{}" };
-      // One after another, counted in order.
-      const statuses = [
-        await statusOf(flood.fetch("http://builder/build", build)),
-        await statusOf(flood.fetch("http://builder/build", build)),
-        await statusOf(flood.fetch("http://builder/build", build)),
-        await statusOf(other.fetch("http://builder/build", build)),
-      ];
       // Its stated length past the limit: refused by that, not by reading.
-      const large = await other.fetch("http://builder/build", {
+      const large = await builder.fetch("http://builder/build", {
         method: "POST",
-        headers: {
-          "content-length": String(5 * 1024 * 1024),
-          "x-grasp-app": "app",
-        },
+        headers: { "content-length": String(5 * 1024 * 1024) },
         body: "{}",
       });
 
-      expect({ statuses, large: large.status }).toStrictEqual({
-        statuses: [400, 400, 429, 400],
-        large: 413,
-      });
+      expect({
+        unbound: await statusOf(unbound.fetch("http://builder/build", build)),
+        large: large.status,
+      }).toStrictEqual({ unbound: 403, large: 413 });
     });
   });
 
@@ -434,62 +459,73 @@ describe("the gateway's package builder", () => {
   });
 
   describe("its container", () => {
-    afterEach(() => {
-      vi.useRealTimers();
+    it("starts a container for one build, passes its answer on with its log logged, and destroys it", async () => {
+      const info = vi.spyOn(console, "info");
+      const container = standIn(
+        async () =>
+          await Promise.resolve(
+            Response.json(
+              { ok: true },
+              {
+                headers: {
+                  "x-builder-log": JSON.stringify({
+                    level: "info",
+                    event: "builder.built",
+                    ms: 12,
+                    outcome: "built",
+                  }),
+                },
+              }
+            )
+          )
+      );
+      const answer = await askedWith("built", container);
+
+      expect(answer).toStrictEqual({
+        status: 200,
+        body: JSON.stringify({ ok: true }),
+        header: null,
+      });
+      expect(container.calls).toStrictEqual([
+        "start",
+        "health",
+        "build",
+        "destroy",
+      ]);
+      expect(info.mock.calls).toStrictEqual([
+        [
+          expect.objectContaining({
+            event: "builder.built",
+            ms: 12,
+            outcome: "built",
+          }),
+        ],
+      ]);
     });
 
-    it("keeps its container's timeout set through a request longer than it, and sets nothing while idle", async () => {
-      vi.useFakeTimers();
-      // A stand-in for the platform's container, running on the deploy's
-      // image, whose builder answers only when told to.
-      let set = 0;
-      const { promise: answered, resolve: answer } =
-        Promise.withResolvers<boolean>();
-      const container = {
-        running: true,
-        images: { builder: "image" },
-        setInactivityTimeout: async () => {
-          set += 1;
-          await Promise.resolve();
-        },
-        getTcpPort: () => ({
-          fetch: async () => {
-            await answered;
-            return new Response("built");
-          },
-        }),
-      };
-      // The pool's own object, its state given the stand-in (no container
-      // runs in the tests).
-      const builders = env.BUILDERS;
-      if (builders === undefined) {
-        throw new Error("No BUILDERS namespace in the tests");
-      }
-      const stub = builders.get(builders.idFromName("renewing"));
-      const asking = runInDurableObject(stub, async (instance, state) => {
-        Object.defineProperty(state, "container", { value: container });
-        await state.storage.put("image", "image");
-        const built = await instance.fetch(
-          new Request("http://builder/build", { method: "POST", body: "{}" })
-        );
-        return built.status;
+    it("answers a container lost before it answers as the builder unavailable, logged once, and destroys it", async () => {
+      const logged = vi.spyOn(console, "error");
+      // Its port closed mid-request, as a container that stopped.
+      const container = standIn(async () => {
+        await Promise.resolve();
+        throw new Error("Container port connection closed unexpectedly.");
       });
-      await vi.waitFor(() => {
-        expect(set).toBe(1);
-      });
-      const atStart = set;
-      // Seven minutes of one request: past the five a timeout lasts.
-      await vi.advanceTimersByTimeAsync(7 * 60 * 1000);
-      const whileServing = set - atStart;
-      answer(true);
-      await expect(asking).resolves.toBe(200);
-      const atEnd = set;
-      await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+      const answer = await askedWith("lost", container);
 
-      expect({
-        whileServing,
-        afterIdle: set - atEnd,
-      }).toStrictEqual({ whileServing: 7, afterIdle: 0 });
+      expect(answer).toStrictEqual({
+        status: 503,
+        body: JSON.stringify({ unavailable: true }),
+        header: null,
+      });
+      expect(container.calls.at(-1)).toBe("destroy");
+      expect(logged.mock.calls).toStrictEqual([
+        [
+          expect.objectContaining({
+            event: "gateway.builder_lost",
+            step: "request",
+          }),
+        ],
+      ]);
     });
   });
 });
