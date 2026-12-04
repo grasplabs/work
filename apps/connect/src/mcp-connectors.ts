@@ -35,6 +35,7 @@ import { recordEvents, recordEventsIf } from "./audit.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
+import { releaseOf } from "./connector-lookup.ts";
 import {
   builtIn,
   builtInAt,
@@ -49,7 +50,7 @@ import {
   signInRow,
 } from "./connector-providers.ts";
 import type { ConnectorRow } from "./connector-providers.ts";
-import { manifestIn, releaseOf } from "./connectors.ts";
+import { manifestIn } from "./connectors.ts";
 import {
   connections,
   connectionTools,

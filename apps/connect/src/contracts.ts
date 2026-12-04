@@ -22,7 +22,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
+import { nativeConnectors } from "./bundled-connectors.ts";
 import {
   composioContract,
   composioContractPrefix,
@@ -31,6 +31,7 @@ import {
 } from "./composio-contracts.ts";
 import { allowedToolNow } from "./connections.ts";
 import type { Connection } from "./connections.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import { connections } from "./db/schema.ts";
 import {
   connectorActionShape,
@@ -63,13 +64,14 @@ import {
 // can't do.
 
 /** A native connection's contract `contract`, if its connector serves it. */
-const nativeContract = (
+const nativeContract = async (
+  env: Env,
   connection: Connection,
   contract: string
-): ConnectorContract | undefined => {
+): Promise<ConnectorContract | undefined> => {
   const name = contract.slice(0, contract.indexOf("."));
   const connector =
-    name === composioContractPrefix ? undefined : nativeConnector(name);
+    name === composioContractPrefix ? undefined : await connectorFor(env, name);
   const served =
     connector === undefined
       ? undefined
@@ -130,7 +132,7 @@ export const connectorContract = async (
     }
     return await connectorServedContract(env, connection);
   }
-  const served = nativeContract(connection, contract);
+  const served = await nativeContract(env, connection, contract);
   if (served === undefined) {
     throw connectErrors.create("connect.contract_not_found");
   }
@@ -168,7 +170,7 @@ export const connectorContracts = async (
   const connector =
     connection.server === composioContractPrefix
       ? undefined
-      : nativeConnector(connection.server);
+      : await connectorFor(env, connection.server);
   if (
     connection.serverKind !== "native" ||
     connector?.manifest.provider !== connection.provider
@@ -259,7 +261,8 @@ const describedTools = async (
       output: outputSchema,
     }));
   }
-  const manifest = nativeConnector(connection.server)?.manifest;
+  const connector = await connectorFor(env, connection.server);
+  const manifest = connector?.manifest;
   if (manifest?.provider !== connection.provider) {
     return [];
   }
@@ -419,7 +422,8 @@ export const actionShape = async (
   if (connection.serverKind === "connector") {
     return await connectorActionShape(env, connection, action);
   }
-  const manifest = nativeConnector(connection.server)?.manifest;
+  const connector = await connectorFor(env, connection.server);
+  const manifest = connector?.manifest;
   const declared =
     manifest !== undefined &&
     manifest.provider === provider &&

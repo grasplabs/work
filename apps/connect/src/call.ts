@@ -39,7 +39,7 @@ import {
   usableConnection,
 } from "./connections.ts";
 import type { Connection } from "./connections.ts";
-import { nativeAction, nativeRelease, nativeServer } from "./connectors.ts";
+import { nativeAction, nativeServer } from "./connectors.ts";
 import {
   effectKeyOf,
   hashCall,
@@ -166,7 +166,7 @@ const refusedForRights = async (
   if (!isAccessDenied(connection, result)) {
     return false;
   }
-  const { declared } = nativeAction(connection, tool.name);
+  const { declared } = await nativeAction(env, connection, tool.name);
   return await markIfGrantLacks(env, connection.id, {
     toolClass: toolClassOf(declared),
     readOnly: declared.readOnly,
@@ -323,7 +323,7 @@ const actionFor = async (
 ): Promise<{
   tool: McpTool;
   recovery: RecoveryMode;
-  /** The native connector build that serves it (`nativeRelease`). */
+  /** The native connector build that serves it (`Connector`'s `release`). */
   release: string | null;
   /** It attaches files (GRA-887): only a native connector's write does. */
   takesFiles: boolean;
@@ -341,7 +341,7 @@ const actionFor = async (
   const chosenNow = async () =>
     await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
-    const native = nativeAction(connection, action);
+    const native = await nativeAction(env, connection, action);
     // An admin's block on the suite is the last word, whoever calls.
     await requireSuiteUnblocked(env.DB, connection, action);
     const chosen = await chosenNow();
@@ -353,7 +353,7 @@ const actionFor = async (
       ),
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
-      release: await nativeRelease(native.connector),
+      release: native.connector.release,
       open: async () => await nativeServer(env, connection, native, claims),
       openLookup: async () =>
         await nativeServer(
@@ -1050,11 +1050,12 @@ const requireFiles = async (
  * so a refusal leaves it waiting.
  */
 export const requireHeldFiles = async (
+  env: Env,
   connection: Connection,
   call: Pick<ConnectCall, "action" | "input">,
   supplied: AttachmentBytes | undefined
 ): Promise<void> => {
-  const entries = heldFilesOf(call, connection);
+  const entries = await heldFilesOf(env, call, connection);
   if (entries === undefined) {
     if (supplied !== undefined) {
       throw connectErrors.create("connect.invalid");

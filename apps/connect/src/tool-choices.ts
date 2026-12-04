@@ -30,13 +30,10 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { oneRow, recordEventAfter, recordEventIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
-import {
-  nativeConnector,
-  nativeConnectors,
-  suiteRecord,
-} from "./bundled-connectors.ts";
+import { nativeConnectors, suiteRecord } from "./bundled-connectors.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import {
   connections,
   connectionToolChoices,
@@ -322,7 +319,7 @@ const choosableTools = async (
   connection: Connection
 ): Promise<Omit<ConnectionToolChoice, "choice">[]> => {
   if (connection.serverKind === "native") {
-    const connector = nativeConnector(connection.server);
+    const connector = await connectorFor(env, connection.server);
     if (connector?.manifest.provider !== connection.provider) {
       throw connectErrors.create("connect.server_unavailable");
     }

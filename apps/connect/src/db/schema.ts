@@ -243,7 +243,7 @@ export const connections = sqliteTable(
  * A connector's version (GRA-2325): its source, the one ES module core
  * built from it (the compiler's `connector` target), and the manifest
  * connect read by loading that module in an isolate of its own, never one
- * it was handed. `id` names the build as `nativeRelease` names a
+ * it was handed. `id` names the build as `releaseOf` names a
  * release's: `name+<hash>`, the hash the first 16 hex digits of its code's
  * SHA-256.
  *

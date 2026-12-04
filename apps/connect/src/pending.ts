@@ -62,9 +62,9 @@ import { z } from "zod";
 
 import { recordEvents, recordEventsIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
-import { nativeConnector } from "./bundled-connectors.ts";
 import { providerName } from "./catalog.ts";
 import type { Connection } from "./connections.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import {
   connections,
   erasedPeople,
@@ -191,14 +191,16 @@ const shownValue = (value: Json): string | string[] => {
  * call; `unreadable` for an input that doesn't name them as the
  * platform's schema has them, which can't be confirmed.
  */
-export const heldFilesOf = (
+export const heldFilesOf = async (
+  env: Env,
   call: Pick<ConnectCall, "action" | "input">,
   connection: ShownConnection
-): AttachmentEntry[] | "unreadable" | undefined => {
+): Promise<AttachmentEntry[] | "unreadable" | undefined> => {
   if (connection?.serverKind !== "native") {
     return undefined;
   }
-  const manifest = nativeConnector(connection.server)?.manifest;
+  const connector = await connectorFor(env, connection.server);
+  const manifest = connector?.manifest;
   if (
     manifest?.provider !== connection.provider ||
     !Object.hasOwn(manifest.actions, call.action) ||
@@ -221,14 +223,16 @@ export const heldFilesOf = (
  * are the stored input's own, so the person reads what will run; whatever
  * a Composio server says of its tools is never shown as a description.
  */
-export const descriptionOf = (
+export const descriptionOf = async (
+  env: Env,
   call: Pick<ConnectCall, "action" | "input">,
   connection: ShownConnection
-): ActionDescription | undefined => {
+): Promise<ActionDescription | undefined> => {
   if (connection?.serverKind !== "native") {
     return undefined;
   }
-  const manifest = nativeConnector(connection.server)?.manifest;
+  const connector = await connectorFor(env, connection.server);
+  const manifest = connector?.manifest;
   if (
     manifest?.provider !== connection.provider ||
     !Object.hasOwn(manifest.actions, call.action)
@@ -245,7 +249,7 @@ export const descriptionOf = (
   }
   const held: Readonly<Record<string, Json | undefined>> = input;
   const shown = new Set(describe.fields.map((field) => field.input));
-  const files = heldFilesOf(call, connection);
+  const files = await heldFilesOf(env, call, connection);
   return {
     title: describe.title,
     fields: describe.fields.flatMap((field) => {
@@ -350,34 +354,51 @@ export const decidedCallOf = (row: Row): DecidedCall => {
  * What a connection reaches, as people know it: its connector's name for a
  * connection to a connector, else its provider's (`providerName`).
  */
-export const reachedName = (connection: NonNullable<ShownConnection>): string =>
-  (connection.serverKind === "connector"
-    ? nativeConnector(connection.server)?.manifest.title
-    : undefined) ??
-  connection.connectorName ??
-  providerName(connection);
+export const reachedName = async (
+  env: Env,
+  connection: NonNullable<ShownConnection>
+): Promise<string> => {
+  const connector =
+    connection.serverKind === "connector"
+      ? await connectorFor(env, connection.server)
+      : undefined;
+  return (
+    connector?.manifest.title ??
+    connection.connectorName ??
+    (await providerName(env, connection))
+  );
+};
 
 /** The connection's name for people: what it reaches, and its account. */
-export const nameOf = (connection: ShownConnection): string | null => {
+export const nameOf = async (
+  env: Env,
+  connection: ShownConnection
+): Promise<string | null> => {
   if (connection === null) {
     return null;
   }
-  const name = reachedName(connection);
+  const name = await reachedName(env, connection);
   return connection.accountName === null
     ? name
     : `${name} (${connection.accountName})`;
 };
 
-const summaryOf = ({
-  row,
-  connection,
-}: {
-  row: Row;
-  connection: ShownConnection;
-}): PendingAction => {
+const summaryOf = async (
+  env: Env,
+  {
+    row,
+    connection,
+  }: {
+    row: Row;
+    connection: ShownConnection;
+  }
+): Promise<PendingAction> => {
   const call = callOf(row);
-  const description = descriptionOf(call, connection);
-  const attachments = heldFilesOf(call, connection);
+  const [description, attachments, connectionName] = await Promise.all([
+    descriptionOf(env, call, connection),
+    heldFilesOf(env, call, connection),
+    nameOf(env, connection),
+  ]);
   const visits = visitsOf(row);
   return {
     id: row.id,
@@ -388,7 +409,7 @@ const summaryOf = ({
     permissionId: row.permissionId,
     ...(visits.length === 0 ? {} : { visits }),
     connectionId: row.connectionId,
-    connectionName: nameOf(connection),
+    connectionName,
     resource: row.resource,
     action: row.action,
     ...(description === undefined ? {} : { description }),
@@ -916,7 +937,7 @@ export const listPendingActions = async (
     )
     .orderBy(desc(pendingActions.createdAt), desc(pendingActions.id))
     .limit(listLimit);
-  return rows.map(summaryOf);
+  return await Promise.all(rows.map(async (row) => await summaryOf(env, row)));
 };
 
 /**
@@ -942,7 +963,7 @@ export const pendingActionFor = async (
       )
     )
     .get();
-  return held === undefined ? null : summaryOf(held);
+  return held === undefined ? null : await summaryOf(env, held);
 };
 
 /**

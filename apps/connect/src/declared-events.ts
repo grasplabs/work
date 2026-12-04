@@ -30,6 +30,8 @@ import { McpError } from "./mcp.ts";
 // types are (events.ts), each poll run in a fresh isolate of the
 // connector, as a call of the event's read action is. The type of one is
 // `<connector>/<event>`: a connector's name has no `/`, nor has an event's.
+// Only the release's connectors declare events, so their manifests are
+// read from the release itself, not through `connectorFor`.
 //
 // The ways it can go wrong, which the tests start from:
 //

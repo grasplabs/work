@@ -5,7 +5,7 @@ import {
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import { nativeConnector } from "./bundled-connectors.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import { addressesServer } from "./connectors.ts";
 import { McpError } from "./mcp.ts";
 import type { TokenSet } from "./oauth-client.ts";
@@ -85,7 +85,7 @@ export const accountAddressesOf = async (
   // a token of its own that the other's reader never gets.
   const connector =
     provider.connector === undefined
-      ? nativeConnector(provider.server)
+      ? await connectorFor(env, provider.server)
       : undefined;
   const routes = connector?.manifest.addresses?.routes;
   if (
