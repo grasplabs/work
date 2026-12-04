@@ -977,6 +977,36 @@ describe("connector events", () => {
     });
   });
 
+  it("pause the connection for every caller when Graph rate limits a read, so a call on it waits without reaching Graph", async () => {
+    const outlook = await connected();
+    await sync([listener(outlook)]);
+    instead = () =>
+      Response.json(
+        { error: { code: "TooManyRequests" } },
+        { status: 429, headers: { "retry-after": "300" } }
+      );
+    later();
+    await sync([listener(outlook)]);
+    const asked = graphPaths().length;
+    const whilePaused = await outcome(
+      callTool(outlook, "users.messages.list", { mailbox: invoices })
+    );
+    const askedWhilePaused = graphPaths().length - asked;
+    later(300_000);
+    await outcome(
+      callTool(outlook, "users.messages.list", { mailbox: invoices })
+    );
+    expect({
+      whilePaused,
+      askedWhilePaused,
+      askedAfterPause: graphPaths().length - asked,
+    }).toStrictEqual({
+      whilePaused: "connect.rate_limited",
+      askedWhilePaused: 0,
+      askedAfterPause: 1,
+    });
+  });
+
   it("start mail over from the last read when Graph no longer has the cursor, losing nothing", async () => {
     const outlook = await connected();
     await sync([listener(outlook)]);

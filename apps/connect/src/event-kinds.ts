@@ -40,11 +40,20 @@ export interface RequestBudget {
 /**
  * What a read reaches a provider with: the connection's access token, or
  * its API key in the header its provider takes it in, for the provider's
- * own hosts only, and the sync's request budget.
+ * own hosts only; the sync's request budget; and what pauses the
+ * connection for every caller as its provider's answer asks, if it does
+ * (pause.ts `readerPauses`): the seconds the pause in force has left. Null
+ * only for a key tried before it is any connection's.
  */
-export type ProviderAccess =
-  | { token: string; budget: RequestBudget }
-  | { credential: { header: string; value: string }; budget: RequestBudget };
+export type ProviderAccess = (
+  | { token: string }
+  | { credential: { header: string; value: string } }
+) & {
+  budget: RequestBudget;
+  pauses:
+    | ((response: Response, reader: string) => Promise<number | undefined>)
+    | null;
+};
 
 /**
  * One poll of a source, as `events/poll` asks it: what to read from, and
@@ -304,6 +313,23 @@ const retryAfterMs = (header: string | null): number | undefined => {
     : Math.min(seconds * 1000, maxWaitMs);
 };
 
+/**
+ * Pauses the connection `access` reads for as long as its provider's
+ * answer asks, if it does, as the egress does for a native connector's
+ * call: the wait the pause in force has left, in milliseconds. A read's
+ * answers come only from the hosts its credential goes to
+ * (`isProviderUrl`), or from the download one of them sent it to, so the
+ * rate limit is the connection's, not a third party's.
+ */
+export const pausedFor = async (
+  name: string,
+  access: ProviderAccess,
+  response: Response
+): Promise<number | undefined> => {
+  const seconds = await access.pauses?.(response, name);
+  return seconds === undefined ? undefined : seconds * 1000;
+};
+
 /** Whether `url` is one to send the token to: HTTPS, on `hosts`, no credentials. */
 const isProviderUrl = (url: string, hosts: readonly string[]): boolean => {
   let target: URL;
@@ -349,8 +375,9 @@ interface ProviderSpec {
  * its `hosts`, over HTTPS, never following a redirect (it would take the
  * token along), counted against the sync's budget. Its answer's bytes,
  * at most `maxBytes` (`answerMaxBytes` unless said), and content type. A
- * throttled answer says how long to wait; a gone cursor (410, or a status
- * of `resyncStatuses`) starts the source over.
+ * throttled answer says how long to wait, and one that asks every caller
+ * to wait pauses the connection (`pausedFor`); a gone cursor (410, or a
+ * status of `resyncStatuses`) starts the source over.
  */
 const requestProvider = async (
   { name, hosts, headers = {}, resyncStatuses = [] }: ProviderSpec,
@@ -381,9 +408,10 @@ const requestProvider = async (
     signal: AbortSignal.timeout(requestTimeoutMs),
   });
   const { status } = response;
+  const paused = await pausedFor(name, access, response);
   if (status === 429 || status === 503) {
     throw new SourceError(`${name} is throttling reads`, {
-      retryAfterMs: retryAfterMs(response.headers.get("retry-after")),
+      retryAfterMs: paused ?? retryAfterMs(response.headers.get("retry-after")),
       status,
     });
   }

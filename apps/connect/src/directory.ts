@@ -27,6 +27,7 @@ import {
   requestBudget,
 } from "./event-kinds.ts";
 import type { ProviderAccess } from "./event-kinds.ts";
+import { readerPauses } from "./pause.ts";
 import { accessTokenFor, pausedWait } from "./tokens.ts";
 
 // The directory's reads (GRA-369): who works where, from Microsoft Graph
@@ -691,6 +692,7 @@ export const readDirectory = async (
   const access: ProviderAccess = {
     token: await directoryToken(env, connection.connectionId),
     budget: requestBudget(1),
+    pauses: readerPauses(env.DB, connection.connectionId),
   };
   let page: Awaited<ReturnType<typeof pageOf>>;
   try {
@@ -725,6 +727,7 @@ export const readDeletedDirectoryUsers = async (
   const access: ProviderAccess = {
     token: await directoryToken(env, connection.connectionId),
     budget: requestBudget(1),
+    pauses: readerPauses(env.DB, connection.connectionId),
   };
   let bytes: Uint8Array;
   try {
@@ -782,6 +785,7 @@ export const lookUpInDirectory = async (
   const access: ProviderAccess = {
     token: await directoryToken(env, connection.id),
     budget: requestBudget(1),
+    pauses: readerPauses(env.DB, connection.id),
   };
   let person: DirectoryPerson | null;
   try {

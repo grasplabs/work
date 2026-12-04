@@ -303,15 +303,17 @@ describe("an HR platform read", () => {
         })),
       });
     outcomes.flood = await codeOf(read(connectionId));
+    hibob.answer = () => Response.json({ people: "none" });
+    outcomes.nonsense = await codeOf(read(connectionId));
     hibob.answer = () =>
       new Response("slow down", {
         status: 429,
         headers: { "retry-after": "30" },
       });
     outcomes.throttled = await codeOf(read(connectionId));
-    hibob.answer = () => Response.json({ people: "none" });
-    outcomes.nonsense = await codeOf(read(connectionId));
     hibob.answer = undefined;
+    // HiBob's rate limit paused the connection: the next read waits too.
+    outcomes.afterThrottled = await codeOf(read(connectionId));
     outcomes.paused = await whilePaused(
       connectionId,
       async () => await codeOf(read(connectionId))
@@ -320,8 +322,9 @@ describe("an HR platform read", () => {
     outcomes.revoked = await codeOf(read(connectionId));
     expect(outcomes).toStrictEqual({
       flood: "hr.too_large",
-      throttled: "hr.throttled",
       nonsense: "hr.provider_failed",
+      throttled: "hr.throttled",
+      afterThrottled: "hr.throttled",
       paused: "hr.throttled",
       revoked: "hr.inactive",
     });

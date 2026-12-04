@@ -17,6 +17,7 @@ import { requestBudget, SourceError } from "./event-kinds.ts";
 import type { ProviderAccess } from "./event-kinds.ts";
 import { hibobPeople } from "./hibob.ts";
 import type { HibobPerson } from "./hibob.ts";
+import { readerPauses } from "./pause.ts";
 import { credentialFor, pausedWait } from "./tokens.ts";
 
 // The HR platform's reads (GRA-371): who leads which team, from the
@@ -166,6 +167,7 @@ export const readHr = async (env: Env, request: unknown): Promise<HrRead> => {
   const access: ProviderAccess = {
     credential: await hrCredential(env, connection.id),
     budget: requestBudget(1),
+    pauses: readerPauses(env.DB, connection.id),
   };
   let found: Awaited<ReturnType<typeof hibobPeople>>;
   try {

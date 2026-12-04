@@ -22,6 +22,7 @@ import { emailOf } from "./directory.ts";
 import { ownerErased } from "./erased-people.ts";
 import { SourceError, readFromProvider, requestBudget } from "./event-kinds.ts";
 import type { ProviderAccess, RequestBudget } from "./event-kinds.ts";
+import { readerPauses } from "./pause.ts";
 import { providerFor } from "./providers.ts";
 import { accessTokenFor, pausedWait } from "./tokens.ts";
 
@@ -511,7 +512,11 @@ export const readReaderGroups = async (
       // oxlint-disable-next-line no-await-in-loop -- one connection at a time, in one budget
       const token = await accessTokenFor(counted, id);
       // oxlint-disable-next-line no-await-in-loop -- one connection at a time, in one budget
-      const turn = await goOn(provider, { token, budget }, reading);
+      const turn = await goOn(
+        provider,
+        { token, budget, pauses: readerPauses(counted.DB, id) },
+        reading
+      );
       // A provider asked about an address keeps nothing it said unless it
       // says, for the same token, the address is still this account's.
       if (
