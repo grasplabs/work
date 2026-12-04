@@ -2831,9 +2831,13 @@ msgstr "Un workflow fait seul un travail de routine, comme lire les factures qui
 
 #: src/activity/audit-event.tsx
 #: src/apps/app-settings.tsx
-#: src/workflows/workflow-settings.tsx
 msgid "About"
 msgstr "À propos"
+
+#: src/workflows/workflow-settings.tsx
+msgctxt "a workflow's settings card"
+msgid "About"
+msgstr "À propos de ce workflow"
 
 #: src/brain/brain.ts
 msgctxt "note property: what a note is about"

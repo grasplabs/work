@@ -2831,9 +2831,13 @@ msgstr "Een workflow doet routinewerk zelf, zoals de facturen lezen die per e-ma
 
 #: src/activity/audit-event.tsx
 #: src/apps/app-settings.tsx
-#: src/workflows/workflow-settings.tsx
 msgid "About"
 msgstr "Over de App"
+
+#: src/workflows/workflow-settings.tsx
+msgctxt "a workflow's settings card"
+msgid "About"
+msgstr "Over deze workflow"
 
 #: src/brain/brain.ts
 msgctxt "note property: what a note is about"
