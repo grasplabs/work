@@ -247,13 +247,6 @@ const sessionIdentity = (
 };
 
 /**
- * Whether a session can be a guest's at all (roles.ts `guestRole`): never
- * Grasp staff's, nor an interview's.
- */
-const mayBeGuest = (session: ReadSession): boolean =>
-  !(session.staff || session.interview);
-
-/**
  * Who a current session's person is as a guest, once their membership
  * read now says they are one (`guestNow`): an App's user, in no team,
  * marked `guest`. `undefined` for anyone else, a member, Grasp staff and
@@ -265,7 +258,7 @@ const guestIdentity = (
   session: ReadSession,
   guest: boolean
 ): Identity | undefined =>
-  mayBeGuest(session) && guest
+  guest && !session.staff && !session.interview
     ? {
         userId: session.userId,
         email: session.email,
@@ -350,14 +343,13 @@ export const signedInSession = async (
     return undefined;
   }
   const { sessionId, read } = found;
-  const person =
-    sessionIdentity(
-      read,
-      read.interview ? undefined : await memberOf(env, read.userId)
-    ) ??
-    (guests && mayBeGuest(read)
-      ? guestIdentity(read, await isGuestNow(env, read.userId))
-      : undefined);
+  const member = await memberOf(env, read.userId);
+  // A guest has no membership `memberFrom` reads as a member's.
+  const person = sessionPerson(
+    read,
+    member,
+    guests && member === undefined && (await isGuestNow(env, read.userId))
+  );
   return person === undefined
     ? undefined
     : { sessionId, expiresAt: read.expiresAt, person };

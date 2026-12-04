@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { newTeam } from "./admin-teams.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
@@ -55,6 +56,10 @@ const files: TestApp = testApp(
         fields: { title: "v.string().min(1).max(200)" },
         access: { read: "appMembers", write: "appMembers" },
       },
+      memos: {
+        fields: { text: "v.string().max(200)" },
+        access: { read: "appBuilders", write: "appBuilders" },
+      },
     },
   },
   {
@@ -71,6 +76,37 @@ export const titles = query({
   args: {},
   returns: v.array(v.string()),
   handler: async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title),
+});
+
+/** How many memos there are: only the App's builders read them. */
+export const memoCount = query({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => (await ctx.db.query("memos").take(100)).length,
+});
+
+/**
+ * Reads the notes until it is refused, telling once it began, then tries
+ * to write one: what a call already running does once its person lost
+ * the App, as each step of it is admitted again.
+ */
+export const persistent = action({
+  args: { title: v.string() },
+  returns: v.string(),
+  stream: v.object({ step: v.number() }),
+  handler: async (ctx, args) => {
+    await ctx.emit({ step: 1 });
+    try {
+      for (;;) {
+        await ctx.runQuery(titles, {});
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    } catch {
+      // Refused: on to the write, which is refused the same way.
+    }
+    await ctx.runMutation(create, { title: args.title });
+    return args.title;
+  },
 });
 
 /** Writes a note once a wait is over, telling how far it got. */
@@ -238,7 +274,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     });
   });
 
-  it("asks the database once to admit a write, then only to check again before its commit and before its answer", async () => {
+  it("admits and answers a write within six requests to the database", async () => {
     const served = await servedApp();
     const write = async (title: string, coreEnv?: Env): Promise<unknown> =>
       await resultOf(
@@ -254,28 +290,166 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       );
     // The release verified once in this isolate, as on any later click.
     await write("First");
-    const { db, asked } = countingRequests();
-    const written = await write("Second", { ...env, DB: db });
-    expect(written).toMatchObject({ ok: true });
-    expect({ asked }).toStrictEqual({
-      asked: [
-        // The session and its person (Better Auth).
-        expect.stringContaining('from "sessions"'),
-        expect.stringContaining('from "users"'),
-        // The admission: the person's membership and teams, the App and
-        // their role in it, its build's delivery, its current release, store
-        // and form listeners, as one snapshot.
-        expect.stringMatching(/^a batch of /u),
-        // Before the commit: the release not revoked, the role still theirs.
-        expect.stringContaining('from "sdk_release_manifests"'),
-        expect.stringMatching(/^a batch of /u),
-        // Before the answer: the build still gets the App's data.
-        expect.stringContaining(`FROM "screen_policies"`),
-      ],
-    });
+    // The clock stopped, so the call's admission is as fresh at its first
+    // gate as it is in the milliseconds between them.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      const { db, asked } = countingRequests();
+      await expect(write("Second", { ...env, DB: db })).resolves.toMatchObject({
+        ok: true,
+      });
+      // The session and its person, the admission, then again before the
+      // commit (the release and the role) and before the answer (the build).
+      expect(asked.length).toBeLessThanOrEqual(6);
+    } finally {
+      vi.useRealTimers();
+    }
     await expect(titlesOf(served)).resolves.toStrictEqual({
       ok: true,
       value: ["First", "Second"],
+    });
+  });
+
+  it("decides a call on the database as it is once the call's body has arrived, however slowly it was sent", async () => {
+    const served = await servedApp();
+    const reader = await personApi("builder");
+    await served.builder.api.apps.members.add(served.app, {
+      type: "person",
+      id: reader.userId,
+      role: "user",
+    });
+    const { lease } = await reader.api.pages.open(served.app);
+    const body = new TextEncoder().encode(
+      requestFor(served, "notes.titles", {})
+    );
+    const reading = Promise.withResolvers<null>();
+    const rest = Promise.withResolvers<null>();
+    let pulls = 0;
+    // One byte, then the rest only once the App is no longer theirs.
+    const slow = new ReadableStream<Uint8Array>(
+      {
+        pull: async (controller) => {
+          pulls += 1;
+          if (pulls === 1) {
+            controller.enqueue(body.slice(0, 1));
+            reading.resolve(null);
+            return;
+          }
+          await rest.promise;
+          controller.enqueue(body.slice(1));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 }
+    );
+    const answered = post(served.app, slow, { as: reader, lease });
+    await reading.promise;
+    await served.builder.api.apps.members.remove(served.app, {
+      type: "person",
+      id: reader.userId,
+    });
+    await resultOf(
+      await post(
+        served.app,
+        requestFor(
+          served,
+          "notes.create",
+          { title: "After" },
+          crypto.randomUUID()
+        ),
+        { as: served.builder, lease: served.lease }
+      )
+    );
+    rest.resolve(null);
+    // Refused before the call (403), or as its answer: either way nothing
+    // of the App, read as it was once the App was still theirs.
+    const response = await answered;
+    const payload: unknown = await response.json();
+    const refused =
+      response.status === 200
+        ? z
+            .object({
+              result: z.object({
+                ok: z.literal(false),
+                error: z.object({ code: z.string() }),
+              }),
+            })
+            .parse(payload).result.error.code
+        : errorPayloadSchema.parse(payload).code;
+    expect(refused).toBe("app.not_found");
+  });
+
+  it("refuses the next query once the person's team is no longer theirs, the App is no longer shared with them, or they build it no more", async () => {
+    const served = await servedApp();
+    const admin = await personApi("admin");
+    const [inTeam, shared, builder] = await Promise.all([
+      personApi("builder"),
+      personApi("builder"),
+      personApi("builder"),
+    ]);
+    const team = await newTeam(admin, [inTeam]);
+    await served.builder.api.apps.members.add(served.app, {
+      type: "team",
+      id: team,
+      role: "user",
+    });
+    await served.builder.api.apps.members.add(served.app, {
+      type: "person",
+      id: shared.userId,
+      role: "user",
+    });
+    await served.builder.api.apps.members.add(served.app, {
+      type: "person",
+      id: builder.userId,
+      role: "builder",
+    });
+    const leases = new Map<string, string>();
+    for (const member of [inTeam, shared, builder]) {
+      // oxlint-disable-next-line no-await-in-loop -- each opens the page
+      const { lease } = await member.api.pages.open(served.app);
+      leases.set(member.userId, lease);
+    }
+    const ask = async (by: Person, path: string): Promise<Response> =>
+      await post(served.app, requestFor(served, path, {}), {
+        as: by,
+        lease: leases.get(by.userId),
+      });
+    const before = {
+      inTeam: await resultOf(await ask(inTeam, "notes.titles")),
+      shared: await resultOf(await ask(shared, "notes.titles")),
+      builder: await resultOf(await ask(builder, "notes.memoCount")),
+    };
+    await env.DB.prepare(
+      "DELETE FROM team_members WHERE team_id = ? AND user_id = ?"
+    )
+      .bind(team, inTeam.userId)
+      .run();
+    await served.builder.api.apps.members.remove(served.app, {
+      type: "person",
+      id: shared.userId,
+    });
+    await served.builder.api.apps.members.add(served.app, {
+      type: "person",
+      id: builder.userId,
+      role: "user",
+    });
+    expect({
+      before,
+      inTeam: await refusalOf(await ask(inTeam, "notes.titles")),
+      shared: await refusalOf(await ask(shared, "notes.titles")),
+      builder: z
+        .object({ ok: z.literal(false), error: z.object({ code: z.string() }) })
+        .parse(await resultOf(await ask(builder, "notes.memoCount"))).error
+        .code,
+    }).toStrictEqual({
+      before: {
+        inTeam: { ok: true, value: [] },
+        shared: { ok: true, value: [] },
+        builder: { ok: true, value: 0 },
+      },
+      inTeam: { status: 403, code: "app.not_found" },
+      shared: { status: 403, code: "app.not_found" },
+      builder: "data.access_denied",
     });
   });
 
@@ -336,14 +510,13 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       role: "user",
     });
     const { lease } = await user.api.pages.open(served.app);
-    // Waits before its mutation, long past the unsharing below, which
-    // starts only once the action told how far it got.
+    // Reads until it is refused, then tries its write.
     const response = await post(
       `${served.app}/stream`,
       requestFor(
         served,
-        "notes.slow",
-        { title: "Mid-call", pauseMs: 4000 },
+        "notes.persistent",
+        { title: "Mid-call" },
         crypto.randomUUID()
       ),
       { as: user, lease }

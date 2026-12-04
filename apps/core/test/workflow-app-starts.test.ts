@@ -74,7 +74,7 @@ import {
   resourceRunFor,
   stopRetryMs,
 } from "../src/workflows/resource-runs.ts";
-import { admittedRelease } from "./admitted-release.ts";
+import { admittedCallOf } from "./admitted-call.ts";
 import { chatObjectOf } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import {
@@ -545,7 +545,7 @@ const call = async (
   const invocation = invocationFor(options.runEnv ?? env, fx.release, {
     by,
     origin: "page",
-    admitted: await admittedRelease(options.runEnv ?? env, by, fx.release),
+    admitted: await admittedCallOf(options.runEnv ?? env, by, fx.release),
     requestId: crypto.randomUUID(),
     deadline: Date.now() + 30_000,
     ...(options.agent === undefined ? {} : { agent: options.agent }),
@@ -967,7 +967,7 @@ describe("an action starting a workflow", () => {
     const fx = await fixture();
     const eve = await person("user");
     // Eve may not use the App at all: her call is never admitted.
-    await expect(admittedRelease(env, eve, fx.release)).rejects.toMatchObject({
+    await expect(admittedCallOf(env, eve, fx.release)).rejects.toMatchObject({
       code: "app.not_found",
     });
     await revokePermission(env, fx.admin, fx.permissionId);

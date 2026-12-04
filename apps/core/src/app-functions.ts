@@ -17,11 +17,7 @@ import type {
   AppErrorPayload,
   FunctionResult,
 } from "@grasp-os/shared/functions";
-import {
-  agentIdSchema,
-  appIdSchema,
-  storeIdSchema,
-} from "@grasp-os/shared/ids";
+import { agentIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
@@ -40,24 +36,29 @@ import {
   memberPeople,
   peopleReadOf,
 } from "./app-people.ts";
-import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import {
   formHeard,
   formIntents,
   formSubmissionOf,
 } from "./app-webhook-queue.ts";
-import { releaseFunctionsOf, usableApp } from "./apps.ts";
+import { releaseFunctionsOf } from "./apps.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
-import { admitCall, admittedRelease, admittedStore } from "./call-admission.ts";
+import {
+  admitCall,
+  admittedRelease,
+  requireAdmitted,
+  rolesAtStart,
+} from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
+import { listedStore } from "./data-stores.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, UseRefusal } from "./function-host.ts";
 import {
   answerWorkflowMutation,
   isWorkflowMutationPath,
 } from "./page-workflows.ts";
-import { hostedRelease, requireNotRevoked } from "./release-runner.ts";
+import { hostedRelease, noStore, requireNotRevoked } from "./release-runner.ts";
 import { invocationSources } from "./resource-adapter.ts";
 import type {
   InvocationOrigin,
@@ -220,19 +221,22 @@ export const invocationFor = (
   // is decided on what the call was admitted on, read in the same request
   // with the release it runs (call-admission.ts); every later one reads
   // again.
-  let atStart: FunctionRoles | undefined = admission.roles;
+  requireAdmitted(admission, by, release);
+  let starting = true;
   // The roles the gate read last, which who calls is told (`people`).
   let admitted: WriterRoles | undefined;
   // Whether any admission so far let them in as a builder.
   let built = false;
   const authorize = async () => {
-    const start = atStart;
-    atStart = undefined;
-    if (start === undefined) {
+    const start = starting;
+    starting = false;
+    if (start) {
+      admitted = await rolesAtStart(env, admission, by, release, stillAllowed);
+    } else {
       await requireNotRevoked(env, app, release.manifest.resourceVersion);
+      await stillAllowed?.();
+      admitted = await functionRoles(env, by, app);
     }
-    await stillAllowed?.();
-    admitted = start ?? (await functionRoles(env, by, app));
     built ||= admitted.appBuilder;
     return admitted;
   };
@@ -246,7 +250,10 @@ export const invocationFor = (
     actor: delegateActorOf(authority),
     admit: authorize,
   });
-  const store = admittedStore(env, admission, release);
+  const store =
+    release.store === null
+      ? noStore()
+      : listedStore(env, release.store.storeId, admission.storeListed);
   const actor = callerActor(by, agent);
   return {
     principal: by.userId,
@@ -414,6 +421,20 @@ export const refusalOf = (
   };
 };
 
+/**
+ * `admitted`, the admission a caller made of App `app`, if it made one:
+ * throws if it is another App's, as no call runs on another's admission.
+ */
+const admittedFor = (
+  app: unknown,
+  admitted: AdmittedCall | undefined
+): AdmittedCall | undefined => {
+  if (admitted !== undefined && admitted.app.id !== app) {
+    throw new Error("A call named another App than it was admitted for");
+  }
+  return admitted;
+};
+
 /** How a call of an App's function is made, beyond who and what. */
 interface FunctionCallOptions {
   readonly deadline: number;
@@ -496,41 +517,34 @@ const referenceIn = (
 };
 
 /**
- * The gate a call core answers itself passes before it reads, as late as
- * it can be: the caller's own check (an agent's permission, say), the
- * release not revoked, the person's role in the App, read again now, so a
- * revocation or a role lost since the call began reads nothing; and the
- * call's deadline, as its invocation would hold it.
+ * The gate a call core answers itself passes before it reads, its start:
+ * the caller's own check (an agent's permission, say), then the release
+ * not revoked and the person's role in the App (`rolesAtStart`), and the
+ * call's deadline, as its invocation would hold it. Answers their roles.
  */
-const coreAnsweredGate =
-  (
-    env: Env,
-    {
-      by,
-      app,
-      release,
-      stillAllowed,
-      deadline,
-    }: {
-      by: Pick<Identity, "userId" | "role">;
-      app: string;
-      release: Release;
-      stillAllowed: FunctionCallOptions["stillAllowed"];
-      deadline: number;
-    }
-  ) =>
-  async (): Promise<void> => {
-    await stillAllowed?.();
-    await requireNotRevoked(
-      env,
-      appIdSchema.parse(app),
-      release.manifest.resourceVersion
-    );
-    await functionRoles(env, by, appIdSchema.parse(app));
-    if (Date.now() >= deadline) {
-      throw functionErrors.create("function.deadline_exceeded");
-    }
-  };
+const coreAnsweredGate = async (
+  env: Env,
+  {
+    by,
+    admitted,
+    release,
+    stillAllowed,
+    deadline,
+  }: {
+    by: Pick<Identity, "userId" | "role">;
+    admitted: AdmittedCall;
+    release: Release;
+    stillAllowed: FunctionCallOptions["stillAllowed"];
+    deadline: number;
+  }
+): Promise<FunctionRoles> => {
+  requireAdmitted(admitted, by, release);
+  const roles = await rolesAtStart(env, admitted, by, release, stillAllowed);
+  if (Date.now() >= deadline) {
+    throw functionErrors.create("function.deadline_exceeded");
+  }
+  return roles;
+};
 
 /** A workflow reference's query, answered as `callFunction` answers a call. */
 const answeredWorkflowQuery = async (
@@ -540,6 +554,7 @@ const answeredWorkflowQuery = async (
     caller,
     query,
     call,
+    admitted,
     release,
     refused,
     stillAllowed,
@@ -550,6 +565,7 @@ const answeredWorkflowQuery = async (
     caller: WorkflowQueryCaller;
     query: ResolvedWorkflowQuery;
     call: FunctionRequest;
+    admitted: AdmittedCall;
     release: Release;
     refused: (error: unknown) => FunctionAnswer;
     stillAllowed: FunctionCallOptions["stillAllowed"];
@@ -558,11 +574,11 @@ const answeredWorkflowQuery = async (
   try {
     await coreAnsweredGate(env, {
       by,
-      app: caller.app,
+      admitted,
       release,
       stillAllowed,
       deadline,
-    })();
+    });
     const result = await callWorkflowQuery(env, caller, query, call.args);
     return {
       result,
@@ -586,6 +602,7 @@ const answeredPeople = async (
   {
     by,
     app: named,
+    admitted: given,
     call,
     refused,
     stillAllowed,
@@ -596,6 +613,8 @@ const answeredPeople = async (
     by: Pick<Identity, "userId" | "role" | "teams"> &
       Partial<Pick<Identity, "staff">>;
     app: unknown;
+    /** The call as its caller admitted it, if it did (`FunctionCallOptions`). */
+    admitted: AdmittedCall | undefined;
     call: FunctionRequest;
     refused: (error: unknown) => FunctionAnswer;
     stillAllowed: FunctionCallOptions["stillAllowed"];
@@ -608,18 +627,22 @@ const answeredPeople = async (
   try {
     const read = peopleReadOf(call.reference);
     // Anyone without a role in the App learns nothing of it.
-    const found = await usableApp(env, by, named);
-    if (found.currentVersion === null) {
-      throw versionErrors.create("version.not_sealed");
-    }
-    const app = appIdSchema.parse(found.id);
-    const release = await loadRelease(env, app, found.currentVersion);
-    await coreAnsweredGate(env, { by, app, release, stillAllowed, deadline })();
+    const admitted =
+      admittedFor(named, given) ?? (await admitCall(env, by, named));
+    const app = admitted.app.id;
+    const release = await admittedRelease(env, admitted);
+    const roles = await coreAnsweredGate(env, {
+      by,
+      admitted,
+      release,
+      stillAllowed,
+      deadline,
+    });
     const value = await answerPeople(
       memberPeople(env, {
         app,
         userId: by.userId,
-        roles: async () => await functionRoles(env, by, app),
+        roles: async () => await Promise.resolve(roles),
         declared:
           declaredPermission(release.app, "people", "people") !== undefined,
         // An agent's read is the agent's, for its person; any other is the
@@ -767,7 +790,7 @@ const invokedCall = async (
               // whose outbox owes nothing keeps to its own time.
               // Its values left out when the commit wouldn't hold them.
               commitIntent: (startedAt: number) =>
-                formHeard(admitted.formListeners, startedAt)
+                formHeard(admitted.formsHeardSince, startedAt)
                   ? formIntents(
                       formSubmissionOf({
                         app: submittedApp,
@@ -823,6 +846,7 @@ const callFunction = async (
     return await answeredPeople(env, {
       by,
       app,
+      admitted: options.admitted,
       call,
       refused,
       stillAllowed,
@@ -835,7 +859,7 @@ const callFunction = async (
   try {
     resolved = await currentResolution(
       env,
-      options.admitted ?? (await admitCall(env, by, app)),
+      admittedFor(app, options.admitted) ?? (await admitCall(env, by, app)),
       call
     );
   } catch (error) {
@@ -852,6 +876,7 @@ const callFunction = async (
       caller: { app: appId, userId: by.userId, staff: by.staff === true },
       query: workflowQuery,
       call,
+      admitted,
       release,
       refused,
       stillAllowed,
@@ -1050,14 +1075,16 @@ const workflowMutationAnswer = async (
   by: Pick<Identity, "userId" | "role" | "teams"> &
     Partial<Pick<Identity, "staff">>,
   app: unknown,
-  call: FunctionRequest
+  call: FunctionRequest,
+  /** The call as its caller admitted it, if it did (`FunctionCallOptions`). */
+  admitted: AdmittedCall | undefined
 ): Promise<FunctionAnswer> => {
   const requestId = crypto.randomUUID();
   try {
     const { value, manifestHash } = await answerWorkflowMutation(
       env,
       { ...by, staff: by.staff === true },
-      app,
+      admittedFor(app, admitted) ?? (await admitCall(env, by, app)),
       call
     );
     return {
@@ -1095,7 +1122,7 @@ export const callPageFunction = async (
         origin: "page",
         ...options,
       })
-    : await workflowMutationAnswer(env, by, app, mutation);
+    : await workflowMutationAnswer(env, by, app, mutation, options.admitted);
 };
 
 /**

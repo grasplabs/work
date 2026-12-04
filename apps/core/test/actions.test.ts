@@ -53,7 +53,7 @@ import type {
   UseRefusal,
 } from "../src/function-host.ts";
 import { hostedRelease } from "../src/release-runner.ts";
-import { admittedRelease } from "./admitted-release.ts";
+import { admittedCallOf } from "./admitted-call.ts";
 import { testApp } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { allEvents } from "./audit-events.ts";
@@ -2544,7 +2544,7 @@ export const stamp = mutation({
         invocationFor(env, release, {
           by: fixture.owner,
           origin: "page",
-          admitted: await admittedRelease(env, fixture.owner, release),
+          admitted: await admittedCallOf(env, fixture.owner, release),
           requestId,
           deadline: Date.now() + 30_000,
         }),
@@ -2742,7 +2742,7 @@ export const both = action({
         invocationFor(env, release, {
           by,
           origin: "page",
-          admitted: await admittedRelease(env, by, release),
+          admitted: await admittedCallOf(env, by, release),
           requestId,
           deadline: Date.now() + 30_000,
         }),
@@ -2875,7 +2875,7 @@ export const probe = action({ args: {}, returns: v.null(), handler: async () => 
       invocationFor(env, release, {
         by: fixture.owner,
         origin: "page",
-        admitted: await admittedRelease(env, fixture.owner, release),
+        admitted: await admittedCallOf(env, fixture.owner, release),
         requestId: personRequest,
         deadline: Date.now() + 30_000,
       }),

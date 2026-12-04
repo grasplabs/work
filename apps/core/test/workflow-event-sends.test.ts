@@ -60,7 +60,7 @@ import {
   resourceRunFor,
   terminateResourceRun,
 } from "../src/workflows/resource-runs.ts";
-import { admittedRelease } from "./admitted-release.ts";
+import { admittedCallOf } from "./admitted-call.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { standInBinding, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -461,7 +461,7 @@ const call = async (
   const invocation = invocationFor(env, fx.release, {
     by,
     origin: "page",
-    admitted: await admittedRelease(env, by, fx.release),
+    admitted: await admittedCallOf(env, by, fx.release),
     requestId: crypto.randomUUID(),
     deadline: Date.now() + 30_000,
   });

@@ -645,20 +645,28 @@ const manifestFrom = async (
   return { manifest, hash };
 };
 
-/** `manifestFrom`, of what `manifestReads` reads now, in one round trip. */
+/** What `manifestReads` reads of `app`'s `version` now, in one round trip. */
+const manifestRowsOf = async (
+  env: Env,
+  app: AppId,
+  version: number
+): Promise<ManifestRows> => {
+  const db = drizzle(env.DB);
+  return await db.batch(manifestReads(db, app, version));
+};
+
+/** `manifestFrom`, of what `manifestReads` reads now. */
 const checkedManifest = async (
   env: Env,
   app: AppId,
   version: number,
   pinned?: string
-): Promise<{ manifest: ReleaseManifest; hash: string }> => {
-  const db = drizzle(env.DB);
-  return await manifestFrom(
+): Promise<{ manifest: ReleaseManifest; hash: string }> =>
+  await manifestFrom(
     { app, version },
-    await db.batch(manifestReads(db, app, version)),
+    await manifestRowsOf(env, app, version),
     pinned
   );
-};
 
 /**
  * The sealed release of `app`'s `version`, verified, from what
@@ -715,21 +723,19 @@ export const releaseFrom = async (
   return { ...kept, manifestHash: hash };
 };
 
-/** `releaseFrom`, of what `manifestReads` reads now, in one round trip. */
+/** `releaseFrom`, of what `manifestReads` reads now. */
 export const loadRelease = async (
   env: Env,
   app: AppId,
   version: number,
   pinned?: string
-): Promise<Release> => {
-  const db = drizzle(env.DB);
-  return await releaseFrom(
+): Promise<Release> =>
+  await releaseFrom(
     env,
     { app, version },
-    await db.batch(manifestReads(db, app, version)),
+    await manifestRowsOf(env, app, version),
     pinned
   );
-};
 
 /**
  * The sealed release of `app`'s `version`, read back from storage and

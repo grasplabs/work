@@ -651,17 +651,18 @@ export const listedStoreRead = (db: DrizzleD1Database, id: string | SQL) =>
     .limit(1);
 
 /**
- * The store `id`, if `listed` (what `listedStoreRead` read) holds it;
- * otherwise `data.store_unavailable`, the same for a store that never
- * existed as for a deleted one.
+ * The store `id`, once the inventory was read to list it and not have it
+ * deleted (`listed`, from `listedStoreRead`); otherwise
+ * `data.store_unavailable`, the same for a store that never existed as
+ * for a deleted one.
  */
 export const listedStore = (
   env: Pick<Env, "DATA_STORES" | "DURABLE_OBJECT_JURISDICTION">,
   id: string,
-  listed: readonly { id: string }[]
+  listed: boolean
 ): OpenStore => {
   const parsed = storeIdSchema.safeParse(id);
-  if (!(parsed.success && listed.some((row) => row.id === parsed.data))) {
+  if (!(parsed.success && listed)) {
     throw dataErrors.create("data.store_unavailable");
   }
   return storeClient(env, parsed.data);
@@ -671,14 +672,12 @@ export const listedStore = (
 export const openStore = async (
   env: Pick<Env, "DB" | "DATA_STORES" | "DURABLE_OBJECT_JURISDICTION">,
   id: string
-): Promise<OpenStore> =>
-  listedStore(
-    env,
-    id,
-    storeIdSchema.safeParse(id).success
-      ? await listedStoreRead(drizzle(env.DB), id)
-      : []
-  );
+): Promise<OpenStore> => {
+  const listed = storeIdSchema.safeParse(id).success
+    ? await listedStoreRead(drizzle(env.DB), id)
+    : [];
+  return listedStore(env, id, listed.length > 0);
+};
 
 /**
  * The files of store `id`, which an App's release names, as core's file

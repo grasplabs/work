@@ -9,7 +9,6 @@ import { functionErrors } from "@grasp-os/shared/functions";
 import type { AppErrorPayload } from "@grasp-os/shared/functions";
 import { readAtMost } from "@grasp-os/shared/http";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
 import { isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -39,13 +38,13 @@ import {
 } from "./app-functions.ts";
 import type { FunctionAnswer, FunctionRequest } from "./app-functions.ts";
 import { currentVersionOf } from "./apps.ts";
-import { readSession } from "./auth/identity.ts";
+import { readSession, sessionPerson } from "./auth/identity.ts";
 import { admittedFrom, callerIn, readCall } from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
 import { callDraftOn } from "./draft-runs.ts";
 import { appHost, appPreview } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
-import { appUserFrom, identifyAppUser } from "./guest-access.ts";
+import { identifyAppUser } from "./guest-access.ts";
 import {
   delivering,
   personRefusal,
@@ -92,9 +91,11 @@ import { routeMember } from "./staff-audit.ts";
 //   Another site can't call as them either: only the deployment's own
 //   pages (`Origin`), and only with a JSON body,
 //   which no form sends without a preflight core never answers.
-// - Skipping the rate limits. Every call is counted before its body is
-//   read: against the person's requests of the App's pages, whether on
-//   the release or a draft (`admitMember`).
+// - Skipping the rate limits. Every call is counted against the person's
+//   requests of the App's pages, whether on the release or a draft, before
+//   anything runs: while its body (bounded) is read, for an App this
+//   isolate admitted before, otherwise once the App is known
+//   (`admitMember`).
 // - A request or an answer too large: the body is read no further than
 //   `functionRequestMaxBytes`, whatever `content-length` says; an answer
 //   larger than a frame takes is refused (`page.answer_too_large`).
@@ -240,12 +241,12 @@ const boundedBody = async (request: Request): Promise<string> => {
 const buildOf = (lease: PageLease | undefined) =>
   lease?.kind === "release" ? lease.build : undefined;
 
-/** A member's call core admitted: who, which App, its body, what it runs on. */
-interface MemberCall {
+/**
+ * A member's call core admitted (call-admission.ts): who, the App and
+ * what else it was admitted on, its body, what it runs on.
+ */
+interface MemberCall extends AdmittedCall {
   readonly person: Identity;
-  readonly id: AppId;
-  /** What it was admitted on, as one snapshot (call-admission.ts). */
-  readonly admitted: AdmittedCall;
   readonly body: string;
   /** The lease core signed for the frame, if it signed one for them. */
   readonly lease: PageLease | undefined;
@@ -255,18 +256,20 @@ interface MemberCall {
 
 /**
  * The Apps this isolate admitted a call of: only one of those has the
- * person's request counted while its admission is read, as counting
- * wakes the App's host, which a made-up App ID must never do. What it
- * holds decides no access, and is no App's but its ID.
+ * person's request counted while its body is read, as counting wakes the
+ * App's host, which a made-up App ID must never do. What it holds decides
+ * no access, and is no App's but its ID.
  */
 const admittedHere = new Set<string>();
 
 /**
- * What every member's call passes before anything reads its body (see
- * the header): a session, then, from one snapshot (call-admission.ts),
- * who its person is, the person the page names, their role in the App,
- * then the person's rate, then the body bounded. A refusal as the
- * response to answer; one that is thrown is the caller's to answer.
+ * What every member's call passes (see the header): a session, the person
+ * the page names, the body bounded, then, from one snapshot read after the
+ * body (call-admission.ts), who its person is, their role in the App, and
+ * the person's rate. Read after the body, so a client that sends its body
+ * slowly is decided on the database as it is once it has, never as it
+ * was when it began. A refusal as the response to answer; one that is
+ * thrown is the caller's to answer.
  */
 const admitMember = async (
   request: Request,
@@ -276,74 +279,77 @@ const admitMember = async (
   operation: "app.functions" | "app.functions.stream"
 ): Promise<MemberCall | Response> => {
   const signedIn = await readSession(env, request.headers);
-  const named = appIdSchema.safeParse(app);
-  const lease =
-    signedIn === undefined || !named.success
-      ? undefined
-      : await readLease(
-          env,
-          signedIn.read.userId,
-          named.data,
-          request.headers.get(pageLeaseHeader)
-        );
-  // Someone other than the person the frame is for is refused before
-  // anything is counted, whoever they turn out to be.
-  const refusal =
-    signedIn === undefined
-      ? undefined
-      : personRefusal(request.headers, signedIn.read.userId);
-  // An App this isolate admitted before is known to be one: the request
-  // is counted while the admission is read.
-  const counting =
-    signedIn !== undefined && refusal === undefined && admittedHere.has(app)
-      ? appHost(env, appIdSchema.parse(app)).admitRequest(signedIn.read.userId)
-      : undefined;
-  const [rows, counted] = await Promise.all([
-    signedIn === undefined
-      ? undefined
-      : readCall(env, signedIn.read.userId, app, buildOf(lease)),
-    counting,
-  ]);
-  const caller = rows === undefined ? undefined : callerIn(rows);
-  // A staff member's ask is in the client's audit log, refused or
-  // not (staff-audit.ts).
-  const person = await routeMember(
-    env,
-    // A guest's too: page calls are open to guests (guest-access.ts).
-    signedIn === undefined || caller === undefined
-      ? undefined
-      : appUserFrom(operation, signedIn.read, caller.member, caller.guest),
-    operation,
-    { app }
-  );
-  if (person === undefined || rows === undefined) {
+  if (signedIn === undefined) {
     return errorResponse(
       401,
       authErrors.create("auth.unauthenticated"),
       requestId
     );
   }
-  if (refusal !== undefined) {
+  const { read } = signedIn;
+  const named = appIdSchema.safeParse(app);
+  const lease = named.success
+    ? await readLease(
+        env,
+        read.userId,
+        named.data,
+        request.headers.get(pageLeaseHeader)
+      )
+    : undefined;
+  // Someone other than the person the frame is for has nothing read or
+  // counted. Anyone else's request is counted while its body is read, for
+  // an App this isolate admitted before, which is known to be one; for
+  // any other once it is known.
+  const refusal = personRefusal(request.headers, read.userId);
+  const ahead =
+    refusal === undefined
+      ? await Promise.all([
+          boundedBody(request),
+          named.success && !read.interview && admittedHere.has(named.data)
+            ? appHost(env, named.data).admitRequest(read.userId)
+            : undefined,
+        ])
+      : undefined;
+  const rows = await readCall(env, read.userId, app, buildOf(lease));
+  const { member, guest } = callerIn(rows);
+  // A staff member's ask is in the client's audit log, refused or
+  // not (staff-audit.ts).
+  const person = await routeMember(
+    env,
+    // A guest's too: page calls are one of the routes open to guests
+    // (guest-access.ts `guestRoutes`).
+    sessionPerson(read, member, guest),
+    operation,
+    { app }
+  );
+  if (person === undefined) {
+    return errorResponse(
+      401,
+      authErrors.create("auth.unauthenticated"),
+      requestId
+    );
+  }
+  if (refusal !== undefined || ahead === undefined) {
+    const refused = refusal ?? authErrors.create("auth.principal_changed");
     // Who was named and who is signed in stay out of the log: only why,
     // and for which App.
     log.info("app_function.person_refused", {
       requestId,
       app: app.slice(0, loggedAppMaxLength),
-      reason: refusal.code,
+      reason: refused.code,
     });
-    return errorResponse(statusOf(refusal.code), refusal, requestId);
+    return errorResponse(statusOf(refused.code), refused, requestId);
   }
+  const [body, counted] = ahead;
   const admitted = await admittedFrom(env, person, rows);
   const { id } = admitted.app;
   if (!(counted ?? (await appHost(env, id).admitRequest(person.userId)))) {
     throw rateLimited();
   }
   admittedHere.add(id);
-  const body = await boundedBody(request);
   return {
+    ...admitted,
     person,
-    id,
-    admitted,
     body,
     lease,
     current: async () => await identifyAppUser(env, request.headers, operation),
@@ -384,7 +390,7 @@ const keyedAction = (
  */
 const draftOf = async (
   env: Env,
-  { id, lease }: MemberCall
+  { app: { id }, lease }: MemberCall
 ): Promise<{ seed: string } | undefined> => {
   if (lease?.kind !== "draft") {
     return undefined;
@@ -402,7 +408,7 @@ const draftOf = async (
 const requireRuns = async (
   env: Env,
   person: Identity,
-  { id, lease }: Pick<MemberCall, "id" | "lease">,
+  { app: { id }, lease }: Pick<MemberCall, "app" | "lease">,
   operation: "call" | "stream",
   stage: "admission" | "delivery" | "push",
   standing?: Standing
@@ -429,7 +435,7 @@ const requireRuns = async (
 const releasesOf = async (
   env: Env,
   invocation: ReturnType<typeof actionInvocation>,
-  { person, id, lease }: MemberCall
+  { person, app: { id }, lease }: MemberCall
 ): Promise<readonly number[]> => {
   if (lease?.kind === "draft") {
     return [];
@@ -463,13 +469,13 @@ const stillTheirs = async (
     throw authErrors.create("auth.unauthenticated");
   }
   // Refuses, too, someone with no role in the App any more.
-  if ((await accessOf(env, now, call.id)) !== access) {
+  if ((await accessOf(env, now, call.app.id)) !== access) {
     throw functionErrors.create("function.access_changed");
   }
   await requireRuns(env, now, call, operation, stage);
   for (const version of versions) {
     // oxlint-disable-next-line no-await-in-loop -- one or two, in turn
-    await requireNotRevoked(env, call.id, version);
+    await requireNotRevoked(env, call.app.id, version);
   }
 };
 
@@ -510,7 +516,10 @@ const keyedAnswer = async (
   admittedCall: MemberCall,
   { call, key }: { call: FunctionRequest; key: string }
 ): Promise<KeyedAnswer> => {
-  const { person, id, admitted } = admittedCall;
+  const {
+    person,
+    app: { id },
+  } = admittedCall;
   // Nothing ran yet: a build refused is refused as any call is.
   await requireRuns(
     env,
@@ -518,14 +527,14 @@ const keyedAnswer = async (
     admittedCall,
     "call",
     "admission",
-    admitted.standing
+    admittedCall.standing
   );
   const draft = await draftOf(env, admittedCall);
   const name = await invocationName(person.userId, id, call, key, {
     streaming: false,
     ...(draft === undefined ? {} : { draft }),
   });
-  const access = await accessFrom(person, admitted.roles);
+  const access = await accessFrom(person, admittedCall.roles);
   const invocation = actionInvocation(env, name);
   const frames = await invocation.open({
     by: {
@@ -613,7 +622,12 @@ const memberCall = async (
   env: Env,
   admittedCall: MemberCall
 ): Promise<unknown> => {
-  const { person, id, admitted, body, lease } = admittedCall;
+  const {
+    person,
+    app: { id },
+    body,
+    lease,
+  } = admittedCall;
   const keyed = keyedAction(body);
   if (keyed !== undefined) {
     // Checks delivery itself, before the run and again before its answer.
@@ -637,12 +651,12 @@ const memberCall = async (
     async () =>
       withinFrame(
         await callPageFunction(env, person, id, body, deadline, {
-          admitted,
+          admitted: admittedCall,
           // A page's keyed mutation commits its form with its writes.
           tellsForm: true,
         })
       ),
-    admitted.standing
+    admittedCall.standing
   );
   // A guest's answer goes out only while they still have the App, read
   // again now: one that gained a source while the call ran (GRA-2235,
@@ -915,14 +929,18 @@ const appStreamResponse = async (
     if (admittedCall instanceof Response) {
       return admittedCall;
     }
-    const { person, id, admitted, body } = admittedCall;
+    const {
+      person,
+      app: { id },
+      body,
+    } = admittedCall;
     await requireRuns(
       env,
       person,
       admittedCall,
       "stream",
       "admission",
-      admitted.standing
+      admittedCall.standing
     );
     const { call, key } = streamRequestOf(body);
     const draft = await draftOf(env, admittedCall);
@@ -938,7 +956,7 @@ const appStreamResponse = async (
     }
     // Admitted as a start is, against the person's access as admitted,
     // which the invocation compares with the access it started under.
-    const access = await accessFrom(person, admitted.roles);
+    const access = await accessFrom(person, admittedCall.roles);
     const frames = await invocation.open({
       by: {
         userId: person.userId,

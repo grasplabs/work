@@ -48,7 +48,9 @@ const roomFor = (webhook: SQL | string): SQL =>
 
 /** That webhook row `webhook` takes `event`, as SQL. */
 const takes = (event: AppWebhookEvent): SQL =>
-  sql`EXISTS (SELECT 1 FROM json_each(${appWebhooks.events}) WHERE value = ${event})`;
+  // A row whose events aren't JSON takes none, rather than failing every
+  // statement that reads the App's webhooks.
+  sql`(CASE WHEN json_valid(${appWebhooks.events}) THEN EXISTS (SELECT 1 FROM json_each(${appWebhooks.events}) WHERE value = ${event}) ELSE 0 END)`;
 
 /**
  * Counts a delivery dropped for each webhook `which` selects that has no
@@ -321,19 +323,16 @@ export const formListenersRead = (db: DrizzleD1Database, app: string) =>
 
 /**
  * Whether a form sent in a run started at `startedAt` would be told to
- * one of its App's webhooks, from what `formListenersRead` read as the
- * call was admitted: one that takes `form_sent` and was there by then, as
- * `queueFormSent` chooses. A form nobody would hear is committed with
- * nothing to tell, so its receipt keeps to its own time. A webhook added
- * between the call's admission and its run's start isn't told this form;
- * one removed meanwhile only makes the commit carry it, and it is told to
- * whoever is there.
+ * one of its App's webhooks, from when the first that takes `form_sent`
+ * was added (`formListenersRead`, read as the call was admitted): one
+ * that was there by then, as `queueFormSent` chooses. A form nobody would
+ * hear is committed with nothing to tell, so its receipt keeps to its own
+ * time. A webhook added between the call's admission and its run's start
+ * isn't told this form; one removed meanwhile only makes the commit carry
+ * it, and it is told to whoever is there.
  */
-export const formHeard = (
-  listeners: readonly { createdAt: Date }[],
-  startedAt: number
-): boolean =>
-  listeners.some(({ createdAt }) => createdAt.getTime() <= startedAt);
+export const formHeard = (since: Date | null, startedAt: number): boolean =>
+  since !== null && since.getTime() <= startedAt;
 
 /**
  * Hands a committed mutation's form over to its App's webhooks

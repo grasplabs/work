@@ -18,7 +18,8 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { apps, pagePolicies, sdkReleaseManifests } from "./db/core/schema.ts";
+import { currentVersionSql } from "./apps.ts";
+import { pagePolicies, sdkReleaseManifests } from "./db/core/schema.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { appHost } from "./durable-objects.ts";
 
@@ -295,8 +296,7 @@ export const standingRead = (
       output: sql<OutputClass | null>`(SELECT ${pagePolicies.output} FROM ${pagePolicies} WHERE ${pagePolicies.appId} = ${app})`,
       releaseRevoked: sql<number>`EXISTS (SELECT 1 FROM ${sdkReleaseManifests}
         WHERE ${sdkReleaseManifests.appId} = ${app}
-          AND (${sdkReleaseManifests.version} =
-            (SELECT ${apps.currentVersion} FROM ${apps} WHERE ${apps.id} = ${app})
+          AND (${sdkReleaseManifests.version} = ${currentVersionSql(app)}
             OR ${sdkReleaseManifests.version} = ${build?.version ?? null})
           AND ${sdkReleaseManifests.revokedAt} IS NOT NULL)`,
     })
