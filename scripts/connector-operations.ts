@@ -42,6 +42,7 @@ import { z } from "zod";
 
 import { readConnector } from "../apps/connect/build.ts";
 import { connectorBuilder } from "../packages/compiler/build-connectors.ts";
+import { quoted } from "../packages/compiler/src/connector.ts";
 import {
   mirrorToolsOf,
   operationNamesFile,
@@ -88,7 +89,7 @@ const { tools, problems } = mirrorToolsOf(declared, manifest);
 if (problems.length > 0) {
   const lines = problems.map(
     (problem) =>
-      `${"tool" in problem ? problem.tool : problem.route}: ${problem.message}`
+      `${"tool" in problem ? problem.tool : quoted(problem.route)}: ${quoted(problem.message)}`
   );
   throw new Error(
     `${entry} declares what its manifest doesn't serve:\n${lines.join("\n")}`

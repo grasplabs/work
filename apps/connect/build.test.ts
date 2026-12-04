@@ -300,7 +300,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `${refusal}items.get (case 3): output doesn't match its recordings`
+        `${refusal}"items.get" (case 3): output doesn't match its recordings`
       );
       // The call answers, but not what it was recorded answering.
       const seven = exchange("/items/7", 200, { id: "7" });
@@ -315,7 +315,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `${refusal}items.get (case 3): output doesn't match its recordings: it answered {"id":"7"} on call 1`
+        `${refusal}"items.get" (case 3): output doesn't match its recordings: it answered {"id":"7"} on call 1`
       );
     });
 
@@ -332,7 +332,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        /items\.get \(case 3\): output doesn't match its recordings: it sent GET https:\/\/api\.replayed\.test\/v1\/items\/7, which isn't recorded/u
+        /"items\.get" \(case 3\): output doesn't match its recordings: it sent "GET https:\/\/api\.replayed\.test\/v1\/items\/7", which isn't recorded/u
       );
       const once = exchange("/checks/7", 200, { id: "7" });
       await expect(
@@ -346,7 +346,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `${refusal}checks.get (case 3): output doesn't match its recordings: it sent GET ${api}/checks/7 again`
+        `${refusal}"checks.get" (case 3): output doesn't match its recordings: it sent "GET ${api}/checks/7" again`
       );
     });
 
@@ -374,7 +374,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `items.list (case 3): paging never ends: its next "page-2" comes back`
+        `"items.list" (case 3): paging never ends: its next "page-2" comes back`
       );
       // Past the vendor's last recorded page it still answers a next.
       const endless: FixtureCall = {
@@ -398,7 +398,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `items.list (case 3): paging never ends: after the vendor's last recorded page it answers next "page-3"`
+        `"items.list" (case 3): paging never ends: after the vendor's last recorded page it answers next "page-3"`
       );
       // One page proves nothing of the cursor: a list that drops it passes.
       await expect(
@@ -408,7 +408,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `items.list (case 3): only one page is recorded: record it with arguments that list more than a page`
+        `"items.list" (case 3): only one page is recorded: record it with arguments that list more than a page`
       );
     });
 
@@ -430,7 +430,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        'items.get (case 3): errors map to the wrong kind: the vendor\'s 403 is recorded as throttled, and the call failed as "access_denied"'
+        '"items.get" (case 3): errors map to the wrong kind: the vendor\'s 403 is recorded as throttled, and the call failed as "access_denied"'
       );
       // An error case the vendor answered: the call succeeding is wrong too.
       const found = exchange("/items/8", 200, { id: "8" });
@@ -446,7 +446,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        "items.get (case 3): errors map to the wrong kind: the vendor's 200 is recorded as not_found, and the call succeeded"
+        `"items.get" (case 3): errors map to the wrong kind: the vendor's 200 is recorded as not_found, and the call succeeded`
       );
     });
   }
@@ -703,7 +703,7 @@ describe(
     });
 
     it("refuses a module that has the bundler read files rather than import them, from any file", async () => {
-      const [query, glob] = await Promise.all([
+      const [query, glob, address, env] = await Promise.all([
         bundled(
           loading("", {
             top: 'import own from "./connector.ts?raw";',
@@ -716,6 +716,18 @@ describe(
             title: "own",
           })
         ),
+        bundled(
+          loading("", {
+            top: 'const own = new URL("./connector.ts", import.meta.url).href;',
+            title: "own",
+          })
+        ),
+        bundled(
+          loading("", {
+            top: "const own = JSON.stringify(import.meta.env);",
+            title: "own",
+          })
+        ),
       ]);
       expect({
         query: query.includes(
@@ -724,7 +736,13 @@ describe(
         glob: glob.includes(
           "uses import.meta.glob: a connector imports modules by name, never files by a pattern."
         ),
-      }).toStrictEqual({ query: true, glob: true });
+        address: address.includes(
+          "uses import.meta.url: a connector imports modules by name, never a file by its address."
+        ),
+        env: env.includes(
+          "uses import.meta.env: a connector reads nothing of the build's environment."
+        ),
+      }).toStrictEqual({ query: true, glob: true, address: true, env: true });
     });
 
     it("refuses a declared connector whose bundle imports a module as it runs, as the connector target does", async () => {
@@ -1045,7 +1063,7 @@ export default {
 `
       );
       expect(built instanceof Error ? built.message : built).toBe(
-        "loading breaks the mirror rule:\nitems.get: Its manifest has it, but it declares no such tool."
+        'loading breaks the mirror rule:\nitems.get: "Its manifest has it, but it declares no such tool."'
       );
     });
 
@@ -1096,9 +1114,9 @@ export default {
           ),
       }).toStrictEqual({
         routes:
-          "loading breaks the mirror rule:\nitems.get: Its shapes declare the routes GET api.loading.test/v1/others/{id}, and its manifest GET api.loading.test/v1/items/{id}: a tool's shapes are of the routes connect lets it call.",
+          'loading breaks the mirror rule:\nitems.get: "Its shapes declare the routes GET api.loading.test/v1/others/{id}, and its manifest GET api.loading.test/v1/items/{id}: a tool\'s shapes are of the routes connect lets it call."',
         shapes:
-          "loading breaks the mirror rule:\nitems.get: Its shapes make other JSON Schemas than its manifest's contract: a tool's shapes are of the arguments and the answer it serves.",
+          "loading breaks the mirror rule:\nitems.get: \"Its shapes make other JSON Schemas than its manifest's contract: a tool's shapes are of the arguments and the answer it serves.\"",
         named: true,
       });
     });
@@ -1214,6 +1232,51 @@ export default {
       }).toStrictEqual({ far: true, own: true });
     });
 
+    it("builds a declared connector from its files of code alone, never a file of data", async () => {
+      // Valid JavaScript in a file whose name says it is data: built as
+      // code, it would be read into the module.
+      const { entry, built } = await builtAlone(
+        loading("", { top: 'import own from "./own.txt";', title: "own" }),
+        { files: { "own.txt": 'export default "own";\n' } }
+      );
+      expect({
+        refused: reason(built).startsWith(`${entry} doesn't build:`),
+        why: reason(built).includes('imports "./own.txt": a connector imports'),
+      }).toStrictEqual({ refused: true, why: true });
+    });
+
+    it("holds a folder named node_modules inside a connector's to the rule of its own files", async () => {
+      // Only the repo's installed packages, where they really are, import
+      // what they need; a folder of the connector's that is named so
+      // imports what its other files do.
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "planted-"));
+      folders.push(folder);
+      const planted = path.join(folder, "node_modules", "helper");
+      mkdirSync(planted, { recursive: true });
+      writeFileSync(
+        path.join(planted, "index.js"),
+        'import { z } from "zod";\nexport default typeof z;\n'
+      );
+      const entry = path.join(folder, "connector.ts");
+      writeFileSync(
+        entry,
+        loading("", {
+          top: 'import helper from "./node_modules/helper/index.js";',
+          title: "helper",
+        })
+      );
+      const read = await oldKitConnector(entry).then(
+        ({ manifest }) => `built: ${manifest.title}`,
+        reason
+      );
+      expect(
+        read.includes(
+          'imports "zod": a connector imports @grasp-os/sdk/connector or @grasp-os/sdk/connector/formats and its own files, nothing else.'
+        )
+      ).toBeTruthy();
+    });
+
     it("refuses an entry the old kit declares that doesn't answer what it declares", async () => {
       mkdirSync(scratch, { recursive: true });
       const folder = mkdtempSync(path.join(scratch, "kit-"));
@@ -1282,6 +1345,15 @@ export default {
 `
         ),
       ]);
+      // An import's specifier, through the `connector` target and the old
+      // kit's bundle.
+      const specifier = loading("", {
+        top: `import ${JSON.stringify(command)};`,
+      });
+      const [declaredImport, kitImport] = await Promise.all([
+        builtAlone(specifier),
+        bundled(specifier),
+      ]);
       expect({
         route: [
           reason(route.built).startsWith(
@@ -1295,7 +1367,24 @@ export default {
           reason(thrown.built).includes("::error::from the connector"),
           startsALine(inspect(thrown.built)),
         ],
-      }).toStrictEqual({ route: [true, false], thrown: [true, true, false] });
+        declaredImport: [
+          reason(declaredImport.built).includes(
+            `imports ${JSON.stringify(command)}: a connector imports`
+          ),
+          startsALine(inspect(declaredImport.built)),
+        ],
+        kitImport: [
+          kitImport.includes(
+            `imports ${JSON.stringify(command)}: a connector imports`
+          ),
+          startsALine(kitImport),
+        ],
+      }).toStrictEqual({
+        route: [true, false],
+        thrown: [true, true, false],
+        declaredImport: [true, false],
+        kitImport: [true, false],
+      });
     });
   }
 );

@@ -27,6 +27,7 @@ import {
   importRefusalOf,
   importsAsItRunsRefusal,
   isolateEntry,
+  quoted,
   sdkConnector,
   sdkEntries,
 } from "@grasp-os/compiler/connector";
@@ -192,9 +193,12 @@ const checkMirrorOf = async (
   const { tools, problems: unread } = mirrorToolsOf(declared, manifest);
   const problems = [...unread, ...checkMirror(tools, spec, names)];
   if (problems.length > 0) {
+    // Each problem quoted: it holds the connector's field names, its
+    // vendor's operation names (operations.json) and its spec's text. A
+    // tool's name is an action's, which no line break is part of.
     const lines = problems.map(
       (problem) =>
-        `${"tool" in problem ? problem.tool : problem.route}: ${problem.message}`
+        `${"tool" in problem ? problem.tool : quoted(problem.route)}: ${quoted(problem.message)}`
     );
     throw new Error(
       `${manifest.name} breaks the mirror rule:\n${lines.join("\n")}`
@@ -430,7 +434,7 @@ const reasonOf = (error: unknown): string => {
 };
 
 /**
- * The first `maxBytes` of `body` as text, and `â€¦` where it goes on: the
+ * The first `maxBytes` of `body` as text, and `…` where it goes on: the
  * body is cancelled once read that far.
  */
 const textUpTo = async (
@@ -453,7 +457,7 @@ const textUpTo = async (
         throw new TypeError("The answer isn't a byte stream");
       }
       if (bytes.byteLength > left) {
-        return `${text}${decoder.decode(bytes.subarray(0, left))}â€¦`;
+        return `${text}${decoder.decode(bytes.subarray(0, left))}…`;
       }
       left -= bytes.byteLength;
       text += decoder.decode(bytes, { stream: true });
@@ -532,7 +536,7 @@ const answeredBy = async (
     // `cause` either: Node prints an uncaught error's cause as it is.
     // oxlint-disable-next-line preserve-caught-error -- its text is in the message, quoted
     throw new Error(
-      `${entry} didn't load and answer what it is in an isolate that reaches nothing, so the build can't read its manifest: ${JSON.stringify(reasonOf(error))}`
+      `${entry} didn't load and answer what it is in an isolate that reaches nothing, so the build can't read its manifest: ${quoted(reasonOf(error))}`
     );
   }
 };
@@ -649,6 +653,9 @@ const ownFolderOf = (entry: string): string => {
     : path.dirname(entry);
 };
 
+/** The repo's installed packages. */
+const installedPackages = path.join(root, "../../node_modules");
+
 /** Whether `source` names a file by its path, relative or whole. */
 const isPath = (source: string): boolean =>
   source.startsWith("./") ||
@@ -672,12 +679,15 @@ export const importRefusal = (
   folder: string,
   source: string,
   id: string,
-  kitFiles: readonly string[] = realFilesOf(theOldKit.files)
+  kitFiles: readonly string[] = realFilesOf(theOldKit.files),
+  installed: string = realOf(installedPackages)
 ): string | undefined => {
   const importer = pathOf(id);
   if (
     !isWithin(folder, importer) ||
-    importer.split(path.sep).includes("node_modules") ||
+    // The repo's installed packages, where they really are: a folder named
+    // node_modules inside a connector's is its own files as any other.
+    isWithin(installed, importer) ||
     onOldKit(importer, kitFiles) ||
     sdkEntries.includes(source)
   ) {
@@ -694,7 +704,7 @@ export const importRefusal = (
     return undefined;
   }
   return file !== undefined && onOldKit(file, kitFiles)
-    ? `${importer} imports "${source}": only the old kit's own files import it, so a declared tool brings none of the runtime.`
+    ? `${quoted(importer)} imports ${quoted(source)}: only the old kit's own files import it, so a declared tool brings none of the runtime.`
     : importRefusalOf(importer, source);
 };
 
@@ -721,6 +731,25 @@ const codeExtensions = new Set([
 ]);
 
 /**
+ * What of `import.meta` an old-kit bundle refuses, and why: each has Vite
+ * read something of the build's into the module.
+ */
+const importMetaRefused = [
+  {
+    words: "import.meta.glob",
+    why: "a connector imports modules by name, never files by a pattern.",
+  },
+  {
+    words: "import.meta.url",
+    why: "a connector imports modules by name, never a file by its address.",
+  },
+  {
+    words: "import.meta.env",
+    why: "a connector reads nothing of the build's environment.",
+  },
+];
+
+/**
  * Refuses, while bundling a connector on the old kit whose own files are
  * in `ownFolder`, what `importRefusal` does, and every import, whoever
  * imports it, by where it really leads (`realOf`): only to a module of
@@ -735,11 +764,8 @@ const codeExtensions = new Set([
 const connectorImports = (ownFolder: string, kit: OldKit): Plugin => {
   const folder = realOf(ownFolder);
   const kitFiles = realFilesOf(kit.files);
-  const roots = [
-    folder,
-    ...platformPackages.map(realOf),
-    realOf(path.join(root, "../../node_modules")),
-  ];
+  const installed = realOf(installedPackages);
+  const roots = [folder, ...platformPackages.map(realOf), installed];
   return {
     name: "connector-imports",
     // Before Vite's own resolver and its plugins, which would resolve the
@@ -751,10 +777,16 @@ const connectorImports = (ownFolder: string, kit: OldKit): Plugin => {
       }
       if (source.includes("?")) {
         throw new Error(
-          `${pathOf(importer)} imports "${source}": a connector imports modules, never a file read by a query.`
+          `${quoted(pathOf(importer))} imports ${quoted(source)}: a connector imports modules, never a file read by a query.`
         );
       }
-      const refusal = importRefusal(folder, source, importer, kitFiles);
+      const refusal = importRefusal(
+        folder,
+        source,
+        importer,
+        kitFiles,
+        installed
+      );
       if (refusal !== undefined) {
         throw new Error(refusal);
       }
@@ -776,28 +808,36 @@ const connectorImports = (ownFolder: string, kit: OldKit): Plugin => {
         isPath(source);
       if (own && (!isWithin(folder, file) || onOldKit(file, kitFiles))) {
         throw new Error(
-          `${pathOf(importer)} imports "${source}", which is ${file}: a connector imports only its own files.`
+          `${quoted(pathOf(importer))} imports ${quoted(source)}, which is ${quoted(file)}: a connector imports only its own files.`
         );
       }
       if (!roots.some((each) => isWithin(each, file))) {
         throw new Error(
-          `${pathOf(importer)} imports "${source}", which is ${file}: a connector's bundle holds its own files, the platform's packages it is built with and installed packages, nothing else.`
+          `${quoted(pathOf(importer))} imports ${quoted(source)}, which is ${quoted(file)}: a connector's bundle holds its own files, the platform's packages it is built with and installed packages, nothing else.`
         );
       }
       if (!codeExtensions.has(path.extname(file))) {
         throw new Error(
-          `${pathOf(importer)} imports "${source}", which is ${file}: a connector imports modules of code, never a file of data.`
+          `${quoted(pathOf(importer))} imports ${quoted(source)}, which is ${quoted(file)}: a connector imports modules of code, never a file of data.`
         );
       }
       return resolved;
     },
-    // A first refusal, by the text: a glob whose pattern this misses is
-    // still read file by file through `resolveId` above, which refuses
-    // any file outside the roots.
+    // What has Vite read files or the build's env into a module, refused
+    // by the text: a first refusal. A glob it misses is still read file by
+    // file through `resolveId` above, which refuses any file outside the
+    // roots; and Vite reads a file for `new URL(…, import.meta.url)`, and
+    // fills `import.meta.env`, only where the code says so in these words.
+    // A virtual module (`\0`) is a plugin's, Vite's own preload helper
+    // among them, never a connector's file.
     transform(code, id) {
-      if (code.includes("import.meta.glob")) {
+      if (id.startsWith("\0")) {
+        return null;
+      }
+      const used = importMetaRefused.find(({ words }) => code.includes(words));
+      if (used !== undefined) {
         throw new Error(
-          `${pathOf(id)} uses import.meta.glob: a connector imports modules by name, never files by a pattern.`
+          `${quoted(pathOf(id))} uses ${used.words}: ${used.why}`
         );
       }
       return null;
@@ -851,7 +891,7 @@ const oldKitBundle = async (entry: string, kit: OldKit): Promise<string> => {
         target: "es2022",
         modulePreload: false,
         copyPublicDir: false,
-        // A file named by `new URL(â€¦, import.meta.url)` is never read
+        // A file named by `new URL(…, import.meta.url)` is never read
         // into the module.
         assetsInlineLimit: 0,
         rolldownOptions: {
@@ -886,7 +926,9 @@ const ownFiles = (entry: string): ConnectorFiles => {
       const at = path.join(folder, ...file.split("/"));
       // Where it really is: a link inside the folder may lead out of it.
       const where = existsSync(at) ? realOf(at) : undefined;
+      // Code alone, as the old kit's bundle holds it: never a file of data.
       return where !== undefined &&
+        codeExtensions.has(path.extname(where)) &&
         isWithin(real, where) &&
         statSync(where).isFile()
         ? readFileSync(where, "utf-8")
