@@ -8,7 +8,8 @@ import type { WriteSamples } from "./page-picture.ts";
 // picture (`AppPreviewApi.capture`, null when there is none to take) and
 // takes it in the background: once idle, one at a time (the latest asked
 // for meanwhile runs next), once per version in this tab, only while the
-// tab shows and never when saving data.
+// tab shows and never when saving data. Leaving the workspace drops a
+// picture not started yet; one started finishes within its deadline.
 
 /** How long a browser without idle callbacks (Safari) waits instead. */
 const idleFallbackMs = 3000;
@@ -31,12 +32,18 @@ const takeLoaded: TakePicture = async (capture, write, signal) => {
   return await takePicture(capture, write, signal);
 };
 
-const whenIdle = (run: () => void): void => {
+/** Runs `run` once the browser is idle; what it returns stops the wait. */
+const whenIdle = (run: () => void): (() => void) => {
   if (typeof window.requestIdleCallback === "function") {
-    window.requestIdleCallback(run);
-    return;
+    const idle = window.requestIdleCallback(run);
+    return () => {
+      window.cancelIdleCallback(idle);
+    };
   }
-  setTimeout(run, idleFallbackMs);
+  const timer = setTimeout(run, idleFallbackMs);
+  return () => {
+    clearTimeout(timer);
+  };
 };
 
 const savesData = (): boolean => {
@@ -61,6 +68,9 @@ interface Asked {
 }
 
 let taking = false;
+
+/** The picture waiting for the browser to be idle, and how to stop the wait. */
+let idling: { readonly picture: Asked; readonly stop: () => void } | undefined;
 
 /** The latest picture asked for while another was being taken: run next. */
 let waiting: Asked | undefined;
@@ -130,38 +140,71 @@ const withinDeadline = async (picture: Asked): Promise<void> => {
   }
 };
 
+/** Done with one picture: the one waiting, if it may be taken. */
+const nextToTake = (): Asked | undefined => {
+  taking = false;
+  const next = waiting;
+  waiting = undefined;
+  return next !== undefined && mayTake() && !asked.has(keyOf(next))
+    ? next
+    : undefined;
+};
+
 /** Takes `picture` once the browser is idle, then the one waiting. */
 const run = (picture: Asked): void => {
   taking = true;
-  whenIdle(() => {
+  const stop = whenIdle(() => {
+    idling = undefined;
     void (async () => {
       if (mayTake() && !asked.has(keyOf(picture))) {
         asked.add(keyOf(picture));
         await withinDeadline(picture);
       }
-      taking = false;
-      const next = waiting;
-      waiting = undefined;
-      if (next !== undefined && mayTake() && !asked.has(keyOf(next))) {
+      const next = nextToTake();
+      if (next !== undefined) {
         run(next);
       }
     })();
   });
+  idling = { picture, stop };
 };
 
+/** Leaves a picture: dropped while it waits its turn or for the browser to be idle. */
+const left = (picture: Asked): void => {
+  if (waiting === picture) {
+    waiting = undefined;
+    return;
+  }
+  if (idling?.picture !== picture) {
+    return;
+  }
+  idling.stop();
+  idling = undefined;
+  const next = nextToTake();
+  if (next !== undefined) {
+    run(next);
+  }
+};
+
+/**
+ * Asks for `app`'s card picture of `version`; call what it returns when
+ * the workspace goes away, to drop the picture if it hasn't started.
+ */
 export const takeCardPicture = (
   core: Core,
   app: string,
   version: number,
   take: TakePicture = takeLoaded
-): void => {
+): (() => void) => {
   const picture: Asked = { core, app, version, take };
-  if (asked.has(keyOf(picture)) || !mayTake()) {
-    return;
+  if (!asked.has(keyOf(picture)) && mayTake()) {
+    if (taking) {
+      waiting = picture;
+    } else {
+      run(picture);
+    }
   }
-  if (taking) {
-    waiting = picture;
-    return;
-  }
-  run(picture);
+  return () => {
+    left(picture);
+  };
 };
