@@ -86,7 +86,9 @@ import { settlesSubmission } from "./refusals.ts";
 //   once with `resetOnSuccess`, and the next submit is a new submission.
 //   Its failure takes the change back (the client drops the update), puts
 //   back what was typed unless the person typed anew since, sends the
-//   fields again on the next submit, and shows why, as any failure shows.
+//   fields again on the next submit, and shows why: beside the fields
+//   only while they hold what it sent. `onSuccess` still waits for the
+//   save to land, as a form gone by then could show no failure.
 
 /**
  * Whether a resend that failed with `error` may not have run (a sign-out,
@@ -164,6 +166,17 @@ const asFormError = (error: unknown): GraspError =>
           : undefined
       );
 
+/** The values `defaultValues` starts a form with: its own, or its function's. */
+const startValues = (
+  defaultValues: FormOptionsInput["defaultValues"]
+): Record<string, unknown> => {
+  const values: unknown =
+    typeof defaultValues === "function"
+      ? Reflect.apply(defaultValues, undefined, [])
+      : defaultValues;
+  return isPlainObject(values) ? values : {};
+};
+
 /** A structured error's code, message and category, as a form shows them. */
 const failureOf = (error: GraspError): FormFailure => ({
   code: error.code,
@@ -227,8 +240,11 @@ export class FormBinding {
   #checked:
     | { readonly values: Record<string, unknown>; readonly checked: Checked }
     | undefined;
-  /** The values TanStack starts from: never changed after. */
-  readonly initialValues: Record<string, unknown>;
+  /**
+   * The values the form starts from, and starts over from (`#startOver`):
+   * a `defaultValues` function's, asked anew each time.
+   */
+  initialValues: Record<string, unknown>;
 
   /**
    * Tells the session client whether this form holds unsaved edits or a
@@ -436,13 +452,22 @@ export class FormBinding {
     }
     this.#savedValues = undefined;
     this.#cancelUploads();
-    this.#formOf().reset(this.initialValues, { keepDefaultValues: true });
+    this.#startOver();
     this.#set({
       attempted: false,
       failure: undefined,
       fieldIssues: {},
       applicationError: undefined,
     });
+  }
+
+  /**
+   * Puts the fields back to where the form starts: a `defaultValues`
+   * function's values anew (an add form's fresh `newId` for each entry).
+   */
+  #startOver(): void {
+    this.initialValues = startValues(this.#options.defaultValues);
+    this.#formOf().reset(this.initialValues, { keepDefaultValues: true });
   }
 
   /** See `GraspForm.discard`. */
@@ -624,9 +649,10 @@ export class FormBinding {
 
   /**
    * Sends `submission` with the form's optimistic update, taken as done
-   * as it goes (see the header): the values saved, or the form reset,
-   * before it is sent; on its failure, what was typed back, unless the
-   * person typed anew since, and the failure shown.
+   * as it goes (see the header). What the record holds as far as the form
+   * knows (`#lastSent`, `#savedValues`) moves only once a save lands, so
+   * a submit made while another is in flight sends that one's fields too,
+   * and a failure leaves them to be sent again.
    */
   async #submitInstantly(
     submission: Submission,
@@ -634,14 +660,10 @@ export class FormBinding {
   ): Promise<unknown> {
     const form = this.#formOf();
     const typed = form.state.values;
-    const saved = this.#savedValues;
-    const sent = this.#lastSent;
     const reset = this.#options.resetOnSuccess === true;
-    this.#savedValues = reset ? undefined : typed;
-    this.#lastSent = this.#savedValues;
     this.#unsettled += 1;
     if (reset) {
-      form.reset(this.initialValues, { keepDefaultValues: true });
+      this.#startOver();
     }
     this.#set({
       attempted: false,
@@ -654,21 +676,30 @@ export class FormBinding {
       result = await this.#send(submission);
     } catch (error) {
       this.#unsettled -= 1;
-      if (reset && same(form.state.values, this.initialValues)) {
+      // Whether the fields hold what it sent again, put back into a form
+      // the person hasn't typed in since, or never changed after.
+      const held = same(form.state.values, reset ? this.initialValues : typed);
+      if (reset && held) {
         form.reset(typed, { keepDefaultValues: true });
       }
-      // Not saved: the next submit sends these fields again.
-      this.#savedValues = saved;
-      this.#lastSent = sent;
-      // Another submission's outcome is unknown, which the form shows
-      // and waits on: this one's change went back, and only that one is said.
-      if (this.#uncertain !== undefined) {
-        this.#tellGuard();
-        throw asFormError(error);
+      const unknown =
+        error instanceof GraspError && error.category === "uncertain";
+      if (this.#uncertain === undefined && (held || unknown)) {
+        throw this.#failed(error, submission);
       }
-      throw this.#failed(error, submission);
+      // Said for the form alone, never beside what the person typed
+      // since; while another's outcome is unknown, the form shows that.
+      const failed = asFormError(error);
+      if (this.#uncertain === undefined) {
+        this.#set({ failure: failureOf(failed) });
+      }
+      this.#tellGuard();
+      throw failed;
     }
     this.#unsettled -= 1;
+    // Saves land in the order sent: the last one in is what the record holds.
+    this.#savedValues = reset ? undefined : typed;
+    this.#lastSent = this.#savedValues;
     this.#tellGuard();
     void this.#notify(result, started);
     return result;
@@ -769,7 +800,7 @@ export class FormBinding {
     this.#lastSent = this.#savedValues;
     this.#set({ phase: "idle", attempted: false });
     if (this.#options.resetOnSuccess === true) {
-      this.#formOf().reset(this.initialValues, { keepDefaultValues: true });
+      this.#startOver();
       this.#tellGuard();
     }
     void this.#notify(result, this.#started);
@@ -823,7 +854,7 @@ export const bindForm = (
 ): FormBinding =>
   new FormBinding(
     targetOf(client, target),
-    isPlainObject(options.defaultValues) ? options.defaultValues : {},
+    startValues(options.defaultValues),
     options,
     (holder, guarded) => {
       client.guardLeave(holder, guarded);

@@ -1828,7 +1828,7 @@ interface GraspForm<Values, Result> {
 
 interface FunctionFormOptions<Reference> {
 
-  readonly defaultValues: FunctionArgs<Reference>;
+  readonly defaultValues: FunctionArgs<Reference> | (() => FunctionArgs<Reference>);
 
   readonly onSuccess?: (result: FunctionReturn<Reference>) => void | Promise<void>;
 
@@ -3179,7 +3179,7 @@ export type { AccessMode, AiClient, AiPermission, AnyFunctionReference, AnyPermi
 
 ```ts
 import { _ as UploadOptions, a as MutationReference, b as GraspError, c as StreamOptions, d as OpenLinkOptions, f as OptimisticLocalStore, g as FileView, h as DownloadOptions, i as MutationOptions, l as StreamReference, m as DeleteOptions, n as CallArguments, o as QueryOptions, p as OptimisticUpdate, r as GraspClient, t as ActionReference, u as SubmitOptions, v as Declaring, y as FileRef } from "../../runtime/src/app/client-core.shared.js";
-import { c as ProgressOf, d as Streaming, h as FilesReference, i as FunctionArgs, n as ErrorCategory, s as FunctionReturn } from "../../runtime/src/app/query-reads.shared.js";
+import { c as ProgressOf, d as Streaming, h as FilesReference, i as FunctionArgs, n as ErrorCategory, s as FunctionReturn, y as Id } from "../../runtime/src/app/query-reads.shared.js";
 import { a as FunctionFormOptions, c as SchemaFormOptions, i as FormStatus, l as SubmitPhase, n as DecisionFormOptions, o as GraspForm, r as FormFailure, s as MutationFormOptions, t as DecisionAnswer, u as TextFieldName } from "../../runtime/src/app/form-types.shared.js";
 import { g as WorkflowEventReference, h as EventDataOf, i as DecisionValueOf, m as WorkflowWait, o as AppErrorPayload, s as RunHandle, t as AnyWorkflowDecisionReference } from "../../runtime/src/app/workflow-decisions.shared.js";
 import { a as useQuery, i as usePaginatedQuery, n as PaginatedArgsOf, o as useRetryFailed, r as QueryArgsOrSkip, s as PaginatedQueryView, t as PageItemOf } from "../../runtime/src/app/react/queries.shared.js";
@@ -3227,6 +3227,8 @@ interface UseForm {
 }
 
 export declare const useForm: UseForm;
+
+export declare const newId: <TableName extends string>(table: TableName) => Id<TableName>;
 
 export declare const useUser: () => User | undefined;
 

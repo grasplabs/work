@@ -247,8 +247,12 @@ test("an accrual added through the form shows in the list and the total as it is
   await expect.poll(() => held).toBe(1);
 
   // Core hasn't had it yet: the entry and the total show all the same,
-  // the form is empty again and usable, and nothing says it is saving.
+  // the form is empty again and usable, nothing says it is saving, and
+  // the new entry is a whole row, its own Delete usable.
   await expect(entries.first()).toContainText("Legal advice, December");
+  await expect(
+    card.getByRole("button", { name: "Delete Legal advice, December" })
+  ).toBeEnabled();
   await expect(entries).toHaveCount(3);
   await expect(card).toContainText("€6,312.50");
   await expect(card.getByLabel("Description")).toHaveValue("");
@@ -260,7 +264,14 @@ test("an accrual added through the form shows in the list and the total as it is
     contentType: "image/png",
   });
 
+  const answered = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/app-functions/") &&
+      (response.request().postData() ?? "").includes("accruals.add")
+  );
   resolve(null);
+  const response = await answered;
+  expect(response.ok()).toBeTruthy();
   await expect(entries).toHaveCount(3);
   await expect(card).toContainText("€6,312.50");
   await expect(entries.first()).toContainText("Legal advice, December");

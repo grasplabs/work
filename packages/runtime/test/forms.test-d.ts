@@ -63,6 +63,13 @@ export const useChecks = (): void => {
       expectTypeOf(localStore.getQuery(api.notes.titles)).not.toBeAny();
     },
   });
+  // Defaults asked anew each time the form starts over: a new record's ID.
+  void useForm(api.notes.create, {
+    defaultValues: () => ({ title: "", body: "" }),
+    resetOnSuccess: true,
+  });
+  // @ts-expect-error -- a function's defaults are the input too
+  void useForm(api.notes.create, { defaultValues: () => ({ title: 1 }) });
   // @ts-expect-error -- an action's form takes no optimistic update
   void useForm(api.notes.tally, {
     defaultValues: {},

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { identifierSchema } from "./ids.ts";
+import { recordIdPattern } from "./record-ids.ts";
 import {
   cursorMaxLength,
   filterMaxNodes,
@@ -291,6 +292,12 @@ export const writeRequestSchema = z.discriminatedUnion("kind", [
     kind: z.literal("insert"),
     table: nameSchema,
     fields: writeFieldsSchema,
+    /**
+     * The ID the caller made for the new record (`newId`), so a page can
+     * show and act on it before the mutation answers: shaped as core's
+     * own, and refused by the store when a record holds it already.
+     */
+    id: z.string().regex(recordIdPattern).optional(),
   }),
   z.strictObject({
     kind: z.literal("patch"),

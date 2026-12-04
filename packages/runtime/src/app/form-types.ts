@@ -105,8 +105,14 @@ export interface GraspForm<Values, Result> {
 
 /** A function-bound form's options. */
 export interface FunctionFormOptions<Reference> {
-  /** The editable input, as the function takes it. */
-  readonly defaultValues: FunctionArgs<Reference>;
+  /**
+   * The editable input, as the function takes it; or a function that
+   * gives it, asked again each time the form starts over (`reset`,
+   * `resetOnSuccess`): an add form's own `newId` for each new record.
+   */
+  readonly defaultValues:
+    | FunctionArgs<Reference>
+    | (() => FunctionArgs<Reference>);
   /** After a confirmed outcome, with the function's declared result. */
   readonly onSuccess?: (
     result: FunctionReturn<Reference>
@@ -128,7 +134,9 @@ export interface MutationFormOptions<
    * form takes its submission as done: it neither locks nor shows it is
    * saving, it resets at once (`resetOnSuccess`), and the next submit is
    * a new submission, sent after this one. If it fails, the change goes
-   * back, what was typed comes back, and the form shows why.
+   * back, what was typed comes back, and the form shows why. `onSuccess`
+   * still runs once the save lands: a form that closes or moves on once
+   * saved takes no update, so a failure has a form to show in.
    */
   readonly optimisticUpdate?: OptimisticUpdate<FunctionArgs<Reference>>;
 }

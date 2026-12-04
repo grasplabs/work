@@ -47,24 +47,7 @@ const Task = () => {
         <h1 className="text-2xl font-semibold tracking-tight">{task.title}</h1>
         <Button
           disabled={task.done}
-          onClick={async () =>
-            await complete(
-              { id: task._id },
-              {
-                // Shown done at once (see "Showing a change at once").
-                optimisticUpdate: (localStore, { id }) => {
-                  const shown = localStore.getQuery(api.details.get, { id });
-                  if (shown) {
-                    localStore.setQuery(
-                      api.details.get,
-                      { id },
-                      { ...shown, done: true }
-                    );
-                  }
-                },
-              }
-            )
-          }
+          onClick={async () => await complete({ id: task._id })}
         >
           Complete
         </Button>
@@ -100,11 +83,9 @@ Pass `"skip"` instead of the arguments to read nothing yet. A query that fails t
 
 ### Showing a change at once
 
-Every add, edit and delete a Page makes shows its result at once: pass `optimisticUpdate` with the mutation's call, or to `useForm`. It changes what the Page's queries show right away, and Grasp's own result takes its place as soon as it includes the change, which puts a wrong guess right. Without one, the person waits for Grasp after every click.
+Every add, edit and delete a Page makes shows its result at once: pass `optimisticUpdate` with the mutation's call, or to `useForm`. It changes what the Page's queries show right away; Grasp's own result replaces it once it includes the change, and a failure takes it back. Leave it out only where the Page can't tell the result (a value the server assigns that the Page shows), and from a form that closes or moves on once saved, such as a dialog's: it waits for Grasp's answer, its button showing it saves. Actions take none.
 
-Leave it out only where the Page can't tell what the change will show: a value the server assigns that the Page shows and can't guess (the next invoice number), or a write whose effect on what the Page shows it can't work out (it changes records the Page doesn't load). Actions take none.
-
-Here one query answers the tasks and how many are done, and the Page adds, completes and deletes tasks, each shown at once:
+A new record gets its ID on the Page, from `newId`, so it is a whole record at once: the Page shows it under that ID, and a change to it made before Grasp answers is sent after the add. Here one query answers the tasks and how many are done:
 
 ```ts server/board.ts
 import { v } from "@grasp-os/sdk";
@@ -122,6 +103,13 @@ export const overview = query({
   },
 });
 
+export const add = mutation({
+  args: { id: v.id("tasks"), title: v.string().trim().min(1).max(200) },
+  returns: v.id("tasks"),
+  handler: async (ctx, { id, title }) =>
+    await ctx.db.insert("tasks", { title }, { id }),
+});
+
 export const remove = mutation({
   args: { id: v.id("tasks") },
   returns: v.null(),
@@ -133,7 +121,7 @@ export const remove = mutation({
 ```
 
 ```tsx src/routes/board.tsx
-import { useForm, useMutation, useQuery } from "@grasp-os/sdk/react";
+import { newId, useForm, useMutation, useQuery } from "@grasp-os/sdk/react";
 import type { OptimisticLocalStore } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import {
@@ -143,14 +131,10 @@ import {
   TextField,
 } from "@grasp-os/app-kit/form";
 import { api } from "@server/_generated/api";
-import type { Doc, Id } from "@server/_generated/dataModel";
+import type { Doc } from "@server/_generated/dataModel";
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
 
-/**
- * Shows the board's tasks as `change` makes them, with the count of those
- * done worked out again from them, as the server works it out.
- */
+/** Shows the tasks as `change` makes them, the count worked out again from them. */
 const showTasks = (
   localStore: OptimisticLocalStore,
   change: (tasks: Doc<"tasks">[]) => Doc<"tasks">[]
@@ -158,30 +142,22 @@ const showTasks = (
   const board = localStore.getQuery(api.board.overview);
   if (board !== undefined) {
     const tasks = change(board.tasks);
-    localStore.setQuery(
-      api.board.overview,
-      {},
-      {
-        tasks,
-        done: tasks.filter((task) => task.done).length,
-      }
-    );
+    const done = tasks.filter((task) => task.done).length;
+    localStore.setQuery(api.board.overview, {}, { tasks, done });
   }
 };
 
 const Board = () => {
   const board = useQuery(api.board.overview);
-  const complete = useMutation(api.tasks.complete);
   const remove = useMutation(api.board.remove);
-  const [failure, setFailure] = useState<string>();
-  const form = useForm(api.tasks.add, {
-    defaultValues: { title: "" },
+  const form = useForm(api.board.add, {
+    // A function: each entry gets a new ID as the form clears.
+    defaultValues: () => ({ id: newId("tasks"), title: "" }),
     resetOnSuccess: true,
-    // Add: a new task on top, where the query puts it, newest first.
-    optimisticUpdate: (localStore, { title }) =>
+    optimisticUpdate: (localStore, { id, title }) =>
       showTasks(localStore, (tasks) => [
         {
-          _id: crypto.randomUUID() as Id<"tasks">,
+          _id: id,
           _ownerId: "",
           _createdAt: Date.now(),
           _updatedAt: Date.now(),
@@ -191,72 +167,35 @@ const Board = () => {
         ...tasks,
       ]),
   });
-  /** Waits for `saved`, and says why if it failed: its change went back. */
-  const report = async (saved: Promise<unknown>) => {
-    setFailure(undefined);
-    try {
-      await saved;
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : "That didn't save.");
-    }
-  };
   return (
-    <main className="flex flex-col gap-6 p-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Board</h1>
+    <main className="flex flex-col gap-4 p-6">
       <p>{board && `${board.done} of ${board.tasks.length} done`}</p>
       <Form form={form}>
         <TextField form={form} label="Task" name="title" />
         <FormError form={form} />
         <SubmitButton form={form}>Add</SubmitButton>
       </Form>
-      {failure && <p className="text-destructive text-sm">{failure}</p>}
-      <ul className="flex flex-col gap-2">
-        {board?.tasks.map((task) => (
-          <li className="flex items-center gap-2" key={task._id}>
-            <span className="flex-1">{task.title}</span>
-            <Button
-              disabled={task.done}
-              onClick={() =>
-                report(
-                  complete(
-                    { id: task._id },
-                    {
-                      // Edit: the field changed where the task is.
-                      optimisticUpdate: (localStore, { id }) =>
-                        showTasks(localStore, (tasks) =>
-                          tasks.map((each) =>
-                            each._id === id ? { ...each, done: true } : each
-                          )
-                        ),
-                    }
-                  )
-                )
-              }
-            >
-              Done
-            </Button>
-            <Button
-              onClick={() =>
-                report(
-                  remove(
-                    { id: task._id },
-                    {
-                      // Delete: the task taken out.
-                      optimisticUpdate: (localStore, { id }) =>
-                        showTasks(localStore, (tasks) =>
-                          tasks.filter((each) => each._id !== id)
-                        ),
-                    }
-                  )
-                )
-              }
-              variant="outline"
-            >
-              Delete
-            </Button>
-          </li>
-        ))}
-      </ul>
+      {board?.tasks.map((task) => (
+        <div className="flex items-center gap-2" key={task._id}>
+          <span className="flex-1">{task.title}</span>
+          <Button
+            onClick={async () =>
+              await remove(
+                { id: task._id },
+                {
+                  optimisticUpdate: (localStore, { id }) =>
+                    showTasks(localStore, (tasks) =>
+                      tasks.filter((each) => each._id !== id)
+                    ),
+                }
+              )
+            }
+            variant="outline"
+          >
+            Delete
+          </Button>
+        </div>
+      ))}
     </main>
   );
 };
@@ -264,11 +203,10 @@ const Board = () => {
 export const Route = createFileRoute("/board")({ component: Board });
 ```
 
-- **Read what you change from `localStore`, each time the update runs**, never from what the Page showed when it called: the update runs again over newer results. `getQuery` reads a query's result as the Page shows it now and `setQuery` shows another; `getAllQueries` gives every result of one query whatever its arguments, a `usePaginatedQuery` list's pages among them. Only queries the Page shows change, and only on this Page. Return new values rather than change the one you read.
-- **Add**: the new row needs an `_id` until the server's row takes its place: any unique text (`crypto.randomUUID()`), with its fields from the arguments and the rest as the Page can guess them. Put it where the query would: on top of a list newest first, in its place in one sorted by a field, in the first page of a paginated list, and only in results whose arguments it matches (a new open task in `{ done: false }`, never in `{ done: true }`).
-- **Edit**: change the field in every result that holds the row. **Delete**: take the row out of each.
-- **Totals**: when one query answers a list and totals worked out from it (a sum, a count), change both in the same `setQuery`, working the totals out again from the rows the update now holds, as the server does. A total over more than the Page loads moves by what the row adds or takes away.
-- **With an update, the change is done as far as the person can see**: the control stays enabled, a form clears at once (`resetOnSuccess`) and takes the next entry, and nothing shows a loader or spinner while it saves. A Page's mutations with an update are sent in the order made, each once the one before has answered, so the last change is the one kept. If one fails, its change goes back and the Page shows the App's message: a form shows it itself, with what was typed back in its fields, and a call rejects with it for the Page to show. `DataTable` does the same for a cell whose `edit` passes an update.
+- **Read what you change from `localStore` each time the update runs**: it runs again over newer results. `getQuery` reads a result as the Page shows it, `setQuery` shows another, and `getAllQueries` gives one query's results for every argument (a `usePaginatedQuery` list's pages). Only queries the Page shows change. Return new values; never change what you read.
+- **Add** the record under its `newId` where the query would put it: on top of a list newest first, in the first page of a paginated one, and only in results whose arguments it matches. **Edit**: change the field in each result that holds the record. **Delete**: take it out of each.
+- **Totals**: when one query answers a list and totals worked out from it, change both in the same `setQuery`, working them out again from the rows the update holds. A total over more rows than the Page loads moves by the row's amount.
+- **With an update** the control the person used stays enabled, a form clears at once (`resetOnSuccess`), and nothing shows a spinner. A Page's mutations with an update are sent in the order made. If one fails, its change goes back and the App's message shows: a form shows it, with what was typed back in its fields; a call rejects with it. `DataTable` does the same for a cell whose `edit` passes an update.
 
 ## Moving between Pages
 

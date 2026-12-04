@@ -113,44 +113,24 @@ import { createFileRoute } from "@tanstack/react-router";
 
 const Tasks = () => {
   const tasks = useQuery(api.tasks.list, { done: false });
-  const complete = useMutation(api.tasks.complete);
-  if (tasks === undefined) {
-    return <Spinner className="m-6" />;
-  }
+  const add = useMutation(api.tasks.add);
   return (
     <main className="flex flex-col gap-6 p-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Tasks</h1>
-      <ul className="flex flex-col gap-2">
-        {tasks.map((task) => (
-          <li className="flex items-center gap-2" key={task._id}>
-            <span className="flex-1">{task.title}</span>
-            <Button
-              onClick={async () =>
-                await complete(
-                  { id: task._id },
-                  {
-                    // Gone from the open tasks at once: see the Pages guide.
-                    optimisticUpdate: (localStore, { id }) => {
-                      const open = localStore.getQuery(api.tasks.list, {
-                        done: false,
-                      });
-                      if (open !== undefined) {
-                        localStore.setQuery(
-                          api.tasks.list,
-                          { done: false },
-                          open.filter((each) => each._id !== id)
-                        );
-                      }
-                    },
-                  }
-                )
-              }
-            >
-              Done
-            </Button>
-          </li>
-        ))}
-      </ul>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Tasks</h1>
+        <Button onClick={async () => await add({ title: "A new task" })}>
+          Add a task
+        </Button>
+      </header>
+      {tasks === undefined ? (
+        <Spinner />
+      ) : (
+        <ul>
+          {tasks.map((task) => (
+            <li key={task._id}>{task.title}</li>
+          ))}
+        </ul>
+      )}
     </main>
   );
 };

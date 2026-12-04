@@ -296,7 +296,7 @@ export type WriteFields = Record<string, unknown>;
 
 /** One write a mutation stages through `ctx.db`. */
 export type WriteRequest =
-  | { kind: "insert"; table: string; fields: WriteFields }
+  | { kind: "insert"; table: string; fields: WriteFields; id?: string }
   | {
       kind: "patch";
       table: string;

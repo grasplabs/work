@@ -526,6 +526,79 @@ describe("a form editing a record", () => {
     });
   });
 
+  it("sends a save made while another is in flight with that one's fields too, so either may fail", async () => {
+    const answers: ((answer: Answer) => void)[] = [];
+    const { client, sent, guards } = host(async () => {
+      const { promise, resolve } = Promise.withResolvers<Answer>();
+      answers.push(resolve);
+      return await promise;
+    });
+    const { binding, form } = formOf(client, api.notes.update, {
+      defaultValues: { id: record._id, title: record.title, body: record.body },
+      optimisticUpdate: () => {
+        // What the page shows is the kit's test; this is what is sent.
+      },
+    });
+    binding.setMounted(true);
+    form.setFieldValue("title", "Edited");
+    binding.fieldChanged("title");
+    const first = settle(binding.submit());
+    await turns();
+    form.setFieldValue("body", "More notes");
+    binding.fieldChanged("body");
+    const second = binding.submit();
+    await turns();
+    answers.shift()?.({ failed: "note.locked" });
+    await first;
+    await turns();
+    answers.shift()?.({ value: record });
+    await second;
+    expect({
+      sent: sent.map(({ input }) => input),
+      guarded: guards.at(-1),
+    }).toStrictEqual({
+      sent: [
+        { id: record._id, title: "Edited" },
+        { id: record._id, title: "Edited", body: "More notes" },
+      ],
+      // The second landed with everything typed: nothing left unsaved.
+      guarded: false,
+    });
+  });
+
+  it("says a failure for the form alone once the person typed anew, never beside the new typing", async () => {
+    const { promise: answered, resolve } = Promise.withResolvers<Answer>();
+    const { client } = host(async () => await answered);
+    const { binding, form } = formOf(client, api.notes.create, {
+      defaultValues: { title: "", body: "" },
+      resetOnSuccess: true,
+      optimisticUpdate: () => {
+        // What the page shows is the kit's test; this is what it says.
+      },
+    });
+    form.setFieldValue("body", "Far too long");
+    form.setFieldValue("title", "First");
+    const saving = settle(binding.submit());
+    await turns();
+    form.setFieldValue("title", "Second");
+    resolve({
+      failed: "contract.invalid_args",
+      category: "contract",
+      details: { issues: [{ message: "Too long.", path: ["body"] }] },
+    });
+    await saving;
+    expect({
+      status: binding.status(),
+      title: form.state.values.title,
+    }).toMatchObject({
+      status: {
+        fieldIssues: {},
+        failure: { code: "contract.invalid_args" },
+      },
+      title: "Second",
+    });
+  });
+
   it("is confirmed by the host while a save shown at once is in flight, and no longer once it is in", async () => {
     const { promise: answered, resolve } = Promise.withResolvers<null>();
     const { client, guards } = host(async () => {

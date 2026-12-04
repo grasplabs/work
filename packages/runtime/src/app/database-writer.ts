@@ -50,11 +50,15 @@ export interface DatabaseWriter<
 > extends DatabaseReader<Tables> {
   /**
    * Stages a new record of `table`, its defaults filled in, and answers
-   * its ID, which the host mints. The caller owns it.
+   * its ID: `options.id` when the caller made one (a page's `newId`, so
+   * it can show and act on the record before the mutation answers), or
+   * one the host mints. An ID a record holds already fails the commit
+   * (`data.conflict`). The caller owns it.
    */
   readonly insert: <TableName extends keyof Tables & string>(
     table: TableName,
-    fields: ObjectInput<Tables[TableName]["fields"]>
+    fields: ObjectInput<Tables[TableName]["fields"]>,
+    options?: { readonly id?: Id<NoInfer<TableName>> }
   ) => Promise<Id<TableName>>;
   /**
    * Stages setting some fields of record `id`, leaving the others as they
@@ -133,6 +137,20 @@ const idOf = (id: unknown): string =>
     ? id
     : refuse("query.invalid_terminal", "A write names a record ID.");
 
+/** The ID `insert`'s options give the new record, if any; refused unless valid. */
+const insertIdOf = (options: unknown): { id?: string } => {
+  if (options === undefined) {
+    return {};
+  }
+  if (!hasOnly(options, ["id"])) {
+    return refuse(
+      "query.invalid_terminal",
+      "`insert` takes `{ id }` as its options, or none."
+    );
+  }
+  return options.id === undefined ? {} : { id: idOf(options.id) };
+};
+
 /**
  * `ctx.db` for a mutation over `schema`'s tables: reads run by `read`,
  * writes staged by `write`. The host builds one per invocation.
@@ -150,11 +168,12 @@ export const databaseWriter = <Tables extends AnyTables>(
       : refuse("query.unknown_table", "The schema has no such table.");
   const writer = {
     ...reader,
-    insert: async (table: unknown, fields: unknown) =>
+    insert: async (table: unknown, fields: unknown, options?: unknown) =>
       await write({
         kind: "insert",
         table: tableOf(table),
         fields: fieldsOf(fields),
+        ...insertIdOf(options),
       }),
     patch: async (
       table: unknown,

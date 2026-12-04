@@ -1877,9 +1877,11 @@ const buildDeclaration = `/**
  *   files permission declaring \`upload\`, \`permissions.files\` from \`@server/_generated/api\`; the form doesn't submit while it
  *   uploads). Wrap the fields in \`Form\`, with \`FormError\` and
  *   \`SubmitButton\`: a page's frame submits no \`<form>\` itself.
- * - Every add, edit and delete a page makes shows at once: pass
- *   \`optimisticUpdate\` on the mutation's call, in \`useForm\`'s options
- *   and in a data table's \`edit\`, as the Pages guide shows.
+ * - Every add, edit and delete a page makes shows at once unless the page
+ *   can't tell the result: pass \`optimisticUpdate\` on the mutation's
+ *   call, in \`useForm\`'s options and in a data table's \`edit\`, and add
+ *   a record under an ID the page made with \`newId\`, as the Pages guide
+ *   shows.
  * - The data table's and the fields' own words follow the page's language
  *   (English, German, Dutch, Spanish, French); pass \`text\` to say them
  *   otherwise.

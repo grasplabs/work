@@ -5,6 +5,7 @@
 
 export {
   GraspError,
+  newId,
   useAction,
   useClient,
   useFile,
