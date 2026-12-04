@@ -32,10 +32,6 @@ import type { ChatWriter } from "./draft-store.ts";
 import { conversation } from "./durable-objects.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";
-import {
-  httpCatalogContract,
-  httpReadCatalogContract,
-} from "./release-contracts.ts";
 import { catalogContractTerms } from "./workflow-catalog.ts";
 import type { CatalogContractTerms } from "./workflow-catalog.ts";
 import {
@@ -549,16 +545,7 @@ const workflowBuildDeclaration = lazy(
  * on purpose a \`raise\`.
  * Never write judgement, an outside system or a person's approval as an expression: when the catalog
  * has no contract for such a step, say which one (its kind, input and output) an admin
- * should publish.
- * An outside API is reached only through an HTTP connection an admin approved
- * (\`env.connections.available()\`, \`forAppsOnly\`): declare \`connections: { api: { contract: "${httpCatalogContract}" } }\`
- * (\`get\` and \`send\`; \`"${httpReadCatalogContract}"\` for \`get\` alone, on a connection that allows no change) and
- * call it with a \`call\` step, \`action: "get"\` (a read: \`{ path, method?: "GET" | "HEAD", headers? }\`)
- * or \`"send"\` (a change: \`{ method: "POST" | "PUT" | "PATCH" | "DELETE", path, headers?, body? }\`, body
- * as text: \`body: { "$expr": "JSON.stringify(args.invoice)" }\`). It answers
- * \`{ status, headers, body }\`, body as text: read a JSON answer as \`JSON.parse(fetched.body)\`. Ask for the
- * connection with \`requestPermission\` (actions \`["get", "send"]\`, or \`["get"]\` for reads alone). Never
- * put a URL, key or token in a definition.
+ * should publish. Never put a URL, key or token in a definition.
  */
 workflowBuild: {
   /** The host catalog's contracts: what a definition's permissions can name besides other workflows. */

@@ -51,21 +51,9 @@ const RequestedRow = ({ request }: { request: AppRequest }) => {
   );
 };
 
-const RequestedList = ({
-  requests,
-  search,
-}: {
-  requests: Loaded<AppRequest[]>;
-  search: string | undefined;
-}) => {
+const RequestedList = ({ requests }: { requests: Loaded<AppRequest[]> }) => {
   const { t } = useLingui();
-  const needle = (search ?? "").trim().toLocaleLowerCase();
-  const shown =
-    requests.state === "ready"
-      ? requests.data.filter(({ name }) =>
-          name.toLocaleLowerCase().includes(needle)
-        )
-      : [];
+  const shown = requests.state === "ready" ? requests.data : [];
   return (
     <IntegrationsSection
       count={shown.length}
@@ -82,18 +70,16 @@ const RequestedList = ({
 };
 
 /**
- * The apps asked for whose name holds what was searched; nothing while
- * they load, when nobody asked, or when the read failed.
+ * The apps asked for; nothing while they load, when nobody asked, or when
+ * the read failed.
  */
 export const RequestedApps = ({
   requests,
-  search,
 }: {
   /** Read on its own, so the catalog never waits for it. */
   requests: Promise<Loaded<AppRequest[]>>;
-  search: string | undefined;
 }) => (
   <Await fallback={null} promise={requests}>
-    {(loaded) => <RequestedList requests={loaded} search={search} />}
+    {(loaded) => <RequestedList requests={loaded} />}
   </Await>
 );

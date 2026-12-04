@@ -83,7 +83,6 @@ export const pageTests = [
   "test/brain-entities-code.test.ts",
   "test/brain-writes-code.test.ts",
   "test/resource-connectors*.test.ts",
-  "test/http-connections.test.ts",
   "test/sealed-workflow-starts*.test.ts",
   "test/definition-export.test.ts",
   "test/workflow-query-subscriptions.test.ts",

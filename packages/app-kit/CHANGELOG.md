@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## An App no longer reaches an outside API by its URL
+
+Surface: 2ec69407c8f6df86
+
+- A connection of the HTTP contract goes: `httpContract`, `HttpContract`, `HttpAnswer`, `HttpRequestInit` and `HttpClient` are gone, and `"http.request@1"` is no contract. An App that called an outside API with `fetch` declares a connector's contract instead and calls its actions: `permission.connection("billing", { contract: httpContract, actions: ["get"] })` with `await ctx.connections.billing.fetch("/v1/invoices")` → `permission.connection("billing", { contract: "composio.stripe@1", actions: ["STRIPE_LIST_INVOICES"] })` with `await ctx.connections.billing.STRIPE_LIST_INVOICES({})`, of a connection an admin made to that connector.
+- Behaviour: Grasp has no HTTP connections any more. An App published before this release that calls `fetch` is refused as a permission that isn't bound (`permission.unavailable`) until it is published again without it.
+
 ## A page no longer shows elsewhere in Grasp
 
 Surface: 7ec6ed2a71e804a7

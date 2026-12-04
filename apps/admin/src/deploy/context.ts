@@ -49,6 +49,20 @@ const platformKeySecrets = [
 ] as const;
 type PlatformKeySecret = (typeof platformKeySecrets)[number];
 
+/**
+ * The directory's own OAuth apps at Google and Microsoft, for the
+ * onboarding's staff import (connect's src/providers.ts): their ids too,
+ * so both halves of an app come from one place. Connect goes without
+ * them, refusing only that import, so a deploy never waits on one.
+ */
+const directoryAppSecrets = [
+  "GOOGLE_DIRECTORY_CLIENT_ID",
+  "GOOGLE_DIRECTORY_CLIENT_SECRET",
+  "MICROSOFT_DIRECTORY_CLIENT_ID",
+  "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+] as const;
+type DirectoryAppSecret = (typeof directoryAppSecrets)[number];
+
 /** The secrets every client shares, as their bindings are named. */
 type SharedSecret =
   | "ENTRA_CLIENT_SECRET"
@@ -56,6 +70,7 @@ type SharedSecret =
   | "GOOGLE_CLIENT_SECRET"
   | "COMPOSIO_API_KEY"
   | "APP_OAUTH_CLIENTS"
+  | DirectoryAppSecret
   | PlatformKeySecret;
 
 /**
@@ -89,6 +104,7 @@ const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
     "MICROSOFT_CLIENT_SECRET",
     "COMPOSIO_API_KEY",
     "APP_OAUTH_CLIENTS",
+    ...directoryAppSecrets,
     ...platformKeySecrets,
   ],
 };
@@ -152,6 +168,9 @@ const optionalStoreSecret = async (
 const isPlatformKey = (name: SharedSecret): name is PlatformKeySecret =>
   platformKeySecrets.some((each) => each === name);
 
+const isDirectoryApp = (name: SharedSecret): name is DirectoryAppSecret =>
+  directoryAppSecrets.some((each) => each === name);
+
 /**
  * A shared secret's value, its stand-in while the store has none, or
  * undefined for one of Grasp's AI provider keys the store doesn't have:
@@ -164,7 +183,7 @@ const sharedSecret = async (
   env: Env,
   name: SharedSecret
 ): Promise<string | undefined> => {
-  if (isPlatformKey(name)) {
+  if (isPlatformKey(name) || isDirectoryApp(name)) {
     return await optionalStoreSecret(env, name);
   }
   const standIn = optionalSharedSecrets[name];
