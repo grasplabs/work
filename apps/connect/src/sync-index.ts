@@ -2,10 +2,11 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { DurableObject } from "cloudflare:workers";
-import { eq, sql } from "drizzle-orm";
+import { eq, is, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
+import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import migrations from "./db/sync-index/migrations/migrations.js";
@@ -15,7 +16,9 @@ const { checkpoints, records, staged, stagedRecords, state, tombstones } =
   schema;
 
 /** Every table an erase empties: all the schema has but `state`. */
-const erasedTables = Object.values(schema).filter((table) => table !== state);
+const erasedTables = Object.values(schema).filter(
+  (value) => is(value, SQLiteTable) && value !== state
+);
 
 // One sync source's index: a connection, one of its connector's syncs
 // (its feed) and a place in it. A sync reads a page of records from a
@@ -33,13 +36,15 @@ const erasedTables = Object.values(schema).filter((table) => table !== state);
 //   stale.
 // - Commit a page only once the consumer has durably taken its event; the
 //   consumer drops a page whose sequence is older than one it took of the
-//   same source.
+//   same source. A page with nothing to tell (`changed` and `deleted` both
+//   empty) may be committed without an event.
 // - Hash only a record's stable fields (`recordHash`), or every listing
 //   reports it changed.
 // - Read a listing as a consistent snapshot or in the order of a stable
 //   key; otherwise a record that moves past the listing is deleted until
 //   the changes read after it bring it back.
-// - Anchor the changes before a listing begins: on a source's first sync,
+// - For a source with a changes stream, anchor the changes before a
+//   listing begins: on its first sync,
 //   after an erase, and when the vendor's changes cursor expired, stage
 //   and commit an empty page of changes from where the changes stream is
 //   (none, or the expired cursor) to the vendor's current cursor, then
@@ -50,7 +55,9 @@ const erasedTables = Object.values(schema).filter((table) => table !== state);
 // - Bound a listing's retries; past the bound, `abandonListing()` and
 //   alert. On `empty`, decide at once: commit it as real once the source
 //   is known to be reachable, otherwise abandon the listing and list again
-//   later.
+//   later. A listing of one page, read from none, that answered `empty`
+//   stored no checkpoint: `abandonListing()` answers `none` for it, as
+//   expected, and nothing more is needed (the next stage replaces the page).
 // - On a disconnect, a place removed and a person's erasure: stop the
 //   source first, then `erase()` the index of each of its (connection,
 //   feed, place), keeping the sources somewhere they can be listed, with

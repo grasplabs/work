@@ -3,7 +3,6 @@ import { is } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vite-plus/test";
 
-import * as schema from "../src/db/schema.ts";
 import {
   erasureInventory,
   noPerson,
@@ -14,10 +13,38 @@ import {
 // or not (GRA-903, GRA-1189): each table is classified in
 // person-erasure-inventory.ts. A new one, or one gone, fails here.
 
-/** Every table of connect's database, by name. */
-const tables = new Map(
-  Object.values(schema).flatMap((value) =>
-    is(value, SQLiteTable) ? [[getTableConfig(value).name, value] as const] : []
+/**
+ * Every schema under src/db/, found by Vite, so a Durable Object's schema
+ * added later is read too: connect's database's tables by name, an
+ * object's as `<folder>.<table>`, the folder's dashes as underscores.
+ */
+const schemas = await Promise.all(
+  Object.entries(import.meta.glob("../src/db/**/schema.ts")).map(
+    async ([file, load]) => {
+      const folder = /^\.\.\/src\/db\/(?<folder>.+)\/schema\.ts$/u.exec(file)
+        ?.groups?.folder;
+      const prefix =
+        folder === undefined ? "" : `${folder.replaceAll("-", "_")}.`;
+      const loaded: unknown = await load();
+      return {
+        prefix,
+        values:
+          typeof loaded === "object" && loaded !== null
+            ? Object.values(loaded)
+            : [],
+      };
+    }
+  )
+);
+
+/** Every table of connect's database and of its objects' schemas, by name. */
+const tables = new Map<string, SQLiteTable>(
+  schemas.flatMap(({ prefix, values }) =>
+    values.flatMap((value: unknown) =>
+      is(value, SQLiteTable)
+        ? [[`${prefix}${getTableConfig(value).name}`, value] as const]
+        : []
+    )
   )
 );
 
