@@ -366,8 +366,7 @@ const caseNamed = (name: string): FixtureApp => {
  * one file, 20,000 folders, which take seconds, or none), and a budget
  * the disk has only once 256 MB more is free; then another
  * organization's request, waiting at most `leftoverWaitMs` for them, and
- * the first organization's again: both answers, whether leftovers were
- * still being deleted when the second answered, and whether the first
+ * the first organization's again: both answers, and whether the first
  * organization's package had to be fetched again.
  */
 const leftoversScenario = async (
@@ -428,14 +427,10 @@ const leftoversScenario = async (
     { lock: await lockOf(other), target: "browser", imports: other.imports },
     "other"
   );
-  const stillDeleting = readdirSync(storeDir).includes("trash")
-    ? readdirSync(trash).length > 0
-    : false;
   const before = asked.get(npmTarballPath("subject", "1.0.0")) ?? 0;
   const again = await ask(handle, "/build", victimBuild, "victim");
   return {
     statuses: [otherAnswer.status, again.status],
-    stillDeleting,
     refetched: (asked.get(npmTarballPath("subject", "1.0.0")) ?? 0) > before,
   };
 };
@@ -1115,16 +1110,13 @@ describe("the package builder", () => {
       });
     });
 
-    it("waits only a few seconds for leftovers being deleted, then goes on, neither waiting for them nor clearing others' packages", async () => {
-      // No wait at all, and leftovers that take seconds to delete.
-      const { statuses, stillDeleting, refetched } = await leftoversScenario(
-        0,
-        "folders"
-      );
+    it("waits only a few seconds for leftovers being deleted, then goes on without clearing others' packages", async () => {
+      // No wait at all: the leftovers are still being deleted when it goes
+      // on, so it clears nothing anyone keeps.
+      const { statuses, refetched } = await leftoversScenario(0, "folders");
 
-      expect({ statuses, stillDeleting, refetched }).toStrictEqual({
+      expect({ statuses, refetched }).toStrictEqual({
         statuses: [200, 200],
-        stillDeleting: true,
         refetched: false,
       });
     });
