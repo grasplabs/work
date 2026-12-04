@@ -4,7 +4,6 @@
  * the package builder's build (build-package-builder.ts), which carries
  * the SDK modules it builds connectors with in core.
  */
-import { build as esbuild } from "esbuild-wasm";
 import { build, defaultClientConditions } from "vite-plus";
 import type { Rolldown } from "vite-plus";
 
@@ -14,6 +13,7 @@ import type {
   ConnectorFiles,
   SdkModules,
 } from "./src/connector.ts";
+import { esbuildInNode } from "./src/esbuild-node.ts";
 
 const root = import.meta.dirname;
 
@@ -110,28 +110,6 @@ export const buildConnectorSdk = async (): Promise<SdkModules> => {
   };
 };
 
-/** This process's first build, once it has started: the others wait for it. */
-let firstBuild: Promise<unknown> | undefined;
-
-/**
- * esbuild's `build`, the first of the process alone. esbuild-wasm's Go
- * has no Windows of its own, so its first build asks whether it runs on
- * Windows by whether `C:\` exists, and marks that asked before the answer
- * is in: a build that starts meanwhile reads Windows paths as POSIX ones
- * and refuses its working directory as "not an absolute path". Once one
- * build has finished, every later one reads the answer, so they run
- * together.
- */
-const esbuildInTurn: typeof esbuild = async (options) => {
-  if (firstBuild === undefined) {
-    const first = esbuild(options);
-    firstBuild = Promise.allSettled([first]);
-    return await first;
-  }
-  await firstBuild;
-  return await esbuild(options);
-};
-
 /**
  * The `connector` target in Node, with the SDK's modules built once for
  * every connector it builds.
@@ -141,5 +119,5 @@ export const connectorBuilder = async (): Promise<
 > => {
   const sdkModules = await buildConnectorSdk();
   return async (files) =>
-    await buildConnector(files, sdkModules, esbuildInTurn);
+    await buildConnector(files, sdkModules, esbuildInNode);
 };

@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
+import { inspect } from "node:util";
 
 import {
   declarationMethod,
@@ -429,7 +430,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        "items.get (case 3): errors map to the wrong kind: the vendor's 403 is recorded as throttled, and the call failed as access_denied"
+        'items.get (case 3): errors map to the wrong kind: the vendor\'s 403 is recorded as throttled, and the call failed as "access_denied"'
       );
       // An error case the vendor answered: the call succeeding is wrong too.
       const found = exchange("/items/8", 200, { id: "8" });
@@ -533,10 +534,13 @@ const fileOf = (name: string, file: string): string =>
  * named as Vite names it, with forward slashes on Windows too.
  */
 const mayImport = (name: string, file: string, source: string) => {
+  const importer = fileOf(name, file).replaceAll(path.sep, "/");
   const why = importRefusal(
     path.join(connectors, name),
     source,
-    fileOf(name, file).replaceAll(path.sep, "/")
+    // In another case on Windows, whose file system doesn't tell cases
+    // apart: Vite's ids and Node's real paths may differ in it.
+    process.platform === "win32" ? importer.toLowerCase() : importer
   );
   return why === undefined || why.slice(why.indexOf(": ") + 2);
 };
@@ -930,6 +934,12 @@ const builtAlone = async (
   }
 };
 
+/** Whether any line of `message` starts as a CI runner's workflow command. */
+const startsALine = (message: string): boolean =>
+  message
+    .split(/\r\n|\r|\n/u)
+    .some((line) => line.trimStart().startsWith("::"));
+
 /** What a refusal says. */
 const reason = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -1010,7 +1020,9 @@ describe(
         refusedAsUnloaded(entry, built) &&
           built instanceof Error &&
           built.message.includes(
-            `"GET https://elsewhere.test/items/{id}" names a host the connector doesn't list`
+            JSON.stringify(
+              `"GET https://elsewhere.test/items/{id}" names a host the connector doesn't list`
+            ).slice(1, -1)
           )
       ).toBeTruthy();
     });
@@ -1100,7 +1112,7 @@ export default {
         refused: refusedAsUnloaded(entry, built),
         why:
           built instanceof Error &&
-          built.message.endsWith("It didn't load and answer within 2 s."),
+          built.message.includes("It didn't load and answer within 2 s."),
       }).toStrictEqual({ refused: true, why: true });
     });
 
@@ -1164,6 +1176,126 @@ export default {
           kit.includes('imports "./linked/secret.ts", which is ') &&
           kit.includes("a connector imports only its own files."),
       }).toStrictEqual({ declared: true, kit: true });
+    });
+
+    it("bundles into an old-kit connector no file but code of its own, the platform's packages and installed ones, whoever imports it", async () => {
+      // A stand-in on the old kit, which may import what it does, reading
+      // a file of data from outside every one of them, and one of its own.
+      mkdirSync(scratch, { recursive: true });
+      const outside = mkdtempSync(path.join(scratch, "outside-"));
+      folders.push(outside);
+      writeFileSync(
+        path.join(outside, "config.json"),
+        '{ "secret": "from outside" }\n'
+      );
+      const onKit = async (top: string): Promise<string> => {
+        const folder = mkdtempSync(path.join(scratch, "kit-"));
+        folders.push(folder);
+        const entry = path.join(folder, "connector.ts");
+        writeFileSync(path.join(folder, "own.json"), '{ "secret": "own" }\n');
+        writeFileSync(entry, loading("", { top, title: "config.secret" }));
+        return await oldKitConnector(entry, {
+          kit: { files: [entry], declared: [] },
+        }).then((read) => `built: ${read.manifest.title}`, reason);
+      };
+      const [far, own] = await Promise.all([
+        onKit(
+          `import config from ${JSON.stringify(path.relative(scratch, path.join(outside, "config.json")).split(path.sep).join("/").replace(/^/u, "../"))};`
+        ),
+        onKit('import config from "./own.json";'),
+      ]);
+      expect({
+        far: far.includes(
+          "a connector's bundle holds its own files, the platform's packages it is built with and installed packages, nothing else."
+        ),
+        own: own.includes(
+          "a connector imports modules of code, never a file of data."
+        ),
+      }).toStrictEqual({ far: true, own: true });
+    });
+
+    it("refuses an entry the old kit declares that doesn't answer what it declares", async () => {
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "kit-"));
+      folders.push(folder);
+      const entry = path.join(folder, "connector.ts");
+      writeFileSync(entry, undeclared(loading("")));
+      const read = await oldKitConnector(entry, {
+        kit: { files: [entry], declared: [entry] },
+      }).then(() => "built", reason);
+      expect(read).toBe(
+        `${entry} doesn't answer what it declares (${declarationMethod}), so its tools can't be held to the mirror rule`
+      );
+    });
+
+    it("stops a call that never answers as a fixture is replayed, and stops its isolate", async () => {
+      const { built } = await builtAlone(loading("for (;;) {}"), {
+        files: {
+          "fixtures.json": JSON.stringify({
+            personal: [],
+            cases: [
+              {
+                tool: "items.get",
+                args: { id: "7" },
+                calls: [{ exchanges: [], output: { id: "7" } }],
+              },
+            ],
+          }),
+        },
+        timeoutMs: 2000,
+      });
+      const message = reason(built);
+      expect({
+        replayed: message.startsWith(
+          "loading doesn't replay its recorded vendor answers:\n"
+        ),
+        bound: message.includes("It didn't load and answer within 2 s."),
+      }).toStrictEqual({ replayed: true, bound: true });
+    });
+
+    it("never lets a connector's words start a line of what the build says", async () => {
+      // A line a CI runner would read as a workflow command.
+      const command = "\n::error::from the connector";
+      const [route, thrown] = await Promise.all([
+        builtAlone(
+          `${loading("").replace("export default defineConnector(", "const declared = defineConnector(")}
+export default {
+  fetch: async (request) => {
+    const { id, method } = await request.clone().json();
+    if (method !== ${JSON.stringify(declarationMethod)}) {
+      return await declared.fetch(request);
+    }
+    const { result } = await (await declared.fetch(request)).json();
+    result.tools["items.get"].routes = [${JSON.stringify(`GET /items${command}`)}];
+    return Response.json({ jsonrpc: "2.0", id, result });
+  },
+};
+`
+        ),
+        builtAlone(
+          `${loading("").replace("export default defineConnector(", "const declared = defineConnector(")}
+export default {
+  fetch: async () => {
+    throw new Error(${JSON.stringify(command)});
+  },
+};
+`
+        ),
+      ]);
+      expect({
+        route: [
+          reason(route.built).startsWith(
+            `${route.entry}: what it declares isn't valid:`
+          ),
+          // As Node prints it uncaught: its stack and its causes too.
+          startsALine(inspect(route.built)),
+        ],
+        thrown: [
+          refusedAsUnloaded(thrown.entry, thrown.built),
+          reason(thrown.built).includes("::error::from the connector"),
+          startsALine(inspect(thrown.built)),
+        ],
+      }).toStrictEqual({ route: [true, false], thrown: [true, true, false] });
     });
   }
 );

@@ -153,7 +153,7 @@ const endOf = (
   if (error !== undefined && last) {
     const failedAs = outcome.ok
       ? "succeeded"
-      : `failed as ${outcome.code ?? "an error of no kind"}`;
+      : `failed as ${outcome.code === undefined ? "an error of no kind" : JSON.stringify(outcome.code)}`;
     return {
       problems:
         !outcome.ok && outcome.code === error
@@ -166,7 +166,8 @@ const endOf = (
   if (!outcome.ok) {
     return {
       problems: [
-        `${label}: output doesn't match its recordings: ${outcome.message}`,
+        // The connector's own words, quoted: they may not start a line.
+        `${label}: output doesn't match its recordings: ${JSON.stringify(outcome.message)}`,
       ],
     };
   }

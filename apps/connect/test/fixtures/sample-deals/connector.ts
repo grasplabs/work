@@ -17,11 +17,7 @@ import {
 } from "@grasp-os/sdk/connector";
 import type { Api, Infer } from "@grasp-os/sdk/connector";
 
-/** The app's API, which its connector calls and its key is checked at. */
-export const sampleDealsHost = "api.sample-deals.test";
-
-/** The header the app takes its key in. */
-export const sampleDealsHeader = "x-api-token";
+import { sampleDealsHeader, sampleDealsHost } from "./app.ts";
 
 const status = v.enum(["open", "won", "lost"]);
 

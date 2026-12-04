@@ -16,7 +16,7 @@ import {
   sampleCookieHost,
   sampleCookieName,
 } from "./fixtures/sample-cookie-connector.ts";
-import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
+import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import {
   sampleLoginApiHost,
   sampleLoginPath,

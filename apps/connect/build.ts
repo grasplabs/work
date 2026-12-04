@@ -328,14 +328,16 @@ const disposedAfter = async <Value>(
  * replayed on workerd, in the bundle connect loads into an isolate, whose
  * only network answers as recorded, in the isolate the build reads it in
  * (`isolateOptions`). The build fails on output that doesn't match the
- * recordings, paging that never ends, or an error mapped to the wrong kind
- * (@grasp-os/compiler/fixtures).
+ * recordings, paging that never ends, an error mapped to the wrong kind
+ * (@grasp-os/compiler/fixtures), or a call not answered within
+ * `timeoutMs`.
  */
 const checkFixturesOf = async (
   entry: string,
   name: string,
   code: string,
-  fixtures: Fixtures
+  fixtures: Fixtures,
+  timeoutMs: number
 ): Promise<void> => {
   let vendor = fixtureVendor([]);
   let unrecorded: string[] = [];
@@ -386,7 +388,7 @@ const checkFixturesOf = async (
               );
               return await response.json();
             })(),
-            callTimeoutMs
+            timeoutMs
           )
         );
       } catch (error) {
@@ -428,7 +430,7 @@ const reasonOf = (error: unknown): string => {
 };
 
 /**
- * The first `maxBytes` of `body` as text, and `…` where it goes on: the
+ * The first `maxBytes` of `body` as text, and `â€¦` where it goes on: the
  * body is cancelled once read that far.
  */
 const textUpTo = async (
@@ -451,7 +453,7 @@ const textUpTo = async (
         throw new TypeError("The answer isn't a byte stream");
       }
       if (bytes.byteLength > left) {
-        return `${text}${decoder.decode(bytes.subarray(0, left))}…`;
+        return `${text}${decoder.decode(bytes.subarray(0, left))}â€¦`;
       }
       left -= bytes.byteLength;
       text += decoder.decode(bytes, { stream: true });
@@ -525,9 +527,12 @@ const answeredBy = async (
     const workerd = new Miniflare(isolateOptions(entry, code));
     return await disposedAfter(workerd, withinTime(read(workerd), timeoutMs));
   } catch (error) {
+    // Why, as one JSON string: it holds what the connector and workerd
+    // said of it, none of which may start a line of CI's log. Hence no
+    // `cause` either: Node prints an uncaught error's cause as it is.
+    // oxlint-disable-next-line preserve-caught-error -- its text is in the message, quoted
     throw new Error(
-      `${entry} didn't load and answer what it is in an isolate that reaches nothing, so the build can't read its manifest:\n${reasonOf(error)}`,
-      { cause: error }
+      `${entry} didn't load and answer what it is in an isolate that reaches nothing, so the build can't read its manifest: ${JSON.stringify(reasonOf(error))}`
     );
   }
 };
@@ -535,52 +540,59 @@ const answeredBy = async (
 const entryId = "\0connector-entry";
 
 /**
- * The entries on the old kit that are declared connectors besides: Google
- * Workspace's and Microsoft 365's, which serve their native syncs
- * (`withNativeSyncs`) until they are declared syncs (GRA-2311). Each must
- * answer what it declares, or its tools would escape the mirror rule.
+ * What a connector on the old kit is bundled by: the files of the old
+ * kit's (`files`), which may import what they do, and the entries on it
+ * that are declared connectors besides (`declared`), which must answer
+ * what they declare. `theOldKit` is the release's; connect's tests hold
+ * the rules to stand-ins of their own.
  */
-const declaredOnOldKit = new Set(
-  ["google-workspace", "microsoft-365"].map((name) =>
-    path.join(packages, name, "src/index.ts")
-  )
-);
+export interface OldKit {
+  readonly files: readonly string[];
+  readonly declared: readonly string[];
+}
 
 /**
- * The code still written with the old kit, Zod and the runtime, which may
- * import what it does until it moves to `sdkConnector` (GRA-2329), named
- * file by file, as each file is where it really is (`realpathSync`): the
+ * The release's old kit (`OldKit`). Its files are the code still written
+ * with the old kit, Zod and the runtime, which may import what it does
+ * until it moves to `sdkConnector` (GRA-2329), named file by file: the
  * sample connectors of connect's tests written with it, and Google
  * Workspace's and Microsoft 365's native syncs, with the entry that serves
- * them, until they are declared syncs (GRA-2311). Nothing a package says of
- * itself adds to it. Only these import each other: a declared tool's file
- * imports none of them (`importRefusal`), so none brings the runtime or
- * Zod into it.
+ * them, until they are declared syncs (GRA-2311). Nothing a package says
+ * of itself adds to it. Only these import each other: a declared tool's
+ * file imports none of them (`importRefusal`), so none brings the runtime
+ * or Zod into it. Those two entries are its declared ones, which serve
+ * their native syncs (`withNativeSyncs`): each must answer what it
+ * declares, or its tools would escape the mirror rule.
  */
-const oldKit = [
-  ...[
-    "index.ts",
-    "calendar-sync.ts",
-    "drive-sync.ts",
-    "gmail-sync.ts",
-    "google-sync.ts",
-    "shared-drive-sync.ts",
-  ].map((file) => path.join(packages, "google-workspace/src", file)),
-  ...[
-    "index.ts",
-    "calendar-sync.ts",
-    "graph-sync.ts",
-    "library-sync.ts",
-    "mail-sync.ts",
-    "onedrive-sync.ts",
-  ].map((file) => path.join(packages, "microsoft-365/src", file)),
-  ...[
-    "sample-connector.ts",
-    "sample-sync-connector.ts",
-    "sample-oauth-connector.ts",
-    "composio-named-connector.ts",
-  ].map((file) => path.join(root, "test/fixtures", file)),
-].map((file) => realpathSync(file));
+const theOldKit: OldKit = {
+  files: [
+    ...[
+      "index.ts",
+      "calendar-sync.ts",
+      "drive-sync.ts",
+      "gmail-sync.ts",
+      "google-sync.ts",
+      "shared-drive-sync.ts",
+    ].map((file) => path.join(packages, "google-workspace/src", file)),
+    ...[
+      "index.ts",
+      "calendar-sync.ts",
+      "graph-sync.ts",
+      "library-sync.ts",
+      "mail-sync.ts",
+      "onedrive-sync.ts",
+    ].map((file) => path.join(packages, "microsoft-365/src", file)),
+    ...[
+      "sample-connector.ts",
+      "sample-sync-connector.ts",
+      "sample-oauth-connector.ts",
+      "composio-named-connector.ts",
+    ].map((file) => path.join(root, "test/fixtures", file)),
+  ],
+  declared: ["google-workspace", "microsoft-365"].map((name) =>
+    path.join(packages, name, "src/index.ts")
+  ),
+};
 
 /**
  * `id` as a path of this platform's: Vite's ids use forward slashes on
@@ -588,13 +600,42 @@ const oldKit = [
  */
 const pathOf = (id: string): string => path.resolve(id);
 
-/** Whether `file` is `folder` or inside it. */
-const isWithin = (folder: string, file: string): boolean =>
-  file === folder || file.startsWith(`${folder}${path.sep}`);
+/**
+ * Where `file` really is, as the operating system names it
+ * (`realpathSync.native`): Node's own `realpathSync` keeps the case a
+ * path was given in, which Windows doesn't tell apart.
+ */
+const realOf = (file: string): string => realpathSync.native(file);
 
-/** Whether `file` is code of the old kit's (`oldKit`). */
-const onOldKit = (file: string): boolean =>
-  oldKit.some((each) => isWithin(each, pathOf(file)));
+/**
+ * Whether `file` is `folder` or inside it; regardless of case on Windows,
+ * whose file system doesn't tell `c:\` from `C:\`.
+ */
+const isWithin = (folder: string, file: string): boolean => {
+  const [outer, inner] =
+    process.platform === "win32"
+      ? [folder.toLowerCase(), file.toLowerCase()]
+      : [folder, file];
+  return inner === outer || inner.startsWith(`${outer}${path.sep}`);
+};
+
+/**
+ * Where each of `files` really is, as the build runs: one that doesn't
+ * exist is refused, naming the list it is on.
+ */
+const realFilesOf = (files: readonly string[]): string[] =>
+  files.map((file) => {
+    if (!existsSync(file)) {
+      throw new Error(
+        `${file} is on the old kit's list (theOldKit in apps/connect/build.ts) and doesn't exist: take it off the list.`
+      );
+    }
+    return realOf(file);
+  });
+
+/** Whether `file` is one of the old kit's `kitFiles`, where each really is. */
+const onOldKit = (file: string, kitFiles: readonly string[]): boolean =>
+  kitFiles.some((each) => isWithin(each, pathOf(file)));
 
 /**
  * The folder of a connector's own files, from its `entry`: its package's,
@@ -608,56 +649,97 @@ const ownFolderOf = (entry: string): string => {
     : path.dirname(entry);
 };
 
+/** Whether `source` names a file by its path, relative or whole. */
+const isPath = (source: string): boolean =>
+  source.startsWith("./") ||
+  source.startsWith("../") ||
+  path.isAbsolute(source);
+
 /**
  * Why the module `importer` may not import `source`, while a connector on
  * the old kit whose own files are in `folder` is bundled; `undefined` when
  * it may. One of its own files imports the SDK's entries (`sdkEntries`)
- * and its own files but those of the old kit (`oldKit`), unless it is on
- * the old kit itself: Google Workspace's and Microsoft 365's declared
+ * and its own files but those of the old kit (`kitFiles`), unless it is
+ * on the old kit itself: Google Workspace's and Microsoft 365's declared
  * tools are held to what the `connector` target holds a connector to
  * while their native syncs keep them here (GRA-2311). Type-only imports
  * never get here: the transform erased them. `importer` is a Vite id or a
- * path, and `folder` where the folder really is (`realpathSync`), as
- * Vite's ids are.
+ * path, and `folder` and `kitFiles` where each really is (`realOf`). This
+ * reads what an import names; `connectorImports` holds every import to
+ * where it really leads besides.
  */
 export const importRefusal = (
   folder: string,
   source: string,
-  id: string
+  id: string,
+  kitFiles: readonly string[] = realFilesOf(theOldKit.files)
 ): string | undefined => {
   const importer = pathOf(id);
   if (
     !isWithin(folder, importer) ||
     importer.split(path.sep).includes("node_modules") ||
-    onOldKit(importer) ||
+    onOldKit(importer, kitFiles) ||
     sdkEntries.includes(source)
   ) {
     return undefined;
   }
-  const file =
-    source.startsWith("./") || source.startsWith("../")
-      ? path.resolve(path.dirname(importer), source)
-      : undefined;
-  if (file !== undefined && isWithin(folder, file) && !onOldKit(file)) {
+  const file = isPath(source)
+    ? path.resolve(path.dirname(importer), source)
+    : undefined;
+  if (
+    file !== undefined &&
+    isWithin(folder, file) &&
+    !onOldKit(file, kitFiles)
+  ) {
     return undefined;
   }
-  return file !== undefined && onOldKit(file)
+  return file !== undefined && onOldKit(file, kitFiles)
     ? `${importer} imports "${source}": only the old kit's own files import it, so a declared tool brings none of the runtime.`
     : importRefusalOf(importer, source);
 };
 
 /**
- * Refuses, while bundling a connector on the old kit whose own files are
- * in `ownFolder`, what `importRefusal` does, by what an import names and
- * by where the file it names really is, so a link inside the folder to a
- * file outside it is refused too. From any module, the old kit's
- * included, it refuses what has Vite read files rather than import
- * modules: an import with a query (`?raw`, `?url`, `?inline`), which
- * reads any file as text, and `import.meta.glob`, which reads files by
- * a pattern.
+ * The platform's packages an old-kit connector is bundled with, as its
+ * imports reach them: the runtime and the old kit it is written with, and
+ * what they import of the platform's; any other of the repo's folders is
+ * nothing a connector's bundle reads.
  */
-const connectorImports = (ownFolder: string): Plugin => {
-  const folder = realpathSync(ownFolder);
+const platformPackages = ["connector-kit", "runtime", "sdk", "shared"].map(
+  (name) => path.join(root, "../../packages", name)
+);
+
+/** The extensions of a module a connector's bundle may hold: code, never data. */
+const codeExtensions = new Set([
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+]);
+
+/**
+ * Refuses, while bundling a connector on the old kit whose own files are
+ * in `ownFolder`, what `importRefusal` does, and every import, whoever
+ * imports it, by where it really leads (`realOf`): only to a module of
+ * code in the connector's own folder, the platform's packages it is
+ * bundled with (`platformPackages`), or the repo's installed packages, so
+ * no path, link or package reads a file from anywhere else into the
+ * bundle. Of the connector's own files, one imports another only where
+ * that really is in its folder and not the old kit's. From any module it
+ * refuses what has Vite read a file rather than import a module: an
+ * import with a query (`?raw`, `?url`, `?inline`).
+ */
+const connectorImports = (ownFolder: string, kit: OldKit): Plugin => {
+  const folder = realOf(ownFolder);
+  const kitFiles = realFilesOf(kit.files);
+  const roots = [
+    folder,
+    ...platformPackages.map(realOf),
+    realOf(path.join(root, "../../node_modules")),
+  ];
   return {
     name: "connector-imports",
     // Before Vite's own resolver and its plugins, which would resolve the
@@ -672,33 +754,46 @@ const connectorImports = (ownFolder: string): Plugin => {
           `${pathOf(importer)} imports "${source}": a connector imports modules, never a file read by a query.`
         );
       }
-      const refusal = importRefusal(folder, source, importer);
+      const refusal = importRefusal(folder, source, importer, kitFiles);
       if (refusal !== undefined) {
         throw new Error(refusal);
       }
-      // One of its own files imports one of its own files, by where that
-      // really is: `importRefusal` read only what the import names.
+      const resolved = await this.resolve(source, importer, {
+        ...options,
+        skipSelf: true,
+      });
       if (
-        (source.startsWith("./") || source.startsWith("../")) &&
-        isWithin(folder, pathOf(importer)) &&
-        !onOldKit(importer)
+        resolved === null ||
+        resolved.external !== false ||
+        resolved.id.startsWith("\0")
       ) {
-        const resolved = await this.resolve(source, importer, {
-          ...options,
-          skipSelf: true,
-        });
-        const file =
-          resolved === null || resolved.external !== false
-            ? undefined
-            : realpathSync(pathOf(resolved.id));
-        if (file === undefined || !isWithin(folder, file) || onOldKit(file)) {
-          throw new Error(
-            `${pathOf(importer)} imports "${source}", which is ${file ?? "nothing it may import"}: a connector imports only its own files.`
-          );
-        }
+        return resolved;
       }
-      return null;
+      const file = realOf(pathOf(resolved.id));
+      const own =
+        isWithin(folder, pathOf(importer)) &&
+        !onOldKit(importer, kitFiles) &&
+        isPath(source);
+      if (own && (!isWithin(folder, file) || onOldKit(file, kitFiles))) {
+        throw new Error(
+          `${pathOf(importer)} imports "${source}", which is ${file}: a connector imports only its own files.`
+        );
+      }
+      if (!roots.some((each) => isWithin(each, file))) {
+        throw new Error(
+          `${pathOf(importer)} imports "${source}", which is ${file}: a connector's bundle holds its own files, the platform's packages it is built with and installed packages, nothing else.`
+        );
+      }
+      if (!codeExtensions.has(path.extname(file))) {
+        throw new Error(
+          `${pathOf(importer)} imports "${source}", which is ${file}: a connector imports modules of code, never a file of data.`
+        );
+      }
+      return resolved;
     },
+    // A first refusal, by the text: a glob whose pattern this misses is
+    // still read file by file through `resolveId` above, which refuses
+    // any file outside the roots.
     transform(code, id) {
       if (code.includes("import.meta.glob")) {
         throw new Error(
@@ -736,17 +831,19 @@ const chunksOf = (
 const isolateCondition = "connector-isolate";
 
 /**
- * A connector on the old kit (`oldKit`), bundled with what it imports into
+ * A connector on the old kit (`kit`), bundled with what it imports into
  * one module, until it moves to `sdkConnector` and its `connector` target.
  */
-const oldKitBundle = async (entry: string): Promise<string> => {
+const oldKitBundle = async (entry: string, kit: OldKit): Promise<string> => {
   const chunks = chunksOf(
     await build({
       configFile: false,
       root,
+      // No `.env` file's values in `import.meta.env`.
+      envDir: false,
       logLevel: "warn",
       mode: "production",
-      plugins: [connectorImports(ownFolderOf(entry)), entryModule(entry)],
+      plugins: [connectorImports(ownFolderOf(entry), kit), entryModule(entry)],
       resolve: { conditions: [...defaultClientConditions, isolateCondition] },
       build: {
         write: false,
@@ -754,7 +851,7 @@ const oldKitBundle = async (entry: string): Promise<string> => {
         target: "es2022",
         modulePreload: false,
         copyPublicDir: false,
-        // A file named by `new URL(…, import.meta.url)` is never read
+        // A file named by `new URL(â€¦, import.meta.url)` is never read
         // into the module.
         assetsInlineLimit: 0,
         rolldownOptions: {
@@ -782,13 +879,13 @@ const oldKitBundle = async (entry: string): Promise<string> => {
  */
 const ownFiles = (entry: string): ConnectorFiles => {
   const folder = ownFolderOf(entry);
-  const real = realpathSync(folder);
+  const real = realOf(folder);
   return {
     entry: path.relative(folder, entry).split(path.sep).join("/"),
     read: (file) => {
       const at = path.join(folder, ...file.split("/"));
       // Where it really is: a link inside the folder may lead out of it.
-      const where = existsSync(at) ? realpathSync(at) : undefined;
+      const where = existsSync(at) ? realOf(at) : undefined;
       return where !== undefined &&
         isWithin(real, where) &&
         statSync(where).isFile()
@@ -857,19 +954,30 @@ const readBundle = async (
 };
 
 /**
- * A connector on the old kit (`oldKit`), bundled by its rules
- * (`oldKitBundle`) and read as any is (`readBundle`) within `timeoutMs`. A
- * declared one's module may import nothing as it runs, as the `connector`
- * target's may not (`importsAsItRuns`): the runtime's `cloudflare:`
- * modules the bundle leaves out are the old kit's alone. One that is
- * declared besides (`declaredOnOldKit`) must answer what it declares.
+ * A connector on the old kit, bundled by its rules (`oldKitBundle`, the
+ * release's `theOldKit` unless a test gives `kit`) and read as any is
+ * (`readBundle`) within `timeoutMs`. A declared one's module may import
+ * nothing as it runs, as the `connector` target's may not
+ * (`importsAsItRuns`): the runtime's `cloudflare:` modules the bundle
+ * leaves out are the old kit's alone. One of the kit's declared entries
+ * must answer what it declares.
  */
 export const oldKitConnector = async (
   entry: string,
-  timeoutMs: number = callTimeoutMs
+  {
+    timeoutMs = callTimeoutMs,
+    kit = theOldKit,
+  }: { timeoutMs?: number; kit?: OldKit } = {}
 ): Promise<ReadConnector> => {
-  const read = await readBundle(entry, await oldKitBundle(entry), timeoutMs);
-  if (read.declared === undefined && declaredOnOldKit.has(entry)) {
+  const read = await readBundle(
+    entry,
+    await oldKitBundle(entry, kit),
+    timeoutMs
+  );
+  if (
+    read.declared === undefined &&
+    realFilesOf(kit.declared).some((each) => isWithin(each, realOf(entry)))
+  ) {
     throw new Error(
       `${entry} doesn't answer what it declares (${declarationMethod}), so its tools can't be held to the mirror rule`
     );
@@ -892,11 +1000,11 @@ export const readConnector = async (
   entry: string,
   timeoutMs: number = callTimeoutMs
 ): Promise<ReadConnector> => {
-  if (onOldKit(entry)) {
+  if (onOldKit(realOf(entry), realFilesOf(theOldKit.files))) {
     // Google Workspace's and Microsoft 365's declared ones too, whose
     // entries serve the old kit's native syncs besides
     // (`withNativeSyncs`) until GRA-2311.
-    return await oldKitConnector(entry, timeoutMs);
+    return await oldKitConnector(entry, { timeoutMs });
   }
   const built = await builder(ownFiles(entry));
   if (!built.ok) {
@@ -912,6 +1020,32 @@ export const readConnector = async (
 };
 
 /**
+ * What `work` gives for each of `entries`, all at once; if any fails, one
+ * error with every failure, in the order of `entries`, whichever came
+ * first.
+ */
+const eachOf = async <Value>(
+  entries: readonly string[],
+  work: (entry: string) => Promise<Value>
+): Promise<Value[]> => {
+  const settled = await Promise.allSettled(entries.map(work));
+  const failures = settled.flatMap((each): unknown[] =>
+    each.status === "rejected" ? [each.reason] : []
+  );
+  if (failures.length > 0) {
+    throw new Error(
+      failures
+        .map((each) => (each instanceof Error ? each.message : String(each)))
+        .join("\n\n"),
+      { cause: failures }
+    );
+  }
+  return settled.flatMap((each) =>
+    each.status === "fulfilled" ? [each.value] : []
+  );
+};
+
+/**
  * The manifest of each connector at `entries`, read as the build reads it
  * (`readConnector`), all at once.
  */
@@ -919,12 +1053,10 @@ export const connectorManifests = async (
   entries: readonly string[]
 ): Promise<ConnectorManifest[]> => {
   const builder = await connectorBuilder();
-  return await Promise.all(
-    entries.map(async (entry) => {
-      const { manifest } = await readConnector(builder, entry);
-      return manifest;
-    })
-  );
+  return await eachOf(entries, async (entry) => {
+    const { manifest } = await readConnector(builder, entry);
+    return manifest;
+  });
 };
 
 /**
@@ -949,12 +1081,10 @@ export const buildConnectors = async (
   const connectors: { manifest: ConnectorManifest; code: string }[] = [];
   const builder = await connectorBuilder();
   // Read together, each in an isolate of its own; checked one at a time.
-  const reads = await Promise.all(
-    entries.map(async (entry) => ({
-      entry,
-      ...(await readConnector(builder, entry, timeoutMs)),
-    }))
-  );
+  const reads = await eachOf(entries, async (entry) => ({
+    entry,
+    ...(await readConnector(builder, entry, timeoutMs)),
+  }));
   for (const { entry, manifest, declared, code } of reads) {
     // A connector made from a URL goes by its ID; one of the release, by a
     // name of its own, with a client nobody enters for it, and with a
@@ -993,7 +1123,7 @@ export const buildConnectors = async (
     const fixtures = fixturesBeside(entry);
     if (fixtures !== undefined && entry !== recording) {
       // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-      await checkFixturesOf(entry, manifest.name, code, fixtures);
+      await checkFixturesOf(entry, manifest.name, code, fixtures, timeoutMs);
     }
     connectors.push({ manifest, code });
   }

@@ -21,7 +21,7 @@ import {
   connectorManifests,
   fixturesFileOf,
 } from "../build.ts";
-import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
+import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
 /**

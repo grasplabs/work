@@ -43,6 +43,7 @@ import { z } from "zod";
 import { readConnector } from "../apps/connect/build.ts";
 import { connectorBuilder } from "../packages/compiler/build-connectors.ts";
 import {
+  mirrorToolsOf,
   operationNamesFile,
   operationNamesSchema,
   shapeOf,
@@ -74,14 +75,24 @@ const kept =
 const urls = kept === undefined ? given : kept.sources.map(({ url }) => url);
 
 // Read as connect's build reads it, in an isolate that reaches nothing,
-// never imported here: its hosts from its manifest, and its routes from
-// what it declares, as the build holds them to its manifest.
+// never imported here: its hosts from its manifest, and its tools' routes
+// as the build holds what it declares to its manifest (`mirrorToolsOf`).
 const { manifest, declared } = await readConnector(
   await connectorBuilder(),
   path.resolve(entry)
 );
 if (declared === undefined) {
   throw new Error(`${entry} declares no tools: it is on the old kit.`);
+}
+const { tools, problems } = mirrorToolsOf(declared, manifest);
+if (problems.length > 0) {
+  const lines = problems.map(
+    (problem) =>
+      `${"tool" in problem ? problem.tool : problem.route}: ${problem.message}`
+  );
+  throw new Error(
+    `${entry} declares what its manifest doesn't serve:\n${lines.join("\n")}`
+  );
 }
 
 /** One operation of a spec: where it is, and the vendor's name for it. */
@@ -255,7 +266,7 @@ for (const url of urls) {
 
 const [onlyHost] = manifest.hosts;
 const operations: Record<string, string | null> = {};
-for (const [tool, { routes }] of Object.entries(declared.tools)) {
+for (const { name: tool, routes } of tools) {
   const text = primaryRoute(routes);
   const route = text === undefined ? undefined : readRoute(text);
   const host = route?.host ?? onlyHost;

@@ -81,23 +81,37 @@ const descriptorSchema = z.unknown().transform((value, context) => {
 });
 
 /**
+ * Printable ASCII and no space: what a route's target, a base and a
+ * scheme are written in. Nothing a connector says of itself can then start
+ * a line of what the build prints.
+ */
+const unspaced = /^[!-~]+$/u;
+
+/** A route as a connector declares it: `GET /items/{id}`, its host first where it has several. */
+const routeTextSchema = z
+  .string()
+  .max(2048)
+  .regex(/^[A-Z]+ [!-~]+$/u);
+
+/**
  * {@link DeclaredShapes} as a connector's isolate answered it (connect's
  * build): anything else is refused, a tool named as no manifest's action
- * may be (`permissionActionSchema`) too.
+ * may be (`permissionActionSchema`) and text that isn't a route, a path or
+ * a digest too.
  */
 export const declaredShapesSchema: z.ZodType<DeclaredShapes> = z.strictObject({
-  base: z.string().optional(),
+  base: z.string().max(2048).regex(unspaced).optional(),
   openapi: z
     .strictObject({
-      url: z.string(),
-      sha256: z.string(),
-      scheme: z.string().optional(),
+      url: z.url().max(2048),
+      sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+      scheme: z.string().max(256).regex(unspaced).optional(),
     })
     .optional(),
   tools: z.record(
     permissionActionSchema,
     z.strictObject({
-      routes: z.array(z.string()),
+      routes: z.array(routeTextSchema),
       args: z.record(z.string(), descriptorSchema),
       returns: descriptorSchema,
     })
