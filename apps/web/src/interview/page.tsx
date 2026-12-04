@@ -792,11 +792,25 @@ const inTalkNow = (
   takes: boolean
 ): boolean => inConversation(progress) && !held && takes;
 
+/**
+ * Whether the browser still holds sound back on this page: nothing on it was
+ * pressed yet, as when the link is opened again on an interview under way.
+ * His voice then played to nobody until they paused and carried on (Ruben,
+ * 2026-12-04), so it opens paused instead, and their press to go on is what
+ * lets him be heard.
+ */
+const soundHeldBack = (): boolean =>
+  "userActivation" in navigator && !navigator.userActivation.hasBeenActive;
+
+/** Opened again on a spoken interview under way, before anything was pressed: it waits, paused. */
+const opensPaused = (progress: InterviewProgress): boolean =>
+  inConversation(progress) && progress.mode !== "type" && soundHeldBack();
+
 /** The interview on the link, held on this device. */
 export const InterviewPage = ({ session }: { session: OpenSession }) => {
   const progress = useProgress();
   const gone = useGone();
-  const [stopped, setStopped] = useState(false);
+  const [stopped, setStopped] = useState(() => opensPaused(progress));
   // Until the language is picked on this visit (a new one remounts the page, so it lives outside it).
   const [picking, setPicking] = useState(() => !languagePicked);
   const { deleted, removingDeleted, deleteFailed, remove } = useDeleting();
