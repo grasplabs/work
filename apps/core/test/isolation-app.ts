@@ -15,8 +15,7 @@ import type { TestApp } from "./app-definitions.ts";
 // built-ins for the next caller (`poison`, `probe`), deep-merge outside
 // data into an object, an array or a Web API's (`merge`, read back by
 // `builtIns`), or replace `JSON.stringify` (`redact`) or a built-in's
-// method (`patchLazily`) as a package might in a call, or leave a hook on
-// stack traces (`hookStacks`). As its module loads, it patches a built-in
+// method (`patchLazily`) as a package might in a call. As its module loads, it patches a built-in
 // as a package's polyfill does (`polyfilled`), compiles code from text as
 // a template engine does (`compiledAtLoad`), replaces a platform global
 // keeping the platform's (`URL`), and puts its own \`harden\` on the
@@ -525,6 +524,10 @@ export const poison = query({
       loose(setTimeout).leaked = "by the first caller";
     }),
     attempt(() => {
+      loose(Object.getPrototypeOf((new ReadableStream() as unknown as { values: () => object }).values())).leaked =
+        "by the first caller";
+    }),
+    attempt(() => {
       Object.defineProperty(Object.getPrototypeOf(new Headers().entries()), "next", {
         value: () => ({ done: true, value: undefined }),
       });
@@ -571,7 +574,7 @@ export const merge = query({
       array: () => [],
       headers: () => new Headers(),
       url: () => new platformUrl("https://example.test"),
-      error: () => new AppError("merge.target", "A target."),
+      stream: () => (new ReadableStream() as unknown as { values: () => object }).values(),
     };
     deepMerge(loose(targets[args.into]?.() ?? {}), JSON.parse(args.payload) as Record<string, unknown>);
     return null;
@@ -608,7 +611,7 @@ export const builtIns = query({
       String(loose(new platformUrl("https://example.test")).isAdmin),
       String(Object.hasOwn(crypto.subtle, "digest")),
       String([...new Headers({ a: "1" }).entries()].length),
-      /^Error: where\\n\\s+at /u.test(String(new Error("where").stack)) ? "a stack" : "no stack",
+      String(loose((new ReadableStream() as unknown as { values: () => object }).values()).isAdmin),
     ];
   },
 });
@@ -640,21 +643,6 @@ export const callSites = query({
       errors.prepareStackTrace = prepareStackTrace;
       errors.stackTraceLimit = stackTraceLimit;
     }
-  },
-});
-
-/**
- * Leaves a hook on stack traces, and a limit of none, for the calls after
- * it, as a careless package might: answers what its own error's stack is.
- */
-export const hookStacks = query({
-  args: {},
-  returns: v.string(),
-  handler: () => {
-    const errors = Error as unknown as { prepareStackTrace?: unknown; stackTraceLimit?: number };
-    errors.prepareStackTrace = () => "hooked";
-    errors.stackTraceLimit = 0;
-    return String(new Error("where").stack);
   },
 });
 

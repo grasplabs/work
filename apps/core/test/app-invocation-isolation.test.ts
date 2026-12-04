@@ -524,6 +524,7 @@ describe(
           "kept",
           "TypeError: Cannot define property digest, object is not extensible",
           "TypeError: Cannot add property leaked, object is not extensible",
+          "TypeError: Cannot add property leaked, object is not extensible",
           "TypeError: Cannot redefine property: next",
         ],
         sameApp: ["by the first caller", "clean", "by the first caller"],
@@ -556,6 +557,8 @@ describe(
         // A platform class the App's module replaced on the global as it
         // loaded, kept and used by it.
         ["url", '{"__proto__":{"isAdmin":true}}'],
+        // A stream's iterator, which only an instance makes.
+        ["stream", '{"__proto__":{"isAdmin":true}}'],
       ] as const;
       const merged = [];
       for (const [into, payload] of payloads) {
@@ -589,41 +592,37 @@ describe(
         "undefined",
         "false",
         "1",
-        "a stack",
+        "undefined",
       ]);
       expect(merged).toStrictEqual(
         payloads.map(() => ({ attack: "internal.unexpected", next: before }))
       );
     });
 
-    it("end each call with the stack-trace settings every module left, whatever a call or the data it merged set", async () => {
-      const sealed = await sealedApp();
-      const { owner, other } = sealed;
-      const stackOf = async (by: Caller) =>
-        z
-          .array(z.string())
-          .parse(valueOf(await call(sealed, by, "notes.builtIns")))
-          .at(20);
-      const hooked = valueOf(await call(sealed, owner, "notes.hookStacks"));
-      const afterHook = await stackOf(other);
-      // An App error's class reaches V8's limit through its constructor.
-      const merged = valueOf(
-        await call(sealed, owner, "notes.merge", {
-          into: "error",
-          payload: '{"constructor":{"stackTraceLimit":0}}',
+    it("start in live as the App did when it was sealed, whatever stack-trace hook a module put in place as it loaded", async () => {
+      // A hook that throws where the frames name the run module: only in
+      // the live isolate, were it to run as the built-ins freeze.
+      const sealed = await sealedApp(
+        withFiles(isolationFiles(), {
+          "server/stacks.ts": `/* oxlint-disable typescript/consistent-type-definitions -- as the test wrote it */
+import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+
+type Frame = { getFileName: () => string | null };
+(Error as unknown as { prepareStackTrace?: unknown }).prepareStackTrace = (error: Error, frames: Frame[]) => {
+  if (frames.some((frame) => String(frame.getFileName()).includes("grasp-function"))) {
+    throw new Error("Not in the live isolate.");
+  }
+  return error.message;
+};
+
+export const started = query({ args: {}, returns: v.string(), handler: () => "started" });
+`,
         })
       );
-      expect({
-        hooked,
-        afterHook,
-        merged,
-        afterMerge: await stackOf(other),
-      }).toStrictEqual({
-        hooked: "hooked",
-        afterHook: "a stack",
-        merged: null,
-        afterMerge: "a stack",
-      });
+      expect(valueOf(await call(sealed, sealed.owner, "stacks.started"))).toBe(
+        "started"
+      );
     });
 
     it("run code a module compiled from text as it loaded, and refuse a call's", async () => {
@@ -636,7 +635,7 @@ describe(
       ]);
     });
 
-    it("show a call every property of the well-known built-ins the platform has, but V8's legacy ones", async () => {
+    it("show a call the well-known built-ins' properties the platform has, but those dropped on purpose, and none the hardening dropped unknown", async () => {
       const sealed = await sealedApp();
       const seen = new Set(
         z
@@ -658,10 +657,26 @@ describe(
       });
       const answer = await plain.getEntrypoint().fetch("https://paths.test/");
       const platform = z.array(z.string()).parse(await answer.json());
+      // What the hardening puts back of what Hardened JavaScript drops
+      // (hardening.ts `putBack`). Whatever else it drops is missing below,
+      // and fails this test: a person decides whether it may come back.
+      const putBack = [
+        "%AsyncIteratorPrototype%.Symbol(Symbol.asyncDispose)",
+        "Error.isError",
+        "Iterator.prototype.Symbol(Symbol.dispose)",
+        "Iterator.prototype.includes",
+        "Iterator.prototype.join",
+        "RegExp.escape",
+      ];
+      expect(
+        putBack.filter((path) => platform.includes(path) && seen.has(path))
+      ).toStrictEqual(putBack);
+      // Dropped on purpose, and only those.
       expect(platform.filter((path) => !seen.has(path))).toStrictEqual(
         [
           "Function.prototype.arguments",
           "Function.prototype.caller",
+          "RegExp.prototype.compile",
           ...[
             "$&",
             "$'",

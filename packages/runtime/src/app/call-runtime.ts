@@ -45,19 +45,9 @@ import type { Fixed, MutationStart } from "./mutation-runtime.ts";
 // (`jsonAnswer`), with `JSON.stringify` as it was when this module loaded,
 // before any App module: a package that replaces it by accident doesn't
 // change how the App's answers are read.
-//
-// And it puts V8's stack-trace settings (`Error.stackTraceLimit`,
-// `Error.prepareStackTrace`) back as every module left them when each call
-// ends: they stay assignable once the built-ins are frozen, for packages
-// that read stack frames (the runtime's hardening.ts), so neither a hook
-// one call installs nor a limit outside data set runs on in the calls
-// that start after it. Calls that run at the same time share them.
 
 /** `JSON.stringify`, as this module loads: before any App module. */
 const { stringify } = JSON;
-
-/** Reflect's, as this module loads: before any App module. */
-const { get, set } = Reflect;
 
 /**
  * The JSON text of `value`, what App code answered, read as the host reads
@@ -116,11 +106,6 @@ export type RunCall = <Answer>(
  * from core), then the lines it wrote.
  */
 export const installCallRuntime = (): RunCall => {
-  // The `Error` every module sees (the hardening's), and its stack-trace
-  // settings as every module left them: read as the first call starts,
-  // before any call's code runs.
-  const errors = Error;
-  let settled: { limit: unknown; prepare: unknown } | undefined;
   const calls = new AsyncLocalStorage<Call>();
   // Bound now, before any App module loads: see the header.
   const current = calls.getStore.bind(calls);
@@ -155,11 +140,6 @@ export const installCallRuntime = (): RunCall => {
     };
   }
   return async (start, work) => {
-    settled ??= {
-      limit: get(errors, "stackTraceLimit"),
-      prepare: get(errors, "prepareStackTrace"),
-    };
-    const { limit, prepare } = settled;
     const call: Call = {
       fixed: start === null ? undefined : fixedOf(start),
       lines: [],
@@ -170,8 +150,6 @@ export const installCallRuntime = (): RunCall => {
       return { answer, lines: [...call.lines] };
     } finally {
       call.open = false;
-      set(errors, "stackTraceLimit", limit);
-      set(errors, "prepareStackTrace", prepare);
     }
   };
 };

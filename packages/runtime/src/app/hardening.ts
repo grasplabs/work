@@ -19,39 +19,44 @@ import "ses/lockdown-shim.js";
 //   stacks, formatting stays locale-aware, and code a module compiles from
 //   text as it loads (a template engine's) runs as on the platform
 //   (`evalTaming: "unsafe-eval"`: workerd refuses it in a call anyway).
-//   What the repair drops that the platform had is put back, so App code
-//   sees the platform's built-ins, the newest included, but for what stays
-//   removed on purpose (`removedOnPurpose`).
+//   The repair drops what SES doesn't know of the platform's built-ins;
+//   what of it App code may use is put back (`putBack`), the rest stays
+//   gone. core's app-invocation-isolation.test.ts fails when the repair
+//   drops anything else, so a person decides whether it comes back.
 // - Load: the call runtime, the SDK, every package and the App's modules,
 //   which may patch a built-in as they load (a polyfill,
 //   `reflect-metadata`): it works, and is frozen with the rest.
 // - Harden (`hardenBuiltIns`, once the run or inspection module's imports
 //   have loaded): every built-in SES knows; every value the platform put
-//   on the global (workerd's Web APIs, `Intl`, `console`, `crypto`, what
-//   is newer than SES such as `DisposableStack`), as it was before any App
-//   module loaded, and the objects one property away from them
-//   (`crypto.subtle`); the Web APIs' iterators; `node:async_hooks`. Not
-//   `globalThis` and the platform's classes of it, so the global stays the
-//   App's to write, nor what a module put there or replaced there.
+//   on the global (workerd's Web APIs, `Intl`, `console`, `crypto`, the
+//   timers, what is newer than SES such as `DisposableStack`), as it was
+//   before any App module loaded, and the objects one property away from
+//   them (`crypto.subtle`); the iterators only a Web API's instance makes
+//   (a `Headers`', a stream's) and `Intl.Segmenter`'s; `node:async_hooks`.
+//   Not `globalThis` and the platform's classes of it, so the global stays
+//   the App's to write, nor what a module put there or replaced there.
 //
 // What a module does as it loads can't keep any of that from freezing:
-// everything the freezing uses is taken before any App module loads. A
-// frozen object can't be thawed, so a call that changes one fails with a
-// TypeError ("Cannot add property sum, object is not extensible") and the
-// next call finds it as it was. What crosses calls is release-runner.ts's
-// to say. Assigning a method to an instance of a frozen built-in whose
-// prototype SES doesn't tame for it (a generator's `return`, a promise's
-// `then`, a Web API object's) fails too: SES tames a fixed table of its
-// own, which no option extends, so such an instance takes a method of its
-// own through `Object.defineProperty` (the guide says so).
+// everything the freezing uses is taken before any App module loads, and
+// a stack-trace hook it installed doesn't run inside SES. A frozen object
+// can't be changed, so a call that changes one fails with a TypeError
+// ("Cannot add property sum, object is not extensible") and the next call
+// finds it as it was. What crosses calls is release-runner.ts's to say.
+// Assigning a method to an instance of a frozen built-in whose prototype
+// SES doesn't tame for it (a generator's `return`, a promise's `then`, a
+// Web API object's) fails too: SES tames a fixed table of its own, which
+// no option extends, so such an instance takes a method of its own
+// through `Object.defineProperty` (the guide says so).
 
-// Reflect's and Object's functions, as this module loads.
+// Reflect's functions, as this module loads.
 const {
+  apply,
   defineProperty,
   get,
   getOwnPropertyDescriptor,
   getPrototypeOf,
   ownKeys,
+  set,
   setPrototypeOf,
 } = Reflect;
 const { hasOwn } = Object;
@@ -77,77 +82,65 @@ const globalScopes = (): object[] => {
 const valuesOf = (owner: object, names: readonly PropertyKey[]): unknown[] =>
   names.map((name): unknown => get(owner, name));
 
-/** Every object `roots` reach through properties and prototypes, each with its own properties. */
-const reachable = (
-  roots: readonly unknown[]
-): Map<object, [PropertyKey, PropertyDescriptor | undefined][]> => {
-  const found = new Map<
-    object,
-    [PropertyKey, PropertyDescriptor | undefined][]
-  >();
-  const queue = [...roots];
-  for (const value of queue) {
-    if (isObject(value) && value !== globalThis && !found.has(value)) {
-      const properties = ownKeys(value).map(
-        (key): [PropertyKey, PropertyDescriptor | undefined] => [
-          key,
-          getOwnPropertyDescriptor(value, key),
-        ]
-      );
-      found.set(value, properties);
-      queue.push(getPrototypeOf(value));
-      for (const [, descriptor] of properties) {
-        // An accessor's functions are objects too, never called here.
-        queue.push(
-          descriptor?.value,
-          // oxlint-disable-next-line typescript/unbound-method -- see above
-          descriptor?.get,
-          // oxlint-disable-next-line typescript/unbound-method -- see above
-          descriptor?.set
-        );
-      }
-    }
-  }
-  return found;
+/** What `method` of `instance` answers, an iterator say, or undefined. */
+const madeBy = (instance: unknown, method: PropertyKey): unknown => {
+  const make: unknown = isObject(instance) ? get(instance, method) : undefined;
+  return typeof make === "function" ? apply(make, instance, []) : undefined;
 };
-
-/**
- * What the repair removes and stays removed, a fixed set that never
- * grows: V8's legacy statics of `RegExp` (`$1`…`$9`, `lastMatch` and the
- * rest), which hold the last match of whichever call ran a regular
- * expression last, and `Function.prototype`'s `caller` and `arguments`,
- * which hand sloppy code the function that called it and throw for any
- * other.
- */
-const removedOnPurpose = (holder: object, key: PropertyKey): boolean =>
-  (holder === RegExp &&
-    typeof key === "string" &&
-    /^(?:\$.|input|lastMatch|lastParen|leftContext|rightContext)$/u.test(
-      key
-    )) ||
-  (holder === Function.prototype && (key === "caller" || key === "arguments"));
 
 /** What the platform puts on the global, by name: read before any other module loads. */
 const platformGlobals = globalScopes().flatMap((scope) => ownKeys(scope));
 
-const platformValues = valuesOf(globalThis, platformGlobals);
+/** `value`'s prototype, if it is an object. */
+const prototypeOf = (value: unknown): unknown =>
+  isObject(value) ? getPrototypeOf(value) : undefined;
 
-// The built-ins as the platform has them, before the repair: the globals'
-// and what only an instance reaches (generators', iterators').
-const platform = reachable([
-  ...platformValues,
-  (function* generator() {
-    yield;
-  })(),
-  (async function* asyncGenerator() {
-    yield;
-  })(),
-  [].values(),
-  new Map().values(),
-  new Set().values(),
-  ""[Symbol.iterator](),
-  "".matchAll(/x/gu),
-]);
+/** The iterators' prototype, `Iterator.prototype`. */
+const iteratorPrototype = prototypeOf(prototypeOf([].values()));
+
+/** The async generators' iterators' prototype, which only an instance reaches. */
+const asyncIteratorPrototype = prototypeOf(
+  prototypeOf(
+    prototypeOf(
+      (async function* asyncGenerator() {
+        yield;
+      })()
+    )
+  )
+);
+
+/**
+ * What SES 2.3.0's repair drops of the platform's built-ins that App code
+ * may use, put back before anything freezes: each holder by the global
+ * that names it (`RegExp`, `Error`, which the repair replaces) or the
+ * object, and the key. The rest it drops stays gone: V8's legacy
+ * `RegExp` statics (`$1`…`$9`, `lastMatch`), which hold the last match of
+ * whichever call ran a regular expression; `RegExp.prototype.compile`,
+ * which changes a frozen regular expression's pattern; and
+ * `Function.prototype`'s `caller` and `arguments`, which hand sloppy code
+ * the function that called it.
+ */
+const putBack: [holder: unknown, key: PropertyKey][] = [
+  ["RegExp", "escape"],
+  ["Error", "isError"],
+  [iteratorPrototype, "join"],
+  [iteratorPrototype, "includes"],
+  [iteratorPrototype, Symbol.dispose],
+  [asyncIteratorPrototype, Symbol.asyncDispose],
+];
+
+/** The object `holder` names: a global's name, or the object itself. */
+const holderOf = (holder: unknown): unknown =>
+  typeof holder === "string" ? get(globalThis, holder) : holder;
+
+const kept = putBack.map(([holder, key]) => {
+  const owner = holderOf(holder);
+  return [
+    holder,
+    key,
+    isObject(owner) ? getOwnPropertyDescriptor(owner, key) : undefined,
+  ] as const;
+});
 
 /** The platform's own `Error`, which SES hides as it repairs. */
 const platformError = Error;
@@ -165,33 +158,10 @@ repairIntrinsics({
   reporting: "none",
 });
 
-/** Puts back on `target` each of `properties` it lost, but what stays removed. */
-const restore = (
-  target: object,
-  properties: readonly [PropertyKey, PropertyDescriptor | undefined][]
-): void => {
-  for (const [key, descriptor] of properties) {
-    if (
-      descriptor !== undefined &&
-      !hasOwn(target, key) &&
-      !removedOnPurpose(target, key)
-    ) {
-      defineProperty(target, key, descriptor);
-    }
-  }
-};
-
-// What the repair dropped, put back before anything freezes: from an
-// object it kept, and from a global it replaced (`RegExp`, `Error`) onto
-// the one that replaced it.
-for (const [holder, properties] of platform) {
-  restore(holder, properties);
-}
-for (const [index, name] of platformGlobals.entries()) {
-  const was = platformValues[index];
-  const now: unknown = get(globalThis, name);
-  if (isObject(was) && isObject(now) && was !== now) {
-    restore(now, platform.get(was) ?? []);
+for (const [holder, key, descriptor] of kept) {
+  const target = holderOf(holder);
+  if (descriptor !== undefined && isObject(target) && !hasOwn(target, key)) {
+    defineProperty(target, key, descriptor);
   }
 }
 
@@ -219,6 +189,10 @@ if (!isHarden(sesHarden)) {
   throw new Error("Hardened JavaScript installed no harden.");
 }
 const harden = sesHarden;
+
+/** The `Error` every module sees, and its stack-trace hook as SES left it. */
+const errors = Error;
+const sesPrepareStackTrace: unknown = get(errors, "prepareStackTrace");
 
 /**
  * What freezes the built-ins (see the header), taken now: call it once
@@ -260,15 +234,33 @@ export const builtInsHardener = (): (() => void) => {
       }
     }
   }
-  // What only a Web API's instance reaches: its iterators.
-  frozen.push(
-    getPrototypeOf(new Headers().entries()),
-    getPrototypeOf(new URLSearchParams().entries()),
-    getPrototypeOf(new FormData().entries()),
-    ...Object.values(asyncHooks)
-  );
+  // What only an instance reaches: the Web APIs' iterators, and the
+  // segments `Intl.Segmenter` makes.
+  const segments = madeBy(new Intl.Segmenter(), "segment");
+  for (const made of [
+    ...["entries", "keys", "values"].flatMap((method) =>
+      [new Headers(), new URLSearchParams(), new FormData()].map((instance) =>
+        madeBy(instance, method)
+      )
+    ),
+    madeBy(new ReadableStream(), "values"),
+    segments,
+    madeBy(segments, Symbol.iterator),
+  ]) {
+    keep(prototypeOf(made));
+  }
+  frozen.push(...Object.values(asyncHooks));
   return () => {
-    hardenIntrinsicsOnce();
+    // SES reads an error's stack as it hardens: a hook a module put on
+    // `Error.prepareStackTrace` as it loaded doesn't run there, so the
+    // isolate starts in live as it did when sealed.
+    const moduleHook: unknown = get(errors, "prepareStackTrace");
+    set(errors, "prepareStackTrace", sesPrepareStackTrace);
+    try {
+      hardenIntrinsicsOnce();
+    } finally {
+      set(errors, "prepareStackTrace", moduleHook);
+    }
     // By index, never an iterator a module could have patched as it loaded.
     // oxlint-disable-next-line typescript/prefer-for-of -- see above
     for (let index = 0; index < frozen.length; index += 1) {

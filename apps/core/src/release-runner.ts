@@ -81,10 +81,9 @@ import { sessionHost } from "./sandboxed.ts";
 //   - the `Symbol.for` registry;
 //   - V8's stack-trace settings (`Error.prepareStackTrace`,
 //     `Error.stackTraceLimit`), kept assignable for packages that read
-//     stack frames, while calls run at the same time: each call that ends
-//     puts them back as the App's modules left them (the runtime's
-//     call-runtime.ts), so a hook or a limit one call set reaches no call
-//     that starts after it.
+//     stack frames, as module state is: a hook only code installs; data
+//     merged into an error's instance can set the limit (later calls lose
+//     their stack frames, never data).
 //   Only the App's own calls of the same kind meet so, and its builders
 //   see all of its data anyway; the server-functions guide says to keep
 //   no person's data there.
@@ -112,18 +111,21 @@ import { sessionHost } from "./sandboxed.ts";
 //   value the platform puts on the global as it was before the App's
 //   modules loaded (workerd's Web APIs, `Intl`, `console`, `crypto`, the
 //   timers) and the objects one property away from them
-//   (`crypto.subtle`), the Web APIs' iterators, and `node:async_hooks`.
+//   (`crypto.subtle`), the iterators only a Web API's instance makes (a
+//   `Headers`', a stream's), and `node:async_hooks`.
 //   The change fails that call with a TypeError, and every later call
-//   finds them as they were: a frozen object can't be thawed, and what
-//   freezes them is taken before any App module loads, so neither input
-//   nor a module turns it off. A package that patches a built-in as its
+//   finds them as they were: a frozen object can't be changed, what
+//   freezes them is taken before any App module loads, and a stack-trace
+//   hook a module installed doesn't run while they freeze, so neither
+//   input nor a module turns it off, and an App starts in live as it did
+//   when it was sealed. A package that patches a built-in as its
 //   module loads keeps working, its patch frozen with the rest; a call's
 //   failed patch can leave the package's own setup half done, which is
 //   the package's. Not frozen: what crosses by design (above). Data
 //   merged into a plain object, an array or a Web API's reaches none of
 //   it; merged into an instance of the App's own class or the SDK's
-//   (`AppError`), it reaches that class, as on any server, and the
-//   stack-trace settings, which each call's end puts back. Were any of it
+//   (`AppError`), it reaches that class, as on any server, and into an
+//   error's, the stack-trace limit. Were any of it
 //   changed, it could give wrong results from the
 //   App's own checks, or make the App fail for its users, never change
 //   who core says is calling, core's row rules and permissions, or
@@ -136,8 +138,8 @@ import { sessionHost } from "./sandboxed.ts";
 //   call shows end to end (a query that reads and answers a list, a
 //   mutation, an `AppError`); making an `Error` takes about a
 //   microsecond more (Hardened JavaScript's constructor records its
-//   stack twice); an isolate's start about 12 ms more, for the module's
-//   86 KB and what it puts back. The guide says never to deep-merge
+//   stack twice); an isolate's start about 11 ms more, for the module's
+//   86 KB. The guide says never to deep-merge
 //   parsed or outside data, and that built-ins are fixed once the App
 //   has loaded.
 // - An App module fails as it loads in the live isolate: the Loader would
