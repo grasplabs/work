@@ -19,6 +19,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import {
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
@@ -561,15 +562,17 @@ const GeneralForm = ({
   const date = formatDateTime(app.createdAt);
   return (
     <>
-      <Text size="sm" color="muted">
-        {person === undefined
-          ? t`Made on ${date}.`
-          : t`Made by ${person} on ${date}.`}
-      </Text>
       <Card asChild>
         <section aria-label={t`About`}>
           <CardHeader>
             <CardTitle>{t`About`}</CardTitle>
+            {/* Who made it and when, under the card's title, not loose
+                on the page over it. */}
+            <CardDescription>
+              {person === undefined
+                ? t`Made on ${date}.`
+                : t`Made by ${person} on ${date}.`}
+            </CardDescription>
           </CardHeader>
           <CardContent flush>
             <FieldGroup>
@@ -654,6 +657,37 @@ const GeneralForm = ({
                   <SelectContent />
                 </Select>
               </Field>
+              <Field orientation="responsive">
+                <FieldContent>
+                  <WithInfo
+                    info={t`Who answers for the App: who is asked about it and decides what changes.`}
+                    label={t`More about the owner`}
+                  >
+                    <FieldTitle>
+                      {t({
+                        message: "Owner",
+                        context: "who answers for an app",
+                      })}
+                    </FieldTitle>
+                  </WithInfo>
+                </FieldContent>
+                {/* The platform's one owner control, as a workflow's line has it. */}
+                <AppOwner
+                  // Not read for someone who doesn't build it, who only looks.
+                  answerers={builds ? eligible : (eligible ?? [])}
+                  disabled={disabled}
+                  onPick={(responsible) => {
+                    change({ responsible });
+                  }}
+                  onRetry={() => {
+                    void router.invalidate();
+                  }}
+                  owner={{
+                    id: app.responsible,
+                    name: personName(app.responsible),
+                  }}
+                />
+              </Field>
               {builds && !app.archived ? (
                 <Field orientation="responsive">
                   <FieldContent>
@@ -668,44 +702,6 @@ const GeneralForm = ({
                 </Alert>
               )}
             </FieldGroup>
-          </CardContent>
-        </section>
-      </Card>
-      <Card asChild>
-        <section
-          aria-label={t({
-            message: "Owner",
-            context: "who answers for an app",
-          })}
-        >
-          <CardHeader>
-            <WithInfo
-              of="title"
-              info={t`Who answers for the App: who is asked about it and decides what changes.`}
-              label={t`More about the owner`}
-            >
-              <CardTitle>
-                {t({ message: "Owner", context: "who answers for an app" })}
-              </CardTitle>
-            </WithInfo>
-          </CardHeader>
-          <CardContent>
-            {/* The platform's one owner control, as a workflow's line has it. */}
-            <AppOwner
-              // Not read for someone who doesn't build it, who only looks.
-              answerers={builds ? eligible : (eligible ?? [])}
-              disabled={disabled}
-              onPick={(responsible) => {
-                change({ responsible });
-              }}
-              onRetry={() => {
-                void router.invalidate();
-              }}
-              owner={{
-                id: app.responsible,
-                name: personName(app.responsible),
-              }}
-            />
           </CardContent>
         </section>
       </Card>
