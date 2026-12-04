@@ -342,7 +342,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.own_auth_required": msg`This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.`,
   "connection.key_rejected": msg`The service didn't accept these details. Check them and try again.`,
   "connection.erase_pending": msg`Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.`,
-  "connection.tools_changed": msg`Someone else changed this connection's tools at the same time. Reload the page, then make your change again.`,
+  "connection.tools_changed": msg`This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again.`,
   "connection.no_tools": msg`Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.`,
   "connection.tool_not_read_only": msg`This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never.`,
   "connection.tool_only_reads": msg`This tool only reads, so on your own connection it can be set to Read or Never.`,
