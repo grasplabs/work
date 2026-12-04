@@ -13,6 +13,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 //    tarball's names; or keeps such a one for later builds.
 // 3. The store holds a large or unmeasured registry answer in the
 //    gateway's memory (which connect and mail share).
+// 4. A failure of the bucket, which may pass, becomes a refusal kept for
+//    good.
 
 /** A tarball's bytes and their integrity, as a lock names it. */
 const tarball = async (text: string) => {
@@ -155,6 +157,29 @@ describe("the gateway's package builder", () => {
         status: 200,
         length: bytes.byteLength,
       });
+    });
+
+    it("answers a failure of the bucket other than its own integrity check 502, to try again, never a refusal", async () => {
+      const { integrity } = await tarball("bucket fails");
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () =>
+          await Promise.resolve(
+            new Response("bucket fails", {
+              headers: { "content-length": "12" },
+            })
+          )
+      );
+      vi.spyOn(packages(), "put").mockRejectedValue(
+        new Error("We encountered an internal error. Please try again.")
+      );
+
+      await expect(
+        statusOf(
+          store("/failing/-/failing-1.0.0.tgz", {
+            headers: { "x-integrity": integrity },
+          })
+        )
+      ).resolves.toBe(502);
     });
 
     it("never serves a tarball kept for another package under the same integrity", async () => {

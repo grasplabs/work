@@ -115,8 +115,14 @@ export const graspPlugin = (
     resolved: ResolvedId
   ): string | undefined => {
     // The kit's React on a page: external, or, for a CommonJS require of
-    // it, the module Rolldown's external-require plugin stands in with.
-    if (target === "browser" && kitPeers.includes(source)) {
+    // it, exactly the module Rolldown's external-require plugin stands in
+    // with for that name; never a file.
+    if (
+      target === "browser" &&
+      kitPeers.includes(source) &&
+      (resolved.external !== false ||
+        resolved.id === `builtin:esm-external-require-${source}`)
+    ) {
       return undefined;
     }
     const node = nodeModuleOf(source);

@@ -1,22 +1,29 @@
 /**
- * One build of the entries an App takes of its lock (`buildPackages`),
- * held to the builder's limits from the moment its turn comes: the lock
- * fetched, unpacked and laid out by a process of the store's user, then
- * Rolldown in a process of the build's user, which reads the store and
- * writes only its own folder (run.ts, child.ts). Past its time or memory
- * a process is killed and every entry refused with the sentence that says
- * so; files past their size are refused the same way. A build that fails
- * is told apart entry by entry, each alone, so only the entries that
- * can't build are refused and the rest build together; a name an entry
- * turns out not to export is left out and the build made again, for the
- * App's own check to refuse the import that takes it. What may pass (a
- * full disk, a process stopped by anything but a limit, the registry) is
- * a `BuildError` of kind `unavailable`, never a refusal. What a build
- * leaves behind is moved aside and deleted in the background
- * (discard.ts), never in its turn; what it wrote is read by the server
- * only as plain files, no link followed, once every process of the
- * build's user is gone (run.ts).
+ * A request's two phases (server.ts runs them):
+ *
+ * - `fetchStep`: the lock fetched, checked against its integrity,
+ *   unpacked and laid out by a process of the store's user, outside any
+ *   build's turn, held to its share of the disk, its progress and its
+ *   memory (store.ts), never to a time;
+ * - `buildPackages`: once the whole lock is in the store, in the build's
+ *   turn, Rolldown in a process of the build's user, which reads the store
+ *   and writes only its own folder (run.ts, child.ts), timed from its
+ *   turn: bundling alone.
+ *
+ * Past its time or memory a process is killed and every entry refused
+ * with the sentence that says so; files past their size are refused the
+ * same way. A build that fails is told apart entry by entry, each alone,
+ * so only the entries that can't build are refused and the rest build
+ * together; a name an entry turns out not to export is left out and the
+ * build made again, for the App's own check to refuse the import that
+ * takes it. What may pass (the registry, a process stopped by anything but
+ * a limit, a disk error) is a `BuildError` of kind `unavailable`, never a
+ * refusal. What a step leaves behind is moved aside and deleted in the
+ * background (discard.ts); what a build wrote is read by the server only
+ * as plain files, no link followed, once every process of the build's
+ * user is gone (run.ts).
  */
+import { randomUUID } from "node:crypto";
 import { constants, existsSync } from "node:fs";
 import { chown, lstat, mkdtemp, open, readdir, statfs } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
@@ -34,11 +41,10 @@ import type {
   PackageImports,
 } from "@grasp-os/shared/packages";
 
-import { discard, emptyTrash } from "./discard.ts";
+import { discard } from "./discard.ts";
 import { runChild } from "./run.ts";
 import type { ChildUser, Ran } from "./run.ts";
 import type { BuilderLimits, BuildTarget } from "./settings.ts";
-import { storeAt } from "./store.ts";
 import type { DiskFloor } from "./store.ts";
 
 /**
@@ -64,6 +70,8 @@ export interface BuildPlace {
   limits: BuilderLimits;
   storeUser?: ChildUser;
   buildUser?: ChildUser;
+  /** Called while idle when the disk stays low with nothing left to clear: main.ts exits, for a fresh container. */
+  onExhausted?: () => void;
 }
 
 /** `dir`, or its nearest folder that exists: where a store not made yet will be. */
@@ -86,34 +94,17 @@ export const diskOf = async (at: string) => {
   };
 };
 
-/** The limits a process of the store or types is handed: this turn's disk floor among them. */
+/** The limits a process of the store or types is handed: this fetch's share of the disk among them, none for one that only reads. */
 export const childLimitsOf = (
-  { fetchesAtOnce, typesBytes }: BuilderLimits,
-  floor: DiskFloor
-) => ({ fetchesAtOnce, typesBytes, ...floor });
-
-/** `bytes` for a person: MB, or GB past one. */
-const sizeOf = (bytes: number): string =>
-  bytes >= 1024 ** 3
-    ? `${(bytes / 1024 ** 3).toFixed(1)} GB`
-    : `${Math.round(bytes / 1024 ** 2)} MB`;
-
-/** Whether folder `dir` holds anything. */
-const holdsAny = async (dir: string): Promise<boolean> => {
-  try {
-    const names = await readdir(dir);
-    return names.length > 0;
-  } catch {
-    return false;
-  }
-};
-
-/**
- * Why a build stopped by time after fetching packages this turn isn't
- * refused: the time went on fetching, which the next try won't need.
- */
-export const fetchedFirst =
-  "The App's packages took their time being fetched: ask again.";
+  { fetchesAtOnce, typesBytes, progressBytes, progressMs }: BuilderLimits,
+  share?: DiskFloor & { budget: number }
+) => ({
+  fetchesAtOnce,
+  typesBytes,
+  progressBytes,
+  progressMs,
+  ...(share ?? { bytes: 0, inodes: 0, budget: Number.MAX_SAFE_INTEGER }),
+});
 
 /** A limit a build was stopped at. */
 type Limit = "time" | "memory" | "output";
@@ -197,15 +188,27 @@ export const ownFolder = async (
   return folder;
 };
 
-/** The store's process run on `lock`: laid out (where its App is), or only fetched. */
-export const storeStep = async (
+/**
+ * One fetch of `lock` by the store's process, outside any build's turn,
+ * at the lowest priority, held to its share of the disk, its progress
+ * and its memory, never to a time (store.ts): laid out (where its App
+ * is), or only fetched (for its types); `full` where it wrote its whole
+ * share, which the server refuses. What it leaves unfinished is deleted
+ * in the background, `leftovers` told when that ends.
+ */
+export const fetchStep = async (
   place: BuildPlace,
   lock: GraspLock,
-  deadline: number,
-  { layout, optional }: { layout: boolean; optional: readonly string[] }
-): Promise<{ appDir: string; fetched: boolean } | { limit: Limit }> => {
-  // This build's share of the disk as its turn starts: it stops once
-  // the disk has less free than the rest (`diskShare`).
+  {
+    layout,
+    optional,
+    leftovers,
+  }: {
+    layout: boolean;
+    optional: readonly string[];
+    leftovers?: (deleting: Promise<unknown>) => void;
+  }
+): Promise<{ appDir: string } | { full: number } | { limit: Limit }> => {
   let disk: Awaited<ReturnType<typeof diskOf>>;
   try {
     disk = await diskOf(place.storeDir);
@@ -215,31 +218,9 @@ export const storeStep = async (
       "unavailable"
     );
   }
-  const share = place.limits.diskShare;
-  const floor = {
-    bytes: Math.floor(disk.freeBytes * (1 - share)),
-    inodes: Math.floor(disk.freeInodes * (1 - share)),
-  };
-  const kept = path.join(place.storeDir, "files");
-  const laid = path.join(place.storeDir, "locks");
-  // What the disk holds that can be cleared: packages fetched for other
-  // builds, or a deletion still going on.
-  const clearable =
-    (await holdsAny(kept)) ||
-    (await holdsAny(laid)) ||
-    (await holdsAny(trashOf(place).store));
-  // Versions already fetched whole: a build stopped by time that fetched
-  // more is answered unavailable, to go on where it stopped, never refused.
-  const versions = Object.values(lock.packages);
-  const held = (): number => {
-    const store = storeAt(place.storeDir, "", {
-      fetchesAtOnce: 1,
-      bytes: 0,
-      inodes: 0,
-    });
-    return versions.filter((locked) => store.holds(locked)).length;
-  };
-  const heldBefore = held();
+  const { diskShare } = place.limits;
+  const budget = Math.floor(disk.freeBytes * diskShare);
+  const work = randomUUID();
   const ran = await runChild(
     {
       mode: "store",
@@ -248,23 +229,29 @@ export const storeStep = async (
       lock,
       optional: [...optional],
       layout,
-      limits: childLimitsOf(place.limits, floor),
+      work,
+      limits: childLimitsOf(place.limits, {
+        budget,
+        bytes: disk.freeBytes - budget,
+        inodes: Math.floor(disk.freeInodes * (1 - diskShare)),
+      }),
     },
-    { deadline, rssBytes: place.limits.rssBytes, user: place.storeUser }
-  );
-  // What a stopped process left half-made, out of the next one's way;
-  // a deletion its user's processes' end stopped, taken up again.
-  await (ran.kind !== "answer" || !ran.answer.ok
-    ? discard(
-        path.join(place.storeDir, "work"),
-        trashOf(place).store,
-        place.storeUser
-      )
-    : emptyTrash(trashOf(place).store, place.storeUser));
-  if (ran.kind === "limit") {
-    if (ran.limit === "time" && held() > heldBefore) {
-      throw new BuildError(fetchedFirst, "unavailable");
+    {
+      deadline: Number.POSITIVE_INFINITY,
+      rssBytes: place.limits.storeRssBytes,
+      user: place.storeUser,
+      priority: 19,
     }
+  );
+  // What this fetch left unfinished, out of the way, deleted in the
+  // background as the store's user.
+  const { deleting } = await discard(
+    path.join(place.storeDir, "work", work),
+    trashOf(place).store,
+    place.storeUser
+  );
+  leftovers?.(deleting);
+  if (ran.kind === "limit") {
     return { limit: ran.limit };
   }
   if (ran.kind === "unavailable") {
@@ -278,26 +265,9 @@ export const storeStep = async (
     throw new BuildError(answer.unavailable, "unavailable");
   }
   if ("full" in answer) {
-    if (clearable) {
-      // Room taken by other builds' packages: cleared for the next try.
-      for (const folder of [kept, laid]) {
-        // oxlint-disable-next-line no-await-in-loop -- one rename after another
-        await discard(folder, trashOf(place).store, place.storeUser);
-      }
-      throw new BuildError(
-        "The builder's disk was full; its packages are being cleared.",
-        "unavailable"
-      );
-    }
-    throw new BuildError(
-      `The App's packages need more room than the builder has: more than ${sizeOf(disk.freeBytes - floor.bytes)}, or ${(disk.freeInodes - floor.inodes).toLocaleString("en")} files and folders.`,
-      "refused"
-    );
+    return { full: budget };
   }
-  return {
-    appDir: "appDir" in answer ? answer.appDir : "",
-    fetched: held() > heldBefore,
-  };
+  return { appDir: "appDir" in answer ? answer.appDir : "" };
 };
 
 /** The `.js` files a bundle wrote, by name, or the limit their size passes. */
@@ -360,7 +330,12 @@ const bundleOnce = async (
     const outDir = path.join(folder, "out");
     const ran: Ran = await runChild(
       { mode: "bundle", appDir, outDir, target, entries },
-      { deadline, rssBytes: place.limits.rssBytes, user: place.buildUser }
+      {
+        deadline,
+        rssBytes: place.limits.rssBytes,
+        user: place.buildUser,
+        killAll: true,
+      }
     );
     if (ran.kind === "limit") {
       return { ok: false, limit: ran.limit };
@@ -409,17 +384,13 @@ const answered = (
   return { ok: true, modules, chunks, refused, commonJs };
 };
 
-/**
- * `entries` built, each with the names taken of it, until `deadline`;
- * stopped by time after this turn `fetched` packages, unavailable.
- */
+/** `entries` built, each with the names taken of it, until `deadline`. */
 const built = async (
   place: BuildPlace,
   appDir: string,
   target: BuildTarget,
   entries: readonly (readonly [string, readonly string[]])[],
-  deadline: number,
-  fetched: boolean
+  deadline: number
 ): Promise<PackageBuildAnswer> => {
   const refused: Record<string, string[]> = {};
   const namesOf = new Map(
@@ -437,9 +408,6 @@ const built = async (
       return answered(todo, ran.files, ran.commonJs, refused);
     }
     if ("limit" in ran) {
-      if (ran.limit === "time" && fetched) {
-        throw new BuildError(fetchedFirst, "unavailable");
-      }
       for (const entry of todo) {
         refused[entry] = [
           limitRefusal(ran.limit, entry, todo.length === 1, place.limits),
@@ -462,8 +430,7 @@ const built = async (
           appDir,
           target,
           [[entry, names]],
-          deadline,
-          fetched
+          deadline
         );
         const reasons = alone.ok ? alone.refused[entry] : undefined;
         if (reasons !== undefined) {
@@ -481,42 +448,52 @@ const built = async (
   return { ok: true, modules: {}, chunks: {}, refused, commonJs: [] };
 };
 
+/** Every entry `imports` names of `lock` refused for `limit`. */
+export const refusedFor = (
+  limit: Limit,
+  lock: GraspLock,
+  imports: PackageImports,
+  limits: BuilderLimits
+): PackageBuildAnswer => {
+  const entries = Object.keys(imports).filter((entry) =>
+    lock.entries.includes(entry)
+  );
+  return {
+    ok: true,
+    modules: {},
+    chunks: {},
+    refused: Object.fromEntries(
+      entries.map((entry) => [
+        entry,
+        [limitRefusal(limit, entry, entries.length === 1, limits)],
+      ])
+    ),
+    commonJs: [],
+  };
+};
+
 /**
- * The entries `imports` names of `lock`, built for `target`, from the
- * moment its turn came (`started`): each entry's module (by entry), the
- * chunks they share, why each one that can't build doesn't, and which
- * stand in for a CommonJS module.
+ * The entries `imports` names of `lock`, laid out at `appDir` (fetchStep),
+ * built for `target`, timed from the moment its turn came (`started`):
+ * each entry's module (by entry), the chunks they share, why each one
+ * that can't build doesn't, and which stand in for a CommonJS module.
  */
 export const buildPackages = async (
   place: BuildPlace,
   lock: GraspLock,
+  appDir: string,
   imports: PackageImports,
   target: BuildTarget,
   started: number
 ): Promise<PackageBuildAnswer> => {
-  const deadline = started + place.limits.buildMs;
   const entries = Object.entries(imports)
     .filter(([entry]) => lock.entries.includes(entry))
     .toSorted(([a], [b]) => (a < b ? -1 : 1));
-  const stored = await storeStep(place, lock, deadline, {
-    layout: true,
-    optional: [],
-  });
-  if ("limit" in stored) {
-    const refused = Object.fromEntries(
-      entries.map(([entry]) => [
-        entry,
-        [limitRefusal(stored.limit, entry, entries.length === 1, place.limits)],
-      ])
-    );
-    return { ok: true, modules: {}, chunks: {}, refused, commonJs: [] };
-  }
   return await built(
     place,
-    stored.appDir,
+    appDir,
     target,
     entries,
-    deadline,
-    stored.fetched
+    started + place.limits.buildMs
   );
 };

@@ -242,11 +242,10 @@ const run = async (task: ChildTask): Promise<ChildAnswer> => {
     if (task.mode === "bundle") {
       return await bundle(task);
     }
-    const store = storeAt(
-      task.storeDir,
-      "packagesUrl" in task ? task.packagesUrl : "",
-      task.limits
-    );
+    const store =
+      task.mode === "store"
+        ? storeAt(task.storeDir, task.packagesUrl, task.limits, task.work)
+        : storeAt(task.storeDir, "", task.limits);
     if (task.mode === "store") {
       if (!task.layout) {
         await store.fetchedAll(task.lock, new Set(task.optional));
@@ -291,4 +290,8 @@ try {
 
 // The task comes on standard input: no file of the server's to read.
 const task = childTaskSchema.parse(JSON.parse(await textFrom(process.stdin)));
-process.stdout.write(`${JSON.stringify(await run(task))}\n`);
+// Done once its answer is out: nothing left running (a stream it stopped
+// reading, say) can turn the answer into a stopped process.
+process.stdout.write(`${JSON.stringify(await run(task))}\n`, () => {
+  process.exit(0);
+});

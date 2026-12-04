@@ -98,16 +98,36 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
       return new Response(null, { status: 502 });
     }
     const { readable, writable } = new FixedLengthStream(length);
+    // A put that fails stops the registry's body, which nothing would
+    // read any more.
+    const stop = new AbortController();
+    const storing = async (): Promise<void> => {
+      try {
+        await this.env.PACKAGES.put(key, readable, { sha512 });
+      } catch (error) {
+        stop.abort();
+        throw error;
+      }
+    };
     const [stored, streamed] = await Promise.allSettled([
-      this.env.PACKAGES.put(key, readable, { sha512 }),
-      fetched.body.pipeTo(writable),
+      storing(),
+      fetched.body.pipeTo(writable, { signal: stop.signal }),
     ]);
+    if (stored.status === "rejected") {
+      // R2's own SHA-512 check failing is the tarball's, for good; any
+      // other failure of the put, or of the registry's body under it, may
+      // pass.
+      const mismatch =
+        streamed.status === "fulfilled" &&
+        /sha-?512|checksum/iu.test(String(stored.reason));
+      log.warn("gateway.package_refused", {
+        ...who,
+        why: mismatch ? "integrity" : "store",
+      });
+      return new Response(null, { status: mismatch ? 422 : 502 });
+    }
     if (streamed.status === "rejected") {
       return new Response(null, { status: 502 });
-    }
-    if (stored.status === "rejected") {
-      log.warn("gateway.package_refused", { ...who, why: "integrity" });
-      return new Response(null, { status: 422 });
     }
     const keptNow = await this.env.PACKAGES.get(key);
     return keptNow === null

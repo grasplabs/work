@@ -10,20 +10,33 @@
  *   check, as one object, at most `typesBytes`.
  * - `GET /health`: 200 once it serves.
  *
+ * Each request goes through two phases (build.ts). First its lock is
+ * fetched into the store, beside other organizations' fetches (at most
+ * `fetchSlots`, one an organization), held to progress and its share of
+ * the disk, never to a time: one that writes its whole share is refused,
+ * whatever else the disk holds. Before a fetch, where the disk is low
+ * (less free than `diskKeepFree` of the room the builder started with),
+ * the least recently used packages no request uses are cleared until it
+ * isn't (cache.ts); a request waits for what its own organization's last
+ * fetch left to be deleted, never another's. Then, with the whole lock in
+ * the store, it takes the build's turn, one build at a time, timed from
+ * its turn. Where the disk stays low with nothing left to clear (space a
+ * disk keeps after deleting), it says so (`/health` 503, `onExhausted`)
+ * while idle, for its container to start again on a fresh disk. Both
+ * places go round the organizations waiting, first come within each, so
+ * one organization can't hold the others out. At most `requests` are in
+ * the builder at once, `requestsPerOrganization` of one organization (the
+ * `x-grasp-organization` header the gateway sets).
+ *
  * Anything else is 404. A whole request that can't be done answers 422
- * with why, the same every time (a tarball that doesn't match the lock,
- * say); 503 when it may pass later (`busy`: its turn didn't come in time;
- * `unavailable`: the disk, the registry, a stopped process), to be asked
- * again. One build runs at a time, its limits counted from its turn; up
- * to `waiting` wait, at most `waitingPerOrganization` of one organization
- * (the `x-grasp-organization` header the gateway sets), and when a build
- * ends the turn goes to another organization's where one waits, first
- * come within each: one organization's builds can't hold the others out.
- * After each build, where less than `diskShare` of the room the builder
- * had when it started (its disk's free bytes and inodes) is still free,
- * the store's packages are cleared, to be fetched again.
+ * with why, the same every time. 503 answers only what may pass: `busy`
+ * (the builder holds its share of requests already, or a place or turn
+ * didn't come within `waitMs`), or `unavailable` (the registry failed or
+ * stalled, the disk is full of what other requests use now, a disk error,
+ * a process stopped by the host). Either is asked again later.
  */
 import { statfsSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -31,6 +44,7 @@ import {
   packageEntrySchema,
   packageTypesLockSchema,
 } from "@grasp-os/shared/packages";
+import type { GraspLock } from "@grasp-os/shared/packages";
 import { z } from "zod";
 
 import {
@@ -39,15 +53,17 @@ import {
   childLimitsOf,
   discardOwn,
   diskOf,
+  fetchStep,
   nearestExisting,
   openWritten,
   ownFolder,
-  storeStep,
-  trashOf,
+  refusedFor,
 } from "./build.ts";
 import type { BuildPlace } from "./build.ts";
-import { discard } from "./discard.ts";
+import { clearRoom } from "./cache.ts";
+import { laneOf } from "./lanes.ts";
 import { runChild } from "./run.ts";
+import { storeAt } from "./store.ts";
 
 const buildRequestSchema = z.strictObject({
   lock: graspLockSchema,
@@ -63,7 +79,21 @@ const typesRequestSchema = z.strictObject({
 const json = (status: number, body: unknown): Response =>
   Response.json(body, { status });
 
-/** The lock's types as one object, written by a process of the build's user and streamed from its file. */
+/** Why a lock is refused that doesn't fit the builder's disk with nothing else on it. */
+const tooLargeTogether =
+  "The App's packages are too large to use together. Choose fewer or smaller packages.";
+
+/** Why a lock's types can't be given, the same every time. */
+const typesRefusal = "The App's packages' types can't be read.";
+
+/** A lock and its types lock, as one lock to fetch. */
+const withTypes = (request: z.infer<typeof typesRequestSchema>) => ({
+  ...request.lock,
+  direct: { ...request.types.direct, ...request.lock.direct },
+  packages: { ...request.types.packages, ...request.lock.packages },
+});
+
+/** The lock's types as one object, written in the build's turn by a process of the build's user, its store fetched, and streamed from its file. */
 const typesOf = async (
   place: BuildPlace,
   request: z.infer<typeof typesRequestSchema>,
@@ -71,20 +101,6 @@ const typesOf = async (
 ): Promise<Response> => {
   const deadline = started + place.limits.buildMs;
   const { lock, types } = request;
-  const both = {
-    ...lock,
-    direct: { ...types.direct, ...lock.direct },
-    packages: { ...types.packages, ...lock.packages },
-  };
-  const stored = await storeStep(place, both, deadline, {
-    layout: false,
-    optional: Object.keys(types.packages).filter(
-      (key) => !Object.hasOwn(lock.packages, key)
-    ),
-  });
-  if ("limit" in stored) {
-    return json(422, { refusal: "The App's packages' types can't be read." });
-  }
   const folder = await ownFolder(place, place.buildUser);
   const outFile = path.join(folder, "types");
   let kept = false;
@@ -96,14 +112,19 @@ const typesOf = async (
         outFile,
         lock,
         types,
-        // Reads the store only: no floor of its own.
-        limits: childLimitsOf(place.limits, { bytes: 0, inodes: 0 }),
+        // Reads the store only: no share of the disk.
+        limits: childLimitsOf(place.limits),
       },
-      { deadline, rssBytes: place.limits.rssBytes, user: place.buildUser }
+      {
+        deadline,
+        rssBytes: place.limits.rssBytes,
+        user: place.buildUser,
+        killAll: true,
+      }
     );
     if (ran.kind !== "answer") {
-      return ran.kind === "limit" && !(ran.limit === "time" && stored.fetched)
-        ? json(422, { refusal: "The App's packages' types can't be read." })
+      return ran.kind === "limit"
+        ? json(422, { refusal: typesRefusal })
         : json(503, { unavailable: true });
     }
     if ("refusal" in ran.answer) {
@@ -147,106 +168,190 @@ const typesOf = async (
   }
 };
 
-/** The room the builder has: its store's disk's free bytes and inodes as it starts, if it can read them. */
-type Room = { bytes: number; inodes: number } | undefined;
-
-/**
- * The store's packages (`files/`, `locks/`) moved aside and deleted in the
- * background where less than `diskShare` of the builder's room (`room`)
- * is still free: all of them can be fetched again, and a full disk would
- * answer every build unavailable until the container restarts. The room,
- * not the disk's size: a disk shared with other programs (on-prem, a
- * developer's) counts only what was free for the builder.
- */
-const trimmed = async (place: BuildPlace, room: Room): Promise<void> => {
-  let disk: Awaited<ReturnType<typeof diskOf>>;
-  try {
-    disk = await diskOf(place.storeDir);
-  } catch {
-    return;
-  }
-  const share = place.limits.diskShare;
-  if (
-    room === undefined ||
-    (disk.freeBytes >= room.bytes * share &&
-      disk.freeInodes >= room.inodes * share)
-  ) {
-    return;
-  }
-  for (const kept of ["files", "locks"]) {
-    // oxlint-disable-next-line no-await-in-loop -- one rename after another
-    await discard(
-      path.join(place.storeDir, kept),
-      trashOf(place).store,
-      place.storeUser
-    );
-  }
-};
-
 /** The handler of the builder whose builds run at `place`. */
 export const builderServer = (place: BuildPlace) => {
-  let room: Room;
+  const fetches = laneOf(place.limits.fetchSlots, place.limits.waitMs);
+  const turns = laneOf(1, place.limits.waitMs);
+  /** The requests in the builder, each with its organization and the store folders it uses. */
+  const inBuilder = new Map<
+    symbol,
+    { organization: string; uses: Set<string> }
+  >();
+  /** Where the store keeps a lock's versions and layout. */
+  const paths = storeAt(place.storeDir, "", childLimitsOf(place.limits));
+  /** The clearing of room before the next one's turn. */
+  let lastClearing: Promise<boolean> = Promise.resolve(true);
+  /** `clear` run after any clearing before it: one at a time. */
+  const oneAtATime = async (
+    clear: () => Promise<boolean>
+  ): Promise<boolean> => {
+    const before = lastClearing;
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    lastClearing = promise;
+    await before;
+    try {
+      return await clear();
+    } finally {
+      resolve(true);
+    }
+  };
+
+  /** The room the builder had as it started: its store's disk's free bytes, if it can read them. */
+  let room: number | undefined;
   try {
     const disk = statfsSync(nearestExisting(place.storeDir));
-    room = { bytes: disk.bavail * disk.bsize, inodes: disk.ffree };
+    room = disk.bavail * disk.bsize;
   } catch {
-    // A store it can't read: every build answers unavailable.
+    // A store it can't read: every request answers unavailable.
   }
-  let running = false;
-  const waiting: {
-    organization: string;
-    resolve: (now: boolean) => void;
-    timer?: NodeJS.Timeout;
-  }[] = [];
-  /** Whether the caller's turn came: at once, after those before it, or never (full, or past the wait). */
-  const turn = async (organization: string): Promise<boolean> => {
-    if (!running) {
-      running = true;
-      return true;
-    }
-    if (
-      waiting.length >= place.limits.waiting ||
-      waiting.filter((each) => each.organization === organization).length >=
-        place.limits.waitingPerOrganization
-    ) {
+  /** Whether the disk is low: less free than `diskKeepFree` of the room. */
+  const low = async (): Promise<boolean> => {
+    if (room === undefined) {
       return false;
     }
+    const disk = await diskOf(place.storeDir);
+    return disk.freeBytes < room * place.limits.diskKeepFree;
+  };
+  /** Where the disk was low, the least recently used packages no request uses cleared until it isn't. */
+  const roomMade = async (): Promise<void> => {
+    if (!(await low())) {
+      return;
+    }
+    const inUse = new Set(
+      [...inBuilder.values()].flatMap((each) => [...each.uses])
+    );
+    await oneAtATime(
+      async () => await clearRoom(place, inUse, async () => !(await low()))
+    );
+  };
+  /** What each organization's last fetch left, while it is being deleted: its next request waits for it. */
+  const deletions = new Map<string, Promise<unknown>>();
+  /** Whether the builder can't make room any more: idle, low, nothing kept and nothing being deleted. */
+  let exhausted = false;
+  const checkedWhenIdle = async (): Promise<void> => {
+    if (inBuilder.size > 0) {
+      return;
+    }
+    await roomMade();
+    // What the last fetches left, deleted first.
+    await Promise.all(deletions.values());
+    if (inBuilder.size === 0 && (await low())) {
+      let deleting: string[] = [];
+      try {
+        deleting = await readdir(path.join(place.storeDir, "trash"));
+      } catch {
+        // None.
+      }
+      if (deleting.length === 0) {
+        // Space the disk keeps after deleting (folder metadata, measured
+        // on Cloudflare): a fresh container gets a fresh disk.
+        exhausted = true;
+        console.error(
+          "builder.exhausted: the disk stays low with nothing to clear"
+        );
+        place.onExhausted?.();
+      }
+    }
+  };
+  /** Whether `deleting` ended within the wait. */
+  const endedInTime = async (deleting: Promise<unknown>): Promise<boolean> => {
     const { promise, resolve } = Promise.withResolvers<boolean>();
-    const waiter: (typeof waiting)[number] = { organization, resolve };
-    waiter.timer = setTimeout(() => {
-      waiting.splice(waiting.indexOf(waiter), 1);
+    const timer = setTimeout(() => {
       resolve(false);
     }, place.limits.waitMs);
-    waiting.push(waiter);
+    const ended = async (): Promise<void> => {
+      await deleting;
+      clearTimeout(timer);
+      resolve(true);
+    };
+    void ended();
     return await promise;
   };
+
   /**
-   * The next caller's turn, after a build of `organization`: the first
-   * of another organization's waiting, else the first waiting, else none
-   * running.
+   * `lock` fetched into the store, room made first where the disk is low;
+   * one that writes its whole share is refused, whatever else the disk
+   * holds.
    */
-  const done = (organization: string): void => {
-    const other = waiting.findIndex(
-      (each) => each.organization !== organization
-    );
-    const [next] = waiting.splice(other === -1 ? 0 : other, 1);
-    if (next === undefined) {
-      running = false;
-    } else {
-      clearTimeout(next.timer);
-      next.resolve(true);
-    }
-  };
-  /** `work` in its turn, from when the turn came, its failures answered as above. */
-  const inTurn = async (
+  const fetched = async (
     organization: string,
-    work: (started: number) => Promise<Response>
+    lock: GraspLock,
+    options: { layout: boolean; optional: readonly string[] }
+  ): Promise<Awaited<ReturnType<typeof fetchStep>>> => {
+    await roomMade();
+    const got = await fetchStep(place, lock, {
+      ...options,
+      leftovers: (deleting) => {
+        deletions.set(organization, deleting);
+      },
+    });
+    if ("full" in got) {
+      throw new BuildError(tooLargeTogether, "refused");
+    }
+    return got;
+  };
+
+  /**
+   * One request of `organization` for `lock`: let in, fetched beside
+   * others, then `work` in the build's turn, from when the turn came;
+   * `onLimit` answers a fetch stopped by its memory. Failures answered as
+   * above.
+   */
+  const handled = async (
+    organization: string,
+    lock: GraspLock,
+    options: { layout: boolean; optional: readonly string[] },
+    work: (appDir: string, started: number) => Promise<Response>,
+    onLimit: (limit: "time" | "memory" | "output") => Response
   ): Promise<Response> => {
-    if (!(await turn(organization))) {
+    const ofOrganization = [...inBuilder.values()].filter(
+      (each) => each.organization === organization
+    ).length;
+    if (
+      inBuilder.size >= place.limits.requests ||
+      ofOrganization >= place.limits.requestsPerOrganization
+    ) {
       return json(503, { busy: true });
     }
+    const id = Symbol(organization);
+    const uses = new Set(
+      Object.values(lock.packages).map((locked) => paths.keptAt(locked))
+    );
+    inBuilder.set(id, { organization, uses });
     try {
-      return await work(Date.now());
+      uses.add(await paths.layoutAt(lock));
+      // What this organization's last fetch left, deleted first: never
+      // another organization's.
+      const leftover = deletions.get(organization);
+      if (leftover !== undefined && !(await endedInTime(leftover))) {
+        return json(503, { busy: true });
+      }
+      if (!(await fetches.acquire(organization))) {
+        return json(503, { busy: true });
+      }
+      const fetchStarted = Date.now();
+      let got: Awaited<ReturnType<typeof fetchStep>>;
+      try {
+        got = await fetched(organization, lock, options);
+      } finally {
+        fetches.release(organization);
+      }
+      console.info(
+        `builder.fetched: ${Object.keys(lock.packages).length} versions in ${Date.now() - fetchStarted} ms`
+      );
+      if (!("appDir" in got)) {
+        return onLimit("limit" in got ? got.limit : "memory");
+      }
+      if (!(await turns.acquire(organization))) {
+        return json(503, { busy: true });
+      }
+      const started = Date.now();
+      try {
+        return await work(got.appDir, started);
+      } finally {
+        turns.release(organization);
+        console.info(`builder.built: in ${Date.now() - started} ms`);
+      }
     } catch (error) {
       if (error instanceof BuildError) {
         if (error.kind === "refused") {
@@ -258,14 +363,20 @@ export const builderServer = (place: BuildPlace) => {
       }
       throw error;
     } finally {
-      await trimmed(place, room);
-      done(organization);
+      inBuilder.delete(id);
+      // After the answer is given.
+      setImmediate(() => {
+        void checkedWhenIdle();
+      });
     }
   };
+
   return async (request: Request): Promise<Response> => {
     const { pathname } = new URL(request.url);
     if (request.method === "GET" && pathname === "/health") {
-      return new Response("ok");
+      return exhausted
+        ? new Response("The disk stays low", { status: 503 })
+        : new Response("ok");
     }
     if (
       request.method !== "POST" ||
@@ -290,8 +401,16 @@ export const builderServer = (place: BuildPlace) => {
         });
       }
       const { lock, imports, target } = parsed.data;
-      return await inTurn(organization, async (started) =>
-        json(200, await buildPackages(place, lock, imports, target, started))
+      return await handled(
+        organization,
+        lock,
+        { layout: true, optional: [] },
+        async (appDir, started) =>
+          json(
+            200,
+            await buildPackages(place, lock, appDir, imports, target, started)
+          ),
+        (limit) => json(200, refusedFor(limit, lock, imports, place.limits))
       );
     }
     const parsed = typesRequestSchema.safeParse(body);
@@ -300,9 +419,18 @@ export const builderServer = (place: BuildPlace) => {
         error: `The request isn't a types request: ${z.prettifyError(parsed.error)}`,
       });
     }
-    return await inTurn(
+    const { lock, types } = parsed.data;
+    return await handled(
       organization,
-      async (started) => await typesOf(place, parsed.data, started)
+      withTypes(parsed.data),
+      {
+        layout: false,
+        optional: Object.keys(types.packages).filter(
+          (key) => !Object.hasOwn(lock.packages, key)
+        ),
+      },
+      async (_appDir, started) => await typesOf(place, parsed.data, started),
+      () => json(422, { refusal: typesRefusal })
     );
   };
 };

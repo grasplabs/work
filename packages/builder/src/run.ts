@@ -3,17 +3,18 @@
  * task is for (`ChildUser`, set where the server runs as root: in the
  * builder's image, the store's user for `store`, the build's for the
  * others), with nothing of the server's environment, its task on standard
- * input. It is killed past the build's deadline or its memory (polled
- * every 100 ms: Linux's own count, or `ps` elsewhere), or once it prints
- * more than an answer is (`answerBytes`). When it ends, every process of
- * its user is killed too: nothing it started outlives it, to read or
- * change what the server reads next. What it came to: its answer, the
+ * input. It is killed past its deadline or its memory (polled every
+ * 100 ms: Linux's own count, or `ps` elsewhere), or once it prints more
+ * than an answer is (`answerBytes`). When a build's process ends, every
+ * process of the build's user is killed too: nothing it started outlives
+ * it, to read or change what the server reads next. What it came to: its answer, the
  * limit it was killed at, or unavailable (stopped by anything else: the
  * host's memory, a crash), which is never a refusal.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { setPriority } from "node:os";
 import { fileURLToPath } from "node:url";
 
 import { builderLimits } from "./settings.ts";
@@ -72,7 +73,12 @@ export const childUsersOf = (
 const killedAll = async (user: ChildUser): Promise<void> => {
   const killer = spawn(
     process.execPath,
-    ["-e", "try { process.kill(-1, 'SIGKILL'); } catch {}"],
+    // Again until none is left: a process forking as fast as it can is
+    // outrun, as each round kills all of them at once.
+    [
+      "-e",
+      "for (let round = 0; round < 1000; round += 1) { try { process.kill(-1, 'SIGKILL'); } catch { break; } }",
+    ],
     { stdio: "ignore", env: { PATH: process.env.PATH ?? "" }, ...user }
   );
   try {
@@ -116,28 +122,55 @@ const residentBytes = (pid: number): number => {
   }
 };
 
-/** `task` run in a process of its own, as `user`, until `deadline` (a time in ms) and within `rssBytes`. */
+/**
+ * `task` run in a process of its own, as `user`, until `deadline` (a
+ * time in ms, or Infinity for a fetch, which its progress bounds) and
+ * within `rssBytes`; at `priority` (a fetch's is the lowest, so a build
+ * running beside it keeps the CPU); every process of `user` killed after
+ * it where `killAll` (a build's, whose user runs nothing else at once).
+ */
 export const runChild = async (
   task: ChildTask,
   {
     deadline,
     rssBytes,
     user,
-  }: { deadline: number; rssBytes: number; user: ChildUser | undefined }
+    priority = 0,
+    killAll = false,
+  }: {
+    deadline: number;
+    rssBytes: number;
+    user: ChildUser | undefined;
+    priority?: number;
+    killAll?: boolean;
+  }
 ): Promise<Ran> => {
   // None is started past its build's time.
   if (Date.now() >= deadline) {
     return { kind: "limit", limit: "time" };
   }
   const child = spawn(process.execPath, [childFile], {
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: ["pipe", "pipe", "pipe"],
     // Nothing of the server's environment: no address, key or setting
     // reaches the process that reads the packages.
     env: { PATH: process.env.PATH ?? "" },
     ...user,
   });
+  if (priority !== 0 && child.pid !== undefined) {
+    try {
+      setPriority(child.pid, priority);
+    } catch {
+      // Not allowed here: it runs at the server's.
+    }
+  }
   let out = "";
   let overflow = false;
+  // The end of what it printed as it failed, for the server's log.
+  let failed = "";
+  child.stderr.setEncoding("utf-8");
+  child.stderr.on("data", (text: string) => {
+    failed = (failed + text).slice(-2048);
+  });
   child.stdout.setEncoding("utf-8");
   child.stdout.on("data", (text: string) => {
     if (out.length + text.length > answerBytes) {
@@ -161,7 +194,7 @@ export const runChild = async (
   }, 100);
   const closed: unknown[] = await once(child, "close");
   clearInterval(watch);
-  if (user !== undefined) {
+  if (killAll && user !== undefined) {
     await killedAll(user);
   }
   const [code] = closed;
@@ -179,6 +212,6 @@ export const runChild = async (
     ? { kind: "answer", answer: answer.data }
     : {
         kind: "unavailable",
-        reason: `The build's process stopped (${String(code)}).`,
+        reason: `The build's process stopped (${String(code)}): ${failed.replaceAll(/\s+/gu, " ").trim().slice(-600)}`,
       };
 };

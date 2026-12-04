@@ -71,6 +71,11 @@ for (const name of readdirSync(workDir)) {
   }
 }
 
+// Exits, its requests answered, where the disk stays low with nothing to
+// clear: its container starts again on a fresh disk, or its supervisor
+// starts it again on-prem.
+/** What exits it, set once its server listens. */
+const stop: { now?: () => void } = {};
 const handle = builderServer({
   storeDir,
   packagesUrl: required("PACKAGES_URL"),
@@ -78,6 +83,9 @@ const handle = builderServer({
   limits: builderLimits,
   storeUser,
   buildUser,
+  onExhausted: () => {
+    stop.now?.();
+  },
 });
 
 /** One request, its body read whole, answered by the handler. */
@@ -110,7 +118,7 @@ const answer = async (
   }
 };
 
-createServer((incoming, outgoing) => {
+const server = createServer((incoming, outgoing) => {
   const parts: Buffer[] = [];
   let size = 0;
   incoming.on("data", (part: Buffer) => {
@@ -125,4 +133,10 @@ createServer((incoming, outgoing) => {
   incoming.on("end", () => {
     void answer(incoming, outgoing, Buffer.concat(parts));
   });
-}).listen(Number(process.env.PORT ?? "8080"), "0.0.0.0");
+});
+stop.now = () => {
+  server.close(() => {
+    process.exit(0);
+  });
+};
+server.listen(Number(process.env.PORT ?? "8080"), "0.0.0.0");

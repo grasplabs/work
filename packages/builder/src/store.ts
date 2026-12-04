@@ -16,19 +16,29 @@
  *   Per lock, not per version, as the same version can have other
  *   dependencies in another App's lock.
  *
- * Each is made in a folder of its own under `work/`, a `complete` marker
- * written last, then renamed into place: a folder without its marker
- * (from a process stopped half-way) is made again, never trusted.
+ * Each is made in a folder of its own under this fetch's `work/` folder,
+ * a `complete` marker written last, then renamed into place: a folder
+ * without its marker (from a process stopped half-way) is made again,
+ * never trusted; one another fetch completed first is kept. Each use
+ * touches the marker, so the server can clear the least recently used
+ * first (cache.ts).
  *
- * No package is held to a size, a file count or a depth: any real package
- * unpacks. What bounds a build is the disk itself (`DiskFloor`): it stops
- * once the store's disk has fewer free bytes or inodes than the floor the
- * server sets for its turn, checked as each tarball downloads and before
- * each entry is written, so a tarball of millions of files or folders
- * ends there, as does one that would fill the disk.
+ * No package is held to a size, a file count or a depth. A fetch is held
+ * to what protects the instance:
+ * - its share of the disk (`budget`): every byte written and every file,
+ *   folder and link charged one block of the disk, as each takes at least
+ *   that, so millions of empty files or folders end at the same share as
+ *   a huge file would, on a disk that counts inodes or one that doesn't;
+ *   and the disk's own free bytes and inodes (`DiskFloor`), as other
+ *   fetches write beside it;
+ * - progress, while a version downloads: at least `progressBytes` of it
+ *   must arrive every `progressMs`, or the registry that stalls or drips
+ *   is cut (unavailable, to try again). No total time: a large version
+ *   from a slow mirror takes what it takes. Unpacking, which is the
+ *   instance's own work, is bounded by the share alone.
  */
 import { createHash } from "node:crypto";
-import { existsSync, openAsBlob, statfsSync } from "node:fs";
+import { createReadStream, existsSync, statfsSync } from "node:fs";
 import {
   chmod,
   link,
@@ -39,20 +49,23 @@ import {
   rename,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { pipeline } from "node:stream";
+import { createGunzip } from "node:zlib";
 
 import { graspLockHash, npmTarballPath } from "@grasp-os/shared/packages";
 import type { GraspLock, LockedPackage } from "@grasp-os/shared/packages";
 import { createTarDecoder } from "modern-tar";
 
 /**
- * Why a package can't be used: `refused`, the same every time (a tarball
- * that doesn't match the lock or can't be decoded), `full`, the disk
- * reached its floor for this build (the server tells whether that is the
- * lock's size or what the disk already held), or `unavailable`, which may
- * pass (the registry or the disk, now).
+ * Why a package can't be used: `refused`, the same every time (a version
+ * that doesn't match the lock or can't be unpacked), `full`, the fetch
+ * reached its share of the disk (the server clears what it can and goes
+ * on, cache.ts), or `unavailable`, which may pass (the registry or the
+ * disk, now).
  */
 export class StoreError extends Error {
   override name = "StoreError";
@@ -68,24 +81,25 @@ export class StoreError extends Error {
 const refusal = (message: string): StoreError =>
   new StoreError(message, "refused");
 
-/** The free bytes and inodes below which the store stops writing, for this build. */
+/** The fetch reached its share of the disk. */
+const full = (): StoreError =>
+  new StoreError("The builder's disk is full for this fetch.", "full");
+
+/** The free bytes and inodes below which the store stops writing, this fetch. */
 export interface DiskFloor {
   bytes: number;
   inodes: number;
 }
 
-/** How the store works for one build. */
+/** What one fetch is held to. */
 export interface StoreLimits extends DiskFloor {
+  /** Bytes it may write, each file, folder and link charged one block. */
+  budget: number;
+  /** Bytes of a version that must move, downloading or unpacking, every `progressMs`. */
+  progressBytes: number;
+  progressMs: number;
   fetchesAtOnce: number;
 }
-
-/** The disk under `at` past `floor`: a `full` error, else nothing. */
-const checkRoom = (at: string, floor: DiskFloor): void => {
-  const disk = statfsSync(at);
-  if (disk.bavail * disk.bsize < floor.bytes || disk.ffree < floor.inodes) {
-    throw new StoreError("The builder's disk is full for this build.", "full");
-  }
-};
 
 /** A version's folder in a lock's layout: a scope's `/` as `+`. */
 export const versionFolder = (name: string, version: string): string =>
@@ -120,141 +134,52 @@ const withinPackage = (inner: string): string | undefined => {
   return segments.includes("node_modules") ? undefined : segments.join("/");
 };
 
-/**
- * `response`'s body written to `file` as it comes, its SHA-512 (base64)
- * taken on the way: never held whole, the disk checked every MiB.
- */
-const downloaded = async (
-  response: Response,
-  file: string,
-  room: () => void
-): Promise<string> => {
-  const hash = createHash("sha512");
-  const handle = await open(file, "wx");
-  let sinceCheck = 0;
-  try {
-    for await (const part of response.body ?? []) {
-      sinceCheck += part.byteLength;
-      if (sinceCheck >= 1024 * 1024) {
-        sinceCheck = 0;
-        room();
-      }
-      hash.update(part);
-      await handle.write(part);
-    }
-  } finally {
-    await handle.close();
-  }
-  return hash.digest("base64");
-};
-
-/** Whether `error` is the system's (a full disk, too many open files, a missing folder): never the package's fault. */
-export const isSystemError = (error: unknown): boolean => {
-  const code: unknown =
-    typeof error === "object" && error !== null
-      ? Reflect.get(error, "code")
-      : undefined;
-  return typeof code === "string" && /^E[A-Z]+$/u.test(code);
-};
-
 /** An error's system code, if it has one. */
 const codeOf = (error: unknown): unknown =>
   typeof error === "object" && error !== null
     ? Reflect.get(error, "code")
     : undefined;
 
-/**
- * Each plain file of the gzipped npm tarball at `tarball`, `package/`
- * taken off, written under `into` as it streams, a chunk at a time, the
- * disk checked before each entry and every MiB written (`room`). Links,
- * devices, other non-files and paths that would leave the package are
- * read past; a path longer than the file system holds is refused.
- */
-const unpack = async (
-  tarball: string,
-  into: string,
-  who: string,
-  room: () => void
-): Promise<void> => {
-  let read: AsyncIterable<{
-    header: { name: string; type?: string };
-    body: ReadableStream<Uint8Array>;
-  }>;
-  try {
-    const blob = await openAsBlob(tarball);
-    read = blob
-      .stream()
-      .pipeThrough(new DecompressionStream("gzip"))
-      .pipeThrough(createTarDecoder({ strict: true }));
-  } catch {
-    throw refusal(`${who}'s tarball can't be read.`);
-  }
-  let sinceCheck = 0;
-  // Folders already made: each made once, not once per file.
-  const made = new Set<string>();
-  try {
-    for await (const { header, body } of read) {
-      room();
-      const inner = withinPackage(
-        header.name.split("/").filter(Boolean).slice(1).join("/")
-      );
-      const plain =
-        (header.type ?? "file") === "file" &&
-        inner !== undefined &&
-        inner !== "";
-      if (!plain) {
-        await body.cancel();
-        continue;
-      }
-      const file = path.join(into, inner);
-      const folder = path.dirname(file);
-      if (!made.has(folder)) {
-        await mkdir(folder, { recursive: true });
-        made.add(folder);
-      }
-      const handle = await open(file, "wx");
-      try {
-        for await (const part of body) {
-          sinceCheck += part.byteLength;
-          if (sinceCheck >= 1024 * 1024) {
-            sinceCheck = 0;
-            room();
-          }
-          await handle.write(part);
-        }
-      } finally {
-        await handle.close();
-      }
-    }
-  } catch (error) {
-    if (error instanceof StoreError) {
-      throw error;
-    }
-    if (codeOf(error) === "ENAMETOOLONG") {
-      throw refusal(`${who} has a path longer than a file system holds.`);
-    }
-    if (isSystemError(error)) {
-      throw error;
-    }
-    throw refusal(`${who}'s tarball can't be read.`);
-  }
+/** Whether `error` is the system's (a full disk, too many open files, a missing folder): never the package's fault. */
+export const isSystemError = (error: unknown): boolean => {
+  const code = codeOf(error);
+  return typeof code === "string" && /^E[A-Z]+$/u.test(code);
 };
 
-/** `from`'s files, hard-linked under `to`, its folders made, the disk checked for each (`room`). */
-const linkedTree = async (
-  from: string,
-  to: string,
-  room: () => void
-): Promise<void> => {
-  room();
-  await mkdir(to, { recursive: true });
-  for (const entry of await readdir(from, { withFileTypes: true })) {
-    const source = path.join(from, entry.name);
-    const target = path.join(to, entry.name);
-    // oxlint-disable-next-line no-await-in-loop -- one entry after another
-    await (entry.isDirectory()
-      ? linkedTree(source, target, room)
-      : link(source, target));
+/**
+ * A meter of one version's progress: `moved` counts its bytes; every
+ * `progressMs` it must have moved `progressBytes`, else it is stalled
+ * and `onStall` runs. `stop` ends it.
+ */
+const meterOf = (limits: StoreLimits, onStall?: () => void) => {
+  let moved = 0;
+  let stalled = false;
+  const timer = setInterval(() => {
+    if (moved < limits.progressBytes) {
+      stalled = true;
+      clearInterval(timer);
+      onStall?.();
+    }
+    moved = 0;
+  }, limits.progressMs);
+  return {
+    moved: (bytes: number): void => {
+      moved += bytes;
+    },
+    stalled: (): boolean => stalled,
+    stop: (): void => {
+      clearInterval(timer);
+    },
+  };
+};
+
+/** Marks `at` as used now, for the least recently used to go first. */
+const touched = async (at: string): Promise<void> => {
+  const now = new Date();
+  try {
+    await utimes(path.join(at, "complete"), now, now);
+  } catch {
+    // Cleared meanwhile: made again by whoever needs it.
   }
 };
 
@@ -293,18 +218,40 @@ const eachAtMost = async <T>(
   }
 };
 
-/** The store at `root`, fetching from `packagesUrl`, held to `limits`. */
+/** The store at `root`, fetching from `packagesUrl`, held to `limits`, its unfinished folders in `work/<workName>`. */
 export const storeAt = (
   root: string,
   packagesUrl: string,
-  limits: StoreLimits
+  limits: StoreLimits,
+  workName = "shared"
 ) => {
   const files = path.join(root, "files");
   const locks = path.join(root, "locks");
-  const work = path.join(root, "work");
-  /** The disk past this build's floor: a `full` error. */
+  const work = path.join(root, "work", workName);
+  let charged = 0;
+  let block = 0;
+  /** The disk past this fetch's share, or past its floor as others write beside it: `full`. */
   const room = (): void => {
-    checkRoom(root, limits);
+    const disk = statfsSync(root);
+    block ||= disk.bsize;
+    if (
+      charged > limits.budget ||
+      disk.bavail * disk.bsize < limits.bytes ||
+      disk.ffree < limits.inodes
+    ) {
+      throw full();
+    }
+  };
+  /** `bytes` written, against the share. */
+  const charge = (bytes: number): void => {
+    charged += bytes;
+    if (charged > limits.budget) {
+      throw full();
+    }
+  };
+  /** One file, folder or link made, against the share. */
+  const entry = (): void => {
+    charge(block || 4096);
   };
   /** Where version `locked` is kept, by its name, version and integrity. */
   const keptAt = (locked: LockedPackage): string =>
@@ -316,34 +263,184 @@ export const storeAt = (
         .toString("hex")
         .slice(0, 64)
     );
-  /** `made` into a fresh folder under `work/`, marked complete last, then renamed to `at`; nothing if `at` is complete. */
+  /**
+   * `make` into a fresh folder under `work/`, marked complete last, then
+   * renamed to `at`; nothing if `at` is complete, before or after (another
+   * fetch made it first).
+   */
   const madeAt = async (
     at: string,
     make: (into: string) => Promise<void>
   ): Promise<void> => {
-    if (existsSync(path.join(at, "complete"))) {
+    const marker = path.join(at, "complete");
+    if (existsSync(marker)) {
+      await touched(at);
       return;
     }
     await mkdir(work, { recursive: true });
+    room();
+    // Whatever fails, what it made stays in this fetch's own folder, which
+    // the server moves aside and deletes in the background (build.ts,
+    // `fetchStep`): nothing is deleted here.
     const making = await mkdtemp(path.join(work, "making-"));
     try {
-      try {
-        await make(making);
-      } catch (error) {
-        const code = codeOf(error);
-        throw code === "ENOSPC" || code === "EDQUOT"
-          ? new StoreError("The builder's disk is full for this build.", "full")
-          : error;
-      }
-      // Readable by the build's user, which only reads the store: a
-      // temporary folder is made for its owner alone.
-      await chmod(making, 0o755);
-      await writeFile(path.join(making, "complete"), "");
-      await rm(at, { recursive: true, force: true });
-      await mkdir(path.dirname(at), { recursive: true });
+      await make(making);
+    } catch (error) {
+      const code = codeOf(error);
+      throw code === "ENOSPC" || code === "EDQUOT" ? full() : error;
+    }
+    // Readable by the build's user, which only reads the store: a
+    // temporary folder is made for its owner alone.
+    await chmod(making, 0o755);
+    await writeFile(path.join(making, "complete"), "");
+    if (existsSync(marker)) {
+      return;
+    }
+    if (existsSync(at)) {
+      // Unmarked: what a stopped process left, moved into this fetch's
+      // folder with the rest.
+      await rename(at, await mkdtemp(path.join(work, "stale-")));
+    }
+    await mkdir(path.dirname(at), { recursive: true });
+    try {
       await rename(making, at);
+    } catch (error) {
+      if (!existsSync(marker)) {
+        throw error;
+      }
+    }
+  };
+  /** `response`'s body written to `file` as it comes, its SHA-512 (base64) taken on the way, `meter` told of each part. */
+  const downloaded = async (
+    response: Response,
+    file: string,
+    meter: ReturnType<typeof meterOf>
+  ): Promise<string> => {
+    const hash = createHash("sha512");
+    const handle = await open(file, "wx");
+    entry();
+    let sinceCheck = 0;
+    try {
+      for await (const part of response.body ?? []) {
+        meter.moved(part.byteLength);
+        charge(part.byteLength);
+        sinceCheck += part.byteLength;
+        if (sinceCheck >= 1024 * 1024) {
+          sinceCheck = 0;
+          room();
+        }
+        hash.update(part);
+        await handle.write(part);
+      }
     } finally {
-      await rm(making, { recursive: true, force: true });
+      await handle.close();
+    }
+    return hash.digest("base64");
+  };
+  /**
+   * Each plain file of the gzipped npm tarball at `tarball`, `package/`
+   * taken off, written under `into` as it streams; the disk checked
+   * before each entry and every MiB, each file and folder charged.
+   * Links, devices, other non-files and paths that would leave the
+   * package are read past.
+   */
+  const unpack = async (
+    tarball: string,
+    into: string,
+    who: string
+  ): Promise<void> => {
+    const cannot = (): StoreError => refusal(`${who} can't be unpacked.`);
+    // Node's own gunzip, fed to the tar decoder a chunk at a time as it
+    // takes them: Node's web stream adapter for zlib (DecompressionStream)
+    // can throw outside any caller on a long stream, stopping the process.
+    const decoder = createTarDecoder({ strict: true });
+    const writer = decoder.writable.getWriter();
+    const gunzip = createGunzip();
+    pipeline(createReadStream(tarball), gunzip, () => {
+      // Its errors end the decoder below.
+    });
+    const feeding = async (): Promise<void> => {
+      try {
+        for await (const chunk of gunzip.iterator()) {
+          if (Buffer.isBuffer(chunk)) {
+            await writer.write(new Uint8Array(chunk));
+          }
+        }
+        await writer.close();
+      } catch (error) {
+        gunzip.destroy();
+        try {
+          await writer.abort(error);
+        } catch {
+          // Stopped already, by the reader.
+        }
+      }
+    };
+    const fed = feeding();
+    let sinceCheck = 0;
+    try {
+      for await (const { header, body } of decoder.readable) {
+        room();
+        const inner = withinPackage(
+          header.name.split("/").filter(Boolean).slice(1).join("/")
+        );
+        const plain =
+          (header.type ?? "file") === "file" &&
+          inner !== undefined &&
+          inner !== "";
+        if (!plain) {
+          await body.cancel();
+          continue;
+        }
+        const file = path.join(into, inner);
+        const folder = path.dirname(file);
+        // The folders this made, from the first it had to: each charged.
+        const first = await mkdir(folder, { recursive: true });
+        if (first !== undefined) {
+          const made = path.relative(path.dirname(first), folder);
+          charge((block || 4096) * made.split(path.sep).length);
+        }
+        entry();
+        const handle = await open(file, "wx");
+        try {
+          for await (const part of body) {
+            charge(part.byteLength);
+            sinceCheck += part.byteLength;
+            if (sinceCheck >= 1024 * 1024) {
+              sinceCheck = 0;
+              room();
+            }
+            await handle.write(part);
+          }
+        } finally {
+          await handle.close();
+        }
+      }
+    } catch (error) {
+      if (error instanceof StoreError) {
+        throw error;
+      }
+      if (codeOf(error) === "ENAMETOOLONG" || !isSystemError(error)) {
+        throw cannot();
+      }
+      throw error;
+    } finally {
+      gunzip.destroy();
+      await fed;
+    }
+  };
+  /** `from`'s files, hard-linked under `to`, its folders made and charged. */
+  const linkedTree = async (from: string, to: string): Promise<void> => {
+    room();
+    entry();
+    await mkdir(to, { recursive: true });
+    for (const each of await readdir(from, { withFileTypes: true })) {
+      const source = path.join(from, each.name);
+      const target = path.join(to, each.name);
+      // oxlint-disable-next-line no-await-in-loop -- one entry after another
+      await (each.isDirectory()
+        ? linkedTree(source, target)
+        : link(source, target));
     }
   };
   /** Version `locked` fetched, checked and unpacked, unless it is already. */
@@ -352,56 +449,78 @@ export const storeAt = (
     signal?: AbortSignal
   ): Promise<void> => {
     const who = `${locked.name}@${locked.version}`;
+    const notApproved = (): StoreError =>
+      refusal(`${who} doesn't match its approved version.`);
     const sha512 = sha512Of(locked.integrity);
     if (sha512 === undefined) {
-      throw refusal(`${who} has no SHA-512 integrity in the lock.`);
+      throw notApproved();
     }
     await madeAt(keptAt(locked), async (into) => {
-      let response: Response;
+      const stop = new AbortController();
+      const meter = meterOf(limits, () => {
+        stop.abort();
+      });
+      const stalled = (): StoreError =>
+        new StoreError(
+          `The package registry stopped sending ${who}.`,
+          "unavailable"
+        );
       try {
-        response = await fetch(
-          new URL(npmTarballPath(locked.name, locked.version), packagesUrl),
-          {
-            headers: { "x-integrity": `sha512-${sha512}` },
-            redirect: "error",
-            signal,
+        let response: Response;
+        try {
+          response = await fetch(
+            new URL(npmTarballPath(locked.name, locked.version), packagesUrl),
+            {
+              headers: { "x-integrity": `sha512-${sha512}` },
+              redirect: "error",
+              signal:
+                signal === undefined
+                  ? stop.signal
+                  : AbortSignal.any([signal, stop.signal]),
+            }
+          );
+        } catch {
+          throw meter.stalled()
+            ? stalled()
+            : new StoreError(`${who} can't be fetched now.`, "unavailable");
+        }
+        if (!response.ok) {
+          await response.body?.cancel();
+          if (response.status === 404) {
+            throw refusal(`${who} is no longer available.`);
           }
-        );
-      } catch {
-        throw new StoreError(`${who} can't be fetched now.`, "unavailable");
+          throw response.status === 403 || response.status === 422
+            ? notApproved()
+            : new StoreError(`${who} can't be fetched now.`, "unavailable");
+        }
+        const tarball = path.join(into, "tarball.tgz");
+        let sha: string;
+        try {
+          sha = await downloaded(response, tarball, meter);
+        } catch (error) {
+          throw meter.stalled() ? stalled() : error;
+        }
+        if (sha !== sha512) {
+          throw notApproved();
+        }
+        meter.stop();
+        await unpack(tarball, path.join(into, "package"), who);
+        await rm(tarball);
+      } finally {
+        meter.stop();
       }
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw response.status === 404 || response.status === 422
-          ? refusal(`${who} isn't where packages are fetched from.`)
-          : new StoreError(`${who} can't be fetched now.`, "unavailable");
-      }
-      const tarball = path.join(into, "tarball.tgz");
-      if ((await downloaded(response, tarball, room)) !== sha512) {
-        throw refusal(
-          `${who}'s tarball doesn't match the integrity in the lock.`
-        );
-      }
-      await unpack(tarball, path.join(into, "package"), who, room);
-      await rm(tarball);
     });
   };
   /**
    * Each of `lock`'s versions fetched, each integrity once; one of
    * `optional` (a types-only version) that is refused is left out rather
-   * than failing them all.
+   * than failing them all. The lock's keys are its versions'
+   * `name@version`, as `graspLockSchema` checks.
    */
   const fetchedAll = async (
     lock: GraspLock,
     optional: ReadonlySet<string> = new Set()
   ): Promise<void> => {
-    for (const [key, locked] of Object.entries(lock.packages)) {
-      if (key !== `${locked.name}@${locked.version}`) {
-        throw refusal(
-          `The lock lists ${key} as ${locked.name}@${locked.version}.`
-        );
-      }
-    }
     const byKept = new Map(
       Object.values(lock.packages).map((each) => [keptAt(each), each])
     );
@@ -425,12 +544,17 @@ export const storeAt = (
     );
   };
   return {
+    /** Where version `locked` is kept, once fetched. */
+    keptAt,
     /** Where version `locked`'s files are, once fetched. */
     filesOf: (locked: LockedPackage): string =>
       path.join(keptAt(locked), "package"),
     /** Whether version `locked` is fetched whole. */
     holds: (locked: LockedPackage): boolean =>
       existsSync(path.join(keptAt(locked), "complete")),
+    /** Where `lock` is laid out. */
+    layoutAt: async (lock: GraspLock): Promise<string> =>
+      path.join(locks, await graspLockHash(lock)),
     fetchedAll,
     /**
      * `lock` laid out (above), each of its versions fetched first, each
@@ -440,7 +564,6 @@ export const storeAt = (
     laidOut: async (lock: GraspLock): Promise<string> => {
       await fetchedAll(lock);
       const at = path.join(locks, await graspLockHash(lock));
-      const tree = path.join(at, "tree");
       const versions = Object.values(lock.packages).toSorted((a, b) =>
         `${a.name}@${a.version}` < `${b.name}@${b.version}` ? -1 : 1
       );
@@ -459,6 +582,7 @@ export const storeAt = (
             name
           );
           const from = path.join(modules, name);
+          entry();
           await mkdir(path.dirname(from), { recursive: true });
           await symlink(path.relative(path.dirname(from), target), from, "dir");
         };
@@ -471,8 +595,7 @@ export const storeAt = (
           // oxlint-disable-next-line no-await-in-loop -- one version after another
           await linkedTree(
             path.join(keptAt(locked), "package"),
-            path.join(modules, locked.name),
-            room
+            path.join(modules, locked.name)
           );
           for (const [name, version] of Object.entries(locked.dependencies)) {
             // A package depending on its own name reaches itself.
@@ -490,7 +613,7 @@ export const storeAt = (
           await edge(path.join(into, "app", "node_modules"), name, version);
         }
       });
-      return path.join(tree, "app");
+      return path.join(at, "tree", "app");
     },
   };
 };

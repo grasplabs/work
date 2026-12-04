@@ -19,9 +19,14 @@ import { z } from "zod";
 const limitsSchema = z.strictObject({
   fetchesAtOnce: z.number(),
   typesBytes: z.number(),
-  /** The free bytes and inodes below which the store stops writing, this build. */
+  /** The free bytes and inodes below which the store stops writing, this fetch. */
   bytes: z.number(),
   inodes: z.number(),
+  /** What this fetch may write, each file, folder and link charged a block (store.ts). */
+  budget: z.number(),
+  /** What must arrive of a version every `progressMs` as it downloads. */
+  progressBytes: z.number(),
+  progressMs: z.number(),
 });
 
 export const childTaskSchema = z.discriminatedUnion("mode", [
@@ -34,6 +39,8 @@ export const childTaskSchema = z.discriminatedUnion("mode", [
     optional: z.array(z.string()),
     /** Whether to lay the lock out for a build, or only fetch it (for its types). */
     layout: z.boolean(),
+    /** This fetch's own folder under the store's `work/`, for what it hasn't finished. */
+    work: z.string().regex(/^[\w-]+$/u),
     limits: limitsSchema,
   }),
   z.strictObject({
