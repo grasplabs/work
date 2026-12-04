@@ -353,7 +353,7 @@ describe("a reply's authentication", () => {
       mixedUndecodable: of("bücher.xn--a"),
       // A last label WHATWG's host parser reads as a number.
       hexLastLabel: of("acme.0x1f"),
-      // Past the 253 octets of any A-label, refused before it is mapped.
+      // Past the 253 octets of any A-label: refused.
       overLong: of(
         `${Array.from({ length: 5400 }, (_, at) => String.fromCodePoint(0x4e_00 + at)).join("")}.test`
       ),
