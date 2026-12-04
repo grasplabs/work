@@ -2,7 +2,7 @@ import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { openStore } from "../src/data-stores.ts";
 import { PagesRpc } from "../src/pages-rpc.ts";
@@ -171,6 +171,13 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
     const first = await connection.follow(7);
     const reads = await heldPageReads(opened, 7);
     reads.release();
+    // The clock stands still from here, so the look kept for the next
+    // query is still kept when the first reads again, however long that
+    // takes.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     // Another query of the App let in: its look is kept for a second.
     await connection.follow(9);
     await revokedUntold(opened);

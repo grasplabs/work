@@ -123,7 +123,12 @@ export const hibobAccount = async (
   }
   try {
     await search(
-      { credential: hibobCredential(key), budget: requestBudget(1) },
+      {
+        credential: hibobCredential(key),
+        budget: requestBudget(1),
+        // A key tried before it is any connection's: nothing to pause.
+        pauses: null,
+      },
       ["root.id"]
     );
   } catch {

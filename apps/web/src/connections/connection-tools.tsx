@@ -102,7 +102,8 @@ const useConnectionLabel = (
 /**
  * The card's head: which connection it shows, picked from those its
  * reader chooses for, and for an admin, set apart after them, the block
- * view; the one connection's name where there is nothing to pick.
+ * view. Where there is nothing to pick, the head names the account only
+ * beside another one listed above (`named`).
  */
 const ConnectionPicker = ({
   choosable,
@@ -126,7 +127,8 @@ const ConnectionPicker = ({
       items={[
         ...choosable.map((each) => ({
           value: each.id,
-          label: labelOf(each),
+          // One connection: the account row above already names it.
+          label: choosable.length === 1 ? t`Allowed tools` : labelOf(each),
           ...(each.status === "active"
             ? {}
             : { description: words.signInAgain }),
@@ -445,6 +447,12 @@ export const useConnectionTools = ({
     });
   };
   const picking = choosable.length + (blocks === undefined ? 0 : 1) > 1;
+  // Nothing to pick, but more than one account listed above (a member's
+  // own beside the company's): say whose tools these are.
+  const named =
+    integration.connections.length > 1 && connection !== undefined
+      ? labelOf(connection)
+      : undefined;
   const shown: ConnectionTools = {
     tools: undefined,
     editable: false,
@@ -457,7 +465,7 @@ export const useConnectionTools = ({
         onPick={setPicked}
       />
     ) : (
-      connection && labelOf(connection)
+      named
     ),
     notes: undefined,
     onToolsChange: undefined,

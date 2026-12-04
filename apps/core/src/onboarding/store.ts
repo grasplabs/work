@@ -124,7 +124,6 @@ import type {
   AdminDeckView,
   OpportunityDeck,
 } from "@grasp-os/shared/opportunity-deck";
-import { companyNameOf } from "@grasp-os/shared/organization";
 import {
   and,
   asc,
@@ -151,6 +150,7 @@ import { z } from "zod";
 import { drainObjectOutbox } from "../audit-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
 import { handOverProducers } from "../brain-hand-overs.ts";
+import { companyNameIn } from "../company-name.ts";
 import { organizations, personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { migrateOnWake } from "../db/migrate.ts";
@@ -782,6 +782,8 @@ interface MailContext {
   locale: InterviewLocale;
   /** The company's onboarding admin, whom replies reach. */
   replyTo: string | undefined;
+  /** The deployment's address, where the mails' pictures are. */
+  origin: string | undefined;
 }
 
 /** The agreements' fields in one order, to tell the same agreements apart from changed ones. */
@@ -7953,9 +7955,10 @@ export class Onboarding extends CoreObject {
       .limit(1);
     const domains = config?.domains ?? [];
     return {
-      company: companyNameOf(row?.name ?? "", domains) ?? domains[0] ?? "",
+      company: companyNameIn(this.env, row?.name ?? "") ?? domains[0] ?? "",
       locale: this.stephen().setup.languages[0] ?? "en",
       replyTo: config?.admins[0],
+      origin: config?.origin,
     };
   }
 

@@ -394,4 +394,26 @@ export const cases: FixtureApp[] = [
     imports: { loader: ["load"] },
     code: 'import { load } from "loader";\nexport const run = async () => await load();',
   },
+  {
+    name: "a package's JSON files, a set imported whole and by property, and its package.json",
+    packages: [
+      pkg(
+        "icon-sets",
+        {
+          "json/mdi.json": JSON.stringify({
+            prefix: "mdi",
+            icons: { home: { body: "<path/>" } },
+          }),
+          "index.js": "export const sets = 1;",
+        },
+        esm
+      ),
+    ],
+    direct: { "icon-sets": "1.0.0" },
+    imports: {
+      "icon-sets/json/mdi.json": ["default", "prefix"],
+      "icon-sets/package.json": ["default"],
+    },
+    code: 'import set, { prefix } from "icon-sets/json/mdi.json";\nimport manifest from "icon-sets/package.json";\nexport const run = () => [prefix, Object.keys(set.icons), manifest.name];',
+  },
 ];

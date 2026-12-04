@@ -74,13 +74,13 @@ const field = (value: unknown, key: string): unknown =>
  * Whether module `file` is CommonJS, as Rolldown tells (its
  * `ModuleInfo.inputFormat`): by its extension, then the nearest
  * package.json's `type`, then whether it has `import` or `export`
- * statements. A JSON file is an ES module's default export.
+ * statements. A JSON or text file is an ES module Rolldown makes of it.
  */
 const isCommonJs = (file: string): boolean => {
   if (/\.(?:cjs|cts)$/u.test(file)) {
     return true;
   }
-  if (/\.(?:mjs|mts|json)$/u.test(file)) {
+  if (/\.(?:mjs|mts|json|txt)$/u.test(file)) {
     return false;
   }
   for (
@@ -98,6 +98,59 @@ const isCommonJs = (file: string): boolean => {
     }
   }
   return !parseSync(file, readFileSync(file, "utf-8")).module.hasModuleSyntax;
+};
+
+/**
+ * What a package's file is, by its extension, where an App can't import
+ * it: Rolldown builds JavaScript (and TypeScript), and makes a module of
+ * JSON and text; anything else is refused (`fileRefusal`).
+ */
+const notImported = (file: string): string | undefined => {
+  // As Rolldown tells them, by case: `UPPER.JSON` isn't JSON to it.
+  const extension = /\.(?<extension>[A-Za-z0-9]+)$/u.exec(path.basename(file))
+    ?.groups?.extension;
+  if (
+    extension === undefined ||
+    /^(?:[cm]?[jt]sx?|json|txt)$/u.test(extension)
+  ) {
+    return undefined;
+  }
+  const kinds: Record<string, string> = {
+    css: "a stylesheet",
+    wasm: "WebAssembly",
+    node: "a native Node.js addon",
+    svg: "an image",
+    png: "an image",
+    jpg: "an image",
+    jpeg: "an image",
+    gif: "an image",
+    webp: "an image",
+    avif: "an image",
+    ico: "an image",
+  };
+  return kinds[extension.toLowerCase()] ?? `a .${extension} file`;
+};
+
+/**
+ * Why `entry` can't be imported, by the package file it resolves to
+ * (`file`), never by the name it is imported by, so an `exports` alias
+ * (`./data` for `./data.json`) is refused as the file is: a kind of file
+ * Rolldown doesn't build, before the build, never parsed as code; or,
+ * once Rolldown has failed on it (its error's `code`), a JSON file that
+ * isn't valid JSON. One sentence each, in place of Rolldown's words.
+ */
+const fileRefusal = (
+  entry: string,
+  file: string,
+  code?: unknown
+): string | undefined => {
+  const kind = notImported(file);
+  if (kind !== undefined) {
+    return `${entry} is ${kind}, which an App can't import from a package.`;
+  }
+  return code === "JSON_PARSE" && file.endsWith(".json")
+    ? `${entry} isn't valid JSON, so an App can't import it.`
+    : undefined;
 };
 
 /** `value[key]` where it is a string, else "". */
@@ -128,6 +181,8 @@ const bundleOnce = async (
   const refusals: string[] = [];
   const commonJs = new Set<string>();
   const taken = new Map(entries);
+  /** The package file each entry resolves to. */
+  const fileOf = new Map<string, string>();
   const importer = path.join(appDir, "app.js");
   const entryPlugin: Plugin = {
     name: "grasp-entries",
@@ -147,6 +202,14 @@ const bundleOnce = async (
             `${entry} can't be found among the App's packages.`
           );
         }
+        if (!resolved.id.startsWith("\0")) {
+          fileOf.set(entry, resolved.id);
+        }
+        const refusal = fileRefusal(entry, fileOf.get(entry) ?? "");
+        if (refusal !== undefined) {
+          refusals.push(refusal);
+          return this.error(refusal);
+        }
         const commonJsEntry =
           !resolved.id.startsWith("\0") && isCommonJs(resolved.id);
         if (commonJsEntry) {
@@ -163,7 +226,12 @@ const bundleOnce = async (
         return null;
       }
       const entry = id.slice(entryPrefix.length);
-      return entryModuleOf(entry, taken.get(entry) ?? [], commonJs.has(entry));
+      // JavaScript, whatever the entry's own extension: Rolldown would
+      // otherwise take `pkg/data.json`'s stand-in for JSON.
+      return {
+        code: entryModuleOf(entry, taken.get(entry) ?? [], commonJs.has(entry)),
+        moduleType: "js",
+      };
     },
   };
   try {
@@ -231,10 +299,17 @@ const bundleOnce = async (
     const listed = field(error, "errors");
     const logs: unknown[] = Array.isArray(listed) ? listed : [error];
     const missing = logs.flatMap((log): [string, string][] => {
-      const id = textOf(log, "id");
-      const name = /^"(?<name>[^"]+)" is not exported by/u.exec(
-        plain(textOf(log, "message"))
-      )?.groups?.name;
+      const message = plain(textOf(log, "message"));
+      // A JSON or text module's log names its importer only in its frame.
+      const framed = /grasp-entry:(?<entry>[^\s:]+):\d+:\d+/u.exec(message)
+        ?.groups?.entry;
+      const id =
+        textOf(log, "id") ||
+        (framed === undefined ? "" : `${entryPrefix}${framed}`);
+      const name =
+        /^(?:\[MISSING_EXPORT\] )?"(?<name>[^"]+)" is not exported by/u.exec(
+          message
+        )?.groups?.name;
       return field(log, "code") === "MISSING_EXPORT" &&
         id.startsWith(entryPrefix) &&
         name !== undefined
@@ -245,8 +320,16 @@ const bundleOnce = async (
       return { ok: false, missing };
     }
     const [first] = logs;
+    // An entry built alone, whose file Rolldown failed on: a JSON file
+    // imports nothing, so its error is its own.
+    const [only, ...others] = taken.keys();
+    const alone =
+      only === undefined || others.length > 0
+        ? undefined
+        : fileRefusal(only, fileOf.get(only) ?? "", field(first, "code"));
     const why =
       refusals[0] ??
+      alone ??
       plain(first instanceof Error ? first.message : textOf(first, "message"))
         .split("\n")[0]
         ?.replace(/^\[[A-Z_]+\] /u, "") ??

@@ -433,6 +433,8 @@ describe("the package builder", () => {
         "71840b3ba5a728a4f8e9f0afddf055a868a28052a2b9167d2c2b9688b1c90268",
       "an import() of another package":
         "15cfaff362df43e20042641c79c12ad9e81f75de31f126b108890a241d5f6045",
+      "a package's JSON files, a set imported whole and by property, and its package.json":
+        "689c35741c1756a01e1f23d6a1e7ad6f3a52e6b107f9a39b01a848d116d599f2",
     };
 
     it.each(cases)("builds $name to the same bytes every time", async (app) => {
@@ -564,9 +566,157 @@ describe("the package builder", () => {
         "by-syntax",
       ]);
     });
+
+    it("runs a package's JSON set, read whole and by property, and its package.json", async () => {
+      await expect(
+        runOf(
+          caseNamed(
+            "a package's JSON files, a set imported whole and by property, and its package.json"
+          )
+        )
+      ).resolves.toStrictEqual(["mdi", ["home"], "icon-sets"]);
+    });
+
+    it("builds a CommonJS package's JSON and text files as the ES modules Rolldown makes of them, without a property the JSON lacks", async () => {
+      const app: FixtureApp = {
+        name: "data files",
+        packages: [
+          {
+            name: "data",
+            version: "1.0.0",
+            files: {
+              "package.json": manifest("data", "index.js", "commonjs"),
+              "index.js": "exports.value = 1;",
+              "set.json": JSON.stringify({ prefix: "mdi" }),
+              "notes.txt": "hello",
+            },
+          },
+        ],
+        direct: { data: "1.0.0" },
+        imports: {
+          "data/set.json": ["default", "prefix", "absent"],
+          "data/notes.txt": ["default"],
+        },
+        code: 'import set, { prefix } from "data/set.json";\nimport notes from "data/notes.txt";\nexport const run = () => [set.prefix, prefix, notes];',
+      };
+      const answer = await built(app);
+
+      expect(answer.ok && [answer.refused, answer.commonJs]).toStrictEqual([
+        {},
+        [],
+      ]);
+      await expect(runOf(app)).resolves.toStrictEqual(["mdi", "mdi", "hello"]);
+    });
   });
 
   describe("its refusals", () => {
+    it("refuses a JSON entry that isn't valid JSON in a sentence of its own, building the package's other entries", async () => {
+      const answer = await built(
+        refusalApp(
+          { "index.js": "export const value = 1;", "data.json": "{ key: 1 }" },
+          { imports: { "subject/data.json": ["default"], subject: ["value"] } }
+        )
+      );
+
+      expect(answer.ok && answer.refused).toStrictEqual({
+        "subject/data.json": [
+          "subject/data.json isn't valid JSON, so an App can't import it.",
+        ],
+      });
+      expect(answer.ok && Object.keys(answer.modules)).toStrictEqual([
+        "subject",
+      ]);
+    });
+
+    it("tells an entry's kind by the file its package's exports map it to, never by its name: valid JSON builds, invalid JSON and a stylesheet or image are refused in their sentences", async () => {
+      const aliased = (data: string) =>
+        refusalApp(
+          {
+            "package.json": JSON.stringify({
+              name: "subject",
+              version: "1.0.0",
+              exports: {
+                ".": "./index.js",
+                "./data": "./data.json",
+                "./styles": "./style.css",
+                "./logo": "./logo.png",
+              },
+            }),
+            "index.js": "export const value = 1;",
+            "data.json": data,
+            "style.css": "a {}",
+            "logo.png": "x",
+          },
+          {
+            imports: {
+              subject: ["value"],
+              "subject/data": ["default", "prefix"],
+              "subject/styles": ["default"],
+              "subject/logo": ["default"],
+            },
+          }
+        );
+      const valid = await built(aliased(JSON.stringify({ prefix: "mdi" })));
+      const invalid = await built(aliased("{ prefix: 1 }"));
+      const sentences = {
+        "subject/logo": [
+          "subject/logo is an image, which an App can't import from a package.",
+        ],
+        "subject/styles": [
+          "subject/styles is a stylesheet, which an App can't import from a package.",
+        ],
+      };
+
+      expect({
+        valid: valid.ok && [valid.refused, Object.keys(valid.modules)],
+        invalid: invalid.ok && [invalid.refused, Object.keys(invalid.modules)],
+      }).toStrictEqual({
+        valid: [sentences, ["subject", "subject/data"]],
+        invalid: [
+          {
+            ...sentences,
+            "subject/data": [
+              "subject/data isn't valid JSON, so an App can't import it.",
+            ],
+          },
+          ["subject"],
+        ],
+      });
+    });
+
+    it.each([
+      ["style.css", "a stylesheet"],
+      ["module.wasm", "WebAssembly"],
+      ["addon.node", "a native Node.js addon"],
+      ["logo.png", "an image"],
+      ["icon.svg", "an image"],
+      ["data.yaml", "a .yaml file"],
+      // Rolldown tells a file's kind by its extension's case.
+      ["DATA.JSON", "a .JSON file"],
+      ["LOGO.PNG", "an image"],
+    ])(
+      "refuses an entry of a file it can't build, %s, saying what kind of file it is",
+      async (file, kind) => {
+        const answer = await built(
+          refusalApp(
+            { "index.js": "export const value = 1;", [file]: "x" },
+            {
+              imports: { [`subject/${file}`]: ["default"], subject: ["value"] },
+            }
+          )
+        );
+
+        expect(answer.ok && answer.refused).toStrictEqual({
+          [`subject/${file}`]: [
+            `subject/${file} is ${kind}, which an App can't import from a package.`,
+          ],
+        });
+        expect(answer.ok && Object.keys(answer.modules)).toStrictEqual([
+          "subject",
+        ]);
+      }
+    );
+
     it("refuses an entry that needs a Node.js module, in the package's words", async () => {
       const answer = await built(
         refusalApp({
@@ -1084,7 +1234,7 @@ describe("the package builder", () => {
   describe("its limits", () => {
     const fixture = refusalApp({ "index.js": "export const value = 1;" });
 
-    /** `app` asked of a builder held to `limits`: its status and what it says. */
+    /** `app` asked of a builder held to `limits`: its status, what it says, and how its record is found. */
     const askedOf = async (app: FixtureApp, limits: Partial<BuilderLimits>) => {
       const response = await ask(builder(limits), "/build", {
         lock: await lockOf(app),
@@ -1092,18 +1242,28 @@ describe("the package builder", () => {
         imports: app.imports,
       });
       const body: unknown = await response.json();
-      return { status: response.status, body };
+      const record = recordOf(response);
+      return {
+        status: response.status,
+        body,
+        found: [
+          field(record, "level"),
+          field(record, "outcome"),
+          field(record, "why"),
+        ],
+      };
     };
 
-    it("refuses a build past its time in a sentence of its own, never for good", async () => {
+    it("refuses a build past its time in a sentence of its own, never for good, logged as a warning with its reason", async () => {
       // A millisecond: no build's process gets as far as an answer.
       await expect(askedOf(fixture, { buildMs: 1 })).resolves.toStrictEqual({
         status: 422,
         body: { refusal: tookTooLong, final: false },
+        found: ["warn", "too long", "time"],
       });
     });
 
-    it("refuses a build whose heap runs out as too large to build", async () => {
+    it("refuses a build whose heap runs out as too large to build, logged as a time-out is, with its reason", async () => {
       // A heap of 8 MiB, and a module of 100,000 functions to bundle.
       const long = refusalApp({
         "index.js": `export const value = 1;\n${Array.from({ length: 100_000 }, (_, at) => `export function f${at}() { return ${at}; }`).join("\n")}`,
@@ -1111,6 +1271,7 @@ describe("the package builder", () => {
       await expect(askedOf(long, { buildHeapMb: 8 })).resolves.toStrictEqual({
         status: 422,
         body: { refusal: tooLargeToBuild },
+        found: ["warn", "too large", "memory"],
       });
     });
 
@@ -1122,12 +1283,13 @@ describe("the package builder", () => {
       ]);
     });
 
-    it("refuses an answer past what core takes of one, modules and refusals together, as too large", async () => {
+    it("refuses an answer past what core takes of one, modules and refusals together, as too large, logged as a time-out is, with its reason", async () => {
       await expect(
         askedOf(fixture, { outputBytes: 10 })
       ).resolves.toStrictEqual({
         status: 422,
         body: { refusal: tooLargeToBuild },
+        found: ["warn", "too large", "answer"],
       });
     });
 

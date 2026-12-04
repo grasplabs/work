@@ -30,13 +30,10 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { oneRow, recordEventAfter, recordEventIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
-import {
-  nativeConnector,
-  nativeConnectors,
-  suiteRecord,
-} from "./bundled-connectors.ts";
+import { nativeConnectors, suiteRecord } from "./bundled-connectors.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import {
   connections,
   connectionToolChoices,
@@ -320,14 +317,14 @@ export const asChosen = (
  * Each tool `connection` offers to choose for, without its choice: a
  * connector's as its list was last kept (none read here), by the rules on
  * a connection of its scope, and whether an admin blocked it on its
- * connector; a suite's as this release's connector declares it.
+ * connector; a suite's as its connector (`connectorFor`) declares it.
  */
 const choosableTools = async (
   env: Env,
   connection: Connection
 ): Promise<Omit<ConnectionToolChoice, "choice">[]> => {
   if (connection.serverKind === "native") {
-    const connector = nativeConnector(connection.server);
+    const connector = await connectorFor(env, connection.server);
     if (connector?.manifest.provider !== connection.provider) {
       throw connectErrors.create("connect.server_unavailable");
     }

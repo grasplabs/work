@@ -26,6 +26,7 @@ import m0023 from './0023_work_audience.sql';
 import m0024 from './0024_receipt_seeds.sql';
 import m0025 from './0025_schema_at_publish.sql';
 import m0026 from './0026_unused_dropped.sql';
+import m0027 from './0027_receipts_written_by_commits.sql';
 
   export default {
     journal,
@@ -56,7 +57,8 @@ m0022,
 m0023,
 m0024,
 m0025,
-m0026
+m0026,
+m0027
     }
   }
   

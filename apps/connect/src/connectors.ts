@@ -9,10 +9,10 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { exports } from "cloudflare:workers";
 
-import { nativeConnector } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
 import { loadConnector } from "./connector-isolate.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import type { EgressProps } from "./egress.ts";
 import { callTimeoutMs, mcpServer } from "./mcp.ts";
 import type { McpServer, McpTool, NativeMcpServer } from "./mcp.ts";
@@ -112,17 +112,18 @@ export interface NativeAction {
 }
 
 /**
- * The action `action` of the native connector `connection` names, from the
- * release's manifest alone: nothing is loaded and no token is read. Refuses
- * a connector this release doesn't have, one for another provider than the
+ * The action `action` of the native connector `connection` names, from its
+ * manifest alone: nothing is loaded and no token is read. Refuses a
+ * connector `connectorFor` doesn't find, one for another provider than the
  * connection's (its token must never go to another provider's hosts), and
  * an action the connector doesn't declare.
  */
-export const nativeAction = (
+export const nativeAction = async (
+  env: Env,
   connection: Connection,
   action: string
-): NativeAction => {
-  const connector = nativeConnector(connection.server);
+): Promise<NativeAction> => {
+  const connector = await connectorFor(env, connection.server);
   if (connector?.manifest.provider !== connection.provider) {
     throw connectErrors.create("connect.server_unavailable");
   }

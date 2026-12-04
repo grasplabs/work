@@ -167,7 +167,7 @@ const refusedForRights = async (
   if (!isAccessDenied(connection, result)) {
     return false;
   }
-  const { declared } = nativeAction(connection, tool.name);
+  const { declared } = await nativeAction(env, connection, tool.name);
   return await markIfGrantLacks(env, connection.id, {
     toolClass: toolClassOf(declared),
     readOnly: declared.readOnly,
@@ -338,11 +338,11 @@ const actionFor = async (
   // The chat's agent's call of a connector's or a suite's tool goes by the
   // choice stored for it now (tool-choices.ts): refused before anything
   // is sent when nobody chose one, or it is Never; a suite's once its
-  // release is found to declare it, a connector's after its admin's block.
+  // connector declares it, a connector's after its admin's block.
   const chosenNow = async () =>
     await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
-    const native = nativeAction(connection, action);
+    const native = await nativeAction(env, connection, action);
     // An admin's block on the suite is the last word, whoever calls.
     await requireSuiteUnblocked(env.DB, connection, action);
     const chosen = await chosenNow();
@@ -1085,11 +1085,12 @@ const requireFiles = async (
  * so a refusal leaves it waiting.
  */
 export const requireHeldFiles = async (
+  env: Env,
   connection: Connection,
   call: Pick<ConnectCall, "action" | "input">,
   supplied: AttachmentBytes | undefined
 ): Promise<void> => {
-  const entries = heldFilesOf(call, connection);
+  const entries = await heldFilesOf(env, call, connection);
   if (entries === undefined) {
     if (supplied !== undefined) {
       throw connectErrors.create("connect.invalid");

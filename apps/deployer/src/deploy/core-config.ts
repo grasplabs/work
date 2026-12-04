@@ -216,6 +216,8 @@ export const missingSignInApp = (
 /** What a client's derived core config is made from. */
 export interface CoreConfigInputs {
   clientId: string;
+  /** The name staff gave it, which core calls the company while it has none of its own. */
+  name: string;
   /** The stage it runs in, whose one mail sender its mail is from. */
   stage: Stage;
   /** Its record's sign-in, JSON; null when it has none. */
@@ -244,8 +246,8 @@ export interface CoreConfigInputs {
 
 /**
  * The deployment config vars a deploy derives for a client's core:
- * `RUNTIME_PROFILE`, `CLIENT_ID` and `MAIL_FROM` (`platformMailSender`)
- * always, `SIGN_IN` when its record has sign-in, `ONBOARDING_START` when
+ * `RUNTIME_PROFILE`, `CLIENT_ID`, `CLIENT_NAME` and `MAIL_FROM`
+ * (`platformMailSender`) always, `SIGN_IN` when its record has sign-in, `ONBOARDING_START` when
  * its record names the onboarding it starts with (core reads it once, as
  * its onboarding is first kept), `ONBOARDING_CLOSED_FROM` when it was
  * added with an onboarding (core reads it while its gate was never moved). Every model key is its connect's. `CLIENT_ID` is what core answers the provisioning probe with
@@ -253,6 +255,7 @@ export interface CoreConfigInputs {
  */
 export const derivedCoreConfig = ({
   clientId,
+  name,
   stage,
   signIn,
   domain,
@@ -265,6 +268,7 @@ export const derivedCoreConfig = ({
   return {
     RUNTIME_PROFILE: clientRuntimeProfile,
     CLIENT_ID: clientId,
+    CLIENT_NAME: name,
     MAIL_FROM: platformMailSender(stage),
     ...(config === undefined ? {} : { SIGN_IN: config }),
     ...(startingFlow === null ? {} : { ONBOARDING_START: startingFlow }),

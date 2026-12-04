@@ -447,7 +447,7 @@ const sameAccount = (
  * working: the same account (`sameAccount`). A working connection of
  * another account doesn't replace it. The one rule for a stopped row's
  * notice (`stoppedBesideWorking`) and for the success dialog's "connected
- * again" (`returnedOf`, connected-dialog.tsx).
+ * again" (`returnedOf`, connected-toast.tsx).
  */
 export const takesPlaceOf = (
   working: ListedConnection,
