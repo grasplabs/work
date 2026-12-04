@@ -13,32 +13,29 @@
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chownSync, mkdirSync, readdirSync, renameSync } from "node:fs";
+import {
+  chownSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+} from "node:fs";
 import { setPriority } from "node:os";
 import path from "node:path";
 
 import type { ChildUser } from "./run.ts";
 
-/** Everything in `trash`, deleted in the background as `user`; `deleting` ends when it is. */
-export const emptyTrash = (
-  trash: string,
+/** `paths` deleted by one process of the builder's runtime as `user`, at the lowest priority; whether it ended without an error. */
+const deletedOnce = async (
+  paths: readonly string[],
   user: ChildUser | undefined
-): { deleting: Promise<unknown> } => {
-  let names: string[] = [];
-  try {
-    names = readdirSync(trash);
-  } catch {
-    // No trash yet.
-  }
-  if (names.length === 0) {
-    return { deleting: Promise.resolve() };
-  }
+): Promise<boolean> => {
   const deleting = spawn(
     process.execPath,
     [
       "-e",
       "for (const at of process.argv.slice(1)) require('node:fs').rmSync(at, { recursive: true, force: true });",
-      ...names.map((name) => path.join(trash, name)),
+      ...paths,
     ],
     {
       detached: true,
@@ -55,15 +52,51 @@ export const emptyTrash = (
     }
   }
   const { promise, resolve } = Promise.withResolvers<boolean>();
-  // Ended either way: what it couldn't delete, the next deletion takes up.
   deleting.on("error", () => {
-    resolve(true);
+    resolve(false);
   });
-  deleting.on("exit", () => {
-    resolve(true);
+  deleting.on("exit", (code) => {
+    resolve(code === 0);
   });
   deleting.unref();
-  return { deleting: promise };
+  return await promise;
+};
+
+/**
+ * Everything in `trash`, deleted in the background as `user`; `deleting`
+ * ends once it is gone, or once a deletion fails (what it couldn't
+ * delete, the next deletion takes up).
+ *
+ * A deletion that ends cleanly is checked, not trusted: two may work in
+ * one `trash` at once (another organization's leftovers, a fetch clearing
+ * room), and where one removes an entry the other was about to, Node's
+ * `rmSync` (libstdc++'s `remove_all`, on Linux) stops there and reports
+ * success, with the rest of its folder still on the disk. So what is left
+ * of its own is deleted again, until none is: an organization's next
+ * request waits for exactly this (server.ts).
+ */
+export const emptyTrash = (
+  trash: string,
+  user?: ChildUser
+): { deleting: Promise<unknown> } => {
+  let names: string[] = [];
+  try {
+    names = readdirSync(trash);
+  } catch {
+    // No trash yet.
+  }
+  const deleting = async (): Promise<void> => {
+    let left = names.map((name) => path.join(trash, name));
+    while (left.length > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- again only for what the last left
+      const clean = await deletedOnce(left, user);
+      left = left.filter((at) => existsSync(at));
+      if (!clean) {
+        return;
+      }
+    }
+  };
+  return { deleting: deleting() };
 };
 
 /**

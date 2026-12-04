@@ -33,6 +33,7 @@ import type { TarEntry } from "modern-tar";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { BuildError, openWritten } from "../src/build.ts";
+import { emptyTrash } from "../src/discard.ts";
 import { laneOf } from "../src/lanes.ts";
 import { childUsersOf, runProcess } from "../src/run.ts";
 import { builderServer } from "../src/server.ts";
@@ -1208,10 +1209,16 @@ describe("the package builder", () => {
         },
         "attacker"
       );
-      // Its fetch under way, the same organization asks again.
-      await vi.waitFor(() => {
-        expect(readdirSync(path.join(storeDir, "work"))).not.toStrictEqual([]);
-      });
+      // Its fetch under way, the same organization asks again: waited for
+      // as an event, however long the disk takes to start it.
+      await vi.waitFor(
+        () => {
+          expect(readdirSync(path.join(storeDir, "work"))).not.toStrictEqual(
+            []
+          );
+        },
+        { timeout: 60_000 }
+      );
       const again = ask(
         handle,
         "/build",
@@ -1249,6 +1256,27 @@ describe("the package builder", () => {
       expect(stillThere).toStrictEqual([]);
     });
 
+    it("ends a deletion only once its folders are gone, though another deletes in the same trash at once", async () => {
+      const trash = mkdtempSync(path.join(work, "trash-"));
+      // A hostile fetch's leftovers: 2,000 files, 20 folders deep.
+      for (let at = 0; at < 2000; at += 1) {
+        const folder = path.join(trash, "left", nested(at, 20));
+        mkdirSync(path.dirname(folder), { recursive: true });
+        writeFileSync(folder, "");
+      }
+      // Two deletions of the one trash, as another organization's
+      // leftovers or a fetch clearing room start one beside it: each
+      // looked at the moment it says it is done.
+      const goneWhenDone = async (): Promise<boolean> => {
+        await emptyTrash(trash).deleting;
+        return readdirSync(trash).length === 0;
+      };
+
+      await expect(
+        Promise.all([goneWhenDone(), goneWhenDone()])
+      ).resolves.toStrictEqual([true, true]);
+    });
+
     it("says so, while idle, when the disk stays low with nothing left to clear, for a fresh container", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
       const exhausted = vi.fn<() => undefined>();
@@ -1263,9 +1291,13 @@ describe("the package builder", () => {
         refusalApp({ "index.js": "export const value = 1;" }),
         handle
       );
-      await vi.waitFor(() => {
-        expect(exhausted).toHaveBeenCalledWith();
-      });
+      // An event, waited for however long the clearing takes.
+      await vi.waitFor(
+        () => {
+          expect(exhausted).toHaveBeenCalledWith();
+        },
+        { timeout: 60_000 }
+      );
       const health = await askToRead(handle, "/health");
 
       expect(health.status).toBe(503);
@@ -1278,12 +1310,15 @@ describe("the package builder", () => {
 
     it("cuts a registry that stops sending, answering unavailable, and moves its unfinished folder out of the way", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
+      const handle = builder({ progressMs: 200 }, storeDir);
+      const subjectBuild = async (text: string) =>
+        await ask(handle, "/build", {
+          lock: subjectLock(await tarballOf([fileEntry("index.js", text)])),
+          target: "browser",
+          imports: { subject: ["value"] },
+        });
       hanging.add(npmTarballPath("subject", "1.0.0"));
-      const response = await build(
-        await tarballOf([fileEntry("index.js", "export const value = 1;")]),
-        { progressMs: 200 },
-        storeDir
-      );
+      const response = await subjectBuild("export const value = 1;");
       hanging.clear();
 
       expect(response.status).toBe(503);
@@ -1291,9 +1326,15 @@ describe("the package builder", () => {
         unavailable: true,
       });
       expect(readdirSync(path.join(storeDir, "work"))).toStrictEqual([]);
-      await vi.waitFor(() => {
-        expect(readdirSync(path.join(storeDir, "trash"))).toStrictEqual([]);
-      });
+      // Deleted by the time the organization's next request is let in,
+      // which waits for exactly that: no moment left to the disk's pace.
+      const leftovers = readdirSync(path.join(storeDir, "trash"));
+      await subjectBuild("export const value = 3;");
+      expect(
+        readdirSync(path.join(storeDir, "trash")).filter((name) =>
+          leftovers.includes(name)
+        )
+      ).toStrictEqual([]);
     });
 
     it("answers a download shorter than it said unavailable, never a mismatch refused for good", async () => {
