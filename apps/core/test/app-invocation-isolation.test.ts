@@ -12,11 +12,12 @@ import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appMembers } from "../src/db/core/schema.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
+import { sandbox } from "../src/sandbox.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined, release as released } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
-import { isolationFiles } from "./isolation-app.ts";
+import { builtInPathsSource, isolationFiles } from "./isolation-app.ts";
 import { makeLive } from "./live-version.ts";
 import {
   chatWithDraft,
@@ -521,6 +522,9 @@ describe(
           "kept",
           "TypeError: Cannot define property polluted, object is not extensible",
           "kept",
+          "TypeError: Cannot define property digest, object is not extensible",
+          "TypeError: Cannot add property leaked, object is not extensible",
+          "TypeError: Cannot redefine property: next",
         ],
         sameApp: ["by the first caller", "clean", "by the first caller"],
         anotherApp: ["clean", "clean", "clean"],
@@ -549,6 +553,9 @@ describe(
         ["object", '{"constructor":{"constructor":{"isAdmin":true}}}'],
         ["headers", '{"__proto__":{"isAdmin":true}}'],
         ["headers", '{"constructor":{"prototype":{"get":1}}}'],
+        // A platform class the App's module replaced on the global as it
+        // loaded, kept and used by it.
+        ["url", '{"__proto__":{"isAdmin":true}}'],
       ] as const;
       const merged = [];
       for (const [into, payload] of payloads) {
@@ -579,9 +586,104 @@ describe(
         "undefined",
         "function",
         "function",
+        "undefined",
+        "false",
+        "1",
+        "a stack",
       ]);
       expect(merged).toStrictEqual(
         payloads.map(() => ({ attack: "internal.unexpected", next: before }))
+      );
+    });
+
+    it("end each call with the stack-trace settings every module left, whatever a call or the data it merged set", async () => {
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      const stackOf = async (by: Caller) =>
+        z
+          .array(z.string())
+          .parse(valueOf(await call(sealed, by, "notes.builtIns")))
+          .at(20);
+      const hooked = valueOf(await call(sealed, owner, "notes.hookStacks"));
+      const afterHook = await stackOf(other);
+      // An App error's class reaches V8's limit through its constructor.
+      const merged = valueOf(
+        await call(sealed, owner, "notes.merge", {
+          into: "error",
+          payload: '{"constructor":{"stackTraceLimit":0}}',
+        })
+      );
+      expect({
+        hooked,
+        afterHook,
+        merged,
+        afterMerge: await stackOf(other),
+      }).toStrictEqual({
+        hooked: "hooked",
+        afterHook: "a stack",
+        merged: null,
+        afterMerge: "a stack",
+      });
+    });
+
+    it("run code a module compiled from text as it loaded, and refuse a call's", async () => {
+      const sealed = await sealedApp();
+      expect(
+        valueOf(await call(sealed, sealed.owner, "notes.compiledAtLoad"))
+      ).toStrictEqual([
+        "true",
+        "EvalError: Code generation from strings disallowed for this context",
+      ]);
+    });
+
+    it("show a call every property of the well-known built-ins the platform has, but V8's legacy ones", async () => {
+      const sealed = await sealedApp();
+      const seen = new Set(
+        z
+          .array(z.string())
+          .parse(
+            valueOf(await call(sealed, sealed.owner, "notes.builtInPaths"))
+          )
+      );
+      // The platform's own, in an isolate made as an App's is, with
+      // nothing loaded before its one module.
+      const plain = env.LOADER.load({
+        ...sandbox,
+        compatibilityFlags: [...sandbox.compatibilityFlags, "nodejs_als"],
+        mainModule: "paths.js",
+        modules: {
+          "paths.js": `export default { fetch: () => Response.json((${builtInPathsSource})()) };`,
+        },
+        env: {},
+      });
+      const answer = await plain.getEntrypoint().fetch("https://paths.test/");
+      const platform = z.array(z.string()).parse(await answer.json());
+      expect(platform.filter((path) => !seen.has(path))).toStrictEqual(
+        [
+          "Function.prototype.arguments",
+          "Function.prototype.caller",
+          ...[
+            "$&",
+            "$'",
+            "$+",
+            "$1",
+            "$2",
+            "$3",
+            "$4",
+            "$5",
+            "$6",
+            "$7",
+            "$8",
+            "$9",
+            "$_",
+            "$`",
+            "input",
+            "lastMatch",
+            "lastParen",
+            "leftContext",
+            "rightContext",
+          ].map((key) => `RegExp.${key}`),
+        ].toSorted()
       );
     });
 
@@ -594,7 +696,7 @@ describe(
       const next = valueOf(await call(sealed, other, "notes.builtIns"));
       expect({
         found,
-        lastMatch: z.array(z.string()).parse(next).at(-3),
+        lastMatch: z.array(z.string()).parse(next).at(14),
       }).toStrictEqual({ found: true, lastMatch: "undefined" });
     });
 
@@ -606,7 +708,7 @@ describe(
           valueOf(await call(sealed, owner, "notes.polyfilled")),
           valueOf(await call(sealed, other, "notes.polyfilled")),
         ],
-        // Refused each time: the first call's attempt left nothing.
+        // Refused each time: the first call's attempt left no patch.
         patched: [
           valueOf(await call(sealed, owner, "notes.patchLazily")),
           valueOf(await call(sealed, other, "notes.patchLazily")),
@@ -653,6 +755,12 @@ describe(
         item: "its own",
         list: "its own",
         failure: "Renamed: changed",
+        // Its prototype frozen, and none of the ones the hardening lets an
+        // instance override by assignment: defined, it is the instance's.
+        generator: [
+          "TypeError: Cannot assign to read only property 'return' of object '[object Generator]'",
+          "its own",
+        ],
       });
     });
   }

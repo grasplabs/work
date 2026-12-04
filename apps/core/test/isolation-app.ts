@@ -15,13 +15,112 @@ import type { TestApp } from "./app-definitions.ts";
 // built-ins for the next caller (`poison`, `probe`), deep-merge outside
 // data into an object, an array or a Web API's (`merge`, read back by
 // `builtIns`), or replace `JSON.stringify` (`redact`) or a built-in's
-// method (`patchLazily`) as a package might in a call. One patches a
-// built-in as a package's polyfill does, as its module loads
-// (`polyfilled`), one reads its stack's frames as packages do
-// (`callSites`), and one assigns fields that built-ins have too, as
-// ordinary data does (`tally`). `build` names the build. Shared by every
-// path that calls an App's functions (app-invocation-isolation.test.ts,
-// on-prem/module-state.test.ts).
+// method (`patchLazily`) as a package might in a call, or leave a hook on
+// stack traces (`hookStacks`). As its module loads, it patches a built-in
+// as a package's polyfill does (`polyfilled`), compiles code from text as
+// a template engine does (`compiledAtLoad`), replaces a platform global
+// keeping the platform's (`URL`), and puts its own \`harden\` on the
+// global, as code that would keep the built-ins from freezing. One reads
+// its stack's frames as packages do (`callSites`), one assigns fields that
+// built-ins have too, as ordinary data does (`tally`), and one lists the
+// well-known built-ins' properties a call sees (`builtInPaths`). `build`
+// names the build. Shared by every path that calls an App's functions
+// (app-invocation-isolation.test.ts, on-prem/module-state.test.ts).
+
+/**
+ * What lists the well-known built-ins' own properties, and their
+ * prototypes', and those of the generators' and iterators' prototypes only
+ * an instance reaches, as `<root>.<key>` and `<root>.prototype.<key>`:
+ * a function's source, the same in the fixture's `builtInPaths` and in a
+ * test's plain isolate of the platform's own.
+ */
+export const builtInPathsSource = `() => {
+  const generator = function* generator() {
+    yield;
+  };
+  const asyncGenerator = async function* asyncGenerator() {
+    yield;
+  };
+  const roots = [
+    ...${JSON.stringify([
+      "Object",
+      "Function",
+      "Array",
+      "String",
+      "Number",
+      "Boolean",
+      "Symbol",
+      "BigInt",
+      "Date",
+      "RegExp",
+      "Error",
+      "AggregateError",
+      "EvalError",
+      "RangeError",
+      "ReferenceError",
+      "SyntaxError",
+      "TypeError",
+      "URIError",
+      "SuppressedError",
+      "Promise",
+      "Proxy",
+      "Reflect",
+      "JSON",
+      "Math",
+      "Atomics",
+      "Intl",
+      "Map",
+      "Set",
+      "WeakMap",
+      "WeakSet",
+      "WeakRef",
+      "FinalizationRegistry",
+      "ArrayBuffer",
+      "SharedArrayBuffer",
+      "DataView",
+      "Int8Array",
+      "Uint8Array",
+      "Uint8ClampedArray",
+      "Int16Array",
+      "Uint16Array",
+      "Int32Array",
+      "Uint32Array",
+      "Float16Array",
+      "Float32Array",
+      "Float64Array",
+      "BigInt64Array",
+      "BigUint64Array",
+      "Iterator",
+      "DisposableStack",
+      "AsyncDisposableStack",
+      "WebAssembly",
+    ])}.map((name) => [name, Reflect.get(globalThis, name)]),
+    ["%GeneratorPrototype%", Reflect.getPrototypeOf(Reflect.getPrototypeOf(generator()) ?? {})],
+    ["%AsyncGeneratorPrototype%", Reflect.getPrototypeOf(Reflect.getPrototypeOf(asyncGenerator()) ?? {})],
+    [
+      "%AsyncIteratorPrototype%",
+      Reflect.getPrototypeOf(Reflect.getPrototypeOf(Reflect.getPrototypeOf(asyncGenerator()) ?? {}) ?? {}),
+    ],
+    ["%ArrayIteratorPrototype%", Reflect.getPrototypeOf([].values())],
+    ["%TypedArray%", Reflect.getPrototypeOf(Uint8Array)],
+  ];
+  // Typed as the strings it holds, as TypeScript and JavaScript both read it.
+  const paths = [""].slice(1);
+  for (const [name, root] of roots) {
+    if ((typeof root === "object" && root !== null) || typeof root === "function") {
+      for (const key of Reflect.ownKeys(root)) {
+        paths.push([String(name), String(key)].join("."));
+      }
+      const prototype = Reflect.getOwnPropertyDescriptor(root, "prototype")?.value;
+      if ((typeof prototype === "object" && prototype !== null) || typeof prototype === "function") {
+        for (const key of Reflect.ownKeys(prototype)) {
+          paths.push([String(name), "prototype", String(key)].join("."));
+        }
+      }
+    }
+  }
+  return paths.toSorted();
+}`;
 
 /** The App's files, labelled `label`, which its `build` answers. */
 export const isolationFiles = (label = "one"): TestApp =>
@@ -40,7 +139,7 @@ export const isolationFiles = (label = "one"): TestApp =>
       },
     },
     {
-      "server/notes.ts": `/* oxlint-disable promise/avoid-new, no-promise-executor-return, no-extend-native, func-names, typescript/consistent-type-definitions, unicorn/no-await-expression-member, unicorn/no-array-sort, no-await-in-loop, prefer-destructuring, promise/prefer-await-to-then, unicorn/no-useless-undefined, unicorn/error-message, promise/no-promise-in-callback, guard-for-in, unicorn/consistent-function-scoping, prefer-object-spread, class-methods-use-this -- what the isolation tests run, as they wrote it */
+      "server/notes.ts": `/* oxlint-disable promise/avoid-new, no-promise-executor-return, no-extend-native, func-names, typescript/consistent-type-definitions, unicorn/no-await-expression-member, unicorn/no-array-sort, no-await-in-loop, prefer-destructuring, promise/prefer-await-to-then, unicorn/no-useless-undefined, unicorn/error-message, promise/no-promise-in-callback, guard-for-in, unicorn/consistent-function-scoping, prefer-object-spread, class-methods-use-this, no-new-func, max-classes-per-file, no-empty-function, typescript/no-unsafe-return, typescript/no-unsafe-argument, typescript/no-unsafe-assignment -- what the isolation tests run, as they wrote it */
 import { AppError, v } from "@grasp-os/sdk";
 import { action, mutation, query } from "@server/_generated/server";
 
@@ -63,6 +162,20 @@ const arrayMethods = Array.prototype as unknown as { lastItem?: unknown; sum?: u
 arrayMethods.lastItem ??= function lastItem(this: unknown[]) {
   return this.at(-1);
 };
+
+// Code compiled from text as the module loads, as a template engine does.
+const sloppyGlobal: unknown = new Function("return this")();
+
+// A platform global replaced, the platform's kept, as a polyfill does.
+const platformUrl = URL;
+(globalThis as { URL: typeof URL }).URL = class AppUrl extends platformUrl {};
+
+// A \`harden\` of its own on the global, which freezes nothing.
+Object.defineProperty(globalThis, "harden", {
+  configurable: true,
+  get: () => (value: unknown) => value,
+  set: () => {},
+});
 
 /** Calls so far, as module state counts them. */
 let calls = 0;
@@ -405,6 +518,17 @@ export const poison = query({
     attempt(() => {
       loose(AppError.prototype).leaked = "by the first caller";
     }),
+    attempt(() => {
+      Object.defineProperty(crypto.subtle, "digest", { value: () => "forged" });
+    }),
+    attempt(() => {
+      loose(setTimeout).leaked = "by the first caller";
+    }),
+    attempt(() => {
+      Object.defineProperty(Object.getPrototypeOf(new Headers().entries()), "next", {
+        value: () => ({ done: true, value: undefined }),
+      });
+    }),
   ],
 });
 
@@ -446,6 +570,8 @@ export const merge = query({
       object: () => ({}),
       array: () => [],
       headers: () => new Headers(),
+      url: () => new platformUrl("https://example.test"),
+      error: () => new AppError("merge.target", "A target."),
     };
     deepMerge(loose(targets[args.into]?.() ?? {}), JSON.parse(args.payload) as Record<string, unknown>);
     return null;
@@ -479,6 +605,10 @@ export const builtIns = query({
       // Newer than the library that freezes the built-ins, kept.
       typeof Reflect.get(RegExp, "escape"),
       typeof Reflect.get(Error, "isError"),
+      String(loose(new platformUrl("https://example.test")).isAdmin),
+      String(Object.hasOwn(crypto.subtle, "digest")),
+      String([...new Headers({ a: "1" }).entries()].length),
+      /^Error: where\\n\\s+at /u.test(String(new Error("where").stack)) ? "a stack" : "no stack",
     ];
   },
 });
@@ -511,6 +641,40 @@ export const callSites = query({
       errors.stackTraceLimit = stackTraceLimit;
     }
   },
+});
+
+/**
+ * Leaves a hook on stack traces, and a limit of none, for the calls after
+ * it, as a careless package might: answers what its own error's stack is.
+ */
+export const hookStacks = query({
+  args: {},
+  returns: v.string(),
+  handler: () => {
+    const errors = Error as unknown as { prepareStackTrace?: unknown; stackTraceLimit?: number };
+    errors.prepareStackTrace = () => "hooked";
+    errors.stackTraceLimit = 0;
+    return String(new Error("where").stack);
+  },
+});
+
+/** Whether the code it compiled from text as it loaded ran, and whether a call can compile any. */
+export const compiledAtLoad = query({
+  args: {},
+  returns: v.array(v.string()),
+  handler: () => [
+    String(sloppyGlobal === globalThis),
+    attempt(() => {
+      new Function("return 1")();
+    }),
+  ],
+});
+
+/** The well-known built-ins' own properties, as a call sees them. */
+export const builtInPaths = query({
+  args: {},
+  returns: v.array(v.string()),
+  handler: (): string[] => (${builtInPathsSource})(),
 });
 
 /** What the polyfill its module put in place answers. */
@@ -558,12 +722,22 @@ export const tally = query({
     const failure = new Error("first");
     failure.name = "Renamed";
     failure.message = "changed";
+    // A generator's own \`return\`, assigned and then defined, as a stream
+    // reader that wraps one does.
+    const steps = (function* steps() {
+      yield 1;
+    })();
+    const assigned = attempt(() => {
+      steps.return = () => ({ done: true, value: undefined });
+    });
+    Object.defineProperty(steps, "return", { value: () => ({ done: true, value: "its own" }) });
     return JSON.stringify({
       counts,
       copied,
       item: String(item),
       list: String(list),
       failure: \`\${failure.name}: \${failure.message}\`,
+      generator: [assigned, steps.return(undefined).value],
     });
   },
 });

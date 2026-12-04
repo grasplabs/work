@@ -23,17 +23,19 @@ const callRuntimeModule = "grasp-call-runtime.js";
  * The module an isolate's main module imports first, so it loads before
  * any App module does: the built-ins readied to be frozen, the call
  * runtime installed (the runtime's call-runtime.ts, its reading of an
- * answer with it), and `JSON.stringify` as it is before any App module or
- * package could replace it.
+ * answer with it), what freezes the built-ins taken as they are then,
+ * and `JSON.stringify` as it is before any App module or package could
+ * replace it.
  */
 export const callModule = "grasp-call.js";
 
 /** The call module's source. */
-export const callMain = `import { hardenBuiltIns } from ${JSON.stringify(hardeningModule)};
+export const callMain = `import { builtInsHardener } from ${JSON.stringify(hardeningModule)};
 import { installCallRuntime, jsonAnswer } from ${JSON.stringify(callRuntimeModule)};
 
 export const runCall = installCallRuntime();
-export { hardenBuiltIns, jsonAnswer };
+export const hardenBuiltIns = builtInsHardener();
+export { jsonAnswer };
 export const stringify = JSON.stringify;
 `;
 

@@ -69,18 +69,25 @@ import { sessionHost } from "./sandboxed.ts";
 //   calls only by asking over the call's channel, and core checks every
 //   read and write against that caller whatever App code holds.
 // - Accepted, not closed: what crosses between calls of one App and one
-//   kind. The App's modules are loaded once, so what any of its code
-//   keeps outside a function (module state: a cache, a map, its own
-//   classes and the sealed SDK's) or writes to the isolate's globals, the
-//   next call finds, whoever makes it: the App's own code's, its
-//   packages' and the sealed SDK's, whether its builders mean it or not.
-//   So do stack traces' settings (`Error.prepareStackTrace`,
-//   `Error.stackTraceLimit`), which the hardening keeps assignable for
-//   packages that read stack frames: data can set no function there, so
-//   they change only how the App's own errors print. Only the App's own
-//   calls of the same kind meet so, and its builders see all of its data
-//   anyway; the server-functions guide says to keep no person's data
-//   there.
+//   kind. The App's modules are loaded once, so the next call finds,
+//   whoever makes it, whatever the App's own code, its packages' and the
+//   sealed SDK's, whether its builders mean it or not, leaves in:
+//   - module state (a cache, a map), and its own classes and the sealed
+//     SDK's (`AppError.prototype`);
+//   - every own property of `globalThis`, a platform global a module
+//     replaced as it loaded included;
+//   - what a module set up as it loaded: an accessor it put on a built-in,
+//     with the state its functions close over, or a library's own objects;
+//   - the `Symbol.for` registry;
+//   - V8's stack-trace settings (`Error.prepareStackTrace`,
+//     `Error.stackTraceLimit`), kept assignable for packages that read
+//     stack frames, while calls run at the same time: each call that ends
+//     puts them back as the App's modules left them (the runtime's
+//     call-runtime.ts), so a hook or a limit one call set reaches no call
+//     that starts after it.
+//   Only the App's own calls of the same kind meet so, and its builders
+//   see all of its data anyway; the server-functions guide says to keep
+//   no person's data there.
 // - What never crosses: another App's or organisation's calls (below),
 //   another kind's (a live release's, a preview's and the tests' isolates
 //   are named apart, so fixture data and unpublished code never share
@@ -99,31 +106,40 @@ import { sessionHost } from "./sandboxed.ts";
 //   that deep-merges outside input (text a person sent, a webhook's
 //   payload: `{"__proto__": …}`, `{"constructor": {"prototype": …}}`), or
 //   a package that patches `Array.prototype` the first time it's used.
-//   JavaScript's built-ins, workerd's Web APIs and `node:async_hooks` are
-//   frozen once every module of the App has loaded, before any call runs
-//   (the runtime's hardening.ts, Endo's Hardened JavaScript; call-modules.ts):
-//   the change fails that call with a TypeError, and every later call
-//   finds them as they were. A frozen object can't be thawed, so no input
-//   turns this off. A package that patches a built-in as its module loads
-//   keeps working, its patch frozen with the rest. Not frozen, and reached
-//   by code alone, never by a merge of data into an object, an array or a
-//   Web API's: what crosses by design (above), the iterator prototypes a
-//   Web API makes (`headers.entries()`'s), and what a module put on the
-//   global as it loaded. Were one reached, it could give wrong results
-//   from the App's own checks, or make the App fail for its users, never
-//   change who core says is calling, core's row rules and permissions, or
-//   another App's or organisation's calls (what crosses back is data, read
-//   again by `settledSchema`, and a platform error's code counts only when
-//   the host raised it in that call). The run module reads an error's
-//   `code` and `details` only where they are its own, so nothing a module
-//   planted on `Object.prototype` as it loaded rides on a platform error.
-//   Measured on local workerd: no difference a typical call shows end to
-//   end (a query that reads and answers a list, a mutation, an
-//   `AppError`); making an `Error` takes about a microsecond more (SES's
-//   constructor records its stack twice); an isolate's start about 8 ms
-//   more, for the module's 85 KB. The guide says never to deep-merge
-//   parsed or outside data, and that built-ins are fixed once the App has
-//   loaded.
+//   Before any call runs, once every module of the App has loaded, these
+//   are frozen (the runtime's hardening.ts, Endo's Hardened JavaScript;
+//   call-modules.ts): every built-in Hardened JavaScript knows, every
+//   value the platform puts on the global as it was before the App's
+//   modules loaded (workerd's Web APIs, `Intl`, `console`, `crypto`, the
+//   timers) and the objects one property away from them
+//   (`crypto.subtle`), the Web APIs' iterators, and `node:async_hooks`.
+//   The change fails that call with a TypeError, and every later call
+//   finds them as they were: a frozen object can't be thawed, and what
+//   freezes them is taken before any App module loads, so neither input
+//   nor a module turns it off. A package that patches a built-in as its
+//   module loads keeps working, its patch frozen with the rest; a call's
+//   failed patch can leave the package's own setup half done, which is
+//   the package's. Not frozen: what crosses by design (above). Data
+//   merged into a plain object, an array or a Web API's reaches none of
+//   it; merged into an instance of the App's own class or the SDK's
+//   (`AppError`), it reaches that class, as on any server, and the
+//   stack-trace settings, which each call's end puts back. Were any of it
+//   changed, it could give wrong results from the
+//   App's own checks, or make the App fail for its users, never change
+//   who core says is calling, core's row rules and permissions, or
+//   another App's or organisation's calls (what crosses back is data,
+//   read again by `settledSchema`, and a platform error's code counts
+//   only when the host raised it in that call). The run module reads an
+//   error's `code` and `details` only where they are its own, so nothing
+//   a module planted on `Object.prototype` as it loaded rides on a
+//   platform error. Measured on local workerd: no difference a typical
+//   call shows end to end (a query that reads and answers a list, a
+//   mutation, an `AppError`); making an `Error` takes about a
+//   microsecond more (Hardened JavaScript's constructor records its
+//   stack twice); an isolate's start about 12 ms more, for the module's
+//   86 KB and what it puts back. The guide says never to deep-merge
+//   parsed or outside data, and that built-ins are fixed once the App
+//   has loaded.
 // - An App module fails as it loads in the live isolate: the Loader would
 //   keep that start's failure under its name for every call. The isolate
 //   its registration is read in as it is sealed loads the same modules

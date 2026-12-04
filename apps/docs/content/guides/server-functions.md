@@ -91,7 +91,7 @@ A mutation may run more than once: again when what it read changed before it com
 
 Variables outside a function are shared between calls and between people, as on any server: a value one call leaves there, the next call may find, whoever makes it. The same goes for what any code, a package's included, writes to `globalThis`. Never keep a person's data outside a function, and don't count on it lasting either: keep what must last in the App's data. Don't patch globals.
 
-Built-in objects (`Object.prototype`, `Array`, `JSON`, `URL` and the rest) are fixed once the App has loaded: a package may patch one as its module loads, never later, and a call that changes one fails with a `TypeError` such as "Cannot add property sum, object is not extensible".
+Built-in objects (`Object.prototype`, `Array`, `JSON`, `URL` and the rest) are fixed once the App has loaded: a package may patch one as its module loads, never later, and a call that changes one fails with a `TypeError` such as "Cannot add property sum, object is not extensible". Import a package that patches them at the top of a file, never with `import()` inside a function. An object a built-in makes, such as a generator, a promise or a `Response`, takes a method of its own only through `Object.defineProperty`, not by assignment.
 
 Never deep-merge parsed or outside data, such as text a person sent or a webhook's or connection's payload: copy the fields you need into a new object (`{ ...defaults, theme: input.theme }`).
 
