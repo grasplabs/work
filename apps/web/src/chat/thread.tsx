@@ -1351,6 +1351,7 @@ const AnswerLine = ({
       }
       live={busy}
       steps={steps}
+      thinking={partial !== null && partial.reasoning !== ""}
       thoughts={thought.thoughts}
       workingLabel={working}
     />

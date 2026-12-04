@@ -113,8 +113,14 @@ const Item = ({ children }: { children: ReactNode }) => (
   </span>
 );
 
-/** One part of what the model thought: its title, its words quieter under it. */
-const ThoughtLine = ({ thought }: { thought: Thought }) => {
+/** One part of what the model thought: its title, its words quieter under it, tolerant of unfinished marks while `streaming`. */
+const ThoughtLine = ({
+  thought,
+  streaming,
+}: {
+  thought: Thought;
+  streaming: boolean;
+}) => {
   const body = thought.body.trim();
   return (
     <TraceLine>
@@ -126,7 +132,9 @@ const ThoughtLine = ({ thought }: { thought: Thought }) => {
         )}
         {body === "" ? null : (
           <span {...stylex.props(styles.thought)}>
-            <Markdown size="xs">{body}</Markdown>
+            <Markdown size="xs" streaming={streaming}>
+              {body}
+            </Markdown>
           </span>
         )}
       </Item>
@@ -177,6 +185,7 @@ const AskedLine = ({ words }: { words: string }) => (
 export const AnswerSteps = ({
   steps,
   thoughts,
+  thinking,
   asked,
   line,
   live,
@@ -185,6 +194,8 @@ export const AnswerSteps = ({
   steps: readonly AnswerStep[];
   /** What the model thought, in Markdown, as far as it came. */
   thoughts: string | undefined;
+  /** Its last thought is still arriving. */
+  thinking: boolean;
   /** What it asked the person, a line each. */
   asked: readonly string[];
   line: ReactNode;
@@ -235,9 +246,13 @@ export const AnswerSteps = ({
       <ChainOfThoughtContent>
         {opened || open ? (
           <>
-            {thoughtsOf(thoughts ?? "").map((thought, index) => (
+            {thoughtsOf(thoughts ?? "").map((thought, index, parts) => (
               // A part keeps its place by its order as more thoughts arrive: parts never move.
-              <ThoughtLine key={index} thought={thought} />
+              <ThoughtLine
+                key={index}
+                streaming={thinking && index === parts.length - 1}
+                thought={thought}
+              />
             ))}
             {steps.map((step) => (
               <StepLine key={step.id} step={step} />

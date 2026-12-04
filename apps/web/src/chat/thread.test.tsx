@@ -574,8 +574,22 @@ describe(ChatThread, () => {
 
     expect({ closed, open: firstStep() }).toStrictEqual({
       closed: { line: "Thinking", open: false, shows: undefined },
-      open: { line: "Thinking", open: true, shows: "Add two to two." },
+      // Still arriving, as the answer's words do: its last word once whole.
+      open: { line: "Thinking", open: true, shows: "Add two to" },
     });
+  });
+
+  it("shows a thought still arriving without its unfinished marks", async () => {
+    await thread([asked], {
+      text: "",
+      code: [],
+      tools: [],
+      reasoning: "Adding **two to",
+    });
+    await openSteps();
+
+    // The open bold drawn whole, the last word once whole, as the answer's words are.
+    expect(firstStep().shows).toBe("Adding two");
   });
 
   it("says Thinking again on the same one line after a reply of its answer", async () => {
