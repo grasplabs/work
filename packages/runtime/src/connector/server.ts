@@ -73,7 +73,10 @@ export interface ToolChange {
  * is the provider refusing the connection's access, which connecting
  * again may fix; `service_off` is the provider refusing a whole service
  * to the app Grasp connects with (an API not switched on for it), which
- * no connection fixes (`VendorErrors.isServiceOff`).
+ * no connection fixes (`VendorErrors.isServiceOff`). `restart` is a
+ * sync's read's alone (event.ts `sync`): its checkpoint can never be read
+ * again (the vendor expired its change token), so its caller starts a new
+ * listing from null.
  */
 export type ToolErrorCode =
   | "invalid"
@@ -88,7 +91,8 @@ export type ToolErrorCode =
   | "too_large"
   | "not_text"
   | "not_a_file"
-  | "conflict";
+  | "conflict"
+  | "restart";
 
 /** What a caller may act on in a tool's error, besides its message. */
 export interface ToolErrorDetails {

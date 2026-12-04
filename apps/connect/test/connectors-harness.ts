@@ -122,9 +122,9 @@ export const connectionOf = async (
     api.sent.length = 0;
     return { id: connectionId, person };
   }
-  // The app that declares events: a shared connection an admin gives a
-  // key the app takes.
-  if (provider === "sample-deals") {
+  // The app that declares events, and Pipedrive, which declares a sync: a
+  // shared connection an admin gives a key the app takes.
+  if (provider === "sample-deals" || provider === "pipedrive") {
     const person = someone("admin");
     const { connectionId } = await exports.default.connectWithKey({
       person,

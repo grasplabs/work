@@ -752,4 +752,143 @@ It goes into the connector's `events` under its name, lowercase words such as `i
 
 ## Syncs
 
-A connector can also declare `syncs` (with `sync`: records kept in step with the vendor's, a page at a time from a checkpoint). They are declared and typed only, and their routes are checked against the connector's hosts. A route of theirs may not deliver to people (`GET /api/chat.postMessage`), since they run on their own and it would on every run. Connect doesn't serve them yet.
+A sync keeps the records of one kind in step with the vendor's, such as a board's items or a CRM's deals, a page at a time from a checkpoint. A connector declares it with `sync`, in its `events` beside its events, and serves it as it serves them: `events/list` lists it, marked as a sync (`_meta["grasp-os/sync"]: true`), and `events/poll` reads one page of it. Connect doesn't read a sync's records yet, and never offers a sync as an event a workflow's trigger can start on.
+
+`sync` declares one sync:
+
+- `description`: what it keeps, for whoever reads the connector's manifest.
+- `action`: one of the connector's own read-only tools, which carries the sync, as an event's does: a read sends only that tool's requests, and the connection's credential goes where that tool's calls get it. A sync carried by a write, or by a tool the connector doesn't have, isn't built.
+- `place`: which of the tool's resources it reads, such as a board, as `v.string()`. Declared exactly when the tool has a `resource`, and never otherwise, so a permission held to one board holds every page to it. A read gets it as `args.place`.
+- `record`: what each record is, a strict object that spells out every field, with the vendor's own ID as its required string `id`. A record is at most 16 KiB of JSON, and its `id` at most 512 characters.
+- `read`: one page, as `({ checkpoint, mode, args }, api)`. It answers `{ records, deleted, checkpoint, hasMore }`.
+
+Whoever reads the sync chooses its `mode`; the connector never switches it. A `listing` reads every record there is: the first page from a `null` checkpoint (unlike an event, whose `null` cursor starts from now), each next one from the checkpoint the one before answered, while it answers `hasMore`. The checkpoint the listing's last page answers, without `hasMore`, is where its `changes` go on from: take it from when the listing began, before its first page, so that nothing changed while it went on is missed. `changes` reads what changed since a checkpoint: the records changed, and in `deleted` the IDs of those gone. A listing names nothing in `deleted`, as it says what there is, and changes never start from `null`: a sync starts with a listing. Reading a record again changes nothing, so a vendor that lists "since a time" and lists that very time again needs no memory of what it read at that time, and its checkpoint stays small.
+
+A checkpoint is a string of at most 4 KiB that only the connector reads; name in it which mode it is of, so a read given the other kind fails rather than reads from the wrong place. A read throws for a checkpoint it can't read, failing the page. One the vendor can never read again, such as a change token it has expired, throws a `ToolError` with the code `restart`: whoever reads the sync then starts a new listing from `null`. A page answers at most 100 records and 100 deleted IDs, and `hasMore` with a checkpoint other than the one it read from, as one that says more from where it already was could never get anywhere.
+
+What a page answers is checked against what its sync declares by the connector's own server. A record that doesn't fit, such as one its `record` doesn't take, one over 16 KiB, or one without an `id`, is left out alone, as is a deleted ID that isn't one, and the page counts what it left out (`_meta["grasp-os/dropped"]`): the page's other records and its checkpoint are kept, so one record the connector can't pass on never stops the sync. A page says one thing of each record: of two records with one ID, the last is kept, and an ID among its records is left out of `deleted`. Anything else that isn't what the sync declares, such as a missing checkpoint or more than 100 records, fails the page, and the next read goes on from the same checkpoint. A vendor's rate limit, its refusal of the connection's access, and its being unavailable fail a page as they fail an event's poll.
+
+```ts items-sync.ts
+import { sync, ToolError, v } from "@grasp-os/sdk/connector";
+import type { Api, Infer, SyncPage } from "@grasp-os/sdk/connector";
+
+const Item = v.object({ id: v.string(), title: v.string() });
+
+/** A page of a board's items, and the token of the next, if any. */
+const Items = v.object({ items: v.array(Item), next: v.string().nullable() });
+
+/**
+ * A page of a board's changes since a token: each item changed, as it is
+ * now, or null once it is gone; the token they go on from; and whether
+ * more are waiting.
+ */
+const Changes = v.object({
+  changes: v.array(v.object({ id: v.string(), item: Item.nullable() })),
+  token: v.string(),
+  more: v.boolean(),
+});
+
+/**
+ * Where a read goes on from: a listing's next page and the change token
+ * taken when it began, or the change token its changes go on from.
+ */
+const Position = v.object({
+  listing: v.object({ page: v.string(), token: v.string() }).optional(),
+  changes: v.string().optional(),
+});
+type Position = Infer<typeof Position>;
+
+/** The position `checkpoint` names. Throws for one it doesn't, failing the page. */
+const positionOf = (checkpoint: string): Position => {
+  const checked = Position["~standard"].validate(JSON.parse(checkpoint));
+  if (checked.issues !== undefined) {
+    throw new Error("Not a checkpoint of this sync");
+  }
+  return checked.value;
+};
+
+/** A page of a board's listing, from where `position` left off. */
+const listed = async (
+  api: Api,
+  board: string,
+  position: Position | null
+): Promise<SyncPage<typeof Item>> => {
+  if (position !== null && position.listing === undefined) {
+    throw new Error("Not a listing's checkpoint");
+  }
+  // Taken before the first page, so changes made while it goes on are read.
+  const token =
+    position?.listing?.token ??
+    (
+      await api.get("/v1/boards/{board}/changes/latest", {
+        path: { board },
+        returns: v.object({ token: v.string() }),
+      })
+    ).token;
+  const { items, next } = await api.get("/v1/boards/{board}/items", {
+    path: { board },
+    query: { page: position?.listing?.page },
+    returns: Items,
+  });
+  return {
+    records: items,
+    checkpoint: JSON.stringify(
+      next === null ? { changes: token } : { listing: { page: next, token } }
+    ),
+    hasMore: next !== null,
+  };
+};
+
+/** A page of a board's changes since `token`. */
+const changed = async (
+  api: Api,
+  board: string,
+  token: string
+): Promise<SyncPage<typeof Item>> => {
+  try {
+    const page = await api.get("/v1/boards/{board}/changes", {
+      path: { board },
+      query: { token },
+      returns: Changes,
+    });
+    return {
+      records: page.changes.flatMap(({ item }) =>
+        item === null ? [] : [item]
+      ),
+      deleted: page.changes.flatMap(({ id, item }) =>
+        item === null ? [id] : []
+      ),
+      checkpoint: JSON.stringify({ changes: page.token }),
+      hasMore: page.more,
+    };
+  } catch (error) {
+    // The vendor answers `resyncRequired` for a token too old to read.
+    if (error instanceof ToolError && error.reason === "resyncRequired") {
+      throw new ToolError("The board's changes from there are gone", {
+        code: "restart",
+      });
+    }
+    throw error;
+  }
+};
+
+/** A board's items, read through `items.list`, held to its `board`. */
+export const items = sync({
+  description: "A board's items",
+  action: "items.list",
+  place: v.string().segment(),
+  record: Item,
+  read: async ({ checkpoint, mode, args }, api) => {
+    const position = checkpoint === null ? null : positionOf(checkpoint);
+    if (mode === "listing") {
+      return await listed(api, args.place, position);
+    }
+    if (position?.changes === undefined) {
+      throw new Error("Not a checkpoint of changes");
+    }
+    return await changed(api, args.place, position.changes);
+  },
+});
+```
+
+It goes into the connector's `events` under its name, beside its events: `events: { "item.added": added, items }`.

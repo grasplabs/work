@@ -386,37 +386,9 @@ export const eventNameSchema = z
   .refine((name) => !(name in Object.prototype), "Not an event's name");
 
 /**
- * An event a connector declares (MCP's Events extension, SEP-3415), as
- * connect decides by it: what it says happened, the connector's read-only
- * action (tool) whose permission carries it, and its arguments and data
- * as JSON Schemas, data only. Only whoever may run that action hears the
- * event, as they could read what it says with it; a poll of it reaches
- * exactly the action's routes, and the connection's credential goes only
- * where a call of the action's would (`credentialHosts`). `input` names
- * its arguments (filters), among which the action's resource, if it has
- * one, so a permission held to one resource is held to it in a poll too.
- */
-export const eventManifestSchema = z.strictObject({
-  description: z.string().min(1),
-  action: permissionActionSchema,
-  input: z.array(z.string().min(1).max(128)).max(128),
-  contract: z
-    .strictObject({ input: jsonSchemaObject, payload: jsonSchemaObject })
-    .refine(
-      ({ input, payload }) =>
-        [input, payload].every(
-          (schema) => schema.type === "object" && isClosed(schema)
-        ),
-      // As the event's definition is refused (event.ts): checked again here
-      // for a manifest connect takes, however it was made.
-      "An event's arguments and payload are closed object schemas: each names its properties and refuses any other, throughout"
-    ),
-});
-export type EventManifest = z.infer<typeof eventManifestSchema>;
-
-/**
  * Whether a JSON Schema of an object requires `property` as a string, as
- * a read action's resource must be in an event's arguments.
+ * a read action's resource must be in an event's arguments, and a sync's
+ * record has its `id`.
  */
 const requiresText = (
   schema: Readonly<Record<string, unknown>>,
@@ -433,6 +405,46 @@ const requiresText = (
     declared.type === "string"
   );
 };
+
+/**
+ * An event a connector declares (MCP's Events extension, SEP-3415), as
+ * connect decides by it: what it says happened, the connector's read-only
+ * action (tool) whose permission carries it, and its arguments and data
+ * as JSON Schemas, data only. Only whoever may run that action hears the
+ * event, as they could read what it says with it; a poll of it reaches
+ * exactly the action's routes, and the connection's credential goes only
+ * where a call of the action's would (`credentialHosts`). `input` names
+ * its arguments (filters), among which the action's resource, if it has
+ * one, so a permission held to one resource is held to it in a poll too.
+ *
+ * A sync (`sync: true`) is declared and decided by alike: its argument is
+ * at most its place, the action's resource, and its payload is what each
+ * record it reads is, which names the record by its required string `id`.
+ */
+export const eventManifestSchema = z
+  .strictObject({
+    description: z.string().min(1),
+    action: permissionActionSchema,
+    input: z.array(z.string().min(1).max(128)).max(128),
+    contract: z
+      .strictObject({ input: jsonSchemaObject, payload: jsonSchemaObject })
+      .refine(
+        ({ input, payload }) =>
+          [input, payload].every(
+            (schema) => schema.type === "object" && isClosed(schema)
+          ),
+        // As the event's definition is refused (event.ts): checked again here
+        // for a manifest connect takes, however it was made.
+        "An event's arguments and payload are closed object schemas: each names its properties and refuses any other, throughout"
+      ),
+    sync: z.literal(true).optional(),
+  })
+  .refine(
+    ({ sync, contract }) =>
+      sync !== true || requiresText(contract.payload, "id"),
+    "A sync's record has a required string `id`"
+  );
+export type EventManifest = z.infer<typeof eventManifestSchema>;
 
 /** An event's cursor, opaque: at most `maxEventCursorBytes`. */
 const eventCursorSchema = z
@@ -499,6 +511,67 @@ export const eventPollResultSchema = z
     `At most ${maxPollEvents} events, those left out with those kept`
   );
 export type EventPollResult = z.infer<typeof eventPollResultSchema>;
+
+/** A record's ID, as a sync's page names it: the vendor's own. */
+const recordIdSchema = z
+  .string()
+  .min(1)
+  .max(maxEventIdLength)
+  .refine((id) => id.isWellFormed(), "Not well-formed text");
+
+/**
+ * What a connector answers to `events/poll` of a sync (`sync: true`), as
+ * connect takes it: never the isolate's word for it. At most
+ * `maxPollEvents` records, each an object with its `id`, of at most
+ * `maxEventDataBytes` of JSON; at most as many IDs of records gone; each
+ * ID once in all, as a page says one thing of each record; the checkpoint
+ * the next poll goes on from, as its `cursor`; and how many records and
+ * IDs the connector's server left out (`droppedEventsMetaKey`).
+ *
+ * Beyond this schema, the server checked each record against the record
+ * the sync declares (event.ts), and connect checks that a listing named
+ * no deleted IDs and that `hasMore` came with a checkpoint other than the
+ * one it polled from. A failed poll of a sync whose error's `data.code` is
+ * `restart` says its checkpoint can never be read again: the next poll is
+ * a listing from null.
+ */
+export const syncPollResultSchema = z
+  .strictObject({
+    resultType: z.literal("complete"),
+    records: z
+      .array(
+        z
+          .record(z.string(), z.json())
+          .refine(
+            (record) => recordIdSchema.safeParse(record.id).success,
+            "Each record names its `id`"
+          )
+          .refine(
+            (record) => utf8Bytes(JSON.stringify(record)) <= maxEventDataBytes,
+            `At most ${maxEventDataBytes} bytes of JSON`
+          )
+      )
+      .max(maxPollEvents),
+    deleted: z.array(recordIdSchema).max(maxPollEvents),
+    cursor: eventCursorSchema,
+    hasMore: z.boolean(),
+    _meta: z.strictObject({
+      [droppedEventsMetaKey]: z.number().int().nonnegative(),
+    }),
+  })
+  .refine(({ records, deleted }) => {
+    const ids = [...records.map(({ id }) => id), ...deleted];
+    return new Set(ids).size === ids.length;
+  }, "Each record's ID once in a page")
+  .refine(
+    (result) =>
+      result.records.length +
+        result.deleted.length +
+        result._meta[droppedEventsMetaKey] <=
+      2 * maxPollEvents,
+    `At most ${maxPollEvents} records and as many deleted IDs, those left out with those kept`
+  );
+export type SyncPollResult = z.infer<typeof syncPollResultSchema>;
 
 /**
  * The vendor's own MCP server a connector serves (`defineConnector`'s

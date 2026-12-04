@@ -283,27 +283,52 @@ export const eventActionMetaKey = "grasp-os/action";
 export const droppedEventsMetaKey = "grasp-os/dropped";
 
 /**
- * Most bytes (UTF-8) of an event's cursor: room for a serialised
- * checkpoint, the same bound a sync's will have (GRA-2311). Opaque to
+ * Event `_meta` key (`events/list`): `true` says the event is a sync
+ * (event.ts `sync`), whose poll answers a page of records from a
+ * checkpoint rather than what happened. Its own server says it; connect
+ * decides by the manifest's copy alone (`sync`).
+ */
+export const syncEventMetaKey = "grasp-os/sync";
+
+/**
+ * Poll `_meta` key (`events/poll` params): which way a sync's poll reads,
+ * one of `syncModes`, which its caller chooses. A sync's poll without it
+ * is refused; an event's ignores it.
+ */
+export const syncModeMetaKey = "grasp-os/sync-mode";
+
+/**
+ * How a sync reads: a `listing` of every record, from a null checkpoint
+ * on, or the `changes` since a checkpoint a listing or changes answered.
+ */
+export const syncModes = ["listing", "changes"] as const;
+
+/**
+ * Most bytes (UTF-8) of an event's cursor, and of a sync's checkpoint,
+ * which goes as its cursor: room for a serialised position. Opaque to
  * everyone but its connector, which reads it back on the next poll.
  */
 export const maxEventCursorBytes = 4 * 1024;
 
 /**
- * Most bytes of one event's `data`, as JSON: an event says what happened
- * and names the record, and a run reads the rest with its tools (SEP-3415
- * on payload minimality). Well inside the 64 Ki characters core takes of
- * an event's payload.
+ * Most bytes of one event's `data`, and of one record a sync reads, as
+ * JSON: an event says what happened and names the record, and a run reads
+ * the rest with its tools (SEP-3415 on payload minimality). Well inside
+ * the 64 Ki characters core takes of an event's payload.
  */
 export const maxEventDataBytes = 16 * 1024;
 
 /**
- * Most events one poll answers: as many as core takes at once. A
+ * Most events one poll answers: as many as core takes at once. A sync's
+ * page answers at most as many records, and as many deleted IDs. A
  * connector with more says `hasMore` and answers the rest on the next.
  */
 export const maxPollEvents = 100;
 
-/** Longest event ID a poll answers, its record's version included. */
+/**
+ * Longest event ID a poll answers, its record's version included; and
+ * longest ID of a record a sync reads.
+ */
 export const maxEventIdLength = 512;
 
 const rfc3339DateTime =
