@@ -466,7 +466,7 @@ const eventsRequestOf = (id: string, label?: ConnectionLabel): Permission => {
       connection: { connectionId, resource: null },
       source: null,
       eventAction: "users.messages.list",
-      eventDescription: null,
+      eventDescription: "New mail arrives in a mailbox",
     },
     ...(label === undefined
       ? {}
@@ -479,8 +479,8 @@ const eventsRequestOf = (id: string, label?: ConnectionLabel): Permission => {
  * mail, its connection read as `where` (and `on`, as its object).
  */
 const hearingAsked = (where: string, on = where) => ({
-  row: `Connection trigger (New mail in Microsoft 365, at ${where})`,
-  open: `Grant Connection trigger (New mail in Microsoft 365, at ${where}): users.messages.list on ${on}?`,
+  row: `Connection trigger (New mail arrives in a mailbox, at ${where})`,
+  open: `Grant Connection trigger (New mail arrives in a mailbox, at ${where}): users.messages.list on ${on}?`,
 });
 
 /** Two permission requests, the newer first in the list. */
