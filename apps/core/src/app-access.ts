@@ -12,7 +12,8 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import {
   brainTeamsOfApps,
-  holdsAnySource,
+  guestRefusalOf,
+  heldBy,
   mayReadBrainTeamsOf,
   readerOf,
   sourcesOf,
@@ -340,7 +341,7 @@ export const requireAppRole = async (
     // every request, at a call's start and before each commit, so a
     // guest's share lapses for good the moment the App gains one. One
     // that holds none has nothing a guest can't read.
-    if (await holdsAnySource(env, app.id)) {
+    if (guestRefusalOf(await heldBy(env, app.id)) !== undefined) {
       throw appErrors.create("app.unreadable");
     }
   } else if (shared) {
