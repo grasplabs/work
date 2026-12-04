@@ -2756,10 +2756,6 @@ msgstr "Adres opgeslagen."
 msgid "Address saved. Their link is on its way."
 msgstr "Adres opgeslagen. De link is onderweg."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Address, the part before the @"
-msgstr "Adres, het deel vóór de @"
-
 #: src/apps/app-webhooks.tsx
 msgid "Addresses"
 msgstr "Adressen"
@@ -9567,6 +9563,10 @@ msgstr "Inbox"
 msgid "Inbox sorter"
 msgstr "Inboxsorteerder"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Incoming email isn't set up for this organization, so no email reaches it."
+msgstr "Inkomende e-mail is niet ingesteld voor deze organisatie, dus hij ontvangt geen e-mail."
+
 #: src/settings/sections.ts
 msgid "Incoming events"
 msgstr "Inkomende events"
@@ -10041,6 +10041,10 @@ msgstr "De toegang is verlopen. Meld je opnieuw aan zodat het blijft werken."
 #: src/settings/ai-providers.tsx
 msgid "Its account is out of credit."
 msgstr "Het tegoed van het account is op."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Its address will be {address}."
+msgstr "Het adres wordt {address}."
 
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
@@ -11601,6 +11605,10 @@ msgstr "Naam"
 #: src/settings/ai-providers.tsx
 msgid "Name a model it serves, under Models, to test it."
 msgstr "Geef onder Modellen een model op dat hij aanbiedt om hem te testen."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Name in its address"
+msgstr "Naam in het adres"
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
@@ -22400,12 +22408,12 @@ msgid "When an agent reads for you through an account you connected yourself, th
 msgstr "Als een agent voor jou leest via een account dat je zelf hebt gekoppeld, bewaart het brein wat die las alleen voor jou, zolang dat account gekoppeld blijft: één Gmail-bericht of -bijlage, één OneNote-pagina, of het antwoord van een leesactie in een andere app, de gegevens van het bedrijf inbegrepen. Al het andere doorzoeken agents live als je het vraagt, en het brein bewaart er niets van."
 
 #: src/workflows/trigger-description.ts
-msgid "When an email arrives at its own address"
-msgstr "Wanneer er een e-mail op zijn eigen adres binnenkomt"
+msgid "When an email arrives at {address}"
+msgstr "Wanneer er een e-mail binnenkomt op {address}"
 
 #: src/workflows/trigger-description.ts
-msgid "When an email arrives for {localPart}"
-msgstr "Wanneer er een e-mail binnenkomt voor {localPart}"
+msgid "When an email arrives at its own address"
+msgstr "Wanneer er een e-mail op zijn eigen adres binnenkomt"
 
 #: src/agents/agent-templates.ts
 msgid "When asked"

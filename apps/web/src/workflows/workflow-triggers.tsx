@@ -3,6 +3,7 @@ import type {
   ListedConnection,
 } from "@grasp-os/shared/connect";
 import type { EventSource } from "@grasp-os/shared/event-sources";
+import { taggedAddress } from "@grasp-os/shared/inbound-mail";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { WorkflowStartForm } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
@@ -100,10 +101,11 @@ import { summaryOf, triggerDescription } from "./trigger-description.ts";
 // zone, with the input each run starts with) or a connection's event (a
 // connection first, then one of the events it reports, in its connector's
 // words, with how the event becomes the run's input)
-// or an email to an address of its own (a name they choose, as an App's
-// email trigger has, or a random one when they leave it empty, with how
-// the message becomes the run's input, shown by the part of its address
-// before the @). A trigger starts the workflow's live version, whichever
+// or an email to an address of its own (the organization's inbox with
+// `+` and a name they choose, or a random one when they leave it empty,
+// with how the message becomes the run's input, shown by its whole
+// address; where the deployment has no inbox, each says inbound mail
+// isn't set up). A trigger starts the workflow's live version, whichever
 // that is as it starts, and acts for whoever made it: they alone turn it
 // on again; its builders
 // and admins turn it off and delete it (deleting asks first). A schedule
@@ -125,13 +127,15 @@ import { summaryOf, triggerDescription } from "./trigger-description.ts";
 // workspace's event sources, of one type, chosen by name: an admin makes
 // the sources, with their URLs and secrets, in Settings › Incoming events.
 
-/** What starts a run of `trigger`, in words. */
+/** What starts a run of `trigger`, in words; an email trigger's at `inbox` with its tag. */
 const TriggerWhat = ({
   trigger,
   connections,
+  inbox,
 }: {
   trigger: WorkflowTrigger;
   connections: readonly ListedConnection[];
+  inbox: string | null;
 }) => {
   const summary = summaryOf(trigger);
   const found = connections.find(
@@ -145,7 +149,10 @@ const TriggerWhat = ({
     ...(account === undefined
       ? {}
       : { connection: { where: "named", account } }),
-    address: trigger.address,
+    address:
+      inbox === null || trigger.address === null
+        ? null
+        : taggedAddress(inbox, trigger.address),
   });
 };
 
@@ -396,12 +403,15 @@ type TriggersApi = Parameters<
 const TriggerRow = ({
   trigger,
   connections,
+  inbox,
   me,
   builder,
   onChanged,
 }: {
   trigger: WorkflowTrigger;
   connections: readonly ListedConnection[];
+  /** The organization's inbox; null where none is set. */
+  inbox: string | null;
   me: string;
   builder: boolean;
   onChanged: () => Promise<void>;
@@ -450,7 +460,11 @@ const TriggerRow = ({
       <TriggerMark trigger={trigger} />
       <ItemContent>
         <ItemTitle>
-          <TriggerWhat connections={connections} trigger={trigger} />
+          <TriggerWhat
+            connections={connections}
+            inbox={inbox}
+            trigger={trigger}
+          />
         </ItemTitle>
         <ItemDescription>
           {/* Each in its own box: two runs of text side by side would
@@ -470,6 +484,11 @@ const TriggerRow = ({
           {trigger.eventChanged ? (
             <Text as="span" color="muted" size="sm">
               {t`This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one.`}
+            </Text>
+          ) : null}
+          {trigger.kind === "email" && inbox === null ? (
+            <Text as="span" color="muted" size="sm">
+              {t`Incoming email isn't set up for this organization, so no email reaches it.`}
             </Text>
           ) : null}
           {trigger.source?.deleted === true ? (
@@ -924,6 +943,29 @@ const ConnectionTriggerFields = ({
 };
 
 /**
+ * Where a new email trigger's mail will go: its whole address, the
+ * organization's inbox with `+` and `name`, once a name is typed; that no
+ * email reaches it while the organization has no inbox.
+ */
+const AddressPreview = ({
+  inbox,
+  name,
+}: {
+  inbox: string | null;
+  name: string;
+}) => {
+  const { t } = useLingui();
+  if (inbox === null) {
+    return t`Incoming email isn't set up for this organization, so no email reaches it.`;
+  }
+  if (name === "") {
+    return null;
+  }
+  const address = taggedAddress(inbox, name);
+  return t`Its address will be ${address}.`;
+};
+
+/**
  * A new trigger, for a builder, in a dialog: a schedule, a connection's
  * event, an email or an event from a webhook source.
  * What is typed stays while the list behind it is read again, and when
@@ -934,6 +976,7 @@ const AddTrigger = ({
   connections,
   connectionsFailure,
   sources,
+  inbox,
   onAdded,
 }: {
   workflow: string;
@@ -941,6 +984,8 @@ const AddTrigger = ({
   /** Why the connections couldn't be read, if they couldn't. */
   connectionsFailure: string | undefined;
   sources: readonly EventSource[];
+  /** The organization's inbox, an email trigger's address before its name; null where none is set. */
+  inbox: string | null;
   onAdded: () => Promise<void>;
 }) => {
   const { t } = useLingui();
@@ -1152,7 +1197,7 @@ const AddTrigger = ({
               {kind === "email" ? (
                 <>
                   <Field>
-                    <FieldLabel>{t`Address, the part before the @`}</FieldLabel>
+                    <FieldLabel>{t`Name in its address`}</FieldLabel>
                     <Input
                       autoCapitalize="none"
                       onValueChange={setAddress}
@@ -1161,6 +1206,7 @@ const AddTrigger = ({
                       value={address}
                     />
                     <FieldDescription>
+                      <AddressPreview inbox={inbox} name={address.trim()} />{" "}
                       {t`Lower case letters, digits, dots, dashes, underscores and plus signs. Leave it empty for a random address of its own, which is harder to guess.`}
                     </FieldDescription>
                   </Field>
@@ -1250,6 +1296,8 @@ const AddTrigger = ({
 /** What the tab read from core. */
 interface Read {
   triggers: WorkflowTrigger[];
+  /** The organization's inbox, which email triggers receive mail at; null where none is set. */
+  inbox: string | null;
   /** Whether a version of the workflow is live, for its triggers to start. */
   live: boolean;
   connections: ListedConnection[];
@@ -1301,25 +1349,28 @@ const TriggersRead = ({
     let stopped = false;
     const readAll = async (): Promise<void> => {
       try {
-        const [triggers, versions, sources, accounts] = await core.withSession(
-          async (session) =>
-            await Promise.all([
-              session.workflowResources.triggers.list(workflow),
-              builder
-                ? workflowVersions(session, workflow)
-                : Promise.resolve([]),
-              builder
-                ? session.workflowResources.sources.list()
-                : Promise.resolve([]),
-              accountsOf(async () => await session.connections.list()),
-            ]),
-          undefined,
-          { repeatable: true }
-        );
+        const [triggers, versions, sources, accounts, organization] =
+          await core.withSession(
+            async (session) =>
+              await Promise.all([
+                session.workflowResources.triggers.list(workflow),
+                builder
+                  ? workflowVersions(session, workflow)
+                  : Promise.resolve([]),
+                builder
+                  ? session.workflowResources.sources.list()
+                  : Promise.resolve([]),
+                accountsOf(async () => await session.connections.list()),
+                session.organization.get(),
+              ]),
+            undefined,
+            { repeatable: true }
+          );
         if (!stopped) {
           setFailure(undefined);
           setRead({
             triggers,
+            inbox: organization.inbox,
             live: versions.some(({ label }) => label !== null),
             sources,
             ...accounts,
@@ -1361,6 +1412,7 @@ const TriggersRead = ({
                 <AddTrigger
                   connections={read.connections}
                   connectionsFailure={read.connectionsFailure}
+                  inbox={read.inbox}
                   onAdded={changed}
                   sources={read.sources}
                   workflow={workflow}
@@ -1382,6 +1434,7 @@ const TriggersRead = ({
                 key={trigger.id}
                 builder={builder}
                 connections={read.connections}
+                inbox={read.inbox}
                 me={me}
                 onChanged={changed}
                 trigger={trigger}

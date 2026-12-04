@@ -2756,10 +2756,6 @@ msgstr "Adresse gespeichert."
 msgid "Address saved. Their link is on its way."
 msgstr "Adresse gespeichert. Der Link ist unterwegs."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Address, the part before the @"
-msgstr "Adresse, der Teil vor dem @"
-
 #: src/apps/app-webhooks.tsx
 msgid "Addresses"
 msgstr "Adressen"
@@ -9567,6 +9563,10 @@ msgstr "Posteingang"
 msgid "Inbox sorter"
 msgstr "Posteingangs-Sortierer"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Incoming email isn't set up for this organization, so no email reaches it."
+msgstr "Eingehende E-Mail ist für diese Organisation nicht eingerichtet, daher erreicht ihn keine E-Mail."
+
 #: src/settings/sections.ts
 msgid "Incoming events"
 msgstr "Eingehende Events"
@@ -10041,6 +10041,10 @@ msgstr "Der Zugang ist abgelaufen. Melde dich erneut an, damit es weiter funktio
 #: src/settings/ai-providers.tsx
 msgid "Its account is out of credit."
 msgstr "Das Guthaben des Kontos ist aufgebraucht."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Its address will be {address}."
+msgstr "Seine Adresse lautet dann {address}."
 
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
@@ -11601,6 +11605,10 @@ msgstr "Name"
 #: src/settings/ai-providers.tsx
 msgid "Name a model it serves, under Models, to test it."
 msgstr "Nennen Sie unter Modelle ein Modell, das er anbietet, um ihn zu testen."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Name in its address"
+msgstr "Name in seiner Adresse"
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
@@ -22400,12 +22408,12 @@ msgid "When an agent reads for you through an account you connected yourself, th
 msgstr "Wenn ein Agent für Sie über ein Konto liest, das Sie selbst verbunden haben, behält das Gehirn das Gelesene nur für Sie, solange dieses Konto verbunden bleibt: eine Gmail-Nachricht oder einen Anhang, eine OneNote-Seite oder die Antwort eines Lesezugriffs in einer anderen App, die Datensätze des Unternehmens eingeschlossen. Alles andere durchsuchen Agenten live, wenn Sie fragen, und das Gehirn behält nichts davon."
 
 #: src/workflows/trigger-description.ts
-msgid "When an email arrives at its own address"
-msgstr "Wenn eine E-Mail an seiner eigenen Adresse eingeht"
+msgid "When an email arrives at {address}"
+msgstr "Wenn eine E-Mail an {address} eingeht"
 
 #: src/workflows/trigger-description.ts
-msgid "When an email arrives for {localPart}"
-msgstr "Wenn eine E-Mail für {localPart} eingeht"
+msgid "When an email arrives at its own address"
+msgstr "Wenn eine E-Mail an seiner eigenen Adresse eingeht"
 
 #: src/agents/agent-templates.ts
 msgid "When asked"

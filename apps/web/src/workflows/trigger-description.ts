@@ -87,7 +87,8 @@ export const placeValues = (
 /**
  * What starts a run of the trigger `summary` says, in words: `connection`
  * is where a connection trigger listens (`unknown` otherwise), and
- * `address` an email trigger's address, for whoever may see it.
+ * `address` the whole address an email trigger receives mail at (the
+ * organization's inbox with its tag), for whoever may see it.
  */
 export const triggerDescription = (
   summary: TriggerSummary,
@@ -132,8 +133,7 @@ export const triggerDescription = (
     if (address === undefined || address === null) {
       return i18n._(msg`When an email arrives at its own address`);
     }
-    const localPart = address;
-    return i18n._(msg`When an email arrives for ${localPart}`);
+    return i18n._(msg`When an email arrives at ${address}`);
   }
   const type = summary.event ?? "";
   if (summary.source === null || summary.source.deleted) {

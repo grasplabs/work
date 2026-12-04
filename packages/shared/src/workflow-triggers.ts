@@ -109,10 +109,10 @@ export const connectorTriggerConfigSchema = z.strictObject({
 export const emailTriggerConfigSchema = z.strictObject({
   input: inputMappingSchema,
   /**
-   * The part before the `@` of the address it receives mail at, as an
-   * App's email trigger names one (`emailLocalPartSchema`, e.g.
-   * `invoices`), which no other workflow may have; without one, an
-   * address of its own: `trigger-` and 128 random bits.
+   * The name it receives mail at, the tag after the `+` in the
+   * organization's inbox (`emailLocalPartSchema`, e.g. `invoices` for
+   * `acme+invoices@joingrasp.email`), which no other workflow may have;
+   * without one, a name of its own: `trigger-` and 128 random bits.
    */
   address: emailLocalPartSchema.optional(),
 });
@@ -153,8 +153,9 @@ export interface WorkflowTrigger {
    */
   nextAt: string | null;
   /**
-   * The part before the `@` of the address an email trigger receives mail
-   * at, on the deployment's mail domain: the name its builder chose, or
+   * The name an email trigger receives mail at, the tag after the `+` in
+   * the organization's inbox (`Organization.inbox`,
+   * ./inbound-mail.ts `taggedAddress`): the name its builder chose, or
    * `trigger-` and 128 random bits of its own, never derived from its ID;
    * null for any other kind.
    */

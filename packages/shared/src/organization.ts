@@ -82,6 +82,12 @@ export interface Organization {
   /** The email domains people sign in with, from the deployment's config. */
   signInDomains: string[];
   /**
+   * The one address it receives mail at, from the deployment's config
+   * (`MAIL_INBOX`, @grasp-os/shared/inbound-mail); null where none is set
+   * and no mail reaches it.
+   */
+  inbox: string | null;
+  /**
    * Where its logo is shown from (`organizationLogoPath`), to signed-in
    * members only; null while it has none, and its initials stand in.
    */

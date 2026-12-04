@@ -12,7 +12,7 @@ import {
   messagesOf,
   messageTriggerFor,
   objectOf,
-  own,
+  addressFor,
   runsOf,
   storedObjects,
 } from "./email-triggers.ts";
@@ -32,7 +32,7 @@ const triggerAt = async (prefix: string) => {
     await personApi("builder"),
     prefix
   );
-  return { id, to: `${name}@${own}` };
+  return { id, to: addressFor(name) };
 };
 
 /** A name and address, as a message's run takes it. */

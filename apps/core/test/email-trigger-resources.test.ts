@@ -40,7 +40,8 @@ import {
   invoiceMail,
   mapping,
   objectOf,
-  own,
+  addressFor,
+  inboxDomain,
   routedBy,
   runsOf,
   storedObjects,
@@ -374,7 +375,7 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
     await deleted.builder.api.workflowResources.triggers.delete(
       deleted.trigger.id
     );
-    const nobody = `trigger-${"0".repeat(32)}@${own}`;
+    const nobody = addressFor(`trigger-${"0".repeat(32)}`);
     const lookAlike = address.replace("@", "x@");
 
     const responses = await Promise.all(
@@ -403,13 +404,13 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
     const { trigger, address } = await emailTrigger();
 
     const responses = await Promise.all(
-      [`trigger-${trigger.id}@${own}`, `${trigger.id}@${own}`].map(
+      [addressFor(`trigger-${trigger.id}`), addressFor(trigger.id)].map(
         async (to) => await post(to, invoiceMail({ to }))
       )
     );
     const logged = await allEvents();
     const mentioned = logged.filter(({ detail }) =>
-      JSON.stringify(detail).includes(address.split("@")[0] ?? "")
+      JSON.stringify(detail).includes(trigger.address ?? address)
     );
 
     expect({
@@ -467,7 +468,7 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
     });
   });
 
-  it("drop mail sent automatically or from the deployment's own domain, audited, never bounced, and take a forged From for untrusted data only", async () => {
+  it("drop mail sent automatically or from the inbox's own domain, audited, never bounced, and take a forged From for untrusted data only", async () => {
     const { trigger, address } = await emailTrigger();
 
     const automatic = await post(
@@ -476,10 +477,10 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
     );
     const ownFrom = await post(
       address,
-      invoiceMail({ to: address, from: `Grasp <runs@${own}>` })
+      invoiceMail({ to: address, from: `Grasp <runs@${inboxDomain}>` })
     );
     const ownEnvelope = await post(address, invoiceMail({ to: address }), {
-      envelopeFrom: `bounces@${own}`,
+      envelopeFrom: `bounces@${inboxDomain}`,
     });
     // The client's CEO, written in by anyone: a root, the address only
     // what the run reads.

@@ -1,4 +1,5 @@
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import { taggedAddress } from "@grasp-os/shared/inbound-mail";
 import { log } from "@grasp-os/shared/log";
 import type { EventIngressKind } from "@grasp-os/shared/workflow-resources";
 import { eq, sql } from "drizzle-orm";
@@ -6,17 +7,18 @@ import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
-import { signInConfig } from "../auth/config.ts";
 import { runInboxes } from "../db/core/schema.ts";
 import { derivedHmacKey } from "../derived-keys.ts";
+import { mailInbox } from "../mail.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
 import type { CallingRun } from "./resource-authority.ts";
 
 // A run's inboxes (GRA-1560): where outsiders send its events, for an
 // event binding whose pinned contract takes a type from outside
-// (`ingress`): replies to mail the run sent, at `reply-<token>@<host>`
-// (the deployment's own hostname, which the router already sends its mail
-// to), which the workflow gives that mail as Reply-To. The workflow reads
+// (`ingress`): replies to mail the run sent, at the organization's inbox
+// tagged `reply-<token>` (`mailInbox`, @grasp-os/shared/inbound-mail),
+// such as `acme+reply-<token>@joingrasp.email`, which the workflow gives
+// that mail as Reply-To. The workflow reads
 // it as `inbox.<alias>`. What arrives is admitted as an App page's event
 // is (run-events.ts, `admitRunEvent`): through that binding, as its
 // contract's type, its data checked, its authority read again. Threat
@@ -84,17 +86,17 @@ const tokenBytes = 16;
 /** A run inbox's token, as its address carries it: 128 bits, in hex. */
 export const runInboxTokenPattern = /^[0-9a-f]{32}$/u;
 
-/** What a run's reply address's local part starts with, before its token. */
+/** What a run's reply address's tag starts with, before its token. */
 export const replyPrefix = "reply-";
 
 /**
- * A run's reply address's local part: `reply-` and its token. Reserved:
- * no email trigger takes a name of this shape (email-addresses.ts).
+ * A run's reply address's tag: `reply-` and its token. Reserved: no email
+ * trigger takes a name of this shape (email-addresses.ts).
  */
 export const replyLocalPattern = /^reply-[0-9a-f]{32}$/u;
 
-/** The host a test run's inboxes are on: one that never resolves (RFC 6761). */
-const placeholderHost = "run-inbox.invalid";
+/** The inbox a test run's inboxes are at: on a host that never resolves (RFC 6761). */
+const placeholderInbox = "run@run-inbox.invalid";
 
 /** The token of binding `binding` of run `runId`: derived, never stored. */
 const tokenOf = async (
@@ -111,21 +113,15 @@ const tokenOf = async (
   return toHex(new Uint8Array(mac, 0, tokenBytes));
 };
 
-/** The reply address with `token`, on `host`. */
-const replyAddressOf = (token: string, host: string): string =>
-  `${replyPrefix}${token}@${host}`;
+/** The reply address with `token`, at `inbox`. */
+const replyAddressOf = (token: string, inbox: string): string =>
+  taggedAddress(inbox, `${replyPrefix}${token}`);
 
 /** A test run's placeholder for a reply address. */
-const placeholder = replyAddressOf("0".repeat(tokenBytes * 2), placeholderHost);
-
-/**
- * The deployment's own hostname, which every reply address is on: none
- * while it has none, when no mail reaches it and no run has an inbox.
- */
-const hostOf = (env: Env): string | undefined => {
-  const origin = signInConfig(env)?.origin;
-  return origin === undefined ? undefined : new URL(origin).hostname;
-};
+const placeholder = replyAddressOf(
+  "0".repeat(tokenBytes * 2),
+  placeholderInbox
+);
 
 /** An event binding, by the contract it pinned. */
 interface EventBinding {
@@ -212,7 +208,9 @@ export const inboxesAdmitted = async (
   }
 ): Promise<(admitted: SQL) => BatchItem<"sqlite">[]> => {
   const inboxes =
-    hostOf(env) === undefined ? [] : await ingressBindings(env, run.bindings);
+    mailInbox(env) === undefined
+      ? []
+      : await ingressBindings(env, run.bindings);
   const rows = await Promise.all(
     inboxes.map(async ({ alias }) => ({
       tokenHash: await sha256Hex(await tokenOf(env, run.runId, alias)),
@@ -260,8 +258,8 @@ export const inboxOf = async (
       Object.fromEntries(inboxes.map(({ alias }) => [alias, placeholder]))
     );
   }
-  const host = hostOf(env);
-  if (host === undefined) {
+  const inbox = mailInbox(env);
+  if (inbox === undefined) {
     return Object.freeze({});
   }
   const rows = await drizzle(env.DB)
@@ -275,7 +273,7 @@ export const inboxOf = async (
         log.warn("workflow.inbox_unkeyed", { run: run.runId, binding });
         return [];
       }
-      return [[binding, replyAddressOf(token, host)] as const];
+      return [[binding, replyAddressOf(token, inbox)] as const];
     })
   );
   return Object.freeze(Object.fromEntries(entries.flat()));

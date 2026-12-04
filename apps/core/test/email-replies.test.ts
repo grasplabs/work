@@ -1,3 +1,4 @@
+import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { decode } from "@grasp-os/workerflow/codec";
@@ -29,7 +30,7 @@ import { allEvents } from "./audit-events.ts";
 import { arcSet, deliver } from "./email-triggers.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { aroundEngine, liveStatus, runObject, woken } from "./runs.ts";
-import { clientOrigin } from "./sign-in-config.ts";
+import { testInbox } from "./sign-in-config.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -280,8 +281,6 @@ const replyMail = ({
     text,
     "",
   ].join("\r\n");
-
-const clientHost = new URL(clientOrigin).hostname;
 
 describe("replies to a run's mail", { timeout: 120_000 }, () => {
   let shared: ReplyWorkflow;
@@ -971,7 +970,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
 
   it("rejects a token no run has, or one core's key no longer derives, before reading the message", async () => {
     const { runId, address } = await holdingRun(shared);
-    const guessed = `reply-${"ab".repeat(16)}@${clientHost}`;
+    const guessed = testInbox.replace("@", `+reply-${"ab".repeat(16)}@`);
 
     const unknown = await deliver(guessed, replyMail());
     const rotated = await deliver(address, replyMail(), {
@@ -994,13 +993,14 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
   it("lets no email trigger take a reply address's shape", async () => {
     const { admin, workflow } = shared;
     const { address } = await holdingRun(shared);
-    const [local] = address.split("@");
+    // The tag it carries after the inbox's `+`, a trigger's name's place.
+    const tag = inboundRecipientOf(address)?.tag ?? "";
 
     await expect(
       createTriggerResource(env, admin, {
         kind: "email",
         workflowId: workflow.id,
-        config: { input: {}, address: local },
+        config: { input: {}, address: tag },
       })
     ).rejects.toMatchObject({ code: "workflow.email_taken" });
   });

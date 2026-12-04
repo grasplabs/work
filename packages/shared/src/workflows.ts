@@ -202,10 +202,10 @@ export const isCronExpression = (cron: string): boolean =>
   undefined;
 
 /**
- * The part of an address before the `@` that an email trigger receives
- * mail at, an App's or an independent workflow's, e.g. `invoices`: lower
- * case letters, digits, `.`, `_`, `+` and `-`, with no dot first, last or
- * twice in a row. One address on the deployment's mail domain is one
+ * The name an email trigger receives mail at, e.g. `invoices`: the tag
+ * after the `+` in the organization's inbox (./inbound-mail.ts), as
+ * `acme+invoices@joingrasp.email`. Lower case letters, digits, `.`, `_`,
+ * `+` and `-`, with no dot first, last or twice in a row. One name is one
  * workflow's (core's workflows/email-addresses.ts).
  */
 export const emailLocalPartSchema = z

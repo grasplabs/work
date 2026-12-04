@@ -13,7 +13,8 @@ import { boolean, objectOf, raiseWhen, text } from "./definitions.ts";
 
 /**
  * What starts a workflow's runs, as the seed creates it: an email to an
- * address of its own (its local part), or a schedule.
+ * address of its own (its name, the tag after the organization's inbox's
+ * `+`), or a schedule.
  */
 export type TriggerSeed =
   | {

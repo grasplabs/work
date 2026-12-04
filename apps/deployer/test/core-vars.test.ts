@@ -1,3 +1,4 @@
+import { mailInboxSchema } from "@grasp-os/shared/deployment-config";
 import {
   clientDomain,
   platformMailSender,
@@ -50,11 +51,13 @@ describe("a placed client's core vars", () => {
       names: Object.keys(vars).toSorted(),
       clientId: vars.CLIENT_ID,
       mailFrom: vars.MAIL_FROM,
+      mailInbox: vars.MAIL_INBOX,
       change: vars.PLATFORM_CHANGE,
     }).toStrictEqual({
       names: [
         "CLIENT_ID",
         "MAIL_FROM",
+        "MAIL_INBOX",
         "PLATFORM_CHANGE",
         "RUNTIME_PROFILE",
         "SIGN_IN",
@@ -62,7 +65,33 @@ describe("a placed client's core vars", () => {
       clientId,
       // The stage's one sender, whatever the organization.
       mailFrom: platformMailSender("production"),
+      // Its own inbox, on the stage's inbound mail domain.
+      mailInbox: "acme@joingrasp.email",
       change,
+    });
+  });
+
+  it("gives each stage's clients an inbox of their own on that stage's inbound mail domain, which core takes", () => {
+    const inboxes = stages.map(
+      (stage) =>
+        derivedCoreConfig({
+          clientId: "noordkade",
+          stage,
+          signIn: null,
+          domain: clientDomain(stage),
+          apps: signInApps(env),
+        }).MAIL_INBOX
+    );
+
+    expect({
+      inboxes,
+      taken: inboxes.map((inbox) => mailInboxSchema.safeParse(inbox).success),
+    }).toStrictEqual({
+      inboxes: [
+        "noordkade@joingrasp.email",
+        "noordkade@joingrasp-staging.email",
+      ],
+      taken: [true, true],
     });
   });
 });

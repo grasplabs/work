@@ -214,14 +214,16 @@ const hold = (connectionId: string): (() => Promise<void>) => {
 
 /**
  * The triggers for `me` (a builder when `builder`), listing `listed`, with
- * Connect down when `connectFails`: what core was asked to do.
+ * Connect down when `connectFails`, in an organization whose inbox is
+ * `inbox`: what core was asked to do.
  */
 const shown = async (
   builder: boolean,
   connectFails = false,
   changeFails = false,
   listed: readonly WorkflowTrigger[] = [stoppedSchedule, othersMail],
-  sources: readonly EventSource[] = [shop]
+  sources: readonly EventSource[] = [shop],
+  inbox: string | null = "acme@inbound.grasp.test"
 ): Promise<unknown[]> => {
   const asked: unknown[] = [];
   listReads = 0;
@@ -304,6 +306,7 @@ const shown = async (
       ];
     },
   };
+  const organization = { get: async () => await Promise.resolve({ inbox }) };
   const permissions = {
     request: async (request: unknown) => {
       await Promise.resolve();
@@ -318,9 +321,16 @@ const shown = async (
         versions: typeof versions;
         connections: typeof connections;
         permissions: typeof permissions;
+        organization: typeof organization;
       }) => Promise<T>
     ): Promise<T> =>
-      await action({ workflowResources, versions, connections, permissions }),
+      await action({
+        workflowResources,
+        versions,
+        connections,
+        permissions,
+        organization,
+      }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
@@ -840,7 +850,7 @@ describe("a workflow's Triggers", () => {
     });
   });
 
-  it("adds an email trigger with the mapping typed, and shows one by the part of its address before the @", async () => {
+  it("adds an email trigger with the mapping typed, and shows one by its whole address, the organization's inbox with its name", async () => {
     const asked = await shown(true, false, false, [ownMail]);
     const says = document.body.textContent;
     await openAdd();
@@ -852,7 +862,7 @@ describe("a workflow's Triggers", () => {
     await submit();
 
     expect({
-      address: says.includes("When an email arrives for trigger-0b7c"),
+      address: says.includes("When an email arrives at acme+trigger-0b7c"),
       asked,
     }).toStrictEqual({
       address: true,
@@ -870,25 +880,54 @@ describe("a workflow's Triggers", () => {
     });
   });
 
-  it("adds an email trigger at the name typed, trimmed", async () => {
+  it("adds an email trigger at the name typed, trimmed, saying its whole address first", async () => {
     const asked = await shown(true);
     await openAdd();
     await choose("What starts it", "An email to its own address");
-    await fill("Address, the part before the @", " invoices ");
+    await fill("Name in its address", " invoices ");
+    const preview = document.body.textContent.includes(
+      "Its address will be acme+invoices@inbound.grasp.test."
+    );
     await submit();
 
-    expect(asked).toStrictEqual([
-      {
-        create: {
-          kind: "email",
-          workflowId: "workflow-1",
-          config: {
-            input: { fields: {}, defaults: {} },
-            address: "invoices",
+    expect({ preview, asked }).toStrictEqual({
+      preview: true,
+      asked: [
+        {
+          create: {
+            kind: "email",
+            workflowId: "workflow-1",
+            config: {
+              input: { fields: {}, defaults: {} },
+              address: "invoices",
+            },
           },
         },
-      },
-    ]);
+      ],
+    });
+  });
+
+  it("says plainly that no email reaches an email trigger while the organization has no inbox", async () => {
+    await shown(true, false, false, [ownMail], [shop], null);
+    const row = document.body.textContent;
+    await openAdd();
+    await choose("What starts it", "An email to its own address");
+    await fill("Name in its address", "invoices");
+    const dialog = document.querySelector("[role=dialog]")?.textContent ?? "";
+    const unset =
+      "Incoming email isn't set up for this organization, so no email reaches it.";
+
+    expect({
+      row: row.includes(unset),
+      address: row.includes("trigger-0b7c"),
+      dialog: dialog.includes(unset),
+      preview: dialog.includes("Its address will be"),
+    }).toStrictEqual({
+      row: true,
+      address: false,
+      dialog: true,
+      preview: false,
+    });
   });
 
   it("offers someone who doesn't build the workflow nothing to add, nor to change on another's trigger", async () => {

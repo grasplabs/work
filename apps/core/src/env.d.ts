@@ -54,6 +54,11 @@ interface __BaseEnv_Env {
   /** Who core's mail is from (src/mail.ts): JSON, `{name, address}`. */
   MAIL_FROM?: unknown;
   /**
+   * The one address the organization receives mail at (src/mail.ts,
+   * `mailInbox`): text, such as `acme@joingrasp.email`.
+   */
+  MAIL_INBOX?: unknown;
+  /**
    * For tests only: how long a streamed model request may go without a
    * byte from its provider, in milliseconds, where that is less than the
    * gateway's own (src/models.ts, `streamIdleMs`).

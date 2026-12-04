@@ -2756,10 +2756,6 @@ msgstr "Dirección guardada."
 msgid "Address saved. Their link is on its way."
 msgstr "Dirección guardada. Su enlace va de camino."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Address, the part before the @"
-msgstr "Dirección, la parte antes de la @"
-
 #: src/apps/app-webhooks.tsx
 msgid "Addresses"
 msgstr "Direcciones"
@@ -9567,6 +9563,10 @@ msgstr "Bandeja de entrada"
 msgid "Inbox sorter"
 msgstr "Clasificador de bandeja"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Incoming email isn't set up for this organization, so no email reaches it."
+msgstr "El correo entrante no está configurado para esta organización, así que no le llega ningún correo."
+
 #: src/settings/sections.ts
 msgid "Incoming events"
 msgstr "Eventos entrantes"
@@ -10041,6 +10041,10 @@ msgstr "Su acceso caducó. Vuelve a iniciar sesión para que siga funcionando."
 #: src/settings/ai-providers.tsx
 msgid "Its account is out of credit."
 msgstr "La cuenta se ha quedado sin crédito."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Its address will be {address}."
+msgstr "Su dirección será {address}."
 
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
@@ -11601,6 +11605,10 @@ msgstr "Nombre"
 #: src/settings/ai-providers.tsx
 msgid "Name a model it serves, under Models, to test it."
 msgstr "Indica en Modelos un modelo que ofrezca para probarlo."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Name in its address"
+msgstr "Nombre en su dirección"
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
@@ -22400,12 +22408,12 @@ msgid "When an agent reads for you through an account you connected yourself, th
 msgstr "Cuando un agente lee para ti a través de una cuenta que conectaste tú mismo, el cerebro guarda lo que leyó solo para ti, mientras esa cuenta siga conectada: un mensaje o un adjunto de Gmail, una página de OneNote, o la respuesta de una lectura en otra app, incluidos los registros de la empresa. Todo lo demás lo buscan los agentes en directo cuando lo pides, y el cerebro no guarda nada de ello."
 
 #: src/workflows/trigger-description.ts
-msgid "When an email arrives at its own address"
-msgstr "Cuando llega un correo a su propia dirección"
+msgid "When an email arrives at {address}"
+msgstr "Cuando llega un correo a {address}"
 
 #: src/workflows/trigger-description.ts
-msgid "When an email arrives for {localPart}"
-msgstr "Cuando llega un correo para {localPart}"
+msgid "When an email arrives at its own address"
+msgstr "Cuando llega un correo a su propia dirección"
 
 #: src/agents/agent-templates.ts
 msgid "When asked"

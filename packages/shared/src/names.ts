@@ -18,6 +18,8 @@
  * | Clients' domain              | `joingrasp.app`         | `staging.joingrasp.app`          |
  * | Admin's host                 | `admin.joingrasp.app`   | `admin.staging.joingrasp.app`    |
  * | Auth relay's host            | `auth.joingrasp.app`    | `auth.staging.joingrasp.app`     |
+ * | Mail sender's domain         | `mail.joingrasp.app`    | `mail.staging.joingrasp.app`     |
+ * | Inbound mail domain          | `joingrasp.email`       | `joingrasp-staging.email`        |
  *
  * A staging client is never placed beside a production one: each stage
  * has its own namespace. Each placed client's resources are named after
@@ -135,6 +137,23 @@ export const authRelayHost = (stage: Stage): string =>
 
 /** The Cloudflare zone every stage's hostnames are in: production's domain. */
 export const platformZone = productionDomain;
+
+/**
+ * The domain `stage`'s organizations receive mail at, a zone of its own
+ * whose Email Routing sends every message to the stage's router: mail in
+ * only, as every mail the platform sends is from `platformMailSender`.
+ */
+export const inboundMailDomain = (stage: Stage): string =>
+  stage === "staging" ? "joingrasp-staging.email" : "joingrasp.email";
+
+/**
+ * Client `clientId`'s one inbound address in `stage`, `<clientId>@<domain>`
+ * (`inboundMailDomain`): what its core is told as its `MAIL_INBOX` (the
+ * deployer's src/deploy/core-config.ts), and the address the router sorts
+ * its mail to it by (@grasp-os/shared/inbound-mail).
+ */
+export const organizationInbox = (clientId: string, stage: Stage): string =>
+  `${clientId}@${inboundMailDomain(stage)}`;
 
 /**
  * Who every organization's mail is from in `stage`: one sender for all of

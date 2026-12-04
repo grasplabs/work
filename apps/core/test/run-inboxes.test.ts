@@ -46,7 +46,7 @@ import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus, runObject } from "./runs.ts";
 import { moduleOf } from "./sealed-run-harness.ts";
-import { clientOrigin } from "./sign-in-config.ts";
+import { testInbox } from "./sign-in-config.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -110,13 +110,10 @@ const listen = (id: string, type: string, binding: string) => ({
   timeout: "5 minutes",
 });
 
-/** The deployment's hostname, which reply addresses are on. */
-const clientHost = new URL(clientOrigin).hostname;
-
-/** A reply address as a run's code gets it. */
+/** A reply address as a run's code gets it: the organization's inbox, tagged. */
 const replyAddress = (): RegExp =>
   new RegExp(
-    `^reply-([0-9a-f]{32})@${clientHost.replaceAll(".", "\\.")}$`,
+    `^${testInbox.replace("@", "\\+reply-([0-9a-f]{32})@").replaceAll(".", "\\.")}$`,
     "u"
   );
 
@@ -417,7 +414,7 @@ describe("a run's inboxes", { timeout: 120_000 }, () => {
     }));
 
     expect(inbox).toStrictEqual({
-      replies: `reply-${"0".repeat(32)}@run-inbox.invalid`,
+      replies: `run+reply-${"0".repeat(32)}@run-inbox.invalid`,
     });
   });
 

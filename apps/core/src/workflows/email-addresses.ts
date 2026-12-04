@@ -8,10 +8,10 @@ import { triggerResources } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { replyLocalPattern } from "./run-inboxes.ts";
 
-// The addresses workflows receive mail at, on the deployment's mail
-// domain (inbound-email.ts): an independent workflow's email trigger has
-// the name its builder chose, or one of its own, `trigger-` and 128
-// random bits (trigger-resources.ts). Each name follows one rule
+// The tags workflows receive mail at, on the organization's inbox
+// (inbound-email.ts, @grasp-os/shared/inbound-mail): an independent
+// workflow's email trigger has the name its builder chose, or one of its
+// own, `trigger-` and 128 random bits (trigger-resources.ts). Each name follows one rule
 // (`emailLocalPartSchema`). A random one is no other's unless copied, and
 // a copy is refused as taken.
 //

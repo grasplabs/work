@@ -4,6 +4,10 @@ import { fileErrors } from "@grasp-os/shared/app-files";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
 import { readAtMost } from "@grasp-os/shared/http";
+import {
+  inboundRecipientOf,
+  taggedAddress,
+} from "@grasp-os/shared/inbound-mail";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -36,6 +40,7 @@ import {
   uuidFromHash,
 } from "../audit-outbox.ts";
 import { triggerResources } from "../db/core/schema.ts";
+import { mailInbox } from "../mail.ts";
 import {
   authenticationOf,
   domainOf as domainNameOf,
@@ -64,13 +69,14 @@ import { jsonBytes, maxInputBytes } from "./runs.ts";
 import type { StartFiles } from "./start-files.ts";
 
 // Mail to independent workflows' email triggers (trigger-resources.ts).
-// Email Routing hands each message to the Worker's `email` handler, which
-// routes it by the part of its envelope recipient before the `@`: each
-// trigger receives at an address of its own, the name its builder chose,
-// or `trigger-<token>` (128 random bits, never its ID). The address is
-// looked up first, exactly as stored, among live, enabled email triggers,
-// so mail nobody receives is never read: it bounces (a permanent
-// failure). Only then is the message read and parsed: one too large, or
+// The organization receives mail at one inbox (`mailInbox`), and each
+// message by the tag its envelope recipient adds to it
+// (@grasp-os/shared/inbound-mail): each trigger receives at the inbox
+// with a tag of its own, the name its builder chose, or `trigger-<token>`
+// (128 random bits, never its ID), as `acme+invoices@joingrasp.email`.
+// The tag is looked up first, exactly as stored, among live, enabled
+// email triggers, so mail nobody receives is never read: it bounces (a
+// permanent failure). Only then is the message read and parsed: one too large, or
 // that doesn't parse, bounces.
 //
 // A run gets the message parsed (`InboundEmail`, mapped into its input as
@@ -95,12 +101,12 @@ import type { StartFiles } from "./start-files.ts";
 // that mail each other, or an auto-reply answering a run's mail, would
 // start runs without end. So a message that says it was sent
 // automatically (`Auto-Submitted` other than `no`, RFC 3834), or that
-// comes from the deployment's own mail domain (its From or its envelope
-// sender), starts nothing: it is accepted and dropped, never bounced, as
-// a bounce is mail that can loop too, and the refusal is audited
-// (`workflow.email.refused`). The mail domain is the recipient's own, as
-// Email Routing hands the message over, so it needs no setting of its
-// own, and can't be set wrong. A message from a person's mailbox at the
+// comes from the inbox's own domain (its From or its envelope sender),
+// where nothing sends from, starts nothing: it is accepted and dropped,
+// never bounced, as a bounce is mail that can loop too, and the refusal
+// is audited (`workflow.email.refused`). The domain is the recipient's
+// own, as the message is handed over, so it needs no setting of its own,
+// and can't be set wrong. A message from a person's mailbox at the
 // client's own domain still starts runs: people forward mail to their
 // workflows.
 // Each message then takes the steps a connector event does
@@ -108,12 +114,14 @@ import type { StartFiles } from "./start-files.ts";
 // drops once each, by the message. Threat model, and how each is closed:
 //
 // - Forged delivery: mail reaches here only from Email Routing or the
-//   router-signed raw-mail ingress (mail-ingress.ts).
+//   router-signed raw-mail ingress (mail-ingress.ts), and only mail to
+//   the organization's own inbox: the router sorts by the inbox, and
+//   both check it again here.
 // - Mail to a trigger that is disabled, deleted or doesn't exist bounces,
 //   as mail nobody receives does, before it is read. Its ID names no
 //   address: knowing it mails nothing. Nothing on this path logs its
 //   address or its ID.
-// - Mail loops: mail sent automatically or from the deployment's own
+// - Mail loops: mail sent automatically or from the inbox's own
 //   domain is dropped, audited, as above. A run's own mail joins its
 //   lineage by the stamp its message carries (`stampHeader`,
 //   `stampedMessageRun`), one level deeper (`causeOf`), until the
@@ -173,8 +181,8 @@ import type { StartFiles } from "./start-files.ts";
 // - The same message delivered twice: its start is keyed by the trigger
 //   and the message (its Message-ID, or bytes), so it is one run.
 //
-// A reply to a run's mail, to the run's reply address
-// (`reply-<token>@<host>`, run-inboxes.ts), starts nothing: it is an
+// A reply to a run's mail, to the run's reply address (the inbox tagged
+// `reply-<token>`, run-inboxes.ts), starts nothing: it is an
 // event for that run (`receiveReply`), admitted as an App page's is
 // (run-events.ts, `admitRunEvent`). Its address is looked up before any
 // trigger's or App's, and before the message is read. Threat model, and
@@ -559,8 +567,8 @@ const domainOf = (address: string | undefined): string | undefined => {
  * Why `read`, sent to `to` by the envelope sender `from`, may be part of
  * a mail loop: it says it was sent automatically (an `Auto-Submitted`
  * header whose value isn't `no`), or it comes from the recipient's own
- * domain, the deployment's (its envelope sender or its one From
- * mailbox). None for mail a person sent from elsewhere.
+ * domain, the inbox's, which nothing sends from (its envelope sender or
+ * its one From mailbox). None for mail a person sent from elsewhere.
  */
 const loopOf = (
   to: string,
@@ -597,7 +605,6 @@ interface ReadMessage {
   read: ReadMail;
   /** The SHA-256 of its bytes. */
   id: string;
-  domain: string | undefined;
 }
 
 /**
@@ -606,7 +613,6 @@ interface ReadMessage {
 const readMessage = async (
   message: InboundMessage
 ): Promise<ReadMessage | undefined> => {
-  const domain = domainOf(message.to);
   const raw = await readAtMost(message.raw, maxMessageBytes);
   if (raw === undefined) {
     message.setReject("The message is too large.");
@@ -620,7 +626,7 @@ const readMessage = async (
     return undefined;
   }
   const id = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", raw)));
-  return { raw, read, id, domain };
+  return { raw, read, id };
 };
 
 /**
@@ -741,7 +747,8 @@ const messageFiles = (
 };
 
 /**
- * Takes a message to `taker`, the email trigger at `address`: starts its
+ * Takes a message to `taker`, the email trigger at `address` (the
+ * organization's inbox with the trigger's tag, in lower case): starts its
  * run, the message mapped into its
  * input, acting for its creator; bounces it, drops it (audited), or fails
  * it for now, as the threat model above says. Logs the message's hash
@@ -757,7 +764,7 @@ const receiveForTrigger = async (
   if (received === undefined) {
     return;
   }
-  const { read, id, domain } = received;
+  const { read, id } = received;
   const { parsed } = read;
   const messageKey = await messageKeyOf(parsed, id);
   // Mail that may loop is refused for good, as a start refused is.
@@ -769,7 +776,7 @@ const receiveForTrigger = async (
     loop === undefined
       ? await stampedMessageRun(env, {
           stamp: stampOf(parsed),
-          address: `${address}@${domain ?? ""}`,
+          address,
           envelopeFrom: message.from,
           headers: parsed.headers,
           messageKey,
@@ -1034,28 +1041,31 @@ const receiveReply = async (
 };
 
 /**
- * Takes a message Email Routing delivers: a reply to a run's mail to the
- * run (`receiveReply`); anything else to the email trigger at its
- * recipient's address (`receiveForTrigger`), or bounces it when no
- * trigger receives mail there. A message that may loop (`loopOf`) is
- * dropped, and its refusal audited.
+ * Takes a message delivered to the organization's inbox (`mailInbox`) by
+ * the tag its recipient carries (@grasp-os/shared/inbound-mail): a reply
+ * to a run's mail to the run (`receiveReply`); anything else to the email
+ * trigger the tag names (`receiveForTrigger`). It bounces when it isn't
+ * for the inbox, carries no tag, or nothing receives mail at its tag. A
+ * message that may loop (`loopOf`) is dropped, and its refusal audited.
  */
 export const receiveEmail = async (
   message: InboundMessage,
   env: Env
 ): Promise<void> => {
   // Who receives it first: mail nobody receives is never read.
-  const at = message.to.lastIndexOf("@");
-  const local = message.to.slice(0, Math.max(at, 0)).toLowerCase();
+  const recipient = inboundRecipientOf(message.to);
+  const inbox = mailInbox(env);
+  const tag =
+    inbox !== undefined && recipient?.inbox === inbox ? recipient.tag : null;
   // A run's reply address first: no trigger may take its shape
   // (email-addresses.ts).
-  if (replyLocalPattern.test(local)) {
-    await receiveReply(message, env, local.slice(replyPrefix.length));
+  if (tag !== null && replyLocalPattern.test(tag)) {
+    await receiveReply(message, env, tag.slice(replyPrefix.length));
     return;
   }
-  const taker = local === "" ? undefined : await emailTakerAt(env, local);
-  if (taker !== undefined) {
-    await receiveForTrigger(message, env, local, taker);
+  const taker = tag === null ? undefined : await emailTakerAt(env, tag);
+  if (inbox !== undefined && tag !== null && taker !== undefined) {
+    await receiveForTrigger(message, env, taggedAddress(inbox, tag), taker);
     return;
   }
   message.setReject("No such address.");

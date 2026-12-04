@@ -100,6 +100,15 @@
   // the gateway sends from. Without it core sends no mail, and each mail
   // it means to send fails, saying why.
   //
+  // And the one address the organization receives mail at, `MAIL_INBOX`
+  // (src/mail.ts, text): hosted, its client id at the stage's inbound mail
+  // domain (`acme@joingrasp.email`), which the router sorts its mail to it
+  // by; on-prem, the address the install's own mail server hands core mail
+  // for, signed, at /platform/mail (@grasp-os/shared/mail-ingress). Mail
+  // for an email trigger or a run's reply adds `+` and a tag
+  // (`acme+invoices@joingrasp.email`). Without it core takes no mail, and
+  // the app says inbound mail isn't set up.
+  //
   // And the runtime profile, `RUNTIME_PROFILE` (src/code-mode.ts): only
   // `cloudflare` makes Code Mode's run record claim the CPU limit as
   // enforced. Not a var here, which local dev and tests read too: the admin

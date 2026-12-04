@@ -27,6 +27,7 @@ import { activeMember, organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { companyDayZone, midnight } from "./company-day.ts";
 import { organizations, teams } from "./db/core/schema.ts";
+import { mailInbox } from "./mail.ts";
 import { stillAdmin } from "./organization-admin.ts";
 import {
   removeOrganizationLogo,
@@ -73,6 +74,7 @@ export const readOrganization = async (env: Env): Promise<Organization> => {
     timeZone,
     dataRegion: "eu",
     signInDomains,
+    inbox: mailInbox(env) ?? null,
     logo: logo === null ? null : organizationLogoPath(logo),
   };
 };
