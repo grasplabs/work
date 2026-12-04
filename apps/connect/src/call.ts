@@ -24,6 +24,7 @@ import {
 } from "@grasp-os/shared/connector-attachments";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
 import { toBase64 } from "@grasp-os/shared/encoding";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
@@ -744,6 +745,27 @@ interface Refusable {
   classesOn: CapabilityClaims["classesOn"];
 }
 
+/**
+ * What a call whose session didn't start answers (`error`, mcp.ts
+ * `unsent`): an error of connect's own thrown as it started, as it is;
+ * after a 429, which paused the connection (mcp-connectors.ts), that
+ * pause's wait (`connect.rate_limited`); otherwise
+ * `connect.server_unavailable`.
+ */
+const unsentAnswer = async (
+  env: Env,
+  connection: Connection,
+  error: McpError
+): Promise<Error> => {
+  if (isExpectedError(error.cause)) {
+    return error.cause;
+  }
+  if (error.status === 429) {
+    await requireUnpaused(env.DB, connection.id);
+  }
+  return connectErrors.create("connect.server_unavailable");
+};
+
 /** One call of a read, its answer as the tool gave it. */
 const readOnce = async (
   called: Refusable,
@@ -761,10 +783,8 @@ const readOnce = async (
     if (error instanceof McpError && error.answerTooLarge) {
       throw connectErrors.create("connect.answer_too_large");
     }
-    // Its server asked every caller to wait before its session started:
-    // the wait, as a paused connection's.
-    if (error instanceof McpError && error.unsent && error.status === 429) {
-      await requireUnpaused(env.DB, connection.id);
+    if (error instanceof McpError && error.unsent) {
+      throw await unsentAnswer(env, connection, error);
     }
     throw error instanceof McpError
       ? connectErrors.create("connect.server_unavailable")
@@ -878,15 +898,13 @@ const sendClaimed = async (
       await (recovering ? store.spend() : store.release());
       throw error;
     }
-    // ...or the session the call needed (an older revision's handshake)
-    // didn't start, so its tool was never called (mcp.ts `unsent`).
-    // A 429 there paused the connection (mcp-connectors.ts): its wait.
+    // ...or the session the call needed (an older revision's handshake, a
+    // native connector's isolate) didn't start, so its tool was never
+    // called (mcp.ts `unsent`). Never on a Composio call: its session
+    // started as its tool was looked up, before the key was claimed.
     if (error instanceof McpError && error.unsent) {
       await (recovering ? store.spend() : store.release());
-      if (error.status === 429) {
-        await requireUnpaused(env.DB, connection.id);
-      }
-      throw connectErrors.create("connect.server_unavailable");
+      throw await unsentAnswer(env, connection, error);
     }
     // However the request failed, it may have reached the tool, and the
     // tool may have acted (mcp.ts `McpError`): the key is spent. Only a

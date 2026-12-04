@@ -184,7 +184,11 @@ const versionUnsupported = (): McpError =>
     { version: "unsupported" }
   );
 
-/** `error`, a failure to start a session, as one that sent nothing of a call. */
+/**
+ * `error`, a failure to start a session, as one that sent nothing of a
+ * call; any other error is its `cause`, as it was thrown (call.ts passes
+ * on an error of connect's own).
+ */
 const unsentOf = (error: unknown): McpError =>
   error instanceof McpError
     ? new McpError(error.message, error.cause, {
