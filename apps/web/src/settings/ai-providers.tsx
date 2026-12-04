@@ -1420,12 +1420,13 @@ export const AiProvidersSettings = ({
         now.providers.find((each) => each.provider === provider)
       );
       if (first !== undefined && (now.choice?.defaultModel ?? null) === null) {
+        const fallbacks = (now.choice?.fallbacks ?? []).filter(
+          (each) => each !== first
+        );
         try {
           await session.aiProviders.setModels({
             defaultModel: first,
-            fallbacks: (now.choice?.fallbacks ?? []).filter(
-              (each) => each !== first
-            ),
+            fallbacks,
           });
         } catch {
           // The key stays connected: the Models card offers the choice.

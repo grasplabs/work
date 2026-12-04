@@ -449,7 +449,7 @@ describe("Settings › AI providers", () => {
     document.body.replaceChildren();
   });
 
-  it("connects the first provider from its tile: adds the key, tests it, and shows only its mask on the connected row", async () => {
+  it("connects the first provider from its tile: adds the key, tests it, starts on its main model, and shows only its mask on the connected row", async () => {
     const { api, asked } = fakeAiProviders();
     await shown(api);
     // Nothing connected: the providers as tiles, and the endpoint on its own line.
@@ -490,6 +490,8 @@ describe("Settings › AI providers", () => {
       asked: [
         ["add", { provider: "openai", key: pastedKey }],
         ["test", "openai", undefined],
+        // No default chosen yet: the first of its main models it serves.
+        ["models", { defaultModel: "openai/gpt-5.4", fallbacks: [] }],
       ],
       listed: true,
       masked: true,
