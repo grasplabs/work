@@ -1,8 +1,3 @@
-import {
-  appModuleName,
-  kitModuleName,
-  serverEntryPath,
-} from "@grasp-os/compiler";
 import { defineApp, defineSchema, defineTable, v } from "@grasp-os/runtime/app";
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
@@ -10,6 +5,7 @@ import { serverModule } from "@grasp-os/runtime/server";
 import type { OpenStore } from "../../src/data-stores.ts";
 import { hostFunctionCall } from "../../src/function-host.ts";
 import { releaseRunner } from "../../src/release-runner.ts";
+import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 
 // An App's functions on plain workerd (scripts/workerd-sandbox-functions.test.ts):
 // a call goes through core's function host as any does, to the runner core
@@ -76,19 +72,17 @@ const { manifest } = inspectApp(
 );
 
 /**
- * The SDK's runner as far as these functions use it, with a mutation
- * runtime that changes nothing (none of them is a mutation). Everything in
- * the isolate is untrusted, the runner too, so the sandbox can't rely on it.
+ * The SDK's runner as far as these functions use it. Everything in the
+ * isolate is untrusted, the runner too, so the sandbox can't rely on it.
  */
-const runner = `export const installMutationRuntime = () => () => {};
-export const runFunction = async (registered, path, args, channel) => {
+const runner = `const runFunction = async (registered, path, args, channel) => {
   const fn = registered[path];
   if (typeof fn !== "function") throw new Error("no such function");
   return await fn(channel, args);
 };`;
 
 /** The App's registration: each function by its path. */
-const appModule = `export default {
+const appFunctions = `{
   "jobs.echo": async (channel, args) => args,
   "jobs.busy": async () => { for (;;) {} },
   "jobs.waits": async () => { await scheduler.wait(60000); return { n: 0 }; },
@@ -138,7 +132,7 @@ const appModule = `export default {
     return args;
   },
   "jobs.forgesVerdict": async () => { throw Object.assign(new Error("forged"), { sandboxVerdict: "cpu" }); },
-};`;
+}`;
 
 /** What its config binds: no Loader, as on-prem runs functions in sessions. */
 interface StandInEnv {
@@ -191,11 +185,15 @@ export default {
         ? endLost(env.SANDBOX_HOST)
         : env.SANDBOX_HOST;
     const run = releaseRunner(
-      { ...env, SANDBOX_HOST: host },
-      {
-        modules: { [appModuleName(serverEntryPath)]: appModule },
-        sdk: { [kitModuleName("@grasp-os/runtime/host")]: runner },
-      },
+      { ...env, SANDBOX_HOST: host, ASSETS: callRuntimeStandIn },
+      async () =>
+        await Promise.resolve({
+          hash: "jobs-stand-in",
+          instance: `${runner}
+const registered = ${appFunctions};
+export const instantiate = async (take) => { take(registered, runFunction); };
+`,
+        }),
       searchParams.get("owner") ?? "app-stand-in"
     );
     const started = Date.now();

@@ -30,6 +30,16 @@ msgstr "(was {before})"
 msgid "{0, plural, =0 {Nobody found by that name} one {# person found} other {# people found}}"
 msgstr "{0, plural, =0 {Nobody found by that name} one {# person found} other {# people found}}"
 
+#. placeholder {0}: teams.length
+#: src/onboarding/plan-story.tsx
+msgid "{0, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
+msgstr "{0, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
+
+#. placeholder {0}: teams.length
+#: src/onboarding/plan-story.tsx
+msgid "{0, plural, one {{names} follows on {on}.} other {{names} follow on {on}.}}"
+msgstr "{0, plural, one {{names} follows on {on}.} other {{names} follow on {on}.}}"
+
 #. placeholder {0}: people.length
 #: src/onboarding/leads-step.tsx
 msgid "{0, plural, one {# found} other {# found}}"
@@ -44,6 +54,11 @@ msgstr "{0, plural, one {# thing that was said in it goes with it.} other {# thi
 #: src/onboarding/leads-step.tsx
 msgid "{0, plural, one {Not on the list yet} other {# addresses not on the list yet}}"
 msgstr "{0, plural, one {Not on the list yet} other {# addresses not on the list yet}}"
+
+#. placeholder {0}: rounds.leadCount
+#: src/onboarding/plan-story.tsx
+msgid "{0, plural, one {your team lead} other {the # team leads}}"
+msgstr "{0, plural, one {your team lead} other {the # team leads}}"
 
 #. placeholder {0}: team.name
 #. placeholder {1}: formatList(ledBy)
@@ -874,6 +889,14 @@ msgstr "{label}:"
 msgid "{label}. {summary}"
 msgstr "{label}. {summary}"
 
+#: src/onboarding/plan-story.tsx
+msgid "{leadCount, plural, one {{when}, {who} gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, {who} each get a link for a short chat with me about their day, the tools they use, and where their time goes.}}"
+msgstr "{leadCount, plural, one {{when}, {who} gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, {who} each get a link for a short chat with me about their day, the tools they use, and where their time goes.}}"
+
+#: src/onboarding/plan-story.tsx
+msgid "{leadCount, plural, one {{when}, {who} goes first, with a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, {who} go first, each with a link for a short chat with me about their day, the tools they use, and where their time goes.}}"
+msgstr "{leadCount, plural, one {{when}, {who} goes first, with a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, {who} go first, each with a link for a short chat with me about their day, the tools they use, and where their time goes.}}"
+
 #: src/settings/interviews.tsx
 msgid "{leads, plural, one {# team lead hasn’t talked} other {# team leads haven’t talked}}"
 msgstr "{leads, plural, one {# team lead hasn’t talked} other {# team leads haven’t talked}}"
@@ -1281,6 +1304,14 @@ msgstr "{open, plural, one {# open question} other {# open questions}}"
 #: src/brain/brain-section.tsx
 msgid "{open} still open"
 msgstr "{open} still open"
+
+#: src/onboarding/plan-story.tsx
+msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
+msgstr "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
+
+#: src/onboarding/plan-story.tsx
+msgid "{others, plural, one {Then the one other person gets their link as soon as their lead has talked with me, and can do the chat whenever it suits them.} other {Then the other # people get their own link as soon as their lead has talked with me, and can do the chat whenever it suits them.}}"
+msgstr "{others, plural, one {Then the one other person gets their link as soon as their lead has talked with me, and can do the chat whenever it suits them.} other {Then the other # people get their own link as soon as their lead has talked with me, and can do the chat whenever it suits them.}}"
 
 #: src/apps/release-controls.tsx
 msgid "{others} hold the same code, also live or able to run, and are revoked with it."
@@ -1855,6 +1886,10 @@ msgstr "{what}, {place} of {total}"
 msgid "{what}, as {binding} in its code: {actions}"
 msgstr "{what}, as {binding} in its code: {actions}"
 
+#: src/onboarding/plan-story.tsx
+msgid "{when}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
+msgstr "{when}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
+
 #: src/connections/connection-list.tsx
 msgid "{who} consented to this before connecting it"
 msgstr "{who} consented to this before connecting it"
@@ -2266,6 +2301,10 @@ msgstr "About tools"
 #: src/onboarding/plan-story.tsx
 msgid "About two weeks later we wrap up, once I’ve heard from almost everyone."
 msgstr "About two weeks later we wrap up, once I’ve heard from almost everyone."
+
+#: src/onboarding/plan-story.tsx
+msgid "About two weeks later we wrap up, once I’ve heard from each of them."
+msgstr "About two weeks later we wrap up, once I’ve heard from each of them."
 
 #: src/activity/audit-log.tsx
 msgid "About, by ID"
@@ -3611,6 +3650,10 @@ msgstr "As the App's code sets it"
 #: src/agents/agent-page.tsx
 msgid "As the company has it"
 msgstr "As the company has it"
+
+#: src/onboarding/team-step.tsx
+msgid "As you may have heard, we’re working with Grasp to map out where we as an organization can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters."
+msgstr "As you may have heard, we’re working with Grasp to map out where we as an organization can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters."
 
 #: src/settings/ai-providers.tsx
 msgid "As your endpoint names it, such as llama-3.3-70b"
@@ -13135,12 +13178,12 @@ msgid "on {date} at {hour}"
 msgstr "on {date} at {hour}"
 
 #: src/onboarding/plan-story.tsx
-msgid "On {start} at {at}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
-msgstr "On {start} at {at}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
+msgid "On {start}"
+msgstr "On {start}"
 
 #: src/onboarding/plan-story.tsx
-msgid "On {start}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
-msgstr "On {start}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
+msgid "On {start} at {at}"
+msgstr "On {start} at {at}"
 
 #: src/settings/audit-chain.tsx
 msgid "On {time}, the chain broke at entry {entry}: nothing from there on is verified. {reason}"
@@ -13236,8 +13279,8 @@ msgid "Onboarding interview"
 msgstr "Onboarding interview"
 
 #: src/onboarding/plan-story.tsx
-msgid "Once Grasp’s team has planned the day with you, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
-msgstr "Once Grasp’s team has planned the day with you, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
+msgid "Once Grasp’s team has planned the day with you"
+msgstr "Once Grasp’s team has planned the day with you"
 
 #: src/apps/app-settings.tsx
 msgid "Once it has a version, it can be copied."
@@ -18156,6 +18199,10 @@ msgstr "Thanks for the document. I’ll review it before talking to anyone."
 msgid "Thanks for the documents. I’ll review them before talking to anyone."
 msgstr "Thanks for the documents. I’ll review them before talking to anyone."
 
+#: src/onboarding/team-step.tsx
+msgid "Thanks in advance for thinking along!"
+msgstr "Thanks in advance for thinking along!"
+
 #: src/onboarding/sources-step.tsx
 msgid "Thanks. I’ll only read what you’ve shared with me there."
 msgstr "Thanks. I’ll only read what you’ve shared with me there."
@@ -18259,6 +18306,10 @@ msgstr "That’s more people than I can take: up to 2,000 in up to 120 teams."
 #: src/onboarding/leads-step.tsx
 msgid "That’s more people than I can take: up to 2,000."
 msgstr "That’s more people than I can take: up to 2,000."
+
+#: src/onboarding/team-step.tsx
+msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
+msgstr "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
 
 #: src/frame/ui-words.tsx
 msgid "The {many} did not load"
@@ -19196,10 +19247,6 @@ msgid "Then {task}"
 msgstr "Then {task}"
 
 #: src/onboarding/plan-story.tsx
-msgid "Then everyone else gets their own link, and can do the chat whenever it suits them."
-msgstr "Then everyone else gets their own link, and can do the chat whenever it suits them."
-
-#: src/onboarding/plan-story.tsx
 msgid "Then I pull it all together, and we walk through the report: where work gets stuck, and what makes the most sense to tackle first."
 msgstr "Then I pull it all together, and we walk through the report: where work gets stuck, and what makes the most sense to tackle first."
 
@@ -19269,6 +19316,10 @@ msgstr "They are signed out everywhere and cannot sign in again."
 #: src/routes/_shell.settings.members.tsx
 msgid "They are signed out everywhere, their personal connections are disconnected, and they cannot sign in again."
 msgstr "They are signed out everywhere, their personal connections are disconnected, and they cannot sign in again."
+
+#: src/onboarding/plan-story.tsx
+msgid "They can do the chat whenever it suits them."
+msgstr "They can do the chat whenever it suits them."
 
 #: src/agents/agents-off.tsx
 msgid "They don't answer in chats or Teams for now. You can still set them up and change them here."
@@ -20445,10 +20496,6 @@ msgstr "This webhook no longer exists."
 msgid "This week"
 msgstr "This week"
 
-#: src/onboarding/team-step.tsx
-msgid "This week you’ll get a short personal link to talk with Stephen, Grasp’s AI interviewer. It takes 20 minutes at most, by voice or by typing."
-msgstr "This week you’ll get a short personal link to talk with Stephen, Grasp’s AI interviewer. It takes 20 minutes at most, by voice or by typing."
-
 #: src/error-words.ts
 msgid "This work is no longer in the Brain."
 msgstr "This work is no longer in the Brain."
@@ -20596,6 +20643,10 @@ msgstr "To"
 msgctxt "an email's recipients"
 msgid "To"
 msgstr "To"
+
+#: src/onboarding/team-step.tsx
+msgid "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
+msgstr "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
 
 #: src/settings/interview-links.tsx
 msgid "To send"
@@ -21692,13 +21743,13 @@ msgstr "We send the invitation again at once."
 msgid "We start {day}."
 msgstr "We start {day}."
 
-#: src/onboarding/team-step.tsx
-msgid "We want to spend less time on repetitive work, so there’s more time for our clients. This is about how work flows, not about jobs."
-msgstr "We want to spend less time on repetitive work, so there’s more time for our clients. This is about how work flows, not about jobs."
-
 #: src/onboarding/plan-story.tsx
 msgid "We wrap up on {close}, once I’ve heard from almost everyone."
 msgstr "We wrap up on {close}, once I’ve heard from almost everyone."
+
+#: src/onboarding/plan-story.tsx
+msgid "We wrap up on {close}, once I’ve heard from each of them."
+msgstr "We wrap up on {close}, once I’ve heard from each of them."
 
 #: src/agents/setup/instructions-step.tsx
 msgid "We wrote these for you. Change what you like."
@@ -22620,6 +22671,10 @@ msgstr "With {person}"
 msgctxt "a change's source: deleted with a record it pointed at"
 msgid "with a record it referred to"
 msgstr "with a record it referred to"
+
+#: src/onboarding/team-step.tsx
+msgid "With everything you share, we’ll make a clear overview of where AI can really help us, so we can then make the best improvements together."
+msgstr "With everything you share, we’ll make a clear overview of where AI can really help us, so we can then make the best improvements together."
 
 #. Folder of the conversations with the board: the vision conversation and its check-ins
 #: src/brain/brain.ts

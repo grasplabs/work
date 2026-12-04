@@ -8,7 +8,9 @@ import type { ChunkRead } from "@grasp-os/shared/chunks";
  * checked against the lock's integrity (stored.ts), and builds an
  * approved lock from what was stored, reading only the files a build
  * loads (build.ts); or it builds a connector's own files as the
- * `connector` target (../connector.ts). Nothing it is handed ever runs.
+ * `connector` target (../connector.ts); or an App release's server code
+ * as the instance each call evaluates afresh (../server-instance.ts).
+ * Nothing it is handed ever runs.
  * Bytes too large for one message of an on-prem session go a piece at a
  * time, both ways, the same way wherever it runs.
  *
@@ -33,6 +35,8 @@ import sdkModules from "#connector-sdk";
 import { assertNoBindings } from "../authority.ts";
 import { buildConnector } from "../connector.ts";
 import type { ConnectorBuild } from "../connector.ts";
+import { buildServerInstance } from "../server-instance.ts";
+import type { ServerInstanceBuild } from "../server-instance.ts";
 import { buildLock } from "./build.ts";
 import type { PackageTarget } from "./build.ts";
 import { startedEsbuild } from "./esbuild.ts";
@@ -159,6 +163,22 @@ export default class PackageBuilder extends WorkerEntrypoint {
     return await buildConnector(
       { entry, read },
       sdkModules,
+      await startedEsbuild(esbuildWasm)
+    );
+  }
+
+  /**
+   * Builds the server instance of a release's `modules`, by flat name, from
+   * its App's entry and its SDK's runner (../server-instance.ts).
+   */
+  async serverInstance(
+    modules: Record<string, string>,
+    names: { app: string; runner: string }
+  ): Promise<ServerInstanceBuild> {
+    assertNoBindings(this.env, this.ctx.props, "The package builder");
+    return await buildServerInstance(
+      modules,
+      names,
       await startedEsbuild(esbuildWasm)
     );
   }

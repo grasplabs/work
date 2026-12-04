@@ -66,7 +66,7 @@ const schema = defineSchema({
   ledger: defineTable({ entry: v.string() }).access({ read: "appMembers" }),
 });
 
-const { query, mutation, internalQuery, doc } = serverModule(schema);
+const { query, mutation, action, internalQuery, doc } = serverModule(schema);
 
 const list = query({
   args: { pagination: paginationOptionsValidator },
@@ -310,6 +310,48 @@ const notesFunctions = {
 };
 
 const notesApp = notesAppOf(notesFunctions);
+
+/** The code of each use of `channel`, or "used". */
+const usesOf = async (
+  channel: FunctionChannel | undefined
+): Promise<unknown[]> =>
+  await Promise.all(
+    [
+      async () => await channel?.read({ kind: "get", table: "notes", id: "x" }),
+      async () => await channel?.people("user", {}),
+      async () =>
+        await channel?.write({
+          kind: "insert",
+          table: "notes",
+          fields: { title: "Late" },
+        }),
+      async () => await channel?.call("query", "notes.list", {}),
+      async () => await channel?.emit({ n: 2 }),
+    ].map(async (use): Promise<unknown> => {
+      try {
+        await use();
+        return "used";
+      } catch (error) {
+        const code: unknown =
+          error instanceof Error ? Reflect.get(error, "code") : error;
+        return code;
+      }
+    })
+  );
+
+/** Notes with a streaming action, whose channel has `emit`. */
+const streamingApp = notesAppOf({
+  ...notesFunctions,
+  talk: action({
+    args: {},
+    returns: v.null(),
+    stream: v.object({ n: v.number() }),
+    handler: async (ctx) => {
+      await ctx.emit({ n: 1 });
+      return null;
+    },
+  }),
+});
 
 const { manifest } = inspectApp(notesApp);
 
@@ -1351,6 +1393,71 @@ describe("App code misusing its channel", () => {
     await expect(
       kept?.write({ kind: "insert", table: "notes", fields: { title: "Late" } })
     ).rejects.toMatchObject({ code: "function.ended" });
+  });
+
+  it("refuses every use of a channel kept past its call, however the call ended", async () => {
+    const fixture = await notes();
+    const { owner } = fixture;
+    const ended = Array.from({ length: 5 }, () => "function.ended");
+
+    // A query that answered.
+    let fromQuery: FunctionChannel | undefined;
+    await call(
+      fixture,
+      owner,
+      "query",
+      "notes.list",
+      { pagination: {} },
+      {
+        run: async (path, args, channel) => {
+          fromQuery = channel;
+          return await runFunction(notesApp, path, args, channel);
+        },
+      }
+    );
+    // A streaming action that answered.
+    let fromStream: FunctionChannel | undefined;
+    await hostFunctionCall(
+      hosted(async (path, args, channel) => {
+        fromStream = channel;
+        return await runFunction(streamingApp, path, args, channel);
+      }, streamingApp),
+      invocationOf(fixture, owner),
+      { path: "notes.talk", kind: "action" },
+      {},
+      { progress: { publish: () => {} } }
+    );
+    // A call stopped at its deadline, its run still holding its channel.
+    let fromStopped: FunctionChannel | undefined;
+    const stopped = await hostFunctionCall(
+      hosted(async (_path, _args, channel, signal) => {
+        fromStopped = channel;
+        const { promise, resolve } = Promise.withResolvers<null>();
+        signal?.addEventListener(
+          "abort",
+          () => {
+            resolve(null);
+          },
+          { once: true }
+        );
+        return await promise;
+      }),
+      { ...invocationOf(fixture, owner), deadline: Date.now() + 500 },
+      { path: "notes.list", kind: "query" },
+      { pagination: {} }
+    );
+
+    expect({
+      fromQuery: await usesOf(fromQuery),
+      fromStream: await usesOf(fromStream),
+      stopped: codeOf(stopped),
+      fromStopped: await usesOf(fromStopped),
+    }).toStrictEqual({
+      fromQuery: ended,
+      fromStream: ended,
+      stopped: "function.deadline_exceeded",
+      fromStopped: ended,
+    });
   });
 
   it("can't pass a platform error off as the host's, nor leak a cause", async () => {

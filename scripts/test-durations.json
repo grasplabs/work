@@ -448,7 +448,6 @@
   "@grasp-os/core test/sealed-runs.test.ts": 62.4,
   "@grasp-os/core test/security-headers.test.ts": 3.1,
   "@grasp-os/core test/sensitive-reads.test.ts": 50.2,
-  "@grasp-os/core test/server-logs.test.ts": 2.1,
   "@grasp-os/core test/sessions.test.ts": 2.7,
   "@grasp-os/core test/shared-mailboxes.test.ts": 7.1,
   "@grasp-os/core test/shared-reads.test.ts": 37.6,
