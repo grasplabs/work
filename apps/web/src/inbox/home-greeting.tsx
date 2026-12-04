@@ -67,12 +67,14 @@ export const homeStyles = stylex.create({
   },
   intro: { display: "flex", flexDirection: "column", gap: space["4"] },
   name: { color: colors.mutedForeground },
-  // No word left alone on a line of its own.
+  // Each sentence breaks into even lines, so no short tail ("nodig
+  // heeft.") hangs under a long first line; "pretty" only guards a single
+  // word.
   said: {
     display: "flex",
     flexDirection: "column",
     margin: 0,
-    textWrap: "pretty",
+    textWrap: "balance",
   },
   // Nothing open: the page scrolls on its own under its bar, with room
   // for the chat's box over its foot.
