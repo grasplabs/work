@@ -347,6 +347,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // The platform's statistics (core's src/statistics.ts), next to its permissions.
   "STATISTICS",
   "STATISTICS_READ_LIMITS",
+  // Each sync source's index (connect's src/sync-index.ts).
+  "SYNC_INDEX",
   // The client's own Teams bot (connect's src/channels.ts).
   "TEAMS_BOT_ID",
   "TEAMS_BOT_SECRET",
