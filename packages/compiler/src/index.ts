@@ -24,6 +24,7 @@ import type TypeChecker from "./checker.ts";
 import { compilerAssets, kitFilePath, kitModule, typesModule } from "./kit.ts";
 import type { KitFiles, KitModules } from "./kit.ts";
 import type PackageBuilder from "./packages/worker.ts";
+import type SpecReader from "./spec-reader.ts";
 import type UltraciteLinter from "./ultracite-worker.ts";
 import type AppCompiler from "./worker.ts";
 
@@ -32,6 +33,7 @@ export { isDesignRule } from "./diagnostic.ts";
 export type { Diagnostic } from "./diagnostic.ts";
 export { withTypeCheck } from "./checked-build.ts";
 export type { TypeCheckPlan, Unchecked } from "./checked-build.ts";
+export { connectorCheckRequest } from "./type-check.ts";
 export type { PackageTypes, TypeCheckRequest } from "./type-check.ts";
 export type { KitFiles, KitModules } from "./kit.ts";
 export { expressionTypeCheck } from "./expression-types.ts";
@@ -704,6 +706,59 @@ export const packageBuilderCode = async (
       modules: {
         "package-builder.js": { type: "js", bytes: new Uint8Array(source) },
         "esbuild.wasm": { type: "wasm", bytes: new Uint8Array(wasm) },
+      },
+      nodejsCompat: false,
+      cpuMs: packageBuilderSettings.limits.cpuMs,
+    };
+  });
+
+/**
+ * The spec reader (src/spec-reader.ts) in a fresh isolate of its own, as
+ * the package builder's runs (`packageBuilderSettings`), with its code
+ * read from core's static assets: one per read, so nothing one
+ * vendor's spec leaves in memory is there for the next. It reads the
+ * spec it is handed and runs nothing of it.
+ */
+export const startSpecReader = async (
+  loader: WorkerLoader,
+  assets: Fetcher
+): Promise<Service<SpecReader>> => {
+  const code = await workerCodeRead(
+    assets,
+    `spec-reader:${version}`,
+    async () => ({
+      ...packageBuilderSettings,
+      mainModule: compilerAssets.specReader,
+      modules: {
+        [compilerAssets.specReader]: await readCompilerFile(
+          assets,
+          compilerAssets.specReader,
+          "javascript"
+        ),
+      },
+    })
+  );
+  return loader.load(code).getEntrypoint<SpecReader>();
+};
+
+/**
+ * The spec reader's code, for the on-prem sandbox host as
+ * `appCompilerCode` gives the compiler's.
+ */
+export const specReaderCode = async (assets: Fetcher): Promise<PlatformCode> =>
+  await platformCodeRead(assets, `spec-reader:${version}`, async () => {
+    const source = await readCompilerBytes(
+      assets,
+      compilerAssets.specReader,
+      "javascript"
+    );
+    return {
+      mainModule: compilerAssets.specReader,
+      modules: {
+        [compilerAssets.specReader]: {
+          type: "js",
+          bytes: new Uint8Array(source),
+        },
       },
       nodejsCompat: false,
       cpuMs: packageBuilderSettings.limits.cpuMs,

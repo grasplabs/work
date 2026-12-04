@@ -58,7 +58,7 @@ const specMethods = [
 // can't be called without it is skipped with the reason.
 
 /** The largest spec read: the largest public ones are about 7 MB. */
-const specMaxBytes = 16 * 1024 * 1024;
+export const specMaxBytes = 16 * 1024 * 1024;
 
 /** How long a description may be; the rest is cut. */
 const descriptionMaxLength = 1000;
@@ -823,21 +823,49 @@ const named = (
   return operations;
 };
 
+/**
+ * What the parser threw reading a spec's text, as the spec's refusal: the
+ * text is a vendor's, so whatever stops the parser (YAML it can't read, an
+ * alias that expands without end, nesting deeper than its stack) is a
+ * verdict on the spec, said by the first line of what the parser said.
+ */
+const unreadable = (error: unknown): SpecError => {
+  if (error instanceof SpecError) {
+    return error;
+  }
+  if (error instanceof RangeError) {
+    return new SpecError(
+      "The spec nests too deeply to read. Use a smaller spec, or one with only the operations the connector needs."
+    );
+  }
+  const said = (error instanceof Error ? error.message : String(error))
+    .split("\n")[0]
+    ?.trim()
+    .replace(/:$/u, "");
+  return new SpecError(
+    `The spec can't be read as JSON or YAML${said === undefined || said === "" ? "" : `: ${said}`}.`
+  );
+};
+
 /** The spec as a document: validated, as OpenAPI 3.1, every reference resolved. */
 const documentOf = async (input: string): Promise<Node> => {
   if (new TextEncoder().encode(input).byteLength > specMaxBytes) {
     throw new SpecError("The spec is larger than 16 MiB.");
   }
-  const checked = await validate(input);
-  if (!checked.valid) {
-    const message = checked.errors[0]?.message ?? "it can't be read";
-    throw new SpecError(`The spec isn't valid OpenAPI: ${message}`);
+  try {
+    const checked = await validate(input);
+    if (!checked.valid) {
+      const message = checked.errors[0]?.message ?? "it can't be read";
+      throw new SpecError(`The spec isn't valid OpenAPI: ${message}`);
+    }
+    const { specification } = upgrade(checked.specification);
+    if (specification === null) {
+      throw new SpecError("The spec's OpenAPI version isn't one read here.");
+    }
+    return record(dereference(specification).schema);
+  } catch (error) {
+    throw unreadable(error);
   }
-  const { specification } = upgrade(checked.specification);
-  if (specification === null) {
-    throw new SpecError("The spec's OpenAPI version isn't one read here.");
-  }
-  return record(dereference(specification).schema);
 };
 
 /** A sign-in that asks for the scopes its tools need, and no others. */

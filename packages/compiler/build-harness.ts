@@ -194,6 +194,7 @@ export const releaseFiles = [
   compilerAssets.serverSdkModules,
   compilerAssets.callRuntime,
   compilerAssets.packageBuilder,
+  compilerAssets.specReader,
   compilerAssets.ultracite,
   compilerAssets.oxcWasm,
   compilerAssets.esbuildWasm,

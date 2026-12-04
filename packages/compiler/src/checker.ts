@@ -41,6 +41,7 @@ const requestSchema = z.strictObject({
   allowed: z.array(z.string()).optional(),
   unreported: z.array(z.string()).optional(),
   part: z.array(z.string()).optional(),
+  connector: z.literal(true).optional(),
   packages: packageTypesSchema
     .extend({
       size: z.number().int().min(0),

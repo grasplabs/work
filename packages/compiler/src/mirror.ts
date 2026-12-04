@@ -1,4 +1,6 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+import type { DeclaredShapes } from "@grasp-os/runtime/connector/declared";
 import { isPathSegment, validateValue } from "@grasp-os/runtime/host";
 import { z } from "zod";
 
@@ -565,4 +567,51 @@ export const checkMirror = (
         "No tool is named from it, but the vendor's operation names say what it is named: derive them again from the vendor's spec.",
     }));
   return [...found, ...unused];
+};
+
+/**
+ * A connector's tools as the mirror rule reads them, from what its isolate
+ * answered: the shapes it declares (`DeclaredShapes`) and the manifest it
+ * makes, which says what the tool rules read of each tool besides its name
+ * (`declarationProblem`). A tool the manifest doesn't have is a problem of
+ * its own, as is one the manifest has and the shapes don't.
+ */
+export const mirrorToolsOf = (
+  declared: DeclaredShapes,
+  manifest: ConnectorManifest
+): { tools: MirrorTool[]; problems: MirrorProblem[] } => {
+  const tools: MirrorTool[] = [];
+  const problems: MirrorProblem[] = [];
+  for (const [name, each] of Object.entries(declared.tools)) {
+    const action = Object.hasOwn(manifest.actions, name)
+      ? manifest.actions[name]
+      : undefined;
+    if (action === undefined) {
+      problems.push({ tool: name, message: "It isn't in its manifest." });
+      continue;
+    }
+    const { routes, mail, resource } = action;
+    tools.push({
+      name,
+      routes: each.routes,
+      args: each.args,
+      returns: each.returns,
+      ruled: {
+        paths: routes.map((route) => route.path),
+        mail:
+          mail === undefined || resource === null
+            ? undefined
+            : { mailbox: resource, sortsOnly: mail === true },
+      },
+    });
+  }
+  for (const name of Object.keys(manifest.actions)) {
+    if (!Object.hasOwn(declared.tools, name)) {
+      problems.push({
+        tool: name,
+        message: "Its manifest has it, but it declares no such tool.",
+      });
+    }
+  }
+  return { tools, problems };
 };

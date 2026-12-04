@@ -206,6 +206,10 @@ const sourceStatements = [
 /** The same, for a spec that names no sign-in. */
 const sourceWithoutSignIn = sourceStatements.toSpliced(4, 1);
 
+/** JSON objects nested `depth` deep. */
+const nestedJson = (depth: number): string =>
+  `${'{"a":'.repeat(depth)}1${"}".repeat(depth)}`;
+
 describe("a spec as tools", () => {
   it("makes one tool per operation, named from its route", async () => {
     const spec = await readSpec(specText(pipedrivePaths), url);
@@ -1170,6 +1174,35 @@ describe("a hostile spec", () => {
     expect(fetched).toStrictEqual([]);
   });
 
+  it("refuses as the spec's own what stops its parser: YAML it can't read, or nesting deeper than its stack", async () => {
+    const texts = {
+      yaml: "openapi: 3.1.0\npaths: [\n  not: yaml",
+      yamlNested: `openapi: 3.1.0\ninfo: { title: t, version: '1' }\npaths: {}\nx: ${"[".repeat(10_000)}${"]".repeat(10_000)}\n`,
+      extension: specText(pipedrivePaths, { "x-deep": 1 }).replace(
+        '"x-deep":1',
+        `"x-deep":${nestedJson(10_000)}`
+      ),
+    };
+    const refusals: Record<string, string> = {};
+    for (const [name, text] of Object.entries(texts)) {
+      // oxlint-disable-next-line no-await-in-loop -- one spec at a time, each its own case
+      refusals[name] = await readSpec(text, url).then(
+        () => "read",
+        (error: unknown) =>
+          error instanceof SpecError
+            ? (error.message.split(":")[0] ?? "")
+            : "thrown"
+      );
+    }
+
+    expect(refusals).toStrictEqual({
+      yaml: "The spec can't be read as JSON or YAML",
+      yamlNested: "The spec can't be read as JSON or YAML",
+      extension:
+        "The spec nests too deeply to read. Use a smaller spec, or one with only the operations the connector needs.",
+    });
+  });
+
   it("refuses YAML that expands without end", async () => {
     const lines = [
       "openapi: 3.1.0",
@@ -1183,7 +1216,9 @@ describe("a hostile spec", () => {
     }
     lines.push("paths: {}");
     const started = performance.now();
-    await expect(readSpec(lines.join("\n"), url)).rejects.toBeInstanceOf(Error);
+    await expect(readSpec(lines.join("\n"), url)).rejects.toBeInstanceOf(
+      SpecError
+    );
     expect(performance.now() - started).toBeLessThan(5000);
   });
 

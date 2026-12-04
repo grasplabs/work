@@ -22,16 +22,18 @@ import { pathToFileURL } from "node:url";
 import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
 import {
   importsAsItRuns,
-  importRefusalOf,
   importsAsItRunsRefusal,
   isolateEntry,
-  sdkConnector,
-  sdkEntries,
 } from "@grasp-os/compiler/connector";
 import type {
   ConnectorBuild,
   ConnectorFiles,
 } from "@grasp-os/compiler/connector";
+import {
+  importRefusalOf,
+  sdkConnector,
+  sdkEntries,
+} from "@grasp-os/compiler/connector-imports";
 import { checkFixtures } from "@grasp-os/compiler/fixtures";
 import {
   checkMirror,

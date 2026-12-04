@@ -1,0 +1,167 @@
+// A connector's tools from its vendor's OpenAPI spec, and its tools held to
+// the mirror rule against that spec, as the spec reader's isolate runs
+// them (spec-reader.ts): a spec is a vendor's text, hostile input, read
+// only there, where nothing reaches the network and the runtime bounds its
+// memory and CPU. What it gets wrong comes back as diagnostics an agent can
+// act on; a spec too large for the isolate is stopped there, and core says
+// so (core's connector-check.ts).
+
+import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import { declaredShapesSchema } from "@grasp-os/runtime/connector/declared";
+import { readWhole } from "@grasp-os/shared/chunks";
+import type { ChunkRead } from "@grasp-os/shared/chunks";
+
+import { specPart } from "./connector-check.ts";
+import type { ConnectorToolsAnswer } from "./connector-check.ts";
+import type { Diagnostic } from "./diagnostic.ts";
+import { checkMirror, mirrorToolsOf } from "./mirror.ts";
+import type { MirrorProblem } from "./mirror.ts";
+import { generateConnector } from "./openapi-source.ts";
+import type { GenerateOptions } from "./openapi-source.ts";
+import { readSpec, SpecError, specMaxBytes } from "./openapi.ts";
+import type { Spec } from "./openapi.ts";
+
+/** A refusal of the spec, for whoever gave it. */
+const specRefusal = (message: string): Diagnostic[] => [
+  { rule: "openapi", severity: "error", message },
+];
+
+/** What a spec that is larger than `specMaxBytes` is told. */
+export const specTooLarge = `The spec is larger than ${specMaxBytes / 1024 / 1024} MiB. Use a smaller spec, or one with only the operations the connector needs.`;
+
+/**
+ * What reading a spec threw, said as the spec's refusal: what the reader
+ * said of it (`SpecError`). Anything else is thrown on: it is no verdict
+ * on the spec.
+ */
+const refusalOf = (error: unknown): Diagnostic[] => {
+  if (error instanceof SpecError) {
+    return specRefusal(error.message);
+  }
+  throw error;
+};
+
+/**
+ * The text of the spec of `size` bytes, read through `read` (core's
+ * `inOrderReader`, as `specPart`), or why it isn't read: larger than
+ * `specMaxBytes`, which is refused before a byte is read or held, or not
+ * UTF-8.
+ */
+const specText = async (
+  size: number,
+  read: ChunkRead
+): Promise<string | Diagnostic[]> => {
+  if (size > specMaxBytes) {
+    return specRefusal(specTooLarge);
+  }
+  const bytes = await readWhole(read, specPart, size);
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
+      bytes
+    );
+  } catch {
+    return specRefusal("The spec isn't UTF-8 text.");
+  }
+};
+
+/**
+ * The connector's tools from the spec of `size` bytes, read through
+ * `read`, which was read from `url`: the source of `tools.gen.ts` as the
+ * repo's script writes it (scripts/connector-openapi.ts), or why the spec
+ * gives none.
+ */
+export const connectorToolsOf = async (
+  size: number,
+  read: ChunkRead,
+  url: string,
+  options: GenerateOptions
+): Promise<ConnectorToolsAnswer> => {
+  const text = await specText(size, read);
+  if (typeof text !== "string") {
+    return { ok: false, diagnostics: text };
+  }
+  try {
+    const { source, spec } = await generateConnector(text, url, options);
+    return {
+      ok: true,
+      source,
+      sha256: spec.sha256,
+      tools: spec.operations.length,
+      skipped: spec.skipped,
+    };
+  } catch (error) {
+    return { ok: false, diagnostics: refusalOf(error) };
+  }
+};
+
+/** A problem of the mirror rule, as a diagnostic. */
+const mirrorDiagnostic = (problem: MirrorProblem): Diagnostic => ({
+  rule: "mirror",
+  severity: "error",
+  message: `${"tool" in problem ? problem.tool : problem.route}: ${problem.message}`,
+});
+
+/** A problem of the connector as a whole, as the mirror check says it. */
+const mirrorError = (message: string): Diagnostic[] => [
+  { rule: "mirror", severity: "error", message },
+];
+
+/**
+ * A connector's tools held to the mirror rule (mirror.ts): `declared`, the
+ * shapes its isolate answered (`DeclaredShapes`), and `manifest`, the
+ * manifest it makes, both untrusted and checked here first; and where it
+ * declares the spec its tools were generated from, that spec, of `size`
+ * bytes read through `read` (null: none given), which must be the one it
+ * records. Without a spec, its tools are held to the naming rule alone.
+ */
+export const connectorMirrorOf = async (
+  declared: unknown,
+  manifest: unknown,
+  size: number | null,
+  read: ChunkRead
+): Promise<Diagnostic[]> => {
+  const shapes = declaredShapesSchema.safeParse(declared);
+  const made = connectorManifestSchema.safeParse(manifest);
+  if (!shapes.success || !made.success) {
+    return mirrorError(
+      "What the connector declares can't be read as a connector's declaration and manifest."
+    );
+  }
+  const { openapi } = shapes.data;
+  if (openapi === undefined && size !== null) {
+    return mirrorError(
+      "A spec was given, but the connector declares none: declare `openapi` as the generated tools.gen.ts exports it, or check it without a spec."
+    );
+  }
+  let spec: Spec | undefined;
+  if (openapi !== undefined) {
+    if (size === null) {
+      return mirrorError(
+        `It declares the spec its tools were generated from (${openapi.url}): give that spec to hold its tools to it.`
+      );
+    }
+    const text = await specText(size, read);
+    if (typeof text !== "string") {
+      return text;
+    }
+    try {
+      spec = await readSpec(text, openapi.url, openapi.scheme);
+    } catch (error) {
+      return refusalOf(error);
+    }
+    if (spec.sha256 !== openapi.sha256) {
+      return mirrorError(
+        `The spec given isn't the one its tools were generated from: its SHA-256 is ${spec.sha256}, and the connector records ${openapi.sha256}. Generate its tools again from this spec, or give the spec they were generated from.`
+      );
+    }
+    // Held to a spec, it calls the API the spec describes, nowhere else.
+    const base = shapes.data.base ?? "";
+    if (base !== spec.base || !made.data.hosts.includes(spec.host)) {
+      return mirrorError(
+        `It calls ${made.data.hosts.join(", ")}${base}, but its spec is of ${spec.host}${spec.base}.`
+      );
+    }
+  }
+  const { tools, problems } = mirrorToolsOf(shapes.data, made.data);
+  return [...problems, ...checkMirror(tools, spec)].map(mirrorDiagnostic);
+};
