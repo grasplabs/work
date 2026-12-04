@@ -261,7 +261,7 @@ const activeAdmins = async (): Promise<number> => {
   return row?.count ?? 0;
 };
 
-/** A ban being written (auth/grasp-system.ts `banPerson`), as D1 is sent it. */
+/** A ban being written (auth/bans.ts `banStatements`), as D1 is sent it. */
 const banWritten = /^update "users" set .*"ban_reason" = \?/u;
 
 describe("removing a member, as other writes cross it", () => {
@@ -294,33 +294,33 @@ describe("removing a member, as other writes cross it", () => {
     }).toStrictEqual({ session: "auth.unauthenticated", sessions: 0 });
   });
 
-  it("keeps an admin when the remover's demotion lands just before the ban", async () => {
-    const [first, second] = await Promise.all([
+  it("removes nobody when the remover is demoted just before the removal lands", async () => {
+    const [first, second, person] = await Promise.all([
       signedInApi(idp, "admin"),
       signedInApi(idp, "admin"),
+      signedInApi(idp, "user"),
     ]);
-    await onlyAdmins(first.userId, second.userId);
     const { coreEnv, landed } = landingAt(banWritten, "before", async () => {
       await second.api.members.setRole(first.userId, "user");
     });
     const { core } = await openRpc(first.session, { coreEnv });
 
-    const removal = await outcome(
-      core.authenticate().members.remove(second.userId)
-    );
+    const events = await auditedDuring(async () => {
+      await expect(
+        outcome(core.authenticate().members.remove(person.userId))
+      ).resolves.toBe("role.forbidden");
+    });
 
     expect({
       landed: landed(),
-      removal,
-      admins: await activeAdmins(),
+      removed: events.some(({ action }) => action === "member.removed"),
       first: await nowSignedIn(first.session),
-      second: await nowSignedIn(second.session),
+      person: await nowSignedIn(person.session),
     }).toStrictEqual({
       landed: true,
-      removal: "member.last_admin",
-      admins: 1,
+      removed: false,
       first: "user",
-      second: "admin",
+      person: "user",
     });
   });
 

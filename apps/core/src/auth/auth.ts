@@ -1499,7 +1499,7 @@ const createAuth = (
               !(await isGuestNow(env, session.userId));
             // And anyone's banned after the admin plugin looked: gone
             // either way, by this or by the ban, which ends every stored
-            // session of theirs (auth/grasp-system.ts).
+            // session of theirs (auth/bans.ts).
             if (
               (session.interview === true ? open : !open) ||
               noGuest ||
@@ -1585,7 +1585,7 @@ const createAuth = (
       codes,
       // For its ban alone: its fields, and its refusal of every new
       // session of someone banned, which runs before `startSession`. None
-      // of its routes is on (routes.ts); bans are `graspSystem`'s.
+      // of its routes is on (routes.ts); core writes its ban (auth/bans.ts).
       admin(),
       graspSystem(join),
       organization({

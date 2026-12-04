@@ -117,9 +117,9 @@ export const suspendedAt = async (env: Env, now: Date): Promise<string[]> => {
  * ended; each suspension the last-admin rule withheld recorded. Each is a
  * statement over everyone at once, whatever their number, in the read's
  * one batch. Run after the tie and before the placement. The placement
- * leaves a suspended member's teams as they are, and joins nobody to one
- * the read lists turned off (directory-teams.ts); a lifting runs first, so
- * who is listed on again is placed in the same batch.
+ * leaves a suspended member's teams as they are, and joins them to none
+ * (directory-teams.ts, which places only who may act); a lifting runs
+ * first, so who is listed on again is placed in the same batch.
  */
 export const suspensionStatements = (
   db: DrizzleD1Database,

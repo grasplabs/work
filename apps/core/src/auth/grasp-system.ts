@@ -7,8 +7,7 @@ import { z } from "zod";
 import { isUniqueViolation } from "../db/d1.ts";
 import { organizationId } from "./membership-sql.ts";
 
-// Grasp's own Better Auth plugin: the fields a ban needs beside the admin
-// plugin's (auth/bans.ts), and the write the system makes that the
+// Grasp's own Better Auth plugin: the write the system makes that the
 // library has no session-less call for: inviting a guest. Its endpoint
 // has no path, as the organization plugin's `addMember`: it is no HTTP
 // route, only `auth.api`, and its caller has checked who may ask
@@ -33,28 +32,6 @@ type BannableUser = User & { banned: boolean };
 export const graspSystem = (join: Join) =>
   ({
     id: "grasp-system",
-    schema: {
-      user: {
-        fields: {
-          // When a ban began (auth/bans.ts): the removed people's list, a
-          // suspension's "since", and the clock's disconnect retry read it.
-          bannedAt: {
-            type: "date",
-            required: false,
-            input: false,
-            returned: false,
-          },
-          // When connect completed disconnecting someone removed
-          // (members.ts `retryDisconnects`).
-          disconnectedAt: {
-            type: "date",
-            required: false,
-            input: false,
-            returned: false,
-          },
-        },
-      },
-    },
     endpoints: {
       /**
        * Makes `email` a guest: their user, unproven until a code signs

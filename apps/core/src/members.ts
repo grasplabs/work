@@ -104,11 +104,10 @@ import type { SessionCheck } from "./session-check.ts";
 // any demotion, ban or removal of its last admin who may act, whoever
 // writes it and however it races (migration 0319, answered as
 // `member.last_admin`: `keepingAnAdmin`), and Grasp's staff, who are never
-// members, never count as one. A role change is one conditional statement
-// here that also requires the admin making it still to be one; a removal
-// is checked against the admin's role as the call begins, as the
-// library's own permission checks are. Better Auth's member routes are
-// off (`routes.ts`).
+// members, never count as one. Every change of a membership or a role is
+// one conditional statement here, or one batch, that also requires the
+// admin making it still to be one. Better Auth's member routes are off
+// (`routes.ts`).
 
 /** Logs a refusal, IDs only, and hands back the error to throw. */
 const refusal = (by: Identity, error: CodedError): CodedError => {
@@ -231,7 +230,7 @@ export const membersOf = async (env: Pick<Env, "DB">): Promise<Member[]> => {
       email: users.email,
       role: members.role,
       joinedAt: members.createdAt,
-      // Suspended: banned by the directory (auth/grasp-system.ts).
+      // Suspended: banned by the directory (auth/bans.ts).
       suspendedAt: sql<number | null>`CASE
         WHEN ${users.banned} AND ${users.banReason} = 'directory'
         THEN ${users.bannedAt}
@@ -346,7 +345,8 @@ const heldAsAdmin = (userId: string): SQL => sql`EXISTS (
  * (every App for an admin, as one row however many Apps there are:
  * access-revocations.ts; otherwise the Apps they own or are shared with)
  * and the removal's audit event; then the ban and the end of every
- * session they have. Those hold only while the ban is this one's to make,
+ * session they have. Those hold only while the ban is this one's to make
+ * and the admin making it still is one, checked in the same statements,
  * so a batch that landed already records and revokes nothing again; the
  * database refuses it should it take the company's last admin (migration
  * 0319). Then their team memberships, pins, membership, sign-in code,
@@ -365,7 +365,8 @@ const recordRemoval = async (
     db,
     "removed",
     sql`SELECT ${userId}`,
-    new Date()
+    new Date(),
+    isActiveAdmin(env, by.userId)
   );
   const removing = banning(userId);
   const removed = removedSql(userId);
@@ -529,6 +530,11 @@ const removeMember = async (
     throw refusal(by, memberErrors.create("member.not_found"));
   }
   const kept = await recordRemoval(env, by, target, membership?.id);
+  // Someone else's removal of them may have landed first; otherwise the
+  // admin stopped being one since their session was checked.
+  if (!(await isRemoved(env, target))) {
+    throw refusal(by, roleErrors.create("role.forbidden"));
+  }
   identityChanged(env, [target]);
   await tellKept(env, kept);
   // What they typed into Apps' previews stays with each App's test data,

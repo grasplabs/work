@@ -90,24 +90,27 @@ export const users = sqliteTable(
     /**
      * Whether they are banned (Better Auth's admin plugin): no session is
      * made for them, and they may not act or be read as
-     * (membership-sql.ts `mayAct`). Written by `graspSystem` alone
-     * (auth/grasp-system.ts).
+     * (membership-sql.ts `mayAct`). Written by core alone, with the end
+     * of their sessions and its record (auth/bans.ts).
      */
     banned: integer({ mode: "boolean" }).notNull().default(false),
     /**
      * Why, while they are banned: `removed`, by an admin, for good; or
      * `directory`, by the directory's daily read, which alone lifts it
-     * (auth/grasp-system.ts `banReasons`).
+     * (auth/bans.ts `BanReason`).
      */
     banReason: text("ban_reason"),
     /** When the admin plugin lifts the ban by itself: never here (null). */
     banExpires: timestamp("ban_expires"),
-    /** When they were banned (`graspSystem`); null while they aren't. */
+    /**
+     * When they were banned (auth/bans.ts), core's own beside the admin
+     * plugin's; null while they aren't.
+     */
     bannedAt: timestamp("banned_at"),
     /**
      * When connect completed disconnecting the personal connections of
-     * someone removed; until then the clock retries it (members.ts
-     * `retryDisconnects`).
+     * someone removed, core's own; until then the clock retries it
+     * (members.ts `retryDisconnects`).
      */
     disconnectedAt: timestamp("disconnected_at"),
   },

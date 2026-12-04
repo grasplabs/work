@@ -1404,7 +1404,7 @@ export const removedPeople = async (
       userId: users.id,
       name: users.name,
       email: users.email,
-      // A removal always stamps when (auth/grasp-system.ts).
+      // A removal always stamps when (auth/bans.ts).
       removedAt: sql<number>`${users.bannedAt}`,
       requestedAt: personErasures.requestedAt,
       completedAt: personErasures.completedAt,

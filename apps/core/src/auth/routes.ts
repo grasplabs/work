@@ -18,8 +18,8 @@ import {
  * not found. Better Auth and its plugins bring many more (password sign-up,
  * registering SSO providers, creating organizations, invitations, the
  * admin plugin's user management, bans and impersonation), and an
- * allowlist keeps each one off until we choose it. Bans are made by
- * `graspSystem` alone, whose endpoints have no path (grasp-system.ts). Team changes go through
+ * allowlist keeps each one off until we choose it. Core writes a ban
+ * itself (bans.ts), with no route. Team changes go through
  * the organization plugin's own permission checks (`auth.ts`). Removing
  * members and changing roles go only through core's own API
  * (`members.ts`), which keeps the organization an admin: no route here

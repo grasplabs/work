@@ -22,7 +22,7 @@ const standingUser = alias(users, "standing_user");
 /**
  * That `userId` (an ID, or the column holding one) isn't banned, as a SQL
  * condition: neither removed by an admin nor suspended by the directory
- * (Better Auth's admin plugin's `banned`, auth/grasp-system.ts). A ban
+ * (Better Auth's admin plugin's `banned`, auth/bans.ts). A ban
  * outlives the membership a removal deletes, so nothing brings a removed
  * person back.
  */

@@ -7,8 +7,7 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { sessions, users } from "../db/core/schema.ts";
 
 // A ban is Better Auth's (its admin plugin's `banned`, `banReason` and
-// `banExpires` on the user, and when it began, `graspSystem`'s
-// `bannedAt`): the admin plugin refuses every new session of someone
+// `banExpires` on the user, and when it began, core's own `banned_at`): the admin plugin refuses every new session of someone
 // banned, before core's own sign-in runs (auth.ts). Its own ban, `banUser`,
 // needs a session of its global admin role, which nobody here holds, and
 // on D1 its two writes (the ban, then `deleteUserSessions`) are two
@@ -34,18 +33,22 @@ type UserId = string | SQLiteColumn | SQL;
 /**
  * The statements that ban for `reason`, at `at`, everyone `whom` (a SELECT
  * of user ids) names: a removal anyone not removed already, the directory
- * anyone not banned at all, so it never makes a removal liftable. Then
- * every session of theirs ends. `banning` is that condition, of a user id,
- * as SQL: for the statements that keep what the ban takes away, and its
- * event, which go before these in the same batch.
+ * anyone not banned at all, so it never makes a removal liftable; and
+ * only while `allowed` holds as it runs (an admin's removal: that they
+ * still are one). Then every session of theirs ends. `banning` is that
+ * condition, of a user id, as SQL: for the statements that keep what the
+ * ban takes away, and its event, which go before these in the same batch.
  */
 export const banStatements = (
   db: DrizzleD1Database,
   reason: BanReason,
   whom: SQL,
-  at: Date
+  at: Date,
+  allowed: SQL = sql`1`
 ) => {
-  const banning = (userId: UserId): SQL => sql`(${userId} IN (${whom})
+  const banning = (
+    userId: UserId
+  ): SQL => sql`(${allowed} AND ${userId} IN (${whom})
     AND EXISTS (
       SELECT 1 FROM ${users} AS ${target}
       WHERE ${target.id} = ${userId}

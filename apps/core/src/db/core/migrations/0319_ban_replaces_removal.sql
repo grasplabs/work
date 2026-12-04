@@ -2,14 +2,11 @@
 -- (its admin plugin's `banned`, `ban_reason`, `ban_expires` on `users`,
 -- and `impersonated_by` on `sessions`, which Grasp never sets), with when
 -- it began and, for a removal, when connect finished disconnecting
--- (auth/grasp-system.ts). `role` is the admin plugin's own, which Grasp
+-- (auth/bans.ts). `role` is the admin plugin's own, which Grasp
 -- reads nowhere.
 --
--- Applied twice, it fails loudly at its first statement (SQLite has no
--- ADD COLUMN IF NOT EXISTS): nothing is applied twice. Should an apply
--- ever stop part way, the statements after the last one that landed are
--- applied by hand; up to the last, `member_removals` is still there to
--- copy from.
+-- Wrangler applies this file and its `d1_migrations` row as one query,
+-- rolled back whole on an error: it lands entirely, or not at all.
 ALTER TABLE `sessions` ADD `impersonated_by` text;--> statement-breakpoint
 ALTER TABLE `users` ADD `role` text;--> statement-breakpoint
 ALTER TABLE `users` ADD `banned` integer DEFAULT false NOT NULL;--> statement-breakpoint
@@ -133,5 +130,4 @@ END;
 --> statement-breakpoint
 ALTER TABLE `members` DROP COLUMN `suspended_at`;--> statement-breakpoint
 ALTER TABLE `members` DROP COLUMN `suspended_by`;--> statement-breakpoint
--- Last, so everything it held is copied above before it goes.
 DROP TABLE `member_removals`;
