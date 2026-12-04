@@ -389,8 +389,9 @@ const DraftFiles = ({ app, revision }: { app: string; revision: number }) => {
 /**
  * The App's Code view: the files of the App's draft (`building`), as the
  * builders' preview shows it, which are its live version's while it
- * changes nothing (core's drafts.files); with none, as the team sees it,
- * its live version's. Nothing live and nothing written: no code yet.
+ * changes nothing, or the version it is over (core's drafts.files);
+ * with none, as the team sees it, its live version's. No version and
+ * nothing written: no code yet.
  */
 export const AppCode = ({
   app,
@@ -402,7 +403,10 @@ export const AppCode = ({
 }) => {
   const [file, setFile] = useState<string>();
   const current = app.currentVersion;
-  if (building !== undefined && (current !== null || hasChanges(building))) {
+  if (
+    building !== undefined &&
+    (building.base !== null || hasChanges(building))
+  ) {
     return (
       <div {...stylex.props(styles.fill)}>
         <DraftFiles app={app.id} revision={building.revision} />

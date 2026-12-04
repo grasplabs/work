@@ -10822,6 +10822,10 @@ msgid "Live, {named}"
 msgstr "En ligne, {named}"
 
 #: src/drafts/share-with-team.tsx
+msgid "Live, {named}; can't open"
+msgstr "En ligne, {named} ; ne s’ouvre pas"
+
+#: src/drafts/share-with-team.tsx
 msgid "Live, {named}; changes not live yet"
 msgstr "En ligne, {named} ; modifications pas encore en ligne"
 

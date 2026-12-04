@@ -10822,6 +10822,10 @@ msgid "Live, {named}"
 msgstr "En vivo, {named}"
 
 #: src/drafts/share-with-team.tsx
+msgid "Live, {named}; can't open"
+msgstr "En vivo, {named}; no se abre"
+
+#: src/drafts/share-with-team.tsx
 msgid "Live, {named}; changes not live yet"
 msgstr "En vivo, {named}; cambios aún no publicados"
 

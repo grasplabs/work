@@ -553,11 +553,14 @@ const StateLine = ({
   live,
   label,
   changing,
+  outdated = false,
 }: {
   live: number | null;
   /** The live version's label, where the page has it (an App's). */
   label: string | undefined;
   changing: boolean;
+  /** Whether the version live no longer opens after a Grasp update. */
+  outdated?: boolean;
 }) => {
   const { t } = useLingui();
   if (live === null) {
@@ -569,6 +572,13 @@ const StateLine = ({
   }
   const version = live;
   const named = label ?? t`Version ${version}`;
+  if (outdated) {
+    return (
+      <Badge dot variant="warning">
+        {t`Live, ${named}; can't open`}
+      </Badge>
+    );
+  }
   return (
     <Badge dot variant="success">
       {changing ? t`Live, ${named}; changes not live yet` : t`Live, ${named}`}
@@ -671,6 +681,7 @@ const PublishDialog = ({
           changing={publishable.changing}
           label={app?.liveLabel ?? undefined}
           live={live}
+          outdated={asIs && live !== null}
         />
       ),
     },

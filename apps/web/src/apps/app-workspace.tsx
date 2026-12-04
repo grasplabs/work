@@ -710,6 +710,7 @@ const PreviewArea = ({
   app,
   at,
   focused,
+  onFocused,
   startWhy,
   width,
   draft,
@@ -726,6 +727,8 @@ const PreviewArea = ({
   at: string | undefined;
   /** Whether keyboard focus comes to it as it shows (`PreviewCanvas`). */
   focused: boolean;
+  /** Told once keyboard focus came to it. */
+  onFocused: () => void;
   /** Why its frame starts (`PreviewStartReason`). */
   startWhy: PreviewStartReason;
   width: PreviewWidth;
@@ -760,8 +763,6 @@ const PreviewArea = ({
   // draft changes nothing: a version of workflows alone, which asks what
   // the App should do instead, until the draft's next write.
   const [pagelessAt, setPagelessAt] = useState<number>();
-  // Whether its frame has shown the App yet: no band comes over it after.
-  const [shows, setShows] = useState(false);
   const { name } = app;
   // The draft is read first: the preview follows its revisions. The
   // frame's own cover, already, so what the person sees doesn't change
@@ -810,7 +811,6 @@ const PreviewArea = ({
               reads={turnsEnded}
               revision={revision}
               running={running}
-              shows={shows}
               style={styles.strip}
             />
           }
@@ -829,6 +829,7 @@ const PreviewArea = ({
           app={app.id}
           at={at}
           focused={focused}
+          onFocused={onFocused}
           startWhy={startWhy}
           told={told}
           width={width}
@@ -852,7 +853,6 @@ const PreviewArea = ({
           }}
           onRunning={() => {
             setStartFailed(false);
-            setShows(true);
             onFrame("running", revision);
           }}
           onStatus={onStatus}
@@ -1158,18 +1158,25 @@ const useChangesLine = ({
  * Why the builders' preview starts as it mounts (`PreviewStartReason`):
  * opened, or started again by the person, with Reload (`reloads`) or a
  * reset of its test data (`resets`); and whether they came back to it
- * from what the team sees (`theirs` let go of), where keyboard focus
- * then goes, as the strip they left it from is gone.
+ * from what the team sees (`theirs` let go of) with the preview showing
+ * (`previewing`), where keyboard focus then goes once (`focusTaken`), as
+ * the strip they left it from is gone.
  */
 const usePreviewStarts = ({
   theirs,
   reloads,
   resets,
+  previewing,
 }: {
   theirs: boolean;
   reloads: number;
   resets: number;
-}): { startWhy: PreviewStartReason; cameBack: boolean } => {
+  previewing: boolean;
+}): {
+  startWhy: PreviewStartReason;
+  cameBack: boolean;
+  focusTaken: () => void;
+} => {
   const [seen, setSeen] = useState<{
     theirs: boolean;
     reloads: number;
@@ -1193,10 +1200,16 @@ const usePreviewStarts = ({
       reloads,
       resets,
       startWhy,
-      cameBack: seen.theirs && !theirs,
+      cameBack: seen.theirs && !theirs && previewing,
     });
   }
-  return { startWhy: seen.startWhy, cameBack: seen.cameBack };
+  return {
+    startWhy: seen.startWhy,
+    cameBack: seen.cameBack,
+    focusTaken: () => {
+      setSeen((before) => ({ ...before, cameBack: false }));
+    },
+  };
 };
 
 /**
@@ -1264,7 +1277,12 @@ const Building = ({
     theirs,
     draft
   );
-  const { startWhy, cameBack } = usePreviewStarts({ theirs, reloads, resets });
+  const { startWhy, cameBack, focusTaken } = usePreviewStarts({
+    theirs,
+    reloads,
+    resets,
+    previewing: settingUp || view === "preview",
+  });
   // What the preview's frame is doing besides showing the App, said in
   // the bar beside its controls.
   const [status, setStatus] = useState<FrameStatus>();
@@ -1324,6 +1342,7 @@ const Building = ({
               app={app}
               at={page}
               focused={cameBack}
+              onFocused={focusTaken}
               startWhy={startWhy}
               draft={previewed}
               told={told}

@@ -189,16 +189,15 @@ export const TestDataEmptied = ({
  * (`style`), never over the App, while every table of the test data is
  * empty. Read again at each revision of the draft and each time the test
  * data may have changed besides (`reads`), the last read kept meanwhile,
- * so it never blinks away at a write. Only a first read landing before
- * the preview shows (`shows`) lets it come: one landing later would push
- * the page down under the person's pointer.
+ * so it never blinks away at a write. It comes as its first read lands,
+ * once, even after the preview shows: a band that never shows would
+ * leave an empty App unexplained.
  */
 export const NoTestData = ({
   app,
   revision,
   reads,
   running,
-  shows,
   style,
 }: {
   app: string;
@@ -206,8 +205,6 @@ export const NoTestData = ({
   reads: number;
   /** Whether the chat's agent is at work: Add test data waits for it. */
   running: boolean;
-  /** Whether the preview shows already. */
-  shows: boolean;
   style?: LayoutStyle;
 }) => {
   const { t } = useLingui();
@@ -222,13 +219,7 @@ export const NoTestData = ({
     tables !== undefined &&
     tables.length > 0 &&
     tables.every(({ records }) => records === 0);
-  // Whether it may show at all, decided by the first read: before the
-  // preview shows, or never.
-  const [comes, setComes] = useState<boolean>();
-  if (comes === undefined && tables !== undefined) {
-    setComes(empty && !shows);
-  }
-  if (comes !== true || !empty) {
+  if (!empty) {
     return null;
   }
   return (

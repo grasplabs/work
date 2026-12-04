@@ -55,6 +55,7 @@ export const DraftPreview = ({
   onFix,
   onStatus,
   focused = false,
+  onFocused,
   startWhy = "opened",
 }: {
   app: string;
@@ -78,6 +79,8 @@ export const DraftPreview = ({
   onStatus?: (status?: FrameStatus) => void;
   /** Whether keyboard focus comes to it as it shows (`PreviewCanvas`). */
   focused?: boolean;
+  /** Told once keyboard focus came to it (`PreviewCanvas`). */
+  onFocused?: () => void;
   /** Why its frame starts (`PreviewStartReason`): what its start logs. */
   startWhy?: PreviewStartReason;
 }) => {
@@ -89,6 +92,7 @@ export const DraftPreview = ({
   return (
     <PreviewCanvas
       focused={focused}
+      {...(onFocused === undefined ? {} : { onFocused })}
       label={t`${name}, your version`}
       width={width ?? "desktop"}
     >

@@ -536,20 +536,28 @@ const opened = async (
     const loaded: unknown = useRouterState<AnyRouter>({
       select: ({ matches }) => matches.at(-1)?.loaderData,
     });
+    // At the App's own address, Draft or Live and the view as it says,
+    // as the app's route reads them, so its links move between them.
+    const searchStr = useRouterState<AnyRouter, string>({
+      select: ({ location }) => location.searchStr,
+    });
     if (!isApp(loaded)) {
       return null;
     }
+    const addressed = width !== undefined;
+    const search = new URLSearchParams(searchStr);
+    const live = search.get("env") === "live" ? "live" : "draft";
     return (
       <OpenedApp
         app={loaded}
         back={{ label: "Apps", to: "/apps" }}
-        env={env}
+        env={addressed ? live : env}
         handedOver={handedOver}
         identity={identity}
         pages
         section={undefined}
         shown={shown}
-        view="preview"
+        view={addressed && search.get("view") === "code" ? "code" : "preview"}
       />
     );
   };
@@ -564,7 +572,9 @@ const opened = async (
     routeTree: rootRoute.addChildren([shell.addChildren([page, elsewhere])]),
     history: createMemoryHistory({
       initialEntries: [
-        width === undefined ? "/" : `/apps/invoice-desk?width=${width}`,
+        width === undefined
+          ? "/"
+          : `/apps/invoice-desk?width=${width}${env === "live" ? "&env=live" : ""}`,
       ],
     }),
     context: { core },
@@ -953,6 +963,21 @@ const noTestDataBand = (): HTMLElement | undefined =>
       )
   );
 
+/** The builders' preview's region, by its name. */
+const yours = (): Element | null =>
+  document.querySelector('section[aria-label="Invoices, your version"]');
+
+/** The strip's way back from what the team sees to the builders' version. */
+const backLink = (): HTMLElement => {
+  const found = [...document.querySelectorAll<HTMLElement>("a")].find(
+    (each) => each.textContent.trim() === "Back to your version"
+  );
+  if (found === undefined) {
+    throw new Error("No way back to your version");
+  }
+  return found;
+};
+
 /** The line in the workspace's bar that says what the preview is doing. */
 const barStatus = (): Element | null =>
   document.querySelector('[data-slot="app-shell-header"] output');
@@ -1316,6 +1341,64 @@ describe(AppWorkspace, () => {
       nothingOnlyTheirs: { teams: false, previews: 1, offered: true },
       changes: { teams: false, previews: 1, offered: true },
       definitionOnly: { teams: false, previews: 1, offered: true },
+    });
+  });
+
+  it("brings keyboard focus to the builders' preview as they come back from what the team sees, once, and never to one hidden behind Code", async () => {
+    socketsTo(new PreviewingCore(undefined, deskOfVersion1));
+    const { router } = await opened(
+      fakeApps().apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "live",
+      undefined,
+      "desktop"
+    );
+    await settled();
+    await press(backLink());
+    await settled();
+    const cameBack = document.activeElement === yours();
+    // Focus elsewhere, then the preview starts afresh: it takes none.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement) {
+      focused.blur();
+    }
+    await press(button("Reload"));
+    await settled();
+    const reloaded = document.activeElement === yours();
+    // Back from what the team sees while Code shows: nothing hidden
+    // takes focus, then or as the preview shows again.
+    await act(async () => {
+      router.history.push(
+        "/apps/invoice-desk?env=live&view=code&width=desktop"
+      );
+      await Promise.resolve();
+    });
+    await settled();
+    await press(backLink());
+    await settled();
+    const behindCode = document.activeElement === yours();
+    await act(async () => {
+      router.history.push("/apps/invoice-desk?width=desktop");
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      cameBack,
+      reloaded,
+      behindCode,
+      shownAgain: document.activeElement === yours(),
+    }).toStrictEqual({
+      cameBack: true,
+      reloaded: false,
+      behindCode: false,
+      shownAgain: false,
     });
   });
 
@@ -1957,6 +2040,68 @@ describe(AppWorkspace, () => {
     expect({ band: before !== undefined, shown }).toStrictEqual({
       band: true,
       shown: [true, true, true, true],
+    });
+  });
+
+  it("says a new App built in its chat has no test data yet, once Grasp's setting up gives way to its first version", async () => {
+    const core = new PreviewingCore(undefined, deskOfVersion1);
+    socketsTo(core);
+    let send: ((update: ChatUpdate) => void) | undefined;
+    const turn = { messages: [], partial: null, stopped: null, cutOff: false };
+    await opened(
+      fakeApps({ currentVersion: null, testRecords: 0 }).apps,
+      builder,
+      "chat-new-app",
+      async (_chat, _after, received) => {
+        send = received;
+        received({ ...turn, running: true, worked: wrote(1) });
+        return await Promise.resolve(watching());
+      }
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    // Its first version runs, under Grasp's setting up, which gives way.
+    await startFrame();
+    await settled();
+    await act(async () => {
+      send?.({ ...turn, running: false, worked: wrote(2) });
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect(noTestDataBand()?.dataset.appearance).toBe("banner");
+  });
+
+  it("says there is no test data once the notice that a change emptied it is closed, never both at once", async () => {
+    socketsTo(new PreviewingCore(undefined, deskOfVersion1));
+    await opened(
+      fakeApps({
+        emptied: { id: "emptied-2", tables: ["invoices"] },
+        testRecords: 0,
+      }).apps
+    );
+    await settled();
+    const whileEmptied = {
+      emptied: says("Test data emptied"),
+      none: noTestDataBand() !== undefined,
+    };
+    await press(
+      document.querySelector<HTMLElement>("[data-slot=alert-close] button") ??
+        document.body
+    );
+    await settled();
+
+    expect({
+      whileEmptied,
+      closed: {
+        emptied: says("Test data emptied"),
+        none: noTestDataBand() !== undefined,
+      },
+    }).toStrictEqual({
+      whileEmptied: { emptied: true, none: false },
+      closed: { emptied: false, none: true },
     });
   });
 

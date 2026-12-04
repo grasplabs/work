@@ -134,11 +134,14 @@ export const PreviewCanvas = ({
   label,
   busy = false,
   focused = false,
+  onFocused,
   children,
 }: {
   width: PreviewWidth;
   /** Whether keyboard focus comes to it as it shows: the person came back to it. */
   focused?: boolean;
+  /** Told once keyboard focus came to it, so it comes once. */
+  onFocused?: () => void;
   /** Its name, said to a screen reader. */
   label?: string;
   /** Whether it is on its way still, as a screen reader is told. */
@@ -147,9 +150,14 @@ export const PreviewCanvas = ({
 }) => {
   const outlined = width !== "desktop";
   const section = useRef<HTMLElement>(null);
+  const focusedTo = useRef(onFocused);
+  useEffect(() => {
+    focusedTo.current = onFocused;
+  }, [onFocused]);
   useEffect(() => {
     if (focused) {
       section.current?.focus({ preventScroll: true });
+      focusedTo.current?.();
     }
   }, [focused]);
   return (
@@ -158,7 +166,8 @@ export const PreviewCanvas = ({
         aria-busy={busy || undefined}
         aria-label={label}
         ref={section}
-        {...(focused ? { tabIndex: -1 } : {})}
+        // Focusable by the page alone (`focused`), never in the Tab order.
+        tabIndex={-1}
         {...stylex.props(
           styles.device,
           outlined && styles.outlined,
