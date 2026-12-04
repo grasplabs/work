@@ -14,6 +14,7 @@ import {
 } from "@grasp-os/ui/components/trace";
 import type { TraceLineStatus } from "@grasp-os/ui/components/trace";
 import {
+  BrainIcon,
   CircleMinusIcon,
   Icon,
   MessageCircleIcon,
@@ -256,6 +257,12 @@ export const AnswerSteps = ({
               <AgentIndicator />
             </TraceIcon>
           ) : null}
+          {/* Done, the brain's mark, as Damsko's Reasoning draws "Thought for…". */}
+          {working ? null : (
+            <TraceIcon>
+              <Icon icon={BrainIcon} />
+            </TraceIcon>
+          )}
           <TraceTitle>
             {working ? (
               <Shimmer>{current?.active ?? workingLabel}</Shimmer>
