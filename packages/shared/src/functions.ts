@@ -315,26 +315,6 @@ export const isPlatformCode = (code: unknown): code is string => {
   );
 };
 
-// What `readJsonValue` uses of the language's built-ins, taken as this
-// module loads. In an App's isolate it loads with the call runtime, before
-// any App module (core's release-runner.ts), so App code that replaces one
-// of these later doesn't change how its answers are read.
-const { isArray } = Array;
-const { defineProperty, entries: entriesOf, hasOwn } = Object;
-const { getPrototypeOf } = Reflect;
-const { isFinite } = Number;
-const objectPrototype = Object.prototype;
-
-/** `item` as the element at `index` of `items`, whatever a prototype sets. */
-const placed = (items: Json[], index: number, item: Json): void => {
-  defineProperty(items, index, {
-    configurable: true,
-    enumerable: true,
-    writable: true,
-    value: item,
-  });
-};
-
 /**
  * `jsonOf`'s reading, to `maxDepth`. The call runtime that core adds to an
  * App's isolate is built with it (the runtime's call-runtime.ts), so the
@@ -356,40 +336,36 @@ export const readJsonValue = (
     return value;
   }
   if (typeof value === "number") {
-    return isFinite(value) ? value : undefined;
+    return Number.isFinite(value) ? value : undefined;
   }
   if (typeof value !== "object") {
     return undefined;
   }
-  if (isArray(value)) {
+  if (Array.isArray(value)) {
     const items: Json[] = [];
     for (let index = 0; index < value.length; index += 1) {
-      if (!hasOwn(value, index)) {
+      if (!Object.hasOwn(value, index)) {
         return undefined;
       }
       const item = readJsonValue(value[index], depth + 1, maxDepth);
       if (item === undefined) {
         return undefined;
       }
-      placed(items, index, item);
+      items.push(item);
     }
     return items;
   }
-  const prototype: unknown = getPrototypeOf(value);
-  if (prototype !== objectPrototype && prototype !== null) {
+  const prototype: unknown = Reflect.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
     return undefined;
   }
   const copy: Record<string, Json> = {};
-  const pairs = entriesOf(value);
-  // oxlint-disable-next-line typescript/prefer-for-of -- by index, never iterated or destructured: that would call what the array's prototype holds now
-  for (let index = 0; index < pairs.length; index += 1) {
-    const pair = pairs[index];
-    const key = pair?.[0];
-    const item = readJsonValue(pair?.[1], depth + 1, maxDepth);
-    if (key === undefined || item === undefined || key === "__proto__") {
+  for (const [key, entry] of Object.entries(value)) {
+    const item = readJsonValue(entry, depth + 1, maxDepth);
+    if (item === undefined || key === "__proto__") {
       return undefined;
     }
-    defineProperty(copy, key, { enumerable: true, value: item });
+    Object.defineProperty(copy, key, { enumerable: true, value: item });
   }
   return copy;
 };

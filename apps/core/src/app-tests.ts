@@ -62,6 +62,7 @@ import type {
   SnapshotCallback,
 } from "./query-subscriptions.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
+import type { IsolateKind } from "./release-runner.ts";
 import {
   capability,
   noPlaceOf,
@@ -706,6 +707,12 @@ const suiteDeadline = ({
 interface SessionContext {
   readonly env: Env;
   readonly release: Release;
+  /**
+   * The isolate its functions run in: one of this suite's run alone, so no
+   * run finds what an earlier one, of an earlier publish too, left in the
+   * App's module state (release-runner.ts `IsolateKind`).
+   */
+  readonly isolate: IsolateKind;
   /** The stable IDs its version's definition gives its schema. */
   readonly ids: SchemaIds;
   /** How long discarding a session's store may take (`TestLimits`). */
@@ -825,6 +832,7 @@ const answerOf = (request: unknown): unknown => {
 class FixtureSession extends TestTarget {
   readonly #env: Env;
   readonly #release: Release;
+  readonly #isolate: IsolateKind;
   readonly #ids: SchemaIds;
   readonly #cleanupMs: number;
   readonly #parent: () => string | undefined;
@@ -880,6 +888,7 @@ class FixtureSession extends TestTarget {
     super();
     this.#env = context.env;
     this.#release = context.release;
+    this.#isolate = context.isolate;
     this.#ids = context.ids;
     this.#cleanupMs = context.cleanupMs;
     this.#parent = context.parent;
@@ -1047,7 +1056,7 @@ class FixtureSession extends TestTarget {
         // On-prem, in the suite's session's process: a child of it.
         const parentSession = this.#parent();
         const result = await hostFunctionCall(
-          hostedRelease(this.#env, this.#release, "tests"),
+          hostedRelease(this.#env, this.#release, this.#isolate),
           invocation,
           { path, kind: call.reference.kind },
           call.args,
@@ -1657,6 +1666,7 @@ export const fixtureHostFor = (
   new FixtureHost({
     env,
     release,
+    isolate: `tests:${crypto.randomUUID()}`,
     ids,
     cleanupMs,
     testMs,

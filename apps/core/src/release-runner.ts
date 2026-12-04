@@ -1,6 +1,5 @@
 import {
   appModuleName,
-  callRuntimeSource,
   compilerVersion,
   kitModuleName,
   serverRunner,
@@ -37,6 +36,7 @@ import { z } from "zod";
 import { callTimeoutMs } from "./app-call-timeout.ts";
 import type { Release } from "./app-releases.ts";
 import { inOrder } from "./build-cache.ts";
+import { callMain, callModule, callModules } from "./call-modules.ts";
 import type { CallTree, RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores.ts";
 import { sdkReleaseManifests } from "./db/core/schema.ts";
@@ -56,7 +56,8 @@ import { sessionHost } from "./sandboxed.ts";
 // server code (its modules and the SDK sealed with them, whatever its
 // pages), which the Loader keeps under that name and that code's hash.
 // The kind is what the code runs for: the live release, a draft's preview
-// (the agent's own calls of the draft too) or the App's tests. The
+// (the agent's own calls of the draft too) or one run of a suite of the
+// App's tests, each run an isolate of its own. The
 // isolate imports the code once, as any server does, and every call of
 // that kind shares it, whoever makes it, one after another and at once.
 // Cloudflare bills each Dynamic Worker it starts unnamed, and each name a
@@ -90,12 +91,27 @@ import { sessionHost } from "./sandboxed.ts";
 //   host (`function.ended`, function-channel.ts). Used from another call
 //   while its own still runs, only workerd stops it: its binding of a
 //   request's I/O to that request refuses the use.
-// - App code changes a built-in that core's own code in the isolate then
-//   calls: the run module, its call module and the call runtime take what
-//   they use of the built-ins as they load, before any App module does
-//   (`callMain`), so what App code replaces later doesn't change how a
-//   call's answer or failure is read and handed back. Not a boundary: what
-//   crosses back is checked again by core (below).
+// - A package replaces `JSON.stringify` by accident: core's modules in the
+//   isolate take it before any App module loads (call-modules.ts), so how
+//   every answer is read doesn't change. App code that tampers on purpose
+//   can forge only its own answers, which core checks again (below).
+// - A person's text plants a value on `Object.prototype` or
+//   `Array.prototype` through a careless deep merge in App code: after
+//   each call the run module puts back every string-keyed property there
+//   that holds no function, as the App's modules left it once loaded (the
+//   call runtime's `keepPrototypes`), so it lasts until its call ends,
+//   never to the next caller's. A call running alongside may see it
+//   meanwhile: checks the App makes itself can be fooled so, never core's
+//   (who calls, row rules), and it runs no code and reaches no other App.
+//   The run module reads an error's `code` and `details` only where they
+//   are its own, so none rides on a platform error. On-prem, a call's own
+//   process, it lasts no longer than its call either. The guide says never
+//   to deep-merge parsed or outside data.
+// - An App module fails as it loads in the live isolate: the Loader would
+//   keep that start's failure under its name for every call. The isolate
+//   its registration is read in as it is sealed loads the same call
+//   runtime first (call-modules.ts), so what fails here fails there, and
+//   the App is refused before it is ever made live.
 // - One call's time, randomness or console reaches another's: each call
 //   gets its own through the async context it runs in (the runtime's
 //   call-runtime.ts, `nodejs_als`), which core's modules put in place
@@ -149,26 +165,6 @@ import { sessionHost } from "./sandboxed.ts";
 /** The module that runs one function in its isolate. */
 const runModule = "grasp-function.js";
 
-/** The call runtime, as the release's compiler built it (`callRuntimeSource`). */
-const callRuntimeModule = "grasp-call-runtime.js";
-
-/**
- * The run module's first import, so it loads before any App module does:
- * each call's own clock, randomness and console put in place (the
- * runtime's call-runtime.ts, its reading of an answer with it), and the
- * built-ins the run module uses, taken while no App code has changed them.
- */
-const callModule = "grasp-call.js";
-
-const callMain = `import { installCallRuntime, jsonAnswer } from ${JSON.stringify(callRuntimeModule)};
-
-export const runCall = installCallRuntime();
-export { jsonAnswer };
-export const PlatformError = Error;
-export const stringify = JSON.stringify;
-export const slice = Function.prototype.call.bind(String.prototype.slice);
-`;
-
 /** The longest answer, in characters, an isolate hands back as text. */
 const answerMaxLength = functionResultMaxBytes;
 
@@ -179,22 +175,37 @@ const answerMaxLength = functionResultMaxBytes;
  * with what the call wrote. Everything in the isolate is untrusted, this
  * module too: core checks all of it again.
  */
-const runMain = `import { runCall, jsonAnswer, PlatformError, stringify, slice } from ${JSON.stringify(callModule)};
+const runMain = `import { runCall, jsonAnswer, keepPrototypes, stringify } from ${JSON.stringify(callModule)};
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { runFunction } from ${JSON.stringify(kitModuleName(serverRunner))};
 import registered from ${JSON.stringify(appModuleName(serverEntryPath))};
+
+// Taken once the App's modules have loaded (this module's imports), so
+// what they add to the prototypes as they load stays; what a call plants
+// there of parsed data is gone once it ends (the call runtime's
+// \`keepPrototypes\`).
+const restorePrototypes = keepPrototypes();
+
+// An error's \`code\` or \`details\`, only where it is its own: never what
+// App code planted on \`Object.prototype\`, which every object would show.
+const own = (error, key) =>
+  typeof error === "object" && error !== null && Object.hasOwn(error, key)
+    ? error[key]
+    : undefined;
 
 const rebuilt = (settled) => {
   if (settled.ok) {
     return settled.value;
   }
-  const error = new PlatformError(settled.error.message);
+  const error = new Error(settled.error.message);
   error.name = settled.error.name;
-  if (settled.error.code !== undefined) {
-    error.code = settled.error.code;
+  const code = own(settled.error, "code");
+  if (code !== undefined) {
+    error.code = code;
   }
-  if (settled.error.details !== undefined) {
-    error.details = settled.error.details;
+  const details = own(settled.error, "details");
+  if (details !== undefined) {
+    error.details = details;
   }
   throw error;
 };
@@ -209,17 +220,19 @@ const channelOf = (remote) => ({
 });
 
 const bounded = (value, max) =>
-  typeof value === "string" ? slice(value, 0, max) : undefined;
+  typeof value === "string" ? value.slice(0, max) : undefined;
 
 const failed = (error) => {
   try {
-    const details = error?.details === undefined ? undefined : stringify(error.details);
+    const code = own(error, "code");
+    const given = own(error, "details");
+    const details = given === undefined ? undefined : stringify(given);
     return {
       ok: false,
       error: {
         name: bounded(error?.name, 100) ?? "Error",
         message: bounded(error?.message, ${appErrorMessageMaxLength + 1}) ?? "",
-        ...(typeof error?.code === "string" ? { code: slice(error.code, 0, 200) } : {}),
+        ...(typeof code === "string" ? { code: code.slice(0, 200) } : {}),
         ...(typeof details === "string" && details.length <= ${appErrorDetailsMaxBytes}
           ? { details }
           : details === undefined ? {} : { details: "null", detailsTooLarge: true }),
@@ -264,6 +277,12 @@ export class Run extends WorkerEntrypoint {
       return { ...answer, lines };
     } catch (error) {
       return { ...failed(error), lines: [] };
+    } finally {
+      try {
+        restorePrototypes();
+      } catch {
+        // The call's answer stands.
+      }
     }
   }
 }
@@ -565,9 +584,11 @@ let runModulesDigest: string | undefined;
 /**
  * What an App's server code runs for, which its isolate is named by, so
  * no two share module state or globals: the live release, a draft's
- * preview (the agent's own calls of it too), or the App's tests.
+ * preview (the agent's own calls of it too), or one run of a suite of the
+ * App's tests, by its random ID (app-tests.ts), so no run depends on what
+ * an earlier one left.
  */
-export type IsolateKind = "live" | "preview" | "tests";
+export type IsolateKind = "live" | "preview" | `tests:${string}`;
 
 /**
  * The deployment an isolate's name starts with: on Cloudflare, the client
@@ -689,16 +710,15 @@ export const releaseRunner =
     logs?: (path: string, lines: ServerLog[]) => Promise<void>
   ): Runner =>
   async (path, args, channel, signal, call, start) => {
-    // Read before the Loader is asked: what it reads to start the isolate
-    // is in memory, so can't fail there, where the Loader would keep the
-    // failure under the isolate's name for every later call. A failed read
-    // fails this call alone. The platform's modules last: no App module
-    // takes one's name.
+    // Read before the Loader is asked, where the Loader would keep a
+    // failure under the isolate's name for every later call: a failed read
+    // fails this call alone. The App's modules can still fail as they load,
+    // which sealing refuses (call-modules.ts). The platform's modules
+    // last: no App module takes one's name.
     const modules: Record<string, string> = {
       ...release.modules,
       ...release.sdk,
-      [callRuntimeModule]: await callRuntimeSource(env.ASSETS),
-      [callModule]: callMain,
+      ...(await callModules(env.ASSETS)),
       [runModule]: runMain,
     };
     const isolateChannel = new IsolateChannel(channel);

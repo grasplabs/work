@@ -41,10 +41,9 @@ import type { Fixed, MutationStart } from "./mutation-runtime.ts";
 // `AsyncLocalStorage.prototype` later changes nothing here.
 //
 // It also reads what App code answers, as the host reads a value
-// (`jsonAnswer`), with the built-ins this module took as it loaded, before
-// any App module: App code that replaces `JSON.stringify` or what the
-// reading uses (`readJsonValue`) in one call doesn't change how another
-// call's answer is read.
+// (`jsonAnswer`), with `JSON.stringify` as it was when this module loaded,
+// before any App module: a package that replaces it by accident doesn't
+// change how the App's answers are read.
 
 /** `JSON.stringify`, as this module loads: before any App module. */
 const { stringify } = JSON;
@@ -58,6 +57,58 @@ const { stringify } = JSON;
 export const jsonAnswer = (value: unknown): string | undefined => {
   const json = readJsonValue(value, 1, valueDepth);
   return json === undefined ? undefined : stringify(json);
+};
+
+const { defineProperty, getOwnPropertyDescriptor, getOwnPropertyNames } =
+  Object;
+
+/**
+ * The prototypes a careless deep merge of parsed text writes to: through
+ * `__proto__` or `constructor.prototype` of a plain object, or of an array
+ * at the merged path.
+ */
+const mergedInto = [Object.prototype, Array.prototype];
+
+/**
+ * Takes the prototypes' own properties as they are now, once the App's
+ * modules have loaded (what a package adds as it loads stays), and answers
+ * what puts back, after each call, every string-keyed property holding a
+ * value that isn't a function: removed if the call added it, as it was if
+ * the call changed it. That is all parsed text can write there, so a value
+ * a person's text planted through a careless merge lasts until its call
+ * ends, never to the next caller's; a call running alongside may see it
+ * meanwhile. Functions, accessors and symbols stay as a call left them, as
+ * a package may patch a method on first use.
+ */
+export const keepPrototypes = (): (() => void) => {
+  const kept = mergedInto.map((prototype) => ({
+    prototype,
+    before: new Map(
+      getOwnPropertyNames(prototype).map((key) => [
+        key,
+        getOwnPropertyDescriptor(prototype, key),
+      ])
+    ),
+  }));
+  return () => {
+    for (const { prototype, before } of kept) {
+      for (const key of getOwnPropertyNames(prototype)) {
+        const now = getOwnPropertyDescriptor(prototype, key);
+        const was = before.get(key);
+        if (
+          now !== undefined &&
+          "value" in now &&
+          typeof now.value !== "function"
+        ) {
+          if (was === undefined) {
+            Reflect.deleteProperty(prototype, key);
+          } else if (!Object.is(now.value, was.value)) {
+            defineProperty(prototype, key, was);
+          }
+        }
+      }
+    }
+  };
 };
 
 /** A line one call wrote with `console`, as the isolate hands it back. */

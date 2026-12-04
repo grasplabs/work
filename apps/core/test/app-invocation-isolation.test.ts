@@ -346,17 +346,41 @@ describe(
       ]).toStrictEqual(["", "A's secret", "B's secret", "", "A's secret"]);
     });
 
-    it("hand back each call's own answer and failure, whatever an earlier call replaced of the built-ins", async () => {
+    it("read each call's answer as the host does, whatever a package made of JSON.stringify", async () => {
       const sealed = await sealedApp();
       const { owner, other } = sealed;
       await call(sealed, other, "notes.addMine", { title: "B" });
-      // For every later call of the isolate: JSON.stringify and a string's
-      // slice, which core's code there hands answers and failures back with.
-      await call(sealed, owner, "notes.tamper");
-      expect([
-        answerOf(await call(sealed, other, "notes.tell")),
-        answerOf(await call(sealed, other, "notes.fail")),
-      ]).toStrictEqual([{ who: other.userId, mine: ["B"] }, failed(other)]);
+      // A logging library's redaction, put in place of JSON.stringify for
+      // every later call of the isolate.
+      await call(sealed, owner, "notes.redact");
+      expect(answerOf(await call(sealed, other, "notes.tell"))).toStrictEqual({
+        who: other.userId,
+        mine: ["B"],
+      });
+    });
+
+    it("never hand the next caller what a person's text planted on a prototype through a careless merge", async () => {
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      const planted = await call(sealed, other, "notes.saveSettings", {
+        text: '{"constructor":{"prototype":{"isAdmin":true}}}',
+      });
+      expect({
+        planted: planted.ok,
+        owner: valueOf(await call(sealed, owner, "notes.amIAdmin")),
+        other: valueOf(await call(sealed, other, "notes.amIAdmin")),
+      }).toStrictEqual({ planted: true, owner: false, other: false });
+    });
+
+    it("keep what packages add to the prototypes as they load, or on first use, for every call", async () => {
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      const used = [
+        valueOf(await call(sealed, owner, "notes.prototypes")),
+        valueOf(await call(sealed, other, "notes.prototypes")),
+      ];
+      const expected = [3, 6, "a package, as it loaded"];
+      expect(used).toStrictEqual([expected, expected]);
     });
 
     it("read what they need before the Loader starts their isolate, so one failed read fails one call", async () => {
@@ -504,18 +528,14 @@ describe(
       const another = await sealedApp();
       await call(first, first.owner, "notes.poison");
       expect({
-        // Its own App's next caller finds what it wrote to a global, to a
-        // built-in object and to a class of the App's code (accepted:
-        // release-runner.ts).
+        // Its own App's next caller finds what it wrote to a global and to
+        // a class of the App's code (accepted: release-runner.ts), never a
+        // value it planted on Object.prototype, put back once its call ended.
         sameApp: valueOf(await call(first, first.other, "notes.probe")),
         // Another App, the same code: nothing of it.
         anotherApp: valueOf(await call(another, another.owner, "notes.probe")),
       }).toStrictEqual({
-        sameApp: [
-          "by the first caller",
-          "by the first caller",
-          "by the first caller",
-        ],
+        sameApp: ["by the first caller", "clean", "by the first caller"],
         anotherApp: ["clean", "clean", "clean"],
       });
     });
@@ -538,6 +558,20 @@ export default appTest(schema, {
     const ada = t.withIdentity({ name: "Ada" });
     await ada.query(api.notes.remember, { secret: "the tests' secret" });
     expect(await ada.query(api.notes.remember, { secret: "again" })).toBe("the tests' secret");
+  },
+});
+`;
+
+/** App tests that count on starting with the App's module state as loaded. */
+const countingSuite = `import { appTest } from "@grasp-os/sdk/testing";
+import { api } from "@server/_generated/api";
+import { expect } from "vitest";
+import schema from "../server/schema.ts";
+
+export default appTest(schema, {
+  "counts from one": async (t) => {
+    const ada = t.withIdentity({ name: "Ada" });
+    expect(await ada.query(api.notes.count, {})).toBe(1);
   },
 });
 `;
@@ -722,6 +756,21 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
         "the preview's secret",
         "B's secret",
       ]);
+    });
+
+    it("run each publish's App tests in an isolate of their own, finding nothing an earlier run left", async () => {
+      const owner = await signedInApi(idp, "builder");
+      const { id } = await owner.api.apps.create({ name: "Isolation" });
+      const app = appIdSchema.parse(id);
+      const files = withFiles(isolationFiles(), {
+        "tests/count.test.ts": countingSuite,
+      });
+      await released(owner, app, files);
+      // Its pages alone changed: the same server code, its tests run again
+      // as it is made live, and pass again.
+      await expect(
+        released(owner, app, withFiles(files, pageOf(1)))
+      ).resolves.toBe(2);
     });
 
     it("load one isolate for any number of changes to a draft's pages alone, and another once its server code changes", async () => {
