@@ -1,5 +1,3 @@
-import type { ConnectorEventType } from "@grasp-os/shared/connect";
-import { connectorEventActions } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import type {
   TriggerKind,
@@ -13,28 +11,6 @@ import { msg, select } from "@lingui/core/macro";
 // What starts a trigger's runs, in words: one wording for the workflow's
 // Triggers tab and for an admin deciding what a trigger asked for
 // (activity/pending.tsx), from what the trigger is (`TriggerSummary`).
-
-/**
- * Connect's own event types, which the trigger picker lists until it lists
- * a connection's events (`ConnectApi.connectionEvents`): GRA-2400 makes
- * that change and removes `connectorEventActions`.
- */
-export const eventTypes = Object.keys(connectorEventActions).filter(
-  (type): type is ConnectorEventType =>
-    Object.hasOwn(connectorEventActions, type)
-);
-
-/** `value` as a connector event type, if it is one. */
-export const eventTypeOf = (value: unknown): ConnectorEventType | undefined =>
-  eventTypes.find((type) => type === value);
-
-/** Each event type, in words. */
-export const eventLabels = {
-  "m365.mail.received": msg`New mail in Microsoft 365`,
-  "m365.file.created": msg`A new file in Microsoft 365`,
-  "google.mail.received": msg`New mail in Google`,
-  "google.file.created": msg`A new file in Google Drive`,
-} as const satisfies Record<ConnectorEventType, MessageDescriptor>;
 
 /** Each kind of trigger, in words. */
 export const kindLabels = {
@@ -127,9 +103,11 @@ export const triggerDescription = (
     return i18n._(msg`On the schedule ${cron}, in ${zone}`);
   }
   if (kind === "connector") {
-    const type = eventTypeOf(summary.event);
     const { where, account, person } = placeValues(connection);
-    if (type === undefined) {
+    // What its connector says happened, in the connector's own words
+    // (English), as the trigger kept it when it was made.
+    const event = summary.eventDescription;
+    if (event === null) {
       return i18n._(
         msg`When ${select(where, {
           named: account,
@@ -140,7 +118,6 @@ export const triggerDescription = (
         })} reports an event`
       );
     }
-    const event = i18n._(eventLabels[type]);
     return i18n._(
       msg`${event}, at ${select(where, {
         named: account,
