@@ -393,8 +393,9 @@ const answerCaptured = async (
   }
   // A block of JSON alone first, by its values (each other block stays as
   // it is, so `Bearer` at the end of one still names a token in the
-  // next); then over exactly the text kept, as a credential's name in one
-  // block and its value in the next are one credential.
+  // next, but for one nested too deep to read, redacted whole); then over
+  // exactly the text kept, as a credential's name in one block and its
+  // value in the next are one credential.
   const text = redact(texts.map((each) => redactJson(each)).join("\n\n"));
   let ended: Ended;
   try {

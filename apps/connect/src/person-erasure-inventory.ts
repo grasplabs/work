@@ -2,7 +2,9 @@
 // does to each place (GRA-903, GRA-1189): every table, classified as core's
 // own inventory classifies core's (core's person-erasure-inventory.ts),
 // whether a column's name suggests a person (@grasp-os/shared/person-
-// columns) or not. A test fails when a table is added that isn't listed.
+// columns) or not. A test fails when a table is added that isn't listed,
+// in connect's database or in a Durable Object's schema under src/db/
+// (its tables as `<folder>.<table>`, the folder's dashes as underscores).
 
 /** What erasing a person does to a table of connect's. */
 export type ErasureClass =
@@ -18,7 +20,17 @@ export type ErasureClass =
 /** A table that holds no person at all. */
 export const noPerson = { none: "holds no person" } as const;
 
-/** Every table of connect's database. */
+/**
+ * A sync source's index (sync-index.ts), one object per connection, feed
+ * and place: it will hold ids and hashes of the records a source holds, and
+ * the vendor's cursors, of a person's personal connection too. Empty today,
+ * as nothing writes an index yet.
+ */
+const syncIndexUnwritten = {
+  none: "nothing writes an index yet; once connect's sync does, a person's erasure must erase() each source's index and this becomes erased: connect",
+} as const;
+
+/** Every table of connect's database, and of its objects' schemas. */
 export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Their personal connections are emptied (accounts, addresses, and the
   // groups their accounts are in: reader-groups.ts), and everything read
@@ -80,6 +92,14 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   audit_outbox: { kept: "audit events on their way to the log (D2)" },
   audit_outbox_rejected: { kept: "audit events the log refused (D2)" },
+  // A sync source's index (sync-index.ts): see `syncIndexUnwritten`.
+  "sync_index.records": syncIndexUnwritten,
+  "sync_index.checkpoints": syncIndexUnwritten,
+  "sync_index.staged": syncIndexUnwritten,
+  "sync_index.staged_records": syncIndexUnwritten,
+  "sync_index.tombstones": syncIndexUnwritten,
+  // Counters and random page IDs.
+  "sync_index.state": noPerson,
 };
 
 /**

@@ -69,6 +69,37 @@ describe("Settings › AI and spend › Spend", () => {
     }).toStrictEqual({ total: true, said: true });
   });
 
+  it("draws no chart and no breakdown while the month's spend is under a cent", () => {
+    const text = shown(
+      {
+        state: "ready",
+        data: {
+          ...quietMonth,
+          total: 0.0004,
+          days: [{ date: "2026-11-01", amount: 0.0004 }],
+          chat: 0.0004,
+        },
+      },
+      {
+        state: "ready",
+        data: {
+          models: [],
+          month: "2026-11",
+          bindings: { listed: [], more: false },
+        },
+      }
+    );
+
+    expect({
+      total: text.includes("$0.00"),
+      chart:
+        document.querySelector(
+          '[aria-label="Spend so far this month, day by day"]'
+        ) !== null,
+      breakdown: text.includes("Chat"),
+    }).toStrictEqual({ total: true, chart: false, breakdown: false });
+  });
+
   it("says nothing of it once the Apps' spend was read", () => {
     const text = shown(
       { state: "ready", data: quietMonth },

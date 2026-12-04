@@ -2252,8 +2252,15 @@
     {
       "idx": 321,
       "version": "6",
-      "when": 1796419732289,
-      "tag": "0321_outside_event_origins",
+      "when": 1796412718481,
+      "tag": "0321_email_trigger_labels",
+      "breakpoints": true
+    },
+    {
+      "idx": 322,
+      "version": "6",
+      "when": 1796425937011,
+      "tag": "0322_outside_event_origins",
       "breakpoints": true
     }
   ]

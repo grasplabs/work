@@ -70,7 +70,7 @@ const healthTimeoutMs = 5000;
 /**
  * How core names each Worker's version in a namespace: its own at its
  * health (`answeringVersion`), its connect's, as connect names it over
- * its binding (through the connect gateway), to the admin's signed request
+ * its binding (through the gateway), to the admin's signed request
  * alone (`connectVersionOf`). Drift reads no other Worker there.
  */
 const namespaceReads: Readonly<
@@ -108,7 +108,7 @@ export const coreOriginOf = async (
  * - A lying version. The version is Cloudflare's version metadata of the
  *   isolate answering, which neither the client's people nor App code can
  *   set: App code runs sandboxed, with no route of core's. Connect's comes
- *   to core over its binding, which in a namespace is the connect gateway
+ *   to core over its binding, which in a namespace is the gateway
  *   bound by the admin to this client's connect alone (GRA-1217); the
  *   gateway takes no script name from a caller. Core names connect's
  *   version only to the admin's signed request (the probe's model, with a

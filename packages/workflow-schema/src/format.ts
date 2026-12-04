@@ -58,12 +58,13 @@ export type Expression = ValueRecord & { readonly $expr: string };
 
 /**
  * The root an expression reads a run's reply addresses by:
- * `inbox.<alias>`, the address (`reply-<token>@<host>`) of event
+ * `inbox.<alias>`, the address (the organization's inbox with `+` and a
+ * token of its own, `acme+r-<token>@joingrasp.email`) of event
  * permission `<alias>`, whose contract takes email replies, as the run's
  * `ctx.inbox` has it. Typically a mail call's `replyTo`, and a later
  * `waitForEvent` on the same permission takes the reply. A string, or
- * `undefined` where the run has none: a deployment with no sign-in
- * origin, or one whose auth secret rotated since the run started.
+ * `undefined` where the run has none: a deployment with no inbox set, or
+ * one whose auth secret rotated since the run started.
  */
 export const inboxRoot = "inbox";
 

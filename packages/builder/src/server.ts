@@ -228,8 +228,11 @@ export const builderServer = (place: BuilderPlace) => {
         wrongLength,
         ...(answer.why === undefined ? {} : { why: answer.why }),
         // A fault on the way in that a second download or a later
-        // request hid: a warning, to be counted.
-        level: refetched + wrongLength > 0 ? "warn" : "info",
+        // request hid, or a build too large: a warning, as a time-out's is.
+        level:
+          refetched + wrongLength > 0 || answer.outcome === "too large"
+            ? "warn"
+            : "info",
         ...(answer.status === 503 ? { level: "error" } : {}),
       };
       if (answer.status === 200 && request.kind === "types") {

@@ -129,6 +129,7 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
         status: 422,
         body: { refusal: tooLargeToBuild },
         outcome: "too large",
+        why: code,
         downloads,
       };
     }

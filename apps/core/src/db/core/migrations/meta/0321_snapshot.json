@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "27fde64b-ea6c-46d0-9881-67f41137616b",
+  "id": "f377937b-3b5f-4da7-a2c8-f84ecb586a9a",
   "prevId": "77f642c0-5fa1-4180-a7cb-e7100418908c",
   "tables": {
     "access_revocations": {
@@ -6089,8 +6089,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "origin": {
-          "name": "origin",
+        "source_id": {
+          "name": "source_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -6115,7 +6115,7 @@
         "event_waits_match": {
           "name": "event_waits_match",
           "columns": [
-            "origin",
+            "source_id",
             "event_type",
             "match_hash"
           ],
@@ -6514,13 +6514,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "handed_at": {
-          "name": "handed_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -6556,8 +6549,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "origin": {
-          "name": "origin",
+        "source_id": {
+          "name": "source_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -6574,7 +6567,7 @@
           "name": "data",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "received_at": {
@@ -6590,41 +6583,13 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "action": {
-          "name": "action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "stamped_run": {
-          "name": "stamped_run",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "data_hash": {
-          "name": "data_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
-        "kept_events_origin": {
-          "name": "kept_events_origin",
+        "kept_events_source": {
+          "name": "kept_events_source",
           "columns": [
-            "origin",
+            "source_id",
             "received_at"
           ],
           "isUnique": false
@@ -6633,13 +6598,6 @@
           "name": "kept_events_expires",
           "columns": [
             "expires_at"
-          ],
-          "isUnique": false
-        },
-        "kept_events_owner": {
-          "name": "kept_events_owner",
-          "columns": [
-            "owner_id"
           ],
           "isUnique": false
         }
@@ -10232,30 +10190,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "stopped_connections": {
-      "name": "stopped_connections",
-      "columns": {
-        "connection_id": {
-          "name": "connection_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "stopped_at": {
-          "name": "stopped_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "stored_packages": {
       "name": "stored_packages",
       "columns": {
@@ -10740,6 +10674,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "workflow_resource_id": {
           "name": "workflow_resource_id",
           "type": "text",
@@ -11207,13 +11148,6 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "event_listen": {
-          "name": "event_listen",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -13739,10 +13673,7 @@
   "_meta": {
     "schemas": {},
     "tables": {},
-    "columns": {
-      "\"event_waits\".\"source_id\"": "\"event_waits\".\"origin\"",
-      "\"kept_events\".\"source_id\"": "\"kept_events\".\"origin\""
-    }
+    "columns": {}
   },
   "internal": {
     "indexes": {

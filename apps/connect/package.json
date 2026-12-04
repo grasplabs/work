@@ -13,7 +13,7 @@
   "scripts": {
     "build": "node build.ts",
     "typegen": "wrangler types --include-runtime=false",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "drizzle-kit generate && drizzle-kit generate --config src/db/sync-index/drizzle.config.ts",
     "db:migrate": "wrangler d1 migrations apply DB --remote"
   },
   "dependencies": {

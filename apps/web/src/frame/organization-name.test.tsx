@@ -34,6 +34,7 @@ const organizationNamed = (name: string): Organization => ({
   timeZone: "Europe/Amsterdam",
   dataRegion: "eu",
   signInDomains: [],
+  inbox: null,
   logo: null,
 });
 

@@ -17,10 +17,11 @@ const down = <T extends object>(binding: T, reason: string): T =>
   });
 
 describe("connect's provisioning probe", () => {
-  it("says its database and its sandbox each answer", async () => {
+  it("says its database, its sandbox and its sync indexes each answer", async () => {
     await expect(exports.default.probeBindings()).resolves.toStrictEqual({
       DB: true,
       LOADER: true,
+      SYNC_INDEX: true,
     });
   });
 
@@ -29,13 +30,19 @@ describe("connect's provisioning probe", () => {
     const answer = await connectWith({
       DB: down(env.DB, "database 7e21c0 is gone"),
       LOADER: down(env.LOADER, "loader 3a9f44 is off"),
+      SYNC_INDEX: down(env.SYNC_INDEX, "namespace 9c4e17 is unbound"),
     }).probeBindings();
     const logged = JSON.stringify(warnings.mock.calls);
     warnings.mockRestore();
 
-    expect(answer).toStrictEqual({ DB: false, LOADER: false });
+    expect(answer).toStrictEqual({
+      DB: false,
+      LOADER: false,
+      SYNC_INDEX: false,
+    });
     expect(logged).not.toContain("7e21c0");
     expect(logged).not.toContain("3a9f44");
+    expect(logged).not.toContain("9c4e17");
   });
 
   it("names the version answering, from its version metadata", async () => {

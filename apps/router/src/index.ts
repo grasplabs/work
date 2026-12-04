@@ -7,6 +7,7 @@ import {
   requestIdHeader,
   strictTransportSecurity,
 } from "@grasp-os/shared/http";
+import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
 import { interviewHearPath } from "@grasp-os/shared/interview-hear";
 import { interviewApiPath } from "@grasp-os/shared/interview-links";
 import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
@@ -21,6 +22,7 @@ import {
 import {
   authRelayHost,
   clientDomain,
+  inboundMailDomain,
   stageNamed,
   stageOfHost,
 } from "@grasp-os/shared/names";
@@ -33,6 +35,7 @@ import {
 } from "@grasp-os/shared/oauth-relay";
 import {
   deriveRouterSecret,
+  reservedClientIds,
   routerHostKey,
   routerClientIpHeader,
   routerHostSchema,
@@ -112,6 +115,37 @@ const routeFor = async (host: string, env: Env): Promise<Route | null> => {
   const route = await loadRoute(host, env);
   routes.set(host, route, Date.now());
   return route;
+};
+
+/** A client id as its hostname's one label: a lowercase DNS label. */
+const clientLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+
+/**
+ * The host of the client whose inbox `to` is for in `stage`: an address
+ * at the stage's inbound mail domain whose inbox's local part
+ * (@grasp-os/shared/inbound-mail: before any `+`, in lower case) is a
+ * client id, `<id>.<clientDomain>`, which the hostname map is then asked
+ * for. Undefined for any other domain, a local part that is no client's
+ * label, or a reserved one (`reservedClientIds`), which no client is, so
+ * no mail reaches the admin's, the auth relay's or another platform host
+ * whatever the map holds; and for a router whose STAGE names no stage.
+ * Only the recipient is read, and only its inbox chooses the client.
+ */
+const clientHostOfMail = (
+  to: string,
+  stage: Stage | undefined
+): string | undefined => {
+  const recipient = inboundRecipientOf(to);
+  if (stage === undefined || recipient === undefined) {
+    return undefined;
+  }
+  const at = recipient.inbox.lastIndexOf("@");
+  const id = recipient.inbox.slice(0, at);
+  return recipient.inbox.slice(at + 1) === inboundMailDomain(stage) &&
+    clientLabel.test(id) &&
+    !reservedClientIds.has(id)
+    ? `${id}.${clientDomain(stage)}`
+    : undefined;
 };
 
 /**
@@ -531,24 +565,25 @@ export default {
   },
 
   /**
-   * Sorts the mail Email Routing hands the router (one catch-all for every
-   * client's domain) to the client whose hostname is the recipient's
-   * domain, and to no other: unknown, the message bounces. Passes the
-   * raw message on to that client's core, signed for exactly its
-   * recipient, sender and bytes (@grasp-os/shared/mail-ingress), and
-   * keeps nothing of it. Core's answer is the message's: taken, bounced
-   * with core's reason, or anything else failed for now (thrown), so
-   * Email Routing tells the sender to try again. Logs the domain, the
-   * message's hash and size, never an address or what it says.
+   * Sorts the mail Email Routing hands the router (one catch-all on the
+   * stage's inbound mail domain, `inboundMailDomain`) to the client whose
+   * inbox it is for, and to no other: unknown, the message bounces
+   * (`clientHostOfMail`). Passes the raw message on to that client's core,
+   * signed for exactly its whole recipient, tag and all, its sender and
+   * bytes (@grasp-os/shared/mail-ingress), and keeps nothing of it. Core's
+   * answer is the message's: taken, bounced with core's reason, or
+   * anything else failed for now (thrown), so Email Routing tells the
+   * sender to try again. Logs the client's host, the message's hash and
+   * size, never an address or what it says; nothing of a message it
+   * bounces as unknown.
    */
   async email(message, env) {
-    const at = message.to.lastIndexOf("@");
-    const host = routerHostKey(message.to.slice(at + 1));
+    const host = clientHostOfMail(message.to, stageNamed(env.STAGE));
     // Thrown when the map or the key can't be read: failed for now, never
     // sent anywhere else.
-    const route = at > 0 ? await routeFor(host, env) : null;
-    if (route === null) {
-      log.info("router.mail_unrouted", { host });
+    const route = host === undefined ? null : await routeFor(host, env);
+    if (host === undefined || route === null) {
+      log.info("router.mail_unrouted", {});
       message.setReject("No such address.");
       return;
     }

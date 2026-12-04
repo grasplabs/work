@@ -14,7 +14,6 @@ import {
   emailReplyType,
   releaseContracts,
 } from "../src/release-contracts.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
 import { workflowPendingBindings } from "../src/workflow-binding-requests.ts";
 import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { generatedModule } from "../src/workflow-builds.ts";
@@ -46,7 +45,7 @@ import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus, runObject } from "./runs.ts";
 import { moduleOf } from "./sealed-run-harness.ts";
-import { clientOrigin } from "./sign-in-config.ts";
+import { testInbox } from "./sign-in-config.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -110,13 +109,10 @@ const listen = (id: string, type: string, binding: string) => ({
   timeout: "5 minutes",
 });
 
-/** The deployment's hostname, which reply addresses are on. */
-const clientHost = new URL(clientOrigin).hostname;
-
-/** A reply address as a run's code gets it. */
+/** A reply address as a run's code gets it: the organization's inbox, tagged. */
 const replyAddress = (): RegExp =>
   new RegExp(
-    `^reply-([0-9a-f]{32})@${clientHost.replaceAll(".", "\\.")}$`,
+    `^${testInbox.replace("@", "\\+r-([a-z2-7]{26})@").replaceAll(".", "\\.")}$`,
     "u"
   );
 
@@ -417,7 +413,7 @@ describe("a run's inboxes", { timeout: 120_000 }, () => {
     }));
 
     expect(inbox).toStrictEqual({
-      replies: `reply-${"0".repeat(32)}@run-inbox.invalid`,
+      replies: `run+r-${"a".repeat(26)}@run-inbox.invalid`,
     });
   });
 
@@ -457,18 +453,6 @@ describe("a run's inboxes", { timeout: 120_000 }, () => {
       jobs: [""],
       replies: ["Replies to the run's mail, from anyone it reaches"],
     });
-  });
-
-  it("refuses an email trigger named like a run's reply address", async () => {
-    const { admin, workflow } = sealed;
-
-    await expect(
-      createTriggerResource(env, admin, {
-        kind: "email",
-        workflowId: workflow.id,
-        config: { input: {}, address: `reply-${"a1".repeat(16)}` },
-      })
-    ).rejects.toMatchObject({ code: "workflow.email_taken" });
   });
 
   it("refuses a contract whose replies aren't the platform's, or that a page sends too", async () => {

@@ -54,6 +54,11 @@
           "type": "durable_object_namespace"
         },
         {
+          "class_name": "SyncIndex",
+          "name": "SYNC_INDEX",
+          "type": "durable_object_namespace"
+        },
+        {
           "name": "LOADER",
           "type": "worker_loader"
         },
@@ -92,6 +97,12 @@
             "Clock"
           ],
           "tag": "v1"
+        },
+        {
+          "new_sqlite_classes": [
+            "SyncIndex"
+          ],
+          "tag": "v2"
         }
       ],
       "keepVars": true,

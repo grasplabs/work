@@ -53,8 +53,9 @@ const failedSchema = z.object({ failure: syncFailureSchema });
 // Native sync's read (GRA-1758): one page of one source's changes, for
 // core, which applies it to the Brain and keeps the cursor. A source is a
 // connection and a place in it, read by one of its connector's syncs
-// (runtime/connector's sync.ts). The ways it can fail, which the tests
-// start from:
+// (runtime/connector's sync.ts). Only the release's connectors sync, so
+// their manifests are read from the release itself, not through
+// `connectorFor`. The ways it can fail, which the tests start from:
 //
 // - The token leaving connect: the page is read in a fresh isolate of the
 //   connection's own native connector, whose only way out is the egress,

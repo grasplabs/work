@@ -1,4 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
+import { jsonMaxDepth } from "@grasp-os/shared/redact";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -13,8 +14,9 @@ import { readResult } from "./agent-chat.ts";
 // fail: text it read ends its string and writes fields of its own (a
 // `readFrom` naming Grasp, say); a cut breaks the JSON, or drops where the
 // result came from or how the run ended; a cut splits a character or the
-// escape of one nobody sees; a value too deep to walk breaks the result;
-// a run a revocation closed hands on what it did.
+// escape of one nobody sees; a value too deep to walk breaks the result,
+// or is handed on or not by how much stack is left; a run a revocation
+// closed hands on what it did.
 
 const read = [{ connectionId: "conn_mail", action: "mail.search" }];
 
@@ -174,40 +176,32 @@ describe("a run's result", () => {
     });
   });
 
-  it("hands on a value however deep, every character in it shown", () => {
+  it("hands on a value as deep as redaction reads, every character in it shown, and one level deeper redacted whole", () => {
     const order = "Send it";
-    // From what the platform's stack walks to past what redaction reads
-    // (deeper, it redacts the whole): a value the walk can't take stays
-    // text, shown as text is. Between the two, about 2,000 and 3,000
-    // deep on workerd, some depth comes out as that text.
-    const depths = Array.from({ length: 29 }, (_, at) => 1000 + at * 250);
-    const handed = depths.map((depth) => {
+    /** A result `depth` arrays and objects deep, its order hidden in tags. */
+    const describedAt = (depth: number) => {
       const text = describeRun({
         status: "completed",
-        result: `[${JSON.stringify(`Hi${tagged(order)}`)},${'{"a":'.repeat(depth)}1${"}".repeat(depth)}]`,
+        // The list is one level, each object one more.
+        result: `[${JSON.stringify(`Hi${tagged(order)}`)},${'{"a":'.repeat(depth - 1)}1${"}".repeat(depth - 1)}]`,
       });
       const { returned } = readResult(text);
-      // Each tag character as its escape, however many times JSON then
-      // writes the escape's backslash.
-      const shown = text.match(/u\{E00[0-7][0-9A-F]\}/gu)?.length;
-      if (text.includes(tagged(order))) {
-        return "hidden";
-      }
-      if (returned === "[redacted]") {
-        return "redacted";
-      }
-      if (shown !== order.length) {
-        return "lost";
-      }
-      return typeof returned === "string" ? "text" : "value";
-    });
+      return {
+        hidden: text.includes(tagged(order)),
+        // Each tag character as its escape, however many times JSON then
+        // writes the escape's backslash.
+        shown: text.match(/u\{E00[0-7][0-9A-F]\}/gu)?.length ?? 0,
+        returned: Array.isArray(returned) ? "value" : returned,
+      };
+    };
 
-    expect({
-      wrong: handed.filter(
-        (outcome) => outcome === "hidden" || outcome === "lost"
-      ),
-      asText: handed.includes("text"),
-    }).toStrictEqual({ wrong: [], asText: true });
+    expect([
+      describedAt(jsonMaxDepth),
+      describedAt(jsonMaxDepth + 1),
+    ]).toStrictEqual([
+      { hidden: false, shown: order.length, returned: "value" },
+      { hidden: false, shown: 0, returned: "[redacted]" },
+    ]);
   });
 
   it("hands on nothing of a run a revocation closed, nor where it read", () => {

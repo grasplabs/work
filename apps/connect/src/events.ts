@@ -65,6 +65,7 @@ import type {
 } from "./event-kinds.ts";
 import { googleEventKinds } from "./google-events.ts";
 import { microsoftEventKinds } from "./graph-events.ts";
+import { readerPauses } from "./pause.ts";
 import { accessTokenFor, pausedWait } from "./tokens.ts";
 
 // Events connections report, which start independent workflows (core's
@@ -327,6 +328,7 @@ const listenedOf = (type: string): Listened | undefined => {
         const access = {
           token: await accessTokenFor(env, connection.id),
           budget,
+          pauses: readerPauses(env.DB, connection.id),
         };
         return await kind.poll(pollRequestOf(source), {
           connection,
@@ -845,6 +847,7 @@ const failRead = async (
   const refused =
     sourceError?.serviceOff !== true &&
     sourceError?.status !== undefined &&
+    !sourceError.throttled &&
     refusedStatuses.has(sourceError.status) &&
     failures >= failedLimit;
   const wait = refused

@@ -5,7 +5,9 @@ import { pauseFor } from "./tokens.ts";
 
 // How long a provider asks a connection to pause, read from its answer:
 // a native connector's at the egress, a connector's MCP server's where
-// connect sends to it (mcp-connectors.ts). The pause is kept by
+// connect sends to it (mcp-connectors.ts), and the provider's of connect's
+// own readers (events, directory, places, reader groups, HR) where they
+// send to it (event-kinds.ts `pausedFor`). The pause is kept by
 // `pauseFor`, on the row every call reads its credential from.
 
 /** How long a 429 that names no wait pauses its connection, in seconds. */
@@ -88,7 +90,7 @@ export const pauseAsked = async (
   db: D1Database,
   connectionId: string,
   response: Response,
-  logged: { connector: string; callId?: string }
+  logged: { connector: string; callId?: string } | { reader: string }
 ): Promise<number | undefined> => {
   const seconds = pauseSecondsOf(response, Date.now());
   if (seconds === undefined || seconds === 0) {
@@ -101,3 +103,12 @@ export const pauseAsked = async (
   });
   return await pauseFor(db, connectionId, seconds);
 };
+
+/**
+ * What pauses connection `connectionId` as the answer to one of connect's
+ * own readers asks (`pauseAsked`), for its `ProviderAccess`.
+ */
+export const readerPauses =
+  (db: D1Database, connectionId: string) =>
+  async (response: Response, reader: string): Promise<number | undefined> =>
+    await pauseAsked(db, connectionId, response, { reader });
