@@ -1,13 +1,8 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  applyOutput,
-  applyPartial,
-  chatToolEventsKept,
-} from "@grasp-os/shared/chat";
+import { applyPartial, chatToolEventsKept } from "@grasp-os/shared/chat";
 import type {
   ChatHistoryPage,
   ChatMessage,
-  ChatOutput,
   ChatPartial,
   ChatProvenance,
   ChatQueued,
@@ -38,8 +33,6 @@ export interface ChatView {
   messages: ChatMessage[];
   /** The response being written; `null` between responses. */
   partial: ChatPartial | null;
-  /** What the running code step has logged so far; `null` while none runs. */
-  output: ChatOutput | null;
   /** The calls the chat's code made, oldest first: the latest core keeps. */
   tools: ChatToolEvent[];
   running: boolean;
@@ -97,7 +90,6 @@ export interface ChatView {
 export const emptyView: ChatView = {
   messages: [],
   partial: null,
-  output: null,
   tools: [],
   running: false,
   queued: [],
@@ -153,7 +145,6 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
       ...update.messages.filter(({ id }) => id > last),
     ],
     partial: applyPartial(view.partial, update.partial),
-    output: applyOutput(view.output, update.output),
     tools: mergedTools(view.tools, update.tools),
     running: update.running,
     queued: update.queued ?? [],

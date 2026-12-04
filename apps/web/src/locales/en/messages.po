@@ -521,10 +521,6 @@ msgstr "{count, plural, one {Asked you a question} other {Asked you # questions}
 msgid "{count, plural, one {Back to the question} other {Back to the # questions}}"
 msgstr "{count, plural, one {Back to the question} other {Back to the # questions}}"
 
-#: src/chat/thread.tsx
-msgid "{count, plural, one {changed # file} other {changed # files}}"
-msgstr "{count, plural, one {changed # file} other {changed # files}}"
-
 #: src/activity/pending.tsx
 msgid "{count, plural, one {Company Brain, read only. This App can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This App can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
 msgstr "{count, plural, one {Company Brain, read only. This App can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This App can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
@@ -549,25 +545,9 @@ msgstr "{count, plural, one {Left out # event that didn't fit the connection's c
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 
-#: src/chat/thread.tsx
-msgid "{count, plural, one {ran # tool} other {ran # tools}}"
-msgstr "{count, plural, one {ran # tool} other {ran # tools}}"
-
-#: src/chat/thread.tsx
-msgid "{count, plural, one {read # file} other {read # files}}"
-msgstr "{count, plural, one {read # file} other {read # files}}"
-
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
 msgstr "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
-
-#: src/chat/thread.tsx
-msgid "{count, plural, one {saved # memory} other {saved # memories}}"
-msgstr "{count, plural, one {saved # memory} other {saved # memories}}"
-
-#: src/chat/thread.tsx
-msgid "{count, plural, one {searched once} other {searched # times}}"
-msgstr "{count, plural, one {searched once} other {searched # times}}"
 
 #: src/settings/interview-teams.tsx
 msgid "{count, plural, one {Send reminder to # team} other {Send reminder to # teams}}"
@@ -708,10 +688,6 @@ msgstr "{failed, plural, one {# failed} other {# failed}}"
 #: src/projects/project-view.tsx
 msgid "{failed} failed"
 msgstr "{failed} failed"
-
-#: src/chat/thread.tsx
-msgid "{failedCount, plural, one {# step failed} other {# steps failed}}"
-msgstr "{failedCount, plural, one {# step failed} other {# steps failed}}"
 
 #: src/apps/data-model-changes.tsx
 msgid "{field} in {table} needs a change in code before this can be published."
@@ -909,11 +885,6 @@ msgstr "{leadsTalked} of {leads}"
 msgid "{leadsWaiting, plural, =0 {Every lead has talked} one {# still to talk} other {# still to talk}}"
 msgstr "{leadsWaiting, plural, =0 {Every lead has talked} one {# still to talk} other {# still to talk}}"
 
-#. What an answer's steps came to, then how many failed: Read 2 files; 1 step failed.
-#: src/chat/thread.tsx
-msgid "{line}; {failed}"
-msgstr "{line}; {failed}"
-
 #: src/apps/app-code.tsx
 msgid "{lines, plural, one {# line, read only} other {# lines, read only}}"
 msgstr "{lines, plural, one {# line, read only} other {# lines, read only}}"
@@ -977,11 +948,6 @@ msgstr "{minutes, plural, one {# minute} other {# minutes}}"
 #: src/workflows/saved-ago.tsx
 msgid "{minutes, plural, one {Saved # min ago} other {Saved # min ago}}"
 msgstr "{minutes, plural, one {Saved # min ago} other {Saved # min ago}}"
-
-#. A length of time, said short: 4 minutes and 05 seconds.
-#: src/chat/thread.tsx
-msgid "{minutes}m {rest}s"
-msgstr "{minutes}m {rest}s"
 
 #: src/interview/start.tsx
 msgid "{minutesLeft, plural, one {Your answers are saved and the clock is paused. You have # minute left, and you can pick up where you left off anytime until {closes}.} other {Your answers are saved and the clock is paused. You have # minutes left, and you can pick up where you left off anytime until {closes}.}}"
@@ -1451,11 +1417,6 @@ msgstr "{rest, plural, one {# other} other {# others}}"
 msgid "{rest, plural, one {# second} other {# seconds}}"
 msgstr "{rest, plural, one {# second} other {# seconds}}"
 
-#. A length of time, said short: 21 seconds, or 5.0 seconds (to a tenth under ten).
-#: src/chat/thread.tsx
-msgid "{rest}s"
-msgstr "{rest}s"
-
 #: src/brain/work-knowledge.tsx
 msgid "{rests} · {role}, {team} · week {week}"
 msgstr "{rests} · {role}, {team} · week {week}"
@@ -1516,6 +1477,8 @@ msgstr "{runsAt}, {zone}, paused"
 msgid "{scheduled, plural, one {# schedule} other {# schedules}}"
 msgstr "{scheduled, plural, one {# schedule} other {# schedules}}"
 
+#. The one line over an answer, which opens to what Grasp thought and did: how long it worked on the question.
+#: src/chat/thread.tsx
 #: src/frame/ui-words.tsx
 msgid "{seconds, plural, one {Thought for # second} other {Thought for # seconds}}"
 msgstr "{seconds, plural, one {Thought for # second} other {Thought for # seconds}}"
@@ -1796,11 +1759,6 @@ msgstr "{triggers, plural, one {# trigger, and Run by hand.} other {# triggers, 
 #: src/brain/brain-atlas.ts
 msgid "{uninterviewed} of {total} not interviewed yet"
 msgstr "{uninterviewed} of {total} not interviewed yet"
-
-#. Connections a step read from that the page has no name for, as the last item of the list in “Read from {sources}”.
-#: src/chat/answer-steps.tsx
-msgid "{unknown, plural, one {a connection} other {# connections}}"
-msgstr "{unknown, plural, one {a connection} other {# connections}}"
 
 #: src/brain/brain-atlas.ts
 msgid "{unnamed} of {total} seen in use, never named"
@@ -4819,6 +4777,10 @@ msgstr "Check the billing details: a valid email, the company name on one line, 
 msgid "Check the connection, then try again."
 msgstr "Check the connection, then try again."
 
+#: src/chat/thread.tsx
+msgid "Checked how to use your connections"
+msgstr "Checked how to use your connections"
+
 #: src/activity/audit-words.ts
 msgid "Checked the audit trail's chain"
 msgstr "Checked the audit trail's chain"
@@ -4826,6 +4788,10 @@ msgstr "Checked the audit trail's chain"
 #: src/settings/audit-chain.tsx
 msgid "Checking"
 msgstr "Checking"
+
+#: src/chat/thread.tsx
+msgid "Checking how to use your connections"
+msgstr "Checking how to use your connections"
 
 #: src/drafts/share-with-team.tsx
 msgid "Checking it…"
@@ -9679,7 +9645,6 @@ msgctxt "a model's tokens"
 msgid "Input"
 msgstr "Input"
 
-#: src/chat/answer-steps.tsx
 #: src/frame/ui-words.tsx
 msgctxt "what a tool was given"
 msgid "Input"
@@ -11000,11 +10965,6 @@ msgstr "Location"
 msgid "Log in"
 msgstr "Log in"
 
-#: src/chat/answer-steps.tsx
-msgctxt "what a code step logged"
-msgid "Logged"
-msgstr "Logged"
-
 #: src/settings/org-card.tsx
 msgid "Logo"
 msgstr "Logo"
@@ -11038,6 +10998,11 @@ msgstr "Looked at the access to remove by hand"
 msgid "Looked at the uploads shared with a team or everyone"
 msgstr "Looked at the uploads shared with a team or everyone"
 
+#. A step of the answer read from outside systems; {sources} is their names, as a list.
+#: src/chat/thread.tsx
+msgid "Looked in {sources}"
+msgstr "Looked in {sources}"
+
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
 msgstr "Looked up whether something was erased from the Brain"
@@ -11046,6 +11011,11 @@ msgstr "Looked up whether something was erased from the Brain"
 msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Looking"
+
+#. A step of the answer reads from outside systems; {sources} is their names, as a list.
+#: src/chat/thread.tsx
+msgid "Looking in {sources}"
+msgstr "Looking in {sources}"
 
 #: src/agents/setup/words.ts
 msgid "Looks things up online."
@@ -12330,10 +12300,6 @@ msgstr "No stakeholder named yet"
 #: src/workflows/workflow-diagram.tsx
 msgid "No steps to draw: it works out its result in one go."
 msgstr "No steps to draw: it works out its result in one go."
-
-#: src/chat/thread.tsx
-msgid "No steps yet"
-msgstr "No steps yet"
 
 #: src/apps/app-data.tsx
 msgid "No tables"
@@ -14079,10 +14045,6 @@ msgstr "Part of the archived audit trail can't be read. Choose Check now under I
 msgid "Part of the brain not found"
 msgstr "Part of the brain not found"
 
-#: src/chat/answer-steps.tsx
-msgid "Part of what came back was left out, to fit what the model reads."
-msgstr "Part of what came back was left out, to fit what the model reads."
-
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
 msgstr "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
@@ -14732,10 +14694,6 @@ msgstr "Quiet"
 msgid "Quote the document's own words for numbers and dates."
 msgstr "Quote the document's own words for numbers and dates."
 
-#: src/chat/thread.tsx
-msgid "Ran a code step"
-msgstr "Ran a code step"
-
 #: src/activity/audit-words.ts
 msgid "Ran a step of a workflow"
 msgstr "Ran a step of a workflow"
@@ -14830,11 +14788,6 @@ msgstr "Read from"
 #: src/brain/sources-page.tsx
 msgid "Read from {name} on {readOn}"
 msgstr "Read from {name} on {readOn}"
-
-#. The outside systems a step of the answer read from; {sources} is their names, as a list.
-#: src/chat/answer-steps.tsx
-msgid "Read from {sources}"
-msgstr "Read from {sources}"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -15597,11 +15550,6 @@ msgctxt "inbox item kind"
 msgid "Result"
 msgstr "Result"
 
-#: src/chat/answer-steps.tsx
-msgctxt "what a tool gave back"
-msgid "Result"
-msgstr "Result"
-
 #: src/brain/brain.ts
 msgid "Result: not measured yet"
 msgstr "Result: not measured yet"
@@ -15918,10 +15866,6 @@ msgstr "Running"
 msgctxt "workflow status"
 msgid "Running"
 msgstr "Running"
-
-#: src/chat/thread.tsx
-msgid "Running a code step"
-msgstr "Running a code step"
 
 #: src/workflows/today-lanes.tsx
 msgid "Running now"
@@ -16942,7 +16886,6 @@ msgid "Show key"
 msgstr "Show key"
 
 #: src/agents/agent-overview.tsx
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
@@ -16953,7 +16896,6 @@ msgstr "Show less"
 #: src/brain/learned-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
 #: src/drafts/draft-history.tsx
@@ -18104,6 +18046,10 @@ msgstr "Taken off"
 #: src/chat/package-requests.tsx
 msgid "Takes out"
 msgstr "Takes out"
+
+#: src/chat/thread.tsx
+msgid "Taking a step"
+msgstr "Taking a step"
 
 #: src/connections/connect-dialog.tsx
 msgid "Taking long? Try again"
@@ -20931,6 +20877,10 @@ msgstr "Took {took}"
 msgid "Took a reply to a run's email"
 msgstr "Took a reply to a run's email"
 
+#: src/chat/thread.tsx
+msgid "Took a step"
+msgstr "Took a step"
+
 #: src/activity/audit-words.ts
 msgid "Took away an answer to the Brain's question"
 msgstr "Took away an answer to the Brain's question"
@@ -21393,10 +21343,6 @@ msgstr "Use the work account your link was sent to."
 msgid "Use your own API key"
 msgstr "Use your own API key"
 
-#: src/chat/thread.tsx
-msgid "Used {tool}"
-msgstr "Used {tool}"
-
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"
 msgstr "Used a connected tool"
@@ -21438,10 +21384,6 @@ msgstr "Uses"
 #: src/settings/roles.ts
 msgid "Uses the Apps and workflows shared with them, and chats with Grasp."
 msgstr "Uses the Apps and workflows shared with them, and chats with Grasp."
-
-#: src/chat/thread.tsx
-msgid "Using {tool}"
-msgstr "Using {tool}"
 
 #. A time zone
 #: src/settings/time-zone-field.tsx
@@ -22807,10 +22749,6 @@ msgstr "Whoever you let use {label} will be able to read everything in the place
 msgid "Why"
 msgstr "Why"
 
-#: src/chat/answer-steps.tsx
-msgid "Why it failed"
-msgstr "Why it failed"
-
 #: src/brain/brain.ts
 msgid "Why now"
 msgstr "Why now"
@@ -22922,6 +22860,10 @@ msgstr "Worked out how knowledge is used"
 #: src/activity/audit-words.ts
 msgid "Worked out what could be improved"
 msgstr "Worked out what could be improved"
+
+#: src/chat/thread.tsx
+msgid "Worked through the details"
+msgstr "Worked through the details"
 
 #: src/activity/audit-event.tsx
 #: src/apps/app-workflows.tsx
@@ -23051,6 +22993,10 @@ msgstr "Working"
 msgid "Working on it"
 msgstr "Working on it"
 
+#: src/chat/thread.tsx
+msgid "Working through the details"
+msgstr "Working through the details"
+
 #: src/agents/setup/review-step.tsx
 #: src/settings/ai-providers.tsx
 msgid "Works"
@@ -23133,10 +23079,6 @@ msgstr "Writing"
 #: src/chat/thread.tsx
 msgid "Writing {file}"
 msgstr "Writing {file}"
-
-#: src/chat/thread.tsx
-msgid "Writing a code step"
-msgstr "Writing a code step"
 
 #: src/frame/ui-words.tsx
 msgid "Writing it down"

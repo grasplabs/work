@@ -81,7 +81,6 @@ const Thread = () => {
       onRetry={() => {
         // Not asked again here.
       }}
-      output={null}
       partial={null}
       running={false}
       sourceNames={new Map()}
