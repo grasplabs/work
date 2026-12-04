@@ -14,7 +14,7 @@
  * time alone, never the deals seen at it, and stays small however many
  * deals change in one second.
  */
-import { sync, v } from "@grasp-os/sdk/connector";
+import { sync, ToolError, v } from "@grasp-os/sdk/connector";
 import type { Api, Infer, SyncPage } from "@grasp-os/sdk/connector";
 
 /** A deal, as the sync keeps it: what tells it apart, never free-form fields. */
@@ -77,11 +77,23 @@ const start = "1970-01-01T00:00:00Z";
 
 const perPage = 100;
 
-/** The position `checkpoint` names. Throws for one it doesn't, failing the page. */
+/**
+ * The position `checkpoint` names. One it can't parse or doesn't
+ * recognise, such as one an older version of the sync wrote, can't be
+ * gone on from: the sync starts over (`restart`).
+ */
 const positionOf = (checkpoint: string): Place => {
-  const checked = Position["~standard"].validate(JSON.parse(checkpoint));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(checkpoint);
+  } catch {
+    parsed = undefined;
+  }
+  const checked = Position["~standard"].validate(parsed);
   if (checked.issues !== undefined) {
-    throw new Error("Not a checkpoint of Pipedrive's deals");
+    throw new ToolError("Not a checkpoint of Pipedrive's deals", {
+      code: "restart",
+    });
   }
   return checked.value;
 };
@@ -180,6 +192,7 @@ export const deals = sync({
   record: Deal,
   read: async ({ checkpoint, mode }, api) => {
     const position = checkpoint === null ? {} : positionOf(checkpoint);
+    // A checkpoint of the other mode is the caller's mistake: it fails.
     if (mode === "listing") {
       if (checkpoint !== null && position.listing === undefined) {
         throw new Error("Not a listing's checkpoint");

@@ -1,7 +1,7 @@
 import {
   eventsPollMethod,
   syncModeMetaKey,
-  syncPollResultSchema,
+  syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env, exports } from "cloudflare:workers";
@@ -12,6 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
 import { connections } from "../src/db/schema.ts";
+import { McpError } from "../src/mcp.ts";
 import { someone } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
@@ -36,6 +37,9 @@ interface Deal {
 
 /** Pipedrive's deals, deleted ones too, as it keeps them for 30 days. */
 let deals: Deal[] = [];
+
+/** The accounts Pipedrive has signed in so far: each key is another's. */
+let accounts = 0;
 
 /** Pipedrive's clock, a second at a time, as it writes times. */
 let clock = Date.parse("2026-12-01T09:00:00Z");
@@ -104,7 +108,7 @@ const { sent } = fakeInternet((_request, url) => {
   if (url.pathname === "/api/v1/users/me") {
     return Response.json({
       data: {
-        id: Number(String(crypto.getRandomValues(new Uint32Array(1))[0])),
+        id: (accounts += 1),
         name: "Sales",
         email: "sales@acme.test",
       },
@@ -137,8 +141,8 @@ const pipedrive = () => {
   return connector;
 };
 
-/** One page of the deals sync on `id`, in `mode`, from `cursor`, as connect takes it. */
-const page = async (
+/** What the deals sync on `id` answers a poll in `mode` from `cursor`, unchecked. */
+const poll = async (
   id: string,
   mode: "listing" | "changes",
   cursor: string | null
@@ -156,25 +160,49 @@ const page = async (
     declared === undefined
       ? undefined
       : connector.manifest.actions[declared.action];
-  if (action === undefined) {
+  if (declared === undefined || action === undefined) {
     throw new Error("Pipedrive's deals sync has no read action");
   }
   const server = await eventServer(
     env,
     connection,
     connector,
-    action,
+    { action, declared },
     null,
     2 * 1024 * 1024,
     10_000
   );
-  const answer = await server.send(eventsPollMethod, {
+  return await server.send(eventsPollMethod, {
     name: "deals",
     arguments: {},
     cursor,
     _meta: { [syncModeMetaKey]: mode },
   });
-  return syncPollResultSchema.parse(answer);
+};
+
+/** One page of the deals sync on `id`, in `mode`, from `cursor`, as connect takes it. */
+const page = async (
+  id: string,
+  mode: "listing" | "changes",
+  cursor: string | null
+) =>
+  syncPollResultSchemaOf({ mode, cursor }).parse(await poll(id, mode, cursor));
+
+/** How a poll of the deals sync was refused: its JSON-RPC code and data. */
+const refusalOf = async (
+  id: string,
+  mode: "listing" | "changes",
+  cursor: string
+) => {
+  try {
+    await poll(id, mode, cursor);
+  } catch (error) {
+    if (error instanceof McpError) {
+      return error.refusal;
+    }
+    throw error;
+  }
+  throw new Error("The poll was answered");
 };
 
 const idsOf = ({ records }: { records: Record<string, unknown>[] }) =>
@@ -216,6 +244,26 @@ describe("a declared sync", () => {
       status: "won",
     });
     expect(sent.every((request) => request.host === host)).toBeTruthy();
+  });
+
+  it("starts over from a checkpoint it can't read, and fails one of the other mode, sending nothing", async () => {
+    const { id } = await connected();
+    put(1);
+    const listed = await page(id, "listing", null);
+    const before = sent.length;
+    const refusals = [
+      await refusalOf(id, "changes", "not a checkpoint"),
+      await refusalOf(id, "changes", JSON.stringify({ since: 7 })),
+      await refusalOf(id, "listing", listed.cursor),
+    ];
+    expect(refusals).toStrictEqual([
+      { code: -32_603, data: { code: "restart" } },
+      { code: -32_603, data: { code: "restart" } },
+      // A listing's last checkpoint is changes': read as a listing's, it
+      // is a caller's mistake, not a checkpoint to start over from.
+      { code: -32_603, data: undefined },
+    ]);
+    expect(sent.slice(before)).toStrictEqual([]);
   });
 
   it("isn't an event a trigger can listen for, and isn't polled as one", async () => {

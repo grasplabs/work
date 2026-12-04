@@ -122,9 +122,9 @@ export const connectionOf = async (
     api.sent.length = 0;
     return { id: connectionId, person };
   }
-  // The app that declares events, and Pipedrive, which declares a sync: a
-  // shared connection an admin gives a key the app takes.
-  if (provider === "sample-deals" || provider === "pipedrive") {
+  // The app that declares events: a shared connection an admin gives a
+  // key the app takes.
+  if (provider === "sample-deals") {
     const person = someone("admin");
     const { connectionId } = await exports.default.connectWithKey({
       person,
@@ -249,14 +249,16 @@ export const egressProps = (
 export const tools = bundled.flatMap(({ manifest }) => {
   const parsed = connectorManifestSchema.safeParse(manifest);
   // `sample-unreached`, which connect refuses whole (above); one serving
-  // an MCP server, whose own tools aren't served as native ones; and
+  // an MCP server, whose own tools aren't served as native ones;
   // `sample-relay`, written in after the build too, whose code answers
   // nothing but polls (declared-events.test.ts), with whatever its vendor
-  // says.
+  // says; and Pipedrive, generated from its spec, there for its sync
+  // alone (declared-syncs.test.ts), whose tools are its generator's.
   if (
     !parsed.success ||
     parsed.data.mcp !== undefined ||
-    parsed.data.name === "sample-relay"
+    parsed.data.name === "sample-relay" ||
+    parsed.data.name === "pipedrive"
   ) {
     return [];
   }

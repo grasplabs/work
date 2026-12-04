@@ -297,7 +297,7 @@ export const pollDeclared = async (
     env,
     connection,
     event.connector,
-    event.action,
+    event,
     resource,
     maxAnswerBytes,
     pollTimeoutMs

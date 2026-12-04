@@ -121,7 +121,7 @@ export {
   syncNameSchema,
   syncParamsSchema,
   syncPlacesParamsSchema,
-  syncPollResultSchema,
+  syncPollResultSchemaOf,
 } from "./manifest.ts";
 export type {
   ActionDescribe,
@@ -143,6 +143,7 @@ export {
   changeMetaKey,
   confirmedMetaKey,
   droppedEventsMetaKey,
+  droppedIdsMetaKey,
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,

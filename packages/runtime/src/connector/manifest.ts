@@ -20,6 +20,7 @@ import { isClosed } from "./closed-schema.ts";
 import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
   droppedEventsMetaKey,
+  droppedIdsMetaKey,
   httpMethods,
   isEventTimestamp,
   maxEventCursorBytes,
@@ -28,9 +29,11 @@ import {
   maxPollEvents,
   maxProvenanceItems,
   parameterSegment,
+  pathParameters,
   readAs,
   utf8Bytes,
 } from "./protocol.ts";
+import type { syncModes } from "./protocol.ts";
 import { endpointHost, signInSchema } from "./sign-in.ts";
 import { declarationProblem, isDeliveringPath } from "./tool-rules.ts";
 
@@ -305,12 +308,18 @@ export const connectorNameSchema = z.union([
   urlConnectorIdSchema,
 ]);
 
-/** A sync's name, as core asks for it: `drive`, `mail`, `calendar`. */
+/**
+ * A native sync's name, as core asks for it: `drive`, `mail`,
+ * `calendar`. The native syncs (sync.ts) go with GRA-2311, and this with
+ * them; a declared sync is named as an event is (`eventNameSchema`).
+ */
 export const syncNameSchema = z.string().regex(/^[a-z][a-z\d-]{0,63}$/u);
 
 /**
- * A sync (sync.ts), as the manifest declares it: the kind of item it
- * reads, and the only requests it may send, all reads.
+ * A native sync (sync.ts), as the manifest declares it: the kind of item
+ * it reads, and the only requests it may send, all reads. GRA-2311
+ * removes it with the native syncs; a declared sync is an event's
+ * (`eventManifestSchema`, `sync: true`).
  */
 export const syncManifestSchema = z.strictObject({
   kind: syncItemKindSchema,
@@ -348,14 +357,14 @@ export type SyncManifest = z.infer<typeof syncManifestSchema>;
  */
 export const connectorIsolateRequests = 50;
 
-/** What connect asks a connector for its sync's places. */
+/** What connect asks a connector for a native sync's places. GRA-2311 removes it. */
 export const syncPlacesParamsSchema = z.strictObject({
   name: syncNameSchema,
   /** Where a listing too long for one read goes on; null from the start. */
   cursor: syncCursorSchema.nullable(),
 });
 
-/** What connect asks a connector's sync for. */
+/** What connect asks a connector's native sync for. GRA-2311 removes it. */
 export const syncParamsSchema = z.strictObject({
   name: syncNameSchema,
   /** `own`, the connection's own account, or a picked place. */
@@ -420,6 +429,11 @@ const requiresText = (
  * A sync (`sync: true`) is declared and decided by alike: its argument is
  * at most its place, the action's resource, and its payload is what each
  * record it reads is, which names the record by its required string `id`.
+ * It may declare reads of its own (`routes`), GETs and HEADs on the
+ * connector's hosts, each naming the action's resource as a path
+ * parameter where the action has one, so connect's egress holds them to
+ * the place as it holds the action's: a poll reaches the action's routes
+ * and those. Its permission is still its action's.
  */
 export const eventManifestSchema = z
   .strictObject({
@@ -438,11 +452,29 @@ export const eventManifestSchema = z
         "An event's arguments and payload are closed object schemas: each names its properties and refuses any other, throughout"
       ),
     sync: z.literal(true).optional(),
+    routes: z.array(routeSchema).max(maxRoutes).optional(),
   })
   .refine(
     ({ sync, contract }) =>
       sync !== true || requiresText(contract.payload, "id"),
     "A sync's record has a required string `id`"
+  )
+  .refine(
+    ({ sync, routes }) => routes === undefined || sync === true,
+    "Only a sync declares routes of its own: an event reads its action's"
+  )
+  .refine(
+    ({ routes = [] }) =>
+      routes.every(
+        ({ method, redirects }) =>
+          (method === "GET" || method === "HEAD") && redirects === undefined
+      ),
+    "A sync only reads: its own routes are GETs and HEADs, following no redirect"
+  )
+  .refine(
+    ({ routes = [] }) => !routes.some(({ path }) => isDeliveringPath(path)),
+    // As a native sync's (`syncManifestSchema`): it runs on its own.
+    "A sync runs on its own, so its routes may not deliver to people"
   );
 export type EventManifest = z.infer<typeof eventManifestSchema>;
 
@@ -519,23 +551,8 @@ const recordIdSchema = z
   .max(maxEventIdLength)
   .refine((id) => id.isWellFormed(), "Not well-formed text");
 
-/**
- * What a connector answers to `events/poll` of a sync (`sync: true`), as
- * connect takes it: never the isolate's word for it. At most
- * `maxPollEvents` records, each an object with its `id`, of at most
- * `maxEventDataBytes` of JSON; at most as many IDs of records gone; each
- * ID once in all, as a page says one thing of each record; the checkpoint
- * the next poll goes on from, as its `cursor`; and how many records and
- * IDs the connector's server left out (`droppedEventsMetaKey`).
- *
- * Beyond this schema, the server checked each record against the record
- * the sync declares (event.ts), and connect checks that a listing named
- * no deleted IDs and that `hasMore` came with a checkpoint other than the
- * one it polled from. A failed poll of a sync whose error's `data.code` is
- * `restart` says its checkpoint can never be read again: the next poll is
- * a listing from null.
- */
-export const syncPollResultSchema = z
+/** A page of a sync, as `syncPollResultSchemaOf` takes one from any poll. */
+const syncPageSchema = z
   .strictObject({
     resultType: z.literal("complete"),
     records: z
@@ -557,12 +574,22 @@ export const syncPollResultSchema = z
     hasMore: z.boolean(),
     _meta: z.strictObject({
       [droppedEventsMetaKey]: z.number().int().nonnegative(),
+      [droppedIdsMetaKey]: z.array(recordIdSchema).max(maxPollEvents),
     }),
   })
-  .refine(({ records, deleted }) => {
-    const ids = [...records.map(({ id }) => id), ...deleted];
+  .refine(({ records, deleted, _meta }) => {
+    const ids = [
+      ...records.map(({ id }) => id),
+      ...deleted,
+      ..._meta[droppedIdsMetaKey],
+    ];
     return new Set(ids).size === ids.length;
-  }, "Each record's ID once in a page")
+  }, "Each record's ID once in a page: answered, deleted or left out")
+  .refine(
+    ({ _meta }) =>
+      _meta[droppedEventsMetaKey] >= _meta[droppedIdsMetaKey].length,
+    "Every record named as left out is counted"
+  )
   .refine(
     (result) =>
       result.records.length +
@@ -571,7 +598,44 @@ export const syncPollResultSchema = z
       2 * maxPollEvents,
     `At most ${maxPollEvents} records and as many deleted IDs, those left out with those kept`
   );
-export type SyncPollResult = z.infer<typeof syncPollResultSchema>;
+
+/**
+ * What a connector answers to `events/poll` of a sync (`sync: true`) in
+ * `mode` from `cursor`, as connect takes it: never the isolate's word for
+ * it. At most `maxPollEvents` records, each an object with its `id`, of
+ * at most `maxEventDataBytes` of JSON; at most as many IDs of records
+ * gone, none in a listing; the checkpoint the next poll goes on from, as
+ * its `cursor`, which with `hasMore` is another than `cursor`; how many
+ * records the connector's server left out (`droppedEventsMetaKey`), and
+ * the IDs of those it could name (`droppedIdsMetaKey`). Each ID once in
+ * all, as a page says one thing of each record.
+ *
+ * Its reader keeps each record named as left out as it has it, never
+ * deleting it. A page that left out more records than it names left out
+ * one nobody can tell: a listing it is part of isn't the whole of the
+ * records, so its end deletes none of those it didn't name. The server
+ * checked each record against the record the sync declares (event.ts). A
+ * failed poll of a sync whose error's `data.code` is `restart` says its
+ * checkpoint can never be read again: the next poll is a listing from
+ * null.
+ */
+export const syncPollResultSchemaOf = ({
+  mode,
+  cursor,
+}: {
+  mode: (typeof syncModes)[number];
+  cursor: string | null;
+}) =>
+  syncPageSchema
+    .refine(
+      ({ deleted }) => mode === "changes" || deleted.length === 0,
+      "A listing says what there is: it names no deleted IDs"
+    )
+    .refine(
+      (result) => !result.hasMore || result.cursor !== cursor,
+      "More comes from another checkpoint than the one polled"
+    );
+export type SyncPollResult = z.infer<typeof syncPageSchema>;
 
 /**
  * The vendor's own MCP server a connector serves (`defineConnector`'s
@@ -672,8 +736,9 @@ export const connectorManifestSchema = z
     /** Each action (tool) by name, and the only requests it may send. */
     actions: z.record(permissionActionSchema, actionManifestSchema),
     /**
-     * Each sync (sync.ts) by name, and the only requests it may send:
-     * none for a connector that syncs nothing.
+     * Each native sync (sync.ts) by name, and the only requests it may
+     * send: none for a connector that syncs nothing. GRA-2311 removes it
+     * with the native syncs; a declared sync is one of `events`.
      */
     syncs: z.record(syncNameSchema, syncManifestSchema).optional(),
     /**
@@ -833,8 +898,12 @@ export const connectorManifestSchema = z
     "hostsFrom names only the connector's host templates"
   )
   .refine(
-    ({ hosts, actions, syncs = {} }) =>
-      [...Object.values(actions), ...Object.values(syncs)].every(({ routes }) =>
+    ({ hosts, actions, syncs = {}, events = {} }) =>
+      [
+        ...Object.values(actions),
+        ...Object.values(syncs),
+        ...Object.values(events),
+      ].every(({ routes = [] }) =>
         routes.every(({ host }) => hosts.includes(host))
       ),
     "Every route's host must be one of the connector's hosts"
@@ -881,6 +950,36 @@ export const connectorManifestSchema = z
     // an event that required more could never be polled. One whose action
     // is missing is refused above.
     "An event requires no argument but its read action's resource: a poll is sent that alone"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, sync, input }) => {
+        const read = Object.hasOwn(actions, action)
+          ? actions[action]
+          : undefined;
+        return (
+          read === undefined ||
+          sync !== true ||
+          input.every((each) => each === read.resource)
+        );
+      }),
+    // A sync reads all of its place: no filter leaves records out of it.
+    "A sync takes no argument but its place, its read action's resource"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, routes = [] }) => {
+        const resource = Object.hasOwn(actions, action)
+          ? (actions[action]?.resource ?? null)
+          : null;
+        return (
+          resource === null ||
+          routes.every(({ path }) => pathParameters(path).includes(resource))
+        );
+      }),
+    // The egress binds that parameter to the place a poll is sent, as it
+    // binds the action's: a route without it would reach any place.
+    "A sync's own routes each name its read action's resource as a path parameter"
   )
   .refine(
     ({ actions }) =>

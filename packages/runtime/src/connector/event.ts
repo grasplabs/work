@@ -15,9 +15,10 @@ import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
 import type { Api, ApiConnector, RouteText } from "./api.ts";
 import { isClosed } from "./closed-schema.ts";
-import type { EventManifest } from "./manifest.ts";
+import type { EventManifest, Route } from "./manifest.ts";
 import {
   droppedEventsMetaKey,
+  droppedIdsMetaKey,
   eventActionMetaKey,
   eventErrorCodes,
   isEventTimestamp,
@@ -26,12 +27,18 @@ import {
   maxEventIdLength,
   maxPollEvents,
   maxRetryAfterSeconds,
+  pathParameters,
   syncEventMetaKey,
   syncModeMetaKey,
   syncModes,
   utf8Bytes,
 } from "./protocol.ts";
-import { contractSchemaOf, issuesText, ToolError } from "./server.ts";
+import {
+  contractSchemaOf,
+  issuesText,
+  outsideSync,
+  ToolError,
+} from "./server.ts";
 import type {
   JsonObject,
   PollAnswer,
@@ -39,6 +46,7 @@ import type {
   ServedEvent,
   ToolErrorDetails,
 } from "./server.ts";
+import { isDeliveringPath } from "./tool-rules.ts";
 
 // An event a connector declares (MCP's Events extension, SEP-3415): what
 // a workflow can start on, read by polling. Connect polls it as it calls
@@ -191,14 +199,19 @@ const detailsOf = ({ code, retryAfterSeconds }: ToolErrorDetails) =>
  * with the connector's message and code where it threw a `ToolError`. A
  * service not switched on for Grasp (`service_off`) is anything else: no
  * connection fixes it, so it fails the poll, which is tried again, never
- * refuses the connection's access.
+ * refuses the connection's access. Its code `restart` only where its
+ * caller `restarts`, starting a new listing: elsewhere it failed
+ * (`outsideSync`).
  */
-const pollFailure = (error: unknown): { error: RpcError } => {
+const pollFailure = (
+  error: unknown,
+  restarts: boolean
+): { error: RpcError } => {
   if (!(error instanceof ToolError)) {
     return refused(internalError, "The poll failed");
   }
-  const details =
-    error.details === undefined ? undefined : detailsOf(error.details);
+  const given = restarts ? error.details : outsideSync(error.details);
+  const details = given === undefined ? undefined : detailsOf(given);
   if (details?.code === "throttled") {
     return refused(eventErrorCodes.resourceExhausted, error.message, {
       limit: "vendor_rate",
@@ -355,9 +368,35 @@ const recordOf = (
     : undefined;
 };
 
-/** Whether `value` is a record's ID a page may say is gone. */
+/** Whether `value` is a record's ID, as a page names one. */
 const isRecordId = (value: unknown): value is string =>
   isNonEmptyString(value) && value.length <= maxEventIdLength;
+
+/**
+ * What a sync's read answered as one record, as far as its server can
+ * read it: the record, checked (`recordOf`), if it fits; otherwise its
+ * `id`, if that is a record's ID, so the page can say it left it out.
+ * Neither, for one that throws as it is read.
+ */
+const readRecord = (
+  record: AnySchema,
+  each: unknown
+): { id?: string; value?: JsonObject } => {
+  try {
+    const checked = recordOf(record, each);
+    if (checked !== undefined) {
+      return checked;
+    }
+  } catch {
+    // Its ID may still be read, below.
+  }
+  try {
+    const id: unknown = isRecord(each) ? each.id : undefined;
+    return isRecordId(id) ? { id } : {};
+  } catch {
+    return {};
+  }
+};
 
 /**
  * A sync's page as `events/poll` answers it, from what its read answered,
@@ -367,11 +406,14 @@ const isRecordId = (value: unknown): value is string =>
  * than the one it was read from, or it could never get anywhere.
  * Undefined for anything else.
  *
- * A record or a deleted ID that doesn't fit is left out alone, and
- * counted in the answer's `_meta` (`droppedEventsMetaKey`), as an event's
- * occurrence is (`answerOf`). A page says one thing of each record: the
- * last record of an ID is the one kept, and an ID among the records is
- * left out of `deleted`. Neither is counted: nothing was lost.
+ * A page says one thing of each record. Of records with one ID, the last
+ * is the one it says; a record that doesn't fit is left out alone, as an
+ * event's occurrence is (`answerOf`). A record the page both answers and
+ * says is deleted is left out of both: which one is so can't be told. A
+ * deleted ID that isn't one is left out alone too. The answer's `_meta`
+ * counts every record left out (`droppedEventsMetaKey`), and names those
+ * whose ID could be read (`droppedIdsMetaKey`), which their reader keeps
+ * as it has them.
  */
 const pageOf = (
   record: AnySchema,
@@ -395,41 +437,48 @@ const pageOf = (
   ) {
     return undefined;
   }
-  // Every index, a hole too, as `answerOf` reads an event's: one that
-  // throws while it is read is left out alone.
-  const read = Array.from(records, (each: unknown) => {
-    let checked: CheckedRecord | undefined;
-    try {
-      checked = recordOf(record, each);
-    } catch {
-      checked = undefined;
-    }
-    return checked;
-  });
-  const gone = Array.from(deleted, (each: unknown) =>
-    isRecordId(each) ? each : undefined
-  );
-  const kept = new Map<string, JsonObject>();
-  for (const each of read) {
-    if (each !== undefined) {
-      // The last of an ID wins, where it stands.
-      kept.delete(each.id);
-      kept.set(each.id, each.value);
+  let unnamed = 0;
+  // Each ID's last record, where it stands; undefined for one that
+  // doesn't fit. Every index is read, a hole too, as `answerOf` reads an
+  // event's.
+  const last = new Map<string, JsonObject | undefined>();
+  for (const { id, value } of Array.from(records, (each: unknown) =>
+    readRecord(record, each)
+  )) {
+    if (id === undefined) {
+      unnamed += 1;
+    } else {
+      last.delete(id);
+      last.set(id, value);
     }
   }
-  const deletedIds = new Set(
-    gone.filter((id) => id !== undefined && !kept.has(id))
-  );
-  const dropped =
-    read.filter((each) => each === undefined).length +
-    gone.filter((each) => each === undefined).length;
+  const gone = new Set<string>();
+  for (const each of Array.from(deleted, (id: unknown) => id)) {
+    if (isRecordId(each)) {
+      gone.add(each);
+    } else {
+      unnamed += 1;
+    }
+  }
+  const kept: JsonObject[] = [];
+  const droppedIds: string[] = [];
+  for (const [id, value] of last) {
+    if (value === undefined || gone.has(id)) {
+      droppedIds.push(id);
+    } else {
+      kept.push(value);
+    }
+  }
   return {
     resultType: "complete",
-    records: [...kept.values()],
-    deleted: [...deletedIds],
+    records: kept,
+    deleted: [...gone].filter((id) => !last.has(id)),
     cursor: checkpoint,
     hasMore,
-    _meta: { [droppedEventsMetaKey]: dropped },
+    _meta: {
+      [droppedEventsMetaKey]: droppedIds.length + unnamed,
+      [droppedIdsMetaKey]: droppedIds,
+    },
   };
 };
 
@@ -451,6 +500,11 @@ interface DeclaredKind<Args extends ValueShape> {
   payload: AnySchema;
   /** What a null cursor asks for, as a refusal of another says. */
   fromNull: string;
+  /**
+   * The requests it may send besides its read action's: a sync's own
+   * reads (`SyncDeclaration.routes`), none for an event.
+   */
+  routes: readonly Route[];
   /** One poll, its arguments and cursor checked: its answer, checked too. */
   poll: (
     request: {
@@ -467,7 +521,8 @@ interface DeclaredKind<Args extends ValueShape> {
  * whole: its arguments, which hold its read action's resource if it has
  * one; its payload, a strict object; its manifest and description; and
  * a poll's frame, whose options, arguments and cursor are checked before
- * `declared.poll` reads with an API held to the read action's routes.
+ * `declared.poll` reads with an API held to the read action's routes, and
+ * a sync's own.
  */
 const builtDeclared = <Args extends ValueShape>(
   connector: EventConnector,
@@ -518,9 +573,12 @@ const builtDeclared = <Args extends ValueShape>(
       `${name}: its read action is held to its ${resource}, so the ${kind} takes it as a required string argument`
     );
   }
-  const routes = connector.read.routes.map((route) =>
-    routeOf(route, connector.hosts, connector.base)
-  );
+  const routes = [
+    ...connector.read.routes.map((route) =>
+      routeOf(route, connector.hosts, connector.base)
+    ),
+    ...declared.routes,
+  ];
   const isSync = kind === "sync";
   const manifest: EventManifest = {
     description: declared.description,
@@ -530,7 +588,7 @@ const builtDeclared = <Args extends ValueShape>(
       input: contractSchemaOf(inputSchema),
       payload: contractSchemaOf(payloadSchema),
     },
-    ...(isSync ? { sync: true } : {}),
+    ...(isSync ? { sync: true, routes: [...declared.routes] } : {}),
   };
   const poll = async (params: JsonObject): Promise<PollAnswer> => {
     const option = unsupportedOptions.find(
@@ -613,12 +671,13 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
     args: v.object(declaration.args ?? ({} as Args)),
     payload: declaration.payload,
     fromNull: "for now",
+    routes: [],
     poll: async ({ args, cursor }, api) => {
       let answer: unknown;
       try {
         answer = await declaration.poll({ cursor, args }, api);
       } catch (error) {
-        return pollFailure(error);
+        return pollFailure(error, false);
       }
       return checkedAnswer("event", () =>
         answerOf(name, declaration.payload, answer, cursor === null)
@@ -680,13 +739,16 @@ export type SyncArgs<Place extends PlaceSchema | undefined> =
 export interface SyncPage<Item extends AnySchema> {
   /**
    * The records read, each one its `record` takes, at most 16 KiB of
-   * JSON: at most `maxPollEvents`. A record that doesn't fit is left out
-   * alone, and counted.
+   * JSON: at most `maxPollEvents`. Of records with one ID, the last is
+   * the one the page says. A record that doesn't fit is left out alone,
+   * and its ID named as left out: its reader keeps the record as it has
+   * it.
    */
   records: InferInput<Item>[];
   /**
    * The IDs of records gone since the checkpoint: in `changes` only, at
    * most `maxPollEvents`. A listing says what there is, so it names none.
+   * An ID also among `records` is left out of both, as left out.
    */
   deleted?: string[];
   /** Where the next read goes on from: at most `maxEventCursorBytes`. */
@@ -698,9 +760,10 @@ export interface SyncPage<Item extends AnySchema> {
 /**
  * A sync: the records of one kind kept in step with the vendor's, read
  * a page at a time from a checkpoint through one of the connector's own
- * read-only tools (`action`), whose routes are the only requests a read
- * sends, and whose permission alone carries the sync. Served as an event
- * is (`events/list`, `events/poll`), marked as a sync.
+ * read-only tools (`action`), whose permission alone carries the sync.
+ * A read sends only that tool's routes and the sync's own reads
+ * (`routes`). Served as an event is (`events/list`, `events/poll`),
+ * marked as a sync.
  */
 export interface SyncDeclaration<
   Item extends AnySchema,
@@ -715,6 +778,14 @@ export interface SyncDeclaration<
    */
   place?: Place;
   /**
+   * Reads of its own besides its action's routes, GETs and HEADs, such as
+   * the vendor's change feed the tool doesn't read: `"GET /path"`, on the
+   * connector's hosts. With a place, each names the action's resource as
+   * a path parameter (`{board}`), which connect's egress holds to the
+   * place, as it holds the action's.
+   */
+  routes?: readonly (`GET ${string}` | `HEAD ${string}`)[];
+  /**
    * What each record is: a strict object with a required string `id`,
    * the vendor's own.
    */
@@ -725,8 +796,11 @@ export interface SyncDeclaration<
    * checkpoint is where `changes` go on from, taken from when the listing
    * began; or the `changes` since a checkpoint, which never starts from
    * null. A checkpoint the vendor can never read again (an expired change
-   * token) throws a `ToolError` with code `restart`: the caller starts a
-   * new listing from null.
+   * token), or one the read can't parse or doesn't recognise, throws a
+   * `ToolError` with code `restart`: the caller starts a new listing from
+   * null. One of the other mode is a plain failure: the caller asked
+   * wrong. A listing from null that throws `restart` fails as any other
+   * failure does, as it can't start over from where it began.
    */
   read: (
     request: {
@@ -769,6 +843,26 @@ const builtSync = <
       throw new Error(`${name}: a sync's record has a required string \`id\``);
     }
   }
+  const own = (declaration.routes ?? []).map((text) => {
+    const route = routeOf(text, connector.hosts, connector.base);
+    const { method, path } = route;
+    if (method !== "GET" && method !== "HEAD") {
+      throw new Error(
+        `${name}: a sync only reads, so its own routes are GETs and HEADs, which ${text} isn't`
+      );
+    }
+    if (isDeliveringPath(path)) {
+      throw new Error(
+        `${name}: a sync runs on its own, so its routes may not deliver to people, as ${text} does`
+      );
+    }
+    if (resource !== undefined && !pathParameters(path).includes(resource)) {
+      throw new Error(
+        `${name}: its read action is held to its ${resource}, so each of its own routes names {${resource}}, which ${text} doesn't`
+      );
+    }
+    return route;
+  });
   const shape: ValueShape =
     resource === undefined || place === undefined ? {} : { [resource]: place };
   const args = v.object(shape);
@@ -780,6 +874,7 @@ const builtSync = <
     args,
     payload: record,
     fromNull: "from the start",
+    routes: own,
     poll: async ({ params, args: given, cursor }, api) => {
       const meta = isRecord(params._meta) ? params._meta : {};
       const mode = syncModes.find((each) => meta[syncModeMetaKey] === each);
@@ -809,7 +904,8 @@ const builtSync = <
           api
         );
       } catch (error) {
-        return pollFailure(error);
+        // A listing from null is where a restart would start over.
+        return pollFailure(error, cursor !== null);
       }
       return checkedAnswer("sync", () => pageOf(record, answer, mode, cursor));
     },
@@ -819,8 +915,10 @@ const builtSync = <
 /**
  * A sync (`SyncDeclaration`). `defineConnector` throws for one whose
  * action isn't one of its own read-only tools, that declares a place
- * where that tool has no resource or none where it has one, or whose
- * record isn't a strict object with a required string `id`.
+ * where that tool has no resource or none where it has one, whose record
+ * isn't a strict object with a required string `id`, or one of whose own
+ * routes writes, delivers to people, is on no host of the connector's,
+ * or leaves out the place's path parameter.
  */
 export const sync = <
   const Item extends AnySchema,

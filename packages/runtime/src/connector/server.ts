@@ -76,7 +76,8 @@ export interface ToolChange {
  * no connection fixes (`VendorErrors.isServiceOff`). `restart` is a
  * sync's read's alone (event.ts `sync`): its checkpoint can never be read
  * again (the vendor expired its change token), so its caller starts a new
- * listing from null.
+ * listing from null. Anywhere else it says only that the call failed
+ * (`outsideSync`).
  */
 export type ToolErrorCode =
   | "invalid"
@@ -101,6 +102,16 @@ export interface ToolErrorDetails {
   /** How long the provider asks callers to wait before trying again. */
   retryAfterSeconds?: number;
 }
+
+/**
+ * `details` as a failure passes them on where no listing can start over:
+ * a tool's call, an event's poll, a sync's listing from null. There
+ * `restart` (`ToolErrorCode`) says only that it failed.
+ */
+export const outsideSync = (
+  details: ToolErrorDetails | undefined
+): ToolErrorDetails | undefined =>
+  details?.code === "restart" ? { ...details, code: "failed" } : details;
 
 /** The code for a call that isn't valid: the tool or the provider refused its input. */
 export const invalidCode: ToolErrorCode = "invalid";
@@ -395,7 +406,7 @@ const kindOf = ({ notPerformed, outcomeUnknown }: ToolError): FailureKind => {
  */
 export const runFailure = (error: unknown, readOnly: boolean): CallResult => {
   if (error instanceof ToolError) {
-    return failure(error.message, error.details, kindOf(error));
+    return failure(error.message, outsideSync(error.details), kindOf(error));
   }
   return readOnly
     ? failure("The action failed")

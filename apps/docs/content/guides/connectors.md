@@ -757,16 +757,19 @@ A sync keeps the records of one kind in step with the vendor's, such as a board'
 `sync` declares one sync:
 
 - `description`: what it keeps, for whoever reads the connector's manifest.
-- `action`: one of the connector's own read-only tools, which carries the sync, as an event's does: a read sends only that tool's requests, and the connection's credential goes where that tool's calls get it. A sync carried by a write, or by a tool the connector doesn't have, isn't built.
-- `place`: which of the tool's resources it reads, such as a board, as `v.string()`. Declared exactly when the tool has a `resource`, and never otherwise, so a permission held to one board holds every page to it. A read gets it as `args.place`.
+- `action`: one of the connector's own read-only tools, which carries the sync, as an event's does: its permission is the sync's, a read sends that tool's requests, and the connection's credential goes where that tool's calls get it. A sync carried by a write, or by a tool the connector doesn't have, isn't built.
+- `routes`: reads of its own besides the tool's, such as a change feed the tool doesn't read, as `"GET /path"`: GETs and HEADs only, on the connector's hosts, never one that delivers to people. Where the tool has a `resource`, each names it as a path parameter (`{board}`), and connect's egress holds that parameter to the sync's place, as it holds the tool's own routes. A read sends the tool's routes and these, and nothing else. A route that writes, or that leaves out the place's parameter, isn't built.
+- `place`: which of the tool's resources it reads, such as a board, as `v.string()`. Declared exactly when the tool has a `resource`, and never otherwise, so a permission held to one board holds every page to it. A read gets it as `args.place`. A sync takes no other argument: it reads all of its place.
 - `record`: what each record is, a strict object that spells out every field, with the vendor's own ID as its required string `id`. A record is at most 16 KiB of JSON, and its `id` at most 512 characters.
 - `read`: one page, as `({ checkpoint, mode, args }, api)`. It answers `{ records, deleted, checkpoint, hasMore }`.
 
 Whoever reads the sync chooses its `mode`; the connector never switches it. A `listing` reads every record there is: the first page from a `null` checkpoint (unlike an event, whose `null` cursor starts from now), each next one from the checkpoint the one before answered, while it answers `hasMore`. The checkpoint the listing's last page answers, without `hasMore`, is where its `changes` go on from: take it from when the listing began, before its first page, so that nothing changed while it went on is missed. `changes` reads what changed since a checkpoint: the records changed, and in `deleted` the IDs of those gone. A listing names nothing in `deleted`, as it says what there is, and changes never start from `null`: a sync starts with a listing. Reading a record again changes nothing, so a vendor that lists "since a time" and lists that very time again needs no memory of what it read at that time, and its checkpoint stays small.
 
-A checkpoint is a string of at most 4 KiB that only the connector reads; name in it which mode it is of, so a read given the other kind fails rather than reads from the wrong place. A read throws for a checkpoint it can't read, failing the page. One the vendor can never read again, such as a change token it has expired, throws a `ToolError` with the code `restart`: whoever reads the sync then starts a new listing from `null`. A page answers at most 100 records and 100 deleted IDs, and `hasMore` with a checkpoint other than the one it read from, as one that says more from where it already was could never get anywhere.
+A checkpoint is a string of at most 4 KiB that only the connector reads; name in it which mode it is of. A checkpoint the read can't go on from throws a `ToolError` with the code `restart`, and whoever reads the sync then starts a new listing from `null`: one the vendor can never read again, such as a change token it has expired, and one the read can't parse or doesn't recognise, such as one an older version of the sync wrote. A checkpoint of the other mode is the caller's mistake, not a reason to start over: the read throws a plain error, failing the page. `restart` means something only where a listing can start over: thrown by a listing that began at `null`, by an event's poll or by a tool, it is passed on as an ordinary failure. A page answers at most 100 records and 100 deleted IDs, and `hasMore` with a checkpoint other than the one it read from, as one that says more from where it already was could never get anywhere.
 
-What a page answers is checked against what its sync declares by the connector's own server. A record that doesn't fit, such as one its `record` doesn't take, one over 16 KiB, or one without an `id`, is left out alone, as is a deleted ID that isn't one, and the page counts what it left out (`_meta["grasp-os/dropped"]`): the page's other records and its checkpoint are kept, so one record the connector can't pass on never stops the sync. A page says one thing of each record: of two records with one ID, the last is kept, and an ID among its records is left out of `deleted`. Anything else that isn't what the sync declares, such as a missing checkpoint or more than 100 records, fails the page, and the next read goes on from the same checkpoint. A vendor's rate limit, its refusal of the connection's access, and its being unavailable fail a page as they fail an event's poll.
+What a page answers is checked against what its sync declares by the connector's own server. A record that doesn't fit, such as one its `record` doesn't take or one over 16 KiB, is left out alone, as is a deleted ID that isn't one: the page's other records and its checkpoint are kept, so one record the connector can't pass on never stops the sync. The page counts every record it left out (`_meta["grasp-os/dropped"]`) and names those whose ID it could read (`_meta["grasp-os/dropped-ids"]`): whoever reads the sync keeps each of those as it has it, and never deletes it, not even at the end of a listing that didn't list it. A page that left out more records than it names left out one nobody can tell, such as one without an `id`, so a listing it is part of isn't the whole of the records: its end deletes none of those it didn't name.
+
+A page says one thing of each record. Of two records with one ID, the last is the one it says. A record it both answers and names in `deleted` is left out of both, as which one is so can't be told, and named as left out. Anything else that isn't what the sync declares, such as a missing checkpoint or more than 100 records, fails the page, and the next read goes on from the same checkpoint. A vendor's rate limit, its refusal of the connection's access, and its being unavailable fail a page as they fail an event's poll.
 
 ```ts items-sync.ts
 import { sync, ToolError, v } from "@grasp-os/sdk/connector";
@@ -798,11 +801,17 @@ const Position = v.object({
 });
 type Position = Infer<typeof Position>;
 
-/** The position `checkpoint` names. Throws for one it doesn't, failing the page. */
+/** The position `checkpoint` names. One it can't read starts over. */
 const positionOf = (checkpoint: string): Position => {
-  const checked = Position["~standard"].validate(JSON.parse(checkpoint));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(checkpoint);
+  } catch {
+    parsed = undefined;
+  }
+  const checked = Position["~standard"].validate(parsed);
   if (checked.issues !== undefined) {
-    throw new Error("Not a checkpoint of this sync");
+    throw new ToolError("Not a checkpoint of this sync", { code: "restart" });
   }
   return checked.value;
 };
@@ -813,6 +822,7 @@ const listed = async (
   board: string,
   position: Position | null
 ): Promise<SyncPage<typeof Item>> => {
+  // A checkpoint of changes, read as a listing's: the caller asked wrong.
   if (position !== null && position.listing === undefined) {
     throw new Error("Not a listing's checkpoint");
   }
@@ -872,11 +882,18 @@ const changed = async (
   }
 };
 
-/** A board's items, read through `items.list`, held to its `board`. */
+/**
+ * A board's items, read through `items.list`, held to its `board`, and
+ * through the board's change feed, which `items.list` doesn't read.
+ */
 export const items = sync({
   description: "A board's items",
   action: "items.list",
   place: v.string().segment(),
+  routes: [
+    "GET /v1/boards/{board}/changes/latest",
+    "GET /v1/boards/{board}/changes",
+  ],
   record: Item,
   read: async ({ checkpoint, mode, args }, api) => {
     const position = checkpoint === null ? null : positionOf(checkpoint);

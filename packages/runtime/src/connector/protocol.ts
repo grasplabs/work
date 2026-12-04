@@ -220,10 +220,24 @@ export const httpMethods = ["GET", "HEAD", "POST", "PUT", "PATCH"] as const;
 export const parameterSegment =
   /^(?<prefix>[\w.~$@()'=-]*:?)\{(?<name>[A-Za-z_]\w*)\}(?<suffix>[\w.~$:@()'=-]*)$/u;
 
-/** The JSON-RPC method connect asks a connector for a sync page by. */
+/** The names of a path template's parameters (`parameterSegment`), in order. */
+export const pathParameters = (template: string): string[] =>
+  template
+    .split("/")
+    .flatMap((segment) => parameterSegment.exec(segment)?.groups?.name ?? []);
+
+/**
+ * The JSON-RPC method connect asks a connector for a native sync's page
+ * by (sync.ts `defineSync`), which GRA-2311 removes. Not the `_meta` key
+ * that marks a declared sync in `events/list` (`syncEventMetaKey`),
+ * whose string is the same: one names a method, the other a key.
+ */
 export const syncMethod = "grasp-os/sync";
 
-/** The JSON-RPC method connect asks a sync's places by. */
+/**
+ * The JSON-RPC method connect asks a native sync's places by (sync.ts),
+ * which GRA-2311 removes.
+ */
 export const syncPlacesMethod = "grasp-os/sync-places";
 
 /**
@@ -283,10 +297,24 @@ export const eventActionMetaKey = "grasp-os/action";
 export const droppedEventsMetaKey = "grasp-os/dropped";
 
 /**
- * Event `_meta` key (`events/list`): `true` says the event is a sync
- * (event.ts `sync`), whose poll answers a page of records from a
+ * Poll result `_meta` key (`events/poll` of a sync): the IDs of the
+ * records the connector's server left out of a page (`droppedEventsMetaKey`
+ * counts them all) whose ID it could read, each once, at most
+ * `maxPollEvents`. Whoever reads the sync keeps each of those records as
+ * it has it, never deleting it: the page said something of it that
+ * couldn't be passed on. A record left out whose ID couldn't be read is
+ * counted alone, so a page that left out more than it names left out one
+ * nobody can tell: a listing it is part of isn't the whole of the records.
+ */
+export const droppedIdsMetaKey = "grasp-os/dropped-ids";
+
+/**
+ * Event `_meta` key (`events/list`): `true` says the event is a declared
+ * sync (event.ts `sync`), whose poll answers a page of records from a
  * checkpoint rather than what happened. Its own server says it; connect
- * decides by the manifest's copy alone (`sync`).
+ * decides by the manifest's copy alone (`sync`). Not the JSON-RPC method
+ * of a native sync's page (`syncMethod`), whose string is the same: one
+ * names a key, the other a method.
  */
 export const syncEventMetaKey = "grasp-os/sync";
 

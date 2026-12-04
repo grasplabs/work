@@ -217,16 +217,6 @@ export const fakeSampleApi = () => {
     ) {
       return Response.json({ data: { id: "deals-api" } });
     }
-    // Pipedrive, generated from its spec (fixtures/pipedrive): its account
-    // lookup.
-    if (
-      url.hostname === "api.pipedrive.com" &&
-      url.pathname === "/api/v1/users/me"
-    ) {
-      return Response.json({
-        data: { id: 1, name: "Sales", email: "sales@acme.test" },
-      });
-    }
     // An app on a host of its own (sample-host): its account lookup.
     if (url.hostname === sampleHostHost && url.pathname === "/v1/whoami") {
       return Response.json({ account: { id: "api", name: "API user" } });

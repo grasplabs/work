@@ -12,6 +12,8 @@ import {
   auth,
   defineConnector,
   droppedEventsMetaKey,
+  droppedIdsMetaKey,
+  event,
   eventErrorCodes,
   maxEventCursorBytes,
   maxEventDataBytes,
@@ -19,7 +21,7 @@ import {
   sync,
   syncEventMetaKey,
   syncModeMetaKey,
-  syncPollResultSchema,
+  syncPollResultSchemaOf,
   tool,
   ToolError,
   v,
@@ -37,10 +39,12 @@ import { connectorManifestSchema } from "../../src/connector/manifest.ts";
 // served as an event is (`events/list`, `events/poll`), marked as a sync,
 // and read a page at a time from a checkpoint. The ways it can go wrong
 // first: a sync carried by a write or by a tool the connector doesn't
-// have, a place a permission can't hold it to, a record without an ID, a
+// have, a place a permission can't hold it to, reads of its own that
+// write, deliver or reach past its place, a record without an ID, a
 // checkpoint too large to keep or that can't be read again, a page that
-// never gets anywhere, and an answer that isn't what the sync declares,
-// whatever the connector's code says of it.
+// never gets anywhere, an answer that isn't what the sync declares,
+// whatever the connector's code says of it, and a record its reader would
+// delete for want of being told it was left out.
 
 const host = "api.shelves.test";
 
@@ -205,6 +209,20 @@ const allItems = tool({
     await api.get("/items", { returns: v.object({ items: v.array(Item) }) }),
 });
 
+/** A read whose vendor forgot where it was: `restart` means nothing here. */
+const staleItems = tool({
+  description: "Lists items from a token",
+  readOnly: true,
+  reach: "company",
+  routes: ["GET /items"],
+  args: {},
+  returns: v.object({ items: v.array(Item) }),
+  handler: async () => {
+    await Promise.resolve();
+    throw new ToolError("The token is gone", { code: "restart" });
+  },
+});
+
 const addItem = tool({
   description: "Adds an item to a shelf",
   readOnly: false,
@@ -221,7 +239,7 @@ const addItem = tool({
     }),
 });
 
-/** A shelves connector with `events`, besides its three tools. */
+/** A shelves connector with `events`, besides its four tools. */
 const shelves = (events: Readonly<Record<string, ConnectorEvent>>) =>
   defineConnector({
     name: "shelves",
@@ -231,6 +249,7 @@ const shelves = (events: Readonly<Record<string, ConnectorEvent>>) =>
     tools: {
       "items.list": shelfItems,
       "items.all": allItems,
+      "items.stale": staleItems,
       "items.add": addItem,
     },
     events,
@@ -247,10 +266,17 @@ const Position = v.object({
   since: v.number().integer().optional(),
 });
 
+/** The position `checkpoint` names: one it can't read starts over. */
 const positionOf = (checkpoint: string) => {
-  const checked = Position["~standard"].validate(JSON.parse(checkpoint));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(checkpoint);
+  } catch {
+    parsed = undefined;
+  }
+  const checked = Position["~standard"].validate(parsed);
   if (checked.issues !== undefined) {
-    throw new Error("Not a checkpoint of this sync");
+    throw new ToolError("Not a checkpoint of this sync", { code: "restart" });
   }
   return checked.value;
 };
@@ -376,10 +402,10 @@ const pollOf = async (
   });
 
 /** A page of the shelf's sync, taken as connect takes it. */
-const page = async (mode: string, cursor: string | null) => {
+const page = async (mode: "listing" | "changes", cursor: string | null) => {
   const { result, error } = await pollOf(store, "items", mode, cursor);
   expect(error).toBeUndefined();
-  return syncPollResultSchema.parse(result);
+  return syncPollResultSchemaOf({ mode, cursor }).parse(result);
 };
 
 const item = (id: string, count = 1): Stocked => ({
@@ -473,17 +499,36 @@ describe("a sync's pages", () => {
     expect(vendor.asked).toStrictEqual([]);
   });
 
-  it("fail from a checkpoint their connector can't read, such as a listing's in changes, keeping nothing", async () => {
+  it("start over from a checkpoint their connector can't parse or doesn't recognise, and fail from one of the other mode, sending nothing", async () => {
     stock(item("a"));
     stock(item("b"));
     stock(item("c"));
     const { cursor } = await page("listing", null);
     vendor.asked.length = 0;
+    const unparsed = await pollOf(
+      store,
+      "items",
+      "changes",
+      "not a checkpoint"
+    );
+    const unknown = await pollOf(
+      store,
+      "items",
+      "listing",
+      JSON.stringify({ since: "yesterday" })
+    );
+    // A listing's checkpoint, read as changes': the caller asked wrong.
     const wrong = await pollOf(store, "items", "changes", cursor);
-    expect(wrong.error).toStrictEqual({
+    const restart = {
       code: -32_603,
-      message: "The poll failed",
-    });
+      message: "Not a checkpoint of this sync",
+      data: { code: "restart" },
+    };
+    expect([unparsed.error, unknown.error, wrong.error]).toStrictEqual([
+      restart,
+      restart,
+      { code: -32_603, message: "The poll failed" },
+    ]);
     expect(vendor.asked).toStrictEqual([]);
   });
 
@@ -508,6 +553,13 @@ describe("a sync's pages", () => {
       data: { code: "unavailable", retryAfterSeconds: 30 },
     });
   });
+});
+
+/** A route as a manifest declares it. */
+const route = (path: string, method = "GET", on = host) => ({
+  method,
+  host: on,
+  path,
 });
 
 describe("a sync's listing and manifest", () => {
@@ -581,6 +633,54 @@ describe("a sync's listing and manifest", () => {
       "A sync's record has a required string `id`",
     ]);
   });
+
+  it("refuses a manifest whose sync reads past its action's place: a write, a delivery, another host, a route without the place, an argument but the place, or routes on an event", () => {
+    const items = store.manifest.events?.items;
+    const refusalOf = (change: Record<string, unknown>) =>
+      connectorManifestSchema
+        .safeParse({
+          ...store.manifest,
+          events: { items: { ...items, ...change } },
+        })
+        .error?.issues.map(({ message: text }) => text) ?? [];
+    const cases: [Record<string, unknown>, string][] = [
+      [
+        { routes: [route("/shelves/{shelf}/items", "POST")] },
+        "A sync only reads: its own routes are GETs and HEADs, following no redirect",
+      ],
+      [
+        { routes: [route("/shelves/{shelf}/chat.postMessage")] },
+        "A sync runs on its own, so its routes may not deliver to people",
+      ],
+      [
+        { routes: [route("/shelves/{shelf}/feed", "GET", "elsewhere.test")] },
+        "Every route's host must be one of the connector's hosts",
+      ],
+      [
+        { routes: [route("/feed")] },
+        "A sync's own routes each name its read action's resource as a path parameter",
+      ],
+      [
+        { input: ["shelf", "since"] },
+        "A sync takes no argument but its place, its read action's resource",
+      ],
+      [
+        { sync: undefined, routes: [route("/shelves/{shelf}/feed")] },
+        "Only a sync declares routes of its own: an event reads its action's",
+      ],
+    ];
+    expect(
+      cases.map(([change, refusal]) => refusalOf(change).includes(refusal))
+    ).toStrictEqual(cases.map(() => true));
+    expect(
+      refusalOf({
+        routes: [
+          route("/shelves/{shelf}/feed"),
+          route("/shelves/{shelf}/feed", "HEAD"),
+        ],
+      })
+    ).toStrictEqual([]);
+  });
 });
 
 /** A sync of `read` on `action`, with `place` if it names one. */
@@ -597,7 +697,49 @@ const syncOn = (
       await Promise.resolve({ records: [], checkpoint: "c", hasMore: false }),
   });
 
+/** A read's page that says nothing, from anywhere. */
+const quietPage = (): SyncPage<typeof Item> => ({
+  records: [],
+  checkpoint: "c",
+  hasMore: false,
+});
+
+/** A shelf's sync declaring `routes` of its own, whatever its types say. */
+const routedOn = (routes: readonly string[]) => {
+  const declaration = {
+    description: "A shelf's items",
+    action: "items.list",
+    place: v.string(),
+    record: Item,
+    read: async () => await Promise.resolve(quietPage()),
+  };
+  Reflect.set(declaration, "routes", routes);
+  return shelves({ items: sync(declaration) });
+};
+
 describe("a sync's definition", () => {
+  it("declares reads of its own only: GETs and HEADs, on the connector's hosts, each naming its place, delivering to nobody", () => {
+    expect(
+      routedOn(["GET /shelves/{shelf}/feed", "HEAD /shelves/{shelf}/feed"])
+        .manifest.events?.items?.routes
+    ).toStrictEqual([
+      { method: "GET", host, path: "/shelves/{shelf}/feed" },
+      { method: "HEAD", host, path: "/shelves/{shelf}/feed" },
+    ]);
+    expect(() => routedOn(["POST /shelves/{shelf}/items"])).toThrow(
+      "items: a sync only reads, so its own routes are GETs and HEADs, which POST /shelves/{shelf}/items isn't"
+    );
+    expect(() => routedOn(["GET /feed"])).toThrow(
+      "items: its read action is held to its shelf, so each of its own routes names {shelf}, which GET /feed doesn't"
+    );
+    expect(() => routedOn(["GET /shelves/{shelf}/chat.postMessage"])).toThrow(
+      "items: a sync runs on its own, so its routes may not deliver to people, as GET /shelves/{shelf}/chat.postMessage does"
+    );
+    expect(() => routedOn(["GET elsewhere.test/shelves/{shelf}/feed"])).toThrow(
+      "names a host the connector doesn't list"
+    );
+  });
+
   it("is carried by one of the connector's own read-only tools: never a write, nor a tool it doesn't have", () => {
     expect(() =>
       shelves({ items: syncOn("items.list", { place: true }) })
@@ -661,12 +803,6 @@ describe("a sync's definition", () => {
  */
 const hostileAnswers = new Map<string, Record<string, unknown>>();
 
-const quietPage = (): SyncPage<typeof Item> => ({
-  records: [],
-  checkpoint: "c",
-  hasMore: false,
-});
-
 const hostile = shelves({
   items: sync({
     description: "A shelf's items",
@@ -681,6 +817,44 @@ const hostile = shelves({
         Reflect.set(answer, field, value);
       }
       return await Promise.resolve(answer);
+    },
+  }),
+  "items.fed": sync({
+    description: "A shelf's items, from its feed",
+    action: "items.list",
+    place: v.string(),
+    routes: ["GET /shelves/{shelf}/feed"],
+    record: Item,
+    read: async ({ args: { place } }, api) => {
+      // Its own route for the front shelf; for another, one it never
+      // declared.
+      await api.get(
+        place === "front"
+          ? "/shelves/{shelf}/feed"
+          : "/shelves/{shelf}/elsewhere",
+        { path: { shelf: place } }
+      );
+      return quietPage();
+    },
+  }),
+  "items.restarting": sync({
+    description: "A shelf's items, whose vendor forgets every checkpoint",
+    action: "items.list",
+    place: v.string(),
+    record: Item,
+    read: async () => {
+      await Promise.resolve();
+      throw new ToolError("Start over", { code: "restart" });
+    },
+  }),
+  added: event({
+    description: "An item added to a shelf",
+    action: "items.list",
+    args: { shelf: v.string() },
+    payload: v.object({ id: v.string() }),
+    poll: async () => {
+      await Promise.resolve();
+      throw new ToolError("Start over", { code: "restart" });
     },
   }),
   "items.sneaky": sync({
@@ -775,24 +949,91 @@ describe("a sync's page, never taken on the connector's word", () => {
       deleted: ["h"],
       cursor: "next",
       hasMore: true,
-      _meta: { [droppedEventsMetaKey]: 10 },
+      // Those whose ID it could read, which their reader keeps as it has
+      // them; six more it couldn't name.
+      _meta: {
+        [droppedEventsMetaKey]: 10,
+        [droppedIdsMetaKey]: ["b", "c", "f", "t"],
+      },
     });
-    expect(syncPollResultSchema.safeParse(result).success).toBeTruthy();
+    expect(
+      syncPollResultSchemaOf({ mode: "changes", cursor: "from" }).safeParse(
+        result
+      ).success
+    ).toBeTruthy();
   });
 
-  it("says one thing of each record: the last of an ID, and no deletion of one among its records", async () => {
+  it("says one thing of each record: the last of an ID, and neither of one it both answers and says is deleted, naming it as left out", async () => {
     const { result } = await pollHostile("front", {
-      records: [item("a"), item("b"), item("a", 3)],
+      records: [
+        item("a"),
+        item("b"),
+        item("a", 3),
+        { ...item("d"), count: 0.5 },
+        item("d"),
+      ],
       deleted: ["a", "c", "c"],
       checkpoint: "next",
     });
     expect(result).toStrictEqual({
       resultType: "complete",
-      records: [item("b"), item("a", 3)],
+      records: [item("b"), item("d")],
       deleted: ["c"],
       cursor: "next",
       hasMore: false,
-      _meta: { [droppedEventsMetaKey]: 0 },
+      _meta: { [droppedEventsMetaKey]: 1, [droppedIdsMetaKey]: ["a"] },
+    });
+  });
+
+  it("names a record a listing left out, and says when it left out one it couldn't name, so its reader can tell the listing isn't whole", async () => {
+    const named = await pollHostile(
+      "front",
+      { records: [item("a"), { ...item("b"), count: "many" }] },
+      "listing",
+      null
+    );
+    const unnamed = await pollHostile(
+      "back",
+      { records: [item("a"), { ...item("b"), id: 7 }] },
+      "listing",
+      null
+    );
+    expect([named.result?._meta, unnamed.result?._meta]).toStrictEqual([
+      { [droppedEventsMetaKey]: 1, [droppedIdsMetaKey]: ["b"] },
+      // One left out, none named: the listing's end can't delete what it
+      // didn't name.
+      { [droppedEventsMetaKey]: 1, [droppedIdsMetaKey]: [] },
+    ]);
+    expect(
+      [named.result, unnamed.result].map(
+        (result) =>
+          syncPollResultSchemaOf({ mode: "listing", cursor: null }).safeParse(
+            result
+          ).success
+      )
+    ).toStrictEqual([true, true]);
+  });
+
+  it("passes restart on only where a listing can start over: never from a listing that began at null, an event's poll or a tool's call", async () => {
+    const polls = await Promise.all([
+      pollOf(hostile, "items.restarting", "changes", "from"),
+      pollOf(hostile, "items.restarting", "listing", "from"),
+      pollOf(hostile, "items.restarting", "listing", null),
+      pollOf(hostile, "added", undefined, "from"),
+    ]);
+    const call = await rpc(hostile, "tools/call", {
+      name: "items.stale",
+      arguments: {},
+      _meta: {},
+    });
+    expect(polls.map(({ error }) => error?.data)).toStrictEqual([
+      { code: "restart" },
+      { code: "restart" },
+      { code: "failed" },
+      { code: "failed" },
+    ]);
+    expect(call.result?.structuredContent).toStrictEqual({
+      error: { message: "The token is gone", code: "failed" },
     });
   });
 
@@ -806,13 +1047,31 @@ describe("a sync's page, never taken on the connector's word", () => {
     expect(result).toMatchObject({ records: [item("a")], hasMore: true });
   });
 
-  it("sends a read only on its read action's routes, refusing any other before it is sent", async () => {
-    const { error } = await pollOf(hostile, "items.sneaky", "listing", null);
-    expect(error).toMatchObject({
-      code: -32_603,
-      message: "POST /shelves/{shelf}/items isn't one of the tool's routes",
-    });
-    expect(vendor.asked).toStrictEqual([]);
+  it("sends a read only on its read action's routes and its own, refusing any other before it is sent", async () => {
+    const sneaky = await pollOf(hostile, "items.sneaky", "listing", null);
+    const fed = await pollOf(hostile, "items.fed", "listing", null, "front");
+    const elsewhere = await pollOf(
+      hostile,
+      "items.fed",
+      "listing",
+      null,
+      "back"
+    );
+    expect(fed.error).toBeUndefined();
+    expect([sneaky.error, elsewhere.error]).toMatchObject([
+      {
+        code: -32_603,
+        message: "POST /shelves/{shelf}/items isn't one of the tool's routes",
+      },
+      {
+        code: -32_603,
+        message:
+          "GET /shelves/{shelf}/elsewhere isn't one of the tool's routes",
+      },
+    ]);
+    expect(vendor.asked).toStrictEqual([
+      `GET https://${host}/shelves/front/feed`,
+    ]);
   });
 
   it("is taken by connect only as the sync's result schema says, whatever the isolate answers", () => {
@@ -821,11 +1080,20 @@ describe("a sync's page, never taken on the connector's word", () => {
       records: [item("a")],
       deleted: ["b"],
       cursor: "c",
-      hasMore: false,
-      _meta: { [droppedEventsMetaKey]: 1 },
+      hasMore: true,
+      _meta: { [droppedEventsMetaKey]: 2, [droppedIdsMetaKey]: ["d"] },
     };
-    expect(syncPollResultSchema.safeParse(valid).success).toBeTruthy();
-    const changes: Record<string, unknown>[] = [
+    const changes = syncPollResultSchemaOf({ mode: "changes", cursor: "b" });
+    expect(changes.safeParse(valid).success).toBeTruthy();
+    expect(
+      [
+        // A listing says what there is: nothing is gone from it.
+        syncPollResultSchemaOf({ mode: "listing", cursor: null }),
+        // More, from where it already was: it could never get anywhere.
+        syncPollResultSchemaOf({ mode: "changes", cursor: "c" }),
+      ].map((schema) => schema.safeParse(valid).success)
+    ).toStrictEqual([false, false]);
+    const cases: Record<string, unknown>[] = [
       { resultType: "incomplete" },
       {
         records: Array.from({ length: maxPollEvents + 1 }, (_, index) =>
@@ -850,14 +1118,26 @@ describe("a sync's page, never taken on the connector's word", () => {
       { hasMore: "true" },
       { truncated: false },
       { _meta: {} },
-      { _meta: { [droppedEventsMetaKey]: -1 } },
-      { _meta: { [droppedEventsMetaKey]: 2 * maxPollEvents } },
+      { _meta: { [droppedEventsMetaKey]: 1 } },
+      { _meta: { [droppedEventsMetaKey]: -1, [droppedIdsMetaKey]: [] } },
+      {
+        _meta: {
+          [droppedEventsMetaKey]: 2 * maxPollEvents,
+          [droppedIdsMetaKey]: [],
+        },
+      },
+      // Named as left out, uncounted; or answered or deleted besides.
+      { _meta: { [droppedEventsMetaKey]: 0, [droppedIdsMetaKey]: ["d"] } },
+      { _meta: { [droppedEventsMetaKey]: 1, [droppedIdsMetaKey]: ["a"] } },
+      { _meta: { [droppedEventsMetaKey]: 1, [droppedIdsMetaKey]: ["b"] } },
+      { _meta: { [droppedEventsMetaKey]: 2, [droppedIdsMetaKey]: ["d", "d"] } },
+      { _meta: { [droppedEventsMetaKey]: 1, [droppedIdsMetaKey]: [""] } },
     ];
     expect(
-      changes.map((change) => ({
+      cases.map((change) => ({
         change,
-        taken: syncPollResultSchema.safeParse({ ...valid, ...change }).success,
+        taken: changes.safeParse({ ...valid, ...change }).success,
       }))
-    ).toStrictEqual(changes.map((change) => ({ change, taken: false })));
+    ).toStrictEqual(cases.map((change) => ({ change, taken: false })));
   });
 });
