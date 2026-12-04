@@ -83,8 +83,9 @@ import { prepareServerCode } from "./release-runner.ts";
 /**
  * Seals `version` of `app` on the App's one store (data-stores.ts,
  * `appStoreFor`, created the first time a version needs it): the sealed
- * manifest's hash. Its server code's instance is built behind it, so its
- * first call finds it (release-runner.ts).
+ * manifest's hash. Its server code's instance is built with it, so its
+ * first call finds it, and a version whose server code doesn't build is
+ * never made live (release-runner.ts).
  */
 const sealed = async (
   env: Env,
@@ -93,7 +94,7 @@ const sealed = async (
   version: number
 ): Promise<string> => {
   const release = await sealRelease(env, { app, version, by });
-  prepareServerCode(env, release);
+  await prepareServerCode(env, release);
   return release.manifestHash;
 };
 

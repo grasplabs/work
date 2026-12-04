@@ -11,6 +11,7 @@ import type { FunctionResult } from "@grasp-os/shared/functions";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
 import { canonicalJson, canonicalText } from "@grasp-os/shared/json";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -235,9 +236,17 @@ const sealed = async (
     keepSealed(key, release);
   } else {
     // Sealed as the preview builds the draft: its server code's instance
-    // built behind it, so the draft's first call finds it.
+    // built with it, so the draft's first call finds it. One that doesn't
+    // build is its calls' to say, each as it is made.
     release = await releaseFromPreview(env, seal, sealer);
-    prepareServerCode(env, release);
+    try {
+      await prepareServerCode(env, release);
+    } catch (error) {
+      log.warn("preview.server_instance_unbuilt", {
+        appId: app,
+        ...errorFields(error),
+      });
+    }
   }
   await requireApprovedPackages(env, release);
   return release;

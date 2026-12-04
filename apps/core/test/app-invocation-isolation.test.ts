@@ -355,17 +355,13 @@ describe(
             isRecord(line) && line.event === "app.server_instance_built"
         ).length;
       try {
-        // Server code of its own, built nowhere before.
+        // Server code of its own, built nowhere before: built as the
+        // version is published (`sealedApp` makes it live).
         const sealed = await sealedApp(isolationFiles("prepared"));
-        // Built behind the seal, in the background: waited for here.
-        await vi.waitFor(
-          () => {
-            expect(builds()).toBe(1);
-          },
-          { timeout: 30_000, interval: 50 }
-        );
+        const sealedBuilds = builds();
         const answer = valueOf(await call(sealed, sealed.owner, "notes.build"));
-        expect({ answer, builds: builds() }).toStrictEqual({
+        expect({ sealedBuilds, answer, builds: builds() }).toStrictEqual({
+          sealedBuilds: 1,
           answer: "prepared",
           builds: 1,
         });

@@ -22,7 +22,7 @@ import {
 } from "@grasp-os/shared/function-limits";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { log } from "@grasp-os/shared/log";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
@@ -702,9 +702,9 @@ const builtInstance = async (
  * (`serverInstanceVersion`) by the package builder, from the modules the
  * release sealed (never its source), kept in the build cache and in
  * memory, so a release sealed before needs nothing of its own, and a
- * platform release that changes neither builds nothing again. A build is
- * started as a release or a draft is sealed (`prepareServerCode`); a call
- * that comes before it is done waits for it. A build refused (the
+ * platform release that changes neither builds nothing again. A release
+ * or a draft is built so as it is sealed (`prepareServerCode`); a call
+ * that comes first builds it, or waits for the build running. A build refused (the
  * release's modules don't bundle, which sealing rules out) is kept as
  * refused: every call fails at once with it, until new server code.
  */
@@ -741,22 +741,15 @@ export const serverCodeOf = async (
 };
 
 /**
- * Starts the build of `release`'s server instance as it is sealed, in the
- * background, so its first call finds it built (`serverCodeOf`).
+ * Builds `release`'s server instance as it is sealed (`serverCodeOf`), so
+ * its first call finds it built: part of the seal's own work, never left
+ * running behind it. Throws as the build does.
  */
-export const prepareServerCode = (env: Env, release: Release): void => {
-  waitUntil(
-    (async () => {
-      try {
-        await serverCodeOf(env, release, release.manifest.resourceId);
-      } catch (error) {
-        log.warn("app.server_instance_unprepared", {
-          app: release.manifest.resourceId,
-          ...errorFields(error),
-        });
-      }
-    })()
-  );
+export const prepareServerCode = async (
+  env: Env,
+  release: Release
+): Promise<void> => {
+  await serverCodeOf(env, release, release.manifest.resourceId);
 };
 
 /**
