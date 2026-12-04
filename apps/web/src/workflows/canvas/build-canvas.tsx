@@ -96,6 +96,7 @@ import {
   RunSummary,
   fadedOf,
   lineOf,
+  weightOf,
   runStyleOf,
   useRunClock,
 } from "./run-motion.tsx";
@@ -190,6 +191,8 @@ const styles = stylex.create({
     transitionDuration: { default: "400ms", [media.reducedMotion]: "0s" },
     transitionTimingFunction: motion.easeOut,
   },
+  lineStrong: { strokeWidth: size.lineStrong },
+  lineDouble: { strokeWidth: `calc(2 * ${size.hairline})` },
   lineChosen: { stroke: colors.primary },
   lineDraft: { strokeDasharray: "4 6" },
   // A line a run skipped or has not reached yet.
@@ -767,6 +770,7 @@ const Lines = ({
   draft,
   board,
   faded,
+  weight,
 }: {
   drawn: Drawn[];
   chosen: string | null;
@@ -774,6 +778,8 @@ const Lines = ({
   board: Board;
   /** Lines a run fades back. */
   faded: Set<string>;
+  /** How heavy the lines are, for a run treatment that carries light inside them. */
+  weight: "hair" | "strong" | "double";
 }) => {
   let draftPath: string | null = null;
   if (draft !== null) {
@@ -797,6 +803,8 @@ const Lines = ({
             d={d}
             {...stylex.props(
               styles.line,
+              weight === "strong" && styles.lineStrong,
+              weight === "double" && styles.lineDouble,
               chosen === link.id && styles.lineChosen,
               faded.has(link.id) && styles.lineFaded
             )}
@@ -1680,6 +1688,7 @@ export const BuildCanvas = () => {
             draft={draft}
             drawn={drawn}
             faded={fadedOf(shown.links, script, clock.time)}
+            weight={weightOf(treatment)}
           />
           {clock.time === null ? null : (
             <RunLayer

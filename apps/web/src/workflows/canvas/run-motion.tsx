@@ -42,9 +42,27 @@ import type { CardState, RunScript } from "./run-script.ts";
 // Everything is drawn from the run's clock: nothing loops, and under
 // reduced motion only the settled state shows.
 
-export type RunLine = "a" | "b" | "c" | "d" | "e" | "f";
+export type RunLine =
+  | "a"
+  | "a1"
+  | "a2"
+  | "a3"
+  | "a4"
+  | "b"
+  | "c"
+  | "d"
+  | "e"
+  | "f";
 
-const LINES: RunLine[] = ["a", "b", "c", "d", "e", "f"];
+const LINES: RunLine[] = ["a", "a1", "a2", "a3", "a4", "b", "c", "d", "e", "f"];
+
+/** How heavy the resting lines are in treatment `line`: a1–a4 carry their light inside a slightly heavier line. */
+export const weightOf = (line: RunLine): "hair" | "strong" | "double" => {
+  if (line === "a1" || line === "a2") {
+    return "strong";
+  }
+  return line === "a3" || line === "a4" ? "double" : "hair";
+};
 
 /** The line treatment a run takes, from the page's address (?line=a..f), the comet unless asked. */
 export const lineOf = (search: string): RunLine =>
@@ -211,6 +229,19 @@ const styles = stylex.create({
     stroke: colors.mint,
     strokeWidth: 1,
   },
+  // a1–a4: light inside the line, exactly its width, crisp at its sides.
+  barStrong: { strokeWidth: size.lineStrong, strokeLinecap: "butt" },
+  barDouble: {
+    strokeWidth: `calc(2 * ${size.hairline})`,
+    strokeLinecap: "butt",
+  },
+  // On a light ground white reads as a gap, so the light is mint, and its
+  // hottest part a paler mint.
+  barTint: { stroke: colors.mint },
+  barWhite: {
+    stroke: `color-mix(in oklab, ${colors.card} 45%, ${colors.mint})`,
+  },
+  barMint: { stroke: colors.mint },
   stopMint: { stopColor: colors.mint },
   stopCyan: {
     stopColor: `color-mix(in oklab, ${colors.info} 55%, ${colors.mint})`,
@@ -692,8 +723,142 @@ const Ignite = ({ card, since }: { card: BoardCard; since: number }) => {
   );
 };
 
+/** A path's length, near enough: halfway between its chord and the polygon of its points. */
+const lengthOf = (d: string) => {
+  const figures = (d.match(/-?\d+(?:\.\d+)?/gu) ?? []).map(Number);
+  const points: [number, number][] = [];
+  for (let index = 0; index + 1 < figures.length; index += 2) {
+    points.push([figures[index] ?? 0, figures[index + 1] ?? 0]);
+  }
+  let polygon = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    const [ax, ay] = points[index - 1] ?? [0, 0];
+    const [bx, by] = points[index] ?? [0, 0];
+    polygon += Math.hypot(bx - ax, by - ay);
+  }
+  const [[fx, fy], [lx, ly]] = endsOf(d);
+  return Math.max(1, (polygon + Math.hypot(lx - fx, ly - fy)) / 2);
+};
+
+interface Bar {
+  /** How heavy the line is, and so the bar. */
+  heavy: boolean;
+  /** The bar's length, in pixels. */
+  long: number;
+  /** Where along the bar, head to tail, its light starts to fall away. */
+  fall: number;
+  /** A white core in its middle, with mint at its ends; else mint-tinted white throughout. */
+  core: boolean;
+  /** Whether it leaves the line a hair lighter behind it, cooling. */
+  wake: boolean;
+}
+
+// The bar's slices, head to tail: enough that its soft ends read as one fade.
+const SLICES = 18;
+// The head's soft start, as a share of the bar.
+const RISE = 0.14;
+// How long the wake takes to cool.
+const WAKE_COOL = 1000;
+
+/** How bright the bar is at `u` of its length, head (0) to tail (1). */
+const brightAt = (u: number, fall: number) => {
+  if (u < RISE) {
+    return easeOut(u / RISE);
+  }
+  return u <= fall ? 1 : (1 - (u - fall) / (1 - fall)) ** 2;
+};
+
+/** a1–a4: a bar of light passes through the line, inside its stroke, and drains into the port. */
+const BarLine = ({ d, share, after, bar }: Along & { bar: Bar }) => {
+  const span = bar.long / lengthOf(d);
+  // The head runs on past the end by the bar's length, so the whole bar drains into the port.
+  const head = easeOut(share) * (1 + span);
+  const slice = span / SLICES;
+  const cooled = after < 0 ? 0 : into(after, WAKE_COOL);
+  return (
+    <>
+      {bar.wake && cooled < 1 ? (
+        <Reveal
+          d={d}
+          opacity={0.4 * (1 - cooled)}
+          style={[
+            bar.heavy ? styles.barDouble : styles.barStrong,
+            styles.barMint,
+          ]}
+          to={Math.min(1, Math.max(0, head - span))}
+        />
+      ) : null}
+      {share < 1 || head - span < 1
+        ? Array.from({ length: SLICES }, (_, index) => {
+            const at = head - index * slice;
+            const u = (index + 0.5) / SLICES;
+            const middle = u > 0.25 && u < bar.fall;
+            if (at <= 0 || at - slice >= 1) {
+              return null;
+            }
+            // Past the end, only what is left of the slice before the port shows.
+            const long = at > 1 ? slice - (at - 1) : Math.min(slice * 1.06, at);
+            return (
+              <Stretch
+                at={Math.min(1, at)}
+                d={d}
+                key={index}
+                long={long}
+                opacity={brightAt(u, bar.fall)}
+                style={[
+                  bar.heavy ? styles.barDouble : styles.barStrong,
+                  !bar.core && styles.barTint,
+                  bar.core && middle && styles.barWhite,
+                  bar.core && !middle && styles.barMint,
+                ]}
+              />
+            );
+          })
+        : null}
+    </>
+  );
+};
+
+const BAR_A1: Bar = {
+  heavy: false,
+  long: 40,
+  fall: 0.6,
+  core: false,
+  wake: false,
+};
+const BAR_A2: Bar = {
+  heavy: false,
+  long: 90,
+  fall: 0.35,
+  core: false,
+  wake: false,
+};
+const BAR_A3: Bar = {
+  heavy: true,
+  long: 40,
+  fall: 0.62,
+  core: true,
+  wake: false,
+};
+const BAR_A4: Bar = {
+  heavy: true,
+  long: 40,
+  fall: 0.6,
+  core: false,
+  wake: true,
+};
+
+const BarA1 = (props: Along) => <BarLine {...props} bar={BAR_A1} />;
+const BarA2 = (props: Along) => <BarLine {...props} bar={BAR_A2} />;
+const BarA3 = (props: Along) => <BarLine {...props} bar={BAR_A3} />;
+const BarA4 = (props: Along) => <BarLine {...props} bar={BAR_A4} />;
+
 const LINE_PARTS = {
   a: CometLine,
+  a1: BarA1,
+  a2: BarA2,
+  a3: BarA3,
+  a4: BarA4,
   b: StardustLine,
   c: IgniteLine,
   d: AuroraLine,
