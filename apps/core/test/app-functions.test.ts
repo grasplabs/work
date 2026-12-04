@@ -1421,6 +1421,182 @@ describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
   });
 });
 
+/**
+ * An App whose `titles.add` refuses a title it holds already, as a page's
+ * form would: what a resend of it may answer while its first attempt runs.
+ */
+const titlesFiles: TestApp = testApp(
+  {
+    name: "Titles",
+    tables: {
+      titles: {
+        fields: { title: "v.string()" },
+        access: { read: "owner", write: "owner" },
+      },
+    },
+  },
+  {
+    "server/titles.ts": `import { AppError, v } from "@grasp-os/sdk";
+import { mutation, query } from "@server/_generated/server";
+
+export const add = mutation({
+  args: { title: v.string() },
+  returns: v.id("titles"),
+  handler: async (ctx, args) => {
+    const held = await ctx.db.query("titles").take(100);
+    if (held.some((row) => row.title === args.title)) {
+      throw new AppError("title.taken", "That title is taken.");
+    }
+    return await ctx.db.insert("titles", args);
+  },
+});
+
+export const count = query({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => (await ctx.db.query("titles").take(100)).length,
+});
+`,
+  }
+);
+
+/**
+ * `env`, each of its store objects' methods named in `arounds` run by its
+ * own in place of the call itself (`call`), on every stub of a store core
+ * takes.
+ */
+const storeCallsAround = (
+  arounds: Readonly<
+    Record<string, (call: () => Promise<unknown>) => Promise<unknown>>
+  >
+): Env => {
+  const stubOf = <Stub extends object>(stub: Stub): Stub =>
+    new Proxy(stub, {
+      get: (target, property) => {
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") {
+          return value;
+        }
+        const around =
+          typeof property === "string" && Object.hasOwn(arounds, property)
+            ? arounds[property]
+            : undefined;
+        // Called on the stub, never bound: a stub's members are its
+        // object's methods, \`bind\` among them.
+        if (around === undefined) {
+          return async (...args: unknown[]): Promise<unknown> => {
+            const answer: unknown = await Reflect.apply(value, target, args);
+            return answer;
+          };
+        }
+        return async (...args: unknown[]): Promise<unknown> =>
+          await around(async () => {
+            const answer: unknown = await Reflect.apply(value, target, args);
+            return answer;
+          });
+      },
+    });
+  const namespaceOf = <Namespace extends object>(
+    target: Namespace
+  ): Namespace =>
+    new Proxy(target, {
+      get: (inner, property) => {
+        const value: unknown = Reflect.get(inner, property);
+        if (typeof value !== "function") {
+          return value;
+        }
+        if (property === "jurisdiction" || property === "getByName") {
+          return (...args: unknown[]): unknown => {
+            const made: unknown = Reflect.apply(value, inner, args);
+            if (typeof made !== "object" || made === null) {
+              return made;
+            }
+            return property === "jurisdiction"
+              ? namespaceOf(made)
+              : stubOf(made);
+          };
+        }
+        const bound: unknown = value.bind(inner);
+        return bound;
+      },
+    });
+  return { ...env, DATA_STORES: namespaceOf(env.DATA_STORES) };
+};
+
+describe(
+  "a resend of a mutation while its first attempt runs",
+  { timeout: 120_000 },
+  () => {
+    it("answers the first attempt's outcome when that committed before the resend read, as every later resend does, with one record", async () => {
+      const app = await sealedNotes(titlesFiles);
+      const add = async (coreEnv: Env) =>
+        await callAppFunction(
+          coreEnv,
+          app.owner,
+          app.app,
+          JSON.stringify({
+            reference: referenceTo(app.release, "titles.add"),
+            args: { title: "Launch" },
+            idempotencyKey: "add-launch",
+          }),
+          "workflow"
+        );
+      // The first attempt claims and runs, then waits at its commit until
+      // the resend has claimed, finding no outcome yet.
+      const claimedFirst = Promise.withResolvers<null>();
+      const commitLet = Promise.withResolvers<null>();
+      const committed = Promise.withResolvers<null>();
+      const first = add(
+        storeCallsAround({
+          claim: async (claim) => {
+            try {
+              return await claim();
+            } finally {
+              claimedFirst.resolve(null);
+            }
+          },
+          commit: async (commit) => {
+            await commitLet.promise;
+            try {
+              return await commit();
+            } finally {
+              committed.resolve(null);
+            }
+          },
+        })
+      );
+      await claimedFirst.promise;
+      // The resend's first read comes once the first attempt committed.
+      let reads = 0;
+      const resent = await add(
+        storeCallsAround({
+          read: async (read) => {
+            reads += 1;
+            if (reads === 1) {
+              commitLet.resolve(null);
+              await committed.promise;
+            }
+            return await read();
+          },
+        })
+      );
+      const answered = await first;
+      const later = await add(env);
+      expect({
+        first: typeof valueOf(answered),
+        resent: resent.result,
+        later: later.result,
+        records: valueOf(await call(app, app.owner, "titles.count", {})),
+      }).toStrictEqual({
+        first: "string",
+        resent: answered.result,
+        later: answered.result,
+        records: 1,
+      });
+    });
+  }
+);
+
 describe("a function that declares no return", { timeout: 120_000 }, () => {
   it("answers what its handler returns, of each kind, still held to JSON and the output limit", async () => {
     const app = await sealedNotes(undeclaredReturnFiles);

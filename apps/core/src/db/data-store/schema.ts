@@ -231,12 +231,11 @@ export const recordRefs = sqliteTable(
 /**
  * A mutation's receipt (data-store.ts), under the hash of its scope and
  * key: the hash of its input and the outcome, written by its commit in
- * the same transaction as its records. A release before also wrote one,
- * without an outcome, as an attempt began, and moved its fence on with
- * each; a commit takes such a row over. Kept until `retain_until`, which
- * its commit sets, and while the workflow run it names is live;
- * then its outcome goes and it stays a tombstone (`expired_at`), so its
- * key reused is refused as expired, until the tombstone goes too.
+ * the same transaction as its records; nothing is written before. Kept
+ * until `retain_until`, which its commit sets, and while the workflow run
+ * it names is live; then its outcome goes and it stays a tombstone
+ * (`expired_at`), so its key reused is refused as expired, until the
+ * tombstone goes too.
  */
 export const receipts = sqliteTable(
   "sdk_mutation_receipts",
@@ -247,34 +246,24 @@ export const receipts = sqliteTable(
     principal: text().notNull(),
     runId: text("run_id"),
     inputHash: text("input_hash").notNull(),
-    fence: integer().notNull(),
-    /** When the attempt that committed had to commit by. */
-    deadline: integer().notNull(),
+    /** When its mutation committed. */
     createdAt: integer("created_at").notNull(),
-    /**
-     * The random seed (64 hex digits) a release before kept for every
-     * attempt of a mutation not yet committed. A commit writes none: each
-     * attempt has its own (function-host.ts).
-     */
-    seed: text().notNull().default(""),
     retainUntil: integer("retain_until").notNull(),
     expiredAt: integer("expired_at"),
-    /** What the mutation answered, as JSON; null until it committed. */
+    /** What the mutation answered, as JSON; null once it expired. */
     outcome: text(),
-    committedAt: integer("committed_at"),
     /** Its commit's place in the store's order of commits. */
     commit: integer(),
   },
   (table) => [
-    check("sdk_mutation_receipts_fence", sql`${table.fence} >= 1`),
     check(
       "sdk_mutation_receipts_committed",
-      sql`(${table.outcome} IS NULL) = (${table.committedAt} IS NULL) AND (${table.outcome} IS NULL) = (${table.commit} IS NULL)`
+      sql`(${table.outcome} IS NULL) = (${table.commit} IS NULL)`
     ),
-    // A tombstone keeps no outcome.
+    // A receipt holds its outcome until it expires; a tombstone none.
     check(
       "sdk_mutation_receipts_tombstone",
-      sql`${table.expiredAt} IS NULL OR ${table.outcome} IS NULL`
+      sql`(${table.expiredAt} IS NULL) = (${table.outcome} IS NOT NULL)`
     ),
     index("sdk_mutation_receipts_retain")
       .on(table.retainUntil)

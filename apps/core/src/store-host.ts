@@ -216,7 +216,9 @@ import {
 //   still runs, or after the object restarted under it): both may run,
 //   one commits. The commit looks the receipt up in its transaction, and
 //   an attempt that finds its mutation committed by another answers that
-//   outcome, writing nothing.
+//   outcome, writing nothing. One that fails instead (its reads saw the
+//   other's commit) looks again before it answers (function-host.ts
+//   `runMutation`), so the failure doesn't pass for the submission's.
 // - A call is killed, or times out, after its handler staged its writes:
 //   nothing is written before the commit, and the commit checks the
 //   attempt's own deadline by this object's clock, in its transaction
@@ -3053,26 +3055,23 @@ export class StoreHost {
     // A store nothing used yet is bound, once; after that a claim writes
     // nothing at all.
     this.#bind(storeId);
-    return (
-      this.#committedAs(receiptId, held.inputHash) ?? {
-        held,
-        startedAt: Date.now(),
-        seed: toHex(crypto.getRandomValues(new Uint8Array(32))),
-      }
-    );
+    const outcome = this.#committedAs(receiptId, held.inputHash);
+    return outcome === undefined
+      ? {
+          held,
+          startedAt: Date.now(),
+          seed: toHex(crypto.getRandomValues(new Uint8Array(32))),
+        }
+      : { outcome };
   }
 
   /**
-   * What a mutation committed under `receiptId` with input `inputHash`,
-   * and when (call it inside a transaction for a commit): none when
-   * nothing committed, a receipt a release before wrote as an attempt
-   * began included; `submission.expired` when its receipt expired, and
+   * What a mutation committed under `receiptId` with input `inputHash`
+   * answered (call it inside a transaction for a commit): none when
+   * nothing committed; `submission.expired` when its receipt expired, and
    * `submission.key_conflict` when it is another input's.
    */
-  #committedAs(
-    receiptId: string,
-    inputHash: string
-  ): { outcome: Committed; startedAt: number } | undefined {
+  #committedAs(receiptId: string, inputHash: string): Committed | undefined {
     const receipt = this.#db
       .select()
       .from(receipts)
@@ -3087,9 +3086,7 @@ export class StoreHost {
     if (receipt.inputHash !== inputHash) {
       throw submissionErrors.create("submission.key_conflict");
     }
-    return receipt.outcome === null
-      ? undefined
-      : { outcome: outcomeOf(receipt.outcome), startedAt: receipt.createdAt };
+    return receipt.outcome === null ? undefined : outcomeOf(receipt.outcome);
   }
 
   /**
@@ -3136,7 +3133,7 @@ export class StoreHost {
       // Another attempt of the submission committed first.
       const before = this.#committedAs(receiptId, held.inputHash);
       if (before !== undefined) {
-        return before.outcome;
+        return before;
       }
       if (now >= held.deadline) {
         throw submissionErrors.create("submission.deadline_passed");
@@ -3271,25 +3268,19 @@ export class StoreHost {
         ...(cascaded.length === 0 ? {} : { cascaded }),
         ...(cascadePending === undefined ? {} : { cascadePending }),
       };
-      // Its columns a release before reads too: one fence, the
-      // attempt's deadline.
-      const written = {
-        scope: canonicalJson({ ...held.scope }),
-        principal: principal.userId,
-        runId: held.runId,
-        inputHash: held.inputHash,
-        fence: 1,
-        deadline: held.deadline,
-        createdAt: now,
-        retainUntil: now + retentionMs,
-        outcome: JSON.stringify(outcome),
-        committedAt: now,
-        commit: counted.commits,
-      };
       this.#db
         .insert(receipts)
-        .values({ receiptId, ...written })
-        .onConflictDoUpdate({ target: receipts.receiptId, set: written })
+        .values({
+          receiptId,
+          scope: canonicalJson({ ...held.scope }),
+          principal: principal.userId,
+          runId: held.runId,
+          inputHash: held.inputHash,
+          createdAt: now,
+          retainUntil: now + retentionMs,
+          outcome: JSON.stringify(outcome),
+          commit: counted.commits,
+        })
         .run();
       for (const [position, intent] of intents.entries()) {
         this.#db
@@ -4748,7 +4739,6 @@ export class StoreHost {
           .set({
             expiredAt: at,
             outcome: null,
-            committedAt: null,
             commit: null,
           })
           .where(stillDue(expiring))

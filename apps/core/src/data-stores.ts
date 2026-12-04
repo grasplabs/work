@@ -185,7 +185,7 @@ const claimedSchema = z.union([
     startedAt: z.number().int(),
     seed: z.string(),
   }),
-  z.strictObject({ outcome: committedSchema, startedAt: z.number().int() }),
+  z.strictObject({ outcome: committedSchema }),
 ]);
 
 const claimedOf = (answered: string): Claimed => {
@@ -623,7 +623,13 @@ const storeClient = (
       await callObject(
         async () => await stubOf().get(storeId, table, recordId)
       ),
-    claim: async (claim) => claimedOf(await stub.claim({ ...claim, storeId })),
+    // A read, but for binding a store nothing used yet: safe to make twice.
+    claim: async (claim) =>
+      claimedOf(
+        await callObject(
+          async () => await stubOf().claim({ ...claim, storeId })
+        )
+      ),
     commit: async (commit) => {
       const committed = committedSchema.safeParse(
         JSON.parse(await stub.commit({ ...commit, storeId }))

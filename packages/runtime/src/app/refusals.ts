@@ -49,8 +49,9 @@ export const nothingRanCodes: ReadonlySet<string> = new Set([
  * App's own failures and the data's (`domain`: `data.conflict` and the
  * like), and its code going past what it may (`source`). Never one that
  * may have been answered before or without running it: a refusal of the
- * person, the request, the key (`submission.key_conflict`, answered while
- * the first call's receipt has no outcome yet; `submission.expired`), the
+ * person, the request, the key (`submission.key_conflict`, answered when
+ * other input under the key committed, even beside this call's own run;
+ * `submission.expired`), the
  * sandbox or the time it took (`contract`, `operational`, `authorization`),
  * nor an outcome unknown.
  */

@@ -267,12 +267,11 @@ export type Held = z.infer<typeof heldSchema>;
  * (`held`), or its mutation committed already, and this was its outcome.
  * `startedAt` is when the attempt started, and `seed` its random seed (64
  * hex digits): what the mutation's clock and randomness answer from in
- * every run of the attempt. With an outcome, `startedAt` is when the
- * receipt was written.
+ * every run of the attempt.
  */
 export type Claimed =
   | { held: Held; startedAt: number; seed: string }
-  | { outcome: Committed; startedAt: number };
+  | { outcome: Committed };
 
 /**
  * The most intents one commit may stage for its outbox: workflow

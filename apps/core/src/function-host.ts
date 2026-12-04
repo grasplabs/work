@@ -71,7 +71,9 @@ import {
   stagedMaxBytes,
 } from "@grasp-os/shared/stores";
 import type {
+  Claimed,
   Commit,
+  Committed,
   StagedWrites,
   StoreFields,
   WriterRoles,
@@ -3435,38 +3437,65 @@ const runMutation = async (
   const { invocation, compiled } = run;
   const { store } = invocation;
   let roles = await admit(invocation);
-  const claimed = await trusted(
-    async () =>
-      await store.claim({
-        scope: {
-          principal: invocation.principal,
-          resource: invocation.consumer.resourceId,
-          binding: null,
-          // The function's path alone, not its contract or the App's
-          // version: a page's call runs in whatever release is current,
-          // so a retry after a publish, even one that changed the
-          // function's arguments, finds the receipt and runs nothing
-          // again. Other input under the key is refused by its hash. A
-          // caller naming the function by its stable ID scopes it by
-          // that, so a retry after a rename finds it too.
-          contractId:
-            run.depth === 0 && run.receiptScope !== undefined
-              ? run.receiptScope
-              : fn.path,
-          contractVersion: 1,
-          functionKind: "mutation",
-        },
-        key: [...key],
-        inputHash,
-        runId: invocation.runId,
-        deadline: invocation.deadline,
-      })
-  );
-  if ("outcome" in claimed) {
+  const claim = async (): Promise<Claimed> =>
+    await trusted(
+      async () =>
+        await store.claim({
+          scope: {
+            principal: invocation.principal,
+            resource: invocation.consumer.resourceId,
+            binding: null,
+            // The function's path alone, not its contract or the App's
+            // version: a page's call runs in whatever release is current,
+            // so a retry after a publish, even one that changed the
+            // function's arguments, finds the receipt and runs nothing
+            // again. Other input under the key is refused by its hash. A
+            // caller naming the function by its stable ID scopes it by
+            // that, so a retry after a rename finds it too.
+            contractId:
+              run.depth === 0 && run.receiptScope !== undefined
+                ? run.receiptScope
+                : fn.path,
+            contractVersion: 1,
+            functionKind: "mutation",
+          },
+          key: [...key],
+          inputHash,
+          runId: invocation.runId,
+          deadline: invocation.deadline,
+        })
+    );
+  /** What another attempt of this submission committed, as answered. */
+  const answered = (outcome: Committed): Json => {
     if (run.depth === 0) {
-      invocation.observeCommit?.(claimed.outcome.generations);
+      invocation.observeCommit?.(outcome.generations);
     }
-    return claimed.outcome.result;
+    return outcome.result;
+  };
+  // A failure of this attempt, unless another attempt of the submission
+  // committed meanwhile: then its outcome. The claim is a read taken
+  // before this run's reads, which may have seen that commit (a resend
+  // while the first attempt ran, which committed before this one read):
+  // a failure computed on it must not pass for the submission's. One that
+  // commits after this look leaves this failure standing, computed on the
+  // store as it was before that commit, as any transaction that read
+  // before another committed would be.
+  // A look that fails itself leaves the failure as it was.
+  const failedUnlessCommitted = async (error: unknown): Promise<Json> => {
+    let again: Claimed;
+    try {
+      again = await claim();
+    } catch {
+      throw error;
+    }
+    if ("outcome" in again) {
+      return answered(again.outcome);
+    }
+    throw error;
+  };
+  const claimed = await claim();
+  if ("outcome" in claimed) {
+    return answered(claimed.outcome);
   }
   if (run.depth === 0) {
     await run.filesAdmitted?.();
@@ -3655,11 +3684,13 @@ const runMutation = async (
       if (error === staleRun || error === lostRun) {
         continue;
       }
-      throw error;
+      // oxlint-disable-next-line no-await-in-loop -- it ends the loop
+      return await failedUnlessCommitted(error);
     }
     const refusedWrite = staging.refused();
     if (refusedWrite !== undefined) {
-      throw sealed(hostError(refusedWrite));
+      // oxlint-disable-next-line no-await-in-loop -- it ends the loop
+      return await failedUnlessCommitted(sealed(hostError(refusedWrite)));
     }
     // The gate, then the commit: a revocation or a membership ended
     // between the two doesn't stop this commit; the next protected step

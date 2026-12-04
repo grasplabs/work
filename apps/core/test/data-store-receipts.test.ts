@@ -1099,35 +1099,6 @@ describe("alarm", () => {
     expect(alarm).toBeLessThan(Date.now() + 60_000);
   });
 
-  it("keeps a receipt a release before wrote as its attempt began, once committed while the sweep looks its runs up", async () => {
-    const store = await newStore();
-    const input = { title: "Launch" };
-    const claim = await claimOf("k1", input, { runId: "run-1" });
-    const held = heldBy(await store.claim(claim));
-    // A receipt with no outcome, as a release before wrote it before the
-    // attempt ran: its row, before its commit.
-    await store.commit(insertOf(held, "Draft", { writes: [] }));
-    await runInDurableObject(objectOf(store), (_instance, state) => {
-      state.storage.sql.exec(
-        'UPDATE sdk_mutation_receipts SET outcome = NULL, committed_at = NULL, "commit" = NULL'
-      );
-    });
-    await lapse(store);
-    await inHost(store, async (host) => {
-      await host.sweepReceipts(new Date(), {
-        live: async () => {
-          await host.commit(
-            { ...insertOf(held, "Launch"), storeId: store.id },
-            {}
-          );
-          return new Set();
-        },
-      });
-    });
-    await expect(store.claim(claim)).resolves.toHaveProperty("outcome");
-    await expect(rowsOf(store, "sdk_records")).resolves.toHaveLength(1);
-  });
-
   it("sweeps receipts due and old tombstones in the same pass", async () => {
     const store = await newStore();
     const input = { title: "Launch" };
@@ -1142,7 +1113,7 @@ describe("alarm", () => {
       const { sql } = state.storage;
       const old = Date.now() - 31 * dayMs;
       sql.exec(
-        'UPDATE sdk_mutation_receipts SET expired_at = ?, outcome = NULL, committed_at = NULL, "commit" = NULL WHERE receipt_id = (SELECT receipt_id FROM sdk_mutation_receipts ORDER BY created_at LIMIT 1)',
+        'UPDATE sdk_mutation_receipts SET expired_at = ?, outcome = NULL, "commit" = NULL WHERE receipt_id = (SELECT receipt_id FROM sdk_mutation_receipts ORDER BY created_at LIMIT 1)',
         old
       );
       sql.exec(
