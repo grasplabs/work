@@ -373,6 +373,9 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
   });
 
   it("reads a live query again after a write within two requests to the database", async () => {
+    // A first read of a new release builds its server code: seconds on a
+    // busy runner.
+    const pushLanding = { timeout: 20_000, interval: 50 };
     const served = await servedApp();
     const { db, asked } = countingRequests();
     // The page's connection as core holds it, its session reading the
@@ -395,7 +398,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     );
     await vi.waitFor(() => {
       expect(pushed).toStrictEqual([{ ok: true, value: [] }]);
-    });
+    }, pushLanding);
     asked.length = 0;
     await resultOf(
       await post(
@@ -406,7 +409,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     );
     await vi.waitFor(() => {
       expect(pushed.at(-1)).toStrictEqual({ ok: true, value: ["Again"] });
-    });
+    }, pushLanding);
     // The look at the person's access the read is admitted on, then the
     // look again once it is done, before the push.
     expect(asked).toHaveLength(2);

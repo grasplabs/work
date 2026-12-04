@@ -2,13 +2,14 @@ import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { openStore } from "../src/data-stores.ts";
 import { PagesRpc } from "../src/pages-rpc.ts";
 import { apiOf } from "./notes-client-app.ts";
 import {
   clientFor,
+  eventually,
   mockSessionIdp,
   openedApp,
   pushSchema,
@@ -50,26 +51,35 @@ const connectionOf = async (opened: Opened) => {
       })
     );
     followed.push(subscription);
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(pushes.length).toBeGreaterThan(0);
     });
     return pushes;
   };
+  // Every query it follows is let go of once the test ends, however.
+  onTestFinished(async () => {
+    await Promise.all(
+      followed.map(async (subscription) => {
+        await subscription.release();
+      })
+    );
+  });
   return {
     follow,
     /** The session read again: a new reading of the same person. */
     readAgain: () => {
       reading.who = { ...reading.who };
     },
-    /** Lets go of every query it follows. */
-    close: async () => {
-      await Promise.all(
-        followed.map(async (subscription) => {
-          await subscription.release();
-        })
-      );
-    },
   };
+};
+
+/** `holdPageReads`, undone once the test ends, however. */
+const heldPageReads = async (opened: Opened, pageSize: number) => {
+  const reads = await holdPageReads(opened, pageSize);
+  onTestFinished(() => {
+    reads.restore();
+  });
+  return reads;
 };
 
 /** Revokes the opened App's release, its telling lost. */
@@ -133,30 +143,25 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
       const opened = await openedApp();
       const connection = await connectionOf(opened);
       const first = await connection.follow(7);
-      const reads = await holdPageReads(opened, 7);
-      try {
-        await clientFor(opened).client.mutation(apiOf(opened.release).create, {
-          title: "Held",
-        });
-        await vi.waitFor(() => {
-          expect(reads.count()).toBe(1);
-        });
-        if (readAgain) {
-          // Another query of the App, let in under the newer reading
-          // before the revocation: what the gate keeps for a second.
-          connection.readAgain();
-          await connection.follow(9);
-        }
-        await revokedUntold(opened);
-        reads.release();
-        await vi.waitFor(() => {
-          expect(titlesOf(first.at(-1))).toBe("page.revoked");
-        });
-        expect(first.map(titlesOf)).toStrictEqual([[], "page.revoked"]);
-      } finally {
-        reads.restore();
-        await connection.close();
+      const reads = await heldPageReads(opened, 7);
+      await clientFor(opened).client.mutation(apiOf(opened.release).create, {
+        title: "Held",
+      });
+      await eventually(() => {
+        expect(reads.count()).toBe(1);
+      });
+      if (readAgain) {
+        // Another query of the App, let in under the newer reading
+        // before the revocation: what the gate keeps for a second.
+        connection.readAgain();
+        await connection.follow(9);
       }
+      await revokedUntold(opened);
+      reads.release();
+      await eventually(() => {
+        expect(titlesOf(first.at(-1))).toBe("page.revoked");
+      });
+      expect(first.map(titlesOf)).toStrictEqual([[], "page.revoked"]);
     }
   );
 
@@ -164,21 +169,16 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
     const opened = await openedApp();
     const connection = await connectionOf(opened);
     const first = await connection.follow(7);
-    const reads = await holdPageReads(opened, 7);
+    const reads = await heldPageReads(opened, 7);
     reads.release();
-    try {
-      // Another query of the App let in: its look is kept for a second.
-      await connection.follow(9);
-      await revokedUntold(opened);
-      await committedNote(opened, "After the revocation");
-      await vi.waitFor(() => {
-        expect(titlesOf(first.at(-1))).toBe("page.revoked");
-      });
-      // Refused on its own look, before it read anything.
-      expect(reads.count()).toBe(0);
-    } finally {
-      reads.restore();
-      await connection.close();
-    }
+    // Another query of the App let in: its look is kept for a second.
+    await connection.follow(9);
+    await revokedUntold(opened);
+    await committedNote(opened, "After the revocation");
+    await eventually(() => {
+      expect(titlesOf(first.at(-1))).toBe("page.revoked");
+    });
+    // Refused on its own look, before it read anything.
+    expect(reads.count()).toBe(0);
   });
 });
