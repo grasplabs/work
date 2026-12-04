@@ -328,7 +328,7 @@ const mebibytes = (bytes: number): string =>
 /**
  * What one release may carry to a client, with headroom, so a build that
  * outgrows it fails in CI rather than on a client's deploy days later
- * (apps/admin/src/cloudflare/workers.ts):
+ * (apps/deployer/src/cloudflare/workers.ts):
  * - A Worker's modules, all together, raw: the deploy sends them in one
  *   upload, which Cloudflare takes up to 64 MiB uncompressed; 48 MiB
  *   leaves a quarter of that as headroom. The deploy streams them into the

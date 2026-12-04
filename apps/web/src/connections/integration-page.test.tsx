@@ -287,6 +287,9 @@ const person = (change: Partial<Identity> = {}): Identity => ({
 
 let root: Root | undefined;
 
+/** Goes to `href` in the page drawn last, as a link does. */
+let goTo: ((href: string) => Promise<void>) | undefined;
+
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -379,6 +382,7 @@ const coreOf = (
       allowReadTools: async (
         connectionId: string
       ): Promise<{ allowed: number }> => {
+        await choiceAsks.saving;
         choiceAsks.allows.push(connectionId);
         const reads = chosenTools().filter(
           ({ readOnly, blocked, classOff, choice }) =>
@@ -387,7 +391,7 @@ const coreOf = (
         for (const { name } of reads) {
           choiceAsks.choices.set(name, "read");
         }
-        return await Promise.resolve({ allowed: reads.length });
+        return { allowed: reads.length };
       },
       disconnect: async (id: string): Promise<{ revoked: boolean }> => {
         disconnected.push(id);
@@ -489,6 +493,12 @@ const shown = async (
     await router.load();
   });
   await settled();
+  goTo = async (href) => {
+    await act(async () => {
+      await router.navigate({ href });
+    });
+    await settled();
+  };
   return disconnected;
 };
 
@@ -532,6 +542,7 @@ const unmounted = (): void => {
     root?.unmount();
   });
   root = undefined;
+  goTo = undefined;
   document.body.innerHTML = "";
   toolAsks.blocks = [];
   toolAsks.reads = 0;
@@ -1067,6 +1078,75 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({ issues: issues(), sets: choiceAsks.sets.length }).toStrictEqual({
       issues: "Write",
       sets: 1,
+    });
+  });
+
+  it("shows a change saved on a connection left for the list and come back to while it saved, never the choices read before it landed", async () => {
+    await shown(`/connectors/connector:${linear.id}`, [ownLinear]);
+    const save = Promise.withResolvers<null>();
+    choiceAsks.saving = save.promise;
+    const issues = () =>
+      wordsOf(control("What Grasp may do: Issues") ?? document.body);
+    await pick("What Grasp may do: Issues", "Write");
+    await goTo?.("/connectors/");
+    await goTo?.(`/connectors/connector:${linear.id}`);
+    const back = card() === undefined ? "no card" : "card";
+    await act(async () => {
+      save.resolve(null);
+      await save.promise;
+    });
+    await settled();
+
+    expect({
+      back,
+      issues: issues(),
+      sets: choiceAsks.sets.length,
+    }).toStrictEqual({ back: "card", issues: "Write", sets: 1 });
+  });
+
+  it("keeps a connection's Allow still while its own change is on its way, whatever another connection's change does", async () => {
+    await shown(`/connectors/connector:${linear.id}`, [
+      ownLinear,
+      sharedLinear,
+    ]);
+    const allow = "Allow the 1 tool that only reads";
+    const still = () => button(allow)?.hasAttribute("disabled");
+    const own = Promise.withResolvers<null>();
+    const shared = Promise.withResolvers<null>();
+    choiceAsks.saving = own.promise;
+    await press(button(allow));
+    const allowing = still();
+    await pick("Connection shown", "acme · For the company");
+    choiceAsks.saving = shared.promise;
+    await pick("What Grasp may do: Issues", "Write");
+    await pick("Connection shown", "ada@example.com · Only you");
+    const both = still();
+    // The shared connection's change is made and read again first.
+    await act(async () => {
+      shared.resolve(null);
+      await shared.promise;
+    });
+    await settled();
+    const sharedDone = still();
+    await act(async () => {
+      own.resolve(null);
+      await own.promise;
+    });
+    await settled();
+
+    expect({
+      allowing,
+      both,
+      sharedDone,
+      after: button(allow),
+      allows: choiceAsks.allows,
+    }).toStrictEqual({
+      allowing: true,
+      both: true,
+      sharedDone: true,
+      // Read again once allowed: nothing left to allow.
+      after: undefined,
+      allows: ["c-linear"],
     });
   });
 

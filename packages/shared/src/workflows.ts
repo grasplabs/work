@@ -417,6 +417,9 @@ export const runOfStepKey = (key: string): string | undefined => {
  */
 const workflowRetryableCodes: ReadonlySet<unknown> = new Set([
   "connect.server_unavailable",
+  // Nothing was done; the connector's tool list is read again, in the
+  // protocol version its server speaks now.
+  "connect.server_changed",
   // Nothing was sent; the connection's pause ends when its vendor said.
   "connect.rate_limited",
   "connect.call_in_progress",

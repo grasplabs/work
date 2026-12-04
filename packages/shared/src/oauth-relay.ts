@@ -8,7 +8,7 @@ import { providerPattern, signInCallbackPath } from "./sign-in-broker.ts";
 
 // The OAuth relay: one redirect URI host for every Grasp-hosted client.
 // Google and Entra allow no wildcard in a redirect URI, so Grasp's shared
-// OAuth apps can't name every `<id>.ongrasp.app`. Instead they name the
+// OAuth apps can't name every `<id>.joingrasp.app`. Instead they name the
 // relay's two paths on `auth.<hosted domain>` (@grasp-os/shared/names),
 // and each stage's router sends a returning browser on to the client the
 // flow belongs to, at that client's own callback.

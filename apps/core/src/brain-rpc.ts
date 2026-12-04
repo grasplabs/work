@@ -26,7 +26,7 @@ import type {
   BrainRecordInput,
   BrainRecordsAdded,
 } from "@grasp-os/shared/brain-records";
-import type { ConnectionSource } from "@grasp-os/shared/connect";
+import type { CatalogSource } from "@grasp-os/shared/connect";
 import type { KickoffView } from "@grasp-os/shared/kickoff";
 import { minTeamShown, teamNameKey } from "@grasp-os/shared/onboarding";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
@@ -686,7 +686,7 @@ export const organizationName = async (env: Env): Promise<string> => {
 };
 
 /** A catalog entry's key: its source and id. */
-const entryKey = (source: ConnectionSource, id: string): string =>
+const entryKey = (source: CatalogSource, id: string): string =>
   `${source}:${id}`;
 
 /** How Grasp connects to an entry: a native provider directly. */

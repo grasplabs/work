@@ -13,7 +13,7 @@
   // check:wrangler-configs holds this to). Staging's more specific route
   // takes staging's hosts from this one, and the admin's exact route takes
   // the admin's.
-  "routes": [{ "pattern": "*.ongrasp.app/*", "zone_name": "ongrasp.app" }],
+  "routes": [{ "pattern": "*.joingrasp.app/*", "zone_name": "joingrasp.app" }],
   // No platform line per invocation, and query strings stay out of logs and
   // traces: the router sees every client's full URLs, OAuth callbacks'
   // code and state included (threat model R17, RT2), and the tokens of
@@ -155,7 +155,10 @@
         "traces": { "enabled": true, "head_sampling_rate": 1 },
       },
       "routes": [
-        { "pattern": "*.staging.ongrasp.app/*", "zone_name": "ongrasp.app" },
+        {
+          "pattern": "*.staging.joingrasp.app/*",
+          "zone_name": "joingrasp.app",
+        },
       ],
       "vars": {
         "STAGE": "staging",

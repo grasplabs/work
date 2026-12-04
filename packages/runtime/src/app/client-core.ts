@@ -3,6 +3,7 @@ import { clientError } from "./client-error.ts";
 import { ClientFiles } from "./client-files.ts";
 import type { ClientInternals } from "./client-internals.ts";
 import { ClientLinks } from "./client-links.ts";
+import type { OptimisticUpdate } from "./client-optimistic.ts";
 import { QueryCache } from "./client-query-cache.ts";
 import {
   queryOptionKeys,
@@ -115,6 +116,19 @@ export interface SubmitOptions {
    * (`submission.expired`). Without one, every call is a new submission.
    */
   readonly idempotencyKey?: string;
+}
+
+/** Options of a mutation call. */
+export interface MutationOptions<
+  Args = Record<string, unknown>,
+> extends SubmitOptions {
+  /**
+   * Shows the mutation's expected result at once: changes the results of
+   * queries the page shows (`OptimisticLocalStore`), until Grasp's own
+   * results include the commit, or the mutation fails, which shows them
+   * as they are again. It may run more than once, over newer results.
+   */
+  readonly optimisticUpdate?: OptimisticUpdate<Args>;
 }
 
 /** A public query reference. */
@@ -251,7 +265,11 @@ export class GraspClient {
     const changed = (): void => {
       this.#queries.changed();
     };
-    this.#submissions = new Submissions(this.#fence, changed);
+    this.#submissions = new Submissions(
+      this.#fence,
+      changed,
+      this.#queries.layers
+    );
     this.#streams = new Streams(transport, this.#fence, changed);
     this.links = new ClientLinks(transport.links);
     // A refusal fences the client only if no fence came since its request
@@ -360,11 +378,15 @@ export class GraspClient {
   /**
    * Runs the mutation `reference` names with `args` as one logical
    * submission: resolves with its declared result once the host confirms
-   * the commit, or rejects with a structured error. See `SubmitOptions`.
+   * the commit, or rejects with a structured error. See
+   * `MutationOptions`.
    */
   async mutation<Reference extends MutationReference>(
     reference: Reference,
-    ...[args, options]: CallArguments<Reference, SubmitOptions>
+    ...[args, options]: CallArguments<
+      Reference,
+      MutationOptions<FunctionArgs<Reference>>
+    >
   ): Promise<FunctionReturn<Reference>> {
     const value = await this.#submissions.submit(
       readReference(reference, "mutation"),

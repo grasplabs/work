@@ -10,11 +10,17 @@ const runs: ReadonlySet<PropertyKey> = new Set(["all", "first", "raw", "run"]);
  * how many a call makes is how long it waits on the database. Pass
  * `{ ...env, DB: db }` to the code under test, then read `asked`: the
  * text of each statement run alone, or the size of each batch.
+ * `beforeBatch`, if given, runs before each batch is sent, told the text
+ * of its statements: for a test that makes something happen at that step.
  */
-export const countingRequests = () => {
+export const countingRequests = (
+  beforeBatch?: (statements: readonly string[]) => Promise<void>
+) => {
   const asked: string[] = [];
   /** The database's own statement behind each one handed out here. */
   const own = new WeakMap<object, D1PreparedStatement>();
+  /** The text of each statement handed out here. */
+  const texts = new WeakMap<object, string>();
   const noted = (
     statement: D1PreparedStatement,
     text: string
@@ -38,6 +44,7 @@ export const countingRequests = () => {
       },
     });
     own.set(handed, statement);
+    texts.set(handed, text.replaceAll(/\s+/gu, " ").trim());
     return handed;
   };
   const db = new Proxy(env.DB, {
@@ -47,6 +54,9 @@ export const countingRequests = () => {
       }
       if (name === "batch") {
         return async (statements: D1PreparedStatement[]) => {
+          await beforeBatch?.(
+            statements.map((statement) => texts.get(statement) ?? "")
+          );
           asked.push(`a batch of ${statements.length}`);
           return await target.batch(
             statements.map((statement) => own.get(statement) ?? statement)

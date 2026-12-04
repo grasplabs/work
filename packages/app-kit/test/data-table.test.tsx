@@ -9,6 +9,7 @@ import {
 } from "@grasp-os/runtime/app";
 import type { Id } from "@grasp-os/runtime/app";
 import { useMutation } from "@grasp-os/runtime/react";
+import type { OptimisticLocalStore } from "@grasp-os/runtime/react";
 import { act } from "react";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -88,6 +89,13 @@ const renewPerson = reference(
   v.null()
 );
 
+const activatePerson = reference(
+  "mutation",
+  "people.activate",
+  v.object({ id: v.id("people"), active: v.boolean() }),
+  v.null()
+);
+
 const scorePerson = reference(
   "mutation",
   "people.score",
@@ -139,13 +147,13 @@ const argsOf = ({ search, sort, filters }: DataTableState<Person>) => {
 
 /** A host whose query answers `people` a page at a time, and whose mutations do as `saved` says. */
 const hostOf = (
-  saved: (sent: Sent) => Answer = () => ({ value: null }),
+  saved: (sent: Sent) => Answer | Promise<Answer> = () => ({ value: null }),
   records: readonly unknown[] = people
 ) =>
-  testHost((sent) =>
+  testHost(async (sent) =>
     sent.contractId === "people.list"
       ? pageOf(records, sent.pagination)
-      : saved(sent)
+      : await saved(sent)
   );
 
 /** An archive that does nothing, and succeeds. */
@@ -225,6 +233,93 @@ const PeopleTable = ({
 
 /** The data table, its actions recording into nothing a test reads. */
 const peopleTable = <PeopleTable opened={[]} selected={[]} />;
+
+/**
+ * The data table with names, scores and whether each is active edited
+ * through mutations that show themselves at once in the list's pages (an
+ * optimistic update).
+ */
+const OptimisticPeople = () => {
+  const rename = useMutation(renamePerson);
+  const score = useMutation(scorePerson);
+  const activate = useMutation(activatePerson);
+  /** Shows `fields` of the row `id` at once, in every page of the list. */
+  const shownAtOnce =
+    (id: string, fields: Partial<Person>) =>
+    (localStore: OptimisticLocalStore): void => {
+      for (const page of localStore.getAllQueries(listPeople)) {
+        if (page.value !== undefined) {
+          localStore.setQuery(listPeople, page.args, {
+            ...page.value,
+            items: page.value.items.map((item) =>
+              item._id === id ? { ...item, ...fields } : item
+            ),
+          });
+        }
+      }
+    };
+  return (
+    <DataTable
+      args={argsOf}
+      columns={[
+        {
+          field: "name",
+          edit: async (row, name) =>
+            await rename(
+              { id: row._id, name },
+              { optimisticUpdate: shownAtOnce(row._id, { name }) }
+            ),
+        },
+        {
+          field: "score",
+          edit: async (row, value) =>
+            await score(
+              { id: row._id, score: value },
+              { optimisticUpdate: shownAtOnce(row._id, { score: value }) }
+            ),
+        },
+        {
+          field: "active",
+          edit: async (row, active) =>
+            await activate(
+              { id: row._id, active },
+              { optimisticUpdate: shownAtOnce(row._id, { active }) }
+            ),
+        },
+      ]}
+      label="People"
+      pageSize={2}
+      query={listPeople}
+      search="Search people"
+    />
+  );
+};
+
+/**
+ * A host whose saves answer only when the test lets each go, in the order
+ * they came (`release`), and the client it serves.
+ */
+const heldSaves = () => {
+  const held: ((answer: Answer) => void)[] = [];
+  const host = hostOf(async () => {
+    const { promise, resolve } = Promise.withResolvers<Answer>();
+    held.push(resolve);
+    return await promise;
+  });
+  return {
+    ...host,
+    /**
+     * Lets every save held so far answer as `answer` says, and waits for
+     * what follows.
+     */
+    release: async (answer?: Answer) => {
+      for (const answered of held.splice(0)) {
+        answered(answer ?? { value: null });
+      }
+      await settle();
+    },
+  };
+};
 
 /** The names in the data table's rows, in order. */
 const names = (): string[] =>
@@ -345,20 +440,25 @@ describe("a data table", () => {
     const refused = {
       calls: [...calls],
       alert: find('[role="alert"]').textContent,
-      // Kept as typed, to save again.
-      kept: valueOf(named("Edit Name for Ada")).value,
+      cell: named("Edit Name for Ada").tagName,
     };
+    // Opened again: with what was typed, to save again.
+    await click(named("Edit Name for Ada"));
+    const kept = valueOf(named("Edit Name for Ada")).value;
     refuse = false;
     await leave(named("Edit Name for Ada"));
-    expect(refused).toStrictEqual({
-      calls: [
-        {
-          contractId: "people.rename",
-          input: { id: idOf(0), name: "Ada Lovelace" },
-          pagination: undefined,
-        },
-      ],
-      alert: "Ada's record is locked.",
+    expect({ refused, kept }).toStrictEqual({
+      refused: {
+        calls: [
+          {
+            contractId: "people.rename",
+            input: { id: idOf(0), name: "Ada Lovelace" },
+            pagination: undefined,
+          },
+        ],
+        alert: "Ada's record is locked.",
+        cell: "BUTTON",
+      },
       kept: "Ada Lovelace",
     });
     expect(calls).toHaveLength(2);
@@ -368,6 +468,113 @@ describe("a data table", () => {
         '[role="alert"], input[aria-label="Edit Name for Ada"]'
       )
     ).toBeNull();
+  });
+
+  it("says why an edit its App showed at once failed, without taking the person back or saving it again", async () => {
+    const { client, calls, release } = heldSaves();
+    await rendered(client, <OptimisticPeople />);
+    await click(named("Edit Name for Ada"));
+    await typeInto(named("Edit Name for Ada"), "Ada Lovelace");
+    await press(named("Edit Name for Ada"), "Enter");
+    // The person moves on, to another cell, before the refusal comes.
+    const elsewhere = named("Edit Name for Grace");
+    elsewhere.focus();
+    await release({
+      failed: "people.locked",
+      message: "Ada's record is locked.",
+    });
+    const refused = {
+      focused: document.activeElement === elsewhere,
+      alert: find('[role="alert"]').textContent,
+      shown: named("Edit Name for Ada").textContent,
+    };
+    // Leaving where they are saves nothing again.
+    await leave(elsewhere);
+    const sent = calls.length;
+    await click(named("Edit Name for Ada"));
+
+    expect({
+      refused,
+      sent,
+      opened: valueOf(named("Edit Name for Ada")).value,
+    }).toStrictEqual({
+      refused: {
+        focused: true,
+        alert: "Ada's record is locked.",
+        shown: "Ada",
+      },
+      sent: 1,
+      opened: "Ada Lovelace",
+    });
+  });
+
+  it("shows an edit its App shows at once as done and usable, and a second edit at once too, sent after the first", async () => {
+    const { client, calls, release } = heldSaves();
+    await rendered(client, <OptimisticPeople />);
+    await click(named("Edit Name for Ada"));
+    await typeInto(named("Edit Name for Ada"), "Ada Lovelace");
+    await press(named("Edit Name for Ada"), "Enter");
+    // The row shows its new name at once, so the cell is named by it.
+    const renamed = named("Edit Name for Ada Lovelace");
+    const first = {
+      shown: renamed.textContent,
+      tag: renamed.tagName,
+      disabled: renamed.hasAttribute("disabled"),
+      spinners: document.querySelectorAll('[data-slot="spinner"]').length,
+    };
+    // A second edit while the first is still being saved.
+    await click(renamed);
+    await typeInto(named("Edit Name for Ada Lovelace"), "Ada King");
+    await press(named("Edit Name for Ada Lovelace"), "Enter");
+    const second = {
+      shown: named("Edit Name for Ada King").textContent,
+      spinners: document.querySelectorAll('[data-slot="spinner"]').length,
+      sent: calls.map(({ input }) => input.name),
+    };
+    await release();
+    await release();
+
+    expect({
+      first,
+      second,
+      sent: calls.map(({ input }) => input.name),
+    }).toStrictEqual({
+      first: {
+        shown: "Ada Lovelace",
+        tag: "BUTTON",
+        disabled: false,
+        spinners: 0,
+      },
+      // The second waits for the first to answer: the last edit is kept.
+      second: { shown: "Ada King", spinners: 0, sent: ["Ada Lovelace"] },
+      sent: ["Ada Lovelace", "Ada King"],
+    });
+  });
+
+  it("shows a number and a switch its App shows at once as done, however the number was typed", async () => {
+    const { client, release } = heldSaves();
+    await rendered(client, <OptimisticPeople />);
+    await click(named("Edit Score for Ada"));
+    await typeInto(named("Edit Score for Ada"), "1.50");
+    await press(named("Edit Score for Ada"), "Enter");
+    await click(named("Edit Active for Ada"));
+    const shown = {
+      score: named("Edit Score for Ada").textContent,
+      scoreCell: named("Edit Score for Ada").tagName,
+      active: named("Edit Active for Ada").getAttribute("aria-checked"),
+      activeDisabled: named("Edit Active for Ada").hasAttribute("disabled"),
+      spinners: document.querySelectorAll('[data-slot="spinner"]').length,
+    };
+    await release();
+    await release();
+
+    expect(shown).toStrictEqual({
+      score: new Intl.NumberFormat().format(1.5),
+      scoreCell: "BUTTON",
+      active: "false",
+      activeDisabled: false,
+      spinners: 0,
+    });
   });
 
   it("saves on Enter and drops the edit on Escape, back on the cell either way", async () => {
@@ -462,7 +669,7 @@ describe("a data table", () => {
     ).not.toBe("true");
   });
 
-  it("keeps a choice's failed save open, its reason shown, after the person leaves it", async () => {
+  it("shows a choice's value again when its save fails, its reason shown, after the person leaves it", async () => {
     const { client } = hostOf(() => ({
       failed: "people.full",
       message: "Support is full.",
@@ -471,8 +678,20 @@ describe("a data table", () => {
     await click(named("Edit Team for Ada"));
     await typeInto(named("Edit Team for Ada"), "support");
     await leave(named("Edit Team for Ada"));
-    expect(find('[role="alert"]').textContent).toBe("Support is full.");
-    expect(valueOf(named("Edit Team for Ada")).value).toBe("support");
+    const cell = named("Edit Team for Ada");
+    expect({
+      alert: find('[role="alert"]').textContent,
+      cell: cell.tagName,
+      shown: cell.textContent,
+      describedBy: cell.getAttribute("aria-describedby"),
+      focused: document.activeElement === cell,
+    }).toStrictEqual({
+      alert: "Support is full.",
+      cell: "BUTTON",
+      shown: "sales",
+      describedBy: find('[role="alert"]').id,
+      focused: true,
+    });
   });
 
   it("acts on the rows selected, and on one row from its menu", async () => {

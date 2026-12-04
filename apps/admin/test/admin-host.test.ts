@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
 import worker from "../src/server.ts";
-import { accessJwt, mockAccess } from "./access.ts";
 
 mockAccess();
 

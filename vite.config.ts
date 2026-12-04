@@ -152,6 +152,21 @@ const oldDesignImports = {
     "apps/web and apps/admin draw with Damsko: components from @grasp-os/ui/components, icons from @grasp-os/ui/lib/icons, styles in StyleX with Damsko's tokens.",
 };
 
+// The admin and the deployer are two Workers that share no module: the
+// admin reaches the deploy pipeline through its binding to the deployer
+// (apps/admin/src/deployer.ts) and knows its answers by the contract
+// (@grasp-os/shared/deployer); the deployer knows nothing of the admin's.
+const deployerSourceImports = {
+  group: ["**/deployer/src/**"],
+  message:
+    "The admin reaches the deployer only through its binding (src/deployer.ts), with the contract's types (@grasp-os/shared/deployer): never by importing its modules.",
+};
+const adminSourceImports = {
+  group: ["**/admin/src/**"],
+  message:
+    "The deployer imports nothing of the admin's: what both need belongs in the contract (@grasp-os/shared/deployer).",
+};
+
 // Test through real interfaces; mock only outside systems, at their
 // boundary. (anti-slop/no-module-mocking only knows `vitest` imports.)
 const noModuleMocks = ["mock", "doMock", "hoisted"].map((property) => ({
@@ -442,11 +457,16 @@ export default defineConfig({
         rules: { "grasp/no-shared-io": "error" },
       },
       {
-        // The admin's side reaches the deploy pipeline only through its
-        // interface (apps/admin/src/deployer.ts) and the contract
-        // (@grasp-os/shared/deployer), so the pipeline can move out whole.
-        files: ["apps/admin/src/**"],
-        rules: { "grasp/admin-deployer-boundary": "error" },
+        // The deployer is a Worker of its own, which shares no module with
+        // the admin: they meet only at its interface, through the admin's
+        // binding, and in the contract (@grasp-os/shared/deployer).
+        files: ["apps/deployer/src/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            { patterns: [adminSourceImports] },
+          ],
+        },
       },
       {
         // Core's imports: RpcTarget only through the bounded base, and the
@@ -493,7 +513,13 @@ export default defineConfig({
         rules: {
           "no-restricted-imports": [
             "error",
-            { patterns: [brainStoreImports, oldDesignImports] },
+            {
+              patterns: [
+                brainStoreImports,
+                oldDesignImports,
+                deployerSourceImports,
+              ],
+            },
           ],
           "grasp/no-class-strings": "error",
         },
@@ -687,12 +713,14 @@ export default defineConfig({
     ignorePatterns: [...(ultracite.ignorePatterns ?? []), ...generated],
   },
   test: {
-    // The admin's Cloudflare Vite plugin cannot load as a Vitest project;
-    // its tests have a config of their own.
+    // The admin's and the deployer's Cloudflare Vite plugin cannot load as
+    // a Vitest project; their tests have configs of their own.
     projects: [
       "apps/*",
       "!apps/admin",
+      "!apps/deployer",
       "apps/admin/vite.test.config.ts",
+      "apps/deployer/vite.test.config.ts",
       "apps/admin/vite.components.config.ts",
       "apps/core/vite.pages.config.ts",
       "apps/core/vite.on-prem.config.ts",
@@ -714,7 +742,6 @@ export default defineConfig({
             "apps/core/build-blueprints.test.ts",
             "apps/core/build-seal-code.test.ts",
             "apps/connect/build.test.ts",
-            "apps/core/host-json.bundle.test.ts",
             "apps/core/dev-shortcuts.bundle.test.ts",
             "apps/admin/vite.config.test.ts",
             "apps/admin/server-only-check.test.ts",

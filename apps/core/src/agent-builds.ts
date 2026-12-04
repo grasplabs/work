@@ -27,7 +27,6 @@ import type { Draft } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError, issuesOf, messageOf } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
-import { httpContract } from "@grasp-os/shared/http-contract";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -1970,19 +1969,8 @@ const buildDeclaration = `/**
  * \`permission.grasp()\` as \`await ctx.grasp.statistics.read({ ... })\`.
  * There's no \`.call(name, args)\`.
  *
- * An outside API is reached only as an HTTP connection an admin approved
- * (\`env.connections.available()\`, \`forAppsOnly\`: one origin, the paths
- * and methods it allows; its credential is connect's and never yours).
- * Never write a URL, key or token into code: add it to the App's
- * permissions (\`addPermission\` with
- * \`permission.connection("billing", { contract: "${httpContract}", actions: ["get", "send"] })\`:
- * only the actions you use; \`get\` reads, \`send\` changes), and from
- * an action call \`await ctx.connections.billing.fetch("/v1/invoices?status=open")\` or
- * \`fetch("/v1/invoices", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(invoice) })\`:
- * a \`Response\` from the connection's own origin (512 KiB at most, a
- * redirect elsewhere refused). A \`send\` a person makes waits for them to
- * confirm it. Ask for it with \`requestPermission\` (\`{ type: "connection", connectionId }\`,
- * actions \`["get"]\` and/or \`["send"]\`); an admin grants it and binds the resource.
+ * Never write a URL, key or token into code: the App reaches other
+ * systems only through its connections.
  */
 build: {
   /**

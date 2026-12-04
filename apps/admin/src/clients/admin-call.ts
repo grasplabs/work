@@ -10,10 +10,10 @@
 import "@tanstack/react-start/server-only";
 import type { DirectoryEntry } from "@grasp-os/shared/deployer";
 import { adminCallSecretOf } from "@grasp-os/shared/deployer/admin-call";
+import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
+import { ifStored, storeSecret } from "@grasp-os/shared/deployer/secrets-store";
 
-import { clientDomain } from "../client-domain.ts";
-import type { CoreAddress } from "../core-address.ts";
-import { ifStored, storeSecret } from "../secrets-store.ts";
 import { routedCore } from "./core-address.ts";
 import { directoryEntryOf } from "./directory.ts";
 

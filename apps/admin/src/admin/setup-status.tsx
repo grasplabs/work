@@ -7,7 +7,7 @@
  * needs a look as rows with their action. What the admin's records say
  * is worked out here too, for the Releases and Settings tabs
  * (src/admin/setup.tsx) and the follow that reads it again. Unlike the
- * other sections it reads the admin's own records (src/clients/setup.ts),
+ * other sections it reads the admin's own records (apps/deployer/src/clients/setup.ts),
  * so it shows whether or not the company's core answers.
  */
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";

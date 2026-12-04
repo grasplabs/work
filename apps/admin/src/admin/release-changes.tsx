@@ -1,6 +1,6 @@
 /**
  * What changed in a release, compared with another, for a person to read
- * (src/releases/queries.ts, `ReleaseChanges`): a sentence saying compared
+ * (apps/deployer/src/releases/queries.ts, `ReleaseChanges`): a sentence saying compared
  * with what, then each change as its pull request's title, the newest
  * first, grouped into New, Fixes and Other when every title says which it
  * is, and the first few shown with the rest a click away. On a release's
