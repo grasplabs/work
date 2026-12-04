@@ -5,8 +5,10 @@
  * - `files/<name>/<version>/<sha512>/package/`: each version unpacked once,
  *   keyed by its name, version and integrity, fetched from `packagesUrl`
  *   by the npm registry's tarball path and checked against the lock's
- *   integrity before a byte of it is unpacked. Public package files, never
- *   written again.
+ *   integrity before a byte of it is unpacked: first that as many bytes
+ *   came as were stated, then their SHA-512, refused only when a second
+ *   download doesn't match either. Public package files, never written
+ *   again.
  * - `locks/<lock hash>/tree/`: one lock laid out as pnpm lays out a
  *   project, `<name@version>/node_modules/<name>` holding the version's
  *   files (hard links to `files/`) with its own lock edges beside it as
@@ -194,6 +196,13 @@ export const storeAt = (
   const work = path.join(root, "work", workName);
   let charged = 0;
   let block = 0;
+  /**
+   * This fetch's downloads that came wrong: second downloads after bytes
+   * that didn't match (`refetched`) and bodies short of or past their
+   * stated length (`wrongLength`), for the server's log. Each is a fault
+   * on the way in or at the registry, which staging should show is rare.
+   */
+  const downloads = { refetched: 0, wrongLength: 0 };
   /** `bytes` taken, against the budget: past it, refused. */
   const charge = (bytes: number): void => {
     charged += bytes;
@@ -270,7 +279,10 @@ export const storeAt = (
   /**
    * `response`'s body written to `file` as it comes, its SHA-512 (base64)
    * taken on the way, each part told to `moved`; undefined where it ended
-   * short of the length it stated (the registry's fault, now).
+   * short of, or past, the length it stated (the way it came, now). The
+   * gateway's package store states it in `x-length`, as a body it streams
+   * reaches the container chunked, without its `content-length`; a
+   * registry or mirror reached directly states it in `content-length`.
    */
   const downloaded = async (
     response: Response,
@@ -293,7 +305,11 @@ export const storeAt = (
     } finally {
       await handle.close();
     }
-    const stated = Number(response.headers.get("content-length") ?? Number.NaN);
+    const stated = Number(
+      response.headers.get("x-length") ??
+        response.headers.get("content-length") ??
+        Number.NaN
+    );
     return Number.isSafeInteger(stated) && received !== stated
       ? undefined
       : hash.digest("base64");
@@ -431,43 +447,71 @@ export const storeAt = (
             : `${who} can't be fetched now.`,
           "unavailable"
         );
-      let response: Response;
-      try {
-        response = await fetch(
-          new URL(npmTarballPath(locked.name, locked.version), packagesUrl),
-          {
-            headers: { "x-integrity": `sha512-${sha512}` },
-            redirect: "error",
-            signal: AbortSignal.any([signal, stop.signal]),
-          }
-        );
-      } catch {
-        throw unavailable();
-      }
-      if (!response.ok) {
-        await response.body?.cancel();
-        // The registry's, or the mirror's, answer about the version
-        // itself: the same next time.
-        if (response.status === 404) {
-          throw refusal(`${who} is no longer available.`);
+      /** The version downloaded once to `tarball`: its SHA-512 (base64). */
+      const downloadedOnce = async (
+        tarball: string,
+        takeOnce: (bytes: number) => void
+      ): Promise<string> => {
+        let response: Response;
+        try {
+          response = await fetch(
+            new URL(npmTarballPath(locked.name, locked.version), packagesUrl),
+            {
+              headers: { "x-integrity": `sha512-${sha512}` },
+              redirect: "error",
+              signal: AbortSignal.any([signal, stop.signal]),
+            }
+          );
+        } catch {
+          throw unavailable();
         }
-        throw response.status === 403 || response.status === 422
-          ? notApproved()
-          : unavailable();
-      }
+        if (!response.ok) {
+          await response.body?.cancel();
+          // The registry's, or the mirror's, answer about the version
+          // itself: the same next time.
+          if (response.status === 404) {
+            throw refusal(`${who} is no longer available.`);
+          }
+          throw response.status === 403 || response.status === 422
+            ? notApproved()
+            : unavailable();
+        }
+        let sha: string | undefined;
+        try {
+          sha = await downloaded(response, tarball, takeOnce, moved);
+        } catch (error) {
+          throw error instanceof StoreError ? error : unavailable();
+        }
+        // Short of or past what it said: may pass, never a mismatch kept
+        // for good.
+        if (sha === undefined) {
+          downloads.wrongLength += 1;
+          throw unavailable();
+        }
+        return sha;
+      };
       const tarball = path.join(into, "tarball.tgz");
-      let sha: string | undefined;
-      try {
-        sha = await downloaded(response, tarball, take, moved);
-      } catch (error) {
-        throw error instanceof StoreError ? error : unavailable();
-      }
-      // Short of what it said: may pass, never a mismatch kept for good.
-      if (sha === undefined) {
-        throw unavailable();
-      }
-      if (sha !== sha512) {
-        throw notApproved();
+      // Bytes that don't match, though as many as were stated, may be the
+      // way in's fault, which a second download doesn't repeat: the
+      // version is refused only when it doesn't match twice. What the
+      // first took is given back, so a lock is charged the same either way.
+      for (let attempt = 1; ; attempt += 1) {
+        let took = 0;
+        // oxlint-disable-next-line no-await-in-loop -- the second only after the first
+        const sha = await downloadedOnce(tarball, (bytes) => {
+          took += bytes;
+          take(bytes);
+        });
+        if (sha === sha512) {
+          break;
+        }
+        if (attempt === 2) {
+          throw notApproved();
+        }
+        take(-took);
+        downloads.refetched += 1;
+        // oxlint-disable-next-line no-await-in-loop -- the second only after the first
+        await rm(tarball);
       }
       await unpack(tarball, path.join(into, "package"), who, take);
       await rm(tarball);
@@ -525,6 +569,8 @@ export const storeAt = (
     );
   };
   return {
+    /** This fetch's downloads that came wrong, so far. */
+    downloads,
     /** Where version `locked` is kept, once fetched. */
     keptAt,
     /** Where version `locked`'s files are, once fetched. */

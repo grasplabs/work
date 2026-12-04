@@ -34,6 +34,7 @@
  * stalled, the disk filled by other fetches, a disk error,
  * a process stopped by the host). Either is asked again later.
  */
+import { readdirSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -164,6 +165,33 @@ const typesOf = async (
   }
 };
 
+/**
+ * One line of the builder's log: one JSON object with its `event`, as the
+ * platform's Workers log (`@grasp-os/shared/log`), so each field can be
+ * searched in Workers Logs. Never anything of whose request it was: no
+ * organization, package name, path or child's output.
+ */
+const logged = (
+  level: "info" | "warn" | "error",
+  event: string,
+  fields: Readonly<Record<string, string | number | boolean | null>> = {}
+): void => {
+  console[level](JSON.stringify({ event, ...fields }));
+};
+
+/** How many folders wait in `place`'s trash folders to be deleted. */
+const trashEntriesOf = (place: BuildPlace): number => {
+  let entries = 0;
+  for (const trash of Object.values(trashOf(place))) {
+    try {
+      entries += readdirSync(trash).length;
+    } catch {
+      // No trash there yet.
+    }
+  }
+  return entries;
+};
+
 /** The handler of the builder whose builds run at `place`. */
 export const builderServer = (place: BuildPlace) => {
   const fetches = laneOf(place.limits.fetchSlots, place.limits.waitMs);
@@ -192,7 +220,8 @@ export const builderServer = (place: BuildPlace) => {
   void (async () => {
     if (!(await roomy())) {
       exhausted = true;
-      console.error("builder.exhausted: the disk holds less than one fetch");
+      // The disk holds less than one fetch.
+      logged("error", "builder.exhausted", { when: "start" });
     }
   })();
   /**
@@ -234,9 +263,8 @@ export const builderServer = (place: BuildPlace) => {
     await clearing;
     if (inBuilder.size === 0 && !(await roomy())) {
       exhausted = true;
-      console.error(
-        "builder.exhausted: the disk stays low with nothing to clear"
-      );
+      // The disk stays low with nothing to clear.
+      logged("error", "builder.exhausted", { when: "idle" });
       place.onExhausted?.();
     }
   };
@@ -270,6 +298,8 @@ export const builderServer = (place: BuildPlace) => {
       Object.values(lock.packages).map((locked) => paths.keptAt(locked))
     );
     inBuilder.set(id, { organization, uses });
+    /** What the fetch gave, once it has: until then, a failure is the fetch's. */
+    let got: Awaited<ReturnType<typeof fetchStep>> | undefined;
     try {
       uses.add(await paths.layoutAt(lock));
       if (!(await fetches.acquire(organization))) {
@@ -277,7 +307,7 @@ export const builderServer = (place: BuildPlace) => {
       }
       const fetchStarted = Date.now();
       let left: Promise<unknown> = Promise.resolve();
-      let got: Awaited<ReturnType<typeof fetchStep>>;
+      let came = { refetched: 0, wrongLength: 0 };
       try {
         await roomMade();
         got = await fetchStep(place, lock, {
@@ -286,6 +316,9 @@ export const builderServer = (place: BuildPlace) => {
           leftovers: (deleting) => {
             left = deleting;
           },
+          downloads: (counts) => {
+            came = counts;
+          },
         });
       } finally {
         const released = async (): Promise<void> => {
@@ -293,10 +326,26 @@ export const builderServer = (place: BuildPlace) => {
           fetches.release(organization);
         };
         void released();
+        // Each fetch, kept or refused, with the disk as it left it (what
+        // is free, what waits in the trash to be deleted, a fetch's budget
+        // beside them) and its downloads that came wrong, a warning when
+        // there are any: a fault on the way in that a second download or a
+        // later request hid.
+        logged(
+          came.refetched + came.wrongLength > 0 ? "warn" : "info",
+          "builder.fetched",
+          {
+            ok: got !== undefined && !("limit" in got),
+            versions: Object.keys(lock.packages).length,
+            ms: Date.now() - fetchStarted,
+            refetched: came.refetched,
+            wrongLength: came.wrongLength,
+            freeBytes: await freeBytesOf(place.storeDir).catch(() => null),
+            trashEntries: trashEntriesOf(place),
+            budgetBytes: budget,
+          }
+        );
       }
-      console.info(
-        `builder.fetched: ${Object.keys(lock.packages).length} versions in ${Date.now() - fetchStarted} ms`
-      );
       if ("limit" in got) {
         return onLimit(got.limit);
       }
@@ -308,15 +357,19 @@ export const builderServer = (place: BuildPlace) => {
         return await work(got.appDir, started);
       } finally {
         turns.release(organization);
-        console.info(`builder.built: in ${Date.now() - started} ms`);
+        logged("info", "builder.built", { ms: Date.now() - started });
       }
     } catch (error) {
       if (error instanceof BuildError) {
         if (error.kind === "refused") {
           return json(422, { refusal: error.message });
         }
-        // Why, in the builder's own log: nothing of whose build it was.
-        console.error(`builder.unavailable: ${error.message}`);
+        // Which step, and how large a lock: its message may name packages,
+        // store paths or a process's output, so it stays out.
+        logged("error", "builder.unavailable", {
+          step: got === undefined ? "fetch" : "build",
+          versions: Object.keys(lock.packages).length,
+        });
         return json(503, { unavailable: true });
       }
       throw error;

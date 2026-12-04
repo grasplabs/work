@@ -8,6 +8,14 @@ import { packagesHost } from "./package-store.ts";
 // store. It keeps running five minutes after its last request, so an
 // editing session's builds find it warm, and starts again on a newer
 // image after a deploy, at a moment it serves nothing.
+//
+// Set only at its start, a container's five minutes ran as if from then,
+// not from the object's last request (measured on staging: one stopped
+// 9 s after the last of seven minutes of builds, others 2 to 4 minutes
+// after theirs). So they are set again as each request starts and ends,
+// and every minute while any is served, as one request may take longer
+// than five (90 s for a fetch place, an untimed fetch, 90 s for the turn
+// and the build's 60 s); nothing runs while none is.
 
 /** The port the builder serves on in its container (packages/builder's src/main.ts). */
 const builderPort = 8080;
@@ -18,6 +26,18 @@ const instance = { vcpu: 1, memoryMib: 2048, diskMb: 4000 };
 /** How long a container keeps running after its last request. */
 const inactivityMs = 5 * 60 * 1000;
 
+/** How often the timeout is set again while a request is served: well inside it. */
+const renewMs = 60 * 1000;
+
+/** `container`'s five minutes set again from now; nothing if it stopped meanwhile (the next request starts it again). */
+const renewed = async (container: Container): Promise<void> => {
+  try {
+    await container.setInactivityTimeout(inactivityMs);
+  } catch {
+    // Stopped: nothing to keep.
+  }
+};
+
 const refused = (status: number, error: string): Response =>
   Response.json({ error }, { status });
 
@@ -25,6 +45,8 @@ export class BuilderInstance extends DurableObject {
   #starting: Promise<void> | undefined;
   /** Requests the container is serving now: it never starts again under one. */
   #serving = 0;
+  /** Sets the timeout again every `renewMs` while any request is served. */
+  #renewing: ReturnType<typeof setInterval> | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -47,12 +69,21 @@ export class BuilderInstance extends DurableObject {
     await this.#starting;
     const { pathname } = new URL(request.url);
     this.#serving += 1;
+    this.#renewing ??= setInterval(() => {
+      void renewed(container);
+    }, renewMs);
+    await renewed(container);
     try {
       return await container
         .getTcpPort(builderPort)
         .fetch(new Request(`http://container${pathname}`, request));
     } finally {
       this.#serving -= 1;
+      if (this.#serving === 0) {
+        clearInterval(this.#renewing);
+        this.#renewing = undefined;
+      }
+      await renewed(container);
     }
   }
 

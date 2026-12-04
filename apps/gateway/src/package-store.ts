@@ -21,6 +21,13 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 // failed answer (502) unless the registry says its length, which R2 needs
 // to take it as a stream, and kept only if R2 finds its SHA-512 is the
 // integrity's, which R2 checks as it stores.
+//
+// Every answer states its tarball's length in `x-length`, which the
+// builder holds what arrives to before it checks the integrity (its
+// store.ts): the runtime ignores a `content-length` set on a streamed
+// body and sends it chunked, so without it a body cut short on the way
+// into the container would end as if whole, and be refused for good as
+// a mismatch.
 
 /** What the package store binds. */
 interface PackageStoreEnv {
@@ -79,7 +86,9 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
     const key = `npm/${tarball.name}/${tarball.version}/${sha512}`;
     const kept = await this.env.PACKAGES.get(key);
     if (kept !== null) {
-      return new Response(kept.body);
+      return new Response(kept.body, {
+        headers: { "x-length": String(kept.size) },
+      });
     }
     const fetched = await fetch(`${npmRegistryOrigin}${url.pathname}`, {
       redirect: "manual",
@@ -191,8 +200,6 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
       },
       { highWaterMark: 0 }
     );
-    return new Response(passed, {
-      headers: { "content-length": String(length) },
-    });
+    return new Response(passed, { headers: { "x-length": String(length) } });
   }
 }
