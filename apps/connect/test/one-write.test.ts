@@ -9,12 +9,22 @@
 // - a call that broke the rule says it succeeded: unknown all the same;
 // - a call says it did nothing after a write that went out and was
 //   answered (it lies, or a request after it was held back): unknown,
-//   unless its vendor refused the write with a 4xx, which its code can't
-//   choose ("says it did nothing after a write that was answered", "did
-//   nothing when its write was rate limited", "did nothing when its
-//   vendor refused its write with a 4xx", "is of unknown outcome when a
-//   read after its answered write is held back"); a vendor that acts and
-//   still answers 4xx is believed;
+//   unless its vendor refused the write with a 429 or a 403, which its
+//   code can't choose ("says it did nothing after a write that was
+//   answered", "did nothing when its write was rate limited", "did
+//   nothing when its vendor refused its write with a 403", "is of unknown
+//   outcome when its vendor carried out its write and answered", "is of
+//   unknown outcome when a read after its answered write is held back");
+//   a vendor that acts and still answers 429 or 403 is believed;
+// - a call says its provider refused it access after a write that went
+//   out and was answered, which frees its key where the connection's
+//   grant lacks a right: unknown all the same, and the connection isn't
+//   marked ("says it was refused access after a write that was
+//   answered");
+// - a write let out is never sent (its window passed, or its connection
+//   changed meanwhile): its run ends with no write, and the call's answer
+//   stands ("did nothing when its write's window passed before it was
+//   sent"; session-login.test.ts);
 // - a call says it did nothing before its write is back (it never waited
 //   for it), its key is freed, and the write lands after: unknown ("is of
 //   unknown outcome when it answers before its write is back", "ends a
@@ -28,11 +38,14 @@
 //   ("is of unknown outcome when its run's object can't be told its
 //   write's answer");
 // - a call to the object fails, retryably, after it ran there: tried
-//   once more, it lets out the request it counted, never a second write,
-//   and reads the ending it stored ("lets its write out once when the
-//   object's answer to counting it is lost", "reads its ending again when
-//   the object's answer to ending it is lost"); an overloaded object
-//   isn't asked again ("doesn't ask an overloaded object again");
+//   once more, it takes the run it opened, lets out the request it
+//   counted, never a second write, keeps the answer it was told, and
+//   reads the ending it stored ("opens its run once when the object's
+//   answer to opening it is lost", "lets its write out once when the
+//   object's answer to counting it is lost", "keeps its write's answer
+//   when the object's answer to being told it is lost", "reads its ending
+//   again when the object's answer to ending it is lost"); an overloaded
+//   object isn't asked again ("doesn't ask an overloaded object again");
 // - a write goes out while a read is out, whose answer may yet say the
 //   call did nothing; a read that never answers holds the write back
 //   ("refuses a write while a read of its run is out");
@@ -51,11 +64,15 @@
 import { egressHeader, egressKind } from "@grasp-os/runtime/connector";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { endRun, openRun } from "../src/call-writes.ts";
 import type { Back } from "../src/call-writes.ts";
+import { connections, connectionTokens } from "../src/db/schema.ts";
 import type { EgressProps } from "../src/egress.ts";
+import { callTimeoutMs } from "../src/mcp.ts";
 import { outcome } from "./connect.ts";
 import {
   api,
@@ -174,6 +191,31 @@ const failing = (
 };
 
 /**
+ * Runs `then` each time a run's object has counted a request, before
+ * egress goes on to send it.
+ */
+const afterAdmitting = (then: () => void) => {
+  const namespace = env.CALL_WRITES;
+  const reach = namespace.getByName.bind(namespace);
+  return vi.spyOn(namespace, "getByName").mockImplementation(
+    (name) =>
+      new Proxy(reach(name), {
+        get: (stub, property) => {
+          const real: unknown = Reflect.get(stub, property);
+          if (property !== "admit") {
+            return real;
+          }
+          return async (ticket: string, writes: boolean) => {
+            const admitted = await stub.admit(ticket, writes);
+            then();
+            return admitted;
+          };
+        },
+      })
+  );
+};
+
+/**
  * Waits end at once: a retry's jittered wait (call-writes.ts) takes no
  * time in a test. Says how often something waited.
  */
@@ -208,6 +250,40 @@ const sendWith = async (
         { resource: mailbox, idempotencyKey: "run-1:send" }
       )
     );
+};
+
+/**
+ * A call of the sample connector's `items.file-said-denied`, which always
+ * says its provider refused it access, on a connection whose grant lacks
+ * the rights of the tool's class; and the connection's status.
+ */
+const deniedOnLackingGrant = async () => {
+  const connection = await connectionTo("sample");
+  const db = drizzle(env.DB);
+  // Renewed with less than the class asks for.
+  await db
+    .update(connectionTokens)
+    .set({ grantedScopes: "openid" })
+    .where(eq(connectionTokens.connectionId, connection.id));
+  return {
+    send: async () =>
+      await outcome(
+        call(
+          connection,
+          "items.file-said-denied",
+          { mailbox, subject: "Paid" },
+          { resource: mailbox, idempotencyKey: "run-1:send" }
+        )
+      ),
+    status: async () => {
+      const row = await db
+        .select({ status: connections.status })
+        .from(connections)
+        .where(eq(connections.id, connection.id))
+        .get();
+      return row?.status;
+    },
+  };
 };
 
 describe("a native connector's call", () => {
@@ -265,7 +341,7 @@ describe("a native connector's call", () => {
     });
   });
 
-  it("did nothing when its vendor refused its write with a 4xx, a rate limit named only in the body: its key is free, and a repeat under it writes once", async () => {
+  it("did nothing when its vendor refused its write with a 403, a rate limit named only in the body: its key is free, and a repeat under it writes once", async () => {
     const send = await sendWith("items.send-said-undone");
     api.refusingWrites = 1;
     const refused = await send();
@@ -281,6 +357,82 @@ describe("a native connector's call", () => {
     }).toStrictEqual({
       refused: "connect.server_unavailable",
       writtenRefused: 0,
+      repeat: "connect.outcome_unknown",
+      written: 1,
+    });
+  });
+
+  it.each([400, 404])(
+    "is of unknown outcome when its vendor carried out its write and answered %i, and it says it did nothing: a repeat under its key writes nothing",
+    async (status) => {
+      const send = await sendWith("items.send-said-undone");
+      api.actingRefusals = [status];
+      const first = await send();
+      const repeat = await send();
+      expect({ first, repeat, written: api.written }).toStrictEqual({
+        first: "connect.outcome_unknown",
+        repeat: "connect.outcome_unknown",
+        written: 1,
+      });
+    }
+  );
+
+  it("was refused access when its vendor refused its write with a 403, on a connection whose grant lacks a right: the connection is asked to connect again, and nothing was written", async () => {
+    const denied = await deniedOnLackingGrant();
+    api.refusingWrites = 1;
+    const first = await denied.send();
+    expect({
+      first,
+      written: api.written,
+      status: await denied.status(),
+    }).toStrictEqual({
+      first: "connect.connection_inactive",
+      written: 0,
+      status: "needs_reauth",
+    });
+  });
+
+  it("says it was refused access after a write that was answered, on a connection whose grant lacks a right: of unknown outcome all the same, the connection left as it is, and a repeat under its key writes nothing", async () => {
+    const denied = await deniedOnLackingGrant();
+    const first = await denied.send();
+    const repeat = await denied.send();
+    expect({
+      first,
+      repeat,
+      written: api.written,
+      status: await denied.status(),
+    }).toStrictEqual({
+      first: "connect.outcome_unknown",
+      repeat: "connect.outcome_unknown",
+      written: 1,
+      status: "active",
+    });
+  });
+
+  it("did nothing when its write's window passed before it was sent: its run ends with no write, the call's answer stands, and a repeat under its key writes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const send = await sendWith("items.send-said-undone");
+    // Counted, and its window closes before egress sends it.
+    const late = afterAdmitting(() => {
+      vi.setSystemTime(Date.now() + callTimeoutMs);
+    });
+    const first = await send();
+    const writtenFirst = api.written;
+    late.mockRestore();
+    // Its write is sent and answered, and the call says it did nothing:
+    // not believed.
+    const repeat = await send();
+    expect({
+      first,
+      writtenFirst,
+      repeat,
+      written: api.written,
+    }).toStrictEqual({
+      first: "connect.server_unavailable",
+      writtenFirst: 0,
       repeat: "connect.outcome_unknown",
       written: 1,
     });
@@ -352,6 +504,40 @@ describe("a native connector's call", () => {
       repeat: "connect.outcome_unknown",
       written: 1,
     });
+  });
+
+  it("opens its run once when the object's answer to opening it is lost: asked again, the object takes the run it opened", async () => {
+    const update = await updateDeal();
+    const waits = noWaits();
+    // The object opened the run, and its answer was lost.
+    const opens = failing("open", objectError({ retryable: true }), {
+      ran: true,
+    });
+    const first = await update();
+    expect({
+      first,
+      asked: opens.asked,
+      waited: waits.mock.calls.length,
+      written: api.dealsWritten,
+    }).toStrictEqual({ first: "ok", asked: 2, waited: 1, written: 1 });
+  });
+
+  it("keeps its write's answer when the object's answer to being told it is lost: the call ends as its write was answered", async () => {
+    const update = await updateDeal();
+    const waits = noWaits();
+    // The read's answer is told; the object kept the write's, and its
+    // answer was lost.
+    const backs = failing("back", objectError({ retryable: true }), {
+      skip: 1,
+      ran: true,
+    });
+    const first = await update();
+    expect({
+      first,
+      asked: backs.asked,
+      waited: waits.mock.calls.length,
+      written: api.dealsWritten,
+    }).toStrictEqual({ first: "ok", asked: 3, waited: 1, written: 1 });
   });
 
   it("lets its write out once when the object's answer to counting it is lost: asked again, the object lets out the write it counted", async () => {

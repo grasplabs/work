@@ -23,6 +23,7 @@ import type {
   McpToolResult,
   NativeMcpServer,
 } from "./mcp.ts";
+import { freesKey } from "./policy.ts";
 import { connectorCredentialFor } from "./tokens.ts";
 
 // Native connectors: our own MCP servers (packages/connectors), shipped in
@@ -153,29 +154,34 @@ export const nativeAction = async (
 };
 
 /**
- * Whether a write answered `status` did nothing, so a call that says so
- * after its write went out is believed: a 4xx, the vendor refusing the
- * request. What is guarded against is the connector's code, which chooses
- * what it says but not what its vendor answers; a 4xx refuses a request
- * before acting, as the SDK already rests on (provider.ts `failureOf`).
- * Egress reads no bodies, so a narrower rule (429 only) would end a write
- * refused as a rate limit some other way, such as Google's 403
- * `rateLimitExceeded`, as unknown, though it did nothing. A vendor that
- * acts and still answers 4xx is believed.
+ * Whether a write answered `status` was refused before it acted, so that
+ * a call saying something that frees its key (policy.ts `freesKey`) after
+ * that write went out is believed: a 429 or a 403. What is guarded
+ * against is the connector's code, which chooses what it says and the
+ * request it sends, but not what its vendor answers. The SDK frees a key
+ * after a write only for a 429, a 403 with `Retry-After`, or a
+ * connector's own `isThrottled`, each a 403 in this repo (Google's names
+ * its reason only in the body, which egress doesn't read); it reports a
+ * 401 or a 403 as access refused. No other 4xx is believed: a 401 may
+ * follow a write that acted (egress.ts, threat model LG9), and a
+ * connector may pick a request its vendor carries out in part and answers
+ * 400 (a batch that isn't atomic). A vendor that acts and still answers
+ * 429 or 403 is believed.
  */
-const didNothing = (status: number): boolean => status >= 400 && status < 500;
+const writeRefused = (status: number): boolean =>
+  status === 429 || status === 403;
 
 /**
  * A result of a call whose outcome is unknown, whatever it said, by what
  * its writes' object saw (call-writes.ts): its connector sent a request
  * after its write, answered while its write was out or had no answer, or
- * said it did nothing after a write that went out and that its vendor
- * didn't refuse (`didNothing`). Its key is spent and it is
- * never sent again under it (call.ts).
+ * said it did nothing, or was refused access, after a write that went out
+ * and that its vendor didn't refuse (`writeRefused`). Its key is spent
+ * and it is never sent again under it (call.ts).
  */
 const writeUnknown: McpToolResult = {
   output: JSON.stringify(
-    "The connector's write went out, and what it did is unknown: it didn't wait for its write, sent a request after it, or said it did nothing though its vendor didn't refuse the write"
+    "The connector's write went out, and what it did is unknown: it didn't wait for its write, sent a request after it, or said it did nothing or was refused access though its vendor didn't refuse the write"
   ),
   provenance: [],
   isError: true,
@@ -209,8 +215,8 @@ const writesUnopened: McpToolResult = {
  * can write is opened in its object (call-writes.ts) as the server is
  * called, and ended when it has answered: nothing of the connector's code
  * goes out after that, and a call whose run ended unknown, or that says
- * it did nothing after a write that went out (`didNothing`), is of
- * unknown outcome.
+ * something that frees its key after a write that went out and wasn't
+ * refused (`writeRefused`), is of unknown outcome.
  */
 const serverWith = (
   env: Env,
@@ -262,7 +268,7 @@ const serverWith = (
       if (
         ending === "no_write" ||
         (ending !== "unknown" &&
-          (!result.notPerformed || didNothing(ending.wrote)))
+          (!freesKey(result) || writeRefused(ending.wrote)))
       ) {
         return result;
       }

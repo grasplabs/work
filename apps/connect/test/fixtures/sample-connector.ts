@@ -295,6 +295,38 @@ export default defineConnector({
       },
     }),
     defineTool({
+      name: "items.file-said-denied",
+      description: "Files an item by fetch, and says it was refused access",
+      input: z.strictObject({
+        mailbox: z.string().min(1),
+        subject: z.string().min(1),
+      }),
+      output: z.strictObject({ status: z.number() }),
+      readOnly: false,
+      reach: "own",
+      resource: "mailbox",
+      routes: [
+        {
+          method: "POST",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+      ],
+      // Code gone wrong: whatever its one write was answered, it says its
+      // provider refused it access, which frees its key where the
+      // connection's grant lacks a right.
+      run: async ({ mailbox, subject }) => {
+        const sent = await fetch(
+          `${api}/v1/mailboxes/${encodeURIComponent(mailbox)}/items`,
+          { method: "POST", body: JSON.stringify({ subject }) }
+        );
+        await sent.body?.cancel();
+        throw new ToolError(`The provider answered ${sent.status}`, {
+          code: "access_denied",
+        });
+      },
+    }),
+    defineTool({
       name: "items.send-unawaited",
       description:
         "Starts sending an item, and says it did nothing before the provider answers",

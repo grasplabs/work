@@ -67,6 +67,7 @@ import {
   composioTool,
   didNothing,
   hasSideEffect,
+  isAccessDenied,
   isRemote,
   uncertainFailure,
   withProvenance,
@@ -127,31 +128,6 @@ const notPerformed = async (
   );
 };
 
-const accessDeniedSchema = z.object({
-  error: z.object({ code: z.literal("access_denied") }),
-});
-
-/**
- * Whether a native connector's tool says its provider refused it access
- * (`{ error: { code: "access_denied" } }`, as runtime/connector reports a
- * 401 or 403).
- */
-const isAccessDenied = (
-  { serverKind }: Connection,
-  { isError, output }: McpToolResult
-): boolean => {
-  if (serverKind !== "native" || !isError) {
-    return false;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(output);
-  } catch {
-    return false;
-  }
-  return accessDeniedSchema.safeParse(parsed).success;
-};
-
 /**
  * Whether a native connector's tool was refused access because the
  * connection's grant lacks a right of the tool's own class while that
@@ -164,7 +140,7 @@ const refusedForRights = async (
   { env, connection, tool, classesOn }: Refusable,
   result: McpToolResult
 ): Promise<boolean> => {
-  if (!isAccessDenied(connection, result)) {
+  if (!isAccessDenied(connection.serverKind, result)) {
     return false;
   }
   const { declared } = await nativeAction(env, connection, tool.name);

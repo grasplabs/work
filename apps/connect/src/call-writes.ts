@@ -27,8 +27,10 @@ import { DurableObject } from "cloudflare:workers";
 // Each call to the object is tried once more on a fresh stub when its
 // error is marked retryable and not overloaded, as Cloudflare's error
 // handling asks (developers.cloudflare.com/durable-objects/best-practices/
-// error-handling/): such an error may come after the call reached the
-// object, so every call is safe to repeat. `open` takes the run it opened
+// error-handling/), after a jittered wait of up to its example's base
+// backoff; the runtime has retried some failures by then itself. Such an
+// error may come after the call reached the object, so every call is
+// safe to repeat. `open` takes the run it opened
 // already, `admit` is keyed by its request's ticket and lets out a
 // request it counted once more, `back` sets what it set, and `end` reads
 // back the ending it stored.
@@ -42,8 +44,9 @@ const runKey = "run";
 /**
  * How a request of the run came back, as its write's ending needs it: its
  * answer's status; no answer (it failed after it left, or was cut off);
- * or never sent (let out, but its window had passed, or its session
- * couldn't be read).
+ * or never sent (let out, but its window had passed, or its connection was
+ * disconnected or connected again elsewhere since the call began:
+ * egress.ts `sentWithSession`).
  */
 export type Back = number | "unanswered" | "unsent";
 
@@ -152,10 +155,13 @@ export class CallWrites extends DurableObject<Env> {
     return "let_out";
   }
 
-  /** Request `ticket` is back, as `back` says. */
+  /**
+   * Request `ticket` is back, as `back` says. Nothing changes once the
+   * run ended: its ending is read already.
+   */
   back(ticket: string, back: Back): void {
     const run = this.ctx.storage.kv.get<Run>(runKey);
-    if (run === undefined || !run.out.includes(ticket)) {
+    if (run === undefined || run.ended !== null || !run.out.includes(ticket)) {
       return;
     }
     this.ctx.storage.kv.put(runKey, {
@@ -212,8 +218,11 @@ const says = (error: unknown, property: string): boolean =>
   error !== null &&
   Reflect.get(error, property) === true;
 
-/** The longest wait before the retry, in ms: Cloudflare's base backoff. */
-const retryWaitMs = 200;
+/**
+ * The longest wait before the retry, in ms: the base backoff of
+ * Cloudflare's example, whose first wait is up to it, jittered.
+ */
+const retryWaitMs = 100;
 
 /**
  * `ask` of run `run`'s object, tried once more on a fresh stub (one that

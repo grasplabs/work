@@ -83,30 +83,30 @@ import type { SessionRoute } from "./tokens.ts";
 // run refused after its write went out is a call of unknown outcome
 // (connectors.ts `serverWith`), whatever its connector says. The object
 // is told how each request came back, its write's answer's status
-// included, so connect believes a call that says it did nothing after
-// its write only when its vendor refused the write (a 4xx), or it never
-// left. A request refused for
-// a reason of the moment (a write while another request is out, or its
-// object down for a moment) is held back (`egressKind.held`): the SDK,
-// which sends nothing after its write, says its call did nothing, so its
-// key is free to try again, unless the run ends unknown.
+// included, so connect believes a call that says it did nothing, or was
+// refused access, after its write only when its vendor refused the write
+// (a 429 or a 403), or it never left. A request refused for a reason of
+// the moment (a write while another request is out, or its object down
+// for a moment) is held back (`egressKind.held`): the SDK, which sends
+// nothing after its write, says its call did nothing, so its key is free
+// to try again, unless the run ends unknown.
 //
 // A provider's 429 goes back to the connector as it is. Whether its call
 // did nothing (`notPerformedMetaKey`) is the connector's to say, within
 // what the run's object saw: this handler can't tell a rate limit its
-// connector's vendor reports some other way (`isThrottled`). But a rate limit from a host the credential
-// goes to is the account's, not the call's: the handler pauses the
-// connection for as long as the provider asks (`pauseAsked`), on the row
-// every call reads its credential from, so every caller waits with it
-// instead of each finding out on its own. The answer passed on says how
-// long the pause has left, in `retry-after`. Calls already past the
-// credential read still go out; their provider refuses them as it refused
-// this one. The answer of a download a route is redirected to counts as
-// that route's host's: the vendor's own storage, reached because that
-// host sent the call there. A rate limit from another host (a public
-// API's, a second server's) isn't the connection's, and pauses nothing:
-// on a shared connection, a third party's limit would stall everyone's
-// work on it.
+// connector's vendor reports some other way (`isThrottled`). But a rate
+// limit from a host the credential goes to is the account's, not the
+// call's: the handler pauses the connection for as long as the provider
+// asks (`pauseAsked`), on the row every call reads its credential from,
+// so every caller waits with it instead of each finding out on its own.
+// The answer passed on says how long the pause has left, in
+// `retry-after`. Calls already past the credential read still go out;
+// their provider refuses them as it refused this one. The answer of a
+// download a route is redirected to counts as that route's host's: the
+// vendor's own storage, reached because that host sent the call there. A
+// rate limit from another host (a public API's, a second server's) isn't
+// the connection's, and pauses nothing: on a shared connection, a third
+// party's limit would stall everyone's work on it.
 
 /**
  * Largest provider response a connector may read, in bytes: room for the

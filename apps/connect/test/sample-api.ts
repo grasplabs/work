@@ -4,11 +4,11 @@
  * out lands here, where tests read it back. The provider answers what the
  * sample connector asks, and the probes' special cases (a redirect, a flood
  * of bytes); any other host takes whatever it is sent, as an attacker's
- * would. Tests can have it rate limit its next writes (`rateLimited`, or as a
- * 403, `refusingWrites`),
- * fail its next reads (`failingReads`), and hold its next reads or
- * writes unanswered (`holdingReads`, `holdingWrites`) until they answer
- * each (`held`).
+ * would. Tests can have it rate limit its next writes (`rateLimited`, or
+ * as a 403, `refusingWrites`), carry them out and answer a refusal all the
+ * same (`actingRefusals`), fail its next reads (`failingReads`), and hold
+ * its next reads or writes unanswered (`holdingReads`, `holdingWrites`)
+ * until they answer each (`held`).
  */
 import { beforeEach } from "vite-plus/test";
 
@@ -152,6 +152,11 @@ export const fakeSampleApi = () => {
      * only in its body, doing nothing, as Google does.
      */
     refusingWrites: 0,
+    /**
+     * The statuses it answers its next item writes with, each carried out
+     * first, as a vendor that acts in part and still answers a 4xx.
+     */
+    actingRefusals: Array.of<number>(),
     /** The item writes it carried out. */
     written: 0,
     /** How many of the next item reads it answers 503. */
@@ -177,6 +182,7 @@ export const fakeSampleApi = () => {
   beforeEach(() => {
     counters.rateLimited = 0;
     counters.refusingWrites = 0;
+    counters.actingRefusals = [];
     counters.written = 0;
     counters.failingReads = 0;
     counters.holdingReads = 0;
@@ -207,6 +213,11 @@ export const fakeSampleApi = () => {
         await scheduler.wait(heldPollMs);
       }
       return new Response(null, write.answer);
+    }
+    const actingRefusal = isWrite ? counters.actingRefusals.shift() : undefined;
+    if (actingRefusal !== undefined) {
+      counters.written += 1;
+      return new Response("Refused", { status: actingRefusal });
     }
     if (isWrite && counters.refusingWrites > 0) {
       counters.refusingWrites -= 1;
