@@ -103,8 +103,7 @@ const isCommonJs = (file: string): boolean => {
 /**
  * What a package's file is, by its extension, where an App can't import
  * it: Rolldown builds JavaScript (and TypeScript), and makes a module of
- * JSON and text; anything else is refused in one sentence, never parsed
- * as code.
+ * JSON and text; anything else is refused (`fileRefusal`).
  */
 const notImported = (file: string): string | undefined => {
   // As Rolldown tells them, by case: `UPPER.JSON` isn't JSON to it.
@@ -130,6 +129,28 @@ const notImported = (file: string): string | undefined => {
     ico: "an image",
   };
   return kinds[extension.toLowerCase()] ?? `a .${extension} file`;
+};
+
+/**
+ * Why `entry` can't be imported, by the package file it resolves to
+ * (`file`), never by the name it is imported by, so an `exports` alias
+ * (`./data` for `./data.json`) is refused as the file is: a kind of file
+ * Rolldown doesn't build, before the build, never parsed as code; or,
+ * once Rolldown has failed on it (its error's `code`), a JSON file that
+ * isn't valid JSON. One sentence each, in place of Rolldown's words.
+ */
+const fileRefusal = (
+  entry: string,
+  file: string,
+  code?: unknown
+): string | undefined => {
+  const kind = notImported(file);
+  if (kind !== undefined) {
+    return `${entry} is ${kind}, which an App can't import from a package.`;
+  }
+  return code === "JSON_PARSE" && file.endsWith(".json")
+    ? `${entry} isn't valid JSON, so an App can't import it.`
+    : undefined;
 };
 
 /** `value[key]` where it is a string, else "". */
@@ -160,6 +181,8 @@ const bundleOnce = async (
   const refusals: string[] = [];
   const commonJs = new Set<string>();
   const taken = new Map(entries);
+  /** The package file each entry resolves to. */
+  const fileOf = new Map<string, string>();
   const importer = path.join(appDir, "app.js");
   const entryPlugin: Plugin = {
     name: "grasp-entries",
@@ -179,11 +202,11 @@ const bundleOnce = async (
             `${entry} can't be found among the App's packages.`
           );
         }
-        const kind = resolved.id.startsWith("\0")
-          ? undefined
-          : notImported(resolved.id);
-        if (kind !== undefined) {
-          const refusal = `${entry} is ${kind}, which an App can't import from a package.`;
+        if (!resolved.id.startsWith("\0")) {
+          fileOf.set(entry, resolved.id);
+        }
+        const refusal = fileRefusal(entry, fileOf.get(entry) ?? "");
+        if (refusal !== undefined) {
           refusals.push(refusal);
           return this.error(refusal);
         }
@@ -297,17 +320,16 @@ const bundleOnce = async (
       return { ok: false, missing };
     }
     const [first] = logs;
-    // A JSON entry built alone, which imports nothing: its own file.
+    // An entry built alone, whose file Rolldown failed on: a JSON file
+    // imports nothing, so its error is its own.
     const [only, ...others] = taken.keys();
-    const invalidJson =
-      field(first, "code") === "JSON_PARSE" &&
-      others.length === 0 &&
-      only?.endsWith(".json") === true
-        ? `${only} isn't valid JSON, so an App can't import it.`
-        : undefined;
+    const alone =
+      only === undefined || others.length > 0
+        ? undefined
+        : fileRefusal(only, fileOf.get(only) ?? "", field(first, "code"));
     const why =
       refusals[0] ??
-      invalidJson ??
+      alone ??
       plain(first instanceof Error ? first.message : textOf(first, "message"))
         .split("\n")[0]
         ?.replace(/^\[[A-Z_]+\] /u, "") ??

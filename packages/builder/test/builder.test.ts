@@ -628,6 +628,62 @@ describe("the package builder", () => {
       ]);
     });
 
+    it("tells an entry's kind by the file its package's exports map it to, never by its name: valid JSON builds, invalid JSON and a stylesheet or image are refused in their sentences", async () => {
+      const aliased = (data: string) =>
+        refusalApp(
+          {
+            "package.json": JSON.stringify({
+              name: "subject",
+              version: "1.0.0",
+              exports: {
+                ".": "./index.js",
+                "./data": "./data.json",
+                "./styles": "./style.css",
+                "./logo": "./logo.png",
+              },
+            }),
+            "index.js": "export const value = 1;",
+            "data.json": data,
+            "style.css": "a {}",
+            "logo.png": "x",
+          },
+          {
+            imports: {
+              subject: ["value"],
+              "subject/data": ["default", "prefix"],
+              "subject/styles": ["default"],
+              "subject/logo": ["default"],
+            },
+          }
+        );
+      const valid = await built(aliased(JSON.stringify({ prefix: "mdi" })));
+      const invalid = await built(aliased("{ prefix: 1 }"));
+      const sentences = {
+        "subject/logo": [
+          "subject/logo is an image, which an App can't import from a package.",
+        ],
+        "subject/styles": [
+          "subject/styles is a stylesheet, which an App can't import from a package.",
+        ],
+      };
+
+      expect({
+        valid: valid.ok && [valid.refused, Object.keys(valid.modules)],
+        invalid: invalid.ok && [invalid.refused, Object.keys(invalid.modules)],
+      }).toStrictEqual({
+        valid: [sentences, ["subject", "subject/data"]],
+        invalid: [
+          {
+            ...sentences,
+            "subject/data": [
+              "subject/data isn't valid JSON, so an App can't import it.",
+            ],
+          },
+          ["subject"],
+        ],
+      });
+    });
+
     it.each([
       ["style.css", "a stylesheet"],
       ["module.wasm", "WebAssembly"],
