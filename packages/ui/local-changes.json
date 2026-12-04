@@ -1,5 +1,10 @@
 [
   {
+    "path": "src/components/side-panel.tsx",
+    "reason": "SidePanelSection `flat`: an editor's section on the panel's ground, no card, title on the fields' edge, a hairline between sections (the workflow step panel; the Inspector's card per section reads as stacked white blocks there); and the head never shrinks (`flexShrink: 0`): seated beside a page its min-height let a long panel squeeze the head under its title; SidePanelHeader `rename`: the title renamed where it stands, in an InlineEdit popup (the workflow step panel named its step twice, in the head and again in a Name field); the head's bar keeps room at its end for a button a shell lays over the panel's corner (`--damsko-side-panel-bar-end-room`, as the app shell's `barEndRoom`): Grasp's chat toggle stood over a step panel's close",
+    "since": "2026-12-01"
+  },
+  {
     "path": "src/blocks/connect-api-key-01/connect-api-key-01.tsx",
     "reason": "A columns prop, the most tiles in a row, so four providers stand two and two and not three and one; and bare, without its card, for a page whose own title says what the card's would. And formId, so a page's own button (a setup's Continue) sends the key form too; Connect sits inside the key's field at its end, not in a row under it; and Change always goes back to every provider, also while a key is replaced. And onRefused, for a page that says every error in one place of its own: a refused key goes there, not under the field.",
     "since": "2026-11-26"

@@ -86,9 +86,7 @@ const WorkedLink = ({
     <RouterLink
       {...props}
       params={{ workflow: worked.id }}
-      search={
-        chatId === undefined ? { view: "flow" } : { chat: chatId, view: "flow" }
-      }
+      search={chatId === undefined ? {} : { chat: chatId }}
       to="/workflows/$workflow"
     />
   );

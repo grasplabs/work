@@ -14,4 +14,6 @@ export const motion = stylex.defineConsts({
   drawer: "300ms",
   /** The sidebar's content fading: done well before the page lands. */
   fade: "250ms",
+  /** A card snapping into place, a bar moving between places. */
+  snap: "250ms",
 });

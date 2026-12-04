@@ -71,7 +71,10 @@ export const frontendDirectives = (origin: string): Record<string, string> => ({
   "script-src": `${origin}${frontendAssets} ${origin}${frontendTheme} 'wasm-unsafe-eval'`,
   "style-src": `${origin}${frontendAssets} 'unsafe-inline'`,
   "worker-src": "'none'",
-  "img-src": "'self' data:",
+  // Concept/workflow-canvas only, never merged: the playground shows apps'
+  // logos from Hunter's logo API by domain. The product would serve them
+  // from its own origin through core, as it does the catalog's logos.
+  "img-src": "'self' data: https://logos.hunter.io",
   "connect-src": "'self'",
   "object-src": "'none'",
   "base-uri": "'none'",

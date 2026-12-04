@@ -12,11 +12,11 @@ import type { WorkflowSettingsSection } from "./settings-sections.ts";
 // bad `?status=` or `?view=` would reach the page as it was typed.
 
 /** A workflow page's views. */
-export type WorkflowView = "flow" | "runs" | "settings";
+export type WorkflowView = "runs" | "settings";
 
 /** What a link to a workflow's page may ask of it. */
 export interface WorkflowSearch {
-  /** The view it opens on, for its builders (Settings for anyone); none for its page. */
+  /** The view it opens on, Runs and tests for its builders, Settings for anyone; none for its canvas. */
   view?: WorkflowView;
   /** In Settings, the section open: General by default. */
   section?: WorkflowSettingsSection;
@@ -31,9 +31,7 @@ export interface WorkflowSearch {
 
 /** A view named in an address, or none for anything else. */
 const viewOf = (value: unknown): WorkflowView | undefined =>
-  value === "flow" || value === "runs" || value === "settings"
-    ? value
-    : undefined;
+  value === "runs" || value === "settings" ? value : undefined;
 
 /** What the address asks of a workflow's page, as far as it is valid. */
 export const workflowSearchOf = (

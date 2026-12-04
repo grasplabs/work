@@ -65,6 +65,7 @@ import type { LayoutStyle } from "../lib/utils";
 import { iconVars, motionVars, sidePanelCardMarker } from "../lib/vars.stylex";
 import { Button } from "./button";
 import { ghostVars } from "./button.stylex";
+import { InlineEdit } from "./inline-edit";
 import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "./item";
 import { Skeleton } from "./skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
@@ -294,6 +295,11 @@ export interface SidePanelHeaderProps {
    * panel's top (a note's side panel), and the SidePanel's `aria-label` names the panel.
    */
   title?: string;
+  /**
+   * The title can be renamed where it stands: a press on it opens an InlineEdit popup (`label`
+   * names the field, "Step name"; `onSubmit` takes the new name). The title keeps its place.
+   */
+  rename?: { label: string; onSubmit: (next: string) => unknown };
   /** One line about it: what it does or holds. */
   description?: ReactNode;
   /** The thing's own icon, in an IconTile, above the title. */
@@ -340,6 +346,9 @@ const headerStyles = stylex.create({
     boxSizing: "border-box",
     height: sizes.sidePanelBar,
     paddingInline: space["2"],
+    // Room at its end for a button the shell lays over the panel's corner
+    // (a chat's toggle), as the app shell's page bar keeps it (`barEndRoom`).
+    paddingInlineEnd: `calc(${space["2"]} + var(--damsko-side-panel-bar-end-room, 0px))`,
     backgroundColor: colors.card,
     // The hairline is there from the start, unseen; it shows once something scrolls under the bar.
     borderBlockEndWidth: sizes.hairline,
@@ -372,6 +381,8 @@ const headerStyles = stylex.create({
   head: {
     position: "relative",
     display: "grid",
+    // Never squeezed by a long content: seated, its min-height would let it shrink under its words.
+    flexShrink: 0,
     justifyItems: "start",
     rowGap: space["1"],
     paddingBlockStart: space.sidePanelPad,
@@ -764,7 +775,7 @@ const Meta = ({ meta }: { meta: ReactNode[] }) => (
 
 interface HeadProps extends Pick<
   SidePanelHeaderProps,
-  "title" | "description" | "icon" | "meta" | "level" | "loading"
+  "title" | "rename" | "description" | "icon" | "meta" | "level" | "loading"
 > {
   topmost: boolean;
   beside: boolean;
@@ -773,6 +784,7 @@ interface HeadProps extends Pick<
 /** The head: the cover behind it, the tile, the title, its line, and who and when. */
 const Head = ({
   title,
+  rename,
   description,
   icon,
   meta,
@@ -793,7 +805,20 @@ const Head = ({
     </div>
   ) : (
     title !== undefined && (
-      <Heading {...stylex.props(headerStyles.title)}>{title}</Heading>
+      <Heading {...stylex.props(headerStyles.title)}>
+        {rename === undefined ? (
+          title
+        ) : (
+          <InlineEdit
+            aria-label={rename.label}
+            onSubmit={(next) => rename.onSubmit(next)}
+            value={title}
+            variant="popup"
+          >
+            {title}
+          </InlineEdit>
+        )}
+      </Heading>
     )
   );
   const descriptionLine = loading
@@ -926,6 +951,7 @@ const hasHead = ({
  */
 export const SidePanelHeader = ({
   title,
+  rename,
   description,
   icon,
   meta,
@@ -969,6 +995,7 @@ export const SidePanelHeader = ({
       {headed && (
         <Head
           title={title}
+          rename={rename}
           description={description}
           icon={icon}
           meta={meta}
@@ -1191,6 +1218,13 @@ export interface SidePanelSectionProps {
    * @default true
    */
   card?: boolean;
+  /**
+   * An editor's section (a step's settings, a form): no card, its fields on the panel's own ground,
+   * the title on the content's edge as the fields' labels are, and a hairline between it and the
+   * section before. In one panel, every section is flat or none is.
+   * @default false
+   */
+  flat?: boolean;
 }
 
 /** Every prop a SidePanelSectionAdd takes. */
@@ -1211,6 +1245,14 @@ const sectionStyles = stylex.create({
     minWidth: 0,
     fontFamily: font.sans,
   },
+  // Flat: a hairline over every section but the first, the gap above and below it.
+  flat: {
+    paddingBlockStart: { default: space.sidePanelGap, ":first-child": 0 },
+    borderBlockStartWidth: { default: sizes.hairline, ":first-child": 0 },
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+  },
+  headFlat: { paddingInlineStart: 0 },
   // The title row: 28px, its words inset as far as the card's rows' words.
   head: {
     display: "flex",
@@ -1341,6 +1383,7 @@ export const SidePanelSection = ({
   style,
   children,
   card = true,
+  flat = false,
 }: SidePanelSectionProps) => {
   const id = useId();
   const Heading = sectionHeadings[level];
@@ -1348,11 +1391,15 @@ export const SidePanelSection = ({
     <section
       aria-labelledby={id}
       data-slot="side-panel-section"
-      {...stylex.props(sectionStyles.section, style)}
+      {...stylex.props(
+        sectionStyles.section,
+        flat && sectionStyles.flat,
+        style
+      )}
     >
       <div
         data-slot="side-panel-section-header"
-        {...stylex.props(sectionStyles.head)}
+        {...stylex.props(sectionStyles.head, flat && sectionStyles.headFlat)}
       >
         <Heading id={id} {...stylex.props(sectionStyles.title)}>
           <SectionTitle title={title} description={description} />
@@ -1362,7 +1409,7 @@ export const SidePanelSection = ({
         )}
       </div>
       <SectionContext value={id}>
-        {card ? (
+        {card && !flat ? (
           <div
             data-slot="side-panel-section-card"
             {...stylex.props(sidePanelCardMarker, sectionStyles.card)}

@@ -553,6 +553,7 @@ const cast = {
   workflowEditor: { builder: "builder" },
   workflowDiagram: { builder: "builder", admin: "admin" },
   workflowOverview: { builder: "builder" },
+  workflowPorts: { builder: "builder" },
   resourceBindings: { builder: "builder", admin: "admin" },
   productPageScripts: { builder: "builder" },
   memberRemoval: { admin: "admin", leaving: "user" },

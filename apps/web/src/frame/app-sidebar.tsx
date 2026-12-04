@@ -37,6 +37,7 @@ import type { CoreConnection } from "../core-connection.ts";
 import { useWaitingItems } from "../inbox/sidebar-inbox.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { useWorkflowsWaiting } from "../workflows/nav-item.tsx";
+import { useWorkflowSection } from "../workflows/workflow-section.tsx";
 import { GraspMark } from "./grasp-mark.ts";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
@@ -248,11 +249,13 @@ export const AppSidebar = ({
   const brainSection = useBrainSection(identity, outside);
   const appSection = useAppSection(identity);
   const integrationsSection = useIntegrationsSection(outside);
+  const workflowSection = useWorkflowSection();
   const section =
     settingsSection ??
     agentSection ??
     brainSection ??
     appSection ??
+    workflowSection ??
     integrationsSection;
   // On a phone the sidebar is a sheet over the page: going anywhere from it
   // closes it, so the page it went to is in view.

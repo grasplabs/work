@@ -147,6 +147,11 @@ const styles = stylex.create({
   // Room at the page bar's end for the chat's button, which the frame lays
   // over the card's end at the bar's height (app-frame.tsx).
   chatButtonRoom: { [appShellVars.barEndRoom]: size.sidebarIconButton },
+  // The same room in the panel's own bar, where the panel stands at the
+  // card's end under the chat's button (side-panel.tsx's bar end room).
+  panelButtonRoom: {
+    "--damsko-side-panel-bar-end-room": size.sidebarIconButton,
+  },
   // Room under a page that fills the card while the dock stands over its
   // foot, as #2503's shell keeps it (its `roomForDock`): the page's foot is
   // as tall as the dock, its inset from the card's foot and the gap above
@@ -230,7 +235,13 @@ export const PageWithPanel = ({
           {children}
         </div>
         {open && !narrow ? (
-          <div data-slot="app-shell-page-panel" {...stylex.props(styles.panel)}>
+          <div
+            data-slot="app-shell-page-panel"
+            {...stylex.props(
+              styles.panel,
+              chatButtonRoom && styles.panelButtonRoom
+            )}
+          >
             {seat}
           </div>
         ) : null}

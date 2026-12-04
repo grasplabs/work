@@ -38,6 +38,12 @@ export const chatPresence = {
    */
   docked: { placements: ["docked"], bar: false },
   /**
+   * A page whose work fills it, drawn on a canvas (a workflow's canvas):
+   * the bar at its foot while the chat is closed, and the chat docked
+   * beside it once asked, never floating over the drawing.
+   */
+  canvas: { placements: ["docked"], bar: true },
+  /**
    * A page that takes someone through a task of its own (New agent): no
    * chat box at its foot, the chat a press away in the page's bar.
    */
