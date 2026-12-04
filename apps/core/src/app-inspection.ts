@@ -48,16 +48,20 @@ const inspectModule = "grasp-inspect.js";
 /**
  * The inspection isolate's main module: the App's registration as JSON
  * text, through the SDK's runner. The call module first, before any App
- * module, as in the isolate the App's functions run in (call-modules.ts):
- * the App's modules load here as they will there, so one that fails there
- * (assigning the clock or randomness the call runtime locked) fails here,
- * and the App is refused. Everything in the isolate is untrusted, this
- * module too; it only bounds what it hands back.
+ * module, and the built-ins frozen once every module has loaded, as in
+ * the isolate the App's functions run in (call-modules.ts): the App's
+ * modules load here as they will there, so one that fails there
+ * (assigning the clock or randomness the call runtime locked, or leaving
+ * a built-in the freezing refuses) fails here, and the App is refused.
+ * Everything in the isolate is untrusted, this module too; it only bounds
+ * what it hands back.
  */
-const inspectMain = `import ${JSON.stringify(callModule)};
+const inspectMain = `import { hardenBuiltIns } from ${JSON.stringify(callModule)};
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { manifestOfApp } from ${JSON.stringify(kitModuleName(serverRunner))};
 import registered from ${JSON.stringify(appModuleName(serverEntryPath))};
+
+hardenBuiltIns();
 
 export class Inspect extends WorkerEntrypoint {
   manifest() {

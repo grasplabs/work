@@ -2241,6 +2241,17 @@ const buildCallRuntime = async (): Promise<string> =>
     "The call runtime"
   );
 
+/**
+ * The hardening module (the runtime's src/app/hardening.ts), which core
+ * adds to every isolate of an App's server functions before the call
+ * runtime, with Hardened JavaScript (SES) bundled in.
+ */
+const buildHardening = async (): Promise<string> =>
+  await oneModule(
+    isolateBuild(path.join(runtime, "src/app/hardening.ts"), []),
+    "The hardening module"
+  );
+
 /** Modules with a version that changes with any change to them. */
 const modulesOf = (code: Record<string, string>): KitModules => ({
   version: createHash("sha256")
@@ -2649,6 +2660,7 @@ const buildAppCompiler = async (
   );
   const serverSdkModules = modulesOf(await buildSdkModules(serverSdkImports));
   const callRuntime = await buildCallRuntime();
+  const hardening = await buildHardening();
   // Everything a build depends on: the compiler, what it knows of the kit,
   // and the kit's and the SDK's modules the App's modules import.
   const version = createHash("sha256")
@@ -2659,6 +2671,7 @@ const buildAppCompiler = async (
     .update(workflowSdkModules.version)
     .update(serverSdkModules.version)
     .update(callRuntime)
+    .update(hardening)
     .update(ultracite)
     .update(oxc)
     .update(packageBuilder)
@@ -2681,6 +2694,7 @@ const buildAppCompiler = async (
     [compilerAssets.workflowSdkModules]: JSON.stringify(workflowSdkModules),
     [compilerAssets.serverSdkModules]: JSON.stringify(serverSdkModules),
     [compilerAssets.callRuntime]: callRuntime,
+    [compilerAssets.hardening]: hardening,
     [compilerAssets.packageBuilder]: packageBuilder,
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,
