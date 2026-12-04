@@ -1,5 +1,8 @@
 import type { Identity } from "@grasp-os/shared/rpc";
-import { workflowTitleMaxLength } from "@grasp-os/shared/workflow-resources";
+import {
+  workflowLabel,
+  workflowTitleMaxLength,
+} from "@grasp-os/shared/workflow-resources";
 import type {
   SteeredWrite,
   WorkflowDraft,
@@ -53,6 +56,7 @@ import { SectionCard } from "./section-card.tsx";
 import { workflowSettingsSections } from "./settings-sections.ts";
 import type { WorkflowSettingsSection } from "./settings-sections.ts";
 import { VersionSource } from "./version-source.tsx";
+import { PauseControl } from "./workflow-status.tsx";
 import { WorkflowTriggers } from "./workflow-triggers.tsx";
 
 // Everything about a workflow besides its Flow and its runs, in one place,
@@ -295,6 +299,11 @@ interface WorkflowRead {
   identity: Pick<Identity, "userId" | "role">;
   /** Whether the reader is one of the organization's admins, who approve its bindings. */
   admin: boolean;
+  /** Whether it is paused, and what a pause or resume left: its builders pause it here. */
+  pause?: {
+    paused: boolean;
+    onChange: (changed: WorkflowResource) => void;
+  };
 }
 
 /** The business process it serves: its builders pick it, anyone else reads it. */
@@ -346,6 +355,7 @@ const General = ({
   askable,
   names,
   admin,
+  pause,
 }: WorkflowRead) => {
   const { t } = useLingui();
   const builder = resource.role === "builder";
@@ -360,6 +370,31 @@ const General = ({
           <FactRow label={t`Owner`}>
             <OwnedBy names={names} owner={resource.owner} />
           </FactRow>
+          {pause === undefined ||
+          (resource.currentVersion === null && !pause.paused) ? null : (
+            <FactRow
+              info={t`A paused workflow starts no new runs until it is resumed.`}
+              label={t({ message: "Status", context: "a workflow's" })}
+            >
+              <Badge dot variant={pause.paused ? "warning" : "success"}>
+                {pause.paused
+                  ? t({
+                      message: "Paused",
+                      context: "a workflow someone paused",
+                    })
+                  : t({ message: "Active", context: "a workflow that runs" })}
+              </Badge>
+              <PauseControl
+                live={resource.currentVersion}
+                name={workflowLabel(resource)}
+                onChange={(changed) => {
+                  pause.onChange(changed);
+                }}
+                paused={pause.paused}
+                workflow={resource.id}
+              />
+            </FactRow>
+          )}
           {savedAt === null ? null : (
             <FactRow label={t`Draft`}>
               <SavedAgo at={savedAt} />

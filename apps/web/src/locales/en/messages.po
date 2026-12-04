@@ -2646,6 +2646,10 @@ msgstr "A page was refused the App's data"
 msgid "A page your team opens"
 msgstr "A page your team opens"
 
+#: src/workflows/workflow-settings.tsx
+msgid "A paused workflow starts no new runs until it is resumed."
+msgstr "A paused workflow starts no new runs until it is resumed."
+
 #: src/workflows/canvas/step-editor.tsx
 msgid "A PDF, a sheet or a document"
 msgstr "A PDF, a sheet or a document"
@@ -3016,6 +3020,11 @@ msgstr "Active"
 
 #: src/workflows/canvas/agent-card.tsx
 msgctxt "a workflow step's status"
+msgid "Active"
+msgstr "Active"
+
+#: src/workflows/workflow-settings.tsx
+msgctxt "a workflow that runs"
 msgid "Active"
 msgstr "Active"
 
@@ -3714,6 +3723,10 @@ msgstr "Allow decimals"
 msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Allow it"
+
+#: src/workflows/workflow-section.tsx
+msgid "Allow its trigger"
+msgstr "Allow its trigger"
 
 #: src/brain/opportunities-page.tsx
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
@@ -12958,10 +12971,6 @@ msgstr "Its tools show here once someone connects it."
 msgid "Its trigger can't start it"
 msgstr "Its trigger can't start it"
 
-#: src/workflows/workflow-section.tsx
-msgid "Its trigger waits to be allowed"
-msgstr "Its trigger waits to be allowed"
-
 #: src/settings/event-sources.tsx
 msgid "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."
 msgstr "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."
@@ -17748,6 +17757,7 @@ msgid "Paused"
 msgstr "Paused"
 
 #: src/workflows/workflow-rows.tsx
+#: src/workflows/workflow-settings.tsx
 #: src/workflows/workflow-status.tsx
 msgctxt "a workflow someone paused"
 msgid "Paused"
@@ -22339,6 +22349,11 @@ msgstr "Statements"
 #: src/settings/interview-teams.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/resource-runs.tsx
+msgid "Status"
+msgstr "Status"
+
+#: src/workflows/workflow-settings.tsx
+msgctxt "a workflow's"
 msgid "Status"
 msgstr "Status"
 

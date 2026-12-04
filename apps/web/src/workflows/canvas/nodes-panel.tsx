@@ -94,7 +94,7 @@ export interface Group {
 
 // The panel's width: a step's name and its mark at a glance. Wider than Damsko's sidebar (15rem),
 // narrower than its side panel (420px); Damsko has no token between them.
-const PANEL_WIDTH = "17rem";
+const PANEL_WIDTH = "15rem";
 
 const styles = stylex.create({
   panel: {
@@ -161,9 +161,9 @@ const styles = stylex.create({
   row: {
     display: "flex",
     alignItems: "center",
-    gap: space["3"],
+    gap: space["2"],
     width: "100%",
-    height: space["8"],
+    height: space["7"],
     paddingInline: space["2"],
     borderWidth: 0,
     borderRadius: `calc(${radius.xl} - ${space["2"]})`,
@@ -402,6 +402,13 @@ export const useStepGroups = (): Group[] => {
   ];
 };
 
+/**
+ * The concept's sample apps' steps: a saved workflow's panel leaves them
+ * out, as its organization may have none of them (the playground keeps
+ * them, to show what an app's step looks like).
+ */
+const sampleSteps = new Set(["exact", "hubspot", "sendcloud"]);
+
 /** The arrow keys between the rows. */
 const arrows = (event: ReactKeyboardEvent<HTMLElement>) => {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
@@ -457,11 +464,28 @@ const Row = ({ offer, palette }: { offer: Offer; palette: PaletteProps }) => {
 };
 
 /** The steps panel. */
-export const NodesPanel = ({ palette }: { palette: PaletteProps }) => {
+export const NodesPanel = ({
+  palette,
+  real = false,
+}: {
+  palette: PaletteProps;
+  /** On a saved workflow: its real step kinds alone, no sample apps' steps. */
+  real?: boolean;
+}) => {
   const { t, i18n } = useLingui();
   const [query, setQuery] = useState("");
   const words = query.trim().toLocaleLowerCase();
   const groups = useStepGroups()
+    .map((group) =>
+      real
+        ? {
+            ...group,
+            offers: group.offers.filter(
+              (offer) => !sampleSteps.has(offer.step.id)
+            ),
+          }
+        : group
+    )
     .map((group) => ({
       ...group,
       offers: group.offers.filter((offer) =>

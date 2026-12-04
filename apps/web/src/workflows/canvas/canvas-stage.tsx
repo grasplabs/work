@@ -231,9 +231,9 @@ const styles = stylex.create({
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
-    // The mark's tile, at Avatar's (and BrandIcon's) default size.
-    width: size.avatarDefault,
-    height: size.avatarDefault,
+    // The mark's tile, at Avatar's (and BrandIcon's) small size.
+    width: size.avatarSm,
+    height: size.avatarSm,
     borderRadius: radius.lg,
     cornerShape: radius.shape,
     backgroundColor: colors.card,
@@ -485,14 +485,14 @@ const useStartSteps = (): StageStep[] => {
 /** A step's mark: the app's logo, the agent's orb, or the kind's icon. */
 const Mark = ({ step }: { step: StageStep }) => {
   if (step.orb !== undefined) {
-    return <Orb orb={step.orb} size="md" />;
+    return <Orb orb={step.orb} size="sm" />;
   }
   const tile = (
     <span {...stylex.props(styles.tile)}>
       {step.logo === undefined ? (
         <Icon icon={step.icon ?? PlusIcon} />
       ) : (
-        <AppMark app={step.logo} size="md" />
+        <AppMark app={step.logo} size="sm" />
       )}
     </span>
   );
@@ -585,6 +585,8 @@ export interface Tools {
   paletteOpen: boolean;
   handleTogglePalette: () => void;
   handleLayout: () => void;
+  /** A saved workflow's own Run, shown in the sample run's place; null where it has none. */
+  runControl?: ReactNode;
 }
 
 /** + : opens the step palette. */
@@ -971,7 +973,11 @@ const DockTools = ({ tools, dock }: { tools: Tools; dock: Dock }) => (
         <More tools={tools} />
       </div>
     )}
-    <RunButton tools={tools} />
+    {tools.runControl === undefined ? (
+      <RunButton tools={tools} />
+    ) : (
+      tools.runControl
+    )}
   </>
 );
 
@@ -1047,6 +1053,7 @@ const ChatPanel = ({
 
 /** The stage's chrome: the toolbar docked on the composer, or, with the chat open, floating. */
 export const Chrome = ({
+  ask = true,
   tools,
   beside,
   onComposer,
@@ -1055,6 +1062,8 @@ export const Chrome = ({
   onChat,
   onShelf,
 }: {
+  /** Whether it has its own composer: not where the page's chat stands beside it. */
+  ask?: boolean;
   dock: Dock;
   /** The chat stands open at the stage's end. */
   chat: boolean;
@@ -1081,7 +1090,7 @@ export const Chrome = ({
         chat && styles.footBesideChat
       )}
     >
-      {chat ? (
+      {chat || !ask ? (
         <div data-toolbar="dock" ref={onShelf} {...stylex.props(styles.bar)}>
           <DockTools dock={dock} tools={tools} />
         </div>

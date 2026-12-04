@@ -2646,6 +2646,10 @@ msgstr "Aan een pagina zijn de gegevens van de app geweigerd"
 msgid "A page your team opens"
 msgstr "Een pagina die je team opent"
 
+#: src/workflows/workflow-settings.tsx
+msgid "A paused workflow starts no new runs until it is resumed."
+msgstr "Een gepauzeerde workflow start geen nieuwe runs tot je hem hervat."
+
 #: src/workflows/canvas/step-editor.tsx
 msgid "A PDF, a sheet or a document"
 msgstr "Een pdf, een sheet of een document"
@@ -3016,6 +3020,11 @@ msgstr "Actief"
 
 #: src/workflows/canvas/agent-card.tsx
 msgctxt "a workflow step's status"
+msgid "Active"
+msgstr "Actief"
+
+#: src/workflows/workflow-settings.tsx
+msgctxt "a workflow that runs"
 msgid "Active"
 msgstr "Actief"
 
@@ -3714,6 +3723,10 @@ msgstr "Decimalen toestaan"
 msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Toestaan"
+
+#: src/workflows/workflow-section.tsx
+msgid "Allow its trigger"
+msgstr "Trigger toestaan"
 
 #: src/brain/opportunities-page.tsx
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
@@ -12958,10 +12971,6 @@ msgstr "De tools verschijnen hier zodra iemand hem koppelt."
 msgid "Its trigger can't start it"
 msgstr "De trigger kan hem niet starten"
 
-#: src/workflows/workflow-section.tsx
-msgid "Its trigger waits to be allowed"
-msgstr "Trigger wacht op toestemming"
-
 #: src/settings/event-sources.tsx
 msgid "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."
 msgstr "De URL ervan neemt niets meer aan, en geen workflow start meer op de gebeurtenissen ervan. Dit kan niet ongedaan worden gemaakt."
@@ -17748,6 +17757,7 @@ msgid "Paused"
 msgstr "Gepauzeerd"
 
 #: src/workflows/workflow-rows.tsx
+#: src/workflows/workflow-settings.tsx
 #: src/workflows/workflow-status.tsx
 msgctxt "a workflow someone paused"
 msgid "Paused"
@@ -22339,6 +22349,11 @@ msgstr "Uitspraken"
 #: src/settings/interview-teams.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/resource-runs.tsx
+msgid "Status"
+msgstr "Status"
+
+#: src/workflows/workflow-settings.tsx
+msgctxt "a workflow's"
 msgid "Status"
 msgstr "Status"
 
