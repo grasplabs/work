@@ -939,9 +939,11 @@ export const flood = query({ args: {}, handler: () => "x".repeat(2 * 1024 * 1024
  * every way the platform has of reading them: the platform's own
  * functions as App code held them before the host started anything, the
  * real `Date`'s `now` through its descriptor, the performance timeline, a
- * formatter given no date, and a new file's and mark's time. `roll` fails
- * with what it read, and what a query it runs read, so nothing commits
- * and its caller may send it again under its key.
+ * formatter given no date, and a new file's and mark's time. Two try to
+ * reach the platform's `File` by changing a built-in while a file is made,
+ * which a call can't, the built-ins frozen (`refused`). `roll` fails with
+ * what it read, and what a query it runs read, so nothing commits and its
+ * caller may send it again under its key.
  */
 const diceFiles: TestApp = testApp(
   {
@@ -966,6 +968,18 @@ const formatter = new Intl.DateTimeFormat("en-GB", {
   second: "2-digit",
   fractionalSecondDigits: 3,
 });
+
+/** What \`make\` answers, or "refused" where the built-in it changes is frozen. */
+const refused = (make: () => number | null) => {
+  try {
+    return make();
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return "refused";
+    }
+    throw error;
+  }
+};
 
 /**
  * What \`Reflect.construct\`, replaced while a file is made, is handed to
@@ -1017,8 +1031,8 @@ const read = () => ({
   formatted: formatter.format(),
   fileTime: new File([], "a").lastModified,
   fileUndefined: new File([], "a", { lastModified: undefined }).lastModified,
-  fileSetters: settersOnArrays(),
-  handedFile: swappedConstruct(),
+  fileSetters: refused(settersOnArrays),
+  handedFile: refused(swappedConstruct),
   globalFile: fileByGlobalPrototype(),
   // Where the platform has the timeline's marks: its compatibility date
   // decides.
@@ -1194,8 +1208,8 @@ const readSchema = z.strictObject({
   formatted: z.string(),
   fileTime: z.number(),
   fileUndefined: z.number(),
-  fileSetters: z.number(),
-  handedFile: z.number().nullable(),
+  fileSetters: z.union([z.number(), z.literal("refused")]),
+  handedFile: z.union([z.number(), z.literal("refused")]).nullable(),
   globalFile: z.number().nullable(),
   markTime: z.number().nullable(),
   random: z.number(),
@@ -1295,9 +1309,9 @@ describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
       formatted: formatter.format(before.now),
       fileTime: before.now,
       fileUndefined: before.now,
-      fileSetters: before.now,
-      // Never handed the platform's \`File\`.
-      handedFile: null,
+      // Neither can change `Array.prototype` or `Reflect` in a call.
+      fileSetters: "refused",
+      handedFile: "refused",
       globalFile: before.now,
     };
     expect({
