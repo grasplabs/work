@@ -179,9 +179,9 @@ const detailsOf = ({ code, retryAfterSeconds }: ToolErrorDetails) =>
  * ResourceExhausted, with how long it asks to wait; its refusal of the
  * connection's access as Forbidden; anything else as an internal error,
  * with the connector's message and code where it threw a `ToolError`. A
- * service the vendor switched off for Grasp (`service_off`) is anything
- * else: no connection fixes it, so it fails the poll, which is tried
- * again, never refuses the connection's access.
+ * service not switched on for Grasp (`service_off`) is anything else: no
+ * connection fixes it, so it fails the poll, which is tried again, never
+ * refuses the connection's access.
  */
 const pollFailure = (error: unknown): { error: RpcError } => {
   if (!(error instanceof ToolError)) {

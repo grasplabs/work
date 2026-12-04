@@ -749,13 +749,31 @@ const waitedOutPause = async (
 };
 
 /**
+ * How long a source waits after its `failures`th failure in a row, not a
+ * refusal: as long as the provider asked, or backing off to `maxWait`;
+ * for a service not switched on for Grasp, an hour at least, primed or
+ * not, as nothing but switching it on changes it.
+ */
+const failedWait = (
+  error: SourceError | undefined,
+  failures: number,
+  maxWait: number
+): number => {
+  // The provider's own wait as it gave it; only a computed one is capped.
+  const wait = error?.retryAfterMs ?? Math.min(backoffMs(failures), maxWait);
+  return error?.serviceOff === true ? Math.max(wait, maxWaitMs) : wait;
+};
+
+/**
  * A read that failed, or whose result couldn't be kept: the source waits
  * longer, or as long as the provider asked, and starts over when its
  * cursor is gone (from its last read, where the provider can). Its
  * `failedLimit`th failure in a row is recorded in the audit log, once: as
  * refused when the provider refused access, and the source is read only
  * daily for as long as it is; as failed for any other reason, and it goes
- * on being tried. Recorded only if the failure is counted: a read that
+ * on being tried. A service not switched on for Grasp (`serviceOff`) is
+ * never refused, and waits an hour at least, primed or not: nothing but
+ * switching it on changes it. Recorded only if the failure is counted: a read that
  * outlived its lease, its source read on by another sync since, counts
  * nothing (`sameCursor`) and so records nothing.
  */
@@ -769,15 +787,13 @@ const failRead = async (
   const failures = source.failures + 1;
   const sourceError = error instanceof SourceError ? error : undefined;
   const refused =
+    sourceError?.serviceOff !== true &&
     sourceError?.status !== undefined &&
     refusedStatuses.has(sourceError.status) &&
     failures >= failedLimit;
-  // The provider's own wait as it gave it; only a computed one is capped.
-  let wait =
-    sourceError?.retryAfterMs ?? Math.min(backoffMs(failures), maxWait);
-  if (refused) {
-    wait = refusedWaitMs;
-  }
+  const wait = refused
+    ? refusedWaitMs
+    : failedWait(sourceError, failures, maxWait);
   log.warn("events.read_failed", {
     type: source.type,
     failures,
@@ -899,7 +915,8 @@ export const primeMaxWaitMs = 5 * 60_000;
  *
  * Such a provider can't replay what arrived before its position was
  * taken. So a prime that fails is tried again after at most
- * `primeMaxWaitMs` (a refusal still waits daily, as a read does), and one
+ * `primeMaxWaitMs` (a refusal still waits daily, and a service not
+ * switched on for Grasp hourly, as a read does), and one
  * that succeeds after failing records the gap, how long the source went
  * without a position, as `connection.events.primed_late`.
  */

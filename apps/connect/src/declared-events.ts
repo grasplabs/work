@@ -204,7 +204,10 @@ const pollFailure = (error: unknown): unknown => {
       status: 403,
     });
   }
-  return new SourceError(`The poll failed (${code})`);
+  // A service not switched on for Grasp: the connector's `service_off`.
+  return new SourceError(`The poll failed (${code})`, {
+    serviceOff: isRecord(data) && data.code === "service_off",
+  });
 };
 
 /** An answer refused whole: the poll failed, and its cursor isn't kept. */

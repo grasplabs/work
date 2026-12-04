@@ -2188,7 +2188,7 @@ const refusedFor = (reason: string) => ({
 });
 
 describe("the Google Workspace connector, refused by Google", () => {
-  it("answers a refusal its grant can't explain as Google's, with Google's reason, a service switched off for Grasp as such, and stays connected", async () => {
+  it("answers a refusal its grant can't explain as Google's, with Google's reason, a service not switched on for Grasp as such, and stays connected", async () => {
     // Change own off: the grant holds no right of it, and needs none.
     const person = someone();
     const id = await connectAccount(

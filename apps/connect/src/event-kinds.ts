@@ -1,4 +1,5 @@
 import { stampHeader, stampPattern } from "@grasp-os/runtime/connector";
+import { readAtMost } from "@grasp-os/shared/http";
 import type { Json } from "@grasp-os/shared/json";
 
 import type { Connection } from "./connections.ts";
@@ -216,6 +217,13 @@ export class SourceError extends Error {
    * keeps its cursor and is read by the next sync.
    */
   readonly spent: boolean;
+  /**
+   * The provider refused the service itself, one not switched on for the
+   * deployment's OAuth client (its connector's `isServiceOff`): no
+   * connection fixes it, so the source is never held as refused, and is
+   * tried again hourly, primed or not (events.ts).
+   */
+  readonly serviceOff: boolean;
 
   constructor(
     message: string,
@@ -224,6 +232,7 @@ export class SourceError extends Error {
       resync?: boolean;
       status?: number;
       spent?: boolean;
+      serviceOff?: boolean;
     } = {}
   ) {
     super(message);
@@ -232,6 +241,7 @@ export class SourceError extends Error {
     this.resync = options.resync ?? false;
     this.status = options.status;
     this.spent = options.spent ?? false;
+    this.serviceOff = options.serviceOff ?? false;
   }
 }
 
@@ -343,23 +353,36 @@ interface ProviderSpec {
   headers?: Record<string, string>;
   resyncStatuses?: readonly number[];
   /**
-   * Whether an error answer, by its status and its JSON, says the
-   * provider switched the whole service off for Grasp, as its connector
-   * tells it (its `errors.isServiceOff`). No connection fixes that, so the
-   * read fails, and is tried again, rather than being refused.
+   * Whether a 403, by its JSON, refuses the service itself: one not
+   * switched on for the deployment's OAuth client (in its Cloud project),
+   * as the provider's connector tells it (its `errors.isServiceOff`).
    */
   isServiceOff?: (status: number, body: unknown) => boolean;
 }
 
-/** An error answer's JSON, if it is JSON of at most `answerMaxBytes`. */
+/**
+ * The most of an error answer read to tell what it refuses: providers'
+ * are a few hundred bytes, and a larger one is taken as not saying.
+ */
+const errorMaxBytes = 64 * 1024;
+
+/** A response's body, as the bytes it is. */
+const bodyOf = (response: Response): ReadableStream<Uint8Array> | null =>
+  response.body;
+
+/** An error answer's JSON, if it is JSON of at most `errorMaxBytes`. */
 const errorJsonOf = async (response: Response): Promise<unknown> => {
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength > answerMaxBytes) {
+  const body = bodyOf(response);
+  if (body === null) {
     return undefined;
   }
   try {
-    return JSON.parse(new TextDecoder().decode(bytes));
+    const bytes = await readAtMost(body, errorMaxBytes, requestTimeoutMs);
+    return bytes === undefined
+      ? undefined
+      : JSON.parse(new TextDecoder().decode(bytes));
   } catch {
+    // Not JSON, or too slow: it says nothing of the service.
     return undefined;
   }
 };
@@ -420,11 +443,16 @@ const requestProvider = async (
     });
   }
   if (!response.ok) {
-    if (isServiceOff?.(status, await errorJsonOf(response)) === true) {
-      // No status: not a refusal of the connection's access (events.ts).
-      throw new SourceError(`${name} has this service switched off for Grasp`);
-    }
-    throw new SourceError(`${name} answered ${status}`, { status });
+    const serviceOff =
+      status === 403 &&
+      isServiceOff !== undefined &&
+      isServiceOff(status, await errorJsonOf(response));
+    throw new SourceError(
+      serviceOff
+        ? `The service isn't switched on for Grasp at ${name}`
+        : `${name} answered ${status}`,
+      { status, serviceOff }
+    );
   }
   const bytes = await response.arrayBuffer();
   if (bytes.byteLength > maxBytes) {

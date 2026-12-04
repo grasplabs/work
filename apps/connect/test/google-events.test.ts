@@ -134,6 +134,19 @@ const sources = async () => {
     .parse(results);
 };
 
+/** Each source: its type, its cursor, its failures and when it's due. */
+const stateOf = async () => {
+  const { results } = await env.DB.prepare(
+    "SELECT type, cursor, failures, poll_at FROM event_sources ORDER BY rowid"
+  ).all<{
+    type: string;
+    cursor: string | null;
+    failures: number;
+    poll_at: number;
+  }>();
+  return results;
+};
+
 /** `count` events of `connection` in the outbox, waiting for core. */
 const fillOutbox = async (connection: string, count: number) => {
   await env.DB.prepare(
@@ -603,7 +616,7 @@ describe("Google Workspace connector events", () => {
     });
   });
 
-  it("go on reading hourly a mailbox and a drive whose API Google switched off for Grasp, never holding it against the connection", async () => {
+  it("go on reading hourly a mailbox and a drive whose API isn't switched on for Grasp, primed or not, never holding it against the connection, and read on once it is", async () => {
     const gmail = await connected();
     const other = await connected();
     const listeners = [
@@ -612,9 +625,9 @@ describe("Google Workspace connector events", () => {
       listener(other),
     ];
     await sync(listeners);
-    // Gmail switched off as Gmail and Drive say it (`errors`), Drive as the
-    // newer APIs do (an ErrorInfo alone), and the other mailbox refused
-    // its connection's access.
+    // Gmail not switched on as Gmail and Drive say it (`errors`), Drive as
+    // the newer APIs do (an ErrorInfo alone), and the other mailbox
+    // refused its connection's access.
     refusalOf = (url) => {
       let reason = "accessNotConfigured";
       if (url.pathname.includes(encodeURIComponent(other.address))) {
@@ -633,27 +646,39 @@ describe("Google Workspace connector events", () => {
         { status: 403 }
       );
     };
-    let failedAt = 0;
-    for (let attempt = 1; attempt <= failedLimit + 1; attempt += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
+    // A drive listened to only now: its position can't be taken either.
+    const all = [
+      ...listeners,
+      listener(gmail, { type: "google.file.created", resource: "0AOther" }),
+    ];
+    const syncWhenDue = async (): Promise<number> => {
       const { results: due } = await env.DB.prepare(
         "SELECT poll_at FROM event_sources"
       ).all<{ poll_at: number }>();
       vi.setSystemTime(
         Math.max(Date.now(), ...due.map(({ poll_at: at }) => at))
       );
-      failedAt = Date.now();
-      // oxlint-disable-next-line no-await-in-loop -- reads in turn
-      await sync(listeners);
+      const at = Date.now();
+      await sync(all);
+      return at;
+    };
+    let failedAt = 0;
+    for (let attempt = 1; attempt <= failedLimit + 1; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
+      failedAt = await syncWhenDue();
     }
-    const { results: read } = await env.DB.prepare(
-      "SELECT type, failures, poll_at FROM event_sources ORDER BY rowid"
-    ).all<{ type: string; failures: number; poll_at: number }>();
+    const failed = await stateOf();
     const recorded = await audit.events();
+    // Switched on: within the hour, every source not refused reads on.
+    refusalOf = undefined;
+    vi.setSystemTime(failedAt + 60 * 60_000);
+    await sync(all);
+    const after = await stateOf();
 
     expect({
-      read: read.map(({ type, failures, poll_at: at }) => [
+      failed: failed.map(({ type, cursor, failures, poll_at: at }) => [
         type,
+        cursor === null ? "unprimed" : "primed",
         failures,
         at - failedAt,
       ]),
@@ -665,17 +690,29 @@ describe("Google Workspace connector events", () => {
         )
         .map(({ action, detail }) => [action, detail.type, detail.status])
         .toSorted((a, b) => a.join(",").localeCompare(b.join(","))),
+      after: after.map(({ cursor, failures }) => [cursor !== null, failures]),
     }).toStrictEqual({
-      // Each failed as often; only the refused one waits a day.
-      read: [
-        ["google.mail.received", failedLimit + 1, 60 * 60_000],
-        ["google.file.created", failedLimit + 1, 60 * 60_000],
-        ["google.mail.received", failedLimit + 1, 24 * 60 * 60_000],
+      // Each failed as often; only the refused one waits a day, and the
+      // one never primed waits an hour too, not the five minutes of a
+      // prime that failed for another reason.
+      failed: [
+        ["google.mail.received", "primed", failedLimit + 1, 60 * 60_000],
+        ["google.file.created", "primed", failedLimit + 1, 60 * 60_000],
+        ["google.mail.received", "primed", failedLimit + 1, 24 * 60 * 60_000],
+        ["google.file.created", "unprimed", failedLimit + 1, 60 * 60_000],
       ],
       recorded: [
-        ["connection.events.failed", "google.file.created", undefined],
-        ["connection.events.failed", "google.mail.received", undefined],
+        ["connection.events.failed", "google.file.created", 403],
+        ["connection.events.failed", "google.file.created", 403],
+        ["connection.events.failed", "google.mail.received", 403],
         ["connection.events.refused", "google.mail.received", 403],
+      ],
+      // The refused one still waits out its day.
+      after: [
+        [true, 0],
+        [true, 0],
+        [true, failedLimit + 1],
+        [true, 0],
       ],
     });
   });

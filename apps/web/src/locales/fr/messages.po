@@ -20229,10 +20229,6 @@ msgid "This page was stopped"
 msgstr "Cette page a été arrêtée"
 
 #: src/error-words.ts
-msgid "This part of the service is switched off for Grasp, so it couldn't be read. Connecting again won't fix it: it can be read once the service is switched on for Grasp."
-msgstr "Cette partie du service est désactivée pour Grasp, elle n’a donc pas pu être lue. Se reconnecter ne règle rien : elle pourra être lue dès que le service sera activé pour Grasp."
-
-#: src/error-words.ts
 msgid "This person is no longer on the list."
 msgstr "Cette personne n’est plus sur la liste."
 
@@ -20392,6 +20388,10 @@ msgstr "Ce serveur a déjà été ajouté."
 #: src/error-words.ts
 msgid "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support."
 msgstr "Ce service ne peut pas encore être connecté : Grasp doit d’abord le configurer. Contactez le support Grasp."
+
+#: src/error-words.ts
+msgid "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
+msgstr "Ce service n’est pas encore activé pour Grasp, il n’a donc pas pu être lu. Le reconnecter n’y changera rien. Contactez le support Grasp."
 
 #: src/error-words.ts
 msgid "This setting no longer exists. Reload the page."

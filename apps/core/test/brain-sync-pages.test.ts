@@ -659,7 +659,7 @@ describe("native sync", () => {
   );
 
   it(
-    "logs the reason Google refuses a read for, a service switched off for Grasp as such, and nothing of a reason that isn't a code",
+    "logs the reason Google refuses a read for, a service not switched on for Grasp as such, and nothing of a reason that isn't a code",
     setUpTime,
     async () => {
       const [named, worded] = await Promise.all([

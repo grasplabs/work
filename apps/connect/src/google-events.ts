@@ -1,4 +1,4 @@
-import { googleErrors } from "@grasp-os/connector-google-workspace/google";
+import { googleErrors } from "@grasp-os/connector-google-workspace/errors";
 import { stampHeader } from "@grasp-os/runtime/connector";
 import { addressesOf } from "@grasp-os/runtime/connector/mail-addresses";
 import { z } from "zod";
@@ -53,8 +53,8 @@ const googleSpec = {
   hosts: [gmailHost, apisHost],
   // Gmail answers a history ID it no longer keeps with a 404.
   resyncStatuses: [404],
-  // An API switched off in the Cloud project of Grasp's OAuth client, as
-  // the connector tells it.
+  // An API not switched on in the Cloud project of the deployment's
+  // Google OAuth client, as the connector tells it.
   isServiceOff: (status: number, body: unknown) =>
     googleErrors.isServiceOff(status, googleErrors.code(body)),
 };
