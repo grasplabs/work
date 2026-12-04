@@ -292,12 +292,23 @@ const readColumn = <Row,>(
   };
 };
 
-/** A record's `_id`, if it has one. */
+/**
+ * How a new row's `_id` starts while it stands in, shown at once by an
+ * optimistic update, until Grasp's row takes its place (the Pages guide).
+ */
+const standInPrefix = "new-";
+
+/**
+ * A record's `_id`, if it has one to act on. A new row standing in has
+ * none yet: a mutation sent with its `_id` is refused, so the data table
+ * offers it no edit, selection or menu, as a row without an `_id`.
+ */
 const idOf = (row: unknown): string | undefined =>
   typeof row === "object" &&
   row !== null &&
   "_id" in row &&
-  typeof row._id === "string"
+  typeof row._id === "string" &&
+  !row._id.startsWith(standInPrefix)
     ? row._id
     : undefined;
 

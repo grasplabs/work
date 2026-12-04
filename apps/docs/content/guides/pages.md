@@ -85,7 +85,7 @@ Pass `"skip"` instead of the arguments to read nothing yet. A query that fails t
 
 Every add, edit and delete a Page makes shows its result at once: pass `optimisticUpdate` with the mutation's call, or to `useForm`. It changes what the Page's queries show right away; Grasp's own result replaces it once it includes the change, and a failure takes it back. Leave it out only where the Page can't tell the result (a value the server assigns that the Page shows), and from a form that closes or moves on once saved, such as a dialog's: it waits for Grasp's answer, its button showing it saves. Actions take none.
 
-A new row stands in under an `_id` starting with `new-` until Grasp's row takes its place: keep that row's own controls and links disabled while it does, as there is no record to act on yet. The control the person used stays enabled. Here one query answers the tasks and how many are done:
+A new row stands in under an `_id` starting with `new-` until Grasp's row takes its place: keep that row's own controls and links disabled while it does, as there is no record to act on yet. `DataTable` does this itself for a row whose `_id` starts with `new-`. The control the person used stays enabled. Here one query answers the tasks and how many are done:
 
 ```ts server/board.ts
 import { v } from "@grasp-os/sdk";

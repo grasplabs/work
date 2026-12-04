@@ -17,6 +17,7 @@ Surface: c01b16ce0f0b5526
 
 - Nothing to change: a mutation's `useForm` options take `optimisticUpdate`, typed by `MutationFormOptions` from `@grasp-os/sdk/react`, given the arguments the form sends. `useForm(api.tasks.add, { defaultValues, resetOnSuccess: true })` → `useForm(api.tasks.add, { defaultValues, resetOnSuccess: true, optimisticUpdate: (localStore, args) => localStore.setQuery(api.tasks.list, {}, [taskOf(args), ...open]) })`. An action's form takes none.
 - Behaviour: a form with an `optimisticUpdate` takes a submission as done once it is sent: its fields don't lock, `SubmitButton` shows no spinner, `resetOnSuccess` resets the fields at once, and the next submit is a new submission, sent after the one before. If the save fails, the change goes back, what was typed comes back (unless the person has typed something new since), and the form shows why: beside the fields while they hold what it sent, otherwise in `FormError`. `onSuccess` still runs once the save is confirmed. A form without one locks and waits as before.
+- Behaviour: `DataTable` offers a row whose `_id` starts with `new-`, a new row standing in until Grasp's row takes its place, no cell edit, selection or row menu, as a row without an `_id`; Grasp's row has all three.
 
 ## A mutation's call can show its result at once
 

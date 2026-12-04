@@ -295,6 +295,108 @@ const OptimisticPeople = () => {
   );
 };
 
+const addPerson = reference(
+  "mutation",
+  "people.add",
+  v.object({ name: v.string() }),
+  v.id("people")
+);
+
+/** Barbara, as core holds her once her add is committed. */
+const barbara: Person = {
+  _id: idOf(5),
+  name: "Barbara",
+  team: "support",
+  active: true,
+  joined,
+  renews,
+  score: null,
+  tenure: 9_000_000,
+  address: { city: "Utrecht", country: "nl" },
+  bonus: 3,
+};
+
+/**
+ * The data table beside a button that adds Barbara, shown at once on top
+ * of the list's first page under a stand-in `_id` until core's row
+ * arrives, as the Pages guide has it.
+ */
+const AddablePeople = ({
+  selected,
+  opened,
+}: {
+  selected: string[][];
+  opened: string[];
+}) => {
+  const add = useMutation(addPerson);
+  return (
+    <>
+      <button
+        onClick={() => {
+          void add(
+            { name: "Barbara" },
+            {
+              optimisticUpdate: (localStore) => {
+                for (const { args, value } of localStore.getAllQueries(
+                  listPeople
+                )) {
+                  if (value !== undefined && args.pagination.cursor === null) {
+                    localStore.setQuery(listPeople, args, {
+                      ...value,
+                      items: [
+                        {
+                          ...barbara,
+                          // SAFETY: a stand-in, never sent: what an App's
+                          // page shows a new row under until core's comes.
+                          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+                          _id: "new-barbara" as Id<"people">,
+                        },
+                        ...value.items,
+                      ],
+                    });
+                  }
+                }
+              },
+            }
+          );
+        }}
+        type="button"
+      >
+        Add Barbara
+      </button>
+      <PeopleTable opened={opened} selected={selected} />
+    </>
+  );
+};
+
+/**
+ * A host whose add holds until the test lets it commit (`commit`), core's
+ * list then holding Barbara on top, pushed as it would be after a commit.
+ */
+const heldAdd = () => {
+  const records: Person[] = [...people];
+  const { promise: committed, resolve } = Promise.withResolvers<null>();
+  const host = hostOf(async (sent) => {
+    if (sent.contractId !== "people.add") {
+      return { value: null };
+    }
+    await committed;
+    records.unshift(barbara);
+    return { value: barbara._id };
+  }, records);
+  return {
+    ...host,
+    commit: async (): Promise<void> => {
+      resolve(null);
+      await settle();
+      await act(async () => {
+        await host.pushAgain();
+      });
+      await settle();
+    },
+  };
+};
+
 /**
  * A host whose saves answer only when the test lets each go, in the order
  * they came (`release`), and the client it serves.
@@ -325,6 +427,12 @@ const heldSaves = () => {
 const names = (): string[] =>
   [...document.querySelectorAll("tbody tr")].map(
     (row) => row.querySelectorAll("td")[1]?.textContent?.trim() ?? ""
+  );
+
+/** Which of Barbara's own controls her row offers. */
+const barbarasControls = (): string[] =>
+  ["Edit Name for Barbara", "Select Barbara", "Actions for Barbara"].filter(
+    (name) => document.querySelector(`[aria-label="${name}"]`) !== null
   );
 
 /** What the last read asked the query for. */
@@ -714,6 +822,48 @@ describe("a data table", () => {
       cleared: true,
       selected: [["Grace"], ["Ada", "Grace"]],
       opened: ["Ada"],
+    });
+  });
+
+  it("offers a new row standing in no edit, selection or menu until core's row arrives, then all three", async () => {
+    const selected: string[][] = [];
+    const opened: string[] = [];
+    const { client, calls, commit } = heldAdd();
+    await rendered(
+      client,
+      <AddablePeople opened={opened} selected={selected} />
+    );
+    await click(find("button", "Add Barbara"));
+    const standingIn = { names: names(), controls: barbarasControls() };
+    await commit();
+    const arrived = { names: names(), controls: barbarasControls() };
+    await click(named("Select Barbara"));
+    await click(find("button", "Archive"));
+    await click(named("Actions for Barbara"));
+    await click(find('[role="menuitem"]', "Open"));
+    await click(named("Edit Name for Barbara"));
+    await typeInto(named("Edit Name for Barbara"), "Barbara Liskov");
+    await press(named("Edit Name for Barbara"), "Enter");
+
+    expect({
+      standingIn,
+      arrived,
+      selected,
+      opened,
+      renamed: calls.at(-1)?.input,
+    }).toStrictEqual({
+      standingIn: { names: ["Barbara", "Ada", "Grace"], controls: [] },
+      arrived: {
+        names: ["Barbara", "Ada"],
+        controls: [
+          "Edit Name for Barbara",
+          "Select Barbara",
+          "Actions for Barbara",
+        ],
+      },
+      selected: [["Barbara"]],
+      opened: ["Barbara"],
+      renamed: { id: idOf(5), name: "Barbara Liskov" },
     });
   });
 
