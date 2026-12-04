@@ -1269,6 +1269,30 @@ const addProvider = async (
     : session.aiProviders.add({ provider, key }));
 
 /**
+ * A working key and no default model yet: its provider's main model
+ * becomes the default, so chat answers straight away rather than waiting
+ * on a choice the admin may not know is theirs to make. Core writes it
+ * only while none is chosen, so a default another admin chose meanwhile
+ * stays.
+ */
+const startOnMainModel = async (
+  session: Session,
+  provider: OrganizationProviderId
+): Promise<void> => {
+  const now = await session.aiProviders.list();
+  const first = startingModel(
+    now.providers.find((each) => each.provider === provider)
+  );
+  if (first === undefined || (now.choice?.defaultModel ?? null) !== null) {
+    return;
+  }
+  const fallbacks = (now.choice?.fallbacks ?? []).filter(
+    (each) => each !== first
+  );
+  await session.aiProviders.setModels({ defaultModel: first, fallbacks }, true);
+};
+
+/**
  * Connecting the first provider: Damsko's Connect API key block, one
  * card of the named providers as tiles, an OpenAI-compatible endpoint on
  * one quiet line under them, and the chosen one's key. `connect` adds and
@@ -1349,8 +1373,9 @@ export const AiProvidersSettings = ({
   const router = useRouter();
   const core = useCore();
   const { busy, failure, run } = useCoreAction();
-  // A key deleted in its dialog that someone replaced first: kept, and
-  // said here, since the dialog goes with the row of the key it showed.
+  // A key deleted in its dialog that someone replaced first, or a default
+  // that couldn't be set as a key was connected: kept, and said here, since
+  // the dialog or sheet it came from goes.
   const [replaced, setReplaced] = useState<string>();
   const { providers, offered, choice } = listing;
   /** A change, then the page read again; false where it failed, which the page says. */
@@ -1409,28 +1434,12 @@ export const AiProvidersSettings = ({
         await session.aiProviders.remove(provider, saved.updatedAt);
         throw new Error(testFailureText(outcome.code, i18n));
       }
-      // A working key and no default model yet: its provider's main model
-      // becomes the default, so chat answers straight away rather than
-      // waiting on a choice the admin may not know is theirs to make. Read
-      // again first, so a default another admin chose meanwhile stays. The
-      // key is connected either way: where this fails, the Models card
-      // still offers the choice.
-      const now = await session.aiProviders.list();
-      const first = startingModel(
-        now.providers.find((each) => each.provider === provider)
-      );
-      if (first !== undefined && (now.choice?.defaultModel ?? null) === null) {
-        const fallbacks = (now.choice?.fallbacks ?? []).filter(
-          (each) => each !== first
-        );
-        try {
-          await session.aiProviders.setModels({
-            defaultModel: first,
-            fallbacks,
-          });
-        } catch {
-          // The key stays connected: the Models card offers the choice.
-        }
+      // The key is connected either way: where starting on a model fails,
+      // the page says so and the Models card still offers the choice.
+      try {
+        await startOnMainModel(session, provider);
+      } catch (error) {
+        setReplaced(changeFailureText(error));
       }
     });
   };
