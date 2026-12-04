@@ -8787,17 +8787,17 @@ msgstr "Doelen"
 msgid "Good"
 msgstr "Goed"
 
-#: src/inbox/day/day-view.tsx
+#: src/inbox/home-greeting.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good afternoon"
 msgstr "Goedemiddag"
 
-#: src/inbox/day/day-view.tsx
+#: src/inbox/home-greeting.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good evening"
 msgstr "Goedenavond"
 
-#: src/inbox/day/day-view.tsx
+#: src/inbox/home-greeting.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good morning"
 msgstr "Goedemorgen"
@@ -20033,6 +20033,10 @@ msgstr "Er staan meer mensen in {signIn} dan ik aankan: tot {peopleMost} mensen 
 #: src/error-words.ts
 msgid "There are no changes to publish."
 msgstr "Er zijn geen wijzigingen om te publiceren."
+
+#: src/inbox/home-greeting.tsx
+msgid "There are no open tasks at the moment."
+msgstr "Er staan op dit moment geen open taken."
 
 #: src/brain/goals-editor.tsx
 msgid "There are no workflows to link yet."

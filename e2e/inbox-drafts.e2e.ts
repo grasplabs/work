@@ -39,15 +39,12 @@ test("someone not of Grasp's staff sees what waits on them at Home, and no sampl
   await expect(
     page
       .getByRole("list", { name: "What waits on you" })
-      .or(page.getByText("Nothing waits for you"))
+      .or(page.getByText("There are no open tasks at the moment."))
   ).toBeVisible(pageRead);
   await expect(page.getByRole("list", { name: "Today's cards" })).toHaveCount(
     0
   );
   await expect(page.getByText("5 replies drafted")).toHaveCount(0);
-  await expect(
-    page.getByRole("heading", { name: /^Good (?:morning|afternoon|evening)/u })
-  ).toHaveCount(0);
   await expectNoError(page);
 });
 

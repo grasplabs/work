@@ -7,7 +7,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
-import { Heading } from "@grasp-os/ui/components/heading";
 import {
   Item,
   ItemContent,
@@ -64,6 +63,7 @@ import { openChat } from "../../chat/chat-layout.ts";
 import { useChatAsk } from "../../chat/global-chat.tsx";
 import { NotionLogo } from "../../connections/brand-logos.ts";
 import { formatList } from "../../format.ts";
+import { Greeting, homeStyles } from "../home-greeting.tsx";
 import { untilDamsko } from "../until-damsko.ts";
 import { apps, toolCards } from "./apps.tsx";
 import type { CleanApp } from "./apps.tsx";
@@ -123,55 +123,7 @@ const swapIn = stylex.keyframes({
   to: { opacity: 1, transform: "none" },
 });
 
-/** The list's column at its widest: two thirds of the cards' reading width. */
-const leftWidth = `calc(${size.containerDefault} * 2 / 3)`;
-
 export const dayStyles = stylex.create({
-  // The page's own frame: the pane's whole width, which the page queries
-  // for its gutters and columns.
-  frame: {
-    containerType: "inline-size",
-    width: "100%",
-    paddingBlockStart: space["10"],
-  },
-  // One column, then two once the page has room for both: the list as wide
-  // as its rows need, the cards at their reading width, both at most their
-  // own width so a wide screen gives its extra room to both sides evenly,
-  // never to the middle. The gutters grow with the room, from the pane's
-  // own edge, and are never smaller than the gap between the columns.
-  page: {
-    boxSizing: "content-box",
-    display: "grid",
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      "@container (width >= 52rem)": "minmax(0, 2fr) minmax(0, 3fr)",
-    },
-    maxWidth: {
-      default: size.containerDefault,
-      "@container (width >= 52rem)": `calc(${leftWidth} + ${size.containerDefault} + ${space["10"]})`,
-    },
-    marginInline: "auto",
-    paddingInline: {
-      default: space["2"],
-      "@container (width >= 52rem)": space["6"],
-      "@container (width >= 68rem)": space["8"],
-    },
-    columnGap: space["10"],
-    rowGap: space["12"],
-    alignItems: "start",
-  },
-  left: {
-    containerType: "inline-size",
-    display: "flex",
-    flexDirection: "column",
-    gap: space["8"],
-    position: { default: "static", "@container (width >= 52rem)": "sticky" },
-    top: space["10"],
-    minWidth: 0,
-  },
-  intro: { display: "flex", flexDirection: "column", gap: space["4"] },
-  name: { color: colors.mutedForeground },
-  said: { display: "flex", flexDirection: "column", margin: 0 },
   stream: {
     display: "flex",
     flexDirection: "column",
@@ -1405,37 +1357,6 @@ export const useDay = (day: LabDay, tools: ToolDay) => {
   return { things, open, lifeOf, livedOf };
 };
 
-/** The part of the day it is, at `hour`, for the greeting. */
-const partOfDay = (hour: number): "morning" | "afternoon" | "evening" => {
-  if (hour < 12) {
-    return "morning";
-  }
-  return hour < 18 ? "afternoon" : "evening";
-};
-
-/** The greeting, by the part of the day, and the person's first name. */
-const useGreeting = (name: string | undefined) => {
-  const { t } = useLingui();
-  const part = partOfDay(new Date().getHours());
-  return {
-    first: name?.trim().split(/\s+/u)[0] ?? "",
-    words: {
-      morning: t({
-        message: "Good morning",
-        context: "the day's greeting, before the name",
-      }),
-      afternoon: t({
-        message: "Good afternoon",
-        context: "the day's greeting, before the name",
-      }),
-      evening: t({
-        message: "Good evening",
-        context: "the day's greeting, before the name",
-      }),
-    }[part],
-  };
-};
-
 /** The day, as Grasp drew it. */
 /** Where in the view a card is "the one you are looking at": its top past this share of the view's height. */
 const lookLine = 0.3;
@@ -1561,7 +1482,6 @@ export const DayView = ({
   const { t } = useLingui();
   const still = useReducedMotion();
   const { things, open, lifeOf, livedOf } = useDay(day, tools);
-  const { first, words } = useGreeting(name);
   const [read, waiting] = useStatus(things, open);
   const [selected, setSelected] = useState<string>();
   const [flash, setFlash] = useState<string>();
@@ -1621,17 +1541,14 @@ export const DayView = ({
   const rest = things.slice(firstRows);
   const total = things.length;
   return (
-    <div {...stylex.props(dayStyles.frame)}>
-      <div {...stylex.props(dayStyles.page)}>
-        <div {...stylex.props(dayStyles.left)}>
-          <div {...stylex.props(dayStyles.intro)}>
-            {/* The page title as the chat page's greeting has it: Damsko's serif at 32px. */}
+    <div {...stylex.props(homeStyles.frame)}>
+      <div {...stylex.props(homeStyles.page)}>
+        <div {...stylex.props(homeStyles.left)}>
+          <div {...stylex.props(homeStyles.intro)}>
             <div {...stylex.props(arriving && arrival.rise(0))}>
-              <Heading level={1} size="lg">
-                {words} <span {...stylex.props(dayStyles.name)}>{first}</span>
-              </Heading>
+              <Greeting name={name} />
             </div>
-            <p {...stylex.props(dayStyles.said)}>
+            <p {...stylex.props(homeStyles.said)}>
               <span {...stylex.props(arriving && arrival.rise(1))}>
                 <Text as="span" color="muted" size="lg">
                   {read}

@@ -8787,17 +8787,17 @@ msgstr "Objectifs"
 msgid "Good"
 msgstr "Bien"
 
-#: src/inbox/day/day-view.tsx
+#: src/inbox/home-greeting.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good afternoon"
 msgstr "Bon après-midi"
 
-#: src/inbox/day/day-view.tsx
+#: src/inbox/home-greeting.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good evening"
 msgstr "Bonsoir"
 
-#: src/inbox/day/day-view.tsx
+#: src/inbox/home-greeting.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good morning"
 msgstr "Bonjour"
@@ -20033,6 +20033,10 @@ msgstr "Il y a plus de personnes dans {signIn} que je ne peux en prendre : jusqu
 #: src/error-words.ts
 msgid "There are no changes to publish."
 msgstr "Il n’y a aucune modification à publier."
+
+#: src/inbox/home-greeting.tsx
+msgid "There are no open tasks at the moment."
+msgstr "Il n’y a aucune tâche en attente pour le moment."
 
 #: src/brain/goals-editor.tsx
 msgid "There are no workflows to link yet."

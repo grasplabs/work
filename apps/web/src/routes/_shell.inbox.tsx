@@ -37,6 +37,7 @@ const Inbox = () => {
       chosen={item}
       foot={ready ? reportItem : undefined}
       items={inboxItems(waiting, identity, readAt)}
+      name={identity.name}
       notLoaded={unread(waiting)}
       tail={ready ? undefined : reportItem}
     />
