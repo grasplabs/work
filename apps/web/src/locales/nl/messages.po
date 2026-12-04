@@ -17951,16 +17951,13 @@ msgstr "Overstappen op je eigen sleutels"
 msgid "System"
 msgstr "Systeem"
 
-#: src/apps/app-data.tsx
-msgid "Table"
-msgstr "Tabel"
-
 #: src/frame/ui-words.tsx
 msgctxt "a table in a text"
 msgid "Table"
 msgstr "Tabel"
 
 #: src/apps/app-data-model.tsx
+#: src/apps/app-data.tsx
 #: src/brain/sources-page.tsx
 msgid "Tables"
 msgstr "Tabellen"

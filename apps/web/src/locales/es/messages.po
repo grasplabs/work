@@ -17951,16 +17951,13 @@ msgstr "Cambiar a tus propias claves"
 msgid "System"
 msgstr "Sistema"
 
-#: src/apps/app-data.tsx
-msgid "Table"
-msgstr "Tabla"
-
 #: src/frame/ui-words.tsx
 msgctxt "a table in a text"
 msgid "Table"
 msgstr "Tabla"
 
 #: src/apps/app-data-model.tsx
+#: src/apps/app-data.tsx
 #: src/brain/sources-page.tsx
 msgid "Tables"
 msgstr "Tablas"
