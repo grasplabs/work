@@ -94,6 +94,7 @@ const Page = () => {
   );
   return (
     <ChatThread
+      held={new Set()}
       chatId="chat"
       loaded
       messages={now.messages}

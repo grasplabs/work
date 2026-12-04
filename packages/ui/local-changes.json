@@ -5,11 +5,6 @@
     "since": "2026-11-26"
   },
   {
-    "path": "src/components/chain-of-thought.tsx",
-    "reason": "A size: sm for the quiet line over an answer, which the answer outweighs: the small text, its steps without marks on a hairline down their start edge (an answer's \"Thought for 4s\" in Grasp's chat).",
-    "since": "2026-12-04"
-  },
-  {
     "path": "src/components/collapsible.tsx",
     "reason": "A plain variant with no fill, and a trigger that takes Text's size and weight, so a page keeps one body style; with fitContent it no longer wraps in a box that shrinks to fit.",
     "since": "2026-11-24",
@@ -63,7 +58,7 @@
   },
   {
     "path": "src/components/trace.tsx",
-    "reason": "The trigger's chevron points to the words' end while closed and down once open, as a disclosure does; and a size: sm, the small text, steps a little closer, a trigger as tall as its words and grey when open too, for ChainOfThought's small size.",
+    "reason": "The trigger's chevron points to the words' end while closed and down once open, as a disclosure does; and a size: sm, the small text, steps a little closer, a trigger as tall as its words and grey when open too, for the small line over an answer's words in Grasp's chat.",
     "since": "2026-12-04"
   },
   {

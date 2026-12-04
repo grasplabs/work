@@ -74,6 +74,7 @@ const Thread = () => {
   );
   return (
     <ChatThread
+      held={new Set()}
       chatId="chat"
       loaded
       messages={messages}

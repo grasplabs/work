@@ -714,11 +714,6 @@ msgstr "{firstShown}–{lastShown}"
 msgid "{folded, plural, one {# earlier} other {# earlier}}"
 msgstr "{folded, plural, one {# frühere} other {# frühere}}"
 
-#. A step of the answer: Grasp looked in the company's brain before it answered and used what it found.
-#: src/chat/thread.tsx
-msgid "{found, plural, one {Used # note from the brain} other {Used # notes from the brain}}"
-msgstr "{found, plural, one {# Notiz aus dem Gehirn verwendet} other {# Notizen aus dem Gehirn verwendet}}"
-
 #: src/inbox/items.ts
 msgid "{found} was reported as malware, so Grasp revoked the packages approved with it: nothing of {name} that uses them is built or started. Remove the package, then ask for a new set to be approved."
 msgstr "{found} wurde als Schadsoftware gemeldet, daher hat Grasp die damit genehmigten Pakete widerrufen: Nichts von {name}, das sie nutzt, wird gebaut oder gestartet. Entferne das Paket und lass dann neue Pakete genehmigen."
@@ -1757,6 +1752,11 @@ msgstr "{triggers, plural, one {# Auslöser und Ausführen von Hand.} other {# A
 #: src/brain/brain-atlas.ts
 msgid "{uninterviewed} of {total} not interviewed yet"
 msgstr "{uninterviewed} von {total} noch nicht interviewt"
+
+#. Connections a step read from that the page has no name for, as the last item of the list in “Read from {sources}”.
+#: src/chat/answer-steps.tsx
+msgid "{unknown, plural, one {a connection} other {# connections}}"
+msgstr "{unknown, plural, one {einer Verbindung} other {# Verbindungen}}"
 
 #: src/brain/brain-atlas.ts
 msgid "{unnamed} of {total} seen in use, never named"
@@ -7693,6 +7693,7 @@ msgctxt "a step's state"
 msgid "failed"
 msgstr "fehlgeschlagen"
 
+#: src/chat/answer-steps.tsx
 #: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/ai-providers.tsx
@@ -9578,6 +9579,7 @@ msgctxt "a model's tokens"
 msgid "Input"
 msgstr "Eingabe"
 
+#: src/chat/answer-steps.tsx
 #: src/frame/ui-words.tsx
 msgctxt "what a tool was given"
 msgid "Input"
@@ -10906,6 +10908,11 @@ msgstr "Standort"
 msgid "Log in"
 msgstr "Anmelden"
 
+#: src/chat/answer-steps.tsx
+msgctxt "what a code step logged"
+msgid "Logged"
+msgstr "Protokolliert"
+
 #: src/settings/org-card.tsx
 msgid "Logo"
 msgstr "Logo"
@@ -10939,11 +10946,6 @@ msgstr "Den von Hand zu entfernenden Zugriff angesehen"
 msgid "Looked at the uploads shared with a team or everyone"
 msgstr "Hat sich die mit einem Team oder allen geteilten Uploads angesehen"
 
-#. A step of the answer read from outside systems; {sources} is their names, as a list.
-#: src/chat/thread.tsx
-msgid "Looked in {sources}"
-msgstr "In {sources} nachgesehen"
-
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
 msgstr "Nachgesehen, ob etwas aus dem Brain gelöscht wurde"
@@ -10952,11 +10954,6 @@ msgstr "Nachgesehen, ob etwas aus dem Brain gelöscht wurde"
 msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Sucht"
-
-#. A step of the answer reads from outside systems; {sources} is their names, as a list.
-#: src/chat/thread.tsx
-msgid "Looking in {sources}"
-msgstr "Sieht in {sources} nach"
 
 #: src/agents/setup/words.ts
 msgid "Looks things up online."
@@ -13953,6 +13950,10 @@ msgstr "Ein Teil des archivierten Audit-Trails kann nicht gelesen werden. Wähle
 msgid "Part of the brain not found"
 msgstr "Teil des Brains nicht gefunden"
 
+#: src/chat/answer-steps.tsx
+msgid "Part of what came back was left out, to fit what the model reads."
+msgstr "Ein Teil der Rückgabe wurde weggelassen, damit sie in das passt, was das Modell liest."
+
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
 msgstr "Ein Teil des Gesendeten ist oben gekürzt. Zeigen Sie alles oder genau das Gesendete an, bevor Sie sagen, dass es nicht geschehen ist."
@@ -14590,6 +14591,10 @@ msgstr "Still"
 msgid "Quote the document's own words for numbers and dates."
 msgstr "Zitieren Sie bei Zahlen und Daten den Wortlaut des Dokuments."
 
+#: src/chat/thread.tsx
+msgid "Ran a code step"
+msgstr "Codeschritt ausgeführt"
+
 #: src/activity/audit-words.ts
 msgid "Ran a step of a workflow"
 msgstr "Einen Schritt eines Workflows ausgeführt"
@@ -14683,6 +14688,11 @@ msgstr "Gelesen aus"
 #: src/brain/sources-page.tsx
 msgid "Read from {name} on {readOn}"
 msgstr "Aus {name} gelesen am {readOn}"
+
+#. The outside systems a step of the answer read from; {sources} is their names, as a list.
+#: src/chat/answer-steps.tsx
+msgid "Read from {sources}"
+msgstr "Gelesen aus {sources}"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -15449,6 +15459,11 @@ msgctxt "inbox item kind"
 msgid "Result"
 msgstr "Ergebnis"
 
+#: src/chat/answer-steps.tsx
+msgctxt "what a tool gave back"
+msgid "Result"
+msgstr "Ergebnis"
+
 #: src/brain/brain.ts
 msgid "Result: not measured yet"
 msgstr "Ergebnis: noch nicht gemessen"
@@ -15748,6 +15763,10 @@ msgstr "Läuft"
 msgctxt "workflow status"
 msgid "Running"
 msgstr "Läuft"
+
+#: src/chat/thread.tsx
+msgid "Running a code step"
+msgstr "Führt einen Codeschritt aus"
 
 #: src/workflows/today-lanes.tsx
 msgid "Running now"
@@ -16768,6 +16787,7 @@ msgid "Show key"
 msgstr "Schlüssel anzeigen"
 
 #: src/agents/agent-overview.tsx
+#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
@@ -16778,6 +16798,7 @@ msgstr "Weniger anzeigen"
 #: src/brain/learned-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
+#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
 #: src/drafts/draft-history.tsx
@@ -21624,6 +21645,10 @@ msgstr "Wartet auf eine Antwort"
 msgid "Waiting for more voices"
 msgstr "Wartet auf mehr Stimmen"
 
+#: src/chat/answer-steps.tsx
+msgid "Waiting for you"
+msgstr "Wartet auf Sie"
+
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for your approval"
 msgstr "Wartet auf Ihre Freigabe"
@@ -22661,6 +22686,10 @@ msgstr "Wen Sie {label} nutzen lassen, kann alles in den ausgewählten Orten les
 msgid "Why"
 msgstr "Warum"
 
+#: src/chat/answer-steps.tsx
+msgid "Why it failed"
+msgstr "Warum er fehlschlug"
+
 #: src/brain/brain.ts
 msgid "Why now"
 msgstr "Warum jetzt"
@@ -22772,10 +22801,6 @@ msgstr "Ermittelt, wie Wissen genutzt wird"
 #: src/activity/audit-words.ts
 msgid "Worked out what could be improved"
 msgstr "Ermittelt, was sich verbessern ließe"
-
-#: src/chat/thread.tsx
-msgid "Worked through the details"
-msgstr "Die Details ausgearbeitet"
 
 #: src/activity/audit-event.tsx
 #: src/apps/app-workflows.tsx
@@ -22905,10 +22930,6 @@ msgstr "Läuft"
 msgid "Working on it"
 msgstr "Arbeitet daran"
 
-#: src/chat/thread.tsx
-msgid "Working through the details"
-msgstr "Arbeitet die Details aus"
-
 #: src/agents/setup/review-step.tsx
 #: src/settings/ai-providers.tsx
 msgid "Works"
@@ -22991,6 +23012,10 @@ msgstr "Wird geschrieben"
 #: src/chat/thread.tsx
 msgid "Writing {file}"
 msgstr "{file} wird geschrieben"
+
+#: src/chat/thread.tsx
+msgid "Writing a code step"
+msgstr "Schreibt einen Codeschritt"
 
 #: src/frame/ui-words.tsx
 msgid "Writing it down"

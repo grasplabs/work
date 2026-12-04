@@ -1,3 +1,5 @@
+import { waitingOf } from "@grasp-os/shared/chat";
+import type { ChatWaits } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import { MessageSkeleton } from "@grasp-os/ui/components/message";
 import {
@@ -139,6 +141,18 @@ const stopSaid = ({ stopped }: Pick<ChatView, "stopped">): string | null =>
   stopped === null ? null : failureText(stopped, "own");
 
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
+/** The steps whose calls wait for the person's OK now (`ChatHeldStep`), by their call's ID. */
+const heldStepsOf = (waits: ChatWaits | undefined): ReadonlySet<string> => {
+  const steps = waits === undefined ? undefined : waitingOf(waits, "step");
+  return new Set(
+    steps === undefined || !("found" in steps)
+      ? []
+      : steps.found
+          .filter(({ calls }) => calls.some(({ state }) => state === "waiting"))
+          .map(({ step }) => step)
+  );
+};
+
 const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
   showsThinking(composer);
 
@@ -265,6 +279,7 @@ export const ChatConversation = ({
           <ChatSources names={sourceNames} sources={view.provenance.sources} />
         }
         sourceNames={sourceNames}
+        held={heldStepsOf(view.waits)}
         tools={view.tools}
         build={{
           model: composer.model,

@@ -80,7 +80,9 @@ const thread = async (
     { name: string; provider: string; logo: string | null }
   >,
   /** Whether the box under it shows how hard the model thinks. */
-  thinkingControl?: boolean
+  thinkingControl?: boolean,
+  /** The steps waiting for the person's OK, as the page passes them. */
+  held?: ReadonlySet<string>
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -134,6 +136,7 @@ const thread = async (
         sources={sources}
         pending={pending}
         sourceNames={sourceNames ?? new Map()}
+        held={held ?? new Set()}
         thinkingControl={thinkingControl}
       />
     ),
@@ -209,7 +212,7 @@ const workingLine = () =>
 const stepLines = () =>
   [
     ...document.querySelectorAll(
-      '[data-slot="chain-of-thought"] [role="listitem"]'
+      'section[aria-label="What Grasp did"] [role="listitem"]'
     ),
   ].map((step) => titleOf(step));
 
@@ -218,7 +221,7 @@ const openSteps = async () => {
   await act(async () => {
     document
       .querySelector<HTMLElement>(
-        '[data-slot="chain-of-thought"] button[aria-expanded]'
+        'section[aria-label="What Grasp did"] button[aria-expanded]'
       )
       ?.click();
     await Promise.resolve();
@@ -611,7 +614,8 @@ describe(ChatThread, () => {
 
     expect({
       line: firstStep().line,
-      lines: document.querySelectorAll('[data-slot="chain-of-thought"]').length,
+      lines: document.querySelectorAll('section[aria-label="What Grasp did"]')
+        .length,
     }).toStrictEqual({ line: "Thinking", lines: 1 });
   });
 
@@ -932,7 +936,7 @@ describe(ChatThread, () => {
     expect(rows).toStrictEqual(["You", "Grasp", "Grasp"]);
   });
 
-  it("says what each call of Grasp's tools did in plain words, never what went in or came back", async () => {
+  it("says what each call of Grasp's tools did in one line, and unfolds what it was given and what came of it", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread([
       asked,
@@ -975,153 +979,46 @@ describe(ChatThread, () => {
         failed: false,
         at,
       },
-      {
-        id: 4,
-        role: "result",
-        callId: "other",
-        text: '{"returned":null}',
-        failed: false,
-        at,
-      },
     ]);
     await openSteps();
-    const text = answer()?.textContent ?? "";
+    const lines = stepLines();
+    // The first step's call, opened to what went in and came back.
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[role="listitem"] button[aria-expanded]')
+        ?.click();
+      await Promise.resolve();
+    });
+    const call = document.querySelector('[role="listitem"]');
+    const opened = call?.textContent;
 
     expect({
-      lines: stepLines(),
+      lines,
+      given: opened?.includes('"src/routes/index.tsx": "export default"'),
+      came:
+        opened?.includes('"changed": [') === true &&
+        opened.includes('"src/routes/index.tsx"') &&
+        !opened.includes("returned"),
       stopped: document
         .querySelectorAll('[role="listitem"]')[1]
         ?.textContent.includes(", Stopped"),
-      opens: document.querySelectorAll('[role="listitem"] button').length,
-      raw: ["export default", "changed", "someNewTool", "{"].filter((word) =>
-        text.includes(word)
-      ),
+      code: document.body.textContent.includes("code step"),
     }).toStrictEqual({
       // The search has no result yet, and Grasp has stopped: it never ran.
+      // A tool with no words of its own says that a step was taken, never its name.
       lines: [
         "Wrote src/routes/index.tsx",
         "Searching the brain for expense policy",
-        "Took a step",
+        "Taking a step",
       ],
+      given: true,
+      came: true,
       stopped: true,
-      opens: 0,
-      raw: [],
+      code: false,
     });
   });
 
-  it("marks a failed step on its line, without the error a person can't act on", async () => {
-    const at = "2026-10-27T09:00:05.000Z";
-    await thread([
-      asked,
-      {
-        id: 2,
-        role: "assistant",
-        text: "",
-        code: [],
-        tools: [
-          // Grasp's own search before it answers names a query: said by
-          // what it found, never the question again; found nothing, unsaid.
-          {
-            callId: "again",
-            tool: "searchBrain",
-            codeBefore: 0,
-            input: { query: "travel policy" },
-          },
-          {
-            callId: "empty",
-            tool: "searchBrain",
-            codeBefore: 0,
-            input: { query: "can you tell me your purpose" },
-          },
-          // A search whose words never came: no cut-off line.
-          {
-            callId: "blank",
-            tool: "searchBrain",
-            codeBefore: 0,
-            input: {},
-          },
-          // Failed last, so no later search recovered it.
-          {
-            callId: "search",
-            tool: "searchBrain",
-            codeBefore: 0,
-            input: { question: "expense policy" },
-          },
-        ],
-        end: "done",
-        at,
-      },
-      {
-        id: 3,
-        role: "result",
-        callId: "search",
-        text: "The brain could not be searched.",
-        failed: true,
-        at,
-      },
-      {
-        id: 4,
-        role: "result",
-        callId: "again",
-        text: JSON.stringify({
-          returned: {
-            evidence: [{ source: "drive:1", text: "Fly economy." }],
-            memories: [{ statement: "Trips need a manager's yes." }],
-          },
-        }),
-        failed: false,
-        at,
-      },
-      {
-        id: 7,
-        role: "result",
-        callId: "empty",
-        text: JSON.stringify({ returned: { evidence: [], memories: [] } }),
-        failed: false,
-        at,
-      },
-      {
-        id: 5,
-        role: "result",
-        callId: "blank",
-        text: '{"returned":[]}',
-        failed: false,
-        at,
-      },
-      {
-        id: 6,
-        role: "assistant",
-        text: "Nothing found.",
-        code: [],
-        tools: [],
-        end: "done",
-        at,
-      },
-    ]);
-    const { line } = firstStep();
-    await openSteps();
-    const lines = [
-      ...document.querySelectorAll(
-        '[data-slot="chain-of-thought"] [role="list"] [data-slot="trace-line"]'
-      ),
-    ];
-
-    expect({
-      line,
-      lines: lines.map((each) => each.textContent),
-      error: answer()?.textContent.includes("could not be searched"),
-    }).toStrictEqual({
-      line: "Thought for 5s",
-      lines: [
-        "Used 2 notes from the brain",
-        "Searched the brain",
-        "Searching the brain for expense policy, Failed",
-      ],
-      error: false,
-    });
-  });
-
-  it("says where a code step looked, by its connections' names, never its code or what it returned", async () => {
+  it("shows every line of an answer's work in order, each step opening to its detail, and keeps a failed or waiting step in view while the work is closed", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread(
       [
@@ -1130,10 +1027,146 @@ describe(ChatThread, () => {
           id: 2,
           role: "assistant",
           text: "",
+          reasoning: {
+            text: "**Checking the invoices**\nI'll look them up first.",
+            ms: 2000,
+          },
           code: [
-            { callId: "run", code: "return await env.gmail.list();" },
-            { callId: "sum", code: "return 2 + 2;" },
+            { callId: "count", code: "return 12;" },
+            { callId: "send", code: "await env.mail.send();" },
           ],
+          tools: [
+            {
+              callId: "search",
+              tool: "searchBrain",
+              codeBefore: 0,
+              input: { question: "open invoices" },
+            },
+            {
+              callId: "read",
+              tool: "readFile",
+              codeBefore: 1,
+              input: { app: "app_1", path: "notes.md" },
+            },
+          ],
+          end: "done",
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "search",
+          text: '{"returned":[]}',
+          failed: false,
+          at,
+        },
+        {
+          id: 4,
+          role: "result",
+          callId: "count",
+          text: '{"returned":12}',
+          failed: false,
+          at,
+        },
+        {
+          id: 5,
+          role: "result",
+          callId: "read",
+          text: "The file could not be read.",
+          failed: true,
+          at,
+        },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      // The last code step's call waits for the person's OK.
+      new Set(["send"])
+    );
+    const closed = {
+      line: firstStep().line,
+      kept: stepLines(),
+      // How each stands, in words beside it.
+      says: [...document.querySelectorAll('[role="listitem"]')].map(
+        (each) =>
+          each.querySelector('[data-slot="trace-description"]')?.textContent
+      ),
+    };
+    await openSteps();
+    const opened = stepLines();
+    const failed = [...document.querySelectorAll('[role="listitem"]')].find(
+      (each) => each.textContent.includes("notes.md")
+    );
+    await act(async () => {
+      failed?.querySelector<HTMLElement>("button[aria-expanded]")?.click();
+      await Promise.resolve();
+    });
+
+    expect({
+      closed,
+      opened,
+      input: failed
+        ?.querySelector('[aria-label="Input"]')
+        ?.textContent.includes('"path": "notes.md"'),
+      why: failed?.textContent.includes(
+        "Why it failedThe file could not be read."
+      ),
+    }).toStrictEqual({
+      // Closed, the failed step and the one waiting for the person stay in view.
+      closed: {
+        line: "Thought for 5s",
+        kept: ["Reading notes.md", "Running a code step"],
+        says: ["Failed", "Waiting for you"],
+      },
+      // Opened, all of it, as it happened: the thought, then each step.
+      opened: [
+        "Checking the invoices",
+        "Searched the brain for open invoices",
+        "Ran a code step",
+        "Reading notes.md",
+        "Running a code step",
+      ],
+      input: true,
+      why: true,
+    });
+  });
+
+  it("says on its one line the step Grasp is at while it works", async () => {
+    await thread([asked], {
+      text: "",
+      code: [],
+      tools: [
+        {
+          callId: "search",
+          tool: "searchBrain",
+          codeBefore: 0,
+          input: { question: "open invoices" },
+        },
+      ],
+      reasoning: "",
+    });
+
+    expect(workingLine()).toBe("Searching the brain for open invoices");
+  });
+
+  it("opens a code step to where it read from, what it logged and what it returned, in words and data, never the JSON core gave the model", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    await thread(
+      [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [{ callId: "run", code: "return await env.gmail.list();" }],
           tools: [],
           end: "done",
           at,
@@ -1145,20 +1178,13 @@ describe(ChatThread, () => {
           text: JSON.stringify({
             readFrom: [
               "connection conn-1 (messages.list)",
-              "connection conn-1 (messages.get)",
               "connection conn-2",
+              "connection conn-3",
             ],
-            logs: ["Reading the inbox"],
-            returned: { unread: 2 },
+            logs: ["Reading the inbox", "Found 2"],
+            returned: { unread: 2, from: ["Acme", "Globex"] },
+            cut: true,
           }),
-          failed: false,
-          at,
-        },
-        {
-          id: 4,
-          role: "result",
-          callId: "sum",
-          text: '{"returned":4}',
           failed: false,
           at,
         },
@@ -1175,15 +1201,31 @@ describe(ChatThread, () => {
       new Map([["conn-1", { name: "Gmail", provider: "gmail", logo: null }]])
     );
     await openSteps();
-    const text = answer()?.textContent ?? "";
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[role="listitem"] button[aria-expanded]')
+        ?.click();
+      await Promise.resolve();
+    });
+    const opened =
+      document.querySelector('[role="listitem"]')?.textContent ?? "";
 
     expect({
-      lines: stepLines(),
-      raw: ["env.", "Reading the inbox", "unread", "conn-", "code"].filter(
-        (word) => text.includes(word)
+      read: opened.includes("Read from Gmail and 2 connections"),
+      logged: opened.includes("Reading the inbox\nFound 2"),
+      returned:
+        document
+          .querySelector('[role="listitem"] [aria-label="Result"]')
+          ?.textContent.includes('"unread": 2') === true,
+      cut: opened.includes("Part of what came back was left out"),
+      raw: ["readFrom", "returned", "logs", "conn-1", '"cut"'].filter((word) =>
+        opened.includes(word)
       ),
     }).toStrictEqual({
-      lines: ["Looked in Gmail", "Worked through the details"],
+      read: true,
+      logged: true,
+      returned: true,
+      cut: true,
       raw: [],
     });
   });
@@ -1239,7 +1281,7 @@ describe(ChatThread, () => {
 
     expect(stepLines()).toStrictEqual([
       "Wrote 2 files",
-      "Worked through the details",
+      "Ran a code step",
       "Edited app.ts",
     ]);
   });

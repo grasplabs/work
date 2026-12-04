@@ -163,6 +163,7 @@ const thread = async (
     }, []);
     return (
       <ChatThread
+        held={new Set()}
         sourceNames={new Map()}
         build={{
           model: "openai/gpt-5",
@@ -243,7 +244,7 @@ const asks = (callId: string) => ({
 const askedLine = async () => {
   await act(async () => {
     for (const line of document.querySelectorAll<HTMLElement>(
-      '[data-slot="chain-of-thought"] button[aria-expanded="false"]'
+      'section[aria-label="What Grasp did"] button[aria-expanded="false"]'
     )) {
       line.click();
     }
@@ -340,7 +341,7 @@ describe("making something in a chat's thread", () => {
     // The steps are drawn once opened.
     await act(async () => {
       for (const steps of document.querySelectorAll<HTMLElement>(
-        '[data-slot="chain-of-thought"] button[aria-expanded="false"]'
+        'section[aria-label="What Grasp did"] button[aria-expanded="false"]'
       )) {
         steps.click();
       }
