@@ -412,6 +412,7 @@ const styles = stylex.create({
     minHeight: 0,
     paddingBlock: 0,
     columnGap: space["1"],
+    fontSize: font.textXs,
     lineHeight: font.textXsLine,
     color: {
       default: colors.mutedForeground,

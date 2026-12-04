@@ -57,6 +57,8 @@ const styles = stylex.create({
   stopped: { textDecorationLine: "line-through" },
   // A line's words, as an item of the list: no box of their own.
   item: { display: "contents" },
+  // A thought's title: a small heading over its words, a little darker than they are.
+  thoughtTitle: { color: colors.bodyForeground },
   // A thought's words, on a row of their own under its title, quieter.
   thought: {
     display: "grid",
@@ -118,7 +120,9 @@ const ThoughtLine = ({ thought }: { thought: Thought }) => {
     <TraceLine>
       <Item>
         {thought.title === undefined ? null : (
-          <TraceTitle>{thought.title}</TraceTitle>
+          <TraceTitle>
+            <span {...stylex.props(styles.thoughtTitle)}>{thought.title}</span>
+          </TraceTitle>
         )}
         {body === "" ? null : (
           <span {...stylex.props(styles.thought)}>

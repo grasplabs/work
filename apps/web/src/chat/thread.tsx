@@ -241,7 +241,11 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
     const name = fieldOf(input, "name");
     const path = fieldOf(input, "path");
     const text = fieldOf(input, "text");
-    const query = fieldOf(input, "question");
+    // The model's own search asks a question; the search Grasp makes
+    // before it answers names a query. Neither yet: the line goes without.
+    const query = [input.question, input.query].find(
+      (value): value is string => typeof value === "string" && value !== ""
+    );
     const binding = fieldOf(input, "binding");
     switch (tool) {
       case "createApp": {
@@ -262,6 +266,9 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
           : t`Searching the App's files for ${text}`;
       }
       case "searchBrain": {
+        if (query === undefined) {
+          return done ? t`Searched the brain` : t`Searching the brain`;
+        }
         return done
           ? t`Searched the brain for ${query}`
           : t`Searching the brain for ${query}`;

@@ -16346,6 +16346,10 @@ msgid "Searched the audit trail"
 msgstr "Searched the audit trail"
 
 #: src/chat/thread.tsx
+msgid "Searched the brain"
+msgstr "Searched the brain"
+
+#: src/chat/thread.tsx
 msgid "Searched the brain for {query}"
 msgstr "Searched the brain for {query}"
 
@@ -16361,6 +16365,10 @@ msgstr "Searching"
 #: src/chat/thread.tsx
 msgid "Searching the App's files for {text}"
 msgstr "Searching the App's files for {text}"
+
+#: src/chat/thread.tsx
+msgid "Searching the brain"
+msgstr "Searching the brain"
 
 #: src/chat/thread.tsx
 msgid "Searching the brain for {query}"

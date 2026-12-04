@@ -1005,11 +1005,19 @@ describe(ChatThread, () => {
         text: "",
         code: [],
         tools: [
+          // Grasp's own search before it answers names a query.
           {
             callId: "again",
             tool: "searchBrain",
             codeBefore: 0,
-            input: { question: "travel policy" },
+            input: { query: "travel policy" },
+          },
+          // A search whose words never came: no cut-off line.
+          {
+            callId: "blank",
+            tool: "searchBrain",
+            codeBefore: 0,
+            input: {},
           },
           // Failed last, so no later search recovered it.
           {
@@ -1040,6 +1048,14 @@ describe(ChatThread, () => {
       },
       {
         id: 5,
+        role: "result",
+        callId: "blank",
+        text: '{"returned":[]}',
+        failed: false,
+        at,
+      },
+      {
+        id: 6,
         role: "assistant",
         text: "Nothing found.",
         code: [],
@@ -1064,6 +1080,7 @@ describe(ChatThread, () => {
       line: "Thought for 5s",
       lines: [
         "Searched the brain for travel policy",
+        "Searched the brain",
         "Searching the brain for expense policy, Failed",
       ],
       error: false,
