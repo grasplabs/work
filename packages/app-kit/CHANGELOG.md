@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A mutation's call can show its result at once
+
+Surface: d042a7e53116a253
+
+- Nothing to change: a mutation's options take `optimisticUpdate` beside `signal` and `idempotencyKey`, typed by `MutationOptions`, `OptimisticUpdate` and `OptimisticLocalStore` from `@grasp-os/sdk/react`. `await add({ title })` → `await add({ title }, { optimisticUpdate: (localStore) => localStore.setQuery(api.tasks.list, { done: false }, [task, ...open]) })`.
+- Behaviour: what `useQuery` and `usePaginatedQuery` show includes the updates of mutations still in flight, until Grasp's results include each commit or the mutation fails; `client.query()` still answers Grasp's own result. An action's call refuses `optimisticUpdate`.
+
 ## An App no longer reaches an outside API by its URL
 
 Surface: 2ec69407c8f6df86

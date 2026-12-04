@@ -56,7 +56,11 @@ import {
 //   sockets.
 // - Telling leaks data: a telling carries table names only, to core,
 //   which reads the query again as its person before anything reaches a
-//   page.
+//   page. Whether the write was the watch's own person's (`mine`) is told
+//   to that person's watches alone, never whose it was: core pushes their
+//   query again even when it reads the same (query-subscriptions.ts
+//   `#publish`), so their page knows its optimistic update is in, while
+//   anyone else's page still never hears of a write it can't see.
 
 /** Most watches one store keeps at once, across everyone. */
 export const storeMaxWatches = 10_000;
@@ -91,12 +95,14 @@ const storeWatcherSchema = personWatcherSchema.extend({
 /**
  * What a watch is told: the tables a write moved past its read, and the
  * generation each moved to (none for a table the store no longer holds),
- * so a read that began before the write and saw it needn't read again.
+ * so a read that began before the write and saw it needn't read again;
+ * and whether the write was the watch's own person's (`mine`).
  */
 export const storeToldSchema = z.object({
   tables: z.array(z.string()),
   // None from a store on the release before (deploy, rollback): read again.
   generations: z.record(z.string(), z.number()).default({}),
+  mine: z.boolean().default(false),
 });
 
 /** The address core opens a watch of `storeId` at, for `principal`'s query that read `readSet`. */
@@ -127,13 +133,14 @@ const movedPast = (
  * Tells `socket`, which carries `state`, of `tables`, if any: those a
  * write moved past its read (`movedPast`), or, as it is accepted, those
  * the store no longer holds. Takes the generations of `generations` as
- * told.
+ * told. `mine`: the write was the socket's person's.
  */
 const tell = (
   socket: WebSocket,
   state: z.infer<typeof storeWatcherSchema>,
   tables: readonly string[],
-  generations: Readonly<Record<string, number>>
+  generations: Readonly<Record<string, number>>,
+  mine = false
 ): void => {
   if (tables.length === 0) {
     return;
@@ -150,7 +157,7 @@ const tell = (
     readSet[table] = generation ?? readSet[table] ?? 0;
   }
   setWatcherState(socket, { ...state, readSet });
-  sendFrame(socket, { tables, generations: moved });
+  sendFrame(socket, { tables, generations: moved, mine });
 };
 
 /**
@@ -236,18 +243,25 @@ export const acceptStoreWatch = (
 /**
  * Tells every watch whose query read one of the tables `moved` names at
  * an older generation (store-host.ts, `onTablesMoved`): only those tagged
- * by one of them, or as reading any.
+ * by one of them, or as reading any; each of `writers`' own as `mine`.
  */
 export const tellStoreWatches = (
   ctx: DurableObjectState,
-  moved: Readonly<Record<string, number>>
+  moved: Readonly<Record<string, number>>,
+  writers: ReadonlySet<string>
 ): void => {
   const seen = new Set<WebSocket>();
   for (const tag of [...Object.keys(moved).map(tableTag), anyTable]) {
     for (const { socket, state } of watchersOf(ctx, storeWatcherSchema, tag)) {
       if (!seen.has(socket)) {
         seen.add(socket);
-        tell(socket, state, movedPast(state.readSet, moved), moved);
+        tell(
+          socket,
+          state,
+          movedPast(state.readSet, moved),
+          moved,
+          writers.has(state.personId)
+        );
       }
     }
   }

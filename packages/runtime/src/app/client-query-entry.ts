@@ -1,10 +1,11 @@
 import { isPlainObject } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
-import { readAnswer } from "./call-answers.ts";
+import { generationsOf, readAnswer } from "./call-answers.ts";
 import type { Settled } from "./call-answers.ts";
 import { clientError } from "./client-error.ts";
 import type { GraspError } from "./client-error.ts";
+import type { OptimisticLayers } from "./client-optimistic.ts";
 import type { ReadReference } from "./client-request.ts";
 import { nothingRanCodes } from "./refusals.ts";
 
@@ -48,7 +49,20 @@ export interface QueryEntry {
   readonly input: Json;
   /** Its request as the host reads it. */
   readonly request: string;
+  /** Core's latest result of it. */
   snapshot: QuerySnapshot;
+  /**
+   * The generation of each table the read behind `snapshot` saw, when
+   * core pushed it (`QuerySnapshotPush.generations`).
+   */
+  generations: Readonly<Record<string, number>> | undefined;
+  /**
+   * What its readers see: `snapshot`, with the optimistic updates still
+   * held run on top (client-optimistic.ts).
+   */
+  view: QuerySnapshot;
+  /** The client's optimistic updates, told of each new `snapshot`. */
+  readonly layers: OptimisticLayers;
   /** Components reading it now. */
   readonly listeners: Set<() => void>;
   /** Imperative reads waiting on it now. */
@@ -73,13 +87,19 @@ export interface QueryEntry {
   settled: number;
 }
 
-/** Tells `entry`'s readers of its new snapshot. */
-export const show = (entry: QueryEntry, snapshot: QuerySnapshot): void => {
+/**
+ * Tells `entry`'s readers of its new snapshot, read at `generations` if
+ * core pushed it, with the optimistic updates still held on top.
+ */
+export const show = (
+  entry: QueryEntry,
+  snapshot: QuerySnapshot,
+  generations?: Readonly<Record<string, number>>
+): void => {
   entry.snapshot = snapshot;
+  entry.generations = generations;
   entry.settled += 1;
-  for (const listener of entry.listeners) {
-    listener();
-  }
+  entry.layers.shown(entry);
 };
 
 /** Whether anyone still waits on `entry`. */
@@ -91,10 +111,19 @@ export const worthRetrying = (settled: Settled): boolean =>
   settled.kind === "lost" ||
   (settled.kind === "failed" && nothingRanCodes.has(settled.error.code));
 
-/** A push of core's, read: its revision and result, or none if malformed. */
+/**
+ * A push of core's, read: its revision, its result and the generations
+ * its read saw, or none if malformed.
+ */
 export const readPush = (
   push: unknown
-): { revision: number; settled: Settled } | undefined => {
+):
+  | {
+      revision: number;
+      settled: Settled;
+      generations: Readonly<Record<string, number>> | undefined;
+    }
+  | undefined => {
   if (
     !isPlainObject(push) ||
     typeof push.revision !== "number" ||
@@ -106,7 +135,11 @@ export const readPush = (
   const settled = readAnswer({ result: push.result });
   return settled.kind === "lost"
     ? undefined
-    : { revision: push.revision, settled };
+    : {
+        revision: push.revision,
+        settled,
+        generations: generationsOf(push.generations),
+      };
 };
 
 /**

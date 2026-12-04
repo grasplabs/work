@@ -148,7 +148,7 @@ export class QueryFollower {
     entry.shown = entry.sent;
     const { settled } = read;
     if (settled.kind === "value") {
-      show(entry, { value: settled.value, error: undefined });
+      show(entry, { value: settled.value, error: undefined }, read.generations);
       return;
     }
     if (settled.kind === "failed") {

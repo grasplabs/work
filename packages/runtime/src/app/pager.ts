@@ -175,9 +175,11 @@ export const snapshotOf = (
   let isLoading = false;
   let error: GraspError | undefined;
   for (const page of pager.pages) {
-    const own = ownPage(page);
-    const value = page.held ?? own;
-    ({ error } = page.entry.snapshot);
+    // As the page shows it: optimistic updates included.
+    const { view } = page.entry;
+    const value =
+      page.held ?? (view.error === undefined ? pageOf(view.value) : undefined);
+    ({ error } = view);
     if (error !== undefined) {
       break;
     }
@@ -187,7 +189,7 @@ export const snapshotOf = (
     }
     // By what core pushed, or what the page held: the same objects until
     // either changes.
-    shown.push(page.held ?? page.entry.snapshot.value);
+    shown.push(page.held ?? view.value);
     items.push(...value.items);
     ({ hasMore } = value);
   }

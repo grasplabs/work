@@ -3,7 +3,13 @@ import { canonicalJson } from "@grasp-os/shared/json";
 
 import type { AccessFence } from "./access-fence.ts";
 import { clientError } from "./client-error.ts";
-import { inputOf, readOptions, submitOptionKeys } from "./client-request.ts";
+import type { Layer, OptimisticLayers } from "./client-optimistic.ts";
+import {
+  inputOf,
+  mutationOptionKeys,
+  readOptions,
+  submitOptionKeys,
+} from "./client-request.ts";
 import type { ReadReference } from "./client-request.ts";
 import { waitAfter, waitFor } from "./client-retry.ts";
 import { freshKey, sleep } from "./client-shared.ts";
@@ -37,10 +43,17 @@ export class Submissions {
    * person. Another function under the same key never clears it.
    */
   readonly #uncertainKeys = new Map<string, number>();
+  /** Where a mutation's optimistic update is held (client-optimistic.ts). */
+  readonly #layers: OptimisticLayers;
 
-  constructor(fence: AccessFence, changed: () => void) {
+  constructor(
+    fence: AccessFence,
+    changed: () => void,
+    layers: OptimisticLayers
+  ) {
     this.#fence = fence;
     this.#changed = changed;
+    this.#layers = layers;
   }
 
   /** Forgets every submission in flight: none is joined after a fence. */
@@ -54,7 +67,10 @@ export class Submissions {
     args: unknown,
     options: unknown
   ): Promise<unknown> {
-    const { signal, idempotencyKey } = readOptions(options, submitOptionKeys);
+    const { signal, idempotencyKey, optimisticUpdate } = readOptions(
+      options,
+      reference.kind === "mutation" ? mutationOptionKeys : submitOptionKeys
+    );
     const input = inputOf(args);
     // A key an unknown outcome was left under is the person's it was sent
     // for: sent again for someone who signed in since, the host would take
@@ -94,12 +110,20 @@ export class Submissions {
     const joined = this.#submissions.get(scoped);
     // The same key and input while the first is in flight: the same
     // submission. Other input under the key is the host's to refuse.
+    // A call that joins one in flight is that submission: its update, if
+    // any, is the first call's.
     const done =
       joined?.input === inputText
         ? joined.done
         : this.#send(reference, request, key, {
             scoped,
             input: inputText,
+            layer:
+              optimisticUpdate === undefined
+                ? undefined
+                : this.#layers.add((localStore) => {
+                    optimisticUpdate(localStore, args ?? {});
+                  }),
           });
     return await waitFor(done, signal, () =>
       clientError("submission.cancelled", { sent: true })
@@ -119,8 +143,11 @@ export class Submissions {
     held: {
       readonly scoped: string;
       readonly input: string;
+      /** Its optimistic update, until it settles. */
+      readonly layer: Layer | undefined;
     }
   ): Promise<unknown> {
+    const { layer } = held;
     const isAction = reference.kind === "action";
     // Bound to the fence it was called under: never sent again for whoever
     // has access after it.
@@ -144,6 +171,14 @@ export class Submissions {
         });
         if (verdict.next === "settle") {
           this.#uncertainKeys.delete(uncertainScope(reference, key));
+          if (layer !== undefined) {
+            // Held until core's results include the commit; a mutation
+            // answered without generations changed no table.
+            this.#layers.answered(
+              layer,
+              (settled.kind === "value" ? settled.generations : undefined) ?? {}
+            );
+          }
           return verdict.value;
         }
         if (verdict.next === "fail") {
@@ -165,6 +200,13 @@ export class Submissions {
     this.#submissions.set(held.scoped, { input: held.input, done });
     try {
       return await done;
+    } catch (error) {
+      // Failed, refused or left unknown: the page shows core's results
+      // again before its caller hears why.
+      if (layer !== undefined) {
+        this.#layers.failed(layer);
+      }
+      throw error;
     } finally {
       if (this.#submissions.get(held.scoped)?.done === done) {
         this.#submissions.delete(held.scoped);
