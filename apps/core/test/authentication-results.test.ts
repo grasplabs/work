@@ -344,9 +344,19 @@ describe("a reply's authentication", () => {
       upperCase: of("B\u00DCCHER.test"),
       decomposed: of("bu\u0308cher.test"),
       mixedForms: of("bücher.xn--p1ai"),
-      // An A-label is taken as written, never decoded: equal to itself
-      // alone, as in DNS, even one that decodes to nothing.
-      undecodable: of("xn--a.test"),
+      // A domain in ASCII is read by the host name grammar alone, never
+      // decoded: equal to itself alone, as in DNS, whatever a parser
+      // makes of its `xn--` label.
+      undecodable: of("XN--A.test"),
+      // Beside U-labels, a label written as an A-label is refused, one the
+      // parser can decode or not.
+      mixedUndecodable: of("bücher.xn--a"),
+      // A last label WHATWG's host parser reads as a number.
+      hexLastLabel: of("acme.0x1f"),
+      // Past the 253 octets of any A-label, refused before it is mapped.
+      overLong: of(
+        `${Array.from({ length: 5400 }, (_, at) => String.fromCodePoint(0x4e_00 + at)).join("")}.test`
+      ),
       // Characters IDNA reads two ways (UTS 46 6).
       sharpS: of("straße.test"),
       finalSigma: of("\u03C3\u03C2.test"),
@@ -370,6 +380,9 @@ describe("a reply's authentication", () => {
       decomposed: null,
       mixedForms: null,
       undecodable: "xn--a.test",
+      mixedUndecodable: null,
+      hexLastLabel: null,
+      overLong: null,
       sharpS: null,
       finalSigma: null,
       joiner: null,

@@ -513,10 +513,13 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
         from: "Ben <ben@\u212Araken.test>",
         headers: judged("kraken.test"),
       },
-      // A look-alike in another script is a domain of its own, judged as
-      // itself.
+      // A look-alike in another script is a domain of its own: never
+      // acme.test, whose pass this is.
       cyrillic: { from: "Ben <ben@\u0430cme.test>" },
-      cyrillicJudged: {
+      // Its owner's own pass is of its own A-labels, which is what the
+      // run gets as `dmarc.domain`, never equal to acme.test, however
+      // alike the From looks.
+      lookalikePassedAsItsALabels: {
         from: "Ben <ben@\u0430cme.test>",
         headers: judged("xn--cme-5cd.test"),
       },
@@ -597,7 +600,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       fullWidth: ["ben@\uFF41\uFF43\uFF4D\uFF45.test", null],
       kelvin: ["ben@\u212Araken.test", null],
       cyrillic: ["ben@\u0430cme.test", null],
-      cyrillicJudged: [
+      lookalikePassedAsItsALabels: [
         "ben@\u0430cme.test",
         { result: "pass", domain: "xn--cme-5cd.test" },
       ],
