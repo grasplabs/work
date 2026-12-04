@@ -517,7 +517,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     });
   });
 
-  it("tell their owners once each time connect begins leaving out records where they listen, however many polls go on leaving them out, even once they read it, and not again while that notice is unread", async () => {
+  it("tell their owners once each time connect begins leaving out records where they listen, however many polls go on leaving them out, even once they read it until a read notice is dropped a month on, and not again while that notice is unread", async () => {
     const admin = await person("admin");
     const other = await person("admin");
     const workflow = await filing(admin);
@@ -562,19 +562,36 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     // is unread.
     await noticeSources(env, [poll(second)]);
     const unread = await dropsToldTo(admin);
-    const { notifications: shown } = await listNotifications(env, admin);
-    await markNotificationsRead(
-      env,
-      admin,
-      shown.map(({ id }) => id),
-      new Date().toISOString()
-    );
+    /** The admin reads what their list shows. */
+    const readAll = async () => {
+      const { notifications: shown } = await listNotifications(env, admin);
+      await markNotificationsRead(
+        env,
+        admin,
+        shown.map(({ id }) => id),
+        new Date().toISOString()
+      );
+    };
+    await readAll();
     // Once they read it, a drain cut short hands the same event over
     // again, another poll goes on leaving records out since then, and a
     // beginning is recorded by anyone but connect, none telling them
     // again; the next beginning does.
     await noticeSources(env, [began, poll(first), poll(third, 0, "core")]);
     const afterRepeat = await dropsToldTo(admin);
+    await noticeSources(env, [poll(third)]);
+    const afterRead = await dropsToldTo(admin);
+    // They read it, and the third goes on past the 30 days a read notice
+    // is kept: it is dropped as they read again, and the same episode
+    // then tells them once more, the polls after it no more.
+    await readAll();
+    await env.DB.prepare(
+      "UPDATE notifications SET read_at = read_at - ? WHERE person_id = ?"
+    )
+      .bind(31 * 24 * 60 * 60 * 1000, admin.userId)
+      .run();
+    await readAll();
+    await noticeSources(env, [poll(third)]);
     await noticeSources(env, [poll(third)]);
     const told = {
       id: "",
@@ -589,7 +606,8 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     expect({
       unread,
       afterRepeat,
-      afterRead: await dropsToldTo(admin),
+      afterRead,
+      reminded: await dropsToldTo(admin),
       other: await dropsToldTo(other),
     }).toStrictEqual({
       unread: [{ ...told, read: false }],
@@ -598,6 +616,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
         { ...told, read: false },
         { ...told, read: true },
       ],
+      reminded: [{ ...told, read: false }],
       other: [],
     });
   });

@@ -30,9 +30,13 @@ import { listenersOf } from "./workflows/connector-events.ts";
 //   when its source has, which stays the same until a poll keeps every
 //   record it read (events.ts `keepRead`), so a connector that matches
 //   nothing tells each person once, not once a minute, even once they
-//   read it. One whose records fit and don't by turns (someone outside
-//   making their own unfit, say) tells a person once while their last
-//   such notice of the source is unread.
+//   read it: once for as long as the notice's row is kept. A read notice
+//   is dropped 30 days on (notifications.ts `keptReadMs`), and an episode
+//   that outlasts it tells them once more, on purpose: a reminder that
+//   the source still leaves records out, at most one a month, with no
+//   record kept of it beside the notice. One whose records fit and
+//   don't by turns (someone outside making their own unfit, say) tells a
+//   person once while their last such notice of the source is unread.
 // - Told of what their triggers didn't miss: a person is told by a poll
 //   that left records out while their trigger listened, never as they
 //   make a trigger or are granted to hear: one that joins while records

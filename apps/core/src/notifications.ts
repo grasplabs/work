@@ -159,10 +159,12 @@ export type EventsDropNotice = Omit<EventsStopNotice, "reason">;
 
 /**
  * The statement that tells `personId` connect began leaving out records
- * of a source their triggers listen to, once (by its ID), only while they
- * are a member of the organization, and only while they have no unread
- * notice of it: one whose records fit and don't by turns tells them once
- * until they read it.
+ * of a source their triggers listen to, once (by its ID) for as long as
+ * its row is kept, only while they are a member of the organization, and
+ * only while they have no unread notice of it: one whose records fit and
+ * don't by turns tells them once until they read it. A read notice is
+ * dropped {@link keptReadMs} on, and the same episode then tells them
+ * once more, on purpose (connector-source-notices.ts).
  */
 export const eventsDropNoticed = (
   env: Pick<Env, "SIGN_IN">,
