@@ -713,6 +713,14 @@ jobs:
               project: brain-meaning,
               artifact: brain-meaning,
             }
+          # An App built with packages (e2e/chart-packages.e2e.ts): bundling
+          # them held the stack's one thread for seconds, so a page beside
+          # it didn't start (playwright.config.ts).
+          - {
+              part: package-builds,
+              project: package-builds,
+              artifact: package-builds,
+            }
           - {
               part: onboarding-flow,
               project: onboarding-flow,
