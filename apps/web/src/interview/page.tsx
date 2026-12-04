@@ -816,7 +816,14 @@ const opensPaused = (progress: InterviewProgress): boolean =>
 export const InterviewPage = ({ session }: { session: OpenSession }) => {
   const progress = useProgress();
   const gone = useGone();
-  const [stopped, setStopped] = useState(() => opensPaused(progress));
+  // Opening paused is a pause like one pressed: the clock stops from now, so Continue counts only the wait.
+  const [stopped, setStopped] = useState(() => {
+    const paused = opensPaused(progress);
+    if (paused) {
+      pauseNow();
+    }
+    return paused;
+  });
   // Until the language is picked on this visit (a new one remounts the page, so it lives outside it).
   const [picking, setPicking] = useState(() => !languagePicked);
   const { deleted, removingDeleted, deleteFailed, remove } = useDeleting();

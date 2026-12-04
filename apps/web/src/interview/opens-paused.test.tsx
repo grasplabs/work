@@ -23,7 +23,8 @@ import {
 } from "vite-plus/test";
 
 import type { OpenSession } from "./api.ts";
-import { holdInterview, releaseInterview } from "./kept.ts";
+import { secondsLeft } from "./countdown.tsx";
+import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 
@@ -53,6 +54,8 @@ const underWay: InterviewProgress = {
   phase: "week",
   wants: "answer",
   startedAt: now - 60_000,
+  // Their last turn, half a minute before the page opened again.
+  seenAt: now - 30_000,
   confirmed: 0,
   adding: false,
   addedAt: 0,
@@ -187,6 +190,24 @@ describe("opening a spoken interview again before anything was pressed", () => {
     }).toStrictEqual({ continues: true, opened: false });
     await press("Continue");
     expect(conversationOpened()).toBeTruthy();
+  });
+
+  it("counts none of the wait paused on the clock, and all that came before it", async () => {
+    await opened(underWay, false);
+    const leftOnOpening = secondsLeft(progressNow(), Date.now());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+    });
+    await act(async () => {
+      button("Continue")?.click();
+      await Promise.resolve();
+    });
+
+    // About a minute of the 20 was used before: 19 left, none of the 20 waited taken or given back.
+    expect({
+      left: Math.round(leftOnOpening / 60),
+      after: secondsLeft(progressNow(), Date.now()),
+    }).toStrictEqual({ left: 19, after: leftOnOpening });
   });
 
   it("at its end, Continue opens the conversation at once", async () => {
