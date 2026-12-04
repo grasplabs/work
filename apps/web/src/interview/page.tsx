@@ -802,9 +802,15 @@ const inTalkNow = (
 const soundHeldBack = (): boolean =>
   "userActivation" in navigator && !navigator.userActivation.hasBeenActive;
 
-/** Opened again on a spoken interview under way, before anything was pressed: it waits, paused. */
+/**
+ * Opened again on a spoken interview under way, before anything was pressed: it waits, paused.
+ * Not at its end: that opens on its own paused screen (`pausedAtEnd`), whose press lets him be heard.
+ */
 const opensPaused = (progress: InterviewProgress): boolean =>
-  inConversation(progress) && progress.mode !== "type" && soundHeldBack();
+  inConversation(progress) &&
+  progress.mode !== "type" &&
+  !atEnd(progress) &&
+  soundHeldBack();
 
 /** The interview on the link, held on this device. */
 export const InterviewPage = ({ session }: { session: OpenSession }) => {

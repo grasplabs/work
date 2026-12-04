@@ -1,5 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 // @vitest-environment happy-dom
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import { i18n } from "@lingui/core";
@@ -15,10 +13,18 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import type { OpenSession } from "./api.ts";
 import { holdInterview, releaseInterview } from "./kept.ts";
+import { stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 
 // Opened again on a spoken interview under way, nothing on the page was
@@ -30,6 +36,9 @@ import { InterviewPage } from "./page.tsx";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
+
+/** The page's clock as it opens. */
+const now = Date.parse("2026-12-04T10:00:00Z");
 
 /** An interview under way, spoken. */
 const underWay: InterviewProgress = {
@@ -43,10 +52,25 @@ const underWay: InterviewProgress = {
   facts: [],
   phase: "week",
   wants: "answer",
-  startedAt: Date.now() - 60_000,
+  startedAt: now - 60_000,
   confirmed: 0,
   adding: false,
   addedAt: 0,
+};
+
+/** Summed up and said goodbye, but never agreed to: it broke off at the end. */
+const atItsEnd: InterviewProgress = {
+  ...underWay,
+  facts: [
+    {
+      id: "f1",
+      tag: "step",
+      text: "You work through tickets.",
+      record: "Work through tickets.",
+    },
+  ],
+  phase: "readback",
+  wants: "end",
 };
 
 const session: OpenSession = {
@@ -69,38 +93,53 @@ const session: OpenSession = {
 /** Where the page called core, in turn. */
 const called: string[] = [];
 
-const continueButton = (): HTMLElement | undefined =>
+/** Whether the page opened a conversation with core. */
+const conversationOpened = (): boolean =>
+  called.some((url) => url.includes("/voice"));
+
+const button = (name: string): HTMLElement | undefined =>
   [...document.querySelectorAll<HTMLElement>("button")].find(
     (each) =>
-      each.textContent === "Continue" ||
-      each.getAttribute("aria-label") === "Continue"
+      each.textContent === name || each.getAttribute("aria-label") === name
   );
 
-/** The page, opened with the browser's activation as `hasBeenActive` says. */
-const opened = async (hasBeenActive: boolean): Promise<void> => {
+/** Presses `name`, then moves the page's clock on past the moment the conversation waits to start. */
+const press = async (name: string): Promise<void> => {
+  await act(async () => {
+    button(name)?.click();
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+};
+
+/** The page on `progress`, with the browser's activation as `hasBeenActive` says. */
+const opened = async (
+  progress: InterviewProgress,
+  hasBeenActive: boolean
+): Promise<void> => {
   vi.stubGlobal(
     "fetch",
-    vi.fn<(input: string) => Promise<Response>>(async (input) => {
-      await Promise.resolve();
-      called.push(input);
-      return Response.json({ saved: true, version: 2 });
-    })
+    vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(
+      async (input, init) => {
+        await Promise.resolve();
+        called.push(input);
+        return Response.json(
+          typeof init?.body === "string" && init.body.includes('"approve"')
+            ? { approved: true, receipt: "receipt", at: "2026-12-04T10:01:00Z" }
+            : { saved: true, version: 2 }
+        );
+      }
+    )
   );
   Object.defineProperty(navigator, "userActivation", {
     configurable: true,
     value: { hasBeenActive, isActive: false },
   });
-  holdInterview({
-    secret: "s".repeat(43),
-    kind: "own",
-    version: 1,
-    progress: underWay,
-  });
+  holdInterview({ secret: "s".repeat(43), kind: "own", version: 1, progress });
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: () => <InterviewPage session={session} />,
+    component: () => <InterviewPage session={{ ...session, progress }} />,
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([page]),
@@ -116,35 +155,56 @@ const opened = async (hasBeenActive: boolean): Promise<void> => {
       </I18nProvider>
     );
     await router.load();
+    await vi.advanceTimersByTimeAsync(1000);
   });
 };
 
 describe("opening a spoken interview again before anything was pressed", () => {
-  afterEach(() => {
-    act(() => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now });
+  });
+
+  afterEach(async () => {
+    await act(async () => {
       root?.unmount();
+      stopLoop({ keep: false });
+      await Promise.resolve();
     });
     root = undefined;
     releaseInterview();
     called.length = 0;
     document.body.replaceChildren();
     Reflect.deleteProperty(navigator, "userActivation");
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  it("waits paused, with Continue, and opens no conversation", async () => {
-    await opened(false);
-    await vi.waitFor(
-      () => {
-        if (continueButton() === undefined) {
-          throw new Error("No Continue yet");
-        }
-      },
-      { timeout: 2000, interval: 5 }
-    );
-    await act(async () => {
-      await sleep(200);
-    });
-    expect(called.filter((url) => url.includes("/voice"))).toStrictEqual([]);
+  it("waits paused, opening no conversation, until Continue opens it", async () => {
+    await opened(underWay, false);
+    expect({
+      continues: button("Continue") !== undefined,
+      opened: conversationOpened(),
+    }).toStrictEqual({ continues: true, opened: false });
+    await press("Continue");
+    expect(conversationOpened()).toBeTruthy();
+  });
+
+  it("at its end, Continue opens the conversation at once", async () => {
+    await opened(atItsEnd, false);
+    expect(conversationOpened()).toBeFalsy();
+    await press("Continue");
+    expect({
+      opened: conversationOpened(),
+      pausedAgain: button("Continue") !== undefined,
+    }).toStrictEqual({ opened: true, pausedAgain: false });
+  });
+
+  it("at its end, I’m done thanks them", async () => {
+    await opened(atItsEnd, false);
+    await press("I’m done");
+    expect({
+      thanked: document.body.textContent?.includes("Thank you, Oli.") ?? false,
+      pausedAgain: button("Continue") !== undefined,
+    }).toStrictEqual({ thanked: true, pausedAgain: false });
   });
 });
