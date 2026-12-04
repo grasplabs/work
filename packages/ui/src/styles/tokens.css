@@ -998,7 +998,7 @@
   /* The product's mark at the top of the sidebar. */
   --damsko-app-shell-mark: 20px;
   /* The least height of the page bar across the top of the page's card. */
-  --damsko-app-shell-bar: 48px;
+  --damsko-app-shell-bar: 40px;
   /* The room between the page card's sides and the page's words; the page bar's first and last ink keep it too. */
   --damsko-app-shell-page-inline: var(--damsko-space-6);
   /* The room under the last thing on a page. */

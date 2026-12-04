@@ -3,12 +3,6 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 // @vitest-environment happy-dom
-import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
-import {
-  AppShellNav,
-  AppShellNavEmpty,
-} from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
-import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -24,14 +18,11 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { useInboxGroups, useWaitingItems } from "./sidebar-inbox.tsx";
+import { useWaitingItems } from "./sidebar-inbox.tsx";
 
-// The sidebar's Inbox view against core's feed of what waits, faked as the
-// page reaches it over RPC, in the product's sidebar: All, to the inbox,
-// then what waited longest, each to
-// its place in the inbox, a quiet sentence when nothing waits; and
-// listing them marks no notification read, as only the inbox does, and
-// counts no notification already read.
+// What the sidebar's Home row counts, against core's feed of what waits,
+// faked as the page reaches it over RPC: counting marks no notification
+// read, as only the inbox does, and counts no notification already read.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -128,19 +119,7 @@ const shown = async (feed: WaitingFeed, who: Identity = identity) => {
   };
   const Frame = () => {
     const items = useWaitingItems(who);
-    const groups = useInboxGroups(items);
-    return (
-      <>
-        <output>{items?.length}</output>
-        <AppShellSidebar>
-          <AppShellNav aria-label="Inbox" groups={groups}>
-            {groups.length === 0 ? (
-              <AppShellNavEmpty>Nothing waits for you.</AppShellNavEmpty>
-            ) : null}
-          </AppShellNav>
-        </AppShellSidebar>
-      </>
-    );
+    return <output>{items?.length}</output>;
   };
   const rootRoute = createRootRoute({ component: Frame });
   const router: AnyRouter = createRouter({
@@ -157,9 +136,7 @@ const shown = async (feed: WaitingFeed, who: Identity = identity) => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <SidebarProvider>
-          <RouterProvider router={router} />
-        </SidebarProvider>
+        <RouterProvider router={router} />
       </I18nProvider>
     );
     await router.load();
@@ -167,39 +144,16 @@ const shown = async (feed: WaitingFeed, who: Identity = identity) => {
   return { markRead, listAll };
 };
 
-/** Each row's link and its name, without its second line. */
-const rows = (): { href: string; name: string }[] =>
-  [...document.querySelectorAll<HTMLAnchorElement>("nav a")].map((link) => ({
-    href: link.getAttribute("href") ?? "",
-    name: link.querySelector("span span")?.textContent ?? link.textContent,
-  }));
-
 const counted = (): string =>
   document.querySelector("output")?.textContent ?? "";
 
-describe("the sidebar's inbox", () => {
+describe("what the sidebar counts as waiting", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
-  });
-
-  it("leads to the inbox, counted, then to what has waited longest", async () => {
-    await shown(feedOf([heldWrite, question]));
-    await vi.waitFor(() => {
-      expect(counted()).toBe("2");
-    });
-    const links = rows().map(({ href }) => href);
-    // All, the inbox.
-    expect(links.slice(0, 1)).toStrictEqual(["/inbox"]);
-    // Then each item, to its place in the inbox.
-    expect(links.slice(1).toSorted()).toStrictEqual([
-      "/inbox?item=asked%3Anote-1",
-      "/inbox?item=held%3Awrite-1",
-    ]);
-    expect(document.body.textContent).toContain("Waiting longest");
   });
 
   it("marks no notification read by listing it", async () => {
@@ -226,12 +180,10 @@ describe("the sidebar's inbox", () => {
     expect(listAll).not.toHaveBeenCalled();
   });
 
-  it("says so quietly when nothing waits", async () => {
+  it("counts nothing when nothing waits", async () => {
     await shown(feedOf([]));
     await vi.waitFor(() => {
       expect(counted()).toBe("0");
     });
-    expect(rows()).toHaveLength(0);
-    expect(document.body.textContent).toContain("Nothing waits for you.");
   });
 });

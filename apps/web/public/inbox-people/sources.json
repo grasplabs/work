@@ -1,0 +1,41 @@
+{
+  "licence": "Unsplash License (https://unsplash.com/license): free to use, no permission or attribution needed. Downloaded 1 December 2026 from images.unsplash.com, cropped to the face at 192 px.",
+  "photos": {
+    "sanne.jpg": {
+      "page": "https://unsplash.com/photos/woman-in-white-crew-neck-shirt-smiling-IF9TK5Uy-KI",
+      "photographer": "Jake Nackos"
+    },
+    "lisa.jpg": {
+      "page": "https://unsplash.com/photos/woman-on-focus-photography-SJvDxw0azqw",
+      "photographer": "Christina @ wocintechchat.com M"
+    },
+    "femke.jpg": {
+      "page": "https://unsplash.com/photos/closeup-photography-of-woman-smiling-mEZ3PoFGs_k",
+      "photographer": "Michael Dam"
+    },
+    "marieke.jpg": {
+      "page": "https://unsplash.com/photos/woman-in-red-cardigan-smiling-mpDV4xaFP8c",
+      "photographer": "Clay Elliot"
+    },
+    "sophie.jpg": {
+      "page": "https://unsplash.com/photos/a-woman-with-long-blonde-hair-wearing-a-black-shirt-VzusBjHlKM8",
+      "photographer": "Giorgio Trovato"
+    },
+    "eva.jpg": {
+      "page": "https://unsplash.com/photos/a-smiling-woman-in-a-white-shirt-and-black-outfit-8Cbk_IGBoQU",
+      "photographer": "Joecalih"
+    },
+    "thomas.jpg": {
+      "page": "https://unsplash.com/photos/smiling-man-with-glasses-and-beard-portrait-DItYlc26zVI",
+      "photographer": "Christian Buehner"
+    },
+    "daan.jpg": {
+      "page": "https://unsplash.com/photos/man-wearing-henley-top-portrait-7YVZYZeITc8",
+      "photographer": "Jurica Koletić"
+    },
+    "joost.jpg": {
+      "page": "https://unsplash.com/photos/man-wearing-white-v-neck-shirt-iFgRcqHznqg",
+      "photographer": "Joseph Gonzalez"
+    }
+  }
+}

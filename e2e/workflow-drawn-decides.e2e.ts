@@ -100,7 +100,7 @@ const drawnAndPublished = async (
     .getByRole("region", { name: "Here's what Grasp will make" })
     .getByRole("button", { name: "Build it" })
     .click(agentTurn);
-  await expect(page).toHaveURL(/\/workflows\/[^/?]+\?view=flow$/u, agentTurn);
+  await expect(page).toHaveURL(/\/workflows\/[^/?]+$/u, agentTurn);
   await expect(
     page.getByRole("heading", { level: 1, name: planned, exact: true })
   ).toBeAttached(pageRead);
@@ -258,12 +258,9 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   const url = (await copied("Copy the URL").textContent()) ?? "";
   await adding.getByRole("button", { name: "Done" }).click();
 
-  // The builder starts the workflow on its invoices, from What starts it
-  // in the Workshop on its page: its Settings' Triggers.
-  await page.goto(`/workflows/${workflow}`);
-  await page
-    .getByRole("button", { name: "Open What starts it" })
-    .click(pageRead);
+  // The builder starts the workflow on its invoices, from its Settings'
+  // Triggers.
+  await page.goto(`/workflows/${workflow}?view=settings&section=triggers`);
   await page.getByRole("button", { name: "Add a trigger" }).click();
   const adder = page.getByRole("dialog", { name: "Add a trigger" });
   await adder.getByRole("combobox", { name: "What starts it" }).click();

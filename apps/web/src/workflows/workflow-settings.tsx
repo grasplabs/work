@@ -1,5 +1,8 @@
 import type { Identity } from "@grasp-os/shared/rpc";
-import { workflowTitleMaxLength } from "@grasp-os/shared/workflow-resources";
+import {
+  workflowLabel,
+  workflowTitleMaxLength,
+} from "@grasp-os/shared/workflow-resources";
 import type {
   SteeredWrite,
   WorkflowDraft,
@@ -53,6 +56,7 @@ import { SectionCard } from "./section-card.tsx";
 import { workflowSettingsSections } from "./settings-sections.ts";
 import type { WorkflowSettingsSection } from "./settings-sections.ts";
 import { VersionSource } from "./version-source.tsx";
+import { PauseControl } from "./workflow-status.tsx";
 import { WorkflowTriggers } from "./workflow-triggers.tsx";
 
 // Everything about a workflow besides its Flow and its runs, in one place,
@@ -65,36 +69,37 @@ import { WorkflowTriggers } from "./workflow-triggers.tsx";
 // versions, as an App's History has them (drafts/draft-history.tsx). Each
 // section is an address of its own (`?section=`).
 
-const sectionLabels: Record<WorkflowSettingsSection, MessageDescriptor> = {
-  general: msg({
-    message: "General",
-    context: "a workflow's settings section",
-  }),
-  sharing: msg({
-    message: "Sharing",
-    context: "a workflow's settings section",
-  }),
-  triggers: msg({
-    message: "Triggers",
-    context: "a workflow's settings section",
-  }),
-  files: msg({
-    message: "Files and apps",
-    context: "a workflow's settings section",
-  }),
-  parameters: msg({
-    message: "Parameters",
-    context: "a workflow's settings section",
-  }),
-  definition: msg({
-    message: "Definition",
-    context: "a workflow's settings section",
-  }),
-  history: msg({
-    message: "History",
-    context: "a workflow's settings section",
-  }),
-};
+export const sectionLabels: Record<WorkflowSettingsSection, MessageDescriptor> =
+  {
+    general: msg({
+      message: "General",
+      context: "a workflow's settings section",
+    }),
+    sharing: msg({
+      message: "Sharing",
+      context: "a workflow's settings section",
+    }),
+    triggers: msg({
+      message: "Triggers",
+      context: "a workflow's settings section",
+    }),
+    files: msg({
+      message: "Files and apps",
+      context: "a workflow's settings section",
+    }),
+    parameters: msg({
+      message: "Parameters",
+      context: "a workflow's settings section",
+    }),
+    definition: msg({
+      message: "Definition",
+      context: "a workflow's settings section",
+    }),
+    history: msg({
+      message: "History",
+      context: "a workflow's settings section",
+    }),
+  };
 
 // How wide a section's column grows, as an App's settings have it
 // (apps/app-settings.tsx): Damsko has no token for a settings page's
@@ -294,6 +299,11 @@ interface WorkflowRead {
   identity: Pick<Identity, "userId" | "role">;
   /** Whether the reader is one of the organization's admins, who approve its bindings. */
   admin: boolean;
+  /** Whether it is paused, and what a pause or resume left: its builders pause it here. */
+  pause?: {
+    paused: boolean;
+    onChange: (changed: WorkflowResource) => void;
+  };
 }
 
 /** The business process it serves: its builders pick it, anyone else reads it. */
@@ -345,6 +355,7 @@ const General = ({
   askable,
   names,
   admin,
+  pause,
 }: WorkflowRead) => {
   const { t } = useLingui();
   const builder = resource.role === "builder";
@@ -352,13 +363,41 @@ const General = ({
   const { name } = resource;
   return (
     <>
-      <SectionCard flush title={t`About`}>
+      <SectionCard
+        flush
+        title={t({ message: "About", context: "a workflow's settings card" })}
+      >
         <FieldGroup>
           {builder ? <TitleRow name={name} resource={resource} /> : null}
           <ProcessRow builder={builder} resource={resource} />
           <FactRow label={t`Owner`}>
             <OwnedBy names={names} owner={resource.owner} />
           </FactRow>
+          {pause === undefined ||
+          (resource.currentVersion === null && !pause.paused) ? null : (
+            <FactRow
+              info={t`A paused workflow starts no new runs until it is resumed.`}
+              label={t({ message: "Status", context: "a workflow's" })}
+            >
+              <Badge dot variant={pause.paused ? "warning" : "success"}>
+                {pause.paused
+                  ? t({
+                      message: "Paused",
+                      context: "a workflow someone paused",
+                    })
+                  : t({ message: "Active", context: "a workflow that runs" })}
+              </Badge>
+              <PauseControl
+                live={resource.currentVersion}
+                name={workflowLabel(resource)}
+                onChange={(changed) => {
+                  pause.onChange(changed);
+                }}
+                paused={pause.paused}
+                workflow={resource.id}
+              />
+            </FactRow>
+          )}
           {savedAt === null ? null : (
             <FactRow label={t`Draft`}>
               <SavedAgo at={savedAt} />
@@ -524,18 +563,21 @@ export const WorkflowSettings = ({
     asked === undefined || !sections.includes(asked) ? "general" : asked;
   return (
     <div {...stylex.props(styles.settings)}>
-      <TabsNav aria-label={t`Settings sections`} variant="line">
-        {sections.map((each) => (
-          <SectionLink
-            current={each === section}
-            key={each}
-            section={each}
-            workflow={read.resource.id}
-          >
-            {i18n._(sectionLabels[each])}
-          </SectionLink>
-        ))}
-      </TabsNav>
+      {/* Its builders find the sections in the sidebar (workflow-section.tsx). */}
+      {read.draft === undefined ? (
+        <TabsNav aria-label={t`Settings sections`} variant="line">
+          {sections.map((each) => (
+            <SectionLink
+              current={each === section}
+              key={each}
+              section={each}
+              workflow={read.resource.id}
+            >
+              {i18n._(sectionLabels[each])}
+            </SectionLink>
+          ))}
+        </TabsNav>
+      ) : null}
       <div {...stylex.props(styles.scroll)}>
         <div {...stylex.props(styles.column)}>
           <SectionBody read={read} section={section} />

@@ -54,7 +54,7 @@ export const InboxPending = () => {
   return (
     <div {...stylex.props(inboxStyles.page)}>
       <div {...stylex.props(inboxStyles.column)}>
-        <SiteHeader crumbs={[{ label: t`Inbox` }]} />
+        <SiteHeader crumbs={[{ label: t`Home` }]} />
         <div {...stylex.props(inboxStyles.list)}>
           <ItemGroup aria-label={t`What waits on you`}>
             {Array.from({ length: rows }, (_, index) => (
