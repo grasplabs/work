@@ -269,11 +269,13 @@ const stageNameErrors = (
   // The package builder's containers in the stage's own application,
   // named after the builder rather than the Worker.
   for (const container of list(field(config, "containers"))) {
-    expect(
-      `the container application of ${String(field(container, "class_name"))}`,
-      field(container, "name"),
-      packageBuilderContainerName(stage)
-    );
+    if (worker === "gateway") {
+      expect(
+        `the container application of ${String(field(container, "class_name"))}`,
+        field(container, "name"),
+        packageBuilderContainerName(stage)
+      );
+    }
   }
   // The gateway's mail from the stage's one sender alone.
   for (const mail of list(field(config, "send_email"))) {

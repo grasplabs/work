@@ -1,4 +1,3 @@
-import type { InventoryErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 /**
  * A client's private resources in its hosting destination (spec 37.2, 39):
  * which destination it's placed in, and one inventory row per
@@ -16,6 +15,7 @@ import type { InventoryErrorCode } from "@grasp-os/shared/deployer/stop-codes";
  * (src/deploy/), which doesn't read it yet: the real-account qualification
  * comes first.
  */
+import type { InventoryErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 import { packageBuilderService } from "@grasp-os/shared/gateway";
 import type { GatewayConnectProps } from "@grasp-os/shared/gateway";
 import {
