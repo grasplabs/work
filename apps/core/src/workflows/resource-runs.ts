@@ -85,7 +85,8 @@ import {
 } from "./resource-reads.ts";
 import { detailsRemoved, removedText } from "./retention.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
-import { compensationFailedError } from "./runs.ts";
+import { outsideTakenSql } from "./run-evidence.ts";
+import { compensationFailedError, unended } from "./runs.ts";
 import type { EngineStatus } from "./runs.ts";
 import {
   attemptHostMethods,
@@ -171,9 +172,6 @@ import { snapshotOf } from "./state-snapshots.ts";
 //   host's, `loadedRun`, one request per call). A `maxActiveMs` isn't
 //   lowered (generate.ts).
 
-/** The statuses of a run that hasn't ended. */
-export const unended: WorkflowRunStatus[] = ["starting", "running", "paused"];
-
 /** Where the engine says a run is, as its row has it. */
 const projected: Record<InstanceStatus["status"], WorkflowRunStatus> = {
   queued: "running",
@@ -209,6 +207,19 @@ export interface RunAdmission {
    * it sits there (quotas.ts, `admitInLineage`). None for the root of its own.
    */
   lineage?: { rootRunId: string; depth: number };
+  /**
+   * Whether what started it may hold what came from outside the company
+   * (an App that may: run-evidence.ts `markOutsideData`): then it is
+   * marked so as it is admitted.
+   */
+  outsideData?: boolean;
+  /**
+   * The kept state it starts from, with the runs that set it
+   * (`runStateWriters`): it is admitted marked when any of them took in
+   * what came from outside the company (run-evidence.ts
+   * `outsideTakenSql`), read in its own insert.
+   */
+  state?: { writers: readonly string[] } | null;
 }
 
 /**
@@ -221,6 +232,22 @@ const accountOfAdmitted = (run: RunAdmission): SQL =>
   run.lineage === undefined
     ? sql`NULL`
     : triggeredAccountOf(run.lineage.rootRunId, run.workflowId);
+
+/**
+ * When a start's run took in what came from outside the company, as SQL:
+ * as it is admitted, when what started it may hold such or a run whose
+ * kept state it starts from took such in (each such run marked so in
+ * turn); otherwise not yet.
+ */
+const outsideDataOfAdmitted = (run: RunAdmission): SQL => {
+  if (run.outsideData === true) {
+    return sql`${run.createdAt}`;
+  }
+  const writers = run.state?.writers ?? [];
+  return writers.length === 0
+    ? sql`NULL`
+    : sql`CASE WHEN ${outsideTakenSql(sql`SELECT value FROM json_each(${JSON.stringify(writers)})`)} THEN ${run.createdAt} END`;
+};
 
 /**
  * The statement that admits a start's run, for the receipt's own batch:
@@ -261,6 +288,9 @@ export const runAdmitted = (db: DrizzleD1Database, run: RunAdmission) =>
         ),
         failedTask: sql<null>`NULL`.as("failed_task"),
         capturedAt: sql<null>`NULL`.as("captured"),
+        outsideDataAt: sql<number | null>`${outsideDataOfAdmitted(run)}`.as(
+          "outside_data"
+        ),
       })
       .from(sql`(SELECT 1)`)
       .where(

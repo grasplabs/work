@@ -21,14 +21,17 @@ import type { ResourceContext } from "./function-host.ts";
 /**
  * Where what an invocation read through its resources comes from: each
  * connection it read from with the resources (messages, files) that
- * connection's connector named. It goes back to the caller with the
- * answer.
+ * connection's connector named; and each connection whose data the Brain
+ * kept that its Brain reads handed it (`recalled`: brain-next-origins.ts
+ * `connectionOfSource`), `null` for such data kept under a key that names
+ * none. It goes back to the caller with the answer.
  */
 export interface InvocationProvenance {
   readonly connections: readonly {
     readonly connectionId: string;
     readonly resources: readonly string[];
   }[];
+  readonly recalled: readonly (string | null)[];
   /**
    * Some connection resources read were left out: past
    * `provenanceMaxResources`, only the connection is named.
@@ -49,11 +52,14 @@ export interface InvocationSources {
   readonly snapshot: () => InvocationProvenance;
   /** Notes that data of connection `id`, from `resources`, reached it. */
   readonly noteConnection: (id: string, resources: readonly string[]) => void;
+  /** Notes that what the Brain kept of connection `id` reached it (`recalled`). */
+  readonly noteRecalled: (id: string | null) => void;
 }
 
 /** A new invocation's sources: nothing read yet. */
 export const invocationSources = (): InvocationSources => {
   const connections = new Map<string, Set<string>>();
+  const recalled = new Set<string | null>();
   let resourceCount = 0;
   let truncated = false;
   return {
@@ -64,8 +70,17 @@ export const invocationSources = (): InvocationSources => {
           connectionId,
           resources: [...resources].toSorted(),
         })),
+      recalled: [
+        ...[...recalled]
+          .filter((id): id is string => id !== null)
+          .toSorted((one, other) => one.localeCompare(other)),
+        ...(recalled.has(null) ? [null] : []),
+      ],
       truncated,
     }),
+    noteRecalled: (id) => {
+      recalled.add(id);
+    },
     noteConnection: (id, resources) => {
       const known = connections.get(id) ?? new Set<string>();
       connections.set(id, known);
