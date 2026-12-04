@@ -2630,23 +2630,6 @@ export interface UnknownOutcomesApi {
 }
 
 /**
- * Connect's own event types, each with the connector's read action whose
- * data it carries. Kept only for the web's trigger picker, until it lists
- * a connection's events (`ConnectApi.connectionEvents`): GRA-2400 removes
- * it. Nothing else reads it: a trigger keeps its event's action as it is
- * created.
- */
-export const connectorEventActions = {
-  "m365.mail.received": "users.messages.list",
-  "m365.file.created": "drives.items.children.list",
-  "google.mail.received": "gmail.users.messages.list",
-  "google.file.created": "drive.files.list",
-} as const satisfies Record<string, string>;
-
-/** One of connect's own event types. */
-export type ConnectorEventType = keyof typeof connectorEventActions;
-
-/**
  * An event a connection reports (`ConnectApi.connectionEvents`): its type,
  * one of connect's own (`m365.mail.received`) or one its connector
  * declares (`<connector>/<event>`); what it says happened, in English, as

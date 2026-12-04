@@ -316,17 +316,15 @@ export const isPlatformCode = (code: unknown): code is string => {
 };
 
 /**
- * `jsonOf`'s reading, to `maxDepth`: self-contained, naming nothing from
- * outside it but the language's own globals, so the host loads this very
- * function into an App's isolate to read what App code answers there
- * (app-functions.ts), and the two never drift.
+ * `jsonOf`'s reading, to `maxDepth`. The call runtime that core adds to an
+ * App's isolate is built with it (the runtime's call-runtime.ts), so the
+ * isolate reads what App code answers as the host reads it.
  */
-// oxlint-disable-next-line func-style -- a declaration keeps its own name for its source
-export function readJsonValue(
+export const readJsonValue = (
   value: unknown,
   depth: number,
   maxDepth: number
-): Json | undefined {
+): Json | undefined => {
   if (depth > maxDepth) {
     return undefined;
   }
@@ -370,7 +368,7 @@ export function readJsonValue(
     Object.defineProperty(copy, key, { enumerable: true, value: item });
   }
   return copy;
-}
+};
 
 /**
  * A JSON copy of `value` (null, strings, booleans, finite numbers, dense

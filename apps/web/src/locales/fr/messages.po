@@ -2000,6 +2000,10 @@ msgstr "Une connexion seulement"
 msgid "A connection refused to say what changed"
 msgstr "Une connexion a refusé de dire ce qui a changé"
 
+#: src/activity/audit-words.ts
+msgid "A connection sent only part of what changed, so some changes may have been missed"
+msgstr "Une connexion n’a envoyé qu’une partie des changements, certains ont donc pu être manqués"
+
 #: src/connections/connection-list.tsx
 msgid "A connection that works has taken its place, so this one can be disconnected now."
 msgstr "Une connexion qui fonctionne a pris sa place : celle-ci peut donc être déconnectée maintenant."
@@ -2084,14 +2088,6 @@ msgstr "Un appel de modèle a été refusé"
 #: src/inbox/items.ts
 msgid "A new advisory affects the packages of {name}"
 msgstr "Un nouvel avis de sécurité concerne les paquets de {name}"
-
-#: src/workflows/trigger-description.ts
-msgid "A new file in Google Drive"
-msgstr "Un nouveau fichier dans Google Drive"
-
-#: src/workflows/trigger-description.ts
-msgid "A new file in Microsoft 365"
-msgstr "Un nouveau fichier dans Microsoft 365"
 
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
@@ -4857,6 +4853,10 @@ msgstr "Choisir une app"
 msgid "Choose an app again"
 msgstr "Choisir à nouveau une app"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Choose an event."
+msgstr "Choisissez un événement."
+
 #: src/error-words.ts
 msgid "Choose an image of at most 4096 by 4096 pixels."
 msgstr "Choisissez une image de 4096 × 4096 pixels au plus."
@@ -5408,8 +5408,8 @@ msgid "Connection trigger"
 msgstr "Déclencheur de connexion"
 
 #: src/activity/pending.tsx
-msgid "Connection trigger for {workflow}"
-msgstr "Déclencheur de connexion de {workflow}"
+msgid "Connection trigger for {workflow} ({event})"
+msgstr "Déclencheur de connexion de {workflow} ({event})"
 
 #: src/brain/brain.ts
 #: src/projects/project-view.tsx
@@ -8662,6 +8662,14 @@ msgstr "Grasp n’a pas pu joindre ce chat pendant un moment, la réponse s’es
 msgid "Grasp couldn’t read the list of accounts deleted in your directory, so nobody was suspended for them. Grasp tries again at the next daily read."
 msgstr "Grasp n’a pas pu lire la liste des comptes supprimés dans votre annuaire, personne n’a donc été suspendu pour eux. Grasp réessaie lors de la prochaine lecture quotidienne."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Grasp couldn't read this connection's events just now."
+msgstr "Grasp n’a pas pu lire les événements de cette connexion pour le moment."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Grasp couldn't read your connections just now. Close this and try again in a moment."
+msgstr "Grasp n’a pas pu lire vos connexions pour le moment. Fermez cette fenêtre et réessayez dans un instant."
+
 #: src/error-words.ts
 msgid "Grasp couldn't record this change just now, so nothing changed. Try again in a moment."
 msgstr "Grasp n’a pas pu enregistrer cette modification pour le moment, rien n’a donc changé. Réessayez dans un instant."
@@ -9387,6 +9395,14 @@ msgstr "Icône"
 #: src/people/people-apart.ts
 msgid "ID …{end}"
 msgstr "ID …{end}"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the mailbox or drive (optional)"
+msgstr "ID de la boîte aux lettres ou de l’espace de stockage (facultatif)"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the place where it happens"
+msgstr "ID de l’endroit où cela se produit"
 
 #: src/make/make-ideas.tsx
 msgid "Ideas to start from"
@@ -10507,6 +10523,10 @@ msgstr "Continuer plus tard"
 msgid "Leave full screen"
 msgstr "Quitter le plein écran"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean."
+msgstr "Laissez vide pour la boîte aux lettres ou l’espace de stockage du compte lui-même. Sinon, saisissez l’ID de celui que vous voulez."
+
 #: src/agents/agent-templates.ts
 msgid "Leave newsletters and automatic mail out of the list."
 msgstr "Laisse les newsletters et les courriels automatiques hors de la liste."
@@ -10893,6 +10913,7 @@ msgstr "Chargement de la valeur"
 #: src/frame/ui-words.tsx
 #: src/settings/erasures.tsx
 #: src/settings/section.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Loading…"
 msgstr "Chargement…"
 
@@ -11039,10 +11060,6 @@ msgstr "Les courriels qui demandent quelque chose."
 #: src/inbox/items.ts
 msgid "Mailbox"
 msgstr "Boîte aux lettres"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Mailbox or drive, if not the account's own"
-msgstr "Boîte aux lettres ou espace de stockage, si ce n’est pas celui du compte"
 
 #: src/frame/app-sidebar.tsx
 #: src/frame/ui-words.tsx
@@ -11749,14 +11766,6 @@ msgstr "Nouveau champ"
 #: src/settings/ai-providers.tsx
 msgid "New key"
 msgstr "Nouvelle clé"
-
-#: src/workflows/trigger-description.ts
-msgid "New mail in Google"
-msgstr "Nouveau courriel dans Google"
-
-#: src/workflows/trigger-description.ts
-msgid "New mail in Microsoft 365"
-msgstr "Nouveau courriel dans Microsoft 365"
 
 #: src/agents/agent-templates.ts
 msgid "New mail since the last run."
@@ -12644,6 +12653,10 @@ msgstr "Non invités : {notInvited}. {sent, plural, one {L’autre invitation es
 #: src/brain/brain-source-contents.tsx
 msgid "Not listed"
 msgstr "Non indiqués"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Not listening"
+msgstr "N’écoute pas"
 
 #: src/drafts/share-with-team.tsx
 msgid "Not live"
@@ -19745,6 +19758,10 @@ msgstr "Ce paquet de code est trop volumineux pour Grasp."
 msgid "This connection attempt can't be finished. Try connecting again."
 msgstr "Cette tentative de connexion ne peut pas aboutir. Réessayez de vous connecter."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "This connection has no events that can start a workflow. Choose another connection."
+msgstr "Cette connexion n’a aucun événement qui puisse lancer un workflow. Choisissez une autre connexion."
+
 #: src/error-words.ts
 msgid "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening."
 msgstr "Cette connexion est en pause pour un moment, rien n’a donc été envoyé. Réessayez plus tard, ou reconnectez-la si cela continue."
@@ -19764,6 +19781,10 @@ msgstr "Cette connexion n’existe plus, ou ne peut pas être utilisée ici."
 #: src/error-words.ts
 msgid "This connection no longer exists. Reload the page."
 msgstr "Cette connexion n’existe plus. Rechargez la page."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one."
+msgstr "Cette connexion ne signale plus cet événement comme lorsque le déclencheur a été ajouté, le déclencheur n’y réagit donc plus. Si la connexion propose encore l’événement, ajoutez de nouveau le déclencheur. Supprimez ensuite celui-ci."
 
 #: src/error-words.ts
 msgid "This connection now uses a different account than when this was asked, so nothing was done. Ask for it again."
@@ -19870,6 +19891,10 @@ msgstr "Cette version antérieure n’est plus disponible."
 #: src/sign-in-errors.ts
 msgid "This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin."
 msgstr "Cette adresse e-mail appartient déjà à un compte qui se connecte d’une autre façon. Connectez-vous de cette façon, ou demandez à un administrateur."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "This event happens in one place, such as a shared drive or a pipeline. Enter its ID."
+msgstr "Cet événement se produit à un seul endroit, comme un espace de stockage partagé ou un pipeline. Saisissez son ID."
 
 #: src/error-words.ts
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
@@ -20544,9 +20569,17 @@ msgstr "Ce workflow contient des erreurs. Demandez à Grasp dans le chat de les 
 msgid "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "Ce workflow doit être republié après une mise à jour de Grasp. Une personne qui le crée peut le faire."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger."
+msgstr "Ce workflow n’a pas encore été publié, donc rien ne peut le lancer. Publiez-le, puis ajoutez le déclencheur."
+
 #: src/error-words.ts
 msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
 msgstr "Ce workflow est en pause : il ne démarre donc pas de nouvelles exécutions. Une personne qui le crée peut le reprendre."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows."
+msgstr "Ce workflow a été supprimé ou n’est plus partagé avec vous, vous ne pouvez donc pas y ajouter de déclencheur. Fermez cette fenêtre et revenez à vos workflows."
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's thinking, over"
@@ -20895,6 +20928,7 @@ msgstr "Essayer"
 #: src/onboarding/document-shelf.tsx
 #: src/routes/interview.tsx
 #: src/settings/sign-in-settings.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Try again"
 msgstr "Réessayer"
 
@@ -23110,6 +23144,10 @@ msgstr "Vous pouvez tout modifier ou supprimer jusqu’à 7 jours après l’ent
 msgid "You can choose places only on a connection shared with the company."
 msgstr "Vous ne pouvez choisir des emplacements que sur une connexion partagée avec l’entreprise."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows."
+msgstr "Vous n’êtes plus concepteur de ce workflow, vous ne pouvez donc pas y ajouter de déclencheur. Demandez à son propriétaire de le partager avec vous en tant que concepteur, ou demandez à un administrateur si vous ne pouvez plus concevoir aucun workflow."
+
 #: src/brain/memories-page.tsx
 msgid "You can no longer read this memory."
 msgstr "Vous ne pouvez plus lire ce souvenir."
@@ -23162,6 +23200,10 @@ msgstr "Vous ne pouvez pas lire cette version."
 msgid "You can't remove yourself or end your own sessions here. Ask another admin, or sign out."
 msgstr "Vous ne pouvez pas vous retirer vous-même ni mettre fin à vos propres sessions ici. Demandez à un autre administrateur, ou déconnectez-vous."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection."
+msgstr "Vous ne pouvez plus utiliser cette connexion : elle a été déconnectée, ou elle appartient à quelqu’un d’autre. Choisissez une autre connexion."
+
 #: src/frame/ui-words.tsx
 msgid "You cannot open this"
 msgstr "Vous ne pouvez pas ouvrir ceci"
@@ -23201,6 +23243,10 @@ msgstr "Vous avez accès à d’autres parties de ce service, pas à celle-ci, r
 #: src/projects/project-chats.tsx
 msgid "You have no chats to add."
 msgstr "Vous n’avez aucun chat à ajouter."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
+msgstr "Vous n’avez encore aucun compte connecté capable de lancer un workflow. Connectez-en un dans Connecteurs, puis revenez ici."
 
 #: src/workflows/item-test.tsx
 msgid "You have no recent runs whose input is still kept, so there was nothing to test on."
