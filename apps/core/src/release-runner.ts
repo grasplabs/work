@@ -34,16 +34,15 @@ import {
 } from "@grasp-os/shared/stores";
 import { waitUntil } from "cloudflare:workers";
 import type { RpcTarget } from "cloudflare:workers";
-import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { callTimeoutMs } from "./app-call-timeout.ts";
+import { requireNotRevokedIn, revokedRead } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { buildCachePrefix, inOrder, throughCache } from "./build-cache.ts";
 import type { CallTree, RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores.ts";
-import { sdkReleaseManifests } from "./db/core/schema.ts";
 import { IsolateLostError } from "./function-host.ts";
 import type { HostedApp, Runner } from "./function-host.ts";
 import { hostJsonModule, hostJsonSource } from "./host-json.ts";
@@ -975,20 +974,5 @@ export const requireNotRevoked = async (
   app: AppId,
   version: number
 ): Promise<void> => {
-  const row = await drizzle(env.DB)
-    .select({ revokedAt: sdkReleaseManifests.revokedAt })
-    .from(sdkReleaseManifests)
-    .where(
-      and(
-        eq(sdkReleaseManifests.appId, app),
-        eq(sdkReleaseManifests.version, version)
-      )
-    )
-    .get();
-  if (row === undefined) {
-    throw versionErrors.create("version.not_sealed");
-  }
-  if (row.revokedAt !== null) {
-    throw versionErrors.create("version.revoked");
-  }
+  requireNotRevokedIn(await revokedRead(drizzle(env.DB), app, version));
 };

@@ -318,45 +318,55 @@ export const latestApproval = async (
 };
 
 /**
- * Whether graph `graphHash` is in force for anyone now (`inForce`): what
- * serving or loading a build that bundles it requires. A graph is its
- * packages' exact bytes, so malware revokes every row of it at once
+ * The graphs among `graphs` (their hashes, or SQL that selects them) in
+ * force for anyone now (`inForce`), as a statement for the caller's batch:
+ * what serving or loading a build that bundles them requires. A graph is
+ * its packages' exact bytes, so malware revokes every row of it at once
  * (rescan.ts), for every App.
  */
-export const graphApproved = async (
-  env: Env,
-  graphHash: string
-): Promise<boolean> => {
-  const row = await drizzle(env.DB)
-    .select({ id: dependencyRequests.id })
+export const graphsInForceRead = (
+  db: DrizzleD1Database,
+  graphs: readonly string[] | SQL
+) =>
+  db
+    .selectDistinct({ graphHash: dependencyRequests.graphHash })
     .from(dependencyRequests)
     .where(
       and(
-        eq(dependencyRequests.graphHash, graphHash),
+        inArray(dependencyRequests.graphHash, graphs),
         inArray(dependencyRequests.status, [...inForce])
       )
-    )
-    .limit(1)
-    .get();
-  return row !== undefined;
-};
+    );
 
 /**
  * Whether any of `graphs`, the approved package graphs a build bundles
- * (@grasp-os/compiler's `graphsOfModules`), is no longer in force
- * (`graphApproved`): revoked as malware since (rescan.ts). Nothing of
- * such a build is served, loaded or handed to a frame: checked at every
- * use, never only when the revocation is told.
+ * (@grasp-os/compiler's `graphsOfModules`), is not among `inForceNow`,
+ * what `graphsInForceRead` read: revoked as malware since (rescan.ts).
+ */
+export const revokedAmong = (
+  graphs: Iterable<string>,
+  inForceNow: readonly { graphHash: string }[]
+): boolean => {
+  const held = new Set(inForceNow.map(({ graphHash }) => graphHash));
+  return [...graphs].some((graph) => !held.has(graph));
+};
+
+/**
+ * Whether any of `graphs`, the approved package graphs a build bundles,
+ * is no longer in force (`revokedAmong`), read now. Nothing of such a
+ * build is served, loaded or handed to a frame: checked at every use,
+ * never only when the revocation is told.
  */
 export const bundlesRevoked = async (
   env: Env,
   graphs: Iterable<string>
 ): Promise<boolean> => {
-  for (const graph of graphs) {
-    // oxlint-disable-next-line no-await-in-loop -- one graph a build, at most
-    if (!(await graphApproved(env, graph))) {
-      return true;
-    }
-  }
-  return false;
+  const bundled = [...graphs];
+  return (
+    bundled.length > 0 &&
+    revokedAmong(
+      bundled,
+      await graphsInForceRead(drizzle(env.DB), bundled).all()
+    )
+  );
 };

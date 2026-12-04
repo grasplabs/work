@@ -17,6 +17,7 @@ import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { functionRoles } from "./app-access.ts";
+import type { FunctionRoles } from "./app-access.ts";
 import { appFollowUrl, appToldSchema } from "./app-followers.ts";
 import type { AppTold } from "./app-followers.ts";
 import {
@@ -26,10 +27,18 @@ import {
   refusalOf,
 } from "./app-functions.ts";
 import type { EvaluatedQuery } from "./app-functions.ts";
+import { usableApp } from "./apps.ts";
+import { admittedFrom, readCall } from "./call-admission.ts";
+import type { CallRows } from "./call-admission.ts";
 import { callDraftOn } from "./draft-runs.ts";
 import { appHost, inJurisdiction } from "./durable-objects.ts";
-import { delivering, leaseKey } from "./page-delivery.ts";
-import type { PageLease } from "./page-delivery.ts";
+import {
+  deliveryAt,
+  leaseKey,
+  requireDelivery,
+  standingFrom,
+} from "./page-delivery.ts";
+import type { LeasedBuild, PageLease, Refused } from "./page-delivery.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { storeToldSchema, storeWatchUrl } from "./store-watches.ts";
 import { Subscription } from "./subscription.ts";
@@ -67,9 +76,13 @@ import { followObject } from "./upstream.ts";
 // - A snapshot reaches someone who lost access: every read runs as the
 //   person behind the connection's session now (`check`), through the
 //   App's role check and the release's own authorization, inside the
-//   build's trust check (`delivering`), and every push of data is made
+//   build's trust check (`evaluatePage`), and every push of data is made
 //   only after the connection's access check (the person's role and the
-//   build's trust, read again). A refusal of either is pushed as the
+//   build's trust, read again, uncached once a read is done). A page's
+//   look at its access is what a call of the App is admitted on, read in
+//   one round trip (call-admission.ts); a read is admitted on the look the
+//   gate took for it, or reads its own, never on a look the gate kept
+//   from before, which decides pushes only. A refusal of either is pushed as the
 //   subscription's last result, which carries no data and makes the
 //   page drop what it holds, and the subscription ends: its readers are
 //   let go of before anything is awaited, so nothing that waited to be
@@ -218,19 +231,21 @@ interface Shown {
 }
 
 /**
- * The roles `by` reads App `app`'s tables with (`functionRoles`), and
- * the teams a table's row rules read, as a key: what decides which
- * records a read sees, so a result read under one is never pushed under
- * another.
+ * The roles someone reads an App's tables with (`functionRoles`), and the
+ * teams a table's row rules read, as a key: what decides which records a
+ * read sees, so a result read under one is never pushed under another.
  */
+const rolesKey = ({ appMember, appBuilder, teams }: FunctionRoles): string =>
+  canonicalJson({ appMember, appBuilder, teams: teams.toSorted() });
+
+/** `rolesKey` of what `by` reads App `app`'s tables with, read now. */
 const rolesOf = async (
   env: Env,
   by: Identity,
   app: AppId
 ): Promise<string | undefined> => {
   try {
-    const { appMember, appBuilder, teams } = await functionRoles(env, by, app);
-    return canonicalJson({ appMember, appBuilder, teams: teams.toSorted() });
+    return rolesKey(await functionRoles(env, by, app));
   } catch (error) {
     // No answer (the database away for a moment): thrown, so the gate
     // refuses as one to try again, never as though the role were gone.
@@ -390,15 +405,18 @@ export const appFollowWaitMs = 15_000;
 const maxQueuedAppTellings = 16 * 1024;
 
 /**
- * What the connection's access check says, before each push of data: open,
- * no role in the App (for a draft's, none that builds it), or the build
- * refused (`revoked`, `unreviewed`).
+ * What the connection's look at someone's access to an App says, before
+ * each push of data: open, no role in the App (for a draft's, none that
+ * builds it), or the build refused (`revoked`, `unreviewed`); the roles
+ * they read its tables with (`rolesKey`), none once they have none; and,
+ * for a page's release, what the look read (`rows`, call-admission.ts),
+ * which a read the look lets in is admitted on.
  */
-export type AccessCheck<By = Identity> = (
-  by: By,
-  app: AppId,
-  build: PageLease | undefined
-) => Promise<"open" | "role" | "revoked" | "unreviewed">;
+export interface Access {
+  readonly access: "open" | "role" | "revoked" | "unreviewed";
+  readonly roles: string | undefined;
+  readonly rows?: CallRows;
+}
 
 /** Whoever a connection's live queries are read for, by `userId`. */
 export interface Reader {
@@ -409,6 +427,11 @@ export interface Reader {
 export interface LiveRead {
   readonly result: Result;
   readonly reads: EvaluatedQuery["reads"];
+  /**
+   * The person's access looked at again, uncached, once the read was
+   * done: what the gate decides its push on, read in place of its own.
+   */
+  readonly after?: Access;
 }
 
 /**
@@ -422,13 +445,12 @@ export interface LiveReads<By extends Reader> {
    * keyed by.
    */
   check: () => Promise<By>;
-  /** The access check before each push of data. */
-  access: AccessCheck<By>;
   /**
-   * The roles `by` reads App `app`'s tables with, as a key: a result read
-   * under one is never pushed under another. None once they have none.
+   * The look at `by`'s access to App `app` before each push of data, in
+   * one round trip: a failure nobody expected (the database away for a
+   * moment) is thrown, never answered as a lost role.
    */
-  roles: (by: By, app: AppId) => Promise<string | undefined>;
+  access: (by: By, app: AppId, build: PageLease | undefined) => Promise<Access>;
   /**
    * Whether a read a write caused may run now, within `by`'s budget of
    * live reads.
@@ -453,6 +475,8 @@ export interface LiveReads<By extends Reader> {
    * `deadline`; a throw is a refusal that ends the subscription.
    * `refusalsKept` holds the refused uses the subscription kept already,
    * each kept once a subscription (app-functions.ts, `refusalsKept`).
+   * `looked` is the gate's look that let it in, when the gate read it for
+   * this read rather than finding it kept.
    */
   evaluate: (
     by: By,
@@ -460,14 +484,97 @@ export interface LiveReads<By extends Reader> {
     build: PageLease | undefined,
     request: string,
     deadline: number,
-    refusalsKept: Set<string>
+    refusalsKept: Set<string>,
+    looked: Access | undefined
   ) => Promise<LiveRead>;
 }
 
 /**
+ * Whether `by` has a role in `app` now, for a live query's gate before
+ * each push of a draft's preview, and the Apps a person may open
+ * (pages-rpc.ts): false when refused, while a failure nobody expected (the
+ * database away for a moment) is thrown, so the gate refuses as one to
+ * try again, never as a lost role, which would sign the page out of the
+ * App. `by` is the gate's own reading of the session, and the gate keeps
+ * the answer for a second.
+ */
+export const hasRoleNow = async (
+  env: Env,
+  by: Identity,
+  app: AppId,
+  role: "user" | "builder"
+): Promise<boolean> => {
+  try {
+    await usableApp(env, by, app, role);
+    return true;
+  } catch (error) {
+    if (isExpectedError(error)) {
+      return false;
+    }
+    throw error;
+  }
+};
+
+/**
+ * A page's look at `by`'s access to the current release of App `app`, as
+ * `build`, in one round trip: what a call of it is admitted on
+ * (call-admission.ts `readCall`), decided as the gate always did: their
+ * role in the App first (`admittedFrom`'s refusals: no role), then the
+ * build's delivery, a refusal recorded `at` that stage (`deliveryAt`).
+ */
+const releaseAccess = async (
+  env: Env,
+  by: Identity,
+  app: AppId,
+  build: LeasedBuild | undefined,
+  stage: Refused["stage"]
+): Promise<Access> => {
+  const rows = await readCall(env, by.userId, app, build);
+  let roles: FunctionRoles;
+  try {
+    ({ roles } = await admittedFrom(env, by, rows));
+  } catch (error) {
+    if (!isExpectedError(error)) {
+      throw error;
+    }
+    return { access: "role", roles: undefined };
+  }
+  const access = await deliveryAt(
+    env,
+    by,
+    app,
+    build,
+    { operation: "watchQuery", stage },
+    Promise.resolve(standingFrom(rows.standing, build))
+  );
+  return { access, roles: rolesKey(roles), rows };
+};
+
+/**
+ * A page's look at `by`'s access to the draft of App `app` its preview
+ * shows: a draft's preview is its builder's alone, and reaches none of
+ * the App's data, so nothing else is read for it.
+ */
+const draftAccess = async (
+  env: Env,
+  by: Identity,
+  app: AppId
+): Promise<Access> => {
+  const [builds, roles] = await Promise.all([
+    hasRoleNow(env, by, app, "builder"),
+    rolesOf(env, by, app),
+  ]);
+  return { access: builds ? "open" : "role", roles };
+};
+
+/**
  * What a page's live query reads, as its lease names it (page-delivery.ts):
  * the App's draft on its preview's test store (draft-runs.ts), or the App's
- * current release inside the build's trust check.
+ * current release inside the build's trust check, as `delivering` checks
+ * it: before the read, on what the read is admitted on (the gate's look
+ * at it, `looked`, when it read it for this read, else read now), and
+ * once it is done, on a look at the person's access again, uncached
+ * (`after`), which the gate decides the push on.
  */
 const evaluatePage = async (
   env: Env,
@@ -476,8 +583,9 @@ const evaluatePage = async (
   lease: PageLease | undefined,
   request: string,
   deadline: number,
-  refusalsKept: Set<string>
-): Promise<EvaluatedQuery> => {
+  refusalsKept: Set<string>,
+  looked: Access | undefined
+): Promise<EvaluatedQuery & { readonly after?: Access }> => {
   if (lease?.kind === "draft") {
     let reads: EvaluatedQuery["reads"];
     const answer = await callDraftOn(env, by, app, request, {
@@ -490,49 +598,68 @@ const evaluatePage = async (
     });
     return { answer, reads };
   }
-  return await delivering(
+  const build = lease?.build;
+  const rows = looked?.rows ?? (await readCall(env, by.userId, app, build));
+  await requireDelivery(
     env,
     by,
     app,
-    lease?.build,
-    "watchQuery",
-    async () =>
-      await evaluateAppQuery(env, by, app, request, deadline, refusalsKept)
+    build,
+    { operation: "watchQuery", stage: "admission" },
+    standingFrom(rows.standing, build)
   );
+  const evaluated = await evaluateAppQuery(
+    env,
+    by,
+    { rows },
+    request,
+    deadline,
+    refusalsKept
+  );
+  return {
+    ...evaluated,
+    after: await releaseAccess(env, by, app, build, "delivery"),
+  };
 };
 
 /**
  * A page's live reads: as the person behind the connection's session
- * (`check`), checked with `access` before each push, read from what the
- * frame's lease runs on (`evaluatePage`), and charged to the person's
- * live reads of the App.
+ * (`check`), their access looked at before each push (`releaseAccess`,
+ * `draftAccess`), read from what the frame's lease runs on
+ * (`evaluatePage`), and charged to the person's live reads of the App.
  */
 export const pageReads = (
   env: Env,
-  check: SessionCheck,
-  access: AccessCheck
+  check: SessionCheck
 ): LiveReads<Identity> => ({
   check,
-  access,
+  access: async (by, app, lease) =>
+    lease?.kind === "draft"
+      ? await draftAccess(env, by, app)
+      : await releaseAccess(env, by, app, lease?.build, "push"),
   // A guest's access is read before every push (GRA-2235).
   uncached: (by) => by.guest === true,
-  roles: async (by, app) => await rolesOf(env, by, app),
   admit: async (by, app) => await appHost(env, app).admitLiveRead(by.userId),
   revocable: true,
   forget: () => {
     check.forget?.();
   },
-  evaluate: async (by, app, build, request, deadline, refusalsKept) => {
-    const { answer, reads } = await evaluatePage(
+  evaluate: async (by, app, build, request, deadline, refusalsKept, looked) => {
+    const { answer, reads, after } = await evaluatePage(
       env,
       by,
       app,
       build,
       request,
       deadline,
-      refusalsKept
+      refusalsKept,
+      looked
     );
-    return { result: answer.result, reads };
+    return {
+      result: answer.result,
+      reads,
+      ...(after === undefined ? {} : { after }),
+    };
   },
 });
 
@@ -664,8 +791,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     {
       readonly by: By;
       readonly until: number;
-      readonly access: ReturnType<AccessCheck<By>>;
-      readonly roles: Promise<string | undefined>;
+      readonly access: Promise<Access>;
     }
   >();
 
@@ -988,7 +1114,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         build,
         request,
         Date.now() + evaluationMs,
-        evaluation.refusalsKept
+        evaluation.refusalsKept,
+        before.looked
       );
     } catch (error) {
       this.#end(evaluation, refusalResult(error));
@@ -998,8 +1125,10 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       return;
     }
     const { result } = evaluated;
+    // What the read looked at again once it was done, for the gate after it.
+    const after = { by: before.by, access: evaluated.after };
     if (!result.ok && endsSubscription(result.error.code)) {
-      this.#end(evaluation, result);
+      await this.#endAfter(evaluation, result, after);
       return;
     }
     if (QuerySubscriptions.#tornAgain(evaluation, result)) {
@@ -1027,12 +1156,13 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       watching = this.#keepWatched(evaluation, before.by, reads);
     }
     // The person and the build, checked again before any data goes out
-    // (and again before each push of it, `#send`).
-    const after = await this.#gate(evaluation);
-    if ("refusal" in after) {
-      this.#end(evaluation, after.refusal);
+    // (and again before each push of it, `#send`): on what the read looked
+    // at again once it was done, when it did.
+    const gated = await this.#gate(evaluation, after);
+    if ("refusal" in gated) {
+      this.#end(evaluation, gated.refusal);
     } else if (
-      after.roles !== before.roles ||
+      gated.roles !== before.roles ||
       this.#revocations.get(app) !== revocations
     ) {
       evaluation.dirty = true;
@@ -1091,19 +1221,45 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   }
 
   /**
+   * Ends `evaluation` with `result`, a refusal its read answered, or with
+   * the gate's refusal in its place, should the look the read took again
+   * once it was done (`after`) find the person or the build refused.
+   */
+  async #endAfter(
+    evaluation: Evaluation,
+    result: Result,
+    after: { readonly by: By; readonly access: Access | undefined }
+  ): Promise<void> {
+    const gated =
+      after.access === undefined
+        ? undefined
+        : await this.#gate(evaluation, after);
+    this.#end(
+      evaluation,
+      gated !== undefined && "refusal" in gated ? gated.refusal : result
+    );
+  }
+
+  /**
    * The gate every push of data passes, just before it goes out: the
-   * connection's session read now (`check`), then the person's role in
-   * the App and the build's trust, as a refusal to end with; while all
-   * three hold, the roles the person reads the App's tables with now
-   * (member, builder), which a result read under other roles must not go
-   * out with (`#send`). Kept for `accessCacheMs` per App and build, and
-   * only for the same reading of the session (a new reading, after the
-   * session's recheck interval, asks again), so a burst of pushes costs
-   * one look, and a change is seen within that second at most.
+   * connection's session read now (`check`), then one look at the
+   * person's access (`LiveReads.access`): their role in the App and the
+   * build's trust, as a refusal to end with; while all three hold, the
+   * roles the person reads the App's tables with now (member, builder),
+   * which a result read under other roles must not go out with (`#send`).
+   * Kept for `accessCacheMs` per App and build, and only for the same
+   * reading of the session (a new reading, after the session's recheck
+   * interval, asks again), so a burst of pushes costs one look, and a
+   * change is seen within that second at most. `after` is a look a read
+   * just took again, uncached, once it was done (`LiveRead.after`): taken
+   * in place of the kept one when it was for this reading of the session.
+   * The look is handed back (`looked`) only when this very gate took it
+   * now, for the read it lets in: never one it found kept.
    */
   async #gate(
-    evaluation: Evaluation
-  ): Promise<{ refusal: Result } | { roles: string; by: By }> {
+    evaluation: Evaluation,
+    after?: { readonly by: By; readonly access: Access | undefined }
+  ): Promise<{ refusal: Result } | { roles: string; by: By; looked?: Access }> {
     const { app, build } = evaluation;
     let by: By;
     try {
@@ -1114,7 +1270,15 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     const key = canonicalJson([app, leaseKey(build)]);
     const now = Date.now();
     let cached = this.#cleared.get(key);
-    if (
+    let lookedNow = false;
+    if (after?.access !== undefined && after.by === by) {
+      cached = {
+        by,
+        until: now + accessCacheMs,
+        access: Promise.resolve(after.access),
+      };
+      this.#cleared.set(key, cached);
+    } else if (
       cached === undefined ||
       cached.by !== by ||
       cached.until <= now ||
@@ -1124,34 +1288,26 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         by,
         until: now + accessCacheMs,
         access: this.#reads.access(by, app, build),
-        roles: this.#reads.roles(by, app),
       };
       this.#cleared.set(key, cached);
+      lookedNow = true;
     }
-    const [accessed, read] = await Promise.allSettled([
-      cached.access,
-      cached.roles,
-    ]);
-    // No answer of the roles or the access check (the database away for a
-    // moment): refused as a failure to try again, which clears what the
-    // page shows and has it follow again, never as a lost role, which
-    // would sign the page out of the App for someone who still has it.
-    const unanswered = [read, accessed].find(
-      (settled): settled is PromiseRejectedResult =>
-        settled.status === "rejected" && !isExpectedError(settled.reason)
-    );
-    if (unanswered !== undefined) {
+    let looked: Access;
+    try {
+      looked = await cached.access;
+    } catch (error) {
       this.#cleared.delete(key);
-      return { refusal: refusalResult(unanswered.reason) };
-    }
-    if (read.status === "rejected") {
-      this.#cleared.delete(key);
+      // No answer (the database away for a moment): refused as a failure
+      // to try again, which clears what the page shows and has it follow
+      // again, never as a lost role, which would sign the page out of the
+      // App for someone who still has it.
       return {
-        refusal: refusalResult(appErrors.create("app.not_found")),
+        refusal: refusalResult(
+          isExpectedError(error) ? appErrors.create("app.not_found") : error
+        ),
       };
     }
-    const access = accessed.status === "fulfilled" ? accessed.value : "role";
-    const roles = access === "open" ? read.value : undefined;
+    const { access, roles } = looked;
     if (access === "open" && roles !== undefined) {
       // The reads above may have outlasted the session reading this began
       // on: read it again if so, so nothing goes out on a reading older
@@ -1170,14 +1326,14 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         return await this.#gate(evaluation);
       }
       this.#rolesSeen.set(app, roles);
-      return { roles, by };
+      return lookedNow ? { roles, by, looked } : { roles, by };
     }
     this.#cleared.delete(key);
     // A build refused is refused as such; anyone else (no role, or none
     // read by the time the access was) as a read refuses them: nothing of
     // the App disclosed.
     if (
-      read.value !== undefined &&
+      roles !== undefined &&
       (access === "revoked" || access === "unreviewed")
     ) {
       return {

@@ -1439,8 +1439,10 @@ class FixtureSession extends TestTarget {
         return await Promise.resolve(reader);
       },
       access: async () =>
-        await Promise.resolve(this.#closed ? ("role" as const) : "open"),
-      roles: async () => await Promise.resolve(roles),
+        await Promise.resolve({
+          access: this.#closed ? ("role" as const) : ("open" as const),
+          roles,
+        }),
       admit: async () => await Promise.resolve(true),
       revocable: false,
       forget: () => {
