@@ -1,13 +1,16 @@
 // The gateway (src/index.ts): how a placed client's core reaches its own
-// connect (GRA-1217) and sends its mail, holding no secret of either.
-// Deployed with deploy-platform (staging's on every push to main, production's
-// only by hand) to Grasp's account, next to the router, in the account the
+// connect (GRA-1217), sends its mail, with each organization's quota, and
+// builds its packages (the package builder and its package store, staging
+// alone for now), holding no secret of the client's. Deployed with
+// deploy-platform (staging's on every push to main, production's only by
+// hand) to Grasp's account, next to the router, in the account the
 // clients' dispatch namespace is in. It has no address of its own: only the
-// placed cores the deployer binds to it reach it, each with props naming its own
-// connect, or its organization for mail.
+// placed cores the deployer binds to it reach it, each with props naming its
+// own connect, or its organization for mail and builds, and the deployer,
+// which binds `MailControl` to read and set the quotas.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "grasp-connect-gateway",
+  "name": "grasp-gateway",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-15",
   "workers_dev": false,
@@ -66,11 +69,11 @@
     "bindings": [{ "name": "MAIL_QUOTA", "class_name": "MailQuota" }],
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MailQuota"] }],
-  // Staging (`--stage staging`): grasp-connect-gateway-staging, reaching
+  // Staging (`--stage staging`): grasp-gateway-staging, reaching
   // only staging's clients' namespace.
   "env": {
     "staging": {
-      "name": "grasp-connect-gateway-staging",
+      "name": "grasp-gateway-staging",
       "observability": {
         "enabled": true,
         "redact_query_string": true,
@@ -108,8 +111,10 @@
       // the deploy builds the image from the context `node
       // packages/builder/image.ts` writes and pushes it to the account's
       // registry, pinned by digest; npm tarballs kept in the stage's
-      // bucket, in the EU. Its migration follows the top level's, which
-      // staging would otherwise inherit.
+      // bucket, in the EU. The container application is named after the
+      // builder (@grasp-os/shared/names, `packageBuilderContainerName`).
+      // Its migration follows the top level's, which staging would
+      // otherwise inherit.
       "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["MailQuota"] },
         { "tag": "v2", "new_sqlite_classes": ["BuilderInstance"] },

@@ -60,7 +60,7 @@ import {
   connectWranglerConfig,
   coreWranglerConfig,
   smokeConfig,
-  smokeHostname,
+  smokeInbox,
 } from "./workerd-smoke-config.ts";
 import {
   checkedOnWorkerd,
@@ -186,8 +186,8 @@ const expectAnswer = async (
 /**
  * Delivers raw mail to core's ingress as the router's mail sorter sends it
  * (@grasp-os/shared/mail-ingress), and as an on-prem mail bridge would:
- * signed for the client's own address, core takes it to its email
- * triggers; signed with any other key, it refuses it. A fresh deployment
+ * signed for its inbox with a tag (`smokeInbox`), core takes it to its
+ * email triggers; signed with any other key, it refuses it. A fresh deployment
  * has no workflow receiving mail, so what core takes bounces with
  * `receiveEmail`'s reason, as Email Routing would bounce it.
  */
@@ -195,7 +195,7 @@ const mailDelivered = async (origin: string): Promise<void> => {
   const own = await mailIngressRequest(
     origin,
     ROUTER_SECRET,
-    rawMail(`invoices@${smokeHostname}`)
+    rawMail(smokeInbox.replace("@", "+invoices@"))
   );
   await expectAnswer("signed mail to the client", await fetch(own.request), {
     status: mailRejectedStatus,
@@ -206,7 +206,7 @@ const mailDelivered = async (origin: string): Promise<void> => {
   const forged = await mailIngressRequest(
     origin,
     ROUTER_SECRET,
-    rawMail(`invoices@${smokeHostname}`)
+    rawMail(smokeInbox.replace("@", "+invoices@"))
   );
   forged.request.headers.set(
     mailSignatureHeader,

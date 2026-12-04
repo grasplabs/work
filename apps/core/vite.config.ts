@@ -30,7 +30,7 @@ import {
 } from "./test/connect-providers.ts";
 import { linearService } from "./test/linear-service.ts";
 import { shippedModelPlugin } from "./test/shipped-model-plugin.ts";
-import { testSignIn } from "./test/sign-in-config.ts";
+import { testInbox, testSignIn } from "./test/sign-in-config.ts";
 import { testAssets } from "./test/test-run.ts";
 import { withNoBackgroundCompile } from "./workerd-v8-flags.ts";
 
@@ -313,6 +313,8 @@ export const coreProject = (
               name: "Stephen at Grasp",
               address: "onboarding@mail.grasp.test",
             },
+            // The address the organization receives mail at (src/mail.ts).
+            MAIL_INBOX: testInbox,
             // workerd doesn't implement Durable Object jurisdictions.
             DURABLE_OBJECT_JURISDICTION: "none",
             // Plain workerd: no CPU limit on Code Mode's isolates.

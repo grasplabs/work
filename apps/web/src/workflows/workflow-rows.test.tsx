@@ -68,9 +68,9 @@ const triggers: TriggersByWorkflow = new Map([
   [
     "wf-archive",
     [
-      { kind: "webhook", address: null, nextAt: null, blocked: "waiting" },
-      { kind: "email", address: "archive", nextAt: null, blocked: null },
-      { kind: "email", address: "returns", nextAt: null, blocked: null },
+      { kind: "webhook", name: null, nextAt: null, blocked: "waiting" },
+      { kind: "email", name: "archive", nextAt: null, blocked: null },
+      { kind: "email", name: "returns", nextAt: null, blocked: null },
     ],
   ],
   [
@@ -78,7 +78,7 @@ const triggers: TriggersByWorkflow = new Map([
     [
       {
         kind: "schedule",
-        address: null,
+        name: null,
         nextAt: "2030-01-07T08:00:00.000Z",
         blocked: "refused",
       },
@@ -87,7 +87,7 @@ const triggers: TriggersByWorkflow = new Map([
   ["wf-expenses", []],
   [
     "wf-intake",
-    [{ kind: "email", address: null, nextAt: null, blocked: "waiting" }],
+    [{ kind: "email", name: null, nextAt: null, blocked: "waiting" }],
   ],
   ["wf-ledger", []],
   [
@@ -95,13 +95,13 @@ const triggers: TriggersByWorkflow = new Map([
     [
       {
         kind: "schedule",
-        address: null,
+        name: null,
         nextAt: "2031-03-03T08:00:00.000Z",
         blocked: null,
       },
       {
         kind: "schedule",
-        address: null,
+        name: null,
         nextAt: "2030-02-04T08:00:00.000Z",
         blocked: null,
       },

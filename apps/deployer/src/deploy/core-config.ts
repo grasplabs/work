@@ -1,7 +1,8 @@
 /**
  * The deployment config every deploy derives for a client's core:
  * `SIGN_IN`, from the client's record, `MAIL_FROM`, the stage's one mail
- * sender (@grasp-os/shared/names, `platformMailSender`), and
+ * sender (@grasp-os/shared/names, `platformMailSender`), `MAIL_INBOX`,
+ * the client's one inbound address (`organizationInbox`), and
  * `RUNTIME_PROFILE`, `cloudflare`: every client runs on Cloudflare, which
  * enforces Code Mode's CPU limit, so its run records say so (core's
  * src/code-mode.ts). Derived on every deploy, so each one keeps them. And
@@ -18,7 +19,11 @@ import {
   unreachableAdmins,
 } from "@grasp-os/shared/deployment-config";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
-import { clientDomain, platformMailSender } from "@grasp-os/shared/names";
+import {
+  clientDomain,
+  organizationInbox,
+  platformMailSender,
+} from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
 
@@ -218,7 +223,10 @@ export interface CoreConfigInputs {
   clientId: string;
   /** The name staff gave it, which core calls the company while it has none of its own. */
   name: string;
-  /** The stage it runs in, whose one mail sender its mail is from. */
+  /**
+   * The stage it runs in, whose one mail sender its mail is from, and
+   * whose inbound mail domain its inbox is at.
+   */
   stage: Stage;
   /** Its record's sign-in, JSON; null when it has none. */
   signIn: string | null;
@@ -246,8 +254,9 @@ export interface CoreConfigInputs {
 
 /**
  * The deployment config vars a deploy derives for a client's core:
- * `RUNTIME_PROFILE`, `CLIENT_ID`, `CLIENT_NAME` and `MAIL_FROM`
- * (`platformMailSender`) always, `SIGN_IN` when its record has sign-in, `ONBOARDING_START` when
+ * `RUNTIME_PROFILE`, `CLIENT_ID`, `CLIENT_NAME`, `MAIL_FROM`
+ * (`platformMailSender`) and `MAIL_INBOX` (`organizationInbox`) always,
+ * `SIGN_IN` when its record has sign-in, `ONBOARDING_START` when
  * its record names the onboarding it starts with (core reads it once, as
  * its onboarding is first kept), `ONBOARDING_CLOSED_FROM` when it was
  * added with an onboarding (core reads it while its gate was never moved). Every model key is its connect's. `CLIENT_ID` is what core answers the provisioning probe with
@@ -270,6 +279,7 @@ export const derivedCoreConfig = ({
     CLIENT_ID: clientId,
     CLIENT_NAME: name,
     MAIL_FROM: platformMailSender(stage),
+    MAIL_INBOX: organizationInbox(clientId, stage),
     ...(config === undefined ? {} : { SIGN_IN: config }),
     ...(startingFlow === null ? {} : { ONBOARDING_START: startingFlow }),
     ...(closedFrom === null

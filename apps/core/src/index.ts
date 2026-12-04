@@ -35,8 +35,8 @@ const armClock = async (env: Env): Promise<void> => {
 
 export default {
   fetch: handleRequest,
-  // Mail Email Routing sends to workflows' email triggers (see
-  // src/workflows/inbound-email.ts).
+  // Mail Email Routing sends to the organization's inbox, for workflows'
+  // email triggers and runs' replies (see src/workflows/inbound-email.ts).
   email: async (message, env, ctx) => {
     // Mail may be all a quiet deployment gets: each message arms the clock
     // if nothing has (src/clock.ts), in the background. A failure is
