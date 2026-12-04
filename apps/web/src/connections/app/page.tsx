@@ -319,10 +319,10 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
     color: colors.foreground,
   },
-  // Its state: the dot and its word on one line, at any width.
+  // Its state: the dot and its word on one line, at any width, on the row's middle with its actions.
   accountState: {
     display: "inline-flex",
-    alignSelf: "start",
+    alignSelf: "center",
     whiteSpace: "nowrap",
     fontFamily: font.sans,
     fontSize: font.textSm,
@@ -911,8 +911,11 @@ const AccountRow = ({
           <span {...stylex.props(styles.help)}>{note}</span>
         )}
       </span>
+      {/* Said only when it asks for something: the head's menu already says it is connected. */}
       <span {...stylex.props(styles.accountState)}>
-        <StateWord state={connection.state} words={words} />
+        {connection.state === "works" ? null : (
+          <StateWord state={connection.state} words={words} />
+        )}
       </span>
       <span {...stylex.props(styles.accountActions)}>
         {who}
