@@ -19,13 +19,6 @@
  * locally. The local config requires every secret its `.dev.vars` sets
  * that isn't a var. Only the names go into it, never a value.
  *
- * With `CONNECT_DEV_MAIN` set, the local config's `main` is that file
- * instead of the Worker's own: `vp run dev` (scripts/dev.ts) names
- * connect's test/dev-entry.ts, which is connect with a fake outside API
- * beside it. An environment variable of this script's, read on a
- * developer's machine: no Worker reads it, and a deployment is rendered
- * from wrangler.jsonc, never from the local config.
- *
  * Usage: `node scripts/wrangler-local-config.ts <config> NAME:value...`
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -72,19 +65,17 @@ const requiredSecrets = (
 };
 
 /**
- * The local config for `config`: `added` among its vars, `main` swapped
- * for `devMain` when there is one, and every secret `devVars` (the text of
- * the `.dev.vars` beside it, if there is one) sets required.
+ * The local config for `config`: `added` among its vars, and every secret
+ * `devVars` (the text of the `.dev.vars` beside it, if there is one) sets
+ * required.
  */
 export const localConfig = (
   config: object,
   {
     added,
-    devMain,
     devVars,
   }: {
     added: Record<string, string>;
-    devMain: string | undefined;
     devVars: string | undefined;
   }
 ): object => {
@@ -92,7 +83,6 @@ export const localConfig = (
   const vars = { ...(typeof own === "object" ? own : {}), ...added };
   return {
     ...config,
-    ...(devMain === undefined ? {} : { main: devMain }),
     vars,
     secrets: { required: requiredSecrets(config, vars, devVars) },
   };
@@ -121,13 +111,6 @@ if (import.meta.main) {
   const devVarsPath = path.join(path.dirname(config), ".dev.vars");
   const local = localConfig(parsed, {
     added,
-    // Never for a stack that brings a config of its own, as the e2e stack
-    // does (`CONNECT_WRANGLER_CONFIG`): a variable left in a shell can't
-    // swap the connect its tests run against.
-    devMain:
-      process.env.CONNECT_WRANGLER_CONFIG === undefined
-        ? process.env.CONNECT_DEV_MAIN
-        : undefined,
     devVars: existsSync(devVarsPath)
       ? readFileSync(devVarsPath, "utf-8")
       : undefined,

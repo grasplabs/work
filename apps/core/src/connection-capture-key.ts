@@ -1,7 +1,4 @@
-import type {
-  ConnectionOwner,
-  ConnectionSource,
-} from "@grasp-os/shared/connect";
+import type { ConnectionOwner, CatalogSource } from "@grasp-os/shared/connect";
 import { canonicalText } from "@grasp-os/shared/json";
 
 import { captureGroupOf } from "./brain-next-origins.ts";
@@ -20,10 +17,10 @@ type Owned = Pick<ConnectionOwner, "source" | "ownerUserId">;
  * Whether capture keeps the whole answer of a read through a connection
  * of `source` as one source, keyed by the call (GRA-1845): any MCP
  * server's but a native connector's, whose reads are kept item by item,
- * so today a toolkit's. Never connect's own HTTP requests.
+ * so today a toolkit's.
  */
-export const keepsWholeAnswers = (source: ConnectionSource): boolean =>
-  source !== "native" && source !== "http";
+export const keepsWholeAnswers = (source: CatalogSource): boolean =>
+  source !== "native";
 
 /**
  * Whether captures may be kept through `connection` for `personId`, by

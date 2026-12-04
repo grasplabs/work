@@ -1,4 +1,3 @@
-import { httpContract } from "@grasp-os/shared/http-contract";
 import { isPlainObject } from "@grasp-os/shared/json";
 
 import { memberName, membersOf } from "../common/member-names.ts";
@@ -44,9 +43,6 @@ import type { AnyPermission, AppPermission } from "./permission-types.ts";
 //   when it becomes text or a number. An action whose member is one of
 //   them is refused when declared (`checkedActions`), so no client runs an
 //   action nobody called.
-// - An HTTP connection has `fetch` alone: its path and request are data,
-//   which the host checks against the connection's prefixes and methods,
-//   and its method picks `get` or `send`, whichever is declared.
 
 /**
  * `ctx.ai.generate`, over `call`: the request, and the descriptor of its
@@ -60,61 +56,6 @@ const generateOf =
     return output === undefined
       ? await call(rest)
       : await call(rest, descriptorOf(output));
-  };
-
-/** Statuses whose response has no body, as `Response` requires. */
-const bodilessStatuses: ReadonlySet<number> = new Set([
-  101, 103, 204, 205, 304,
-]);
-
-/** Reads `value` as an HTTP connection's answer, or refuses it. */
-const httpAnswerOf = (
-  value: unknown
-): { status: number; headers: Record<string, string>; body: string } => {
-  const answer = isPlainObject(value) ? value : {};
-  const { status, headers, body } = answer;
-  if (
-    typeof status !== "number" ||
-    !isPlainObject(headers) ||
-    typeof body !== "string"
-  ) {
-    throw new TypeError("The HTTP connection's answer isn't one");
-  }
-  const read: Record<string, string> = {};
-  for (const [name, header] of Object.entries(headers)) {
-    if (typeof header === "string") {
-      read[name] = header;
-    }
-  }
-  return { status, headers: read, body };
-};
-
-/**
- * An HTTP connection's `fetch` over its `call`: a GET or HEAD
- * is the declaration's `get`, any other method its `send`; the answer as
- * a `Response`. The host and connect check everything again.
- */
-const httpFetchOf =
-  (call: (...args: unknown[]) => Promise<unknown>) =>
-  async (path: unknown, init: unknown = {}): Promise<Response> => {
-    const given = isPlainObject(init) ? init : {};
-    const method =
-      typeof given.method === "string" ? given.method.toUpperCase() : "GET";
-    const read = method === "GET" || method === "HEAD";
-    const input: Record<string, unknown> = { method, path };
-    if (given.headers !== undefined) {
-      input.headers = given.headers;
-    }
-    if (!read && given.body !== undefined) {
-      input.body = given.body;
-    }
-    const { status, headers, body } = httpAnswerOf(
-      await call(read ? "get" : "send", input)
-    );
-    return new Response(
-      bodilessStatuses.has(status) || method === "HEAD" ? null : body,
-      { status, headers }
-    );
   };
 
 /**
@@ -208,9 +149,6 @@ const clientOf = (
   }
   if (kind === "grasp") {
     return graspOf(Object.keys(permission.functions), call("call"));
-  }
-  if (permission.contract === httpContract) {
-    return membersOf([["fetch", httpFetchOf(call("call"))]]);
   }
   return callsOf(permission.actions, call("call"));
 };

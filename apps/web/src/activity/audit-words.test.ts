@@ -40,6 +40,17 @@ describe("an audit entry's words", () => {
     });
   });
 
+  it("say a release removed the HTTP connections, apart from someone disconnecting one", () => {
+    expect({
+      removed: said("connection.http_removed"),
+      disconnected: said("connection.disconnect"),
+    }).toStrictEqual({
+      removed:
+        "Removed the HTTP connections, which Grasp no longer has, with a release",
+      disconnected: "Disconnected an account",
+    });
+  });
+
   it("say code read entities, each by its own name", () => {
     expect({
       get: said("brain.entities.get"),

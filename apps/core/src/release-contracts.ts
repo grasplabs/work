@@ -1,6 +1,5 @@
 import { v } from "@grasp-os/runtime/app";
 import type { ValueSchema } from "@grasp-os/runtime/app";
-import { httpActionSchemas } from "@grasp-os/shared/http-connections";
 import type { CatalogContractDefinition } from "@grasp-os/shared/workflow-resources";
 
 // The general catalog contracts every release ships (GRA-1469), installed
@@ -45,35 +44,6 @@ export const modelStepContract = "grasp/model-step";
  * (`approved`), with a comment of their own or none.
  */
 export const approvalContract = "grasp/approval";
-
-/**
- * An outside API's requests (GRA-1478, `grasp.connector`): `get` reads and
- * `send` changes, on an HTTP connection an admin approved and binds, with
- * the very schemas connect serves for one (`httpActionSchemas`), as JSON
- * Schema envelopes, which connect confirms are its own. Which origin,
- * paths and methods are reached is the connection's, never the contract's.
- * A binding is served only by a connection that serves every operation of
- * its contract, so a read-only API binds `httpReadCatalogContract`. Not the
- * connector contract an HTTP connection serves (`httpContract` in
- * `@grasp-os/shared/http-contract`), which an App names directly: a
- * workflow names this interface, and an admin binds it to whichever
- * connection's contract serves its operations.
- */
-export const httpCatalogContract = "grasp/http";
-
-/** An outside API's reads alone (`get`), for a connection allowing no change. */
-export const httpReadCatalogContract = "grasp/http-read";
-
-/** An action's schema, as an envelope of its JSON Schema. */
-const enveloped = (document: unknown): string =>
-  JSON.stringify({ format: "json", document });
-
-/** The HTTP contracts' `get`. */
-const httpGet = {
-  input: enveloped(httpActionSchemas.get.input),
-  output: enveloped(httpActionSchemas.get.output),
-  readOnly: true,
-};
 
 /**
  * A reply to a run's mail (`grasp.email.reply`, run-inboxes.ts): sent to
@@ -181,23 +151,6 @@ export const releaseContracts: readonly CatalogContractDefinition[] = [
         data: emailReplyData,
         browser: false,
         ingress: "email",
-      },
-    },
-  },
-  {
-    key: httpReadCatalogContract,
-    kind: "connector",
-    operations: { get: httpGet },
-  },
-  {
-    key: httpCatalogContract,
-    kind: "connector",
-    operations: {
-      get: httpGet,
-      send: {
-        input: enveloped(httpActionSchemas.send.input),
-        output: enveloped(httpActionSchemas.send.output),
-        readOnly: false,
       },
     },
   },

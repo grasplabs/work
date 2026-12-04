@@ -17,11 +17,6 @@ import type {
   ConnectorContractAction,
   NativeOperation,
 } from "@grasp-os/shared/connect";
-import {
-  httpActionSchemas,
-  httpActions,
-} from "@grasp-os/shared/http-connections";
-import { httpContract } from "@grasp-os/shared/http-contract";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -37,11 +32,6 @@ import {
 import { allowedToolNow } from "./connections.ts";
 import type { Connection } from "./connections.ts";
 import { connections } from "./db/schema.ts";
-import {
-  httpConfigOf,
-  httpServedContract,
-  httpTool,
-} from "./http-connections.ts";
 import {
   connectorActionShape,
   connectorContractId,
@@ -64,11 +54,7 @@ import {
 //   allowed tools, as its server lists them now (composio-contracts.ts);
 // - a connection to a connector made from a URL serves
 //   `connector.<connector>@1`, its server's tools as it lists them now,
-//   each with its class by the rules (mcp-connectors.ts);
-// - an HTTP connection serves `http.request@1` (GRA-1478): `get` and
-//   `send`, those its allowed methods use, with schemas of connect's own
-//   (`httpActionSchemas`). What it may reach is the connection's, checked
-//   on every call (http-connections.ts), never the contract's.
+//   each with its class by the rules (mcp-connectors.ts).
 //
 // Core binds an App's connector resource to one, checks every call's input
 // and answer against it, and fingerprints it, so a change to any of it (a
@@ -144,13 +130,6 @@ export const connectorContract = async (
     }
     return await connectorServedContract(env, connection);
   }
-  if (connection.serverKind === "http") {
-    const config = await httpConfigOf(env, connection.id);
-    if (contract !== httpContract || config === undefined) {
-      throw connectErrors.create("connect.contract_not_found");
-    }
-    return httpServedContract(config);
-  }
   const served = nativeContract(connection, contract);
   if (served === undefined) {
     throw connectErrors.create("connect.contract_not_found");
@@ -182,11 +161,6 @@ export const connectorContracts = async (
   }
   if (connection.serverKind === "composio") {
     return [`${composioContractPrefix}.${connection.provider}@1`];
-  }
-  if (connection.serverKind === "http") {
-    return (await httpConfigOf(env, connection.id)) === undefined
-      ? []
-      : [httpContract];
   }
   if (connection.serverKind === "connector") {
     return [connectorContractId(connection.server)];
@@ -258,7 +232,7 @@ const outlineOf = (schema: unknown, levels: number): unknown => {
  * A connection's tools with their descriptions and schemas: a native
  * connection's from its connector's manifest, a connector's from its
  * server's list, a Composio one's from its session's list
- * (`composioDescribedTools`); none of any other.
+ * (`composioDescribedTools`).
  */
 const describedTools = async (
   env: Env,
@@ -285,10 +259,7 @@ const describedTools = async (
       output: outputSchema,
     }));
   }
-  const manifest =
-    connection.serverKind === "native"
-      ? nativeConnector(connection.server)?.manifest
-      : undefined;
+  const manifest = nativeConnector(connection.server)?.manifest;
   if (manifest?.provider !== connection.provider) {
     return [];
   }
@@ -448,18 +419,6 @@ export const actionShape = async (
   if (connection.serverKind === "connector") {
     return await connectorActionShape(env, connection, action);
   }
-  if (connection.serverKind === "http") {
-    const config = await httpConfigOf(env, connection.id);
-    const tool = config === undefined ? undefined : httpTool(config, action);
-    if (tool === undefined) {
-      throw connectErrors.create("connect.action_not_found");
-    }
-    return {
-      readOnly: tool.readOnly,
-      inputs: [...(tool.inputProperties ?? [])],
-      provider,
-    };
-  }
   const manifest = nativeConnector(connection.server)?.manifest;
   const declared =
     manifest !== undefined &&
@@ -504,18 +463,6 @@ export const nativeOperation = (request: unknown): NativeOperation => {
   const input = canonicalOf(parsed.data.input);
   const output = canonicalOf(parsed.data.output);
   if (input !== undefined && output !== undefined) {
-    // An HTTP connection's actions: connect's own schemas, reviewed here,
-    // with no pattern.
-    for (const action of httpActions) {
-      const schemas = httpActionSchemas[action];
-      if (
-        action === tool &&
-        canonicalJson(schemas.input) === input &&
-        canonicalJson(schemas.output) === output
-      ) {
-        return { contract: httpContract, readOnly: action === "get" };
-      }
-    }
     for (const { manifest } of nativeConnectors()) {
       for (const [contract, served] of generatedContracts(manifest)) {
         for (const action of served.values()) {

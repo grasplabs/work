@@ -15,7 +15,7 @@ const admin = { role: "admin" };
 const suite: Shown = { source: "native", scope: "personal", suite: true };
 
 describe("signing in again to a connection", () => {
-  it("is for a suite's connection or a connector's, never another native one's, a Composio or an HTTP connection's", () => {
+  it("is for a suite's connection or a connector's, never another native one's or a Composio connection's", () => {
     const shown: Shown[] = [
       suite,
       { source: "connector", scope: "personal" },
@@ -23,11 +23,10 @@ describe("signing in again to a connection", () => {
       // read-only admin connection, the HR platform's, or any other.
       { source: "native", scope: "personal" },
       { source: "composio", scope: "personal" },
-      { source: "http", scope: "personal" },
     ];
     expect(
       shown.map((connection) => canSignInAgain(connection, true, member))
-    ).toStrictEqual([true, true, false, false, false]);
+    ).toStrictEqual([true, true, false, false]);
   });
 
   it("waits for its entry to be offered again", () => {
