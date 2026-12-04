@@ -77,5 +77,10 @@
     "reason": "Reading back, the row the follower holds stays the one held through the scroll its own hold makes, unless it has left the log (noting the row in view afresh then took a row just drawn above, still at its estimated size, whose measuring moved the reader by about 10 px); and a scroll that is not its own notes the row in view at once, so a jump to a row is never undone by the next size change. A row marked aside (MessageScrollerItem) is stepped over as one not drawn is.",
     "since": "2026-12-03",
     "pullRequest": "https://github.com/grasplabs/damsko/pull/111"
+  },
+  {
+    "path": "src/styles/tokens.css",
+    "reason": "The app shell's bar at 40px (space-10), not 48px: a page's bar with one small button held more room than it needs, and every page reads less heavy with more of it below. The chat's head and everything placed by the token follow it.",
+    "since": "2026-12-04"
   }
 ]
