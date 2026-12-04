@@ -33,6 +33,7 @@ import type { TarEntry } from "modern-tar";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { BuildError, openWritten } from "../src/build.ts";
+import { emptyTrash } from "../src/discard.ts";
 import { laneOf } from "../src/lanes.ts";
 import { childUsersOf, runProcess } from "../src/run.ts";
 import { builderServer } from "../src/server.ts";
@@ -69,6 +70,14 @@ const hanging = new Set<string>();
 const dripping = new Set<string>();
 /** Tarball paths the stand-in says are twice as long as what it sends. */
 const shortened = new Set<string>();
+/**
+ * Tarball paths the stand-in sends as the gateway's package store does,
+ * chunked with the length in `x-length`, but ends cleanly at half of it:
+ * a body cut short on its way into the container.
+ */
+const cutChunked = new Set<string>();
+/** Tarball paths the stand-in sends with their bytes changed the first time it is asked, whole after. */
+const changedOnce = new Set<string>();
 /** How often the stand-in was asked for each path. */
 const asked = new Map<string, number>();
 const registry = createServer((request, response) => {
@@ -81,6 +90,19 @@ const registry = createServer((request, response) => {
   const tarball = served.get(request.url ?? "");
   if (tarball === undefined) {
     response.writeHead(404).end();
+    return;
+  }
+  if (cutChunked.has(request.url ?? "")) {
+    response.writeHead(200, { "x-length": String(tarball.byteLength) });
+    response.end(tarball.subarray(0, Math.floor(tarball.byteLength / 2)));
+    return;
+  }
+  if (changedOnce.delete(request.url ?? "")) {
+    // As many bytes, the last one different.
+    const changed = new Uint8Array(tarball);
+    changed[changed.byteLength - 1] = (tarball.at(-1) ?? 0) === 0 ? 1 : 0;
+    response.writeHead(200, { "x-length": String(changed.byteLength) });
+    response.end(changed);
     return;
   }
   if (shortened.has(request.url ?? "")) {
@@ -106,6 +128,13 @@ const registry = createServer((request, response) => {
   }, 50);
 });
 let registryUrl = "";
+
+/** The `builder.fetched` lines a console spy took, each as its JSON. */
+const fetchedLines = (spy: { mock: { calls: unknown[][] } }): unknown[] =>
+  spy.mock.calls
+    .map(([line]) => (typeof line === "string" ? line : ""))
+    .filter((line) => line.includes('"event":"builder.fetched"'))
+    .map((line): unknown => JSON.parse(line));
 
 /** `value[key]` where `value` is an object, else undefined. */
 const field = (value: unknown, key: string): unknown =>
@@ -841,12 +870,14 @@ describe("the package builder", () => {
       expect(answer.ok && Object.keys(answer.modules)).toStrictEqual(["fine"]);
     });
 
-    it("refuses a tarball that doesn't match the lock's integrity, unpacking none of it", async () => {
+    it("refuses a tarball that doesn't match the lock's integrity twice, unpacking none of it", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
       const lock = subjectLock(
         await tarballOf([fileEntry("index.js", "export const value = 1;")])
       );
-      served.set(npmTarballPath("subject", "1.0.0"), new Uint8Array([1, 2, 3]));
+      const at = npmTarballPath("subject", "1.0.0");
+      served.set(at, new Uint8Array([1, 2, 3]));
+      const before = asked.get(at) ?? 0;
       const response = await ask(builder({}, storeDir), "/build", {
         lock,
         target: "browser",
@@ -857,9 +888,37 @@ describe("the package builder", () => {
       await expect(response.json()).resolves.toStrictEqual({
         refusal: "subject@1.0.0 doesn't match its approved version.",
       });
+      expect((asked.get(at) ?? 0) - before).toBe(2);
       expect(
-        pathsUnder(storeDir).filter((at) => at.endsWith("index.js"))
+        pathsUnder(storeDir).filter((file) => file.endsWith("index.js"))
       ).toStrictEqual([]);
+    });
+
+    it("downloads a version once more when its bytes don't match, and builds it when they match the second time", async () => {
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      const lock = subjectLock(
+        await tarballOf([fileEntry("index.js", "export const value = 2;")])
+      );
+      const at = npmTarballPath("subject", "1.0.0");
+      const before = asked.get(at) ?? 0;
+      changedOnce.add(at);
+      const warned = vi.spyOn(console, "warn");
+      const response = await ask(builder({}, storeDir), "/build", {
+        lock,
+        target: "browser",
+        imports: { subject: ["value"] },
+      });
+
+      expect({
+        status: response.status,
+        asked: (asked.get(at) ?? 0) - before,
+      }).toStrictEqual({ status: 200, asked: 2 });
+      // The second download in the log, a warning, so the way in's faults
+      // stay counted though the build passed.
+      expect(fetchedLines(warned)).toStrictEqual([
+        expect.objectContaining({ ok: true, refetched: 1, wrongLength: 0 }),
+      ]);
+      warned.mockRestore();
     });
 
     it("refuses a lock that lists a version under another key, which would unpack it twice", async () => {
@@ -1150,10 +1209,16 @@ describe("the package builder", () => {
         },
         "attacker"
       );
-      // Its fetch under way, the same organization asks again.
-      await vi.waitFor(() => {
-        expect(readdirSync(path.join(storeDir, "work"))).not.toStrictEqual([]);
-      });
+      // Its fetch under way, the same organization asks again: waited for
+      // as an event, however long the disk takes to start it.
+      await vi.waitFor(
+        () => {
+          expect(readdirSync(path.join(storeDir, "work"))).not.toStrictEqual(
+            []
+          );
+        },
+        { timeout: 60_000 }
+      );
       const again = ask(
         handle,
         "/build",
@@ -1191,6 +1256,27 @@ describe("the package builder", () => {
       expect(stillThere).toStrictEqual([]);
     });
 
+    it("ends a deletion only once its folders are gone, though another deletes in the same trash at once", async () => {
+      const trash = mkdtempSync(path.join(work, "trash-"));
+      // A hostile fetch's leftovers: 2,000 files, 20 folders deep.
+      for (let at = 0; at < 2000; at += 1) {
+        const folder = path.join(trash, "left", nested(at, 20));
+        mkdirSync(path.dirname(folder), { recursive: true });
+        writeFileSync(folder, "");
+      }
+      // Two deletions of the one trash, as another organization's
+      // leftovers or a fetch clearing room start one beside it: each
+      // looked at the moment it says it is done.
+      const goneWhenDone = async (): Promise<boolean> => {
+        await emptyTrash(trash).deleting;
+        return readdirSync(trash).length === 0;
+      };
+
+      await expect(
+        Promise.all([goneWhenDone(), goneWhenDone()])
+      ).resolves.toStrictEqual([true, true]);
+    });
+
     it("says so, while idle, when the disk stays low with nothing left to clear, for a fresh container", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
       const exhausted = vi.fn<() => undefined>();
@@ -1205,9 +1291,13 @@ describe("the package builder", () => {
         refusalApp({ "index.js": "export const value = 1;" }),
         handle
       );
-      await vi.waitFor(() => {
-        expect(exhausted).toHaveBeenCalledWith();
-      });
+      // An event, waited for however long the clearing takes.
+      await vi.waitFor(
+        () => {
+          expect(exhausted).toHaveBeenCalledWith();
+        },
+        { timeout: 60_000 }
+      );
       const health = await askToRead(handle, "/health");
 
       expect(health.status).toBe(503);
@@ -1220,12 +1310,15 @@ describe("the package builder", () => {
 
     it("cuts a registry that stops sending, answering unavailable, and moves its unfinished folder out of the way", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
+      const handle = builder({ progressMs: 200 }, storeDir);
+      const subjectBuild = async (text: string) =>
+        await ask(handle, "/build", {
+          lock: subjectLock(await tarballOf([fileEntry("index.js", text)])),
+          target: "browser",
+          imports: { subject: ["value"] },
+        });
       hanging.add(npmTarballPath("subject", "1.0.0"));
-      const response = await build(
-        await tarballOf([fileEntry("index.js", "export const value = 1;")]),
-        { progressMs: 200 },
-        storeDir
-      );
+      const response = await subjectBuild("export const value = 1;");
       hanging.clear();
 
       expect(response.status).toBe(503);
@@ -1233,9 +1326,15 @@ describe("the package builder", () => {
         unavailable: true,
       });
       expect(readdirSync(path.join(storeDir, "work"))).toStrictEqual([]);
-      await vi.waitFor(() => {
-        expect(readdirSync(path.join(storeDir, "trash"))).toStrictEqual([]);
-      });
+      // Deleted by the time the organization's next request is let in,
+      // which waits for exactly that: no moment left to the disk's pace.
+      const leftovers = readdirSync(path.join(storeDir, "trash"));
+      await subjectBuild("export const value = 3;");
+      expect(
+        readdirSync(path.join(storeDir, "trash")).filter((name) =>
+          leftovers.includes(name)
+        )
+      ).toStrictEqual([]);
     });
 
     it("answers a download shorter than it said unavailable, never a mismatch refused for good", async () => {
@@ -1250,6 +1349,25 @@ describe("the package builder", () => {
       await expect(response.json()).resolves.toStrictEqual({
         unavailable: true,
       });
+    });
+
+    it("answers a chunked download that ends short of its stated length unavailable, never a mismatch refused for good", async () => {
+      cutChunked.add(npmTarballPath("subject", "1.0.0"));
+      const warned = vi.spyOn(console, "warn");
+      const response = await build(
+        await tarballOf([fileEntry("index.js", "export const value = 1;")]),
+        {}
+      );
+      cutChunked.clear();
+
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toStrictEqual({
+        unavailable: true,
+      });
+      expect(fetchedLines(warned)).toStrictEqual([
+        expect.objectContaining({ ok: false, refetched: 0, wrongLength: 1 }),
+      ]);
+      warned.mockRestore();
     });
 
     it("builds a large version from a slow mirror that never stalls, on the first request", async () => {
