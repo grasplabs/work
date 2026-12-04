@@ -838,7 +838,12 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       calls: sent
         .slice(before)
         .filter(({ headers }) => headers["mcp-method"] === "tools/call"),
-    }).toStrictEqual({ called: "connect.action_not_found", calls: [] });
+    }).toStrictEqual({
+      // Its list, cleared by the move, is read again, and that read is
+      // refused: no tool is called at either server.
+      called: "connect.connection_inactive",
+      calls: [],
+    });
   });
 
   it("keeps no tool's choice made for the server its connector moved from", async () => {

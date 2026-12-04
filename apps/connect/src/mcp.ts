@@ -555,7 +555,11 @@ export const mcpServer = (
 ): NativeMcpServer => {
   let nextId = 1;
   let sessionId: string | null = null;
-  let version = handshake.offers;
+  // The version agreed, which every request after `initialize` names in
+  // its header (basic/transports, "Protocol Version Header", 2025-06-18
+  // and 2025-11-25): `initialize` proposes one in its body alone, so a
+  // server that checks the header on every request still takes it.
+  let version: string | undefined;
   let session: Promise<void> | undefined;
   // One deadline for the whole call, however many requests it takes, each
   // answer's last byte included; a timer per request rather than
@@ -592,8 +596,10 @@ export const mcpServer = (
     const headers = new Headers({
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
-      "mcp-protocol-version": version,
     });
+    if (version !== undefined) {
+      headers.set("mcp-protocol-version", version);
+    }
     if (handshake.names) {
       // Its method and tool where 2026-07-28 has them, which an older
       // server ignores: what a connection's gate reads (mcp-connectors.ts).

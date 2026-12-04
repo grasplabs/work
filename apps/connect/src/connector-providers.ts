@@ -7,6 +7,7 @@ import type {
   McpManifest,
 } from "@grasp-os/runtime/connector";
 import {
+  connectErrors,
   connectionErrors,
   urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
@@ -473,7 +474,9 @@ export const maxListedTools = 500;
 
 /**
  * Whether the server at `url` lists its tools for `key` in `header`,
- * asked the connection's way out (`send`).
+ * asked the connection's way out (`send`). Throws
+ * `connect.server_unsupported` for a server that speaks no protocol
+ * version connect does: no key would help.
  */
 const keyWorks = async (
   url: string,
@@ -490,6 +493,9 @@ const keyWorks = async (
     await server.list(maxListedTools);
     return true;
   } catch (error) {
+    if (error instanceof McpError && error.version === "unsupported") {
+      throw connectErrors.create("connect.server_unsupported");
+    }
     if (error instanceof McpError) {
       return false;
     }

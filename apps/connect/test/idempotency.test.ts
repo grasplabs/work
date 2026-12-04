@@ -279,6 +279,37 @@ describe("a side effect", () => {
     expect(server.ran).toHaveLength(1);
   });
 
+  it("whose server's session didn't start can be retried with its key, and runs once", async () => {
+    const connectionId = await addConnection();
+    const call = send(connectionId, "run-1:send");
+    const answering = vi.mocked(fetch).getMockImplementation();
+    let failing = 1;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      const body = await request.clone().text();
+      const starting =
+        request.url === serverUrl && body.includes('"method":"initialize"');
+      if (starting && failing > 0) {
+        failing -= 1;
+        return new Response("Internal error", { status: 500 });
+      }
+      if (answering === undefined) {
+        throw new Error("No fake server answers");
+      }
+      return await answering(request);
+    });
+    const outcomes = [
+      await outcome(callAs(anna, call)),
+      await outcome(callAs(anna, call)),
+      await outcome(callAs(anna, call)),
+    ];
+    expect({ outcomes, ran: server.ran.length }).toStrictEqual({
+      // Retryable, then carried out, then the stored answer.
+      outcomes: ["connect.server_unavailable", "ok", "ok"],
+      ran: 1,
+    });
+  });
+
   it("that a remote server answered 401 to the call itself is never sent again", async () => {
     const connectionId = await addConnection();
     const call = send(connectionId, "run-1:send");

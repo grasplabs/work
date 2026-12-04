@@ -77,7 +77,7 @@ import {
   uncertainFailure,
   withProvenance,
 } from "./policy.ts";
-import { markIfGrantLacks, pauseFor } from "./tokens.ts";
+import { markIfGrantLacks, pauseFor, requireUnpaused } from "./tokens.ts";
 import {
   asChosen,
   onlyReads,
@@ -730,11 +730,10 @@ const readOnce = async (
     if (error instanceof McpError && error.answerTooLarge) {
       throw connectErrors.create("connect.answer_too_large");
     }
-    // A connector's server that no longer speaks the version the tool was
-    // read in (mcp-connectors.ts): its list is read again, so trying again
-    // works.
-    if (error instanceof McpError && error.version === "changed") {
-      throw connectErrors.create("connect.server_changed");
+    // Its server asked every caller to wait before its session started:
+    // the wait, as a paused connection's.
+    if (error instanceof McpError && error.unsent && error.status === 429) {
+      await requireUnpaused(env.DB, connection.id);
     }
     throw error instanceof McpError
       ? connectErrors.create("connect.server_unavailable")
@@ -848,8 +847,12 @@ const sendClaimed = async (
     }
     // ...or the session the call needed (an older revision's handshake)
     // didn't start, so its tool was never called (mcp.ts `unsent`).
+    // A 429 there paused the connection (mcp-connectors.ts): its wait.
     if (error instanceof McpError && error.unsent) {
       await (recovering ? store.spend() : store.release());
+      if (error.status === 429) {
+        await requireUnpaused(env.DB, connection.id);
+      }
       throw connectErrors.create("connect.server_unavailable");
     }
     // However the request failed, it may have reached the tool, and the

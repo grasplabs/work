@@ -1635,7 +1635,8 @@ const givesWhatItAsks = (
  * Signs in with what the person typed: a key, checked by the app's own
  * lookup, which names its account; or a login's fields, logged in with,
  * the account the one its record names, at the connection's hosts. What
- * is kept, or why nothing is: the app refused it, or couldn't answer.
+ * is kept, or why nothing is: the app refused it, couldn't answer, or
+ * speaks no protocol version connect does.
  */
 const typedSignIn = async (
   provider: TypedProviderConfig,
@@ -1648,14 +1649,23 @@ const typedSignIn = async (
   | {
       refused:
         | "connection.provider_refused"
-        | "connection.provider_unavailable";
+        | "connection.provider_unavailable"
+        | "connect.server_unsupported";
     }
 > => {
   if (provider.kind === "api_key") {
-    const account =
-      key === undefined
-        ? null
-        : await provider.account(key, owner, send, hosts);
+    let account: ProviderAccount | null = null;
+    try {
+      account =
+        key === undefined
+          ? null
+          : await provider.account(key, owner, send, hosts);
+    } catch (error) {
+      if (connectErrors.codeOf(error) === "connect.server_unsupported") {
+        return { refused: "connect.server_unsupported" };
+      }
+      throw error;
+    }
     return account === null || key === undefined
       ? { refused: "connection.provider_refused" }
       : { account, kept: { apiKey: key, expiresAt: apiKeyExpiresAt } };
@@ -1679,6 +1689,17 @@ const typedSignIn = async (
     },
   };
 };
+
+/** The error a typed sign-in's refusal `code` is, of its own family. */
+const refusalOf = (
+  code: Extract<
+    Awaited<ReturnType<typeof typedSignIn>>,
+    { refused: string }
+  >["refused"]
+): Error =>
+  code === "connect.server_unsupported"
+    ? connectErrors.create(code)
+    : connectionErrors.create(code);
 
 /**
  * Connects an app that signs in with what the person typed: an API key,
@@ -1787,7 +1808,7 @@ export const connectWithKey = async (
   );
   if (!("kept" in signedIn)) {
     await refuse(signedIn.refused, { outcome: "failed" });
-    throw connectionErrors.create(signedIn.refused);
+    throw refusalOf(signedIn.refused);
   }
   const { account } = signedIn;
   const kept: Kept = {

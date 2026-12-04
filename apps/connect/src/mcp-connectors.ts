@@ -555,22 +555,20 @@ const listChanges = (
   };
 };
 
-/**
- * A connection's tools, the protocol version they were read in, and when;
- * no version for a list cleared since it was judged fresh, which keeps no
- * tool to call.
- */
-type ToolList =
-  | { tools: ConnectorTool[]; speaks: string; readAt: Date }
-  | { tools: []; speaks: undefined; readAt: undefined };
+/** A connection's tools, the protocol version they were read in, and when. */
+interface ToolList {
+  tools: ConnectorTool[];
+  speaks: string;
+  readAt: Date;
+}
 
 /**
- * `connection`'s kept tool list while it is fresh at `now`, as the
- * connection was read: the tools as kept now, with the version they were
- * read in and when, read at once so the three belong together. None kept
- * at all for a list cleared since (its connector moved, or it was signed
- * in again). Undefined once it is stale, or for tools kept without a
- * version, which are read again.
+ * `connection`'s kept tool list while it is fresh at `now`: the tools as
+ * kept now, with the version they were read in and when, read at once
+ * with its freshness so the four belong together. Undefined once it is
+ * stale, as the connection was read or as it is now (its list cleared
+ * since: its connector moved, or it was signed in again), or for tools
+ * kept without a version, which are read again.
  */
 const freshList = async (
   d1: D1Database,
@@ -584,6 +582,7 @@ const freshList = async (
   const [[last], rows] = await db.batch([
     db
       .select({
+        freshUntil: connections.toolListFreshUntil,
         readAt: connections.toolListReadAt,
         speaks: connections.toolListProtocolVersion,
       })
@@ -594,16 +593,19 @@ const freshList = async (
       .from(connectionTools)
       .where(eq(connectionTools.connectionId, connection.id)),
   ]);
-  if (last !== undefined && last.readAt !== null && last.speaks !== null) {
-    return {
-      tools: rows.map(keptTool),
-      speaks: last.speaks,
-      readAt: last.readAt,
-    };
+  if (
+    last === undefined ||
+    (last.freshUntil?.getTime() ?? 0) <= now ||
+    last.readAt === null ||
+    last.speaks === null
+  ) {
+    return undefined;
   }
-  return rows.length === 0
-    ? { tools: [], speaks: undefined, readAt: undefined }
-    : undefined;
+  return {
+    tools: rows.map(keptTool),
+    speaks: last.speaks,
+    readAt: last.readAt,
+  };
 };
 
 /**
@@ -1079,7 +1081,7 @@ export const connectorAction = async <Choice>(
   }
   const list = await currentList(env, connection);
   const listed = named(list.tools, action);
-  if (listed === undefined || list.speaks === undefined) {
+  if (listed === undefined) {
     throw connectErrors.create("connect.action_not_found");
   }
   const { speaks, readAt } = list;
@@ -1146,9 +1148,10 @@ export const connectorAction = async <Choice>(
             // again at the next need. Refused before its tool was called,
             // nothing was done, and trying again works once the list is
             // read in what the server speaks now; a call that went out
-            // may have run, which call.ts answers as it does any failure
-            // after sending (a side effect's outcome unknown, its key
-            // spent; a read refused as `connect.server_changed`).
+            // may have run, and a 400 to it may be any refusal, a proxy's
+            // as much as an older server's: call.ts answers it as it does
+            // any failure after sending (a side effect's outcome unknown,
+            // its key spent; a read `connect.server_unavailable`).
             await staleUnlessReadSince(env.DB, connection.id, readAt);
             if (!error.unsent) {
               throw error;

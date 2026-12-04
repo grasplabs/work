@@ -3,7 +3,8 @@ import { exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAs, callAsIs, outcome, someone } from "./connect.ts";
+import { callTimeoutMs } from "../src/mcp.ts";
+import { callAs, callAsIs, connectWith, outcome, someone } from "./connect.ts";
 import {
   admin,
   chatAgent,
@@ -16,6 +17,7 @@ import {
 } from "./mcp-connectors-harness.ts";
 import { mcpServerWith } from "./mcp-server.ts";
 import type { FakeTool } from "./mcp-server.ts";
+import { retryable } from "./tool-calls.ts";
 
 // A connector whose server speaks only revisions of MCP older than
 // 2026-07-28, which begin with a handshake (mcp.ts): connect asks in
@@ -76,9 +78,13 @@ const messageSchema = z.object({
     .optional(),
 });
 
-/** A request the server was sent: its JSON-RPC method, and whether it was 2026-07-28's. */
+/**
+ * A request the server was sent: its JSON-RPC method, the version its
+ * header names, and whether it was 2026-07-28's.
+ */
 interface Asked {
   method: string;
+  version: string | null;
   modern: boolean;
 }
 
@@ -144,9 +150,11 @@ const olderServer = (): OlderServer => {
     },
   };
   servers.set(origin, async (request) => {
+    const version = request.headers.get("mcp-protocol-version");
     const asked = {
       method: messageSchema.parse(await request.clone().json()).method,
-      modern: request.headers.get("mcp-protocol-version") === "2026-07-28",
+      version,
+      modern: version === "2026-07-28",
     };
     server.asked.push(asked);
     if (request.headers.get("x-api-key") !== key) {
@@ -214,6 +222,15 @@ const from = (server: OlderServer): (() => string[]) => {
   return () => trace(server.asked.slice(start));
 };
 
+/** `asked` from now on, each request with the version its header names. */
+const versionsFrom = (server: OlderServer): (() => string[]) => {
+  const start = server.asked.length;
+  return () =>
+    server.asked
+      .slice(start)
+      .map(({ method, version }) => `${method}: ${version ?? "none"}`);
+};
+
 const toolCalls = (asked: readonly Asked[]): number =>
   asked.filter(({ method }) => method === "tools/call").length;
 
@@ -230,6 +247,18 @@ const onlyNewest = {
     refusal(-32_022, { supported: ["2026-07-28"], requested: "2025-11-25" }),
   unknownMethod: () => refusal(-32_601, undefined, 404),
 };
+
+/** An older server's answer to `initialize`, agreeing on `version`. */
+const initializedIn = (version: string): Response =>
+  Response.json({
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      protocolVersion: version,
+      capabilities: { tools: {} },
+      serverInfo: { name: "Older notes", version: "1.0.0" },
+    },
+  });
 
 /** The older handshake, as the server is asked it. */
 const olderHandshake = ["older initialize", "older notifications/initialized"];
@@ -402,15 +431,7 @@ describe("a connector whose server speaks only older revisions", () => {
     const onlyNewer = await read();
     server.first = (_request, { method, modern }) =>
       !modern && method === "initialize"
-        ? Response.json({
-            jsonrpc: "2.0",
-            id: 1,
-            result: {
-              protocolVersion: "2024-11-05",
-              capabilities: { tools: {} },
-              serverInfo: { name: "Older notes", version: "1.0.0" },
-            },
-          })
+        ? initializedIn("2024-11-05")
         : undefined;
     const answeredOlder = await read();
 
@@ -530,14 +551,59 @@ describe("a connector whose server speaks only older revisions", () => {
     });
   });
 
-  it("takes a handshake refused with a 400 for any reason as its server no longer speaking that version, which its list read again then says", async () => {
+  it.each(
+    Object.entries({
+      badRequest: () =>
+        new Response("Bad Request: no session header", { status: 400 }),
+      errorInside200: () => refusal(-32_603, undefined, 200),
+    })
+  )(
+    "takes a handshake refused for any reason (%s) as its server no longer speaking that version, which its list read again then says",
+    async (_refusal, refuse) => {
+      clock();
+      const server = olderServer();
+      let refusing = false;
+      server.first = (_request, { method, modern }) =>
+        refusing && !modern && method === "initialize" ? refuse() : undefined;
+      const anna = someone();
+      const [connectionId = ""] = await connected(server.url, [anna]);
+      const read = async () =>
+        await outcome(
+          callAs(chatAgent(anna), {
+            connectionId,
+            action: "list_notes",
+            input: {},
+          })
+        );
+      refusing = true;
+      const first = from(server);
+      const refused = await read();
+      const askedFirst = first();
+      const then = from(server);
+      const readAgain = await read();
+
+      expect({
+        refused,
+        askedFirst,
+        readAgain,
+        askedThen: then(),
+        ran: server.ran,
+      }).toStrictEqual({
+        refused: "connect.server_changed",
+        askedFirst: ["older initialize"],
+        readAgain: "connect.server_unavailable",
+        askedThen: ["tools/list", "older initialize"],
+        ran: [],
+      });
+    }
+  );
+
+  it("names no version in its handshake's first request and the agreed one in each after it, and refuses a call unsent, its list read again, once its server agrees on another older version than its list was read in", async () => {
     clock();
     const server = olderServer();
-    let refusing = false;
+    let agrees = "2025-11-25";
     server.first = (_request, { method, modern }) =>
-      refusing && !modern && method === "initialize"
-        ? new Response("Bad Request: no session header", { status: 400 })
-        : undefined;
+      !modern && method === "initialize" ? initializedIn(agrees) : undefined;
     const anna = someone();
     const [connectionId = ""] = await connected(server.url, [anna]);
     const read = async () =>
@@ -548,25 +614,175 @@ describe("a connector whose server speaks only older revisions", () => {
           input: {},
         })
       );
-    refusing = true;
+    const headers = versionsFrom(server);
+    const asItWas = await read();
+    const named = headers();
+    agrees = "2025-06-18";
     const first = from(server);
     const refused = await read();
     const askedFirst = first();
-    const then = from(server);
+    const then = versionsFrom(server);
     const readAgain = await read();
 
     expect({
+      asItWas,
+      named,
       refused,
       askedFirst,
       readAgain,
       askedThen: then(),
-      ran: server.ran,
     }).toStrictEqual({
+      asItWas: "ok",
+      named: [
+        "initialize: none",
+        "notifications/initialized: 2025-11-25",
+        "tools/call: 2025-11-25",
+      ],
       refused: "connect.server_changed",
       askedFirst: ["older initialize"],
-      readAgain: "connect.server_unavailable",
-      askedThen: ["tools/list", "older initialize"],
-      ran: [],
+      readAgain: "ok",
+      // Its list read again, in the version the server agrees on now, and
+      // called in it.
+      askedThen: [
+        "tools/list: 2026-07-28",
+        "initialize: none",
+        "notifications/initialized: 2025-06-18",
+        "tools/list: 2025-06-18",
+        "initialize: none",
+        "notifications/initialized: 2025-06-18",
+        "tools/call: 2025-06-18",
+      ],
+    });
+  });
+
+  it("ends a handshake that never answers at the call's deadline, the call unsent and its list kept", async () => {
+    const server = olderServer();
+    let hanging = false;
+    const ends: (() => void)[] = [];
+    /** An answer that comes only once its request is given up on. */
+    const never = async (request: Request): Promise<Response> => {
+      const { promise, resolve } = Promise.withResolvers<Response>();
+      const end = () => {
+        resolve(new Response(null, { status: 504 }));
+      };
+      ends.push(end);
+      request.signal.addEventListener("abort", end);
+      return await promise;
+    };
+    server.first = async (request, { method }) =>
+      hanging && method === "initialize" ? await never(request) : undefined;
+    const anna = someone();
+    const [connectionId = ""] = await connected(server.url, [anna]);
+    const read = async (
+      connect: Parameters<typeof callAs>[3] = exports.default
+    ) =>
+      await outcome(
+        callAs(
+          chatAgent(anna),
+          { connectionId, action: "list_notes", input: {} },
+          {},
+          connect
+        )
+      );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    hanging = true;
+    const first = from(server);
+    // In this test's own context, where its fake timers run.
+    const call = read(connectWith({}));
+    while (first().length === 0) {
+      // oxlint-disable-next-line no-await-in-loop -- waiting on the request
+      await scheduler.wait(5);
+    }
+    vi.advanceTimersByTime(callTimeoutMs);
+    const timedOut = await call;
+    for (const end of ends) {
+      end();
+    }
+    const askedFirst = first();
+    hanging = false;
+    vi.useRealTimers();
+    const then = from(server);
+    const readAgain = await read();
+
+    expect({
+      timedOut,
+      askedFirst,
+      readAgain,
+      askedThen: then(),
+    }).toStrictEqual({
+      timedOut: "connect.server_unavailable",
+      askedFirst: ["older initialize"],
+      readAgain: "ok",
+      askedThen: [...olderHandshake, "older tools/call"],
+    });
+  });
+
+  it("refuses a call unsent with its server's wait when its handshake is answered 429, its key free, and the same call goes through once the wait is over", async () => {
+    clock();
+    const server = olderServer();
+    let limiting = false;
+    server.first = (_request, { method }) =>
+      limiting && method === "initialize"
+        ? new Response("Too Many Requests", {
+            status: 429,
+            headers: { "retry-after": "30" },
+          })
+        : undefined;
+    const anna = someone();
+    const [connectionId = ""] = await connected(server.url, [anna]);
+    const agent = chatAgent(anna);
+    const call = {
+      connectionId,
+      action: "create_note",
+      input: { title: "Agenda" },
+    };
+    await callAs(agent, call);
+    const [listed] = await exports.default.listPendingActions(anna, "grasp");
+    limiting = true;
+    const first = from(server);
+
+    const confirmed = await retryable(confirmHeld(anna, agent, call, listed));
+    const askedFirst = first();
+    limiting = false;
+    vi.setSystemTime(Date.now() + 30_000);
+    const again = await callAsIs(agent, {
+      ...call,
+      idempotencyKey: listed?.idempotencyKey,
+    });
+    const confirmedAgain = await confirmHeld(anna, agent, call);
+
+    expect({
+      confirmed,
+      askedFirst,
+      again: again.pending === undefined ? "ran" : "held",
+      wrote: confirmedAgain.output,
+      ran: server.ran.map(({ tool }) => tool),
+    }).toStrictEqual({
+      confirmed: { code: "connect.rate_limited", retryAfterSeconds: 30 },
+      askedFirst: ["older initialize"],
+      again: "held",
+      wrote: JSON.stringify({ created: "Agenda" }),
+      ran: ["create_note"],
+    });
+  });
+
+  it("is refused as a server Grasp can't speak to, not as a key it refused, when a key is added for one that speaks no version Grasp does", async () => {
+    clock();
+    const server = olderServer();
+    server.first = (_request, { modern }) =>
+      modern
+        ? refusal(-32_022, {
+            supported: ["2027-01-01"],
+            requested: "2026-07-28",
+          })
+        : undefined;
+    const asked = from(server);
+
+    const connecting = await outcome(connected(server.url, [someone()]));
+
+    expect({ connecting, asked: asked() }).toStrictEqual({
+      connecting: "connect.server_unsupported",
+      asked: ["tools/list"],
     });
   });
 
@@ -609,7 +825,7 @@ describe("a connector whose server speaks only older revisions", () => {
     });
   });
 
-  it("never tries a call again in an older version once its server speaks only those: a side effect's outcome is unknown and its key spent, a read is refused, and its list is read again", async () => {
+  it("never tries a call again in an older version once its server speaks only those: a side effect's outcome is unknown and its key spent, a read fails as unavailable, and its list is read again", async () => {
     clock();
     const server = olderServer();
     let speaksNewest = true;
@@ -668,7 +884,9 @@ describe("a connector whose server speaks only older revisions", () => {
       askedReading: reading(),
     }).toStrictEqual({
       confirmed: "connect.outcome_unknown",
-      read: "connect.server_changed",
+      // A 400 to a call sent may be anyone's refusal, a proxy's too: the
+      // server couldn't be read, as ever.
+      read: "connect.server_unavailable",
       // Each sent once, in 2026-07-28, and never through the handshake.
       asked: ["tools/call", "tools/call"],
       repeated: "connect.outcome_unknown",
