@@ -181,6 +181,10 @@ msgstr "{answered} questions sur {questions}"
 msgid "{app} · {word}"
 msgstr "{app} · {word}"
 
+#: src/inbox/day/sources.tsx
+msgid "{app} · updated {when}"
+msgstr "{app} · mis à jour {when}"
+
 #: src/connections/connected-dialog.tsx
 msgid "{app} is connected"
 msgstr "{app} est connecté"
@@ -474,6 +478,7 @@ msgstr "{count, plural, one {# partie qui travaille derrière les pages} other {
 msgid "{count, plural, one {# person in the team} other {# people in the team}}"
 msgstr "{count, plural, one {# personne dans l’équipe} other {# personnes dans l’équipe}}"
 
+#: src/inbox/day/sources.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/teams.tsx
 msgid "{count, plural, one {# person} other {# people}}"
@@ -510,10 +515,6 @@ msgstr "{count, plural, one {# équipe} other {# équipes}}"
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {# test} other {# tests}}"
 msgstr "{count, plural, one {# test} other {# tests}}"
-
-#: src/inbox/sidebar-inbox.tsx
-msgid "{count, plural, one {# thing waiting for you} other {# things waiting for you}}"
-msgstr "{count, plural, one {# élément vous attend} other {# éléments vous attendent}}"
 
 #: src/workflows/canvas/flow-lab.tsx
 msgid "{count, plural, one {# time round} other {# times round}}"
@@ -582,6 +583,10 @@ msgstr "{count, plural, one {Elle ne peut pas encore être publiée : # problèm
 #: src/activity/audit-words.ts
 msgid "{count, plural, one {Left out # event that didn't fit the connection's connector} other {Left out # events that didn't fit the connection's connector}}"
 msgstr "{count, plural, one {A omis # événement qui ne correspondait pas au connecteur de la connexion} other {A omis # événements qui ne correspondaient pas au connecteur de la connexion}}"
+
+#: src/inbox/day/day-view.tsx
+msgid "{count, plural, one {One thing is ready for your review.} =2 {Two things are ready for your review.} =3 {Three things are ready for your review.} =4 {Four things are ready for your review.} =5 {Five things are ready for your review.} =6 {Six things are ready for your review.} =7 {Seven things are ready for your review.} =8 {Eight things are ready for your review.} =9 {Nine things are ready for your review.} =10 {Ten things are ready for your review.} other {# things are ready for your review.}}"
+msgstr "{count, plural, one {Une chose attend votre relecture.} =2 {Deux choses attendent votre relecture.} =3 {Trois choses attendent votre relecture.} =4 {Quatre choses attendent votre relecture.} =5 {Cinq choses attendent votre relecture.} =6 {Six choses attendent votre relecture.} =7 {Sept choses attendent votre relecture.} =8 {Huit choses attendent votre relecture.} =9 {Neuf choses attendent votre relecture.} =10 {Dix choses attendent votre relecture.} other {# choses attendent votre relecture.}}"
 
 #: src/chat/approvals.tsx
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
@@ -725,6 +730,14 @@ msgstr "{done} réussies · {failed} échouées · 30 jours"
 msgid "{done} of {total}"
 msgstr "{done} sur {total}"
 
+#: src/inbox/day/day-view.tsx
+msgid "{drafted, plural, one {Go through the reply you drafted for me. Flag it if it promises something, mentions a price or date, or needs an attachment, so I know whether to read it before sending.} other {Go through the # replies you drafted for me. Flag any that promise something, mention a price or date, or need an attachment, so I know which to read before sending.}}"
+msgstr "{drafted, plural, one {Relis la réponse que tu as préparée pour moi. Signale-la si elle promet quelque chose, cite un prix ou une date, ou a besoin d’une pièce jointe, pour que je sache si je dois la lire avant de l’envoyer.} other {Relis les # réponses que tu as préparées pour moi. Signale celles qui promettent quelque chose, citent un prix ou une date, ou ont besoin d’une pièce jointe, pour que je sache lesquelles lire avant de les envoyer.}}"
+
+#: src/inbox/day/day-view.tsx
+msgid "{drafted, plural, one {Send # drafted reply} other {Send # drafted replies}}"
+msgstr "{drafted, plural, one {Envoyez # réponse préparée} other {Envoyez # réponses préparées}}"
+
 #: src/apps/app-webhooks.tsx
 msgid "{dropped, plural, one {# event wasn't sent: too many were waiting for this address.} other {# events weren't sent: too many were waiting for this address.}}"
 msgstr "{dropped, plural, one {# événement n’a pas été envoyé : trop attendaient pour cette adresse.} other {# événements n’ont pas été envoyés : trop attendaient pour cette adresse.}}"
@@ -794,6 +807,18 @@ msgstr "{found} a été signalé comme logiciel malveillant, Grasp a donc révoq
 #: src/inbox/items.ts
 msgid "{found}, approved for {name}, now has a known security issue. It stays approved until you update or remove it."
 msgstr "{found}, approuvé pour {name}, présente maintenant un problème de sécurité connu. Il reste approuvé jusqu’à ce que vous le mettiez à jour ou le retiriez."
+
+#: src/inbox/draft/words.ts
+msgid "{from} · {hours} h"
+msgstr "{from} · {hours} h"
+
+#: src/inbox/draft/words.ts
+msgid "{from} · {hours} h {rest} min"
+msgstr "{from} · {hours} h {rest} min"
+
+#: src/inbox/draft/words.ts
+msgid "{from} · {rest} min"
+msgstr "{from} · {rest} min"
 
 #: src/brain/brain.ts
 msgid "{gaps, plural, one {# gap} other {# gaps}}"
@@ -1125,6 +1150,11 @@ msgstr "{name} {value}"
 msgid "{name} and every version of it are deleted for good, with a share of it that waits. You can't use its name again."
 msgstr "{name} et toutes ses versions sont supprimés définitivement, ainsi qu'une demande de partage en attente. Vous ne pourrez plus utiliser ce nom."
 
+#: src/inbox/day/rich.tsx
+msgctxt "a meeting's title"
+msgid "{name} at {clock}"
+msgstr "{name} à {clock}"
+
 #: src/settings/teams.tsx
 msgid "{name} couldn't be deleted. Try again."
 msgstr "Impossible de supprimer {name}. Réessayez."
@@ -1262,6 +1292,10 @@ msgstr "{name} téléversé."
 msgid "{name} uses only these apps, as far as its kinds of work allow."
 msgstr "{name} n’utilise que ces apps, dans la mesure où ses types de travail le permettent."
 
+#: src/inbox/draft/words.ts
+msgid "{name} wrote on {on}, {at}"
+msgstr "{name} a écrit le {on}, {at}"
+
 #: src/apps/app-workspace.tsx
 msgid "{name}, as your team sees it"
 msgstr "{name}, tel que votre équipe le voit"
@@ -1302,9 +1336,17 @@ msgstr "{name} : {value}, {share}"
 msgid "{name}: {words}"
 msgstr "{name} : {words}"
 
+#: src/inbox/draft/words.ts
+msgid "{name}: busy {from} to {to}"
+msgstr "{name} : occupé de {from} à {to}"
+
 #: src/agents/agent-overview.tsx
 msgid "{name}: doesn't run"
 msgstr "{name} : ne s’exécute pas"
+
+#: src/inbox/day/sources.tsx
+msgid "{name}: open their latest mail"
+msgstr "{name} : ouvrir son dernier e-mail"
 
 #: src/agents/agent-overview.tsx
 msgid "{name}: paused"
@@ -1321,6 +1363,10 @@ msgstr "Pages de {name}"
 #: src/apps/app-section.tsx
 msgid "{name}'s workspace"
 msgstr "Espace de travail de {name}"
+
+#: src/inbox/day/sources.tsx
+msgid "{names} +{rest}"
+msgstr "{names} +{rest}"
 
 #: src/drafts/status-badge.tsx
 msgid "{names} use it"
@@ -1628,6 +1674,10 @@ msgstr "{seconds, plural, one {A réfléchi # seconde} other {A réfléchi # sec
 msgid "{seconds, plural, one {Your AI provider is busy. Grasp tries again in # second.} other {Your AI provider is busy. Grasp tries again in # seconds.}}"
 msgstr "{seconds, plural, one {Votre fournisseur d'IA est surchargé. Grasp réessaie dans # seconde.} other {Votre fournisseur d'IA est surchargé. Grasp réessaie dans # secondes.}}"
 
+#: src/inbox/day/day-view.tsx
+msgid "{sent, plural, one {1 reply sent} other {# replies sent}}"
+msgstr "{sent, plural, one {1 réponse envoyée} other {# réponses envoyées}}"
+
 #: src/activity/audit-log.tsx
 msgid "{set, plural, one {Filters, # set} other {Filters, # set}}"
 msgstr "{set, plural, one {Filtres, # actif} other {Filtres, # actifs}}"
@@ -1881,6 +1931,10 @@ msgstr "{total, plural, one {# exécution du {from} au {to}.} other {# exécutio
 msgid "{total, plural, one {Ran # test} other {Ran # tests}}"
 msgstr "{total, plural, one {# test exécuté} other {# tests exécutés}}"
 
+#: src/inbox/day/rich.tsx
+msgid "{total, plural, one {Send # remaining} other {Send # remaining}}"
+msgstr "{total, plural, one {Envoyer la # restante} other {Envoyer les # restantes}}"
+
 #: src/inbox/report-view.tsx
 msgid "{total, plural, one {Where this week's # run went.} other {Where this week's # runs went.}}"
 msgstr "{total, plural, one {Où est allée la # exécution de cette semaine.} other {Où sont allées les # exécutions de cette semaine.}}"
@@ -2098,6 +2152,10 @@ msgstr "**Grasp :**"
 msgid "**You:**"
 msgstr "**Vous :**"
 
+#: src/inbox/day/rich.tsx
+msgid "+{more} more"
+msgstr "+{more} de plus"
+
 #: src/brain/memories-page.tsx
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0> : {held}"
@@ -2185,6 +2243,11 @@ msgstr "4410 Impression"
 #: src/workflows/canvas/sample-content.ts
 msgid "4420 Office supplies"
 msgstr "4420 Fournitures de bureau"
+
+#: src/inbox/day/day-view.tsx
+msgctxt "a call's length"
+msgid "45 min"
+msgstr "45 min"
 
 #: src/workflows/canvas/sample-lab.ts
 #: src/workflows/canvas/sample-words.ts
@@ -2372,6 +2435,10 @@ msgstr "Une nouvelle version de cette application est prête"
 #: src/settings/chat-accounts.tsx
 msgid "A newer link was sent since. Open the latest one from the chat app."
 msgstr "Un lien plus récent a été envoyé depuis. Ouvrez le dernier depuis l’application de chat."
+
+#: src/inbox/day/tools.tsx
+msgid "A note with your changes"
+msgstr "Une note avec vos modifications"
 
 #: src/activity/audit-words.ts
 msgid "A page was refused the App's data"
@@ -2601,6 +2668,11 @@ msgstr "Accepter"
 msgid "Accepted"
 msgstr "Accepté"
 
+#: src/inbox/day/sources.tsx
+msgctxt "an invitation's answer"
+msgid "Accepted"
+msgstr "Acceptée"
+
 #: src/agents/agent-section.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/share-with-team.tsx
@@ -2786,6 +2858,14 @@ msgstr "Ajouter un connecteur"
 msgid "Add a connector by URL"
 msgstr "Ajouter un connecteur par URL"
 
+#: src/inbox/draft/words.ts
+msgid "Add a description"
+msgstr "Ajouter une description"
+
+#: src/inbox/draft/words.ts
+msgid "Add a due date"
+msgstr "Ajouter une échéance"
+
 #: src/settings/ai-providers.tsx
 msgid "Add a fallback"
 msgstr "Ajouter un modèle de secours"
@@ -2806,6 +2886,7 @@ msgstr "Ajouter un objectif"
 msgid "Add a logo"
 msgstr "Ajouter un logo"
 
+#: src/inbox/draft/words.ts
 #: src/workflows/canvas/sample-words.ts
 msgid "Add a note"
 msgstr "Ajouter une note"
@@ -2814,6 +2895,7 @@ msgstr "Ajouter une note"
 msgid "Add a picture"
 msgstr "Ajouter une image"
 
+#: src/inbox/draft/words.ts
 #: src/settings/stephen-settings.tsx
 msgid "Add a place"
 msgstr "Ajouter un lieu"
@@ -2849,6 +2931,12 @@ msgstr "Ajouter une étape · / ou +"
 #: src/workflows/canvas/flow-graph.tsx
 msgid "Add a step here"
 msgstr "Ajouter une étape ici"
+
+#: src/inbox/day/day-view.tsx
+#: src/inbox/day/rich.tsx
+msgctxt "opens a task to add"
+msgid "Add a task"
+msgstr "Ajouter une tâche"
 
 #: src/agents/agent-wakes.tsx
 msgid "Add a time"
@@ -2951,11 +3039,18 @@ msgstr "Ajoute des données de test réalistes à l’App, quelques enregistreme
 msgid "Add search"
 msgstr "Ajouter la recherche"
 
+#: src/inbox/draft/words.ts
+msgctxt "a field to add a person to a draft"
+msgid "Add someone"
+msgstr "Ajouter quelqu’un"
+
 #: src/workflows/canvas/step-editor.tsx
 msgid "Add source"
 msgstr "Ajouter une source"
 
 #: src/chat/draft-card.tsx
+#: src/inbox/day/day-view.tsx
+#: src/inbox/draft/words.ts
 msgid "Add task"
 msgstr "Ajouter la tâche"
 
@@ -3097,6 +3192,10 @@ msgstr "A ajouté des enregistrements au Brain"
 msgid "Added someone to a team"
 msgstr "A ajouté quelqu’un à une équipe"
 
+#: src/inbox/draft/words.ts
+msgid "Added to the calendar"
+msgstr "Ajouté à l’agenda"
+
 #: src/brain/skills-page.tsx
 msgid "Added to the company's skills, and since taken out of use."
 msgstr "Ajouté aux skills de l'entreprise, puis retiré depuis."
@@ -3112,6 +3211,10 @@ msgstr "Ajouté aux skills de l'équipe, puis retiré depuis."
 #: src/brain/skills-page.tsx
 msgid "Added to the team's skills."
 msgstr "Ajouté aux skills de l'équipe."
+
+#: src/inbox/draft/words.ts
+msgid "Added to your tasks"
+msgstr "Ajoutée à vos tâches"
 
 #: src/apps/app-webhooks.tsx
 #: src/projects/file-item-dialog.tsx
@@ -3308,11 +3411,6 @@ msgstr "Tout"
 msgctxt "every link that is out"
 msgid "All"
 msgstr "Tous"
-
-#: src/inbox/sidebar-inbox.tsx
-msgctxt "inbox filter, short"
-msgid "All"
-msgstr "Tout"
 
 #: src/brain/atlas-overlays.tsx
 msgid "All ({total})"
@@ -3713,6 +3811,10 @@ msgstr "Répondre avant le"
 msgid "Answer client questions"
 msgstr "Répondre aux questions des clients"
 
+#: src/inbox/day/day-view.tsx
+msgid "Answer Daan's question in {launchPlan}"
+msgstr "Répondez à la question de Daan dans {launchPlan}"
+
 #: src/agents/agent-templates.ts
 msgid "Answer in a few sentences, in plain words."
 msgstr "Réponds en quelques phrases, avec des mots simples."
@@ -3894,6 +3996,7 @@ msgstr "Approbation · le CFO"
 #: src/chat/approval-parts.tsx
 #: src/chat/package-requests.tsx
 #: src/inbox/approval-request.tsx
+#: src/inbox/day/day-view.tsx
 #: src/workflows/binding-approvals.tsx
 msgid "Approve"
 msgstr "Approuver"
@@ -3934,6 +4037,14 @@ msgstr "Approuver les grosses factures"
 msgid "Approve it on the workflow's page"
 msgstr "Approuvez-la sur la page du workflow"
 
+#: src/inbox/day/day-view.tsx
+msgid "Approve Kestrel's contract change"
+msgstr "Approuvez la modification du contrat de Kestrel"
+
+#: src/inbox/day/day-view.tsx
+msgid "Approve leave"
+msgstr "Approuver le congé"
+
 #: src/make/examples.ts
 msgid "Approve supplier invoices over €10,000 before they're paid."
 msgstr "Approuver les factures fournisseurs de plus de 10 000 € avant qu’elles soient payées."
@@ -3956,6 +4067,15 @@ msgstr "Approuver : {what}"
 #: src/workflows/canvas/sample-content.ts
 msgid "Approved"
 msgstr "Approuvé"
+
+#: src/inbox/day/day-view.tsx
+msgctxt "a card's result"
+msgid "Approved"
+msgstr "Approuvé"
+
+#: src/inbox/day/tools.tsx
+msgid "Approved · {at}"
+msgstr "Approuvé · {at}"
 
 #: src/activity/audit-words.ts
 msgid "Approved a page's code"
@@ -4305,9 +4425,18 @@ msgstr "Demandez l’app dont vous avez besoin, et un administrateur pourra l’
 msgid "Ask Grasp"
 msgstr "Demander à Grasp"
 
+#: src/inbox/day/rich.tsx
+msgctxt "writes a question in the chat"
+msgid "Ask Grasp"
+msgstr "Demander à Grasp"
+
 #: src/workflows/canvas/canvas-stage.tsx
 msgid "Ask Grasp to change this workflow"
 msgstr "Demandez à Grasp de modifier ce workflow"
+
+#: src/inbox/day/day-view.tsx
+msgid "Ask in chat"
+msgstr "Demander dans le chat"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Ask kindly whether the answer helped. One short paragraph."
@@ -4494,6 +4623,10 @@ msgstr "Vous demande d’abord"
 msgid "Asks you first, every time."
 msgstr "Vous demande d’abord, à chaque fois."
 
+#: src/inbox/day/tools.tsx
+msgid "Assign to me"
+msgstr "Me l’attribuer"
+
 #: src/frame/ui-words.tsx
 msgctxt "who wrote a message"
 msgid "Assistant"
@@ -4523,6 +4656,10 @@ msgstr "En fin de recherche, la flèche vers la fin de la ligne ajoute ou retire
 #: src/settings/time-zone-field.tsx
 msgid "Athens"
 msgstr "Athènes"
+
+#: src/inbox/draft/words.ts
+msgid "Attach a file"
+msgstr "Joindre un fichier"
 
 #: src/activity/audit-words.ts
 msgid "Attached a file to a chat"
@@ -4588,6 +4725,14 @@ msgstr "Retour"
 msgid "Back 10 seconds"
 msgstr "Reculer de 10 secondes"
 
+#: src/inbox/day/day-view.tsx
+msgid "Back in an hour"
+msgstr "De retour dans une heure"
+
+#: src/inbox/day/day-view.tsx
+msgid "Back this afternoon"
+msgstr "De retour cet après-midi"
+
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}"
 msgstr "Retour à la référence {number}"
@@ -4599,6 +4744,10 @@ msgstr "Retour à la référence {number}-{mark}"
 #: src/apps/app-workspace.tsx
 msgid "Back to your version"
 msgstr "Revenir à votre version"
+
+#: src/inbox/day/day-view.tsx
+msgid "Back tomorrow morning"
+msgstr "De retour demain matin"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Background"
@@ -4634,6 +4783,10 @@ msgstr "Avant"
 msgctxt "note property"
 msgid "Before"
 msgstr "Avant"
+
+#: src/inbox/day/day-view.tsx
+msgid "Before I post in #finance: is my message about Kestrel's new payment terms clear, and does it tell Finance what they need to do?"
+msgstr "Avant de publier dans #finance : mon message sur les nouvelles conditions de paiement de Kestrel est-il clair, et dit-il à la finance ce qu’elle doit faire ?"
 
 #: src/agents/agent-templates.ts
 msgid "Before meetings"
@@ -5030,6 +5183,16 @@ msgstr "Ne peut pas être affiché pour le moment."
 msgid "Cancel"
 msgstr "Annuler"
 
+#: src/inbox/day/day-view.tsx
+msgctxt "closes a card's sub-flow"
+msgid "Cancel"
+msgstr "Annuler"
+
+#: src/inbox/day/tools.tsx
+msgctxt "closes the note without sending"
+msgid "Cancel"
+msgstr "Annuler"
+
 #: src/frame/ui-words.tsx
 msgctxt "leave a question unanswered"
 msgid "Cancel"
@@ -5194,6 +5357,11 @@ msgstr "Changer de modèle"
 #: src/chat/build-progress.tsx
 msgid "Change the plan"
 msgstr "Modifier le plan"
+
+#: src/inbox/day/day-view.tsx
+#: src/inbox/day/rich.tsx
+msgid "Change the time or the guests first"
+msgstr "Changez d’abord l’heure ou les invités"
 
 #: src/settings/stephen-settings.tsx
 msgid "Change their own"
@@ -6106,6 +6274,10 @@ msgstr "Confirmé par vous"
 msgid "Confirmed. Carry on."
 msgstr "Confirmé. Continue."
 
+#: src/inbox/draft/words.ts
+msgid "Conflicts"
+msgstr "Chevauchement"
+
 #: src/agents/agent-apps-card.tsx
 #: src/chat/plan-card.tsx
 #: src/connections/app/words.ts
@@ -6725,6 +6897,7 @@ msgid "Create a ticket"
 msgstr "Créer un ticket"
 
 #: src/chat/draft-card.tsx
+#: src/inbox/draft/words.ts
 msgid "Create event"
 msgstr "Créer l'événement"
 
@@ -7272,6 +7445,11 @@ msgstr "Décrit dans les entretiens de l'équipe."
 msgid "Described, but not seen: {toldOnly}."
 msgstr "Décrit, mais pas vu : {toldOnly}."
 
+#: src/inbox/draft/words.ts
+msgctxt "an event's notes"
+msgid "Description"
+msgstr "Description"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Description"
@@ -7473,6 +7651,11 @@ msgstr "Diffère"
 msgid "Directory"
 msgstr "Annuaire"
 
+#: src/inbox/draft/words.ts
+msgctxt "a draft: throw it away"
+msgid "Discard"
+msgstr "Supprimer"
+
 #: src/drafts/draft-history.tsx
 msgid "Discard all unpublished changes"
 msgstr "Abandonner toutes les modifications non publiées"
@@ -7484,6 +7667,11 @@ msgstr "Abandonner toutes les modifications non publiées ?"
 #: src/drafts/draft-history.tsx
 msgid "Discard changes"
 msgstr "Abandonner les modifications"
+
+#: src/inbox/day/rich.tsx
+msgctxt "a drafted reply thrown away"
+msgid "Discarded"
+msgstr "Supprimé"
 
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
@@ -7716,6 +7904,11 @@ msgctxt "a task in a list"
 msgid "Done"
 msgstr "Fait"
 
+#: src/inbox/day/tools.tsx
+msgctxt "an issue's status"
+msgid "Done"
+msgstr "Terminé"
+
 #: src/workflows/run-status.ts
 msgctxt "status of a workflow run"
 msgid "Done"
@@ -7743,6 +7936,10 @@ msgstr "Terminé"
 msgctxt "a run that ran alone"
 msgid "done by itself"
 msgstr "fait tout seul"
+
+#: src/inbox/day/tools.tsx
+msgid "Done in {app}"
+msgstr "Terminé dans {app}"
 
 #: src/workflows/canvas/run-motion.tsx
 msgid "Done in {seconds}"
@@ -7860,6 +8057,10 @@ msgstr "Rédige un brouillon d’App pour l’opportunité « {title} »."
 msgid "Draft anything that should be sent or changed."
 msgstr "Prépare un brouillon de tout ce qui doit être envoyé ou modifié."
 
+#: src/inbox/draft/words.ts
+msgid "Draft discarded"
+msgstr "Brouillon supprimé"
+
 #: src/agents/agent-templates.ts
 msgid "Draft follow-ups"
 msgstr "Rédiger des relances"
@@ -7881,6 +8082,12 @@ msgstr "Rédiger des rappels"
 #: src/agents/agent-templates.ts
 msgid "Draft replies"
 msgstr "Rédiger des réponses"
+
+#: src/inbox/day/day-view.tsx
+#: src/inbox/day/rich.tsx
+msgctxt "asks Grasp to draft an onboarding plan"
+msgid "Draft the plan"
+msgstr "Rédiger le plan"
 
 #: src/brain/skills-page.tsx
 msgid "Drafted from your own runs of a workflow that keep succeeding. Only you see them, and none is used until you add it to your skills."
@@ -7951,6 +8158,11 @@ msgstr "A abandonné un événement qu’aucun workflow n’a pu recevoir"
 #: src/settings/time-zone-field.tsx
 msgid "Dublin"
 msgstr "Dublin"
+
+#: src/inbox/draft/words.ts
+msgctxt "when a task is due"
+msgid "Due"
+msgstr "Échéance"
 
 #: src/chat/draft-card.tsx
 msgid "Due {due}"
@@ -8070,6 +8282,11 @@ msgctxt "edit a value in place"
 msgid "Edit"
 msgstr "Modifier"
 
+#: src/inbox/day/rich.tsx
+msgctxt "opens a reply that failed"
+msgid "Edit"
+msgstr "Modifier"
+
 #: src/frame/ui-words.tsx
 msgid "Edit {cell}"
 msgstr "Modifier {cell}"
@@ -8134,6 +8351,11 @@ msgstr "Effort"
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/interview-links.tsx
 #: src/workflows/canvas/sample-runs.ts
+msgid "Email"
+msgstr "E-mail"
+
+#: src/inbox/draft/words.ts
+msgctxt "a draft's kind"
 msgid "Email"
 msgstr "E-mail"
 
@@ -8243,6 +8465,11 @@ msgstr "Terminé"
 #: src/activity/audit-words.ts
 msgid "Ended a held write to an App nobody confirmed within a day"
 msgstr "A mis fin à une modification retenue dans une application que personne n’a confirmée en un jour"
+
+#: src/inbox/draft/words.ts
+msgctxt "an event's end"
+msgid "Ends"
+msgstr "Fin"
 
 #: src/workflows/canvas/flow-graph.tsx
 #: src/workflows/canvas/flow-lab.tsx
@@ -8458,6 +8685,15 @@ msgstr "Évals"
 msgid "Event"
 msgstr "Événement"
 
+#: src/inbox/draft/words.ts
+msgctxt "a draft's kind"
+msgid "Event"
+msgstr "Événement"
+
+#: src/inbox/draft/words.ts
+msgid "Event change"
+msgstr "Modification d’événement"
+
 #: src/activity/audit-event.tsx
 #: src/routes/_shell.settings.audit.tsx
 msgid "Event details"
@@ -8467,6 +8703,10 @@ msgstr "Détails de l’événement"
 msgid "Event ID"
 msgstr "ID de l’événement"
 
+#: src/inbox/draft/words.ts
+msgid "Event name"
+msgstr "Nom de l’événement"
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Event type"
 msgstr "Type d’événement"
@@ -8474,6 +8714,10 @@ msgstr "Type d’événement"
 #: src/settings/event-source-activity.tsx
 msgid "Event type of a test event"
 msgstr "Type d’événement d’un événement de test"
+
+#: src/inbox/draft/words.ts
+msgid "Event updated"
+msgstr "Événement mis à jour"
 
 #: src/activity/audit-log.tsx
 #: src/routes/_shell.settings.audit.tsx
@@ -8761,6 +9005,10 @@ msgstr "Tout ce que je fais — lire vos documents, mener les entretiens et pré
 #: src/workflows/canvas/step-editor.tsx
 msgid "Everything in a folder, kept up to date"
 msgstr "Tout un dossier, tenu à jour"
+
+#: src/inbox/day/day-view.tsx
+msgid "Everything is done for today."
+msgstr "Tout est fait pour aujourd’hui."
 
 #: src/connections/connection-audience.tsx
 msgid "Everything the Brain kept from it is erased for good, and nobody may use it from now on. This can't be undone. To open it again, choose who may use it once the erasure is done."
@@ -9294,6 +9542,10 @@ msgstr "Cinq personnes ou plus ont demandé « {wording} » à Stephen et il ne 
 msgid "Five or more people asked Stephen “{wording}” and he didn't know. Who in the company can answer it, so he knows it from now on?"
 msgstr "Cinq personnes ou plus ont demandé « {wording} » à Stephen et il ne savait pas. Qui dans l’entreprise peut y répondre, pour qu’il le sache désormais ?"
 
+#: src/inbox/day/day-view.tsx
+msgid "Fix the Kestrel invoice import"
+msgstr "Corrigez l'import des factures Kestrel"
+
 #: src/drafts/share-with-team.tsx
 msgid "Fix these problems the check found, so it can be published:"
 msgstr "Corrigez ces problèmes trouvés par la vérification pour pouvoir le publier :"
@@ -9327,6 +9579,11 @@ msgstr "Flottant"
 msgctxt "a group of workflow steps"
 msgid "Flow"
 msgstr "Déroulement"
+
+#: src/inbox/day/day-view.tsx
+msgctxt "folds a card to its head"
+msgid "Fold"
+msgstr "Replier"
 
 #: src/projects/project-dialog.tsx
 #: src/workflows/canvas/sample-content.ts
@@ -9766,6 +10023,14 @@ msgstr "Gmail · facturen@noordkade.nl"
 msgid "Gmail · Trigger"
 msgstr "Gmail · Déclencheur"
 
+#: src/inbox/day/rich.tsx
+msgid "Gmail didn't take it, so nothing was sent. Try again in a moment."
+msgstr "Gmail ne l'a pas acceptée, rien n'a été envoyé. Réessayez dans un instant."
+
+#: src/inbox/day/rich.tsx
+msgid "Gmail didn't take it: the address bounced. Check it, then try again."
+msgstr "Gmail ne l'a pas acceptée : l'adresse est invalide. Vérifiez-la, puis réessayez."
+
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar et fichiers dans Google Drive."
@@ -9836,9 +10101,24 @@ msgstr "Sortant"
 msgid "Good"
 msgstr "Bien"
 
+#: src/inbox/day/day-view.tsx
+msgctxt "the day's greeting, before the name"
+msgid "Good afternoon"
+msgstr "Bon après-midi"
+
+#: src/inbox/day/day-view.tsx
+msgctxt "the day's greeting, before the name"
+msgid "Good evening"
+msgstr "Bonsoir"
+
 #: src/workflows/canvas/canvas-comments.tsx
 msgid "Good idea. I'll switch it and keep the name as a fallback."
 msgstr "Bonne idée. Je change ça et je garde le nom en solution de repli."
+
+#: src/inbox/day/day-view.tsx
+msgctxt "the day's greeting, before the name"
+msgid "Good morning"
+msgstr "Bonjour"
 
 #: src/onboarding/leads-step.tsx
 msgid "Good, I’ll start with the leads you selected."
@@ -9851,6 +10131,11 @@ msgstr "Très bien, connectons-le."
 #: src/onboarding/company-step.tsx
 msgid "Good, now I have a clear picture of who works where."
 msgstr "Parfait, j’ai maintenant une vue claire de votre organisation."
+
+#: src/inbox/day/day-view.tsx
+msgctxt "the product's name, as Google calls it in this language"
+msgid "Google Calendar"
+msgstr "Google Agenda"
 
 #: src/onboarding/document-visitors.tsx
 msgid "Got a checklist? Toss it in!"
@@ -10466,6 +10751,10 @@ msgstr "Centre d’aide"
 msgid "Help desk"
 msgstr "Service d’aide"
 
+#: src/inbox/day/rich.tsx
+msgid "Help me prepare for {title}: what to bring, and what each person still waits on."
+msgstr "Aide-moi à préparer {title} : quoi apporter, et ce que chacun attend encore."
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Helsinki"
@@ -10577,6 +10866,11 @@ msgctxt "thinking effort"
 msgid "High"
 msgstr "Élevé"
 
+#: src/inbox/day/day-view.tsx
+msgctxt "a card's detail"
+msgid "High priority"
+msgstr "Priorité haute"
+
 #: src/apps/field-editor.tsx
 msgid "Highest"
 msgstr "Maximum"
@@ -10609,6 +10903,9 @@ msgid "Hold to delete the key"
 msgstr "Maintenez pour supprimer la clé"
 
 #: src/frame/app-sidebar.tsx
+#: src/inbox/day/day-page.tsx
+#: src/inbox/inbox-page.tsx
+#: src/inbox/inbox-pending.tsx
 msgid "Home"
 msgstr "Accueil"
 
@@ -10767,6 +11064,10 @@ msgstr "https:// et un nom d'hôte public, sans rien après."
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "Je ne peux pas planifier ce jour. Saisissez-en un comme {example}, du {earliest} au {latest}."
+
+#: src/inbox/day/day-view.tsx
+msgid "I checked {checked}."
+msgstr "J’ai regardé {checked}."
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
@@ -10993,6 +11294,10 @@ msgstr "Dans les documents de {teams}"
 msgid "In a chat"
 msgstr "Dans un chat"
 
+#: src/inbox/day/day-view.tsx
+msgid "In an hour"
+msgstr "Dans une heure"
+
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
 msgstr "Dans une seule conversation, pour {requester}"
@@ -11003,6 +11308,11 @@ msgstr "À la place de : {replaced}"
 
 #: src/chat/approval-parts.tsx
 #: src/settings/erasures.tsx
+msgid "In progress"
+msgstr "En cours"
+
+#: src/inbox/day/tools.tsx
+msgctxt "an issue's status"
 msgid "In progress"
 msgstr "En cours"
 
@@ -11048,8 +11358,6 @@ msgstr "Dans vos apps"
 msgid "In your own words, as you would tell a colleague."
 msgstr "Avec vos propres mots, comme vous le diriez à un collègue."
 
-#: src/frame/app-sidebar.tsx
-#: src/inbox/inbox-page.tsx
 #: src/inbox/inbox-pending.tsx
 msgid "Inbox"
 msgstr "Boîte de réception"
@@ -11787,6 +12095,14 @@ msgstr "Son meilleur travail, et le plus lent."
 msgid "Its work"
 msgstr "Son travail"
 
+#: src/inbox/day/day-view.tsx
+#: src/inbox/day/rich.tsx
+#: src/inbox/day/sources.tsx
+#: src/inbox/day/tools.tsx
+msgctxt "joins a video meeting"
+msgid "Join"
+msgstr "Rejoindre"
+
 #: src/activity/audit-words.ts
 msgid "Joined from the directory, writing to Stephen"
 msgstr "A rejoint depuis l’annuaire, en écrivant à Stephen"
@@ -11794,6 +12110,10 @@ msgstr "A rejoint depuis l’annuaire, en écrivant à Stephen"
 #: src/activity/audit-words.ts
 msgid "Joined through an invitation"
 msgstr "A rejoint via une invitation"
+
+#: src/inbox/day/rich.tsx
+msgid "Joost asked for it by Thursday."
+msgstr "Joost le veut pour jeudi."
 
 #: src/activity/audit-log.tsx
 msgid "JSON"
@@ -12036,6 +12356,10 @@ msgstr "Dernière écoute"
 #: src/brain/brain-article/kern.tsx
 msgid "Last heard {day}"
 msgstr "Entendu pour la dernière fois {day}"
+
+#: src/inbox/day/sources.tsx
+msgid "Last mail: {mail}"
+msgstr "Dernier e-mail : {mail}"
 
 #: src/agents/agent-wakes.tsx
 msgid "Last ran {when}"
@@ -12935,6 +13259,10 @@ msgstr "Beaucoup de réponses"
 msgid "Mark as sent"
 msgstr "Marquer comme envoyé"
 
+#: src/inbox/day/day-view.tsx
+msgid "Mark done"
+msgstr "Marquer comme fait"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Mark it approved"
 msgstr "Le marquer comme approuvé"
@@ -12946,6 +13274,11 @@ msgstr "Marquer la sélection comme envoyée"
 #: src/export/export-menu.tsx
 msgid "Markdown (.md)"
 msgstr "Markdown (.md)"
+
+#: src/inbox/day/day-view.tsx
+msgctxt "a card's result"
+msgid "Marked done"
+msgstr "Marqué comme fait"
 
 #: src/workflows/canvas/sample-content.ts
 msgid "Marketing"
@@ -12972,6 +13305,11 @@ msgstr "Maximal"
 msgctxt "thinking effort"
 msgid "Max"
 msgstr "Maximal"
+
+#: src/inbox/day/sources.tsx
+msgctxt "an invitation's answer"
+msgid "Maybe"
+msgstr "Peut-être"
 
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
@@ -13037,11 +13375,32 @@ msgctxt "folder of the tools named in interviews"
 msgid "Mentioned"
 msgstr "Cités"
 
+#: src/inbox/day/day-view.tsx
+msgctxt "a card's detail"
+msgid "Mentioned you"
+msgstr "Vous a mentionné"
+
 #: src/frame/ui-words.tsx
 msgid "Mermaid diagram"
 msgstr "Diagramme Mermaid"
 
 #: src/workflows/canvas/canvas-stage.tsx
+msgid "Message"
+msgstr "Message"
+
+#: src/inbox/day/rich.tsx
+#: src/inbox/draft/words.ts
+msgctxt "a chat message's words"
+msgid "Message"
+msgstr "Message"
+
+#: src/inbox/draft/words.ts
+msgctxt "a draft's kind: a chat message"
+msgid "Message"
+msgstr "Message"
+
+#: src/inbox/draft/words.ts
+msgctxt "an email's body"
 msgid "Message"
 msgstr "Message"
 
@@ -13310,6 +13669,12 @@ msgstr "Nombre maximal de caractères"
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
 msgstr "La plupart du temps, ce sont les petites choses qui s’accumulent et qui finissent par faire la plus grande différence. D’ici là, Grasp est à vous."
 
+#: src/inbox/day/day-view.tsx
+#: src/inbox/day/rich.tsx
+msgctxt "changes a meeting's time or guests"
+msgid "Move"
+msgstr "Déplacer"
+
 #: src/apps/field-editor.tsx
 #: src/settings/ai-providers.tsx
 msgid "Move {name} down"
@@ -13347,6 +13712,15 @@ msgstr "Déplacer le panneau"
 #: src/activity/audit-words.ts
 msgid "Moved old entries out of the audit trail"
 msgstr "A déplacé d’anciennes entrées hors du journal d’audit"
+
+#: src/inbox/day/tools.tsx
+msgid "Moved to {label} in {app}"
+msgstr "Passé à {label} dans {app}"
+
+#: src/inbox/day/day-view.tsx
+msgctxt "a card's result"
+msgid "Moved to In Progress"
+msgstr "Passé à En cours"
 
 #: src/activity/pending.tsx
 msgid "Mutations and actions of {app}"
@@ -13539,6 +13913,11 @@ msgid "Never started: {refusal}"
 msgstr "Jamais démarré : {refusal}"
 
 #: src/agents/setup/schedule-step.tsx
+msgid "New"
+msgstr "Nouveau"
+
+#: src/inbox/draft/words.ts
+msgctxt "a guest a change adds"
 msgid "New"
 msgstr "Nouveau"
 
@@ -14361,6 +14740,10 @@ msgstr "Aucun pour l’instant : un workflow démarre sur ses événements depui
 msgid "None: its provider was removed."
 msgstr "Aucun : son fournisseur a été supprimé."
 
+#: src/inbox/day/day-view.tsx
+msgid "Noord Freight just signed. What should their first two weeks of onboarding look like, and who on our side needs to be involved?"
+msgstr "Noord Freight vient de signer. À quoi devraient ressembler leurs deux premières semaines d’onboarding, et qui doit y participer chez nous ?"
+
 #: src/frame/ui-words.tsx
 msgid "Not a kind of picture this takes."
 msgstr "Ce type d’image n’est pas accepté."
@@ -14386,6 +14769,11 @@ msgstr "Non autorisé"
 #: src/settings/invitations.tsx
 msgid "not an email address"
 msgstr "pas une adresse e-mail"
+
+#: src/inbox/day/sources.tsx
+msgctxt "an invitation's answer"
+msgid "Not answered"
+msgstr "Sans réponse"
 
 #: src/brain/page-properties.tsx
 msgid "Not answered yet"
@@ -14624,6 +15012,11 @@ msgstr "Pas encore enregistré. Nouvel essai en cours."
 msgid "Not sent"
 msgstr "Non envoyé"
 
+#: src/inbox/day/rich.tsx
+msgctxt "a drafted reply failed"
+msgid "Not sent"
+msgstr "Non envoyé"
+
 #: src/apps/resource-bindings.tsx
 msgid "Not served"
 msgstr "Non servi"
@@ -14690,6 +15083,11 @@ msgstr "Pas utilisé ces 30 derniers jours"
 msgid "Not used yet"
 msgstr "Pas encore utilisé"
 
+#: src/inbox/day/day-view.tsx
+msgctxt "rates a card"
+msgid "Not useful"
+msgstr "Pas utile"
+
 #: src/frame/ui-words.tsx
 msgid "not valid"
 msgstr "non valide"
@@ -14706,6 +15104,11 @@ msgstr "Ne fonctionne pas"
 msgctxt "a badge's dot"
 msgid "Note"
 msgstr "Remarque"
+
+#: src/inbox/draft/words.ts
+msgctxt "a task's note"
+msgid "Note"
+msgstr "Note"
 
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
@@ -14900,10 +15303,6 @@ msgstr "Rien ne les utilise tant que vous ne les approuvez pas. Les logiciels ma
 #: src/inbox/inbox-page.tsx
 msgid "Nothing waits for you"
 msgstr "Rien ne vous attend"
-
-#: src/frame/app-sidebar.tsx
-msgid "Nothing waits for you."
-msgstr "Rien ne vous attend."
 
 #: src/apps/app-data.tsx
 msgid "Nothing was added. Fix these rows and try again."
@@ -15191,9 +15590,17 @@ msgstr "Accueillir une nouvelle recrue"
 msgid "Onboard a new hire: laptop, accounts and a first-week plan."
 msgstr "Accueillir une nouvelle recrue : ordinateur, comptes et un plan pour la première semaine."
 
+#: src/inbox/day/rich.tsx
+msgid "Onboarding"
+msgstr "Intégration"
+
 #: src/settings/erasures.tsx
 msgid "Onboarding interview"
 msgstr "Entretien d’intégration"
+
+#: src/inbox/day/rich.tsx
+msgid "Onboarding moved to {step} in Attio."
+msgstr "L’onboarding est passé à {step} dans Attio."
 
 #: src/onboarding/plan-story.tsx
 msgid "Once Grasp’s team has planned the day with you"
@@ -15452,6 +15859,11 @@ msgctxt "open a link to another site"
 msgid "Open"
 msgstr "Ouvrir"
 
+#: src/inbox/day/day-view.tsx
+msgctxt "opens a small card whole"
+msgid "Open"
+msgstr "Ouvrir"
+
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "Ouvrir {name}"
@@ -15498,9 +15910,30 @@ msgstr "Ouvrir Fichiers et applications"
 msgid "Open full page"
 msgstr "Ouvrir en pleine page"
 
+#: src/inbox/day/sources.tsx
+#: src/inbox/day/tools.tsx
+msgid "Open in {app}"
+msgstr "Ouvrir dans {app}"
+
+#: src/inbox/day/day-view.tsx
+msgid "Open in {tool}"
+msgstr "Ouvrir dans {tool}"
+
 #: src/apps/preview-controls.tsx
 msgid "Open in a new tab"
 msgstr "Ouvrir dans un nouvel onglet"
+
+#: src/inbox/day/sources.tsx
+msgid "Open in Attio"
+msgstr "Ouvrir dans Attio"
+
+#: src/inbox/draft/words.ts
+msgid "Open in calendar"
+msgstr "Ouvrir dans l’agenda"
+
+#: src/inbox/day/sources.tsx
+msgid "Open in Google Calendar"
+msgstr "Ouvrir dans Google Agenda"
 
 #: src/agents/agent-templates.ts
 msgid "Open invoices in the accounting system, with their due dates."
@@ -16159,6 +16592,11 @@ msgctxt "a kind of thing the Brain remembers"
 msgid "People"
 msgstr "Personnes"
 
+#: src/inbox/draft/words.ts
+msgctxt "an event's guests"
+msgid "People"
+msgstr "Personnes"
+
 #: src/brain/brain-source-contents.tsx
 msgctxt "column: how many people"
 msgid "People"
@@ -16312,6 +16750,11 @@ msgstr "Épingler au début"
 msgid "Pixel sand"
 msgstr "Sable en pixels"
 
+#: src/inbox/draft/words.ts
+msgctxt "where an event is"
+msgid "Place"
+msgstr "Lieu"
+
 #: src/apps/release-controls.tsx
 msgid "Place a legal hold"
 msgstr "Placer une conservation légale"
@@ -16398,9 +16841,18 @@ msgstr "Publier un message"
 msgid "Post a summary in Teams"
 msgstr "Publier un résumé dans Teams"
 
+#: src/inbox/day/day-view.tsx
+msgid "Post message"
+msgstr "Publier le message"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Post the summary in Teams"
 msgstr "Publier le résumé dans Teams"
+
+#: src/inbox/day/day-view.tsx
+msgctxt "a card's result"
+msgid "Posted in #finance"
+msgstr "Publié dans #finance"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -16411,6 +16863,14 @@ msgstr "Prague"
 msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Préférence"
+
+#: src/inbox/day/day-view.tsx
+msgid "Prepare me for the supplier review at {supplierClock}: who is joining, what is open with each supplier, and what I should push for."
+msgstr "Prépare-moi à la revue fournisseurs de {supplierClock} : qui y participe, ce qui reste ouvert avec chaque fournisseur et sur quoi je devrais insister."
+
+#: src/inbox/day/day-view.tsx
+msgid "Prepare me for the Van Dijk renewal at {clock}: where the deal stands, what Finance and Thomas asked, and a pricing position I can defend in two sentences."
+msgstr "Prépare-moi au renouvellement Van Dijk de {clock} : où en est l’affaire, ce que la finance et Thomas ont demandé, et une position tarifaire que je peux défendre en deux phrases."
 
 #: src/agents/agent-templates.ts
 msgid "Prepare meetings"
@@ -17269,6 +17729,10 @@ msgstr "Relancer {team}"
 msgid "Remind me"
 msgstr "Me le rappeler"
 
+#: src/inbox/day/day-view.tsx
+msgid "Remind me later"
+msgstr "Me le rappeler plus tard"
+
 #: src/settings/interview-teams.tsx
 msgid "Reminded today"
 msgstr "Relancée aujourd’hui"
@@ -17319,6 +17783,7 @@ msgstr "Retirer {model} des favoris"
 #: src/activity/audit-event.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
+#: src/inbox/draft/words.ts
 #: src/onboarding/document-shelf.tsx
 msgid "Remove {name}"
 msgstr "Retirer {name}"
@@ -17438,6 +17903,11 @@ msgctxt "a changed line"
 msgid "Removed"
 msgstr "Retirée"
 
+#: src/inbox/draft/words.ts
+msgctxt "a guest a change takes off"
+msgid "Removed"
+msgstr "Retiré"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Removed {date}"
 msgstr "Retiré le {date}"
@@ -17529,6 +17999,11 @@ msgstr "Date de renouvellement"
 msgid "Reopen"
 msgstr "Rouvrir"
 
+#: src/inbox/day/day-view.tsx
+msgctxt "opens a finished card again"
+msgid "Reopen"
+msgstr "Rouvrir"
+
 #: src/workflows/canvas/flow-graph.tsx
 msgid "Repeat"
 msgstr "Répéter"
@@ -17578,6 +18053,20 @@ msgstr "A remplacé la clé d’un fournisseur d’IA"
 msgid "Reply"
 msgstr "Réponse"
 
+#: src/inbox/draft/words.ts
+msgctxt "a draft's kind: a reply in a thread"
+msgid "Reply"
+msgstr "Réponse"
+
+#: src/inbox/draft/words.ts
+msgid "Reply sent"
+msgstr "Réponse envoyée"
+
+#: src/inbox/day/day-view.tsx
+msgctxt "a card's result"
+msgid "Reply sent"
+msgstr "Réponse envoyée"
+
 #: src/workflows/canvas/sample-words.ts
 #: src/workflows/canvas/step-editor.tsx
 msgid "Reply to an email"
@@ -17607,6 +18096,11 @@ msgstr "Demander une app"
 #: src/routes/_shell.connectors.index.tsx
 msgid "Request app"
 msgstr "Demander une app"
+
+#: src/inbox/day/day-view.tsx
+#: src/inbox/day/tools.tsx
+msgid "Request changes"
+msgstr "Demander des modifications"
 
 #: src/onboarding/sources-step.tsx
 msgid "requested"
@@ -17741,6 +18235,11 @@ msgstr "Responsabilité"
 #: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
 #: src/drafts/draft-history.tsx
+msgid "Restore"
+msgstr "Restaurer"
+
+#: src/inbox/draft/words.ts
+msgctxt "a discarded draft: bring it back"
 msgid "Restore"
 msgstr "Restaurer"
 
@@ -18346,6 +18845,8 @@ msgstr "Enregistrer comme blueprint"
 msgid "Save as PDF"
 msgstr "Enregistrer en PDF"
 
+#: src/inbox/day/day-view.tsx
+#: src/inbox/draft/words.ts
 #: src/settings/team-members-dialog.tsx
 msgid "Save changes"
 msgstr "Enregistrer les modifications"
@@ -18472,6 +18973,10 @@ msgstr "Dites ce qui doit changer ici"
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Say what should start it and what it should do in the box below, and Grasp builds it. Or pick a step on the left."
 msgstr "Dites ci-dessous ce qui doit le lancer et ce qu’il doit faire, et Grasp le construit. Ou choisissez une étape à gauche."
+
+#: src/inbox/day/day-view.tsx
+msgid "Say what to change first"
+msgstr "Indiquez d'abord ce qu'il faut changer"
 
 #: src/apps/apps-overview.tsx
 msgid "Say what you want to build, and Grasp builds it."
@@ -18809,6 +19314,13 @@ msgctxt "send a message"
 msgid "Send"
 msgstr "Envoyer"
 
+#: src/inbox/day/day-view.tsx
+#: src/inbox/day/rich.tsx
+#: src/inbox/draft/words.ts
+msgctxt "sends a drafted reply"
+msgid "Send"
+msgstr "Envoyer"
+
 #: src/settings/interview-teams.tsx
 msgid "Send {name}’s links now?"
 msgstr "Envoyer les liens de {name} maintenant ?"
@@ -18830,6 +19342,10 @@ msgstr "Envoyer un événement de test"
 msgid "Send again"
 msgstr "Renvoyer"
 
+#: src/inbox/day/rich.tsx
+msgid "Send all {total}"
+msgstr "Envoyer les {total}"
+
 #: src/workflows/canvas/nodes-panel.tsx
 #: src/workflows/canvas/sample-words.ts
 msgid "Send an email"
@@ -18840,9 +19356,19 @@ msgstr "Envoyer un e-mail"
 msgid "Send answer"
 msgstr "Envoyer la réponse"
 
+#: src/inbox/day/day-view.tsx
+#: src/inbox/day/tools.tsx
+msgid "Send back"
+msgstr "Renvoyer"
+
 #: src/settings/invitations.tsx
 msgid "Send invites"
 msgstr "Envoyer les invitations"
+
+#: src/inbox/day/rich.tsx
+msgctxt "sends the last drafted reply"
+msgid "Send it"
+msgstr "L’envoyer"
 
 #: src/apps/app-webhooks.tsx
 msgid "Send it when"
@@ -18851,6 +19377,14 @@ msgstr "L'envoyer quand"
 #: src/settings/interview-teams.tsx
 msgid "Send links"
 msgstr "Envoyer les liens"
+
+#: src/inbox/draft/words.ts
+msgid "Send message"
+msgstr "Envoyer le message"
+
+#: src/inbox/day/rich.tsx
+msgid "Send Noord Freight the onboarding plan"
+msgstr "Envoyer le plan d’onboarding à Noord Freight"
 
 #: src/chat/thread.tsx
 msgid "Send now"
@@ -18864,6 +19398,11 @@ msgstr "Envoyer un événement"
 msgid "Send reminder"
 msgstr "Envoyer un rappel"
 
+#: src/inbox/day/day-view.tsx
+#: src/inbox/draft/words.ts
+msgid "Send reply"
+msgstr "Envoyer la réponse"
+
 #: src/connections/request-app-dialog.tsx
 msgid "Send request"
 msgstr "Envoyer la demande"
@@ -18875,6 +19414,10 @@ msgstr "Envoyer la facture"
 #: src/agents/agent-templates.ts
 msgid "Send the plan"
 msgstr "Envoyer le plan"
+
+#: src/inbox/day/day-view.tsx
+msgid "Send the Q4 forecast"
+msgstr "Envoyez la prévision du T4"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Send the reply"
@@ -18909,6 +19452,10 @@ msgstr "Envoie d’abord ce message à ton équipe. L’équipe de Grasp choisit
 msgid "Sending"
 msgstr "Envoi en cours"
 
+#: src/inbox/day/rich.tsx
+msgid "Sending {place} of {total}"
+msgstr "Envoi {place} sur {total}"
+
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Sends an email from your account, and replies come back to the run."
 msgstr "Envoie un e-mail depuis ton compte, et les réponses reviennent à l’exécution."
@@ -18928,6 +19475,17 @@ msgstr "Sensible"
 msgid "Sent"
 msgstr "Envoyé"
 
+#: src/inbox/draft/words.ts
+msgctxt "a drafted chat message went out"
+msgid "Sent"
+msgstr "Envoyé"
+
+#: src/inbox/day/rich.tsx
+#: src/inbox/draft/words.ts
+msgctxt "a drafted reply went out"
+msgid "Sent"
+msgstr "Envoyée"
+
 #: src/inbox/outcome-details.tsx
 msgid "Sent <0>{sent}</0>"
 msgstr "Envoyé <0>{sent}</0>"
@@ -18943,6 +19501,10 @@ msgstr "A envoyé un événement de test à une source de webhook"
 #: src/activity/audit-words.ts
 msgid "Sent an App's event to a webhook"
 msgstr "A envoyé un événement d'une application à un webhook"
+
+#: src/inbox/day/tools.tsx
+msgid "Sent back with your note · {at}"
+msgstr "Renvoyé avec votre note · {at}"
 
 #: src/inbox/decision-confirmation.tsx
 msgctxt "what an App's page sends with an answer to a decision"
@@ -19259,6 +19821,10 @@ msgstr "Afficher les {count} lignes ({characters} caractères)"
 msgid "Show all {devices}"
 msgstr "Afficher les {devices}"
 
+#: src/inbox/day/day-view.tsx
+msgid "Show all {total}"
+msgstr "Tout afficher ({total})"
+
 #: src/activity/audit-event.tsx
 msgid "Show all the {section}"
 msgstr "Afficher tous les {section}"
@@ -19306,6 +19872,7 @@ msgstr "Afficher la clé"
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
 #: src/frame/ui-words.tsx
+#: src/inbox/day/day-view.tsx
 msgid "Show less"
 msgstr "Afficher moins"
 
@@ -19954,6 +20521,11 @@ msgctxt "the Brain's sources page"
 msgid "Sources"
 msgstr "Sources"
 
+#: src/inbox/day/sources.tsx
+msgctxt "where a card's facts came from"
+msgid "Sources"
+msgstr "Sources"
+
 #: src/frame/ui-words.tsx
 msgctxt "where an answer comes from"
 msgid "Sources"
@@ -20076,6 +20648,14 @@ msgstr "Fais en sorte que chaque journée commence avec les quelques points qui 
 msgid "Start it"
 msgstr "Le lancer"
 
+#: src/inbox/day/day-view.tsx
+msgid "Start Noord Freight onboarding"
+msgstr "Lancez l'onboarding de Noord Freight"
+
+#: src/inbox/day/day-view.tsx
+msgid "Start on it"
+msgstr "Commencer"
+
 #: src/workflows/canvas/build-canvas.tsx
 #: src/workflows/canvas/connectors.tsx
 msgid "Start over"
@@ -20134,6 +20714,11 @@ msgstr "Points de départ"
 msgid "Starting…"
 msgstr "Démarrage…"
 
+#: src/inbox/draft/words.ts
+msgctxt "an event's start"
+msgid "Starts"
+msgstr "Début"
+
 #: src/workflows/workflow-flow.tsx
 msgctxt "where a workflow starts"
 msgid "Starts"
@@ -20186,6 +20771,7 @@ msgid "Statements"
 msgstr "Affirmations"
 
 #: src/apps/app-settings.tsx
+#: src/inbox/day/tools.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/interview-links.tsx
 #: src/settings/interview-teams.tsx
@@ -20447,6 +21033,11 @@ msgctxt "an email's field"
 msgid "Subject"
 msgstr "Objet"
 
+#: src/inbox/draft/words.ts
+msgctxt "an email's subject"
+msgid "Subject"
+msgstr "Objet"
+
 #: src/workflows/canvas/flow-overview.tsx
 msgid "Succeeded"
 msgstr "Réussies"
@@ -20478,6 +21069,10 @@ msgstr "Résumer"
 #: src/agents/agent-templates.ts
 msgid "Summarise documents"
 msgstr "Résumer des documents"
+
+#: src/inbox/day/day-view.tsx
+msgid "Summarise GRA-214: what's asked, what's blocking it, and the first step I could take today."
+msgstr "Résume GRA-214 : ce qui est demandé, ce qui bloque et la première étape que je pourrais faire aujourd’hui."
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Summarise the day's emails: how many, what about, what is open."
@@ -20513,6 +21108,10 @@ msgstr "Factures fournisseurs"
 #: src/workflows/canvas/sample-content.ts
 msgid "Supplier number"
 msgstr "Numéro fournisseur"
+
+#: src/inbox/day/day-view.tsx
+msgid "Supplier review at {supplierClock}"
+msgstr "Revue fournisseurs à {supplierClock}"
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
@@ -20716,6 +21315,15 @@ msgstr "Cible"
 #: src/brain/brain.ts
 msgid "Target design agreed"
 msgstr "Conception cible validée"
+
+#: src/inbox/draft/words.ts
+msgctxt "a draft's kind"
+msgid "Task"
+msgstr "Tâche"
+
+#: src/inbox/draft/words.ts
+msgid "Task name"
+msgstr "Nom de la tâche"
 
 #: src/apps/app-data-model.tsx
 msgid "tasks"
@@ -20997,6 +21605,10 @@ msgstr "Ce code n’a pas fonctionné. Vérifiez-le ou demandez-en un nouveau."
 #: src/error-words.ts
 msgid "That couldn't be written down. Say it once more, or type it."
 msgstr "Cela n’a pas pu être transcrit. Redites-le, ou tapez-le."
+
+#: src/inbox/day/day-view.tsx
+msgid "That didn't go through, and nothing changed. Try again."
+msgstr "Cela n'a pas abouti et rien n'a changé. Réessayez."
 
 #: src/onboarding/ai-choice.tsx
 msgid "That didn’t go through. Try again."
@@ -21540,6 +22152,10 @@ msgstr "Les données ont changé pendant le chargement. Réessayez."
 msgid "The data isn't JSON."
 msgstr "Les données ne sont pas du JSON."
 
+#: src/inbox/draft/words.ts
+msgid "The day, with everyone's busy time"
+msgstr "La journée, avec les créneaux occupés de chacun"
+
 #: src/chat/composer.tsx
 msgid "The default"
 msgstr "Celui par défaut"
@@ -21996,6 +22612,10 @@ msgstr "L’étape, en JSON"
 msgid "The steps in Referentie and Inkt, joined by their ports."
 msgstr "Les étapes en Referentie et Inkt, reliées par leurs ports."
 
+#: src/inbox/day/rich.tsx
+msgid "The story so far"
+msgstr "L’histoire jusqu’ici"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "The supplier is known"
 msgstr "Le fournisseur est connu"
@@ -22382,6 +23002,10 @@ msgstr "Cette adresse ne peut pas être ajoutée. Utilisez une adresse web publi
 #: src/error-words.ts
 msgid "This address can't be used. Use a public address that starts with https://."
 msgstr "Cette adresse ne peut pas être utilisée. Utilisez une adresse publique qui commence par https://."
+
+#: src/inbox/day/day-view.tsx
+msgid "This afternoon"
+msgstr "Cet après-midi"
 
 #: src/error-words.ts
 msgid "This agent isn't shared with your company."
@@ -23590,6 +24214,11 @@ msgstr "Conseil"
 msgid "To"
 msgstr "Au"
 
+#: src/inbox/draft/words.ts
+msgctxt "an email's addressees"
+msgid "To"
+msgstr "À"
+
 #: src/chat/draft-card.tsx
 msgctxt "an email's field"
 msgid "To"
@@ -23597,6 +24226,12 @@ msgstr "À"
 
 #: src/onboarding/message-compose.tsx
 msgctxt "an email's recipients"
+msgid "To"
+msgstr "À"
+
+#: src/inbox/day/rich.tsx
+#: src/inbox/draft/words.ts
+msgctxt "where a chat message goes"
 msgid "To"
 msgstr "À"
 
@@ -23641,6 +24276,11 @@ msgctxt "chats from today"
 msgid "Today"
 msgstr "Aujourd’hui"
 
+#: src/inbox/day/sources.tsx
+msgctxt "the calendar's day"
+msgid "Today"
+msgstr "Aujourd’hui"
+
 #: src/workflows/today-lanes.tsx
 msgctxt "the workflows' runs of today, laid out in time"
 msgid "Today"
@@ -23662,6 +24302,10 @@ msgstr "Aujourd'hui, 14:02"
 msgid "Today's calendar."
 msgstr "L’agenda du jour."
 
+#: src/inbox/day/day-view.tsx
+msgid "Today's cards"
+msgstr "Les cartes du jour"
+
 #: src/settings/interviews.tsx
 msgid "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your organization. The rest go out over the coming days."
 msgstr "La limite d’e-mails du jour est atteinte. Grasp envoie jusqu’à {limit} e-mails par jour pour votre organisation. Le reste part dans les prochains jours."
@@ -23673,6 +24317,11 @@ msgstr "La limite d’e-mails du jour est atteinte. Le reste part dans les proch
 #: src/agents/agent-templates.ts
 msgid "Today's meetings in the calendar."
 msgstr "Les réunions du jour dans l’agenda."
+
+#: src/inbox/day/tools.tsx
+msgctxt "an issue's status"
+msgid "Todo"
+msgstr "À faire"
 
 #: src/connections/http-connections.tsx
 msgid "Token"
@@ -23686,6 +24335,7 @@ msgstr "Raconté par l’équipe qui le fait"
 msgid "Tomorrow {time}"
 msgstr "Demain {time}"
 
+#: src/inbox/day/day-view.tsx
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Demain matin"
@@ -23890,6 +24540,13 @@ msgstr "Essayer"
 msgid "Try again"
 msgstr "Réessayer"
 
+#: src/inbox/day/day-view.tsx
+#: src/inbox/day/rich.tsx
+#: src/inbox/draft/words.ts
+msgctxt "a draft's main action failed"
+msgid "Try again"
+msgstr "Réessayer"
+
 #: src/frame/setting-up.tsx
 msgid "Try again to set up {name}."
 msgstr "Réessaie de préparer {name}."
@@ -24045,6 +24702,23 @@ msgctxt "take an answer back before it counts"
 msgid "Undo"
 msgstr "Annuler"
 
+#: src/inbox/day/rich.tsx
+#: src/inbox/day/tools.tsx
+msgctxt "takes a change back"
+msgid "Undo"
+msgstr "Annuler"
+
+#: src/inbox/day/rich.tsx
+#: src/inbox/draft/words.ts
+msgctxt "takes a sent reply back"
+msgid "Undo"
+msgstr "Annuler"
+
+#: src/inbox/day/day-view.tsx
+msgctxt "undoes finishing a card"
+msgid "Undo"
+msgstr "Annuler"
+
 #: src/workflows/canvas/build-canvas.tsx
 msgid "Undo · ⌘Z"
 msgstr "Annuler · ⌘Z"
@@ -24141,6 +24815,10 @@ msgstr "Jusqu’à {maxSize}"
 #: src/frame/ui-words.tsx
 msgid "Up to {most}."
 msgstr "Jusqu’à {most}."
+
+#: src/inbox/day/day-view.tsx
+msgid "Update #finance on Kestrel payment terms"
+msgstr "Informez #finance des conditions de paiement de Kestrel"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Update the cash forecast"
@@ -24299,6 +24977,11 @@ msgstr "Utilisés dans cet ordre quand le fournisseur du modèle par défaut est
 msgid "Used something only its person can read, so what it writes for others waits for them"
 msgstr "A utilisé quelque chose que seule sa personne peut lire : ce qu’il écrit pour d’autres attend donc cette personne"
 
+#: src/inbox/day/day-view.tsx
+msgctxt "rates a card"
+msgid "Useful"
+msgstr "Utile"
+
 #: src/labels.ts
 msgid "User"
 msgstr "Utilisateur"
@@ -24364,6 +25047,10 @@ msgstr "Les valeurs n’ont pas pu être chargées."
 #: src/apps/app-data.tsx
 msgid "Values were erased with the person who wrote them."
 msgstr "Les valeurs ont été effacées avec la personne qui les a écrites."
+
+#: src/inbox/day/day-view.tsx
+msgid "Van Dijk renewal at {clock}"
+msgstr "Renouvellement Van Dijk à {clock}"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -24457,6 +25144,10 @@ msgstr "Version à examiner : {version}"
 msgid "Versions"
 msgstr "Versions"
 
+#: src/inbox/draft/words.ts
+msgid "Video call"
+msgstr "Appel vidéo"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Vienna"
@@ -24501,7 +25192,6 @@ msgid "Viewed something as Grasp staff"
 msgstr "A consulté quelque chose en tant que personnel de Grasp"
 
 #: src/activity/audit-event.tsx
-#: src/frame/app-sidebar.tsx
 msgid "Views"
 msgstr "Vues"
 
@@ -24647,10 +25337,6 @@ msgstr "En attente de {0}"
 msgid "Waiting for {app}"
 msgstr "En attente de {app}"
 
-#: src/inbox/sidebar-inbox.tsx
-msgid "Waiting for {duration}"
-msgstr "En attente depuis {duration}"
-
 #: src/workflows/runs.tsx
 msgid "Waiting for {label}, which has been limiting requests since {since}. The run goes on by itself once {label} responds normally."
 msgstr "En attente de {label}, qui limite les requêtes depuis {since}. L’exécution reprend d’elle-même dès que {label} répond normalement."
@@ -24726,11 +25412,6 @@ msgstr "En attente de votre approbation"
 #: src/chat/approval-card.tsx
 msgid "Waiting for your OK"
 msgstr "En attente de votre accord"
-
-#: src/inbox/sidebar-inbox.tsx
-msgctxt "sidebar: the inbox items that have waited longest"
-msgid "Waiting longest"
-msgstr "En attente depuis le plus longtemps"
 
 #: src/workflows/canvas/playground.tsx
 msgid "Waits"
@@ -24808,6 +25489,11 @@ msgstr "Avertissement"
 #: src/settings/time-zone-field.tsx
 msgid "Warsaw"
 msgstr "Varsovie"
+
+#: src/inbox/draft/words.ts
+msgctxt "an event's value before a change"
+msgid "Was"
+msgstr "Avant"
 
 #: src/brain/brain.ts
 msgid "Was {people}"
@@ -25054,6 +25740,10 @@ msgstr "Ce qui est arrivé"
 msgid "What can {name} do?"
 msgstr "Que peut faire {name} ?"
 
+#: src/inbox/day/day-view.tsx
+msgid "What changed in Kestrel's contract v3, and what does 14-day payment instead of 30 mean for us? Should I approve?"
+msgstr "Qu’est-ce qui a changé dans la version 3 du contrat Kestrel, et que signifie pour nous un paiement à 14 jours au lieu de 30 ? Dois-je approuver ?"
+
 #: src/drafts/share-with-team.tsx
 msgid "What changes"
 msgstr "Ce qui change"
@@ -25128,6 +25818,10 @@ msgstr "Ce qu’il ne savait pas"
 msgid "What he may do"
 msgstr "Ce qu'il peut faire"
 
+#: src/inbox/day/day-view.tsx
+msgid "What is Daan asking me in {launchPlan}, and what do I need to answer it well?"
+msgstr "Que me demande Daan dans {launchPlan}, et de quoi ai-je besoin pour bien lui répondre ?"
+
 #: src/brain/memories-page.tsx
 msgid "What is right"
 msgstr "Ce qui est juste"
@@ -25139,6 +25833,10 @@ msgstr "Qu’est-ce qui est juste ?"
 #: src/settings/teams.tsx
 msgid "What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization."
 msgstr "Ce qui est partagé avec cette équipe cesse de l’être avec ses membres par son biais, et les workflows qu’elle possède n’ont plus d’équipe. Ses membres restent dans l’organisation."
+
+#: src/inbox/day/day-view.tsx
+msgid "What is still missing from the Q4 forecast, and who do I need it from?"
+msgstr "Que manque-t-il encore à la prévision du T4, et à qui dois-je le demander ?"
 
 #: src/agents/new-agent.tsx
 msgid "What it always knows"
@@ -25254,6 +25952,7 @@ msgstr "Quel type de champ ?"
 msgid "What made it good? Anything that could be better?"
 msgstr "Qu’est-ce qui était bien ? Quelque chose à améliorer ?"
 
+#: src/inbox/day/day-view.tsx
 #: src/settings/interviews.tsx
 msgid "What needs you"
 msgstr "Ce qui demande votre attention"
@@ -25282,6 +25981,10 @@ msgstr "Quelle forme doit-il prendre ?"
 #: src/agents/setup/job-step.tsx
 msgid "What should {name} do?"
 msgstr "Que doit faire {name} ?"
+
+#: src/inbox/day/tools.tsx
+msgid "What should change?"
+msgstr "Que faut-il changer ?"
 
 #: src/connections/request-app-dialog.tsx
 msgid "What should Grasp do there?"
@@ -25422,6 +26125,10 @@ msgstr "Ce que ceci enverrait a changé depuis que vous l’avez vu. Regardez-le
 msgid "What to ask it each time"
 msgstr "Ce qu’on lui demande à chaque fois"
 
+#: src/inbox/day/rich.tsx
+msgid "What to bring"
+msgstr "À apporter"
+
 #: src/agents/agent-brief.ts
 msgid "What to deliver"
 msgstr "Ce qu’il faut livrer"
@@ -25542,6 +26249,11 @@ msgid "What your team sees"
 msgstr "Ce que voit votre équipe"
 
 #: src/activity/audit-log.tsx
+msgid "When"
+msgstr "Quand"
+
+#: src/inbox/draft/words.ts
+msgctxt "an event's time"
 msgid "When"
 msgstr "Quand"
 
@@ -25794,6 +26506,11 @@ msgstr "Sens de lecture du flux"
 msgid "Who"
 msgstr "Qui"
 
+#: src/inbox/draft/words.ts
+msgctxt "who does a task"
+msgid "Who"
+msgstr "Qui"
+
 #: src/workflows/binding-approvals.tsx
 msgid "Who answers {alias}"
 msgstr "Qui répond à {alias}"
@@ -25848,6 +26565,11 @@ msgstr "Qui peut l’utiliser"
 #: src/routes/_shell.agents.new.tsx
 msgid "Who can use it?"
 msgstr "Qui peut l’utiliser ?"
+
+#: src/inbox/day/rich.tsx
+#: src/inbox/day/sources.tsx
+msgid "Who comes"
+msgstr "Qui vient"
 
 #: src/interview/words.ts
 msgid "Who does it"
@@ -26168,6 +26890,11 @@ msgstr "Workflows que l’application lance"
 msgid "Working"
 msgstr "En cours"
 
+#: src/inbox/draft/words.ts
+msgctxt "a draft's main action is under way"
+msgid "Working"
+msgstr "En cours"
+
 #: src/settings/ai-providers.tsx
 msgctxt "a provider's key works"
 msgid "Working"
@@ -26372,6 +27099,10 @@ msgctxt "a day line in a chat"
 msgid "Yesterday"
 msgstr "Hier"
 
+#: src/inbox/day/day-view.tsx
+msgid "yesterday {clock}"
+msgstr "hier {clock}"
+
 #: src/workflows/workflow-rows.tsx
 msgid "Yesterday {time}"
 msgstr "Hier {time}"
@@ -26389,6 +27120,16 @@ msgstr "Vous"
 
 #: src/interview/transcript-looks.tsx
 msgctxt "the person interviewed"
+msgid "You"
+msgstr "Vous"
+
+#: src/inbox/draft/words.ts
+msgctxt "the person looking, in a draft"
+msgid "You"
+msgstr "Vous"
+
+#: src/inbox/day/sources.tsx
+msgctxt "the person looking, in a list of people"
 msgid "You"
 msgstr "Vous"
 
@@ -26935,6 +27676,10 @@ msgstr "Votre question"
 msgid "Your quote template, perhaps?"
 msgstr "Votre modèle de devis, peut-être ?"
 
+#: src/inbox/day/tools.tsx
+msgid "Your reply"
+msgstr "Votre réponse"
+
 #: src/inbox/report-row.tsx
 msgid "Your report on week {week} is ready"
 msgstr "Votre rapport sur la semaine {week} est prêt"
@@ -27036,6 +27781,10 @@ msgstr "Votre rapport hebdomadaire"
 #: src/agents/agents-overview.tsx
 msgid "Yours"
 msgstr "Les vôtres"
+
+#: src/inbox/day/tools.tsx
+msgid "Yours now in {app}"
+msgstr "À vous maintenant dans {app}"
 
 #: src/brain/atlas-overlays.tsx
 #: src/workflows/canvas/flow-viewport.tsx
