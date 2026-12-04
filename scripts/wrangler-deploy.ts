@@ -6,7 +6,7 @@
  * namespace. Both ids differ per account,
  * so the config carries placeholders and this fills them in before
  * `wrangler deploy` (`filledConfig`, ./wrangler-deploy-config.ts); a config
- * with neither, such as the connect gateway's, deploys as it is:
+ * with neither, such as the gateway's, deploys as it is:
  * - `"account-secrets-store"`: the account's one store, by the names
  *   module (`platformSecretsStoreId`);
  * - `"router-hosts-namespace"`: the router's hostname map, which

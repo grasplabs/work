@@ -27,6 +27,7 @@ if (Buffer.byteLength(line) > task.limits.outputBytes) {
     status: 422,
     body: { refusal: tooLargeToBuild },
     outcome: "too large",
+    why: "answer",
     downloads: answer.downloads,
   });
 }

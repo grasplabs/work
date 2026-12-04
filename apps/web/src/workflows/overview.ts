@@ -13,6 +13,7 @@ import { timeoutMs, withTimeout } from "../core.ts";
 import { loadFromCore, orNull } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { listWorkflows } from "./reads.ts";
+import { triggerLabel } from "./trigger-description.ts";
 
 // What the Workflows page shows (workflow-rows.tsx): every workflow the
 // person has a role in, each in the phase it stands in. What is published is what runs, so a workflow runs once a
@@ -196,8 +197,8 @@ export const readOverview = async (
 /** What starts a workflow's runs, as its row's route begins. */
 export interface RowTrigger {
   kind: TriggerKind;
-  /** An email trigger's address, the part before the `@`; null for any other kind. */
-  address: string | null;
+  /** An email trigger's name, its label (never its address); null for none, and for any other kind. */
+  name: string | null;
   /** When a schedule trigger next starts a run; null for any other kind. */
   nextAt: string | null;
   /**
@@ -236,7 +237,7 @@ const blockOf = ({
 
 const rowTrigger = (trigger: WorkflowTrigger): RowTrigger => ({
   kind: trigger.kind,
-  address: trigger.address,
+  name: triggerLabel(trigger),
   nextAt: trigger.nextAt,
   blocked: blockOf(trigger),
 });

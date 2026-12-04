@@ -6,7 +6,7 @@
 # clients. A release staging accepted reaches production's deployer only
 # through the Promote release workflow. Both stages share Grasp's one
 # Cloudflare account. A push to main also deploys staging's router,
-# connect gateway, deployer and admin (deploy-platform, below);
+# gateway, deployer and admin (deploy-platform, below);
 # production's are deployed only by hand with the Deploy platform
 # workflow. Jobs with secrets never run for pull requests from forks. CI
 # deploys no client: the deployers roll releases out.
@@ -21,7 +21,7 @@
 # runs them again, so its title and description, which become the commit
 # on main, are checked as they stood then (an edit after that isn't). The
 # test shards, the e2e stack and its parts, and the admin's journeys run
-# on the merge queue, a run by hand and the nightly run. A full run is 72
+# on the merge queue, a run by hand and the nightly run. A full run is 73
 # jobs, within the account's 60 concurrent runners because the e2e jobs
 # start only once e2e-build is done, when the quick jobs have ended: at 78
 # the most running at once was 56 (run 44331739408, November 2026). Two
@@ -1143,8 +1143,8 @@ jobs:
         with:
           save: true
 
-  # Every push to main deploys staging's platform (the router, connect
-  # gateway, deployer and admin) with the Deploy platform workflow, the
+  # Every push to main deploys staging's platform (the router, gateway,
+  # deployer and admin) with the Deploy platform workflow, the
   # same steps a run by hand takes, in staging's GitHub and 1Password
   # environments. Beside release, not after it: it uses nothing of the
   # build, and each takes about 2 minutes (November 2026). Before

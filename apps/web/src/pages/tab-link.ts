@@ -92,6 +92,13 @@ export interface FrameLink {
   /** Runs `run` on the session, and again while it fails in a way that may pass. */
   retrying: <T>(run: (session: Session) => Promise<T>) => Promise<T>;
   /**
+   * Keeps the connection checked while a call of the frame's is on its
+   * way (`CoreConnection.keepAlive`): one that dies without saying so is
+   * let go of, and the call fails as one whose answer was lost. Returns
+   * what lets go.
+   */
+  keepAlive: () => () => void;
+  /**
    * Has `listener` told of `app`'s current version, through the one
    * subscription of it on the connection (app-versions.ts), until the
    * returned function is called.
@@ -134,6 +141,7 @@ export const tabLink = (core: CoreConnection, onEnded: Ended): Joined => {
       // Ending closes the connection, so a session is refused from then.
       retrying: async (run) =>
         await retryingOn(session, run, () => !left.signal.aborted),
+      keepAlive: () => core.keepAlive(),
       followVersion: (app, listener) => feedOf(core).follow(app, listener),
     },
     end: (why) => {

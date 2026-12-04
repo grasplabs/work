@@ -3603,13 +3603,11 @@ describe("erasing a person", () => {
         // webhooks, with what it held.
         const receipt = `receipt-${who}`;
         sql.exec(
-          "INSERT INTO sdk_mutation_receipts (receipt_id, scope, principal, input_hash, fence, deadline, created_at, retain_until, outcome, committed_at, \"commit\") VALUES (?, '{}', ?, 'h', 1, ?, ?, ?, 'null', ?, 1)",
+          "INSERT INTO sdk_mutation_receipts (receipt_id, scope, principal, input_hash, created_at, retain_until, outcome, \"commit\") VALUES (?, '{}', ?, 'h', ?, ?, 'null', 1)",
           receipt,
           who,
-          later,
           Date.now(),
-          later,
-          Date.now()
+          later
         );
         sql.exec(
           "INSERT INTO sdk_change_outbox (id, receipt_id, position, kind, intent, created_at, next_attempt_at) VALUES (?, ?, 0, 'app.form_sent', ?, ?, ?)",

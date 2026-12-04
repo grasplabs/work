@@ -18,12 +18,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
 import {
+  addressFor,
+  inboxDomain,
   invoiceMail,
   messagesOf,
   messageTriggerFor,
-  own,
 } from "./email-triggers.ts";
 import { mockIdp } from "./idp.ts";
+import { clientOrigin, testInbox } from "./sign-in-config.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // Mail the router's mail sorter posts to core's raw-mail ingress, signed,
@@ -34,8 +36,13 @@ const idp = mockIdp();
 const personApi = async (role: Role) => await signedInApi(idp, role);
 
 /** A builder's email trigger at a name made of `prefix`: its name and ID. */
-const triggerAt = async (prefix: string) =>
-  await messageTriggerFor(await personApi("builder"), prefix);
+const triggerAt = async (prefix: string) => {
+  const { tag, id } = await messageTriggerFor(
+    await personApi("builder"),
+    prefix
+  );
+  return { name: tag, id };
+};
 
 /**
  * How a delivery to the raw-mail ingress is sent: signed with `secret`
@@ -98,11 +105,14 @@ const post = async (
 const minutes = (n: number): string =>
   new Date(Date.now() + n * 60_000).toISOString();
 
+/** The local part of the organization's inbox (`testInbox`). */
+const inboxName = testInbox.slice(0, testInbox.indexOf("@"));
+
 describe("mail posted to core's raw-mail ingress", () => {
   it("starts a run as mail from Email Routing does", async () => {
     const { name, id } = await triggerAt("posted");
 
-    const response = await post(`${name}@${own}`, invoiceMail());
+    const response = await post(addressFor(name), invoiceMail());
     const [read] = await messagesOf(id);
 
     expect(response.status).toBe(202);
@@ -113,23 +123,33 @@ describe("mail posted to core's raw-mail ingress", () => {
     });
   });
 
-  it("answers a bounce with core's reason", async () => {
-    const response = await post(`nobody-here@${own}`, invoiceMail());
+  it("answers a bounce with core's reason: a tag nothing receives at, or the inbox with no tag", async () => {
+    const responses = [
+      await post(addressFor("nobody-here"), invoiceMail()),
+      await post(testInbox, invoiceMail()),
+    ];
 
-    expect(response.status).toBe(422);
-    await expect(response.json()).resolves.toStrictEqual({
-      reason: "No such address.",
-    });
+    await expect(
+      Promise.all(
+        responses.map(async (response) => [
+          response.status,
+          await response.json(),
+        ])
+      )
+    ).resolves.toStrictEqual([
+      [422, { reason: "No such address." }],
+      [422, { reason: "No such address." }],
+    ]);
   });
 
   it("takes the previous router secret's signature only while rotating", async () => {
     const { name, id } = await triggerAt("rotated");
     const previous = "previous-router-secret";
 
-    const before = await post(`${name}@${own}`, invoiceMail(), {
+    const before = await post(addressFor(name), invoiceMail(), {
       secret: previous,
     });
-    const rotating = await post(`${name}@${own}`, invoiceMail(), {
+    const rotating = await post(addressFor(name), invoiceMail(), {
       secret: previous,
       changes: { ROUTER_SECRET_PREVIOUS: previous },
     });
@@ -140,7 +160,7 @@ describe("mail posted to core's raw-mail ingress", () => {
 
   it("refuses a delivery that isn't signed for exactly what it carries, and starts nothing", async () => {
     const { name, id } = await triggerAt("guarded");
-    const to = `${name}@${own}`;
+    const to = addressFor(name);
     const mail = invoiceMail();
     // Same length, other bytes: what a message swapped on the way looks like.
     const swapped = mail.replace("Friday", "Monday");
@@ -150,7 +170,7 @@ describe("mail posted to core's raw-mail ingress", () => {
       unsigned: await post(to, mail, { unsigned: true }),
       otherKey: await post(to, mail, { secret: "another-client-secret" }),
       // Signed for one address, sent to another.
-      otherRecipient: await post(`someone-else@${own}`, mail, {
+      otherRecipient: await post(addressFor("someone-else"), mail, {
         sent: { to },
       }),
       otherSender: await post(to, mail, {
@@ -181,38 +201,47 @@ describe("mail posted to core's raw-mail ingress", () => {
     await expect(messagesOf(id)).resolves.toHaveLength(0);
   });
 
-  it("takes mail for the client's own domain however its case or end is written, as the router sorts it", async () => {
+  it("takes mail for the organization's inbox however its case or end is written, as the router sorts it", async () => {
     const { name, id } = await triggerAt("folded");
 
     const statuses = [
-      await post(`${name.toUpperCase()}@${own.toUpperCase()}`, invoiceMail()),
-      await post(`${name}@${own}.`, invoiceMail({ subject: "Invoice INV-8" })),
+      await post(addressFor(name).toUpperCase(), invoiceMail()),
+      await post(
+        `${addressFor(name)}.`,
+        invoiceMail({ subject: "Invoice INV-8" })
+      ),
     ].map(({ status }) => status);
 
     expect(statuses).toStrictEqual([202, 202]);
     await expect(messagesOf(id)).resolves.toHaveLength(2);
   });
 
-  it("bounces signed mail for any domain but the client's own, so a wrong route in the router delivers nothing, and logs no address", async () => {
+  it("bounces signed mail for any inbox but the organization's own, so a wrong route in the router delivers nothing, and logs no address", async () => {
     const { name, id } = await triggerAt("sorted");
     const warned = vi.spyOn(console, "warn");
-    // The router's map sending another client's mail here, and domains
-    // that only look like this client's.
+    // The router's map sending another organization's mail here, the
+    // address form before inboxes, and domains that only look like the
+    // inbox's.
     const recipients = [
-      `${name}@other.grasp.test`,
-      `${name}@grasp.test`,
-      `${name}@mail.${own}`,
-      `${name}@${own}.evil.test`,
-      `${name}@evil-${own}`,
-      `${name}@${own}..`,
+      `globex+${name}@${inboxDomain}`,
+      `globex@${inboxDomain}`,
+      `${name}@${inboxDomain}`,
+      `${inboxName}x+${name}@${inboxDomain}`,
+      `${name}@${new URL(clientOrigin).hostname}`,
+      `${inboxName}+${name}@other.grasp.test`,
+      `${inboxName}+${name}@grasp.test`,
+      `${inboxName}+${name}@mail.${inboxDomain}`,
+      `${inboxName}+${name}@${inboxDomain}.evil.test`,
+      `${inboxName}+${name}@evil-${inboxDomain}`,
+      `${inboxName}+${name}@${inboxDomain}..`,
       // A Cyrillic look-alike, as punycode: header values are ASCII.
-      `${name}@xn--cme-5cd.grasp.test`,
-      // One recipient per delivery: a list is one address, whose domain
-      // follows its last @, and whose local part receives nothing.
-      `${name}@${own},${name}@other.grasp.test`,
-      `${name}@other.grasp.test,${name}@${own}`,
-      name,
-      `@${own}`,
+      `${inboxName}+${name}@xn--nbound-5cd.grasp.test`,
+      // One recipient per delivery: a list names no inbox.
+      `${addressFor(name)},${name}@other.grasp.test`,
+      `${name}@other.grasp.test,${addressFor(name)}`,
+      `${inboxName}+${name}`,
+      `+${name}@${inboxDomain}`,
+      `@${inboxDomain}`,
     ];
 
     try {
@@ -222,7 +251,7 @@ describe("mail posted to core's raw-mail ingress", () => {
           // whatever the sender wrote.
           const response = await post(
             to,
-            invoiceMail({ to: `${name}@${own}` })
+            invoiceMail({ to: addressFor(name) })
           );
           return [to, response.status, await response.json()];
         })
@@ -244,14 +273,72 @@ describe("mail posted to core's raw-mail ingress", () => {
     }
   });
 
-  it("refuses mail, for the router to try again, while the deployment has no hostname of its own", async () => {
+  it("takes mail by the same rule at whichever inbox the deployment is set, as an install on its own premises sets its own", async () => {
+    const { name, id } = await triggerAt("premises");
+    const onPremises = { MAIL_INBOX: "grasp@mail.corp.test" };
+
+    const answers = await Promise.all(
+      [
+        `grasp+${name}@mail.corp.test`,
+        // The hosted inbox is no longer its address.
+        addressFor(name),
+        // Any other name on its domain is no inbox of its.
+        `someone+${name}@mail.corp.test`,
+      ].map(
+        async (to) => await post(to, invoiceMail(), { changes: onPremises })
+      )
+    );
+    const [ownInbox, hosted, otherName] = answers.map(({ status }) => status);
+    // A colleague at the company's domain starts a run; mail from the
+    // inbox itself is a loop, taken and dropped.
+    const colleague = await post(
+      `grasp+${name}@mail.corp.test`,
+      invoiceMail({
+        from: "Alice <alice@mail.corp.test>",
+        subject: "Invoice INV-9",
+      }),
+      { changes: onPremises, signed: { from: "alice@mail.corp.test" } }
+    );
+    const itself = await post(
+      `grasp+${name}@mail.corp.test`,
+      invoiceMail({
+        from: "Grasp <grasp@mail.corp.test>",
+        subject: "Invoice INV-10",
+      }),
+      { changes: onPremises }
+    );
+    const statuses = {
+      ownInbox,
+      hosted,
+      otherName,
+      colleague: colleague.status,
+      itself: itself.status,
+    };
+
+    expect(statuses).toStrictEqual({
+      ownInbox: 202,
+      hosted: 422,
+      otherName: 422,
+      colleague: 202,
+      itself: 202,
+    });
+    await expect(messagesOf(id)).resolves.toHaveLength(2);
+  });
+
+  it("refuses mail, for the router to try again, while the deployment has no inbox set, or one that isn't an inbox", async () => {
     const { name, id } = await triggerAt("unset");
 
-    const response = await post(`${name}@${own}`, invoiceMail(), {
-      changes: { SIGN_IN: undefined },
-    });
+    const answers = await Promise.all(
+      [undefined, "Acme@inbound.grasp.test", testInbox.replace("@", "+x@")].map(
+        async (inbox) =>
+          await post(addressFor(name), invoiceMail(), {
+            changes: { MAIL_INBOX: inbox },
+          })
+      )
+    );
+    const statuses = answers.map(({ status }) => status);
 
-    expect(response.status).toBe(403);
+    expect(statuses).toStrictEqual([403, 403, 403]);
     await expect(messagesOf(id)).resolves.toHaveLength(0);
   });
 });

@@ -9,17 +9,24 @@ import {
   boardTables,
   boards,
 } from "../scripts/seed/pages.ts";
+import {
+  answered,
+  callGate,
+  makesCall,
+  requestIn,
+  withCall,
+} from "./call-gate.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn, release } from "./people.ts";
 import type { Person } from "./people.ts";
 
 // A demo company's board App (scripts/seed/pages.ts), released with its
 // records: a record moved to another stage shows there at once, with the
-// stage counts, before core has even had the change (an optimistic
-// update, packages/runtime's client-optimistic.ts), and stays there once
-// core's own results arrive; an accrual added through the month-end
-// close's form shows in its list and total as it is sent, the form clear
-// and usable. Every case of how an update goes is core's test
+// stage counts, before core's answer to the change comes back (an
+// optimistic update, packages/runtime's client-optimistic.ts), and stays
+// there once core's own results arrive; an accrual added through the
+// month-end close's form shows in its list and total as it is sent, the
+// form clear and usable. Every case of how an update goes is core's test
 // (apps/core/test/page-client-optimistic.test.ts), and every case of the
 // form the kit's (packages/app-kit/test/form-instant.test.tsx).
 
@@ -73,16 +80,10 @@ test("a record moved to another stage shows there, with the counts, before core 
   const app = await boardApp(builder);
 
   const page = await pageOf(builder);
-  // The change is held on its way to core until the test lets it go.
-  const { promise: letGo, resolve } = Promise.withResolvers<null>();
-  let held = 0;
-  await page.route("**/api/app-functions/**", async (route) => {
-    if ((route.request().postData() ?? "").includes("board.setStage")) {
-      held += 1;
-      await letGo;
-    }
-    await route.continue();
-  });
+  // Core's answer to the change is held on its way back until the test
+  // lets it go, and so is what core pushes meanwhile, the board's live
+  // results among it: until then only the optimistic update can show it.
+  const gate = await callGate(page, "board.setStage", { pushes: true });
   await page.goto(`/apps/${app}/full`);
   const appPage = page.frameLocator('iframe[title="App"]');
   await expect(
@@ -95,16 +96,18 @@ test("a record moved to another stage shows there, with the counts, before core 
     contentType: "image/png",
   });
 
+  gate.hold();
   await appPage
     .getByRole("button", { name: "Edit Stage for Pension review" })
     .click();
   await appPage
     .getByRole("combobox", { name: "Edit Stage for Pension review" })
     .selectOption("paid");
-  await expect.poll(() => held).toBe(1);
+  await expect.poll(() => gate.stalled()).toBe(1);
 
-  // Core hasn't had the change yet: the page shows it all the same, as
-  // done, with nothing loading and the cell usable.
+  // Neither core's answer nor its live results have come back yet: the
+  // page shows the change all the same, as done, with nothing loading and
+  // the cell usable.
   await expect(
     appPage.getByRole("button", { name: "Edit Stage for Pension review" })
   ).toHaveText("Paid");
@@ -116,7 +119,7 @@ test("a record moved to another stage shows there, with the counts, before core 
     contentType: "image/png",
   });
 
-  resolve(null);
+  gate.release();
   await expect(
     appPage.getByRole("button", { name: "Edit Stage for Pension review" })
   ).toHaveText("Paid");
@@ -134,8 +137,9 @@ test("a record's counts stay right when a move fails and the next move from wher
   const { builder } = peopleIn("optimisticBoard");
   const app = await boardApp(builder);
   const page = await pageOf(builder);
-  // Each move is held on its way to core until the test lets it go; the
-  // first is then refused, as core refuses a change it won't make.
+  // Each move's answer is held on its way back until the test lets it
+  // go; core refuses the first for real, as it refuses a change it won't
+  // make: it names a stage the board doesn't have.
   const moves: { held: Promise<null>; refuse: boolean }[] = [];
   const first = Promise.withResolvers<null>();
   const second = Promise.withResolvers<null>();
@@ -144,36 +148,48 @@ test("a record's counts stay right when a move fails and the next move from wher
     { held: second.promise, refuse: false }
   );
   let arrived = 0;
-  await page.route("**/api/app-functions/**", async (route) => {
-    if (!(route.request().postData() ?? "").includes("board.setStage")) {
-      await route.continue();
-      return;
-    }
-    const move = moves[arrived];
-    arrived += 1;
-    await move?.held;
-    if (move?.refuse === true) {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          result: {
-            ok: false,
-            error: {
-              code: "deal.locked",
-              message: "This deal is locked by finance.",
-              category: "domain",
-              retryable: false,
-              requestId: "e2e",
-            },
-          },
-          provenance: null,
-          manifestHash: null,
-        }),
-      });
-      return;
-    }
-    await route.continue();
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    // Each move's answer, by the number Cap'n Web gives its call.
+    const held = new Map<number, Promise<null>>();
+    let calls = 0;
+    socket.onMessage((message) => {
+      let sent = String(message);
+      if (makesCall.test(sent)) {
+        calls += 1;
+        if (requestIn(sent, "board.setStage") !== undefined) {
+          const move = moves[arrived];
+          arrived += 1;
+          if (move !== undefined) {
+            held.set(calls, move.held);
+          }
+          if (move?.refuse === true) {
+            sent = withCall(sent, "board.setStage", (call) => ({
+              ...call,
+              args: {
+                ...(typeof call.args === "object" && call.args !== null
+                  ? call.args
+                  : {}),
+                stage: "frozen",
+              },
+            }));
+          }
+        }
+      }
+      server.send(sent);
+    });
+    server.onMessage((message) => {
+      const id = answered(message);
+      const wait = id === undefined ? undefined : held.get(id);
+      if (wait === undefined) {
+        socket.send(message);
+        return;
+      }
+      void (async () => {
+        await wait;
+        socket.send(message);
+      })();
+    });
   });
   await page.goto(`/apps/${app}/full`);
   const appPage = page.frameLocator('iframe[title="App"]');
@@ -215,16 +231,10 @@ test("an accrual added through the form shows in the list and the total as it is
   const { builder } = peopleIn("optimisticBoard");
   const app = await boardApp(builder, "Record-to-Report");
   const page = await pageOf(builder);
-  // The accrual is held on its way to core until the test lets it go.
-  const { promise: letGo, resolve } = Promise.withResolvers<null>();
-  let held = 0;
-  await page.route("**/api/app-functions/**", async (route) => {
-    if ((route.request().postData() ?? "").includes("accruals.add")) {
-      held += 1;
-      await letGo;
-    }
-    await route.continue();
-  });
+  // Core's answer to the add is held on its way back until the test lets
+  // it go, and so is what core pushes meanwhile, the accruals' live
+  // results among it: until then only the optimistic update can show it.
+  const gate = await callGate(page, "accruals.add", { pushes: true });
   await page.goto(`/apps/${app}/full`);
   const appPage = page.frameLocator('iframe[title="App"]');
   const card = appPage.locator('[data-slot="card"]', {
@@ -243,12 +253,14 @@ test("an accrual added through the form shows in the list and the total as it is
 
   await card.getByLabel("Description").fill("Legal advice, December");
   await card.getByLabel("Amount (€)").fill("1500");
+  gate.hold();
   await card.getByRole("button", { name: "Add accrual" }).click();
-  await expect.poll(() => held).toBe(1);
+  await expect.poll(() => gate.stalled()).toBe(1);
 
-  // Core hasn't had it yet: the entry and the total show all the same,
-  // the form is empty again and usable, and nothing says it is saving.
-  // The new entry stands in for core's row, so its own Delete waits.
+  // Neither core's answer nor its live results have come back yet: the
+  // entry and the total show all the same, the form is empty again and
+  // usable, and nothing says it is saving. The new entry stands in for
+  // core's row, so its own Delete waits.
   const remove = card.getByRole("button", {
     name: "Delete Legal advice, December",
   });
@@ -265,14 +277,7 @@ test("an accrual added through the form shows in the list and the total as it is
     contentType: "image/png",
   });
 
-  const answered = page.waitForResponse(
-    (response) =>
-      response.url().includes("/api/app-functions/") &&
-      (response.request().postData() ?? "").includes("accruals.add")
-  );
-  resolve(null);
-  const response = await answered;
-  expect(response.ok()).toBeTruthy();
+  gate.release();
   await expect(entries).toHaveCount(3);
   await expect(card).toContainText("€6,312.50");
   await expect(entries.first()).toContainText("Legal advice, December");

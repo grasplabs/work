@@ -6,6 +6,7 @@ import { test } from "./csp.ts";
 import { consentCodeOf } from "./linear-consent.ts";
 import { linearAnswer, linearAsked, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
+import { toastSaying } from "./said.ts";
 
 // Connectors made from an MCP server's URL (GRA-2331), end to end: an
 // admin adds a server like Linear's by its URL (Linear's own address is
@@ -61,10 +62,7 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
     .getByRole("dialog")
     .getByRole("button", { name: "Sign in to Linear" })
     .click();
-  await expect(
-    person.getByRole("dialog", { name: "Linear is connected" })
-  ).toBeVisible();
-  await person.keyboard.press("Escape");
+  await expect(toastSaying(person, "Linear is connected")).toBeVisible();
 
   // Nothing of it is used in chats until they allow it (GRA-2383): in
   // its "What Grasp may do" card, they allow every tool that only reads,

@@ -133,13 +133,13 @@ const whenOf = (at: string, i18n: I18n): string => {
 
 /** What starts a trigger's run: its next time, the address it reads, or its kind. */
 const triggerWords = (trigger: RowTrigger, i18n: I18n): string => {
-  const { address, nextAt } = trigger;
+  const { name, nextAt } = trigger;
   if (nextAt !== null) {
     return whenOf(nextAt, i18n);
   }
-  // One core made up (`trigger-` and random bits) says nothing to a reader.
-  if (address !== null && !address.startsWith("trigger-")) {
-    return i18n._(msg`On each email to ${address}`);
+  // By its name: its address, a code nobody can guess, says nothing.
+  if (name !== null) {
+    return i18n._(msg`On each email to ${name}`);
   }
   return i18n._(startWords[trigger.kind]);
 };

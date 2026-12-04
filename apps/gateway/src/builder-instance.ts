@@ -11,12 +11,16 @@ import { packagesHost } from "./package-store.ts";
 // the organization. A container that doesn't start, or is lost before it
 // answers, is the builder unavailable (503).
 //
-// The platform owns the container's life: with no inactivity timeout set,
-// Cloudflare stops a container shortly after its object becomes inactive
-// (the answer streamed, or the object reset; measured: 16 to 24 s), so
-// nothing here stops it or keeps a timer. A build that doesn't answer is
-// bounded by the builder's own `buildMs` (five minutes), behind it by the
-// platform's own cap on an object's pending work (15 minutes).
+// The container is destroyed once its answer has settled: read to its
+// end, failed, or cancelled by its reader once the answer has begun (the
+// builder sends it only when the build is done). A container that is lost
+// is destroyed as it is answered unavailable. That is one call (the
+// Container API's `destroy()`), with no timer: if it fails, or the object
+// is reset before it is made, Cloudflare stops the container shortly
+// after its object becomes inactive (measured: about 26 s), as it would
+// with no call. A build that doesn't answer is bounded by the builder's
+// own `buildMs` (five minutes), behind it by the platform's own cap on an
+// object's pending work (15 minutes).
 
 /** The port the builder serves on in its container (packages/builder's src/main.ts). */
 const builderPort = 8080;
@@ -28,6 +32,15 @@ const instance = { vcpu: 1, memoryMib: 2048, diskMb: 4000 };
 const recordSchema = z
   .object({ level: z.enum(["info", "warn", "error"]), event: z.string() })
   .catchall(z.union([z.string(), z.number()]));
+
+/** `container` stopped at once; if that fails, the platform stops it once its object is inactive. */
+const destroyed = async (container: Container | undefined): Promise<void> => {
+  try {
+    await container?.destroy();
+  } catch {
+    // Left to the platform.
+  }
+};
 
 /** Whether the builder behind `port` answers its health check. */
 const serving = async (port: Fetcher): Promise<boolean> => {
@@ -95,8 +108,22 @@ export class BuilderInstance extends DurableObject {
           startMs: Date.now() - asked - Number(fields.ms ?? 0),
         });
       }
-      const passed = new Response(answer.body, answer);
+      // Passed on as it streams; the container destroyed once the answer
+      // has been read from it to its end, or the stream has failed or
+      // been cancelled.
+      const { readable, writable } = new TransformStream<Uint8Array>();
+      const passed = new Response(readable, answer);
       passed.headers.delete("x-builder-log");
+      void (async () => {
+        try {
+          await (answer.body === null
+            ? writable.close()
+            : answer.body.pipeTo(writable));
+        } catch {
+          // Failed or cancelled: the reader sees it.
+        }
+        await destroyed(container);
+      })();
       return passed;
     } catch {
       log.error("gateway.builder_lost", {
@@ -104,6 +131,7 @@ export class BuilderInstance extends DurableObject {
         ms: Date.now() - asked,
         organization,
       });
+      void destroyed(container);
       return Response.json({ unavailable: true }, { status: 503 });
     }
   }

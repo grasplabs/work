@@ -190,6 +190,13 @@
       "when": 1796073876309,
       "tag": "0026_unused_dropped",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1796403615665,
+      "tag": "0027_receipts_written_by_commits",
+      "breakpoints": true
     }
   ]
 }

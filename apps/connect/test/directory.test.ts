@@ -980,12 +980,13 @@ describe("a directory read", () => {
       notAList: await answered(() => Response.json({ value: "none" })),
       empty: await answered(() => new Response("")),
       notJson: await answered(() => new Response("<html>Sign in</html>")),
-      throttled: await answered(answeredWith(429)),
       serverError: await answered(answeredWith(500)),
       paused: await whilePaused(
         connectionId,
         async () => await codeOf(readDeleted(connectionId))
       ),
+      // Last: it pauses the connection.
+      throttled: await answered(answeredWith(429)),
     }).toStrictEqual({
       unauthorized: "directory.deleted_refused",
       forbidden: "directory.deleted_refused",
@@ -994,9 +995,9 @@ describe("a directory read", () => {
       notAList: "directory.deleted_unsupported",
       empty: "directory.deleted_unsupported",
       notJson: "directory.deleted_unsupported",
-      throttled: "directory.throttled",
       serverError: "directory.provider_failed",
       paused: "directory.throttled",
+      throttled: "directory.throttled",
     });
   });
 
@@ -1144,17 +1145,6 @@ describe("a directory read", () => {
     const handedElsewhere = await codeOf(read(connectionId));
     directories.nextLink = undefined;
     directories.answer = () =>
-      new Response("Slow down", {
-        status: 429,
-        headers: { "retry-after": "30" },
-      });
-    let throttled: unknown;
-    try {
-      await read(connectionId);
-    } catch (error) {
-      throttled = error;
-    }
-    directories.answer = () =>
       Response.json(
         {
           error: {
@@ -1167,7 +1157,20 @@ describe("a directory read", () => {
     const refused = await codeOf(read(connectionId));
     directories.answer = () => new Response("Not JSON", { status: 200 });
     const garbled = await codeOf(read(connectionId));
+    directories.answer = () =>
+      new Response("Slow down", {
+        status: 429,
+        headers: { "retry-after": "30" },
+      });
+    let throttled: unknown;
+    try {
+      await read(connectionId);
+    } catch (error) {
+      throttled = error;
+    }
     directories.answer = undefined;
+    // The rate limit paused the connection: the next read waits too.
+    const afterThrottled = await codeOf(read(connectionId));
     expect({
       handedElsewhere,
       throttled: {
@@ -1176,6 +1179,7 @@ describe("a directory read", () => {
       },
       refused,
       garbled,
+      afterThrottled,
     }).toStrictEqual({
       handedElsewhere: "directory.provider_failed",
       throttled: {
@@ -1184,6 +1188,32 @@ describe("a directory read", () => {
       },
       refused: "directory.inactive",
       garbled: "directory.provider_failed",
+      afterThrottled: "directory.throttled",
+    });
+  });
+
+  it("says a 403 that asks to wait is throttling, not a refusal, and the next read waits without asking", async () => {
+    const connectionId = await connectDirectory(
+      someone("admin"),
+      "google-directory"
+    );
+    directories.answer = () =>
+      Response.json(
+        { error: { code: 403, message: "Rate limit exceeded" } },
+        { status: 403, headers: { "retry-after": "30" } }
+      );
+    const rateLimited = await codeOf(read(connectionId));
+    directories.answer = undefined;
+    const sent = internet.sent.length;
+    const next = await codeOf(read(connectionId));
+    expect({
+      rateLimited,
+      next,
+      sentAfter: internet.sent.length - sent,
+    }).toStrictEqual({
+      rateLimited: "directory.throttled",
+      next: "directory.throttled",
+      sentAfter: 0,
     });
   });
 });

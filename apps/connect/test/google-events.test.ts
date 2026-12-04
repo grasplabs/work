@@ -19,7 +19,13 @@ import {
   requestsPerSync,
 } from "../src/events.ts";
 import { accessTokenFor } from "../src/tokens.ts";
-import { auditEvents, connectAccount, ownAccount, someone } from "./connect.ts";
+import {
+  auditEvents,
+  connectAccount,
+  outcome,
+  ownAccount,
+  someone,
+} from "./connect.ts";
 import {
   driveFile,
   driveFileId,
@@ -714,6 +720,38 @@ describe("Google Workspace connector events", () => {
         [true, failedLimit + 1],
         [true, 0],
       ],
+    });
+  });
+
+  it("wait an hour for a mailbox whose API isn't switched on for Grasp even when Google asks to wait less, and pause the connection as it asks", async () => {
+    const gmail = await connected();
+    await sync([listener(gmail)]);
+    refusalOf = () =>
+      Response.json(
+        {
+          error: {
+            code: 403,
+            status: "PERMISSION_DENIED",
+            ...reasonOf("accessNotConfigured"),
+          },
+        },
+        { status: 403, headers: { "retry-after": "30" } }
+      );
+    later();
+    const failedAt = Date.now();
+    await sync([listener(gmail)]);
+    refusalOf = undefined;
+    const paused = await outcome(accessTokenFor(env, gmail.id));
+    const state = await stateOf();
+    expect({
+      sources: state.map(({ failures, poll_at: at }) => [
+        failures,
+        at - failedAt,
+      ]),
+      paused,
+    }).toStrictEqual({
+      sources: [[1, 60 * 60_000]],
+      paused: "connect.rate_limited",
     });
   });
 

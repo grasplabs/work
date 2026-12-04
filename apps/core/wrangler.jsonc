@@ -100,6 +100,15 @@
   // the gateway sends from. Without it core sends no mail, and each mail
   // it means to send fails, saying why.
   //
+  // And the one address the organization receives mail at, `MAIL_INBOX`
+  // (src/mail.ts, text): hosted, its client id at the stage's inbound mail
+  // domain (`acme@joingrasp.email`), which the router sorts its mail to it
+  // by; on-prem, the address the install's own mail server hands core mail
+  // for, signed, at /platform/mail (@grasp-os/shared/mail-ingress). Mail
+  // for an email trigger or a run's reply adds `+` and a tag
+  // (`acme+invoices@joingrasp.email`). Without it core takes no mail, and
+  // the app says inbound mail isn't set up.
+  //
   // And the runtime profile, `RUNTIME_PROFILE` (src/code-mode.ts): only
   // `cloudflare` makes Code Mode's run record claim the CPU limit as
   // enforced. Not a var here, which local dev and tests read too: the admin
@@ -231,10 +240,11 @@
   // `MAIL_FROM`. Hosted, the admin binds `EMAIL` to the gateway's `Mail`
   // entrypoint instead (apps/gateway). On-prem binds it to a service of its
   // own that takes the same message, or leaves it unbound, and core then
-  // sends nothing (src/mail.ts). Mail in comes from Email Routing: a catch-all rule for the
-  // deployment's mail domain that sends every message to this Worker's
-  // `email` handler (src/workflows/inbound-email.ts), set up with the
-  // domain, outside this file.
+  // sends nothing (src/mail.ts). Mail in comes to the organization's inbox
+  // (`MAIL_INBOX`, below): hosted, through the router's mail sorter, which
+  // posts each message, signed, to core's raw-mail ingress
+  // (src/mail-ingress.ts); on-prem, from whatever the install's mail
+  // server posts there the same way.
   "send_email": [{ "name": "EMAIL" }],
   // The running version's ID, which the clock records once per version to
   // audit platform updates (src/platform-updates.ts).

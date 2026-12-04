@@ -10,7 +10,8 @@ import type { TakePicture } from "./card-picture.ts";
 // fake core: one deadline covers the whole run, so a call that never
 // answers, before the picture or after it, never keeps the tab from
 // taking the next, and nothing is saved past it; one picture at a time,
-// the latest asked for meanwhile next; and none while the tab is hidden.
+// the latest asked for meanwhile next; none while the tab is hidden; and
+// none of a workspace left before its picture started.
 
 const stuck = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000001");
 const waiting = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000002");
@@ -153,6 +154,32 @@ describe(takeCardPicture, () => {
     expect({ whileHidden, asked }).toStrictEqual({
       whileHidden: [],
       asked: [`capture ${next}`],
+    });
+  });
+
+  it("takes none of a workspace left before the browser is idle or while another is taken, takes it when opened again, and takes the one asked for behind a picture left", async () => {
+    vi.useFakeTimers();
+    const { core, asked } = coreWith("never");
+
+    const leaveBeforeIdle = takeCardPicture(core, next, 5, taken);
+    leaveBeforeIdle();
+    await pass(0);
+    takeCardPicture(core, stuck, 5, taken);
+    await pass(0);
+    const leaveWhileWaiting = takeCardPicture(core, waiting, 5, taken);
+    leaveWhileWaiting();
+    await pass(60_000);
+    const whileLeft = [...asked];
+    takeCardPicture(core, next, 5, taken);
+    await pass(0);
+    const leaveBeforeIdleWithOneBehind = takeCardPicture(core, next, 6, taken);
+    takeCardPicture(core, waiting, 6, taken);
+    leaveBeforeIdleWithOneBehind();
+    await pass(0);
+
+    expect({ whileLeft, asked }).toStrictEqual({
+      whileLeft: [`capture ${stuck}`],
+      asked: [`capture ${stuck}`, `capture ${next}`, `capture ${waiting}`],
     });
   });
 });

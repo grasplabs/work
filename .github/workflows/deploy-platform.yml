@@ -1,6 +1,6 @@
-# Deploys the router, connect gateway, deployer and admin to Grasp's
+# Deploys the router, gateway, deployer and admin to Grasp's
 # Cloudflare account, in that order: staging's (grasp-router-staging,
-# grasp-connect-gateway-staging, grasp-deployer-staging and
+# grasp-gateway-staging, grasp-deployer-staging and
 # grasp-admin-staging, serving grasp-clients-staging) on every push to
 # main, from CI (ci.yml, deploy-platform), and production's only by hand,
 # from main, once the change works on staging: the production deployer
@@ -242,7 +242,7 @@ jobs:
       - name: Write the package builder's image context
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' && inputs.stage == 'staging' }}
         run: vp exec node packages/builder/image.ts
-      # The connect gateway (apps/gateway, GRA-1217), next to the router:
+      # The gateway (apps/gateway, GRA-1217), next to the router:
       # every placed client's core reaches its own connect in its stage's
       # dispatch namespace through it, sends its mail through it, and will
       # build its packages through it (its package builder, unused by core

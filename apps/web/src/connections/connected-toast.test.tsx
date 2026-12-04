@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { ListedConnection } from "@grasp-os/shared/connect";
+import { toast, Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
@@ -7,10 +8,11 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { ConnectedDialog, returnedOf } from "./connected-dialog.tsx";
+import { ConnectedToast, returnedOf } from "./connected-toast.tsx";
 
-// The success page a flow ends on, once the provider sent the person
-// back: what was connected, whether again, what was chosen, and Close.
+// What a flow ends on, once the provider sent the person back: a toast in
+// the corner, never a dialog, saying what was connected, whether again,
+// and who may use it, once.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -48,115 +50,110 @@ const connection = (
 
 let root: Root | undefined;
 
-/** The page for `shown`, counting how often it was closed. */
-const opened = async (
+/** The page back from a flow for `shown`, counting how often it said so; `draw` draws it again. */
+const returned = async (
   shown?: ListedConnection,
   { app = "Microsoft 365", again = false } = {}
-): Promise<{ closed: number }> => {
-  const closes = { closed: 0 };
+): Promise<{ count: { said: number }; draw: () => Promise<void> }> => {
+  const count = { said: 0 };
   const host = document.createElement("div");
   document.body.append(host);
-  await act(async () => {
-    root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <ConnectedDialog
-          again={again}
-          app={app}
-          connection={shown}
-          onClose={() => {
-            closes.closed += 1;
-          }}
-        />
-      </I18nProvider>
-    );
-    await Promise.resolve();
-  });
-  return closes;
+  root = createRoot(host);
+  const draw = async (): Promise<void> => {
+    await act(async () => {
+      root?.render(
+        <I18nProvider i18n={i18n}>
+          <ConnectedToast
+            again={again}
+            app={app}
+            connection={shown}
+            onShown={() => {
+              count.said += 1;
+            }}
+          />
+          <Toaster />
+        </I18nProvider>
+      );
+      await Promise.resolve();
+    });
+  };
+  await draw();
+  return { count, draw };
 };
 
-const dialog = (): HTMLElement | null =>
-  document.querySelector('[role="dialog"]');
+const toasts = (): string[] =>
+  [...document.querySelectorAll('[data-slot="toast"]')].map(
+    (each) => each.textContent
+  );
 
-describe("the page a connection ends on", () => {
+describe("what a connection ends on", () => {
   afterEach(() => {
     act(() => {
+      toast.dismiss();
       root?.unmount();
     });
     root = undefined;
     document.body.innerHTML = "";
   });
 
-  it("says the app is connected, that Grasp may read and write there, and for whom", async () => {
-    await opened(connection());
-    expect(dialog()?.textContent).toContain("Microsoft 365 is connected");
-    expect(dialog()?.textContent).toContain(
-      "Grasp may read and write in Microsoft 365"
-    );
-    expect(dialog()?.textContent).toContain("Just for you");
+  it("says in a toast, not a dialog, that the app is connected and only they can use it", async () => {
+    const { count } = await returned(connection());
+    expect({
+      said: count.said,
+      dialog: document.querySelector('[role="dialog"]'),
+      toasts: toasts(),
+    }).toStrictEqual({
+      said: 1,
+      dialog: null,
+      toasts: [
+        expect.stringMatching(
+          /Microsoft 365 is connected.*Only you can use it\./u
+        ),
+      ],
+    });
   });
 
-  it("says where a connection reached through the company network goes", async () => {
-    await opened(
-      connection({
-        source: "connector",
-        provider: `mcp_${"0".repeat(32)}`,
-        scope: "shared",
-        ownerUserId: null,
-        accountName: null,
-        companyNetwork: "http://10.0.0.8:8080",
-      }),
-      { app: "Ledger" }
-    );
-    expect(dialog()?.textContent).toContain("For the company");
-    expect(dialog()?.textContent).toContain(
-      "Reached through your company network"
-    );
-    expect(dialog()?.textContent).toContain(
-      "Grasp reaches it at http://10.0.0.8:8080, inside your network."
-    );
-  });
-
-  it("says connected again after signing in again", async () => {
-    await opened(connection(), { again: true });
-    expect(dialog()?.textContent).toContain("Microsoft 365 is connected again");
-  });
-
-  it("lists the tools allowed on a toolkit shared with everyone", async () => {
-    await opened(
+  it("says one for the company is theirs to open up", async () => {
+    await returned(
       connection({
         source: "composio",
         provider: "hubspot",
         scope: "shared",
-        tools: ["HUBSPOT_LIST_CONTACTS", "HUBSPOT_CREATE_NOTE"],
+        ownerUserId: null,
+        tools: ["HUBSPOT_LIST_CONTACTS"],
       }),
       { app: "HubSpot" }
     );
-    const items = [
-      ...(dialog()?.querySelectorAll('[data-slot="item"]') ?? []),
-    ].map((each) => each.textContent);
-    expect(items).toStrictEqual([
-      expect.stringContaining("For the company"),
-      "HUBSPOT_LIST_CONTACTS",
-      "HUBSPOT_CREATE_NOTE",
+    expect(toasts()).toStrictEqual([
+      expect.stringMatching(
+        /HubSpot is connected.*For the company\. You choose who may use it\./u
+      ),
     ]);
   });
 
-  it("closes from its Close button", async () => {
-    const closes = await opened(connection());
-    const close = [...(dialog()?.querySelectorAll("button") ?? [])].find(
-      (each) => each.textContent === "Close"
-    );
-    await act(async () => {
-      close?.click();
-      await Promise.resolve();
-    });
-    expect(closes.closed).toBe(1);
+  it("says connected again after signing in again", async () => {
+    await returned(connection(), { again: true });
+    expect(toasts()).toStrictEqual([
+      expect.stringContaining("Microsoft 365 is connected again"),
+    ]);
   });
 
-  it("shows nothing without a connection the page lists", async () => {
-    await opened();
-    expect(dialog()).toBeNull();
+  it("says it once, however often the page draws", async () => {
+    const { count, draw } = await returned(connection());
+    await draw();
+    await draw();
+    expect({ said: count.said, toasts: toasts().length }).toStrictEqual({
+      said: 1,
+      toasts: 1,
+    });
+  });
+
+  it("says nothing without a connection the page lists", async () => {
+    const { count } = await returned();
+    expect({ said: count.said, toasts: toasts() }).toStrictEqual({
+      said: 0,
+      toasts: [],
+    });
   });
 });
 

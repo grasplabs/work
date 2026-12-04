@@ -1,6 +1,7 @@
 import { manifestMethod } from "@grasp-os/runtime/connector";
 import type {
   ActionManifest,
+  EventManifest,
   Route,
   SyncManifest,
 } from "@grasp-os/runtime/connector";
@@ -9,10 +10,10 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { exports } from "cloudflare:workers";
 
-import { nativeConnector } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
 import { loadConnector } from "./connector-isolate.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import type { EgressProps } from "./egress.ts";
 import { callTimeoutMs, mcpServer } from "./mcp.ts";
 import type { McpServer, McpTool, NativeMcpServer } from "./mcp.ts";
@@ -112,17 +113,18 @@ export interface NativeAction {
 }
 
 /**
- * The action `action` of the native connector `connection` names, from the
- * release's manifest alone: nothing is loaded and no token is read. Refuses
- * a connector this release doesn't have, one for another provider than the
+ * The action `action` of the native connector `connection` names, from its
+ * manifest alone: nothing is loaded and no token is read. Refuses a
+ * connector `connectorFor` doesn't find, one for another provider than the
  * connection's (its token must never go to another provider's hosts), and
  * an action the connector doesn't declare.
  */
-export const nativeAction = (
+export const nativeAction = async (
+  env: Env,
   connection: Connection,
   action: string
-): NativeAction => {
-  const connector = nativeConnector(connection.server);
+): Promise<NativeAction> => {
+  const connector = await connectorFor(env, connection.server);
   if (connector?.manifest.provider !== connection.provider) {
     throw connectErrors.create("connect.server_unavailable");
   }
@@ -270,19 +272,19 @@ export const nativeServer = async (
   });
 
 /**
- * The server for one poll of an event `action` carries
- * (declared-events.ts), in a fresh isolate of `connector`, as
- * `nativeServer` opens one for a call of the action: the egress lets
- * through only the action's routes, with its resource's path segment
- * bound to `resource`, and adds the connection's credential only where a
- * call's would get it. Both close after `timeoutMs`, and it reads answers
- * of `maxBytes` at most.
+ * The server for one poll of an event or a sync (`declared`) its
+ * `action` carries (declared-events.ts), in a fresh isolate of
+ * `connector`, as `nativeServer` opens one for a call of the action: the
+ * egress lets through only the action's routes and a sync's own, with the
+ * action's resource's path segment bound to `resource` in each, and adds
+ * the connection's credential only where a call's would get it. Both
+ * close after `timeoutMs`, and it reads answers of `maxBytes` at most.
  */
 export const eventServer = async (
   env: Env,
   connection: Connection,
   connector: NativeConnector,
-  action: ActionManifest,
+  { action, declared }: { action: ActionManifest; declared: EventManifest },
   resource: string | null,
   maxBytes: number,
   timeoutMs: number
@@ -293,7 +295,7 @@ export const eventServer = async (
     connector,
     {
       callId: `event-${crypto.randomUUID()}`,
-      routes: action.routes,
+      routes: [...action.routes, ...(declared.routes ?? [])],
       values:
         action.resource === null || resource === null
           ? {}
@@ -304,9 +306,10 @@ export const eventServer = async (
   );
 
 /**
- * The server for one sync page of `connector` (sync.ts), in a fresh
- * isolate: the egress lets through only the sync's routes, with a
- * `{place}` path segment bound to `place`.
+ * The server for one native sync page of `connector` (sync.ts), in a
+ * fresh isolate: the egress lets through only the sync's routes, with a
+ * `{place}` path segment bound to `place`. GRA-2311 removes it with the
+ * native syncs; a declared sync is polled through `eventServer`.
  */
 export const syncServer = async (
   env: Env,

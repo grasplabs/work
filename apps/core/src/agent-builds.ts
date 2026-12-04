@@ -87,7 +87,7 @@ import type { DraftWriter } from "./drafts.ts";
 import { appPreview, callObject, conversation } from "./durable-objects.ts";
 import { fileOfObject } from "./object-drafts.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
-import { admitPreviewCall } from "./pages-rpc.ts";
+import { countedRequest } from "./pages-rpc.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";
 import { isPlainData } from "./plain-data.ts";
@@ -1696,7 +1696,7 @@ export class BuildApi extends RunApi {
         // Counted as the person's request, as each of a page's calls is
         // (chats-rpc.ts), before anything of the draft is read: a loop of
         // the agent's spends their budget too, a refused call included.
-        await admitPreviewCall(this.env, by, id);
+        await countedRequest(this.env, by, id);
         if (!isPlainData(args ?? {})) {
           throw appErrors.create("app.invalid", {
             issues: ["A function's path and its input, as plain data."],

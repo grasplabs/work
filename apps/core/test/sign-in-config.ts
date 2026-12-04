@@ -8,6 +8,13 @@ import { acmeTenant } from "../../connect/test/provider-config.ts";
 
 export const clientOrigin = "https://acme.grasp.test";
 
+/**
+ * The one address the tests' organization receives mail at, its
+ * `MAIL_INBOX` (src/mail.ts): mail for an email trigger or a run's reply
+ * adds `+` and a tag (@grasp-os/shared/inbound-mail).
+ */
+export const testInbox = "acme@inbound.grasp.test";
+
 // The same tenant connect's fake Entra knows, so people connect accounts
 // from the tenant they sign in from.
 export { acmeTenant, otherTenant } from "../../connect/test/provider-config.ts";
