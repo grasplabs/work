@@ -20,6 +20,8 @@ import { Builder } from "../src/builder.ts";
 //    so the builder's progress rule cuts a large one.
 // 5. A container lost before it answers is a failure of the gateway's
 //    rather than the builder unavailable, or its log names no organization.
+// 6. A container outlives its answer, or is stopped before its answer has
+//    been read from it to its end.
 
 /** A tarball's bytes and their integrity, as a lock names it. */
 const tarball = async (text: string) => {
@@ -58,11 +60,17 @@ const statusOf = async (answer: Promise<Response>): Promise<number> => {
   return status;
 };
 
-/** A stand-in for the platform's container, its builder answering a build with `build`, each call it takes listed. */
+/**
+ * A stand-in for the platform's container, its builder answering a build
+ * with `build`, each call it takes listed; `destroyed` settles when it is
+ * first destroyed.
+ */
 const standIn = (build: () => Promise<Response>) => {
   const calls: string[] = [];
+  const { promise: destroyed, resolve } = Promise.withResolvers<boolean>();
   return {
     calls,
+    destroyed,
     running: false,
     images: { builder: "image" },
     interceptOutboundHttp: async () => {
@@ -70,6 +78,11 @@ const standIn = (build: () => Promise<Response>) => {
     },
     start: () => {
       calls.push("start");
+    },
+    destroy: async () => {
+      calls.push("destroy");
+      resolve(true);
+      await Promise.resolve();
     },
     getTcpPort: () => ({
       fetch: async (url: string | Request) => {
@@ -81,8 +94,12 @@ const standIn = (build: () => Promise<Response>) => {
   };
 };
 
-/** `container` as builder object `name`'s, asked one build: its answer's status, body and log header. */
-const askedWith = async (name: string, container: object) => {
+/** `container` as builder object `name`'s, asked one build: its answer's status, body as `read` reads it, and log header. */
+const askedWith = async (
+  name: string,
+  container: object,
+  read = async (answer: Response): Promise<string> => await answer.text()
+) => {
   const builders = env.BUILDERS;
   if (builders === undefined) {
     throw new Error("No BUILDERS namespace in the tests");
@@ -99,7 +116,7 @@ const askedWith = async (name: string, container: object) => {
     );
     return {
       status: answer.status,
-      body: await answer.text(),
+      body: await read(answer),
       header: answer.headers.get("x-builder-log"),
     };
   });
@@ -495,7 +512,7 @@ describe("the gateway's package builder", () => {
   });
 
   describe("its container", () => {
-    it("starts a container for one build and passes its answer on, its log logged with the organization", async () => {
+    it("starts a container for one build, passes its answer on and destroys it once, its log logged with the organization", async () => {
       const info = vi.spyOn(console, "info");
       const container = standIn(
         async () =>
@@ -522,7 +539,13 @@ describe("the gateway's package builder", () => {
         body: JSON.stringify({ ok: true }),
         header: null,
       });
-      expect(container.calls).toStrictEqual(["start", "health", "build"]);
+      await container.destroyed;
+      expect(container.calls).toStrictEqual([
+        "start",
+        "health",
+        "build",
+        "destroy",
+      ]);
       expect(info.mock.calls).toStrictEqual([
         [
           expect.objectContaining({
@@ -535,7 +558,7 @@ describe("the gateway's package builder", () => {
       ]);
     });
 
-    it("answers a container lost before it answers as the builder unavailable, logged once", async () => {
+    it("answers a container lost before it answers as the builder unavailable, logged once, and destroys it", async () => {
       const logged = vi.spyOn(console, "error");
       // Its port closed mid-request, as a container that stopped.
       const container = standIn(async () => {
@@ -557,6 +580,78 @@ describe("the gateway's package builder", () => {
             organization: "acme",
           }),
         ],
+      ]);
+      expect(container.calls).toStrictEqual([
+        "start",
+        "health",
+        "build",
+        "destroy",
+      ]);
+    });
+
+    it("destroys the container only once its answer has been read from it to its end, a slow reader getting all of it", async () => {
+      const { readable, writable } = new TransformStream<Uint8Array>();
+      const builder = writable.getWriter();
+      const container = standIn(
+        async () => await Promise.resolve(new Response(readable))
+      );
+      const answer = await askedWith("slow", container, async (passed) => {
+        const reader = passed.body
+          ?.pipeThrough(new TextDecoderStream())
+          .getReader();
+        const sent = builder.write(new TextEncoder().encode("half "));
+        const first = await reader?.read();
+        let text = first?.value ?? "";
+        await sent;
+        // Half read, the rest not yet sent: the container still runs.
+        const before = [...container.calls];
+        await builder.write(new TextEncoder().encode("and the rest"));
+        await builder.close();
+        for (;;) {
+          // oxlint-disable-next-line no-await-in-loop -- to its end
+          const next = await reader?.read();
+          if (next === undefined || next.done) {
+            break;
+          }
+          text += next.value;
+        }
+        return JSON.stringify([before, text]);
+      });
+      await container.destroyed;
+
+      expect(JSON.parse(answer.body)).toStrictEqual([
+        ["start", "health", "build"],
+        "half and the rest",
+      ]);
+      expect(container.calls).toStrictEqual([
+        "start",
+        "health",
+        "build",
+        "destroy",
+      ]);
+    });
+
+    it("destroys the container once when its answer's reader cancels it part-way", async () => {
+      const { readable, writable } = new TransformStream<Uint8Array>();
+      const builder = writable.getWriter();
+      const container = standIn(
+        async () => await Promise.resolve(new Response(readable))
+      );
+      await askedWith("cancelled", container, async (passed) => {
+        const reader = passed.body?.getReader();
+        const sent = builder.write(new TextEncoder().encode("half"));
+        await reader?.read();
+        await sent;
+        await reader?.cancel();
+        return "";
+      });
+      await container.destroyed;
+
+      expect(container.calls).toStrictEqual([
+        "start",
+        "health",
+        "build",
+        "destroy",
       ]);
     });
   });
