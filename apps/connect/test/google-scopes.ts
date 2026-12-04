@@ -148,6 +148,12 @@ export const scopeRefusal = (
             code: 403,
             status: "PERMISSION_DENIED",
             errors: [{ reason: "insufficientPermissions" }],
+            details: [
+              {
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+              },
+            ],
           },
         },
         { status: 403 }
