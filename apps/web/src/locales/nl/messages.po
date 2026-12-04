@@ -2978,6 +2978,7 @@ msgstr "Accounteigenaar"
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
 #: src/activity/type-labels.ts
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/nodes/action-node.tsx
 msgid "Action"
 msgstr "Actie"
@@ -4298,6 +4299,7 @@ msgstr "Moet hij iets altijd weten?"
 #: src/pages/page-frame.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/canvas/step-panel.tsx
 #: src/workflows/nodes/action-node.tsx
 #: src/workflows/nodes/app-event-node.tsx
@@ -4640,6 +4642,10 @@ msgstr "Gearchiveerd: niemand opent de pagina’s en er draait niets, tot een bo
 msgid "Areas finished"
 msgstr "Onderdelen afgerond"
 
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "Arguments"
+msgstr "Argumenten"
+
 #: src/activity/audit-words.ts
 msgid "Arranged the company's groups of teams"
 msgstr "De teamgroepen van het bedrijf ingedeeld"
@@ -4732,6 +4738,7 @@ msgid "Ask {owner} to set this project up."
 msgstr "Vraag {owner} om dit project in te richten."
 
 #: src/workflows/canvas/nodes-panel.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "Ask a person"
 msgstr "Een persoon vragen"
 
@@ -4749,6 +4756,7 @@ msgid "Ask again"
 msgstr "Opnieuw vragen"
 
 #: src/workflows/canvas/nodes-panel.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "Ask AI"
 msgstr "AI vragen"
 
@@ -5415,6 +5423,7 @@ msgstr "Gekoppeld aan"
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.brain.tsx
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "Brain"
 msgstr "Brein"
 
@@ -6756,6 +6765,10 @@ msgstr "Voltooid"
 msgid "Composio keeps the key in its cloud. Grasp uses it only for what you allow."
 msgstr "Composio bewaart de sleutel in zijn cloud. Grasp gebruikt hem alleen voor wat je toestaat."
 
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "Condition"
+msgstr "Voorwaarde"
+
 #: src/workflows/canvas/step-kinds.ts
 msgctxt "a workflow step that branches"
 msgid "Condition"
@@ -7000,6 +7013,7 @@ msgstr "Bezig met koppelen…"
 #: src/inbox/item-detail.tsx
 #: src/inbox/items.ts
 #: src/settings/ai-providers.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Connection"
 msgstr "Verbinding"
@@ -7710,6 +7724,7 @@ msgstr "Over een tegengehouden actie beslist"
 
 #: src/activity/type-labels.ts
 #: src/routes/decisions.$decision.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "Decision"
 msgstr "Beslissing"
 
@@ -8356,6 +8371,10 @@ msgstr "Een kans afgewezen"
 msgctxt "the chat box's edge"
 msgid "Dither"
 msgstr "Dither"
+
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "Do"
+msgstr "Doen"
 
 #: src/workflows/canvas/nodes-panel.tsx
 msgctxt "a group of workflow actions"
@@ -9136,6 +9155,7 @@ msgid "Empty"
 msgstr "Leeg"
 
 #: src/workflows/canvas/nodes-panel.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "End"
 msgstr "Einde"
 
@@ -9384,6 +9404,7 @@ msgstr "Evals"
 
 #: src/activity/audit-log.tsx
 #: src/inbox/items.ts
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/nodes/app-event-node.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Event"
@@ -9426,6 +9447,7 @@ msgstr "Afspraak bijgewerkt"
 #: src/activity/audit-log.tsx
 #: src/routes/_shell.settings.audit.tsx
 #: src/settings/event-sources.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "Events"
 msgstr "Gebeurtenissen"
 
@@ -10089,6 +10111,7 @@ msgstr "Bestand {where}: {message}"
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/items.ts
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "Files"
 msgstr "Bestanden"
 
@@ -10505,6 +10528,7 @@ msgid "For an address your company gave to someone else. Anyone signing in with 
 msgstr "Voor een adres dat uw bedrijf aan iemand anders heeft gegeven. Wie zich ermee aanmeldt, komt dan binnen, ook {name} als uw aanmeldprovider het nog voor die persoon heeft."
 
 #: src/workflows/canvas/nodes-panel.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "For each"
 msgstr "Voor elk"
 
@@ -10773,6 +10797,10 @@ msgstr "Fuji"
 msgid "Full screen"
 msgstr "Volledig scherm"
 
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "Function"
+msgstr "Functie"
+
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
 msgid "Functions"
@@ -10884,6 +10912,7 @@ msgstr "Geef deze weg een naam."
 msgid "Given up {date}"
 msgstr "Opgegeven op {date}"
 
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/canvas/step-panel.tsx
 #: src/workflows/nodes/action-node.tsx
 #: src/workflows/nodes/agent-node.tsx
@@ -12112,6 +12141,7 @@ msgid "Identity"
 msgstr "Identiteit"
 
 #: src/workflows/canvas/nodes-panel.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "If"
 msgstr "Als"
 
@@ -12416,6 +12446,7 @@ msgid "Ink"
 msgstr "Inkt"
 
 #: src/workflows/canvas/run-drawer.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "Input"
 msgstr "Invoer"
 
@@ -12453,6 +12484,7 @@ msgstr "Instructie"
 #: src/agents/setup/instructions-step.tsx
 #: src/apps/app-settings.tsx
 #: src/settings/sections.ts
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/canvas/step-panel.tsx
 #: src/workflows/nodes/agent-node.tsx
@@ -13016,6 +13048,7 @@ msgstr "items"
 
 #: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/canvas/step-panel.tsx
 msgid "Items"
 msgstr "Items"
@@ -13287,6 +13320,10 @@ msgstr "Houd de maandafsluiting bij: wie wat doet, en herinner mensen eraan als 
 #: src/make/examples.ts
 msgid "Keep track of the yearly compliance checks: who does each one, by when, and proof that it was done."
 msgstr "Houd de jaarlijkse compliancecontroles bij: wie welke doet, wanneer, en het bewijs dat het gedaan is."
+
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "Keeps"
+msgstr "Bewaart"
 
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Keeps a file with the run, or from an app."
@@ -14529,6 +14566,10 @@ msgstr "Een directorygroep aan een team gekoppeld"
 msgid "Matched order PO-2291"
 msgstr "Order PO-2291 gekoppeld"
 
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "Matches"
+msgstr "Komt overeen met"
+
 #: src/workflows/canvas/sample-content.ts
 msgid "Matches the order"
 msgstr "Klopt met de order"
@@ -15748,6 +15789,10 @@ msgstr "Hier is de laatste tijd geen run mee gestart."
 msgid "No runs match these filters."
 msgstr "Geen runs passen bij deze filters."
 
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "No runs to show yet"
+msgstr "Nog geen runs om te tonen"
+
 #: src/projects/project-view.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "No runs yet"
@@ -16633,6 +16678,10 @@ msgstr "Er is nog niets gekoppeld om documenten uit te kiezen."
 msgid "Nothing to run yet"
 msgstr "Nog niets om uit te voeren"
 
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "Nothing to set here"
+msgstr "Hier valt niets in te stellen"
+
 #: src/connections/permissions/parts.tsx
 msgid "Nothing turned on yet"
 msgstr "Nog niets aangezet"
@@ -16960,6 +17009,10 @@ msgstr "Zodra het team van Grasp de dag met je heeft gepland,"
 msgid "Once it has a version, it can be copied."
 msgstr "Zodra ze een versie heeft, kan ze gekopieerd worden."
 
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "Once the workflow runs, what this step did shows here."
+msgstr "Zodra de workflow draait, zie je hier wat deze stap deed."
+
 #: src/workflows/nodes/repeat-node.tsx
 msgid "One at a time, in order"
 msgstr "Eén voor één, op volgorde"
@@ -17150,6 +17203,7 @@ msgstr "Alleen de bouwers van de workflow kunnen deze wijzigen."
 msgid "Only what your company allows."
 msgstr "Alleen wat je bedrijf toestaat."
 
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/nodes/action-node.tsx
 #: src/workflows/nodes/app-event-node.tsx
 msgid "Only when"
@@ -18642,6 +18696,7 @@ msgstr "Queries, mutaties en acties van {app}"
 #: src/inbox/item-detail.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "Question"
 msgstr "Vraag"
 
@@ -18830,6 +18885,7 @@ msgid "Read mail, calendars and files"
 msgstr "Mail, agenda's en bestanden lezen"
 
 #: src/frame/ui-words.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "Read only"
 msgstr "Alleen lezen"
 
@@ -19906,6 +19962,7 @@ msgstr "Opnieuw proberen staat bij wat er misging, op de kaart en in de melding;
 msgid "Retry the run that waits"
 msgstr "Probeer de run die wacht opnieuw"
 
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/nodes/agent-node.tsx
 msgid "Returns"
 msgstr "Geeft terug"
@@ -21106,6 +21163,7 @@ msgstr "Alle {total} versturen"
 
 #: src/workflows/canvas/nodes-panel.tsx
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/canvas/saved-step-panel.tsx
 msgid "Send an email"
 msgstr "E-mail sturen"
 
@@ -22952,6 +23010,10 @@ msgstr "Gestopt."
 #: src/workflows/nodes/repeat-node.tsx
 msgid "Stops when"
 msgstr "Stopt als"
+
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "Stops with"
+msgstr "Stopt met"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Stored encrypted. Only the last four characters remain visible."
@@ -27615,6 +27677,7 @@ msgstr "Spraakinvoer is gestopt. Probeer het opnieuw, of typ je antwoord."
 
 #: src/workflows/canvas/build-canvas.tsx
 #: src/workflows/canvas/nodes-panel.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/nodes/wait-node.tsx
 msgid "Wait"
 msgstr "Wachten"
@@ -27832,6 +27895,10 @@ msgstr "Wacht"
 msgid "Waits between"
 msgstr "Wacht ertussen"
 
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "Waits for"
+msgstr "Wacht"
+
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Waits for a time, or until something happens, at most so long."
 msgstr "Wacht een tijd, of tot er iets gebeurt, hooguit zo lang."
@@ -27874,6 +27941,7 @@ msgid "waits on your team, {team}"
 msgstr "wacht op je team, {team}"
 
 #: src/inbox/items.ts
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/canvas/step-panel.tsx
 #: src/workflows/nodes/wait-node.tsx
 msgid "Waits until"
@@ -28906,6 +28974,7 @@ msgid "When Grasp is not sure"
 msgstr "Als Grasp het niet zeker weet"
 
 #: src/workflows/canvas/build-canvas.tsx
+#: src/workflows/canvas/saved-step-panel.tsx
 #: src/workflows/nodes/action-node.tsx
 #: src/workflows/nodes/agent-node.tsx
 #: src/workflows/nodes/try-node.tsx
@@ -29113,6 +29182,10 @@ msgstr "Welke tools geblokkeerd zijn"
 msgid "Which way the flow reads"
 msgstr "Leesrichting van de flow"
 
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "While"
+msgstr "Zolang"
+
 #: src/activity/audit-event.tsx
 msgid "Who"
 msgstr "Wie"
@@ -29185,6 +29258,10 @@ msgstr "Wie kan hem gebruiken?"
 #: src/inbox/day/sources.tsx
 msgid "Who comes"
 msgstr "Wie er komen"
+
+#: src/workflows/canvas/saved-step-panel.tsx
+msgid "Who decides"
+msgstr "Wie beslist"
 
 #: src/interview/words.ts
 msgid "Who does it"

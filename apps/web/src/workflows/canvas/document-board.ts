@@ -38,10 +38,8 @@ export const humanized = (id: string): string => {
     .trim()
     .split(/\s+/u)
     .map((word, index) =>
-      // Keep a word in capitals (an acronym, a country) as it is.
-      index === 0 || /^[A-Z0-9]{2,}$/u.test(word) || /^[A-Z][a-z]/u.test(word)
-        ? word
-        : word.toLowerCase()
+      // Keep a word in capitals (an acronym) as it is.
+      index === 0 || /^[A-Z0-9]{2,}$/u.test(word) ? word : word.toLowerCase()
     );
   const text = words.join(" ");
   return text.charAt(0).toUpperCase() + text.slice(1);

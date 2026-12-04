@@ -183,7 +183,9 @@ export const SavedStepPanel = ({
       mark={<IconTile icon={markOf(card.offer)} />}
       name={titleOf(step)}
       onClose={onClose}
-      overview={noRuns}
+      overview={
+        <FieldList fields={fields.filter(([key]) => !behaving.has(key))} />
+      }
       runs={noRuns}
       settings={
         <FieldList fields={fields.filter(([key]) => behaving.has(key))} />
