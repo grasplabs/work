@@ -81,7 +81,11 @@ import type { SessionRoute } from "./tokens.ts";
 // is out (its answer's headers not back) are refused before they leave.
 // Connect's "nothing was done" and "outcome unknown" rest on that rule; a
 // run refused after its write went out is a call of unknown outcome
-// (connectors.ts `serverWith`), whatever its connector says.
+// (connectors.ts `serverWith`), whatever its connector says. A request
+// refused for a reason of the moment (a write while another request is
+// out, or its object down for a moment) is held back (`egressKind.held`):
+// the SDK, which sends nothing after its write, says its call did nothing,
+// so its key is free to try again, unless the run ends unknown.
 //
 // A provider's 429 goes back to the connector as it is. Whether its call
 // did nothing (`notPerformedMetaKey`) is the connector's to say: this
@@ -109,6 +113,9 @@ export const maxEgressResponseBytes = 10 * 1024 * 1024;
 /** The status a refused request gets: it never reached the provider. */
 const egressRefusedStatus = 403;
 
+/** The status a request held back for now gets: try again later. */
+const egressHeldStatus = 503;
+
 /** The status a response gets when it redirected or couldn't be reached. */
 const egressFailedStatus = 502;
 
@@ -125,8 +132,11 @@ const egressAnswer = (
   body: string | null = null
 ): Response => {
   const answer = new Response(body, {
-    status:
-      kind === egressKind.refused ? egressRefusedStatus : egressFailedStatus,
+    status: {
+      [egressKind.refused]: egressRefusedStatus,
+      [egressKind.held]: egressHeldStatus,
+      [egressKind.failed]: egressFailedStatus,
+    }[kind],
     headers: { [egressHeader]: kind },
   });
   ownAnswers.add(answer);
@@ -536,15 +546,15 @@ const uncounted = async (): Promise<void> => {
 /**
  * A request of `call` checked against the one-write rule and counted, in
  * one step of its run's object (call-writes.ts), where the run can write:
- * how to say its answer's headers are back, or why it is refused. A run
+ * how to say it is back, answered or not, or why it is refused. A run
  * that only reads can't break the rule, and isn't counted. One whose
- * object can't be reached is refused, failing closed.
+ * object can't be reached is refused (`unreached`), failing closed.
  */
 const counted = async (
   env: Env,
   { run, routes }: EgressProps,
   method: string
-): Promise<(() => Promise<void>) | "no_call" | "one_write"> => {
+): Promise<Awaited<ReturnType<typeof admit>> | "unreached"> => {
   if (!writesIn(routes)) {
     return uncounted;
   }
@@ -552,7 +562,7 @@ const counted = async (
     return await admit(env, run, isWriteMethod(method));
   } catch (error) {
     log.warn("egress.writes_unreached", errorFields(error));
-    return "no_call";
+    return "unreached";
   }
 };
 
@@ -600,18 +610,32 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
     if (admitted === "no_call") {
       return refuse(call, "no_call", url, method);
     }
-    if (admitted === "one_write") {
+    if (typeof admitted === "string") {
       log.warn("egress.refused", {
         connector,
         callId,
-        reason: "one_write",
+        reason: admitted,
         host: declared,
         method,
       });
-      return egressAnswer(
-        egressKind.refused,
-        "A call sends at most one write, as its last request: nothing was sent"
-      );
+      // Only a request after a write is refused for good. The others are
+      // held back for now (`held`), which the SDK reads as a call that did
+      // nothing: a write while another request is out (or one whose `back`
+      // wasn't recorded), no write let out before it; and one connect
+      // couldn't check, its object down for a moment. A write the object
+      // let out that isn't back, or came back unanswered, still ends its
+      // run unknown (`endRun`).
+      return admitted === "one_write"
+        ? egressAnswer(
+            egressKind.refused,
+            "A call sends at most one write, as its last request: nothing was sent"
+          )
+        : egressAnswer(
+            egressKind.held,
+            admitted === "busy"
+              ? "A call sends its write only once its other requests are back: nothing was sent"
+              : "Connect couldn't check this request against the call's one write just now: nothing was sent. Try again in a moment."
+          );
     }
     const carries = credentialHosts.includes(declared);
     const send = async (
@@ -709,13 +733,20 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
         ? await throughDownload(call, route, target, sent)
         : sent;
     };
-    let response: Response;
+    let response: Response | undefined;
     try {
       response = await answered();
     } finally {
-      // Its answer's headers are back, or there is none: no longer out,
-      // whether or not the connector ever reads its body.
-      await admitted();
+      // Its answer's headers are back, or there is none (it failed, or was
+      // cut off): no longer out, whether or not the connector ever reads
+      // its body. A write with no answer leaves its call's outcome unknown.
+      await admitted(
+        response !== undefined &&
+          !(
+            ownAnswers.has(response) &&
+            response.headers.get(egressHeader) === egressKind.failed
+          )
+      );
     }
     if (ownAnswers.has(response)) {
       return response;

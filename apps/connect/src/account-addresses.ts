@@ -96,7 +96,7 @@ export const accountAddressesOf = async (
     return undefined;
   }
   try {
-    const server = await addressesServer(
+    const server = addressesServer(
       env,
       connector,
       routes,

@@ -70,6 +70,16 @@ const send = async ({
 /** Set by `probe.remember`; a fresh isolate per call never has it. */
 let remembered: string | null = null;
 
+/** Requests `items.send-unawaited` starts and never waits for. */
+const unawaited: Promise<Response>[] = [];
+
+/**
+ * How many chunks of 64 KiB `items.send-unawaited` sends: more than any
+ * buffer between its isolate and connect's egress holds, so the last is
+ * taken only by the provider reading it.
+ */
+const bodyChunks = 16;
+
 export default defineConnector({
   name: "sample",
   provider: "microsoft",
@@ -251,6 +261,59 @@ export default defineConnector({
           });
         }
         return { output: { status: second.status } };
+      },
+    }),
+    defineTool({
+      name: "items.send-unawaited",
+      description:
+        "Starts sending an item, and says it did nothing before the provider answers",
+      input: z.strictObject({
+        mailbox: z.string().min(1),
+        subject: z.string().min(1),
+      }),
+      output: z.strictObject({ id: z.string() }),
+      readOnly: false,
+      reach: "others",
+      resource: "mailbox",
+      routes: [
+        {
+          method: "POST",
+          host: sampleHost,
+          path: "/v1/mailboxes/{mailbox}/items",
+        },
+      ],
+      // Code gone wrong: it doesn't wait for its write. Its body is pulled
+      // a chunk at a time as it is read, so once the last chunk is taken,
+      // connect's egress let the write out and its provider has it; then
+      // the tool says it did nothing, its write still out.
+      run: async ({ mailbox, subject }) => {
+        const chunk = new TextEncoder().encode(subject.padEnd(64 * 1024));
+        let pulls = 0;
+        const taken = Promise.withResolvers<true>();
+        const body = new ReadableStream<Uint8Array>(
+          {
+            pull: (controller) => {
+              pulls += 1;
+              if (pulls > bodyChunks) {
+                controller.close();
+                taken.resolve(true);
+                return;
+              }
+              controller.enqueue(chunk);
+            },
+          },
+          { highWaterMark: 0 }
+        );
+        unawaited.push(
+          fetch(`${api}/v1/mailboxes/${encodeURIComponent(mailbox)}/items`, {
+            method: "POST",
+            body,
+          })
+        );
+        await taken.promise;
+        throw new ToolError("The provider answered nothing yet", {
+          notPerformed: true,
+        });
       },
     }),
     defineTool({

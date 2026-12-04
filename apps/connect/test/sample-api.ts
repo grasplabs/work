@@ -5,8 +5,9 @@
  * sample connector asks, and the probes' special cases (a redirect, a flood
  * of bytes); any other host takes whatever it is sent, as an attacker's
  * would. Tests can have it rate limit its next writes (`rateLimited`),
- * fail its next reads (`failingReads`), and hold its next reads
- * unanswered (`holdingReads`) until they answer each (`held`).
+ * fail its next reads (`failingReads`), and hold its next reads or
+ * writes unanswered (`holdingReads`, `holdingWrites`) until they answer
+ * each (`held`).
  */
 import { beforeEach } from "vite-plus/test";
 
@@ -50,6 +51,8 @@ const heldPollMs = 5;
 const itemsPath = /^\/v1\/mailboxes\/(?<mailbox>[^/]+)\/items$/u;
 
 const downloadsPath = /^\/v1\/downloads\/(?<name>[^/]+)$/u;
+
+const dealPath = /^\/api\/v2\/deals\/(?<id>\d+)$/u;
 
 /** Downloads redirect to the provider's storage, as Graph's do. */
 const download = (url: URL): Response | undefined => {
@@ -149,6 +152,14 @@ export const fakeSampleApi = () => {
     failingReads: 0,
     /** How many of the next item reads it holds for the test to answer. */
     holdingReads: 0,
+    /**
+     * How many of the next item writes it carries out and then holds
+     * unanswered for the test to answer (`held`), as a vendor that acted
+     * and is slow to say so.
+     */
+    holdingWrites: 0,
+    /** The deal writes the sample deals app carried out. */
+    dealsWritten: 0,
   };
   /**
    * The held reads, in the order they arrived: a test answers one by
@@ -162,6 +173,8 @@ export const fakeSampleApi = () => {
     counters.written = 0;
     counters.failingReads = 0;
     counters.holdingReads = 0;
+    counters.holdingWrites = 0;
+    counters.dealsWritten = 0;
     held.length = 0;
   });
   const answerItems = async (method: string, url: URL): Promise<Response> => {
@@ -176,6 +189,17 @@ export const fakeSampleApi = () => {
         await scheduler.wait(heldPollMs);
       }
       return new Response(null, read.answer);
+    }
+    if (isWrite && counters.holdingWrites > 0) {
+      counters.holdingWrites -= 1;
+      counters.written += 1;
+      const write: { answer?: ResponseInit } = {};
+      held.push(write);
+      while (write.answer === undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- waits for the test
+        await scheduler.wait(heldPollMs);
+      }
+      return new Response(null, write.answer);
     }
     if (isWrite && counters.rateLimited > 0) {
       counters.rateLimited -= 1;
@@ -216,6 +240,23 @@ export const fakeSampleApi = () => {
       url.pathname === "/api/v2/users/me"
     ) {
       return Response.json({ data: { id: "deals-api" } });
+    }
+    // Its deals, each read and renamed alike.
+    const deal = dealPath.exec(url.pathname)?.groups?.id;
+    if (url.hostname === sampleDealsHost && deal !== undefined) {
+      if (request.method === "PATCH") {
+        counters.dealsWritten += 1;
+      }
+      return Response.json({
+        data: {
+          id: Number(deal),
+          title: "Renewal",
+          status: "open",
+          pipeline_id: 1,
+          update_time: "2026-01-01T00:00:00Z",
+          won_time: null,
+        },
+      });
     }
     // An app on a host of its own (sample-host): its account lookup.
     if (url.hostname === sampleHostHost && url.pathname === "/v1/whoami") {

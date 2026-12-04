@@ -78,6 +78,7 @@ export interface ToolChange {
 export type ToolErrorCode =
   | "invalid"
   | "egress_refused"
+  | "egress_held"
   | "egress_failed"
   | "throttled"
   | "unavailable"
@@ -115,8 +116,8 @@ export const invalidCode: ToolErrorCode = "invalid";
  * sets it for a 429, and a 503 to a read, only because each tool sends at
  * most one write, as its last request; connect's egress refuses anything
  * else, and a call it refused after its write is of unknown outcome
- * whatever the tool says. A read-only tool changes nothing, so it may set it for any
- * failure trying again may fix, such as a provider's 5xx.
+ * whatever the tool says. A read-only tool changes nothing, so it may set
+ * it for any failure trying again may fix, such as a provider's 5xx.
  *
  * `outcomeUnknown: true` says the opposite: the tool's write may have
  * reached the provider, and the tool can't tell whether it took effect

@@ -7,7 +7,7 @@ import type {
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { log } from "@grasp-os/shared/log";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { exports } from "cloudflare:workers";
 
 import type { NativeConnector } from "./bundled-connectors.ts";
@@ -153,13 +153,15 @@ export const nativeAction = async (
 };
 
 /**
- * A result of a call whose connector broke the one-write rule after its
- * write went out (call-writes.ts): of unknown outcome, whatever it said,
- * so its key is spent and it is never sent again under it (call.ts).
+ * A result of a call whose outcome its writes' object says is unknown
+ * (call-writes.ts): its connector sent a request after its write, or
+ * answered while its write was out or had no answer. Of unknown outcome,
+ * whatever it said, so its key is spent and it is never sent again under
+ * it (call.ts).
  */
-const brokeOneWrite: McpToolResult = {
+const writeUnknown: McpToolResult = {
   output: JSON.stringify(
-    "The connector sent a request after its write: what the call did is unknown"
+    "The connector didn't wait for its write, or sent a request after it: what the call did is unknown"
   ),
   provenance: [],
   isError: true,
@@ -170,28 +172,41 @@ const brokeOneWrite: McpToolResult = {
 };
 
 /**
+ * A result of a call whose run its object couldn't open: nothing of its
+ * connector's code ran, so it did nothing, and its key is free to try
+ * again (call.ts).
+ */
+const writesUnopened: McpToolResult = {
+  output: JSON.stringify(
+    "Connect couldn't get this call ready just now: nothing was done. Try again in a moment."
+  ),
+  provenance: [],
+  isError: true,
+  notPerformed: true,
+  outcomeUnknown: false,
+  effectAbsent: false,
+  change: undefined,
+};
+
+/**
  * A native connector's server in a fresh isolate, one run of it, its
  * egress `props`, read up to `maxBytes` an answer within `timeoutMs` in
  * all, which is also how long its egress stays open. A run whose routes
- * can write is opened in its object first (call-writes.ts), and ended
- * when the server has answered (a call, a sync page, a poll): nothing of
- * the connector's code goes out after that, and a call its connector
- * broke the one-write rule in is of unknown outcome.
+ * can write is opened in its object (call-writes.ts) as the server is
+ * called, and ended when it has answered (a call, a sync page, a poll):
+ * nothing of the connector's code goes out after that, and a call whose
+ * outcome its object says is unknown is of unknown outcome.
  */
-const serverWith = async (
+const serverWith = (
   env: Env,
   { code }: NativeConnector,
   props: Omit<EgressProps, "run" | "expiresAt">,
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
-): Promise<NativeMcpServer> => {
+): NativeMcpServer => {
   const run = crypto.randomUUID();
   // The egress closes when connect's MCP client gives up on the call.
   const expiresAt = Date.now() + timeoutMs;
-  const counted = writesIn(props.routes);
-  if (counted) {
-    await openRun(env, run, expiresAt);
-  }
   const entrypoint = loadConnector(
     env.LOADER,
     code,
@@ -203,12 +218,21 @@ const serverWith = async (
     maxBytes,
     timeoutMs
   );
-  if (!counted) {
+  if (!writesIn(props.routes)) {
     return server;
   }
+  // Opened only as the server is called: a server opened and never
+  // called (a call answered from its stored row) leaves no run behind.
   return {
     ...server,
     call: async (name, input, meta) => {
+      try {
+        await openRun(env, run, expiresAt);
+      } catch (error) {
+        // Nothing of the connector's code ran: the call did nothing.
+        log.warn("call.writes_unopened", errorFields(error));
+        return writesUnopened;
+      }
       let result: McpToolResult;
       try {
         result = await server.call(name, input, meta);
@@ -219,14 +243,20 @@ const serverWith = async (
       if (!(await endRun(env, run))) {
         return result;
       }
-      log.warn("call.one_write_refused", {
+      log.warn("call.write_unknown", {
         connector: props.connector,
         callId: props.callId,
         action: name,
       });
-      return brokeOneWrite;
+      return writeUnknown;
     },
+    // A sync page, an event poll or a sign-in's address read: no side
+    // effect and no key, so its verdict isn't read. Ended all the same, so
+    // nothing its code sends after answering goes out. (An event poll runs
+    // on its action's routes: those of a read, which the SDK has declare
+    // GET routes only, so it is never counted at all.)
     send: async (method, params) => {
+      await openRun(env, run, expiresAt);
       try {
         return await server.send(method, params);
       } finally {
@@ -248,7 +278,7 @@ const isolateServer = async (
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
 ): Promise<NativeMcpServer> =>
-  await serverWith(
+  serverWith(
     env,
     connector,
     {
@@ -285,14 +315,14 @@ const addressesTimeoutMs = 10_000;
  * reads meet pauses none, the account's own either, as a sign-in's
  * lookup never has.
  */
-export const addressesServer = async (
+export const addressesServer = (
   env: Env,
   connector: NativeConnector,
   routes: readonly Route[],
   credential: EgressProps["credential"],
   connectionHosts: Readonly<Record<string, string>>
-): Promise<NativeMcpServer> =>
-  await serverWith(
+): NativeMcpServer =>
+  serverWith(
     env,
     connector,
     {

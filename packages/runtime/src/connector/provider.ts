@@ -101,9 +101,12 @@ export const retryAfterOf = (response: Response): number | undefined => {
 
 /**
  * The error connect's egress's own answer stands for. A refused request
- * never left; one whose answer the egress withheld (the provider was
- * unreachable, timed out, or redirected) may have reached the provider, so
- * a write's outcome is unknown.
+ * never left, and the same call would be refused again: a failure. One it
+ * held back never left either, for a reason of the moment (it couldn't
+ * check the request against the call's one write): the call did nothing,
+ * and may be tried again (`notPerformed`). One whose answer the egress
+ * withheld (the provider was unreachable, timed out, or redirected) may
+ * have reached the provider, so a write's outcome is unknown.
  */
 const egressFailure = (
   kind: string,
@@ -115,6 +118,12 @@ const egressFailure = (
       return new ToolError("Connect's egress refused the request", {
         code: "egress_refused",
       });
+    }
+    case egressKind.held: {
+      return new ToolError(
+        "Connect held the request back for now: nothing was done. Try again in a moment.",
+        { code: "egress_held", notPerformed: true }
+      );
     }
     default: {
       return new ToolError(`Connect's egress withheld ${name}'s answer`, {

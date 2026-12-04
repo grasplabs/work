@@ -37,15 +37,21 @@ interface Run {
   out: string[];
   /** A write was let out: nothing else of the run may go out now. */
   wrote: boolean;
+  /** The write's ticket, while it is out. */
+  writing: string | null;
+  /** The write came back with no answer at all (it failed, or was cut). */
+  writeUnanswered: boolean;
   /** A request was refused after a write was let out. */
   brokeAfterWrite: boolean;
 }
 
 /**
  * A request let out (its ticket, to say when its headers are back), or
- * why it is refused: no open run (`no_call`), or the rule (`one_write`).
+ * why it is refused: no open run (`no_call`), a write let out before it
+ * (`one_write`), or, for a write while no write was let out, another
+ * request of the run still out (`busy`).
  */
-export type Admission = { ticket: string } | "no_call" | "one_write";
+export type Admission = { ticket: string } | "no_call" | "one_write" | "busy";
 
 /** The writes of one run of a connector's code. */
 export class CallWrites extends DurableObject<Env> {
@@ -55,6 +61,8 @@ export class CallWrites extends DurableObject<Env> {
       expiresAt,
       out: [],
       wrote: false,
+      writing: null,
+      writeUnanswered: false,
       brokeAfterWrite: false,
     };
     this.ctx.storage.kv.put(runKey, run);
@@ -73,43 +81,63 @@ export class CallWrites extends DurableObject<Env> {
     if (run === undefined) {
       return "no_call";
     }
-    if (run.wrote || (write && run.out.length > 0)) {
-      if (run.wrote && !run.brokeAfterWrite) {
+    if (run.wrote) {
+      if (!run.brokeAfterWrite) {
         this.ctx.storage.kv.put(runKey, { ...run, brokeAfterWrite: true });
       }
       return "one_write";
     }
+    if (write && run.out.length > 0) {
+      return "busy";
+    }
     const ticket = crypto.randomUUID();
-    this.ctx.storage.kv.put(runKey, {
+    const kept: Run = {
       ...run,
       out: [...run.out, ticket],
       wrote: write,
-    });
+      writing: write ? ticket : null,
+    };
+    this.ctx.storage.kv.put(runKey, kept);
     return { ticket };
   }
 
-  /** The request `ticket` let out has its answer's headers, or failed. */
-  back(ticket: string): void {
+  /**
+   * The request `ticket` let out is back: with its answer's headers
+   * (`answered`), or with none, failed or cut off.
+   */
+  back(ticket: string, answered: boolean): void {
     const run = this.ctx.storage.kv.get<Run>(runKey);
-    if (run !== undefined) {
-      this.ctx.storage.kv.put(runKey, {
-        ...run,
-        out: run.out.filter((each) => each !== ticket),
-      });
+    if (run === undefined) {
+      return;
     }
+    const isWrite = run.writing === ticket;
+    const kept: Run = {
+      ...run,
+      out: run.out.filter((each) => each !== ticket),
+      writing: isWrite ? null : run.writing,
+      writeUnanswered: run.writeUnanswered || (isWrite && !answered),
+    };
+    this.ctx.storage.kv.put(runKey, kept);
   }
 
   /**
-   * Ends the run, and says whether a request of it was refused after its
-   * write went out: its connector broke the rule, so its own word on what
-   * the call did can't be taken. A run that isn't open (cleared past its
-   * window) says so too, failing closed.
+   * Ends the run, and says whether the call's outcome is unknown, whatever
+   * its connector says: a request of it was refused after its write went
+   * out (it broke the rule), or its write was still out when it answered,
+   * or came back with no answer, so it answered without knowing what its
+   * write did. A run that isn't open (cleared past its window) says so
+   * too, failing closed.
    */
   async end(): Promise<boolean> {
     const run = this.ctx.storage.kv.get<Run>(runKey);
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    return run?.brokeAfterWrite ?? true;
+    return (
+      run === undefined ||
+      run.brokeAfterWrite ||
+      run.writing !== null ||
+      run.writeUnanswered
+    );
   }
 
   /** A minute past the run's window: cleared, ended or not. */
@@ -147,23 +175,27 @@ export const openRun = async (
 
 /**
  * Checks a request of `run` and counts it (`CallWrites.admit`): how to
- * say its answer's headers are back, or why it is refused. Saying so
- * never throws: one not recorded leaves the request out, refusing a
- * later write (failing closed) until the run ends.
+ * say it is back, with its answer's headers or with none, or why it is
+ * refused. Saying so never throws: one not recorded leaves the request
+ * out, refusing a later write and leaving the call's outcome unknown
+ * (failing closed).
  */
 export const admit = async (
   env: Env,
   run: string,
   write: boolean
-): Promise<(() => Promise<void>) | "no_call" | "one_write"> => {
+): Promise<
+  | ((answered: boolean) => Promise<void>)
+  | Exclude<Admission, { ticket: string }>
+> => {
   const admitted = await callWrites(env, run).admit(write);
   if (typeof admitted === "string") {
     return admitted;
   }
-  return async () => {
+  return async (answered) => {
     try {
       // A stub of its own: one the object was evicted through is broken.
-      await callWrites(env, run).back(admitted.ticket);
+      await callWrites(env, run).back(admitted.ticket, answered);
     } catch (error) {
       log.warn("egress.back_unrecorded", errorFields(error));
     }
@@ -171,9 +203,9 @@ export const admit = async (
 };
 
 /**
- * Ends `run` (`CallWrites.end`): whether its connector broke the rule
- * after its write went out, so the call is of unknown outcome. True too
- * when that can't be read, failing closed.
+ * Ends `run` (`CallWrites.end`): whether the call is of unknown outcome
+ * whatever its connector says. True too when that can't be read, failing
+ * closed.
  */
 export const endRun = async (env: Env, run: string): Promise<boolean> => {
   try {
