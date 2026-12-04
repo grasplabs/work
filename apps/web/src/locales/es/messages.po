@@ -163,11 +163,11 @@ msgstr "{allTaking} de {all} participan"
 msgid "{answered} of {questions} questions"
 msgstr "{answered} de {questions} preguntas"
 
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "{app} is connected"
 msgstr "{app} está conectado"
 
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "{app} is connected again"
 msgstr "{app} vuelve a estar conectado"
 
@@ -2941,6 +2941,10 @@ msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Permitirlo"
 
+#: src/connections/connection-tools.tsx
+msgid "Allowed tools"
+msgstr "Herramientas permitidas"
+
 #: src/brain/opportunities-page.tsx
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
 msgstr "Ya cubierto por <0><1>{app}</1></0>: un cambio en ella, nada nuevo."
@@ -4987,7 +4991,6 @@ msgstr "Acantilados"
 
 #: src/brain/forget.tsx
 #: src/connections/app/words.ts
-#: src/connections/connected-dialog.tsx
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/frame/panels/head.tsx
@@ -8155,9 +8158,12 @@ msgid "For schedules and the times Grasp shows"
 msgstr "Para las programaciones y las horas que muestra Grasp"
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "For the company"
 msgstr "Para la empresa"
+
+#: src/connections/connected-toast.tsx
+msgid "For the company. You choose who may use it."
+msgstr "Para la empresa. Tú eliges quién puede usarlo."
 
 #: src/brain/skills-page.tsx
 msgid "For the team {team}"
@@ -8798,14 +8804,6 @@ msgstr "Grasp aún no sabe nada de este trabajo en sus propias palabras."
 msgid "Grasp lets it be sent once more, exactly as before, and a run waiting on it sends it again now. Nothing is undone: if it did take effect on {connection}, it takes effect twice."
 msgstr "Grasp permite enviarlo una vez más, exactamente igual que antes, y una ejecución que lo espera lo envía de nuevo ahora. No se deshace nada: si sí surtió efecto en {connection}, surte efecto dos veces."
 
-#: src/connections/connected-dialog.tsx
-msgid "Grasp may read and write in {app}, only for what you allow."
-msgstr "Grasp puede leer y escribir en {app}, solo para lo que permitas."
-
-#: src/connections/connected-dialog.tsx
-msgid "Grasp may use {app} only through the tools you allowed."
-msgstr "Grasp solo puede usar {app} con las herramientas que permitiste."
-
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp nunca elimina, comparte ni reenvía, nunca cambia reglas ni ajustes y nunca hace pagos, así que esto no se ha hecho."
@@ -8833,10 +8831,6 @@ msgstr "Grasp la añade a la lista de personal y le envía su enlace."
 #: src/settings/interview-links.tsx
 msgid "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
 msgstr "Grasp la añade a la lista de personal. Grasp no envía correos aquí, así que el enlace se lo envías tú."
-
-#: src/connections/connected-dialog.tsx
-msgid "Grasp reaches it at {address}, inside your network."
-msgstr "Grasp lo alcanza en {address}, dentro de tu red."
 
 #. {address} is the server's address inside the company's network, e.g. http://10.0.0.8:8080.
 #: src/connections/connect-dialog.tsx
@@ -10231,7 +10225,6 @@ msgstr "Solo para mí"
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Just for you"
 msgstr "Solo para ti"
 
@@ -12435,7 +12428,6 @@ msgid "Nobody sees the records in {table}, Sam included."
 msgstr "Nadie ve los registros de {table}, tampoco Sam."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Nobody uses it in chat until you choose who may, and Apps and workflows only through the permissions you grant."
 msgstr "Nadie lo usa en el chat hasta que elijas quién puede, y las Apps y los flujos de trabajo solo mediante los permisos que concedas."
 
@@ -13503,7 +13495,7 @@ msgid "Only you can read this upload."
 msgstr "Solo tú puedes leer este archivo subido."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "Only you can use it."
 msgstr "Solo tú puedes usarlo."
 
@@ -14670,7 +14662,6 @@ msgid "Reach others"
 msgstr "Contactar a otros"
 
 #: src/connections/add-connector.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Reached through your company network"
 msgstr "Accesible a través de la red de tu empresa"
 
@@ -22380,10 +22371,6 @@ msgstr "Lo que has aprobado está guardado. Ya han pasado los 7 días para añad
 #: src/brain/skills-page.tsx
 msgid "What you asked to share"
 msgstr "Lo que pediste compartir"
-
-#: src/connections/connected-dialog.tsx
-msgid "What you chose"
-msgstr "Lo que elegiste"
 
 #: src/agents/setup/schedule-step.tsx
 msgid "What you get each time"

@@ -6,10 +6,14 @@
  */
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vite-plus/test";
 
-const entry = createRequire(import.meta.url).resolve("@grasp-os/runtime/check");
+// As a file URL: an import of a path is no URL on Windows (`C:\…`).
+const entry = pathToFileURL(
+  createRequire(import.meta.url).resolve("@grasp-os/runtime/check")
+).href;
 
 describe("the expression check under plain Node", () => {
   it("generates code under plain Node ESM, from its source", () => {

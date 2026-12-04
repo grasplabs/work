@@ -102,7 +102,7 @@ export type RunCall = <Answer>(
 /**
  * Puts each call's own clock, randomness and console in place, for the
  * isolate's life (see the header), and answers how a call runs: `work`,
- * in a context of its own, a mutation's from its `start` (its receipt's,
+ * in a context of its own, a mutation's from its `start` (its attempt's,
  * from core), then the lines it wrote.
  */
 export const installCallRuntime = (): RunCall => {
