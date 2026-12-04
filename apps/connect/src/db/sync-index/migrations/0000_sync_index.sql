@@ -15,6 +15,7 @@ CREATE TABLE `staged` (
 	`sequence` integer NOT NULL,
 	`stream` text NOT NULL,
 	`from` text,
+	`after` text,
 	`checkpoint` text,
 	`has_more` integer NOT NULL
 );

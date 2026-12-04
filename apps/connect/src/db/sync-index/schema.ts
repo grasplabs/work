@@ -35,7 +35,9 @@ export const checkpoints = sqliteTable("checkpoints", {
 /**
  * The index's one row (`id` 1): the newest listing's generation, how many
  * records that listing's pages brought, the last page sequence handed out,
- * and the page committed last, so a commit sent again is answered as made.
+ * and the page committed last, so a commit sent again is answered as made,
+ * and so a page names what it was read after (a random ID: after an erase, a
+ * new one).
  */
 export const state = sqliteTable("state", {
   id: integer().primaryKey(),
@@ -47,14 +49,15 @@ export const state = sqliteTable("state", {
 
 /**
  * The page staged and not yet committed, at most one: a records page of a
- * stream, read from `from` and leading to `checkpoint` (null for none), or
- * a page of deletions (`deletions`).
+ * stream, read from `from` after the commit `after` and leading to
+ * `checkpoint` (null for none), or a page of deletions (`deletions`).
  */
 export const staged = sqliteTable("staged", {
   pageId: text("page_id").primaryKey(),
   sequence: integer().notNull(),
   stream: text({ enum: ["changes", "listing", "deletions"] }).notNull(),
   from: text(),
+  after: text(),
   checkpoint: text(),
   hasMore: integer("has_more", { mode: "boolean" }).notNull(),
 });

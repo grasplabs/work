@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d94b5169-c30f-4301-ad29-994af5a8c48e",
+  "id": "c3686079-3de0-4678-91f7-7920b6c27791",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "checkpoints": {
@@ -93,6 +93,13 @@
         },
         "from": {
           "name": "from",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "after": {
+          "name": "after",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
