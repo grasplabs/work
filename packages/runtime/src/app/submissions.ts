@@ -33,6 +33,8 @@ const settledOf = async (done: Promise<unknown>): Promise<void> => {
 interface Submission {
   readonly input: string;
   readonly done: Promise<unknown>;
+  /** Whether it was sent: one still waiting its turn wasn't. */
+  readonly sent: () => boolean;
 }
 
 /**
@@ -128,9 +130,9 @@ export class Submissions {
     // submission. Other input under the key is the host's to refuse.
     // A call that joins one in flight is that submission: its update, if
     // any, is the first call's.
-    const done =
+    const submission =
       joined?.input === inputText
-        ? joined.done
+        ? joined
         : this.#send(reference, request, key, {
             scoped,
             input: inputText,
@@ -140,9 +142,10 @@ export class Submissions {
                 : this.#layers.add((localStore) => {
                     optimisticUpdate(localStore, args ?? {});
                   }),
+            signal,
           });
-    return await waitFor(done, signal, () =>
-      clientError("submission.cancelled", { sent: true })
+    return await waitFor(submission.done, signal, () =>
+      clientError("submission.cancelled", { sent: submission.sent() })
     );
   }
 
@@ -150,9 +153,10 @@ export class Submissions {
    * Sends `request` until the host settles it: a lost response under the
    * same key until the host answers from its receipt, a refusal that ran
    * nothing a few times. Kept among the submissions in flight until it
-   * settles.
+   * settles. One with an optimistic update waits its turn first, and is
+   * never sent if its caller cancels meanwhile.
    */
-  async #send(
+  #send(
     reference: ReadReference,
     request: string,
     key: string,
@@ -161,16 +165,25 @@ export class Submissions {
       readonly input: string;
       /** Its optimistic update, until it settles. */
       readonly layer: Layer | undefined;
+      readonly signal: AbortSignal | undefined;
     }
-  ): Promise<unknown> {
-    const { layer } = held;
+  ): Submission {
+    const { layer, signal } = held;
     const isAction = reference.kind === "action";
     // Bound to the fence it was called under: never sent again for whoever
     // has access after it.
     const { generation } = this.#fence;
     const after = layer === undefined ? undefined : this.#ordered;
+    let sent = after === undefined;
     const run = async (): Promise<unknown> => {
-      await after;
+      if (!sent) {
+        await after;
+        // Cancelled while it waited: taken out of the line, never sent.
+        if (signal?.aborted === true) {
+          throw clientError("submission.cancelled", { sent: false });
+        }
+        sent = true;
+      }
       const started = Date.now();
       let lostSince: number | undefined;
       for (let tries = 1; ; tries += 1) {
@@ -214,24 +227,29 @@ export class Submissions {
         await sleep(waitAfter(settled, tries));
       }
     };
-    const done = run();
+    const running = run();
     if (layer !== undefined) {
-      this.#ordered = settledOf(done);
+      this.#ordered = settledOf(running);
     }
-    this.#submissions.set(held.scoped, { input: held.input, done });
-    try {
-      return await done;
-    } catch (error) {
-      // Failed, refused or left unknown: the page shows core's results
-      // again before its caller hears why.
-      if (layer !== undefined) {
-        this.#layers.failed(layer);
+    let submission: Submission | undefined = undefined;
+    const done = (async () => {
+      try {
+        return await running;
+      } catch (error) {
+        // Failed, refused or left unknown: the page shows core's results
+        // again before its caller hears why.
+        if (layer !== undefined) {
+          this.#layers.failed(layer);
+        }
+        throw error;
+      } finally {
+        if (this.#submissions.get(held.scoped) === submission) {
+          this.#submissions.delete(held.scoped);
+        }
       }
-      throw error;
-    } finally {
-      if (this.#submissions.get(held.scoped)?.done === done) {
-        this.#submissions.delete(held.scoped);
-      }
-    }
+    })();
+    submission = { input: held.input, done, sent: () => sent };
+    this.#submissions.set(held.scoped, submission);
+    return submission;
   }
 }

@@ -59,9 +59,11 @@ const slowNetwork = (transport: ClientTransport) => {
   const requests: (() => void)[] = [];
   const losses: (() => void)[] = [];
   const holding = { pushes: false, answers: false, requests: false };
+  let calls = 0;
   return {
     transport: {
       call: async (request: string) => {
+        calls += 1;
         if (holding.requests) {
           const { promise, resolve } = Promise.withResolvers<null>();
           requests.push(() => {
@@ -123,6 +125,8 @@ const slowNetwork = (transport: ClientTransport) => {
       holding.requests = true;
     },
     heldRequests: () => requests.length,
+    /** How many calls the page made. */
+    calls: () => calls,
     /** Lets the newest held call go on to core. */
     releaseNewestRequest: () => {
       requests.pop()?.();
@@ -418,6 +422,62 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     }).toMatchObject({
       refused: "rejected",
       stored: { title: "Kept" },
+    });
+  });
+
+  it("never sends a mutation cancelled while it waits its turn, and says it wasn't sent", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const { client, list } = await listedOver(opened, network);
+    network.holdAnswers();
+    const cancel = new AbortController();
+
+    const first = client.mutation(
+      api.create,
+      { title: "One" },
+      { optimisticUpdate: addFirst(api) }
+    );
+    const waiting = Promise.allSettled([
+      client.mutation(
+        api.create,
+        { title: "Cancelled" },
+        { optimisticUpdate: addFirst(api), signal: cancel.signal }
+      ),
+    ]);
+    await until(() => network.heldAnswers() === 1);
+    cancel.abort();
+    const [cancelled] = await waiting;
+    network.releaseAnswer(0);
+    await first;
+    // One made after it goes next, with nothing sent in between.
+    const third = client.mutation(
+      api.create,
+      { title: "Three" },
+      { optimisticUpdate: addFirst(api) }
+    );
+    await until(() => network.heldAnswers() === 1);
+    const calls = network.calls();
+    network.releaseAnswer(0);
+    await third;
+
+    await eventually(() => {
+      expect(shown(list.now())).toStrictEqual(["Three", "One"]);
+    });
+    expect({
+      cancelled:
+        cancelled?.status === "rejected"
+          ? {
+              code: codeOf(cancelled.reason),
+              details: z
+                .object({ details: z.unknown() })
+                .safeParse(cancelled.reason).data?.details,
+            }
+          : cancelled?.status,
+      calls,
+    }).toStrictEqual({
+      cancelled: { code: "submission.cancelled", details: { sent: false } },
+      calls: 2,
     });
   });
 

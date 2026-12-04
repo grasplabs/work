@@ -84,9 +84,11 @@ export type { DataTableText } from "../internal/data-table-text.ts";
 // - An inline edit saved twice, lost, or overtaken: Enter and the blur
 //   after it are one edit; the App's client sends edits with an
 //   optimistic update in the order made, so the last is the one kept;
-//   only the latest edit's outcome is the cell's, a failure saying why,
-//   a choice showing its value again, text opening again with what was
-//   typed.
+//   only the latest edit's outcome is the cell's.
+// - A failure that takes the person back, or saves again on its own: it
+//   is said under the cell (announced, and the cell described by it),
+//   which takes no focus and opens nothing; what was typed waits for the
+//   person to open the cell again.
 // - An edit that looks like it is still loading: one the row shows at
 //   once (an optimistic update) leaves the cell as it is, usable, with no
 //   spinner; only one whose value the row doesn't show yet waits visibly.
@@ -390,6 +392,8 @@ const EditableCell = <Row,>({
   // a choice) closes.
   const refocus = useRef(false);
   const [failure, setFailure] = useState<string>();
+  // What the latest failed edit typed, which the editor opens with.
+  const [kept, setKept] = useState<string>();
   const failureId = useId();
   const name = text.edit(column.label, rowLabel);
   const save = async (typed: string, next: unknown): Promise<void> => {
@@ -400,6 +404,7 @@ const EditableCell = <Row,>({
     const edit = edits.current;
     setSaving({ typed, value: next });
     setFailure(undefined);
+    setKept(undefined);
     setDraft(undefined);
     let failed: string | undefined;
     try {
@@ -413,12 +418,12 @@ const EditableCell = <Row,>({
     }
     setSaving(undefined);
     if (failed !== undefined) {
+      // Said under the cell, which takes no focus and opens nothing: the
+      // person may be elsewhere by now. What was typed is kept for when
+      // they open it again; a choice shows its value again.
       setFailure(failed);
-      // What was typed opens again, to save again rather than type anew;
-      // a choice shows its value again.
       if (kind !== "choice") {
-        open.current = true;
-        setDraft(typed);
+        setKept(typed);
       }
     }
   };
@@ -460,8 +465,8 @@ const EditableCell = <Row,>({
           aria-label={name}
           onClick={() => {
             open.current = true;
-            setDraft(draftOf(value, kind));
-            setFailure(undefined);
+            setDraft(kept ?? draftOf(value, kind));
+            setKept(undefined);
           }}
           ref={(button: HTMLButtonElement | null) => {
             if (button !== null && refocus.current) {

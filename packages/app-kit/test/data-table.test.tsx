@@ -300,21 +300,21 @@ const OptimisticPeople = () => {
  * they came (`release`), and the client it serves.
  */
 const heldSaves = () => {
-  const held: (() => void)[] = [];
+  const held: ((answer: Answer) => void)[] = [];
   const host = hostOf(async () => {
-    const { promise, resolve } = Promise.withResolvers<null>();
-    held.push(() => {
-      resolve(null);
-    });
-    await promise;
-    return { value: null };
+    const { promise, resolve } = Promise.withResolvers<Answer>();
+    held.push(resolve);
+    return await promise;
   });
   return {
     ...host,
-    /** Lets every save held so far answer, and waits for what follows. */
-    release: async () => {
-      for (const answer of held.splice(0)) {
-        answer();
+    /**
+     * Lets every save held so far answer as `answer` says, and waits for
+     * what follows.
+     */
+    release: async (answer?: Answer) => {
+      for (const answered of held.splice(0)) {
+        answered(answer ?? { value: null });
       }
       await settle();
     },
@@ -440,20 +440,25 @@ describe("a data table", () => {
     const refused = {
       calls: [...calls],
       alert: find('[role="alert"]').textContent,
-      // Kept as typed, to save again.
-      kept: valueOf(named("Edit Name for Ada")).value,
+      cell: named("Edit Name for Ada").tagName,
     };
+    // Opened again: with what was typed, to save again.
+    await click(named("Edit Name for Ada"));
+    const kept = valueOf(named("Edit Name for Ada")).value;
     refuse = false;
     await leave(named("Edit Name for Ada"));
-    expect(refused).toStrictEqual({
-      calls: [
-        {
-          contractId: "people.rename",
-          input: { id: idOf(0), name: "Ada Lovelace" },
-          pagination: undefined,
-        },
-      ],
-      alert: "Ada's record is locked.",
+    expect({ refused, kept }).toStrictEqual({
+      refused: {
+        calls: [
+          {
+            contractId: "people.rename",
+            input: { id: idOf(0), name: "Ada Lovelace" },
+            pagination: undefined,
+          },
+        ],
+        alert: "Ada's record is locked.",
+        cell: "BUTTON",
+      },
       kept: "Ada Lovelace",
     });
     expect(calls).toHaveLength(2);
@@ -463,6 +468,44 @@ describe("a data table", () => {
         '[role="alert"], input[aria-label="Edit Name for Ada"]'
       )
     ).toBeNull();
+  });
+
+  it("says why an edit its App showed at once failed, without taking the person back or saving it again", async () => {
+    const { client, calls, release } = heldSaves();
+    await rendered(client, <OptimisticPeople />);
+    await click(named("Edit Name for Ada"));
+    await typeInto(named("Edit Name for Ada"), "Ada Lovelace");
+    await press(named("Edit Name for Ada"), "Enter");
+    // The person moves on, to another cell, before the refusal comes.
+    const elsewhere = named("Edit Name for Grace");
+    elsewhere.focus();
+    await release({
+      failed: "people.locked",
+      message: "Ada's record is locked.",
+    });
+    const refused = {
+      focused: document.activeElement === elsewhere,
+      alert: find('[role="alert"]').textContent,
+      shown: named("Edit Name for Ada").textContent,
+    };
+    // Leaving where they are saves nothing again.
+    await leave(elsewhere);
+    const sent = calls.length;
+    await click(named("Edit Name for Ada"));
+
+    expect({
+      refused,
+      sent,
+      opened: valueOf(named("Edit Name for Ada")).value,
+    }).toStrictEqual({
+      refused: {
+        focused: true,
+        alert: "Ada's record is locked.",
+        shown: "Ada",
+      },
+      sent: 1,
+      opened: "Ada Lovelace",
+    });
   });
 
   it("shows an edit its App shows at once as done and usable, and a second edit at once too, sent after the first", async () => {
