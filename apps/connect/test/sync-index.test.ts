@@ -156,26 +156,11 @@ const tables = [
 const uuidPattern =
   /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u;
 
-/** A stored value, `pageId` written as `<page>` and any other random ID as `<earlier page>`. */
-const comparable = (value: unknown, pageId: string): unknown => {
-  if (value === pageId) {
-    return "<page>";
-  }
-  if (typeof value === "string" && uuidPattern.test(value)) {
-    return "<earlier page>";
-  }
-  return value;
-};
+/** Each table's rows as [column, value] pairs; a table the object lacks, null. */
+type Raw = ([string, unknown][][] | null)[];
 
-/**
- * Everything the object stores, read straight from its SQLite, a table it
- * lacks as null, with random IDs written so that two sources' contents
- * compare (`comparable`).
- */
-const contents = async (
-  stub: DurableObjectStub<SyncIndex>,
-  pageId = ""
-): Promise<string> =>
+/** Everything the object stores, read straight from its SQLite. */
+const rawContents = async (stub: DurableObjectStub<SyncIndex>): Promise<Raw> =>
   await runInDurableObject(stub, (_instance, state) => {
     const present = new Set(
       state.storage.sql
@@ -185,22 +170,89 @@ const contents = async (
         .toArray()
         .map(({ name }) => name)
     );
-    return JSON.stringify(
-      tables.map((table) =>
-        present.has(table)
-          ? state.storage.sql
-              .exec(`SELECT * FROM ${table} ORDER BY 1`)
-              .toArray()
-              .map((row) =>
-                Object.entries(row).map(([key, value]) => [
-                  key,
-                  comparable(value, pageId),
-                ])
-              )
-          : null
-      )
+    return tables.map((table) =>
+      present.has(table)
+        ? state.storage.sql
+            .exec(`SELECT * FROM ${table} ORDER BY 1`)
+            .toArray()
+            .map((row) => Object.entries(row))
+        : null
     );
   });
+
+/** The random IDs in `raw`, in the order they first appear. */
+const randomIdsIn = (raw: Raw): string[] => [
+  ...new Set(
+    raw
+      .flat()
+      .flatMap((row) => row ?? [])
+      .map(([, value]) => value)
+      .filter(
+        (value): value is string =>
+          typeof value === "string" && uuidPattern.test(value)
+      )
+  ),
+];
+
+/**
+ * `raw` with each random ID written as its place among `known`, the IDs
+ * a source held before an act, and one it didn't as `<new id>`: so two
+ * sources' contents compare, and an ID an act wrote shows.
+ */
+const labelled = (raw: Raw, known: readonly string[]): string =>
+  JSON.stringify(raw, (_key, value: unknown) => {
+    if (typeof value !== "string" || !uuidPattern.test(value)) {
+      return value;
+    }
+    return known.includes(value) ? `<id ${known.indexOf(value)}>` : "<new id>";
+  });
+
+/** A source's contents, labelled against `known` (`labelled`). */
+const contents = async (
+  stub: DurableObjectStub<SyncIndex>,
+  known: readonly string[]
+): Promise<string> => labelled(await rawContents(stub), known);
+
+/**
+ * Every table of the object that holds a row, by name: SQLite's own and
+ * Cloudflare's aside, so a table added later is counted too.
+ */
+const tablesWithRows = async (
+  stub: DurableObjectStub<SyncIndex>
+): Promise<string[]> =>
+  await runInDurableObject(stub, (_instance, state) =>
+    state.storage.sql
+      .exec<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name"
+      )
+      .toArray()
+      .map(({ name }) => name)
+      .filter(
+        (name) =>
+          state.storage.sql.exec(`SELECT 1 FROM "${name}" LIMIT 1`).toArray()
+            .length > 0
+      )
+  );
+
+/**
+ * A source from `prepare` as it was before `act` and as it is after it,
+ * labelled against what it held before (`labelled`).
+ */
+const undisturbed = async <Prepared extends { index: Index }>(
+  prepare: () => Promise<Prepared>,
+  act: (prepared: Prepared) => Promise<unknown>
+): Promise<{ before: string; after: string }> => {
+  const prepared = await prepare();
+  const known = randomIdsIn(await rawContents(prepared.index()));
+  const before = await contents(prepared.index(), known);
+  await act(prepared);
+  return { before, after: await contents(prepared.index(), known) };
+};
+
+/** Abandons the listing under way, as the caller does past its retries. */
+const abandon = async ({ index }: { index: Index }): Promise<void> => {
+  await expect(index().abandonListing()).resolves.toBe("abandoned");
+};
 
 /** Restarts the object, as a deploy or a crash does: what is in flight fails. */
 const restart = async (stub: DurableObjectStub<SyncIndex>): Promise<void> => {
@@ -259,6 +311,17 @@ const finishingSource = async (): Promise<{
   return { index, pageId };
 };
 
+/** A source whose second listing is under way, to abandon. */
+const listingSource = async (): Promise<{ index: Index }> => {
+  const index = freshSource();
+  await apply(index, await listing(index, await records(["a", "b"])));
+  await apply(
+    index,
+    await listing(index, await records(["a"]), { checkpoint: "p2" })
+  );
+  return { index };
+};
+
 /** A source with records, tombstones, checkpoints and a staged page, to erase. */
 const fullSource = async (): Promise<Index> => {
   const index = freshSource();
@@ -297,7 +360,7 @@ interface KilledRun {
  * or, when it has fewer, restarts the object once it answered; then wakes
  * it. Then the next statement, until `act` answers.
  */
-const killedFrom = async <Prepared extends { index: Index; pageId: string }>(
+const killedFrom = async <Prepared extends { index: Index }>(
   at: number,
   prepare: () => Promise<Prepared>,
   act: (instance: SyncIndex, prepared: Prepared) => Promise<unknown>,
@@ -305,15 +368,16 @@ const killedFrom = async <Prepared extends { index: Index; pageId: string }>(
   runs: readonly KilledRun[] = []
 ): Promise<KilledRun[]> => {
   const prepared = await prepare();
-  const { index, pageId } = prepared;
-  const startedAs = stateOf(await contents(index(), pageId), reference);
+  const { index } = prepared;
+  const known = randomIdsIn(await rawContents(index()));
+  const startedAs = stateOf(await contents(index(), known), reference);
   const ended = await dyingAt(index(), at, async (instance) => {
     await act(instance, prepared);
   });
   if (ended === "answered") {
     await restart(index());
   }
-  const wokeAs = stateOf(await contents(index(), pageId), reference);
+  const wokeAs = stateOf(await contents(index(), known), reference);
   const all = [...runs, { startedAs, ended, wokeAs }];
   return ended === "answered"
     ? all
@@ -509,6 +573,106 @@ describe("a sync source's index", () => {
         await changes(index, [await record("a", 2)], { checkpoint: "d1" })
       )
     ).resolves.toStrictEqual({ changed: ["a"], deleted: [] });
+  });
+
+  it("takes changes once a listing is abandoned, and refuses the abandoned listing's late pages", async () => {
+    const { index } = await listingSource();
+    // Read before the abandon: its next page, and a restart from its start,
+    // which only the page committed last moving on makes stale.
+    const late = await Promise.all([
+      listing(index, await records(["b"])),
+      listing(index, await records(["b"]), { restart: true }),
+    ]);
+    await expect(index().abandonListing()).resolves.toBe("abandoned");
+    await expect(
+      Promise.all(late.map(async (page) => await index().stage(page)))
+    ).resolves.toStrictEqual([{ outcome: "stale" }, { outcome: "stale" }]);
+    await expect(
+      apply(
+        index,
+        await changes(index, [await record("a", 2), await record("c")], {
+          checkpoint: "d1",
+        })
+      )
+    ).resolves.toStrictEqual({ changed: ["a", "c"], deleted: [] });
+    // Abandoning deletes nothing: b, which the abandoned listing didn't
+    // see, stays until a listing finishes without it.
+    await expect(index().nextDeletions()).resolves.toBeNull();
+  });
+
+  it("deletes after an abandoned listing exactly what the next listing didn't see", async () => {
+    const index = freshSource();
+    await apply(
+      index,
+      await listing(index, await records(["a", "b", "c", "d"]))
+    );
+    await apply(
+      index,
+      await listing(index, await records(["a", "b"]), { checkpoint: "p2" })
+    );
+    await index().abandonListing();
+    await apply(
+      index,
+      await changes(index, [await record("c", 2)], { checkpoint: "d1" })
+    );
+    // a was seen by the abandoned listing, c by a change after it, d only
+    // by the listing before: the next listing sees none of them.
+    await listAll(index, [await records(["b"]), await records(["e"])]);
+    await expect(drainDeletions(index)).resolves.toStrictEqual(["a", "c", "d"]);
+  });
+
+  it("abandons nothing when no listing is under way, and changes nothing", async () => {
+    const index = await fullSource();
+    const known = randomIdsIn(await rawContents(index()));
+    const before = await contents(index(), known);
+    await expect(
+      Promise.all([index().abandonListing(), freshSource()().abandonListing()])
+    ).resolves.toStrictEqual(["none", "none"]);
+    await expect(contents(index(), known)).resolves.toBe(before);
+  });
+
+  it("is as before an abandon or as after it, never between, wherever the object dies in it", async () => {
+    const reference = await undisturbed(listingSource, abandon);
+    // The page committed last moved on: a new ID where the old one was.
+    expect(reference.after).toContain('"<new id>"');
+    const runs = await killedFrom(
+      1,
+      listingSource,
+      async (instance) => await instance.abandonListing(),
+      reference
+    );
+    expect(
+      runs.filter(
+        (run) =>
+          run.startedAs !== "before" ||
+          (run.wokeAs !== "before" && run.wokeAs !== "after")
+      )
+    ).toStrictEqual([]);
+    expect(runs.at(-1)).toMatchObject({ ended: "answered", wokeAs: "after" });
+  });
+
+  it("anchors the changes with an empty page from none before a first listing, and reads on from it", async () => {
+    const index = freshSource();
+    const anchor = await changes(index, [], { checkpoint: "c0" });
+    await expect(apply(index, anchor)).resolves.toStrictEqual({
+      changed: [],
+      deleted: [],
+    });
+    await listAll(index, [await records(["a"]), await records(["b"])]);
+    // From none again, now that the changes have a checkpoint: stale.
+    const { after } = await index().checkpoint("changes");
+    await expect(index().stage({ ...anchor, after })).resolves.toStrictEqual({
+      outcome: "stale",
+    });
+    await expect(
+      apply(
+        index,
+        await changes(index, [await record("a", 2)], { checkpoint: "c1" })
+      )
+    ).resolves.toStrictEqual({ changed: ["a"], deleted: [] });
+    await expect(index().checkpoint("changes")).resolves.toMatchObject({
+      checkpoint: "c1",
+    });
   });
 
   it("never finishes a listing on a page that failed, and a restart deletes nothing of the old one until it finishes", async () => {
@@ -722,6 +886,24 @@ describe("a sync source's index", () => {
     await expect(index().commit(pageId)).resolves.toBe("committed");
   });
 
+  it("refuses a page of changes that names no checkpoint", async () => {
+    const index = freshSource();
+    const nowhere = {
+      ...(await changes(index, await records(["a"]), { checkpoint: "d1" })),
+      checkpoint: null,
+    };
+    // Called inside the object, as above.
+    await runInDurableObject(index(), async (instance) => {
+      await expect(instance.stage(nowhere)).rejects.toThrow(
+        "Not a page of records"
+      );
+    });
+    await expect(index().checkpoint("changes")).resolves.toStrictEqual({
+      checkpoint: null,
+      after: null,
+    });
+  });
+
   it("erases all but its page sequence, and refuses every page read before", async () => {
     const index = await fullSource();
     const beforeErase = await Promise.all([
@@ -732,9 +914,17 @@ describe("a sync source's index", () => {
     // after none.
     const neverCommitted = freshSource();
     const readFirst = await listing(neverCommitted, await records(["a"]));
+    const known = randomIdsIn(await rawContents(index()));
     await Promise.all([index().erase(), neverCommitted().erase()]);
 
-    await expect(contents(index())).resolves.toBe(
+    // Every table but the state row's and the migrations' is empty, one
+    // added later too.
+    await expect(tablesWithRows(index())).resolves.toStrictEqual([
+      "__drizzle_migrations",
+      "state",
+    ]);
+    // The sequence stays; the page committed last is a new ID.
+    await expect(contents(index(), known)).resolves.toBe(
       JSON.stringify([
         [],
         [],
@@ -745,7 +935,7 @@ describe("a sync source's index", () => {
             ["generation", 0],
             ["seen", 0],
             ["sequence", 4],
-            ["committed", "<earlier page>"],
+            ["committed", "<new id>"],
           ],
         ],
         [],
@@ -769,14 +959,14 @@ describe("a sync source's index", () => {
   });
 
   it("is as before an erase or as after it, never between, wherever the object dies in it", async () => {
-    const prepare = async (): Promise<{ index: Index; pageId: string }> => ({
+    const prepare = async (): Promise<{ index: Index }> => ({
       index: await fullSource(),
-      pageId: "",
     });
-    const undisturbed = await prepare();
-    const before = await contents(undisturbed.index());
-    await undisturbed.index().erase();
-    const after = await contents(undisturbed.index());
+    const reference = await undisturbed(prepare, async ({ index }) => {
+      await index().erase();
+    });
+    // The page committed last moved on: a new ID where the old one was.
+    expect(reference.after).toContain('"<new id>"');
 
     const runs = await killedFrom(
       1,
@@ -784,7 +974,7 @@ describe("a sync source's index", () => {
       async (instance) => {
         await instance.erase();
       },
-      { before, after }
+      reference
     );
     expect(
       runs.filter(
@@ -820,12 +1010,12 @@ describe("a sync source's index", () => {
   });
 
   it("is as before a commit or as after it, never between, wherever the object dies in it", async () => {
-    const undisturbed = await finishingSource();
-    const before = await contents(undisturbed.index(), undisturbed.pageId);
-    await expect(undisturbed.index().commit(undisturbed.pageId)).resolves.toBe(
-      "committed"
+    const reference = await undisturbed(
+      finishingSource,
+      async ({ index, pageId }) => {
+        await expect(index().commit(pageId)).resolves.toBe("committed");
+      }
     );
-    const after = await contents(undisturbed.index(), undisturbed.pageId);
 
     // Killed at each statement of the commit in turn, and last, restarted
     // once it answered. (Killed after its last statement but before its
@@ -835,7 +1025,7 @@ describe("a sync source's index", () => {
       1,
       finishingSource,
       async (instance, { pageId }) => await instance.commit(pageId),
-      { before, after }
+      reference
     );
     expect(
       runs.filter(

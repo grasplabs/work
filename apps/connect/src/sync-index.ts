@@ -9,14 +9,13 @@ import { migrate } from "drizzle-orm/durable-sqlite/migrator";
 import { z } from "zod";
 
 import migrations from "./db/sync-index/migrations/migrations.js";
-import {
-  checkpoints,
-  records,
-  staged,
-  stagedRecords,
-  state,
-  tombstones,
-} from "./db/sync-index/schema.ts";
+import * as schema from "./db/sync-index/schema.ts";
+
+const { checkpoints, records, staged, stagedRecords, state, tombstones } =
+  schema;
+
+/** Every table an erase empties: all the schema has but `state`. */
+const erasedTables = Object.values(schema).filter((table) => table !== state);
 
 // One sync source's index: a connection, one of its connector's syncs
 // (its feed) and a place in it. A sync reads a page of records from a
@@ -40,7 +39,18 @@ import {
 // - Read a listing as a consistent snapshot or in the order of a stable
 //   key; otherwise a record that moves past the listing is deleted until
 //   the changes read after it bring it back.
-// - Decide what an empty listing means (`commit`'s `emptyListing`).
+// - Anchor the changes before a listing begins: on a source's first sync,
+//   after an erase, and when the vendor's changes cursor expired, stage
+//   and commit an empty page of changes from where the changes stream is
+//   (none, or the expired cursor) to the vendor's current cursor, then
+//   list. Changes made while the listing runs are read from that cursor
+//   after it; anchored only afterwards, they would be missed.
+// - Recover from an expired changes cursor in that order: anchor, list in
+//   full, then read the changes on from the anchor.
+// - Bound a listing's retries; past the bound, `abandonListing()` and
+//   alert. On `empty`, decide at once: commit it as real once the source
+//   is known to be reachable, otherwise abandon the listing and list again
+//   later.
 // - On a disconnect, a place removed and a person's erasure: stop the
 //   source first, then `erase()` the index of each of its (connection,
 //   feed, place), keeping the sources somewhere they can be listed, with
@@ -64,12 +74,21 @@ import {
 //   vendor's cursor that repeats across listings, or a stream started
 //   over, never matches an older read). Unless both are where the index
 //   is, the page is stale, at stage and again in the commit's
-//   transaction. Only a listing may start from no checkpoint: its first
-//   page, or, under way, its restart.
+//   transaction. A page of either stream reads from no checkpoint while
+//   its stream has none; a listing's may also while one is under way,
+//   which restarts it.
 // - A listing putting an old version over a newer change. While a listing
 //   is under way, a page of changes is refused (`listing`): the changes
 //   checkpoint stays where it was, and what changed meanwhile is read
 //   once the listing finished.
+// - A listing that never finishes (a page that fails the same way each
+//   time, an `empty` nobody decides), which would hold the changes back
+//   for good; erasing is no way out, as it forgets what core has without
+//   telling core. `abandonListing()` drops the listing's checkpoint and
+//   moves the page committed last on, so its late pages are stale. What
+//   it saw stays at its generation, as do the changes read after it; the
+//   next listing opens a newer one and, finished, tombstones exactly what
+//   it didn't see, whichever listing or change saw it before.
 // - A commit landing twice, or late. Only the staged page commits; the
 //   page committed last is kept, so the same commit sent again is
 //   answered as made and changes nothing; any other page is stale. The
@@ -511,11 +530,11 @@ export class SyncIndex extends DurableObject<Env> {
         );
       } else {
         const { stream } = page;
-        // Staging checked this already, and every commit since would have
-        // replaced the page; checked again because the check that guards
-        // the write belongs in the write's transaction, so no change to
-        // what may run between a stage and its commit can let a page
-        // move the index from where it wasn't read.
+        // The guard in the write's own transaction. A serialized caller
+        // never meets its `stale` or `listing` here: staging checked the
+        // same, and whatever moved the index since (a commit, an
+        // abandoned listing, an erase) also replaced or outdated the page,
+        // which the lookup above already answered.
         const refusal = refusalOf(tx, { ...page, stream });
         if (refusal !== null) {
           return refusal;
@@ -532,6 +551,28 @@ export class SyncIndex extends DurableObject<Env> {
   }
 
   /**
+   * Gives up the listing under way: drops its checkpoint and moves the
+   * page committed last on, so none of its pages is taken any more, and
+   * the changes read on. What it saw stays, at its generation; the next
+   * listing tombstones what it doesn't see (see the threat model).
+   * `none` when no listing is under way, and nothing changes.
+   */
+  async abandonListing(): Promise<"abandoned" | "none"> {
+    const db = await this.#open();
+    return db.transaction((tx) => {
+      if (checkpointOf(tx, "listing") === null) {
+        return "none";
+      }
+      tx.delete(checkpoints).where(eq(checkpoints.stream, "listing")).run();
+      tx.update(state)
+        .set({ committed: crypto.randomUUID() })
+        .where(eq(state.id, 1))
+        .run();
+      return "abandoned";
+    });
+  }
+
+  /**
    * Deletes everything the index holds but its page sequence, which goes
    * on growing, so an event of a page from before the erase is older than
    * any after it. The page committed last becomes a new random ID, which
@@ -539,7 +580,10 @@ export class SyncIndex extends DurableObject<Env> {
    * before the first commit ever named none, which the new ID isn't. The
    * caller stops the source first: a sync that asks `checkpoint()` after
    * the erase starts the source over. The schema stays, and SQLite keeps
-   * the freed pages for the rows that come next.
+   * the freed pages for the rows that come next. The rows are gone for
+   * the object at once; Cloudflare keeps the object's storage history for
+   * its point-in-time recovery, back to 30 days (`getBookmarkForTime` in
+   * its SQLite storage API), so they are gone from Cloudflare only then.
    */
   async erase(): Promise<void> {
     const db = await this.#open();
@@ -548,13 +592,7 @@ export class SyncIndex extends DurableObject<Env> {
     // died between them would lose the sequence and the new ID.
     db.transaction((tx) => {
       const { sequence } = stateOf(tx);
-      for (const table of [
-        records,
-        tombstones,
-        checkpoints,
-        staged,
-        stagedRecords,
-      ]) {
+      for (const table of erasedTables) {
         tx.delete(table).run();
       }
       const erased = {
