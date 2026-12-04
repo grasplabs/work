@@ -1123,7 +1123,7 @@ describe(ChatThread, () => {
       // Closed, the failed step and the one waiting for the person stay in view.
       closed: {
         // The work waits on the person, and its line says so.
-        line: "Waiting for you",
+        line: "Waiting for your OK",
         kept: ["Read notes.md", "Running a code step"],
         says: ["Failed", "Waiting for you"],
       },

@@ -215,6 +215,28 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
     const path = fieldOf(input, "path");
     return done ? t`Read ${path} in the docs` : t`Reading ${path} in the docs`;
   };
+  /** What a search of the brain looked for. */
+  const brainLineOf = (input: Record<string, unknown>, done: boolean) => {
+    // The search Grasp makes before it answers names a `query`, the
+    // question as asked (core's `recallStepOf`): said as such, not in the
+    // person's words again.
+    if (typeof input.query === "string" && !("question" in input)) {
+      return done
+        ? t`Searched the brain for your question`
+        : t`Searching the brain for your question`;
+    }
+    // The model's own search; no words yet, the line goes without.
+    const query =
+      typeof input.question === "string" && input.question !== ""
+        ? input.question
+        : undefined;
+    if (query === undefined) {
+      return done ? t`Searched the brain` : t`Searching the brain`;
+    }
+    return done
+      ? t`Searched the brain for ${query}`
+      : t`Searching the brain for ${query}`;
+  };
   /** What a call of a tool that names nothing of its own did. */
   const plainLineOf = (tool: string, done: boolean): string => {
     switch (tool) {
@@ -239,13 +261,6 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
     const name = fieldOf(input, "name");
     const path = fieldOf(input, "path");
     const text = fieldOf(input, "text");
-    // The model's own search (`question`), or the one Grasp makes before
-    // it answers (`query`, core's `recallStepOf`); no words yet, the line
-    // goes without.
-    const asked = [input.question, input.query].find(
-      (each) => typeof each === "string" && each !== ""
-    );
-    const query = typeof asked === "string" ? asked : undefined;
     const binding = fieldOf(input, "binding");
     switch (tool) {
       case "createApp": {
@@ -266,12 +281,7 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
           : t`Searching the App's files for ${text}`;
       }
       case "searchBrain": {
-        if (query === undefined) {
-          return done ? t`Searched the brain` : t`Searching the brain`;
-        }
-        return done
-          ? t`Searched the brain for ${query}`
-          : t`Searching the brain for ${query}`;
+        return brainLineOf(input, done);
       }
       case "requestConnection": {
         return done

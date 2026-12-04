@@ -16257,6 +16257,10 @@ msgid "Searched the brain for {query}"
 msgstr "Im Gehirn nach {query} gesucht"
 
 #: src/chat/thread.tsx
+msgid "Searched the brain for your question"
+msgstr "Im Gehirn nach Ihrer Frage gesucht"
+
+#: src/chat/thread.tsx
 msgid "Searched the docs for {query}"
 msgstr "In der Doku nach {query} gesucht"
 
@@ -16276,6 +16280,10 @@ msgstr "Suche im Gehirn"
 #: src/chat/thread.tsx
 msgid "Searching the brain for {query}"
 msgstr "Suche nach {query} im Gehirn"
+
+#: src/chat/thread.tsx
+msgid "Searching the brain for your question"
+msgstr "Suche im Gehirn nach Ihrer Frage"
 
 #: src/chat/thread.tsx
 msgid "Searching the docs for {query}"
@@ -21653,6 +21661,7 @@ msgstr "Wartet auf Sie"
 msgid "Waiting for your approval"
 msgstr "Wartet auf Ihre Freigabe"
 
+#: src/chat/answer-steps.tsx
 #: src/chat/approval-card.tsx
 msgid "Waiting for your OK"
 msgstr "Wartet auf Ihr OK"

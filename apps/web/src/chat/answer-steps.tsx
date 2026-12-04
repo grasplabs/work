@@ -748,7 +748,7 @@ export const AnswerSteps = ({
                 {working ? (
                   <Shimmer>{current?.active ?? workingLabel}</Shimmer>
                 ) : null}
-                {waits ? t`Waiting for you` : null}
+                {waits ? t`Waiting for your OK` : null}
                 {working || waits ? null : line}
               </TraceTitle>
             </TraceLine>
