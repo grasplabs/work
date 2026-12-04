@@ -419,8 +419,13 @@ try {
       capabilitySigningKey: randomBytes(32).toString("base64"),
       tokenEncryptionKey: randomBytes(32).toString("base64"),
       modules,
+      // Connect's index.js, and what its bundle writes beside it (its
+      // Durable Objects' migrations), as core's (`bundledModules`).
       connectModules: [
         `(name = "index.js", esModule = embed "connect/index.js")`,
+        ...bundledModules(connectOut).map((entry) =>
+          entry.replace(/embed "/u, 'embed "connect/')
+        ),
       ],
       storage,
       connectStorage,

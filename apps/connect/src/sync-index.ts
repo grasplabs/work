@@ -61,7 +61,8 @@ const erasedTables = Object.values(schema).filter(
 // - On a disconnect, a place removed and a person's erasure: stop the
 //   source first, then `erase()` the index of each of its (connection,
 //   feed, place), keeping the sources somewhere they can be listed, with
-//   one audit event per erase.
+//   one audit event per erase. Whoever first writes an index classifies
+//   its tables as `erased: "connect"` in person-erasure-inventory.ts.
 //
 // The ways it can fail, and how each is closed:
 //

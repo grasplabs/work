@@ -2,8 +2,7 @@
  * Bundles the connect Worker the way its deploy does, so core's tests call
  * the real one over the CONNECT service binding.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
 import { buildConnectors, connectorEntries } from "../../connect/build.ts";
@@ -14,11 +13,11 @@ const connect = path.join(import.meta.dirname, "../../connect");
 const wrangler = path.join(connect, "node_modules/wrangler/bin/wrangler.js");
 
 /**
- * Where core's global setup writes the bundle for its tests: in the run's
- * own directory, so another run can't rewrite it while this one's config
- * reads it.
+ * Where core's global setup writes the bundle for its tests, a directory
+ * as Wrangler writes it: in the run's own directory, so another run can't
+ * rewrite it while this one's config reads it.
  */
-export const connectBundle = path.join(testRun, "connect.js");
+export const connectBundle = path.join(testRun, "connect");
 
 /**
  * The native connectors core's tests bundle: the release's, and four of
@@ -42,34 +41,63 @@ export const testConnectorEntries = (): string[] => [
 /** Their bundle, beside connect's, never over connect's own build output. */
 const testConnectors = path.join(testRun, "connectors.js");
 
-/** The connect Worker's bundle, as one ES module, its connectors in it. */
-export const bundleConnect = async (): Promise<string> => {
+/**
+ * Bundles the connect Worker, its connectors in it, into `out`: its
+ * index.js and the modules Wrangler writes beside it (its Durable
+ * Objects' migrations, as text), as its release does.
+ */
+export const bundleConnect = async (out: string): Promise<void> => {
   await buildConnectors(testConnectorEntries(), testConnectors);
-  const out = mkdtempSync(path.join(tmpdir(), "grasp-os-connect-"));
-  try {
-    // Its output is only shown if bundling fails, in the error. Not
-    // blocking: the global setup builds the App compiler meanwhile.
-    await runNode(
-      [
-        wrangler,
-        "deploy",
-        "--dry-run",
-        "--outdir",
-        out,
-        "--alias",
-        `#connectors:${testConnectors}`,
-      ],
-      { cwd: connect, output: "quiet" }
+  rmSync(out, { recursive: true, force: true });
+  // Its output is only shown if bundling fails, in the error. Not
+  // blocking: the global setup builds the App compiler meanwhile.
+  await runNode(
+    [
+      wrangler,
+      "deploy",
+      "--dry-run",
+      "--outdir",
+      out,
+      "--alias",
+      `#connectors:${testConnectors}`,
+    ],
+    { cwd: connect, output: "quiet" }
+  );
+  // The launcher reports its CLI dying of a signal as success.
+  if (!existsSync(path.join(out, "index.js"))) {
+    throw new Error(
+      "Wrangler exited without writing connect's bundle. Its launcher reports a CLI killed by a signal as success, so check for a crash."
     );
-    const bundle = path.join(out, "index.js");
-    // The launcher reports its CLI dying of a signal as success.
-    if (!existsSync(bundle)) {
-      throw new Error(
-        "Wrangler exited without writing connect's bundle. Its launcher reports a CLI killed by a signal as success, so check for a crash."
-      );
-    }
-    return readFileSync(bundle, "utf-8");
-  } finally {
-    rmSync(out, { recursive: true, force: true });
   }
+};
+
+/** What Wrangler's dry run writes beside the modules, none of them. */
+const notModules = (file: string): boolean =>
+  file === "README.md" || file.endsWith(".map");
+
+/**
+ * Connect's bundle in `dir` as Miniflare's modules, index.js first: given
+ * only its main module, connect fails to start on the first module it
+ * imports. A file of another kind fails here, as the release's collecting
+ * does (scripts/release/hash-lib.ts): a new kind needs a decision.
+ */
+export const connectModules = (
+  dir: string
+): { type: "ESModule" | "Text"; path: string; contents: string }[] => {
+  const files = readdirSync(dir).filter((file) => !notModules(file));
+  const others = files.filter((file) => file !== "index.js");
+  const unknown = others.filter((file) => !file.endsWith(".sql"));
+  if (unknown.length > 0) {
+    throw new Error(
+      `Unrecognised module in connect's bundle: ${unknown.join(", ")}`
+    );
+  }
+  return [
+    { type: "ESModule" as const, file: "index.js" },
+    ...others.map((file) => ({ type: "Text" as const, file })),
+  ].map(({ type, file }) => ({
+    type,
+    path: path.join(dir, file),
+    contents: readFileSync(path.join(dir, file), "utf-8"),
+  }));
 };

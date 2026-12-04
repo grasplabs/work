@@ -22,13 +22,12 @@ export const noPerson = { none: "holds no person" } as const;
 
 /**
  * A sync source's index (sync-index.ts), one object per connection, feed
- * and place: ids and hashes of the records a source holds, and the vendor's
- * cursors, of a person's personal connection too. Nothing writes an index
- * yet; once connect's sync does, the erasure of a person must `erase()`
- * the index of each source of their connections, which it doesn't do yet.
+ * and place: it will hold ids and hashes of the records a source holds, and
+ * the vendor's cursors, of a person's personal connection too. Empty today,
+ * as nothing writes an index yet.
  */
-const syncIndexKept = {
-  kept: "a sync source's record ids, hashes and cursors, by connection ID: nothing writes them yet, and a person's erasure doesn't erase them yet",
+const syncIndexUnwritten = {
+  none: "nothing writes an index yet; once connect's sync does, a person's erasure must erase() each source's index and this becomes erased: connect",
 } as const;
 
 /** Every table of connect's database, and of its objects' schemas. */
@@ -93,12 +92,12 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   audit_outbox: { kept: "audit events on their way to the log (D2)" },
   audit_outbox_rejected: { kept: "audit events the log refused (D2)" },
-  // A sync source's index (sync-index.ts): see `syncIndexKept`.
-  "sync_index.records": syncIndexKept,
-  "sync_index.checkpoints": syncIndexKept,
-  "sync_index.staged": syncIndexKept,
-  "sync_index.staged_records": syncIndexKept,
-  "sync_index.tombstones": syncIndexKept,
+  // A sync source's index (sync-index.ts): see `syncIndexUnwritten`.
+  "sync_index.records": syncIndexUnwritten,
+  "sync_index.checkpoints": syncIndexUnwritten,
+  "sync_index.staged": syncIndexUnwritten,
+  "sync_index.staged_records": syncIndexUnwritten,
+  "sync_index.tombstones": syncIndexUnwritten,
   // Counters and random page IDs.
   "sync_index.state": noPerson,
 };

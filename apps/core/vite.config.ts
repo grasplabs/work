@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
@@ -11,7 +10,7 @@ import { oxcParseTestConfig } from "../../packages/runtime/oxc-parse-test-config
 import { testComposioKey } from "../connect/test/provider-config.ts";
 import { digestModuleOf, testBlueprintsModule } from "./build-blueprints.ts";
 import { buildSteps, lastBuildStep } from "./build-steps.ts";
-import { connectBundle } from "./test/build-connect.ts";
+import { connectBundle, connectModules } from "./test/build-connect.ts";
 import { testVersionModule } from "./test/compiler-version.ts";
 import {
   connectClient,
@@ -356,13 +355,13 @@ export const coreProject = (
           // global setup into this run's own directory.
           assets: { directory: testAssets },
           // The real connect Worker behind the CONNECT service binding,
-          // bundled by the global setup. Given as a script: a `scriptPath`
-          // fails to start in the test pool.
+          // bundled by the global setup. Given as its modules, read here: a
+          // `scriptPath` fails to start in the test pool.
           workers: [
             {
               name: "grasp-os-connect",
-              modules: true,
-              script: readFileSync(connectBundle, "utf-8"),
+              modulesRoot: connectBundle,
+              modules: connectModules(connectBundle),
               compatibilityDate: "2026-09-15",
               compatibilityFlags: [
                 "nodejs_compat",
