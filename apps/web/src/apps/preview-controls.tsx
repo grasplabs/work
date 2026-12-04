@@ -500,7 +500,7 @@ const PageChoice = ({
           <Icon icon={ChevronDownIcon} />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="center" style={styles.pages}>
+      <PopoverContent align="start" style={styles.pages}>
         <Command
           filter={false}
           inputValue={typed}
