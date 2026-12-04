@@ -367,6 +367,18 @@ export const directoryWants = (
   OR ${grouped(kind, user, team)})`;
 
 /**
+ * That `kind`'s read lists `user`'s account turned off, as SQL: someone it
+ * joins to no team, whom it suspends once it has landed
+ * (directory-suspensions.ts). What they are in already stays.
+ */
+const listedOff = (kind: DirectoryKind, user: SQL): SQL => sql`EXISTS (
+  SELECT 1 FROM ${directoryPeople}
+  WHERE ${directoryPeople.provider} = ${kind.provider}
+    AND ${directoryPeople.userId} = ${user}
+    AND ${directoryPeople.enabled} = 0
+)`;
+
+/**
  * That an admin kept `user` in `team` by hand (`kept`), or out of it, as
  * SQL. Each pin stops only the step that would undo the admin's change:
  * kept out, the read never adds them; kept in, it never takes them out.
@@ -441,6 +453,7 @@ export const placementStatements = (
   // own: whether they still are one is asked again here.
   const joinable = sql`${directoryWants(kind, user, team)}
     AND ${activeMember(env, user)}
+    AND NOT ${listedOff(kind, user)}
     AND NOT ${pinned(user, team, false)}
     AND NOT EXISTS (
       SELECT 1 FROM ${teamMembers}
