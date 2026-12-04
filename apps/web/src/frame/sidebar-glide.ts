@@ -51,6 +51,11 @@ export const useFolded = (): boolean => use(Folded);
  * it. Damsko draws the sidebar again when the window crosses to a phone's
  * width and back, so it is set again then too. Called inside Damsko's
  * SidebarProvider.
+ *
+ * Damsko's fold buttons say the sidebar is open (`aria-expanded`), as it
+ * stays open underneath, so the ones outside it (the page bar's, which a
+ * page draws when it opens) are told it is folded, and open again once it
+ * is shown. The one in the sidebar is out of reach while folded.
  */
 export const useCovered = (folded: boolean) => {
   const { isMobile } = useSidebar();
@@ -61,6 +66,30 @@ export const useCovered = (folded: boolean) => {
     if (sidebar !== null) {
       sidebar.inert = folded && !isMobile;
     }
+    const expanded = String(!folded);
+    const tell = () => {
+      for (const each of document.querySelectorAll<HTMLElement>(
+        '[data-sidebar="trigger"]'
+      )) {
+        if (
+          sidebar?.contains(each) !== true &&
+          each.getAttribute("aria-expanded") !== expanded
+        ) {
+          each.setAttribute("aria-expanded", expanded);
+        }
+      }
+    };
+    // A page opened while folded draws its bar's button saying "open".
+    const pages = new MutationObserver(tell);
+    if (!isMobile) {
+      tell();
+      if (folded) {
+        pages.observe(document.body, { childList: true, subtree: true });
+      }
+    }
+    return () => {
+      pages.disconnect();
+    };
   }, [folded, isMobile]);
 };
 

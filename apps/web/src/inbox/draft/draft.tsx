@@ -179,6 +179,15 @@ const styles = stylex.create({
   },
   // No head above it: the body starts at the frame's edge, as a head's first line would.
   bodyHeadless: { paddingBlockStart: 0 },
+  // Footless, its own tools (Attach) end the body, as the card's footer
+  // carries the send. The ghost icon's glyph lines up with the fields'
+  // start, not its round.
+  tools: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    marginInlineStart: `calc((${size.iconDefault} - ${size.controlSm}) / 2)`,
+  },
   foot: {
     display: "flex",
     flexWrap: "wrap",
@@ -736,6 +745,8 @@ export interface DraftProps {
   fill?: boolean;
   /** In a card whose own footer carries the draft's actions: no foot of its own until it is sent. */
   footless?: boolean;
+  /** Footless, the tools that belong to the draft itself (Attach): they end the body instead. */
+  tools?: ReactNode;
   /** In a card whose top bar already names it: no head of its own. */
   headless?: boolean;
 }
@@ -824,6 +835,14 @@ const SentFoot = ({
     </div>
   );
 };
+
+/** A footless draft's own tools at its body's end, until it is sent. */
+const BodyTools = ({ sent, tools }: { sent: boolean; tools: ReactNode }) =>
+  sent || tools === undefined ? null : (
+    <div data-slot="draft-tools" {...stylex.props(styles.tools)}>
+      {tools}
+    </div>
+  );
 
 /** The foot while it can still be sent: the quiet way out, what else it offers, and its main action. */
 const ReadyFoot = ({
@@ -928,6 +947,7 @@ export const Draft = ({
   problem,
   fill = false,
   footless = false,
+  tools,
   headless = false,
 }: DraftProps) => {
   const id = useId();
@@ -945,18 +965,23 @@ export const Draft = ({
   const held = draftEditable(status) ? mainHeld : undefined;
   const heldId = `${id}-held`;
   // The foot while it can still be sent: its ways out and its main action.
-  const readyFoot = footless ? null : (
-    <ReadyFoot
-      busy={busy}
-      held={held}
-      heldId={heldId}
-      main={main}
-      onDismiss={onDismiss}
-      problem={status === "failed" ? problem : undefined}
-      secondary={secondary}
-      status={status}
-    />
-  );
+  // Footless, the draft's own tools (Attach) end its body instead.
+  const [readyFoot, bodyTools] = footless
+    ? [null, <BodyTools key="tools" sent={status === "sent"} tools={tools} />]
+    : [
+        <ReadyFoot
+          busy={busy}
+          held={held}
+          heldId={heldId}
+          key="foot"
+          main={main}
+          onDismiss={onDismiss}
+          problem={status === "failed" ? problem : undefined}
+          secondary={secondary}
+          status={status}
+        />,
+        null,
+      ];
   return (
     <section
       aria-busy={busy || undefined}
@@ -975,6 +1000,7 @@ export const Draft = ({
         {...stylex.props(styles.body, headless && styles.bodyHeadless)}
       >
         {children}
+        {bodyTools}
       </div>
       {status === "sent" ? <SentFoot done={done} onUndo={onUndo} /> : readyFoot}
     </section>

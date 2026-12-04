@@ -422,7 +422,7 @@ const repliesOf = (drafts: readonly LabDraft[]): Record<string, Reply> =>
  */
 export const useReplies = (drafts: LabDay["drafts"]) => {
   const { t } = useLingui();
-  const key = `replies:${drafts.title}`;
+  const key = `replies:${drafts.id}`;
   const [replies, setReplies, repliesNow] = replyStore.useValue(
     key,
     repliesOf(drafts.items)
@@ -440,6 +440,12 @@ export const useReplies = (drafts: LabDay["drafts"]) => {
   };
   /** Sends one: sending, then sent; the sample's one failing reply fails the first time. */
   const send = async (id: string) => {
+    // Already on its way or gone (sent by hand while Send all ran, or
+    // pressed twice): it is not sent again.
+    const stage = replyFor(id)?.stage;
+    if (stage !== "ready" && stage !== "failed") {
+      return;
+    }
     change(id, { stage: "sending" });
     await wait(sendingFor);
     if (id === failsFirst && replyFor(id)?.failedOnce !== true) {
@@ -754,7 +760,7 @@ const freshMeeting = (meeting: LabDay["meeting"]): Meeting => {
 /** When the meeting starts as the calendar has it now: "11:00", or "12:30" once moved. */
 export const useMeetingClock = (meeting: LabDay["meeting"]): string => {
   const { i18n } = useLingui();
-  const [state] = meetingStore.useValue(meeting.title, freshMeeting(meeting));
+  const [state] = meetingStore.useValue(meeting.id, freshMeeting(meeting));
   return new Intl.DateTimeFormat(i18n.locale, {
     hour: "2-digit",
     minute: "2-digit",
@@ -822,7 +828,7 @@ export const MeetingBody = ({
   const { t } = useLingui();
   const span = useSpan();
   const [state, setState] = meetingStore.useValue(
-    meeting.title,
+    meeting.id,
     freshMeeting(meeting)
   );
   const title = useMeetingTitle(meeting);
@@ -1040,7 +1046,7 @@ export const DealBody = ({
 }) => {
   const { t } = useLingui();
   const chat = useChatAsk();
-  const [state, setState] = dealStore.useValue(deal.title, {
+  const [state, setState] = dealStore.useValue(deal.id, {
     at: deal.at,
     task: {
       title: t`Send Noord Freight the onboarding plan`,
@@ -1210,7 +1216,7 @@ export const MessageBody = ({ message }: { message: LabDay["message"] }) => {
       tile={false}
     />
   );
-  const [state, setState] = messageStore.useValue(message.title, {
+  const [state, setState] = messageStore.useValue(message.id, {
     value: { to: { name: message.channel }, text: message.text },
     status: "ready",
   });
@@ -1251,7 +1257,7 @@ export const MessageBody = ({ message }: { message: LabDay["message"] }) => {
  */
 export const MessageEdit = ({ message }: { message: LabDay["message"] }) => {
   const { t } = useLingui();
-  const [state, setState] = messageStore.useValue(message.title, {
+  const [state, setState] = messageStore.useValue(message.id, {
     value: { to: { name: message.channel }, text: message.text },
     status: "ready",
   });
@@ -1285,7 +1291,7 @@ export const MessageEdit = ({ message }: { message: LabDay["message"] }) => {
  */
 export const useMeetingMove = (meeting: LabDay["meeting"]) => {
   const [state, setState] = meetingStore.useValue(
-    meeting.title,
+    meeting.id,
     freshMeeting(meeting)
   );
   const moving = state.moving === true;
@@ -1320,7 +1326,7 @@ export const useMeetingMove = (meeting: LabDay["meeting"]) => {
 /** The deal's task run from a frame's footer: open, closing it, and adding it. */
 export const useDealTask = (deal: LabDay["deal"]) => {
   const { t } = useLingui();
-  const [state, setState] = dealStore.useValue(deal.title, {
+  const [state, setState] = dealStore.useValue(deal.id, {
     at: deal.at,
     task: {
       title: t`Send Noord Freight the onboarding plan`,

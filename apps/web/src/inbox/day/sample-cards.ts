@@ -85,6 +85,8 @@ export interface LabMoment {
 /** The day's three cards, in one language. */
 export interface LabDay {
   drafts: {
+    /** The same in every language: what the session keeps it by. */
+    id: string;
     title: string;
     why: string;
     count: string;
@@ -93,6 +95,8 @@ export interface LabDay {
     items: LabDraft[];
   };
   meeting: {
+    /** The same in every language: what the session keeps it by. */
+    id: string;
     title: string;
     /** What it is, without its time ("Van Dijk renewal"). */
     name: string;
@@ -112,6 +116,8 @@ export interface LabDay {
   };
   /** A message Grasp drafted for a channel. */
   message: {
+    /** The same in every language: what the session keeps it by. */
+    id: string;
     title: string;
     why: string;
     chip: string;
@@ -119,6 +125,8 @@ export interface LabDay {
     text: string;
   };
   deal: {
+    /** The same in every language: what the session keeps it by. */
+    id: string;
     title: string;
     why: string;
     amount: string;
@@ -301,6 +309,7 @@ const dayOf = (w: Words): LabDay => {
   );
   return {
     drafts: {
+      id: "drafts",
       title: w.drafts.title,
       why: w.drafts.why,
       count: w.drafts.count,
@@ -322,6 +331,7 @@ const dayOf = (w: Words): LabDay => {
       })),
     },
     meeting: {
+      id: "van-dijk-renewal",
       title: m.title,
       name: m.name,
       chip: m.chip,
@@ -362,8 +372,9 @@ const dayOf = (w: Words): LabDay => {
       ],
       sources: [renewal, thread, call],
     },
-    message: { ...w.message, channel: "#finance" },
+    message: { ...w.message, id: "finance-note", channel: "#finance" },
     deal: {
+      id: "noord-freight",
       title: w.deal.title,
       why: w.deal.why,
       amount: "€36K",
@@ -640,8 +651,423 @@ const dutch: Words = {
   },
 };
 
-const days = { en: dayOf(english), nl: dayOf(dutch) };
+const germanMonths: Record<string, string> = {
+  Sep: "Sept.",
+  Oct: "Okt.",
+  Nov: "Nov.",
+};
 
-/** The board's cards in the page's language: Dutch on a Dutch page, English otherwise. */
-export const labDayFor = (locale: string): LabDay =>
-  locale.startsWith("nl") ? days.nl : days.en;
+const german: Words = {
+  date: (given) => {
+    const [day = "", month = ""] = given.split(" ");
+    return `${day}. ${germanMonths[month] ?? month}`;
+  },
+  drafts: {
+    title: "5 Antworten entworfen",
+    why: "Fünf E-Mails heute Morgen, jede Antwort fertig in deinem Ton.",
+    count: "5",
+    chip: "5 Entwürfe",
+    subjects: [
+      "Kopie der Rechnung 2024-118",
+      "Wann startet das Pilotprojekt?",
+      "Mittagessen am Donnerstag",
+      "Zugang zum Dashboard",
+      "Agenda für 11:00",
+    ],
+    previews: [
+      "Natürlich, hier ist die Rechnung noch einmal.",
+      "Wir starten am 1. Januar mit eurem Lagerteam.",
+      "Donnerstag um 12:30 passt mir gut.",
+      "Ich habe Femke gebeten, dir heute Zugang zu geben.",
+      "Das möchte ich um 11 Uhr besprechen.",
+    ],
+    bodies: [
+      "Hallo Marieke,\n\nnatürlich, hier ist die Rechnung 2024-118 noch einmal, als PDF im Anhang. Sie ist dieselbe wie die vom 4. November.\n\nViele Grüße\nSanne",
+      "Hallo Joost,\n\nwir starten am 1. Januar mit eurem Lagerteam. Den Onboarding-Plan hast du bis Donnerstag.\n\nViele Grüße\nSanne",
+      "Hallo Eva,\n\nDonnerstag um 12:30 passt mir gut. Treffen wir uns im Café unten?\n\nSanne",
+      "Hallo Daan,\n\nich habe Femke gebeten, dir heute Zugang zum Dashboard zu geben. Du bekommst eine E-Mail, sobald alles eingerichtet ist.\n\nSanne",
+      "Hallo Sophie,\n\ndas möchte ich um 11 Uhr besprechen: den Preis für 3 Jahre, die Support-Zahlen seit September und das Startdatum.\n\nBis gleich\nSanne",
+    ],
+    asked: [
+      "Kannst du mir die Rechnung 2024-118 noch einmal schicken? Ich finde sie nicht.",
+      "Wann starten wir mit dem Pilotprojekt? Das Team fragt schon.",
+      "Mittagessen am Donnerstag, hast du Zeit?",
+      "Ich kann das Dashboard noch nicht öffnen. Wer kann mir Zugang geben?",
+      "Was möchtest du um 11 Uhr besprechen?",
+    ],
+    invoiceFile: "rechnung-2024-118.pdf",
+  },
+  meeting: {
+    title: "Verlängerung Van Dijk um 11:00",
+    name: "Verlängerung Van Dijk",
+    why: "Thomas wartet auf den Preis für 3 Jahre; das Angebot ist fertig.",
+    chip: "in 40 Min.",
+    standup: "Team-Stand-up",
+    lunch: "Mittagessen mit Eva",
+    roles: [
+      "CFO · Van Dijk Logistics",
+      "Leitung Operations · Van Dijk Logistics",
+      "Leitung Finanzen · Noordkade",
+    ],
+    cares: [
+      "Ein fester Preis für drei Jahre, bevor er unterschreibt.",
+      "Weniger Support-Tickets für ihr Lagerteam.",
+      "Verlängern zur Marge des Vorjahres.",
+    ],
+    lastMails: [
+      "Re: Konditionen der Verlängerung, 27. Nov.",
+      "Agenda für 11:00, heute Morgen",
+      "",
+    ],
+    prep: [
+      "Die Finanzabteilung will einen Preis für 3 Jahre, bevor sie unterschreibt.",
+      "Im ersten Jahr die 8% vom Vorjahr halten, danach 5%: Der Deal bleibt bei €48K pro Jahr.",
+      "Thomas hat gefragt, ob der Support im gleichen Umfang inklusive bleibt.",
+    ],
+    from: [
+      "Aus Attio, eine Notiz vom 18. Nov.",
+      "Aus Attio, der Deal, 28. Nov.",
+      "Aus Gmail, Thomas, 27. Nov.",
+    ],
+    story: [
+      "Erstes Gespräch",
+      "Angebot verschickt",
+      "Gespräch zur Verlängerung",
+      "Heute: der Preis für 3 Jahre",
+    ],
+    dealSnippet: "Verhandlung · €48K pro Jahr · Verlängerung am 4. Dez.",
+    threadTitle: "Re: Konditionen der Verlängerung",
+    threadSnippet:
+      "Bleibt der Support, den wir jetzt haben, im gleichen Umfang inklusive, wenn wir für drei Jahre unterschreiben?",
+    callTitle: "Abstimmung Van Dijk",
+    callSnippet:
+      "Das Budget fürs nächste Jahr ist freigegeben; die Finanzabteilung will zuerst einen Preis für 3 Jahre.",
+    noteTitle: "Notiz zu Van Dijk",
+    noteSnippet:
+      "Thomas braucht für die Finanzabteilung einen festen Preis für 3 Jahre, bevor er unterschreibt.",
+    proposalTitle: "Angebot für Van Dijk Logistics",
+    proposalSnippet:
+      "Das Angebot für das Lagerteam, wie am 12. September besprochen.",
+  },
+  message: {
+    title: "Sag #finance Bescheid",
+    why: "Kestrel stellt auf 14 Tage Zahlungsziel um; die Finanzabteilung zahlt am Freitag.",
+    chip: "Slack",
+    text: "Kurz zur Info: Kestrel Cleaning stellt ab 1. Dezember auf 14 Tage Zahlungsziel um. Ich habe gefragt, ob unser Vertrag bei 30 Tagen bleiben kann, und teile ihre Antwort hier.",
+  },
+  deal: {
+    title: "Noord Freight hat unterschrieben",
+    why: "Joost erwartet den Onboarding-Plan bis Donnerstag.",
+    stage: "Gewonnen",
+    facts: [
+      ["Verkaufszyklus", "41 Tage"],
+      ["Lizenzen", "12"],
+    ],
+    steps: ["Unterschrieben", "Kick-off", "Lager live", "Exact verbunden"],
+    ask: "Hilf mir, den Onboarding-Plan für Noord Freight zu entwerfen.",
+    dealSnippet: "Gewonnen · €36K pro Jahr · 12 Lizenzen",
+    threadTitle: "Unterschriebener Vertrag",
+    threadSnippet:
+      "Anbei der unterschriebene Vertrag. Wann können wir mit dem Onboarding-Plan rechnen?",
+  },
+  labels: {
+    renewal: "Verlängerung Van Dijk",
+    deal: "Noord Freight",
+    threadThomas: "Mail von Thomas",
+    threadJoost: "Mail von Joost",
+    call: "Gespräch, 18. Nov.",
+    note: "Notiz",
+    proposal: "Angebot",
+    firstCall: "Erstes Gespräch",
+  },
+};
+
+const spanishMonths: Record<string, string> = {
+  Sep: "sept",
+  Oct: "oct",
+  Nov: "nov",
+};
+
+const spanish: Words = {
+  date: (given) => {
+    const [day = "", month = ""] = given.split(" ");
+    return `${day} ${spanishMonths[month] ?? month}`;
+  },
+  drafts: {
+    title: "5 respuestas preparadas",
+    why: "Cinco correos esta mañana, cada respuesta lista con tu tono.",
+    count: "5",
+    chip: "5 borradores",
+    subjects: [
+      "Copia de la factura 2024-118",
+      "¿Cuándo empieza el piloto?",
+      "Comida el jueves",
+      "Acceso al panel",
+      "Agenda para las 11:00",
+    ],
+    previews: [
+      "Claro, aquí tienes otra vez la factura.",
+      "Empezamos el 1 de enero con vuestro equipo de almacén.",
+      "El jueves a las 12:30 me va bien.",
+      "Le he pedido a Femke que te dé acceso hoy.",
+      "Esto es lo que me gustaría tratar a las 11.",
+    ],
+    bodies: [
+      "Hola, Marieke:\n\nClaro, aquí tienes otra vez la factura 2024-118, adjunta en PDF. Es la misma que la del 4 de noviembre.\n\nUn saludo,\nSanne",
+      "Hola, Joost:\n\nEmpezamos el 1 de enero con vuestro equipo de almacén. Tendrás el plan de onboarding el jueves.\n\nUn saludo,\nSanne",
+      "Hola, Eva:\n\nEl jueves a las 12:30 me va bien. ¿Quedamos en la cafetería de abajo?\n\nSanne",
+      "Hola, Daan:\n\nLe he pedido a Femke que te dé acceso al panel hoy. Te llegará un correo en cuanto esté listo.\n\nSanne",
+      "Hola, Sophie:\n\nEsto es lo que me gustaría tratar a las 11: el precio a 3 años, las cifras de soporte desde septiembre y la fecha de inicio.\n\nHasta luego,\nSanne",
+    ],
+    asked: [
+      "¿Me puedes enviar otra vez la factura 2024-118? No la encuentro.",
+      "¿Cuándo empezamos con el piloto? El equipo lo está preguntando.",
+      "¿Comemos el jueves? ¿Tienes hueco?",
+      "Todavía no puedo abrir el panel. ¿Quién me puede dar acceso?",
+      "¿Qué te gustaría tratar a las 11?",
+    ],
+    invoiceFile: "factura-2024-118.pdf",
+  },
+  meeting: {
+    title: "Renovación de Van Dijk a las 11:00",
+    name: "Renovación de Van Dijk",
+    why: "Thomas espera el precio a 3 años; el presupuesto está listo.",
+    chip: "en 40 min",
+    standup: "Reunión de equipo",
+    lunch: "Comida con Eva",
+    roles: [
+      "CFO · Van Dijk Logistics",
+      "Responsable de operaciones · Van Dijk Logistics",
+      "Responsable de finanzas · Noordkade",
+    ],
+    cares: [
+      "Un precio fijo a tres años antes de firmar.",
+      "Menos tickets de soporte para su equipo de almacén.",
+      "Renovar con el margen del año pasado.",
+    ],
+    lastMails: [
+      "Re: Condiciones de la renovación, 27 nov",
+      "Agenda para las 11:00, esta mañana",
+      "",
+    ],
+    prep: [
+      "Finanzas quiere un precio a 3 años antes de firmar.",
+      "Mantén el 8% del año pasado el primer año y luego un 5%: el acuerdo se queda en €48K al año.",
+      "Thomas preguntó si el soporte sigue incluido al mismo nivel.",
+    ],
+    from: [
+      "De Attio, una nota del 18 nov",
+      "De Attio, la oportunidad, 28 nov",
+      "De Gmail, Thomas, 27 nov",
+    ],
+    story: [
+      "Primera llamada",
+      "Propuesta enviada",
+      "Llamada de renovación",
+      "Hoy, el precio a 3 años",
+    ],
+    dealSnippet: "Negociación · €48K al año · se renueva el 4 dic",
+    threadTitle: "Re: Condiciones de la renovación",
+    threadSnippet:
+      "¿El soporte que tenemos ahora sigue incluido al mismo nivel si firmamos por tres años?",
+    callTitle: "Seguimiento con Van Dijk",
+    callSnippet:
+      "El presupuesto del año que viene está aprobado; finanzas quiere primero un precio a 3 años.",
+    noteTitle: "Nota sobre Van Dijk",
+    noteSnippet:
+      "Thomas necesita un precio fijo a 3 años para finanzas antes de firmar.",
+    proposalTitle: "Propuesta para Van Dijk Logistics",
+    proposalSnippet:
+      "La propuesta para el equipo de almacén, como hablamos el 12 de septiembre.",
+  },
+  message: {
+    title: "Avisa a #finance",
+    why: "Kestrel pasa el pago a 14 días; finanzas les paga el viernes.",
+    chip: "Slack",
+    text: "Un aviso: Kestrel Cleaning pasa el pago a 14 días a partir del 1 de diciembre. He preguntado si nuestro contrato puede mantener los 30 días y compartiré su respuesta aquí.",
+  },
+  deal: {
+    title: "Noord Freight ha firmado",
+    why: "Joost espera el plan de onboarding para el jueves.",
+    stage: "Ganada",
+    facts: [
+      ["Ciclo de venta", "41 días"],
+      ["Licencias", "12"],
+    ],
+    steps: ["Firmado", "Arranque", "Almacén en marcha", "Exact conectado"],
+    ask: "Ayúdame a redactar el plan de onboarding de Noord Freight.",
+    dealSnippet: "Ganada · €36K al año · 12 licencias",
+    threadTitle: "Contrato firmado",
+    threadSnippet:
+      "Te adjunto el contrato firmado. ¿Cuándo podemos esperar el plan de onboarding?",
+  },
+  labels: {
+    renewal: "Renovación de Van Dijk",
+    deal: "Noord Freight",
+    threadThomas: "Correo de Thomas",
+    threadJoost: "Correo de Joost",
+    call: "Llamada, 18 nov",
+    note: "Nota",
+    proposal: "Propuesta",
+    firstCall: "Primera llamada",
+  },
+};
+
+const frenchMonths: Record<string, string> = {
+  Sep: "sept.",
+  Oct: "oct.",
+  Nov: "nov.",
+};
+
+const french: Words = {
+  date: (given) => {
+    const [day = "", month = ""] = given.split(" ");
+    return `${day} ${frenchMonths[month] ?? month}`;
+  },
+  drafts: {
+    title: "5 réponses préparées",
+    why: "Cinq e-mails ce matin, chaque réponse prête dans votre style.",
+    count: "5",
+    chip: "5 brouillons",
+    subjects: [
+      "Copie de la facture 2024-118",
+      "Quand commence le pilote ?",
+      "Déjeuner jeudi",
+      "Accès au tableau de bord",
+      "Ordre du jour de 11:00",
+    ],
+    previews: [
+      "Bien sûr, voici de nouveau la facture.",
+      "Nous commençons le 1er janvier avec votre équipe d’entrepôt.",
+      "Jeudi à 12:30, ça me convient.",
+      "J’ai demandé à Femke de vous donner accès aujourd’hui.",
+      "Voici ce que j’aimerais aborder à 11 h.",
+    ],
+    bodies: [
+      "Bonjour Marieke,\n\nBien sûr, voici de nouveau la facture 2024-118, en pièce jointe au format PDF. C’est la même que celle du 4 novembre.\n\nCordialement,\nSanne",
+      "Bonjour Joost,\n\nNous commençons le 1er janvier avec votre équipe d’entrepôt. Vous aurez le plan d’onboarding d’ici jeudi.\n\nBien à vous,\nSanne",
+      "Bonjour Eva,\n\nJeudi à 12:30, ça me convient. On se retrouve au café en bas ?\n\nSanne",
+      "Bonjour Daan,\n\nJ’ai demandé à Femke de vous donner accès au tableau de bord aujourd’hui. Vous recevrez un e-mail dès que ce sera fait.\n\nSanne",
+      "Bonjour Sophie,\n\nVoici ce que j’aimerais aborder à 11 h : le prix sur 3 ans, les chiffres du support depuis septembre et la date de démarrage.\n\nÀ tout à l’heure,\nSanne",
+    ],
+    asked: [
+      "Pourriez-vous me renvoyer la facture 2024-118 ? Je ne la trouve plus.",
+      "Quand commençons-nous le pilote ? L’équipe pose la question.",
+      "Déjeuner jeudi, vous êtes disponible ?",
+      "Je n’arrive pas encore à ouvrir le tableau de bord. Qui peut me donner accès ?",
+      "Que souhaitez-vous aborder à 11 h ?",
+    ],
+    invoiceFile: "facture-2024-118.pdf",
+  },
+  meeting: {
+    title: "Renouvellement Van Dijk à 11:00",
+    name: "Renouvellement Van Dijk",
+    why: "Thomas attend le prix sur 3 ans ; le devis est prêt.",
+    chip: "dans 40 min",
+    standup: "Point d’équipe",
+    lunch: "Déjeuner avec Eva",
+    roles: [
+      "CFO · Van Dijk Logistics",
+      "Responsable des opérations · Van Dijk Logistics",
+      "Responsable financière · Noordkade",
+    ],
+    cares: [
+      "Un prix fixe sur trois ans avant de signer.",
+      "Moins de tickets de support pour son équipe d’entrepôt.",
+      "Renouveler avec la marge de l’an dernier.",
+    ],
+    lastMails: [
+      "Re: Conditions du renouvellement, 27 nov.",
+      "Ordre du jour de 11:00, ce matin",
+      "",
+    ],
+    prep: [
+      "La direction financière veut un prix sur 3 ans avant de signer.",
+      "Gardez les 8% de l’an dernier la première année, puis 5% : le contrat reste à €48K par an.",
+      "Thomas a demandé si le support reste inclus au même niveau.",
+    ],
+    from: [
+      "Dans Attio, une note du 18 nov.",
+      "Dans Attio, l’affaire, 28 nov.",
+      "Dans Gmail, Thomas, 27 nov.",
+    ],
+    story: [
+      "Premier appel",
+      "Proposition envoyée",
+      "Appel de renouvellement",
+      "Aujourd’hui, le prix sur 3 ans",
+    ],
+    dealSnippet: "Négociation · €48K par an · renouvellement le 4 déc.",
+    threadTitle: "Re: Conditions du renouvellement",
+    threadSnippet:
+      "Le support dont nous disposons aujourd’hui reste-t-il inclus au même niveau si nous signons pour trois ans ?",
+    callTitle: "Point Van Dijk",
+    callSnippet:
+      "Le budget de l’an prochain est validé ; la direction financière veut d’abord un prix sur 3 ans.",
+    noteTitle: "Note sur Van Dijk",
+    noteSnippet:
+      "Thomas a besoin d’un prix fixe sur 3 ans pour la direction financière avant de signer.",
+    proposalTitle: "Proposition pour Van Dijk Logistics",
+    proposalSnippet:
+      "La proposition pour l’équipe d’entrepôt, comme convenu le 12 septembre.",
+  },
+  message: {
+    title: "Prévenir #finance",
+    why: "Kestrel passe à un paiement à 14 jours ; la finance les règle vendredi.",
+    chip: "Slack",
+    text: "Pour info : Kestrel Cleaning passe à un paiement à 14 jours à partir du 1er décembre. J’ai demandé si notre contrat peut rester à 30 jours et je partagerai leur réponse ici.",
+  },
+  deal: {
+    title: "Noord Freight a signé",
+    why: "Joost attend le plan d’onboarding d’ici jeudi.",
+    stage: "Gagnée",
+    facts: [
+      ["Cycle de vente", "41 jours"],
+      ["Licences", "12"],
+    ],
+    steps: ["Signé", "Lancement", "Entrepôt en service", "Exact connecté"],
+    ask: "Aide-moi à rédiger le plan d’onboarding de Noord Freight.",
+    dealSnippet: "Gagnée · €36K par an · 12 licences",
+    threadTitle: "Contrat signé",
+    threadSnippet:
+      "Voici le contrat signé. Quand pouvons-nous attendre le plan d’onboarding ?",
+  },
+  labels: {
+    renewal: "Renouvellement Van Dijk",
+    deal: "Noord Freight",
+    threadThomas: "E-mail de Thomas",
+    threadJoost: "E-mail de Joost",
+    call: "Appel, 18 nov.",
+    note: "Note",
+    proposal: "Proposition",
+    firstCall: "Premier appel",
+  },
+};
+
+const days = {
+  en: dayOf(english),
+  nl: dayOf(dutch),
+  de: dayOf(german),
+  es: dayOf(spanish),
+  fr: dayOf(french),
+};
+
+/**
+ * The board's cards in the page's language: Dutch, German, Spanish or
+ * French by the locale's prefix, English otherwise.
+ */
+export const labDayFor = (locale: string): LabDay => {
+  if (locale.startsWith("nl")) {
+    return days.nl;
+  }
+  if (locale.startsWith("de")) {
+    return days.de;
+  }
+  if (locale.startsWith("es")) {
+    return days.es;
+  }
+  if (locale.startsWith("fr")) {
+    return days.fr;
+  }
+  return days.en;
+};

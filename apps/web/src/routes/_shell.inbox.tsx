@@ -17,12 +17,13 @@ import { loadFromCore } from "../load-from-core.tsx";
 // (inbox/day/day-page.tsx), until it is drawn from what Grasp knows.
 
 const Inbox = () => {
-  const { waiting, readAt, programme, report } = Route.useLoaderData();
+  const loaded = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { item } = Route.useSearch();
-  if (identity.staff) {
+  if (loaded.staff) {
     return <DayPage name={identity.name} />;
   }
+  const { waiting, readAt, programme, report } = loaded;
   const reportItem =
     programme === null || report === undefined ? undefined : (
       <ReportItem programme={programme} report={report} />
@@ -52,6 +53,11 @@ export const Route = createFileRoute("/_shell/inbox")({
     typeof search.item === "string" ? { item: search.item } : {},
   pendingComponent: InboxPending,
   loader: async ({ abortController, context: { core, identity } }) => {
+    // Staff see the sample day, so nothing is read for them: reading what
+    // waits marks it read, and they would miss it in the real list later.
+    if (identity.staff) {
+      return { staff: true as const };
+    }
     const [waiting, read] = await Promise.all([
       // Everyone's unknown outcomes too, for an admin to follow up: here
       // alone, never in the sidebar's count.
@@ -76,6 +82,7 @@ export const Route = createFileRoute("/_shell/inbox")({
             async (session) => await session.boardReport.read()
           );
     return {
+      staff: false as const,
       waiting,
       readAt: new Date().toISOString(),
       programme,

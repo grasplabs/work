@@ -256,6 +256,40 @@ const EmailFrame = ({
   const files = draft.attachments ?? [];
   const attach = field("attachments");
   const picker = useRef<HTMLInputElement>(null);
+  // Attach: in the foot, or, footless in a card, at the body's end.
+  const attachControl =
+    attach === undefined ? undefined : (
+      <>
+        <Button
+          aria-label={words.attach}
+          onClick={() => {
+            picker.current?.click();
+          }}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <Icon icon={PaperclipIcon} />
+        </Button>
+        <input
+          hidden
+          multiple
+          onChange={(event) => {
+            const chosen = [...(event.currentTarget.files ?? [])].map(
+              ({ name }) => name
+            );
+            event.currentTarget.value = "";
+            if (chosen.length > 0) {
+              attach([...files, ...chosen]);
+            }
+          }}
+          ref={picker}
+          tabIndex={-1}
+          type="file"
+        />
+      </>
+    );
+  const [inFoot, inBody] =
+    footless === true ? [undefined, attachControl] : [attachControl, undefined];
   return (
     <Draft
       aria-label={`${kind}: ${subject}`}
@@ -276,38 +310,8 @@ const EmailFrame = ({
       onUndo={onUndo}
       problem={problem}
       readOnly={locked}
-      secondary={
-        attach === undefined ? undefined : (
-          <>
-            <Button
-              aria-label={words.attach}
-              onClick={() => {
-                picker.current?.click();
-              }}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <Icon icon={PaperclipIcon} />
-            </Button>
-            <input
-              hidden
-              multiple
-              onChange={(event) => {
-                const chosen = [...(event.currentTarget.files ?? [])].map(
-                  ({ name }) => name
-                );
-                event.currentTarget.value = "";
-                if (chosen.length > 0) {
-                  attach([...files, ...chosen]);
-                }
-              }}
-              ref={picker}
-              tabIndex={-1}
-              type="file"
-            />
-          </>
-        )
-      }
+      secondary={inFoot}
+      tools={inBody}
       status={status}
       title={<span {...stylex.props(styles.kind)}>{kind}</span>}
     >
