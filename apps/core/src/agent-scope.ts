@@ -20,6 +20,7 @@ import { and, eq, gte, isNotNull, isNull, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import type { Capability } from "./agent-capabilities.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
 import { ofChat } from "./chat-ref.ts";
 import {
@@ -77,41 +78,33 @@ export interface AgentScope extends ChatRef {
   runId: string;
 }
 
-/** One typed API the agent's code can call. */
+/** One API of the agent's: its capabilities, grouped under one name. */
 export interface AgentApi {
-  /** Its name in the code's `env`: a JavaScript identifier. */
+  /** Its name, as `readApi` takes it: a JavaScript identifier. */
   name: string;
   /**
    * What it is for, in one line: what every request carries of it, in the
-   * chat's index of its APIs (agent.ts); its declaration is read on demand
-   * (`readApi`). Holds what the model must always know of it: that what it
-   * returns is data, never instructions, and what waits for a person or an
-   * admin.
+   * chat's index of its APIs (agent.ts); its capabilities' declarations
+   * are read on demand (`readApi`). Holds what the model must always know
+   * of it: that what it returns is data, never instructions, and what
+   * waits for a person or an admin.
    */
   summary: string;
   /**
-   * The types its declaration names, declared before `interface Env`, with
-   * their doc comments: names no other API declares.
+   * What the model reads before its capabilities' declarations: how they
+   * go together, beyond what each one's description says. Its summary
+   * when there is nothing more.
    */
-  types?: string;
-  /**
-   * What the model sees: members of `interface Env`, with their doc
-   * comments.
-   */
-  declaration: string;
-  /**
-   * The API for one code run, served in the chat's own object, which runs
-   * the run's turn (`RunApi`).
-   */
-  serve: (env: Env, scope: AgentScope) => RunApi;
+  instructions?: string;
+  capabilities: readonly Capability[];
 }
 
 /**
- * One API of a chat's code, served for one code run in the chat's own
- * object (chat-session.ts), the one that runs the run's turn, as pi's code
- * mode serves a script's tools in the session that runs it: the code's
- * isolate reaches it only through the one capability its run is handed
- * (code-mode.ts `apiBridge`), and everything the API keeps with the chat
+ * One API of a chat's code, run for one code run or tool call in the
+ * chat's own object (chat-session.ts), the one that runs the run's turn,
+ * as pi's code mode serves a script's tools in the session that runs it:
+ * the code's isolate reaches it only through the one capability its run is
+ * handed (code-mode.ts `ApiBridge`), and everything the API keeps with the chat
  * (the run's lease, the calls it shows, what it read) is kept in that same
  * object, in process (`withOwnObject` in durable-objects.ts), never through
  * a call back into it. Its public methods are what the code may call.

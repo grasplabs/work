@@ -1232,7 +1232,7 @@ describe(ChatThread, () => {
         code: [
           {
             callId: "call",
-            code: "await env.build.call('app_1', 'notes.list')",
+            code: "await env.buildCall({ app: 'app_1', method: 'notes.list' })",
           },
         ],
         tools: [

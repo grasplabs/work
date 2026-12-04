@@ -196,7 +196,7 @@ describe("a chat's history", setUpTime, () => {
       teamId: await newTeam(admin, [person]),
     });
     const recallStep = codeStep(
-      `export default async (self, env) => { try { const pack = await env.brain.recall(${JSON.stringify({ question: word, budget: { tokens: 800 } })}); return pack.items.map(({ text }) => text); } catch (error) { return error.code ?? String(error); } };`
+      `export default async (self, env) => { try { const pack = await env.brainRecall(${JSON.stringify({ question: word, budget: { tokens: 800 } })}); return pack.items.map(({ text }) => text); } catch (error) { return error.code ?? String(error); } };`
     );
     const { stub, chat, ask } = await chatOf(
       person.userId,

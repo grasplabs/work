@@ -57,7 +57,7 @@ describe("chat agent code output", () => {
 
   it("drops what a run showed once a call of its finds a revocation", async () => {
     const { stub, chat, personId, ask, revoke } = await grantedChat(
-      "export default async (self, env) => { console.log('shown'); await scheduler.wait(2_500); try { await env.chat.info(); } catch {} await scheduler.wait(1_000); return 'done'; };"
+      "export default async (self, env) => { console.log('shown'); await scheduler.wait(2_500); try { await env.chatInfo(); } catch {} await scheduler.wait(1_000); return 'done'; };"
     );
     const { seen, latest } = await watchOutput(stub, chat.id, personId);
 

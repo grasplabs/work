@@ -36,7 +36,7 @@ import { signedInApi, unique } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
 
 // Who knows about a topic, for a chat's code (GRA-1744; the design note
-// and threat model are on the issue): `env.brain.whoKnows` names the
+// and threat model are on the issue): `env.brainWhoKnows` names the
 // people whose uploads a recall for it finds for the chat's person, each
 // with the one passage of theirs it found first, exactly as recall hands
 // it over, for the chat's model to judge by. How it can fail, and what
@@ -66,7 +66,7 @@ import { conversationTurn } from "./teams-door.ts";
 // Team claims and drawings (the `members` reader set) name nobody: code's
 // reach never reads that set, and only uploads name their uploader.
 // 7. The audit log names who was named: each answer is audited by who
-//    asked and counts alone. Every chat's code has `env.brain`, with no
+//    asked and counts alone. Every chat's code has the `brain` API, with no
 //    grant (GRA-2203); the harness probes the refusals.
 // The leak harness (brain-next-leaks.test.ts) probes the same read with
 // the markers and their twins, every way it answers.
@@ -136,10 +136,10 @@ const uploaded = async (
 /** The budget the tests' questions ask within, unless one says otherwise. */
 const defaultTokens = 4000;
 
-/** Code that returns what `env.brain.whoKnows` answers for `question`, or why it failed. */
+/** Code that returns what `env.brainWhoKnows` answers for `question`, or why it failed. */
 const askingCode = (question: string, tokens = defaultTokens) =>
   codeStep(
-    `export default async (self, env) => { try { return await env.brain.whoKnows({ question: ${JSON.stringify(question)}, budget: { tokens: ${tokens} } }); } catch (error) { return { failed: error.code ?? error.message }; } };`
+    `export default async (self, env) => { try { return await env.brainWhoKnows({ question: ${JSON.stringify(question)}, budget: { tokens: ${tokens} } }); } catch (error) { return { failed: error.code ?? error.message }; } };`
   );
 
 const answerSchema = z.union([

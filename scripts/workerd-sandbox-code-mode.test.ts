@@ -73,16 +73,17 @@ describe("a Code Mode run on the on-prem sandbox", () => {
     expect(outcome.text).toContain("10");
   });
 
-  it("says which APIs the chat has when the code names another", async () => {
+  it("says what the chat has when the code names something else", async () => {
     const outcome = await run("noSuchApi");
     expect(outcome.status).toBe("threw");
-    expect(outcome.text).toContain("no API named env.mail");
+    expect(outcome.text).toContain("nothing named env.mailSend");
+    expect(outcome.text).toContain("env.appsDouble");
   });
 
-  it("refuses a call of a method every object has, not an API's", async () => {
+  it("refuses a method every object has, as no capability's", async () => {
     const outcome = await run("objectMethod");
     expect(outcome.status).toBe("threw");
-    expect(outcome.text).toContain("isn't a call of one of this chat's APIs");
+    expect(outcome.text).toContain("nothing named env.hasOwnProperty");
   });
 
   it("says no more than that the sandbox is unavailable where the deployment binds none", async () => {
@@ -92,31 +93,10 @@ describe("a Code Mode run on the on-prem sandbox", () => {
     expect(outcome.text).not.toContain("SANDBOX_HOST");
   });
 
-  it("carries an App call's request, a stream, as the API takes it", async () => {
-    const outcome = await run("streamedRequest");
+  it("carries an App call's request, one object, as the capability takes it", async () => {
+    const outcome = await run("appCall");
     expect(outcome.status).toBe("completed");
     expect(outcome.text).toContain('"kind":"query"');
-  });
-
-  it("refuses an App call whose request never ends after the API's own time, and the run goes on", async () => {
-    const outcome = await run("neverEnding");
-    expect(outcome.status).toBe("completed");
-    expect(outcome.text).toContain("went on: ");
-    expect(outcome.text).toContain("took too long and was stopped");
-    expect(outcome.ms).toBeGreaterThan(4500);
-    expect(outcome.ms).toBeLessThan(9000);
-  }, 30_000);
-
-  it("refuses a stream passed anywhere but an App call's request", async () => {
-    const outcome = await run("streamElsewhere");
-    expect(outcome.status).toBe("threw");
-    expect(outcome.text).toContain("isn't a call of one of this chat's APIs");
-  });
-
-  it("refuses an App call's request past what a request may be, as too large", async () => {
-    const outcome = await run("tooLargeRequest");
-    expect(outcome.status).toBe("threw");
-    expect(outcome.text).toContain("larger than a function accepts");
   });
 
   it("runs an App function a run calls on a process of the run's own reserve, in a pool of one", async () => {

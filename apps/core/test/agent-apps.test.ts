@@ -17,7 +17,7 @@ import type { ProviderReply } from "./model-provider.ts";
 import { notesFiles } from "./notes-client-app.ts";
 import { signedInApi } from "./sign-in.ts";
 
-// `env.apps` in a chat's code: the chat's agent looking into its person's
+// the `apps` API in a chat's code: the chat's agent looking into its person's
 // Apps, as them, with no permission of its own. These tests start from the
 // ways it can fail: the agent reads past what its person may see (the code
 // of an App they don't build); and a call leaves no trace.
@@ -97,9 +97,9 @@ const tryEach = (calls: Record<string, string>): string =>
 /** Every call of the App, as the code makes them. */
 const everyCall = (app: string) =>
   tryEach({
-    apps: "(await env.apps.list()).map(({ id }) => id)",
-    files: `Object.keys(await env.apps.files(${JSON.stringify(app)})).includes("grasp.config.ts")`,
-    versions: `(await env.apps.versions(${JSON.stringify(app)})).map(({ version }) => version)`,
+    apps: "(await env.appsList()).map(({ id }) => id)",
+    files: `Object.keys(await env.appsFiles({ app: ${JSON.stringify(app)} })).includes("grasp.config.ts")`,
+    versions: `(await env.appsVersions({ app: ${JSON.stringify(app)} })).map(({ version }) => version)`,
   });
 
 describe("a chat's Apps", () => {

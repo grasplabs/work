@@ -116,7 +116,7 @@ describe("chat agent", () => {
     const { stub, chat, personId, provider, ask } = await newChat(
       readApiStep("chat"),
       codeStep(
-        "export default async (self, env) => (await env.chat.info()).personId;"
+        "export default async (self, env) => (await env.chatInfo()).personId;"
       ),
       says("You are the person this chat belongs to.")
     );
@@ -138,10 +138,9 @@ describe("chat agent", () => {
     const [first, second, third] = provider.requests.map(({ body }) =>
       JSON.stringify(body)
     );
-    const info =
-      "info(): Promise<{ chatId: string; personId: string; now: string }>";
+    const info = "chatInfo(args: {}): Promise<{";
     expect({
-      listed: first?.includes("- env.chat: "),
+      listed: first?.includes("- chat: "),
       declaredUpFront: first?.includes(info),
       declaredOnRead: second?.includes(info),
       result: third?.includes(personId),
@@ -533,7 +532,7 @@ describe("chat agent after a restart", () => {
   it("continues the conversation with everything before it", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => (await env.chat.info()).chatId;"
+        "export default async (self, env) => (await env.chatInfo()).chatId;"
       ),
       says("This chat's ID is known.")
     );
@@ -547,7 +546,7 @@ describe("chat agent after a restart", () => {
     const sent = JSON.stringify(provider.requests[0]?.body);
     for (const earlier of [
       "Which chat is this?",
-      "env.chat.info()",
+      "env.chatInfo()",
       chat.id,
       "This chat's ID is known.",
       "What did I ask before?",
@@ -747,8 +746,8 @@ describe("chat agent code run retention", () => {
 
   it("keeps no open lease or output after many runs, whether they complete, throw or fail to load", async () => {
     const kinds = [
-      "export default async (self, env) => { console.log((await env.chat.info()).chatId); return 1; };",
-      "export default async (self, env) => { await env.chat.info(); throw new Error('nope'); };",
+      "export default async (self, env) => { console.log((await env.chatInfo()).chatId); return 1; };",
+      "export default async (self, env) => { await env.chatInfo(); throw new Error('nope'); };",
       "export default async () => {",
     ];
     const turns = 4;

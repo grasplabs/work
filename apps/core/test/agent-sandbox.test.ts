@@ -67,7 +67,7 @@ describe("chat agent sandbox", () => {
     );
   });
 
-  it("gets only its APIs in env, and can't import core's env or entrypoints", async () => {
+  it("gets only its capabilities in env, and can't import core's env or entrypoints", async () => {
     const result = await runStep(
       "import { env as imported, exports } from 'cloudflare:workers'; export default async (self, env) => ({ given: Object.keys(env), imported: Object.keys(imported ?? {}), exports: Object.keys(exports ?? {}) });"
     );
@@ -75,21 +75,48 @@ describe("chat agent sandbox", () => {
     expect(result).toStrictEqual({
       isError: false,
       text: returnedText({
-        given: ["chat", "connections", "apps", "workflows", "skills", "brain"],
+        given: [
+          "chatInfo",
+          "chatFiles",
+          "chatReadFile",
+          "connectionsList",
+          "connectionsSearch",
+          "connectionsDescribe",
+          "connectionsAvailable",
+          "requestConnection",
+          "connectionsCall",
+          "appsList",
+          "appsFiles",
+          "appsCall",
+          "appsVersions",
+          "workflowsAskable",
+          "workflowsOffer",
+          "workflowsIndependent",
+          "workflowsIndependentRuns",
+          "workflowsStart",
+          "skillsSelect",
+          "skillsRead",
+          "brainRecall",
+          "brainWhoKnows",
+          "brainFindEntities",
+          "brainGetEntity",
+          "brainGaps",
+          "searchBrain",
+        ],
         imported: [],
         exports: [],
       }),
     });
   });
 
-  it("names the API it doesn't have, and the ones it does", async () => {
+  it("names what it doesn't have, and what it does", async () => {
     const result = await runStep(
-      "export default async (self, env) => await env.mailbox.send('hi');"
+      "export default async (self, env) => await env.mailboxSend({ text: 'hi' });"
     );
 
     expect(result?.isError).toBeTruthy();
     expect(result?.text).toContain(
-      "This chat has no API named env.mailbox. It has: env.chat, env.connections, env.apps, env.workflows, env.skills, env.brain."
+      "This chat has nothing named env.mailboxSend. It has: env.chatInfo, env.chatFiles, env.chatReadFile, env.connectionsList,"
     );
   });
 
@@ -142,7 +169,7 @@ describe("chat agent sandbox", () => {
 
   it("runs a complete module: helpers, null self, its own ctx and parallel calls", async () => {
     const result = await runEnded(
-      "const keys = (value) => Object.keys(value ?? {}); export default async (self, env, ctx) => { const [first, second] = await Promise.all([env.chat.info(), env.chat.info()]); return { self, ctx: keys(ctx), same: first.chatId === second.chatId }; };"
+      "const keys = (value) => Object.keys(value ?? {}); export default async (self, env, ctx) => { const [first, second] = await Promise.all([env.chatInfo(), env.chatInfo()]); return { self, ctx: keys(ctx), same: first.chatId === second.chatId }; };"
     );
 
     expect(result).toStrictEqual({
@@ -245,7 +272,7 @@ describe("chat agent sandbox", () => {
   it("lets no ctx.waitUntil work act through env after its run returned", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "export default async (self, env, ctx) => { ctx.waitUntil((async () => { await scheduler.wait(500); await env.chat.files(); })()); return 'returned'; };"
+        "export default async (self, env, ctx) => { ctx.waitUntil((async () => { await scheduler.wait(500); await env.chatFiles(); })()); return 'returned'; };"
       ),
       says("Done.")
     );
@@ -422,7 +449,7 @@ describe("chat agent sandbox", () => {
     // runner: the cancel ends the run, not the wait.
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { await scheduler.wait(5_000); await env.chat.info(); await env.chat.info(); };"
+        "export default async (self, env) => { await scheduler.wait(5_000); await env.chatInfo(); await env.chatInfo(); };"
       )
     );
 
@@ -495,7 +522,7 @@ describe("chat agent sandbox", () => {
   it("stops a run's API calls at the most one run may make, and audits that once", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { let answered = 0; let refused = 0; let message; for (let i = 0; i < 150; i++) { try { await env.chat.info(); answered += 1; } catch (error) { refused += 1; message = String(error.message); } } return { answered, refused, message }; };"
+        "export default async (self, env) => { let answered = 0; let refused = 0; let message; for (let i = 0; i < 150; i++) { try { await env.chatInfo(); answered += 1; } catch (error) { refused += 1; message = String(error.message); } } return { answered, refused, message }; };"
       ),
       says("Done.")
     );

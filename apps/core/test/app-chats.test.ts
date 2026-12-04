@@ -47,7 +47,7 @@ describe("the chat for an App", () => {
   it("is none before a chat worked on the App, then the chat whose agent drafted it, the same each time", async () => {
     const { builder, app } = await anApp();
     const write = `export default async (self, env) => {
-  await env.build.write(${JSON.stringify(app.id)}, { "notes.md": "from Chat" }, { revision: (await env.build.files(${JSON.stringify(app.id)})).revision });
+  await env.buildWrite({ app: ${JSON.stringify(app.id)}, changes: { "notes.md": "from Chat" }, revision: (await env.buildFiles({ app: ${JSON.stringify(app.id)} })).revision });
 };`;
     const { stub, newChat } = await personalChatsOf(
       builder.userId,
@@ -85,7 +85,7 @@ describe("the chat for an App", () => {
       role: "builder",
     });
     const write = `export default async (self, env) => {
-  await env.build.write(${JSON.stringify(app.id)}, { "notes.md": "mine" }, { revision: (await env.build.files(${JSON.stringify(app.id)})).revision });
+  await env.buildWrite({ app: ${JSON.stringify(app.id)}, changes: { "notes.md": "mine" }, revision: (await env.buildFiles({ app: ${JSON.stringify(app.id)} })).revision });
 };`;
     const { stub, newChat } = await personalChatsOf(
       builder.userId,
@@ -151,7 +151,7 @@ describe("the chat for an App", () => {
       const named = aboutApp.exec(asked)?.groups;
       told.push(named?.name, named?.id);
       return codeStep(`export default async (self, env) => {
-  await env.build.write(${JSON.stringify(named?.id)}, { "src/routes/index.tsx": "import { createFileRoute } from \\"@tanstack/react-router\\";\\nconst Page = () => null;\\n\\nexport const Route = createFileRoute(\\"/\\")({ component: Page });\\n" }, { revision: (await env.build.files(${JSON.stringify(named?.id)})).revision });
+  await env.buildWrite({ app: ${JSON.stringify(named?.id)}, changes: { "src/routes/index.tsx": "import { createFileRoute } from \\"@tanstack/react-router\\";\\nconst Page = () => null;\\n\\nexport const Route = createFileRoute(\\"/\\")({ component: Page });\\n" }, revision: (await env.buildFiles({ app: ${JSON.stringify(named?.id)} })).revision });
 };`);
     });
     // An ordinary chat, as one started on Chat: no App of its own.
@@ -261,8 +261,8 @@ describe("the chat for a workflow", () => {
     );
     const id = JSON.stringify(made.id);
     const draft = `export default async (self, env) => {
-  const draft = await env.workflowBuild.draft(${id});
-  await env.workflowBuild.write(${id}, draft.source + "\\n", { revision: draft.revision });
+  const draft = await env.workflowBuildDraft({ workflow: ${id} });
+  await env.editWorkflow({ workflow: ${id}, source: draft.source + "\\n", revision: draft.revision });
 };`;
     const { stub, newChat } = await personalChatsOf(
       builder.userId,

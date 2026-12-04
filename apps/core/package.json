@@ -38,6 +38,7 @@
     "@chat-adapter/teams": "catalog:",
     "@earendil-works/chord": "catalog:",
     "@earendil-works/pi-ai": "catalog:",
+    "@earendil-works/pi-codemode": "catalog:",
     "@earendil-works/pi-durable": "catalog:",
     "@earendil-works/pi-schema": "catalog:",
     "@grasp-os/brain-next": "workspace:*",

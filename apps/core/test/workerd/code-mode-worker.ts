@@ -17,15 +17,16 @@ import type { CodeRun } from "../../src/code-mode.ts";
 /** Calls the capability took, across every case. */
 let calls = 0;
 
-/** An API the code is given, served here as core serves its APIs (`RunApi`). */
-class Caps {
-  // oxlint-disable-next-line class-methods-use-this -- an API method, called through the run's bridge
-  async double(value: number): Promise<number> {
-    calls += 1;
-    await scheduler.wait(1);
-    return value * 2;
-  }
-}
+/** A capability the code is given, run here as core runs its capabilities. */
+const double = async (input: unknown): Promise<number> => {
+  calls += 1;
+  await scheduler.wait(1);
+  const value: unknown =
+    typeof input === "object" && input !== null
+      ? Reflect.get(input, "value")
+      : undefined;
+  return typeof value === "number" ? value * 2 : Number.NaN;
+};
 
 interface Case {
   code: string;
@@ -36,7 +37,7 @@ interface Case {
 
 const cases: Record<string, Case> = {
   complete: {
-    code: "const twice = (env, n) => env.caps.double(n); export default async (self, env, ctx) => ({ self, ctx: Object.keys(ctx), sum: (await Promise.all([twice(env, 1), twice(env, 2)])).reduce((a, b) => a + b, 0) });",
+    code: "const twice = (env, n) => env.capsDouble({ value: n }); export default async (self, env, ctx) => ({ self, ctx: Object.keys(ctx), sum: (await Promise.all([twice(env, 1), twice(env, 2)])).reduce((a, b) => a + b, 0) });",
   },
   network: {
     code: "export default async () => (await fetch('https://example.com')).status;",
@@ -82,7 +83,7 @@ const runCase = async ({ code, timeoutMs, cancelAfterMs }: Case) => {
   const run: CodeRun = await runCode(
     env.LOADER,
     code,
-    { caps: new Caps() },
+    { capsDouble: double },
     {
       signal: cancel.signal,
       ...(timeoutMs === undefined ? {} : { timeoutMs }),

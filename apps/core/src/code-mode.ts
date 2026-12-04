@@ -1,8 +1,6 @@
 import piDurable from "@earendil-works/pi-durable/package.json" with { type: "json" };
 import { agentErrors } from "@grasp-os/shared/agent";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
-import { functionErrors } from "@grasp-os/shared/functions";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { redact } from "@grasp-os/shared/redact";
@@ -10,11 +8,9 @@ import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { isolateArgumentDepth } from "@grasp-os/shared/stores";
 import { unseenShown, unseenShownIn } from "@grasp-os/shared/unseen-shown";
-import { RpcPromise, RpcStub } from "capnweb";
 import type { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 
-import { requestReadMs } from "./app-requests.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { browserMessageSize } from "./rpc-target.ts";
@@ -28,14 +24,15 @@ import {
 import { sandbox } from "./sandbox.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
 
-// Code Mode: the agent acts by writing code against typed APIs, and the
+// Code Mode: the agent acts by writing code against its capabilities
+// (agent-capabilities.ts), and the
 // code runs here, in a Dynamic Worker of its own, locked down like App code
 // (sandbox.ts): no network (`globalOutbound: null`), no importable env or
 // exports (`disallow_importable_env`), a CPU limit per run of its own
 // (`codeLimits`), and on top a cap on its calls out. It has no Cache API
 // (a cache shared between runs would let one chat hand data to another),
 // and an empty env: its one way out is the capability its run is handed
-// (`ApiBridge`), which calls the run's APIs where they are served, in the
+// (`ApiBridge`), which calls the run's capabilities where they run, in the
 // chat's own object that runs the turn (agent-scope.ts `RunApi`), as pi's
 // code mode hands its remote sandbox one function back into the session.
 // Never a raw binding, nor a stub into that object, whose every call
@@ -46,8 +43,9 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
 //
 // The code is a complete ES module whose default export is an async
 // function of `(self, env, ctx)`: `self` is null (no originating-session
-// capability is offered in this release), `env` holds its APIs, each
-// method a call through the capability, and `ctx` is the run's own, with
+// capability is offered in this release), `env` holds its capabilities by
+// name, each a function of one object argument, its input, called through
+// the bridge, and `ctx` is the run's own, with
 // nothing of core's in it. Two modules load: the harness, which core
 // wrote, and the code. The harness's `verify` imports the code, so what
 // its module does as it loads (it is untrusted too) runs under the same
@@ -198,24 +196,6 @@ const then = bind(Promise.prototype.then);
 const resolve = Promise.resolve.bind(Promise);
 const create = Object.create;
 const define = Object.defineProperty;
-const isPrototypeOf = bind(Object.prototype.isPrototypeOf);
-const streamPrototype = ReadableStream.prototype;
-const getReader = bind(ReadableStream.prototype.getReader);
-const readChunk = bind(ReadableStreamDefaultReader.prototype.read);
-const cancelReader = bind(ReadableStreamDefaultReader.prototype.cancel);
-const BytesOf = Uint8Array;
-const setBytes = bind(Uint8Array.prototype.set);
-const push = bind(Array.prototype.push);
-// The most of a stream an API call carries: a call of an App's function's
-// own bound, and one byte more, for the API to refuse it as too large.
-const streamBytes = ${functionRequestMaxBytes} + 1;
-// How long it gives a stream to arrive in full, as the API does.
-const readMs = ${requestReadMs};
-const later = setTimeout;
-const clearLater = clearTimeout;
-const PromiseOf = Promise;
-const race = Promise.race.bind(Promise);
-const pastTimeMark = {};
 
 Object.defineProperty(globalThis, "caches", { value: undefined });
 
@@ -306,56 +286,6 @@ const describe = (error) => {
   }
 };
 
-// A stream's bytes, no more than streamBytes of them: the rest is
-// left unread, and the stream cancelled.
-// Within as long as the API itself gives a request to arrive: past it,
-// the stream is cancelled and the call refused as the API refuses it.
-// What it answers says whether it did.
-const bytesOf = async (stream) => {
-  const reader = getReader(stream);
-  const chunks = [];
-  let total = 0;
-  let unfinished = false;
-  let timer;
-  const pastTime = new PromiseOf((settle) => {
-    timer = later(() => settle(pastTimeMark), readMs);
-  });
-  try {
-    while (total < streamBytes) {
-      const read = await race([readChunk(reader), pastTime]);
-      if (read === pastTimeMark) {
-        unfinished = true;
-        break;
-      }
-      const { done, value } = read;
-      if (done) {
-        break;
-      }
-      if (typeof value !== "object" || value === null || !isPrototypeOf(BytesOf.prototype, value)) {
-        throw new ErrorOf("A stream an API takes carries bytes only.");
-      }
-      push(chunks, value);
-      total += value.byteLength;
-    }
-  } finally {
-    clearLater(timer);
-    // Not waited for: a stream that never ends may never finish cancelling.
-    then(cancelReader(reader), undefined, () => undefined);
-  }
-  if (unfinished) {
-    return { unfinished };
-  }
-  const bytes = new BytesOf(total < streamBytes ? total : streamBytes);
-  let at = 0;
-  for (let index = 0; index < chunks.length && at < bytes.length; index += 1) {
-    const chunk = chunks[index];
-    const room = bytes.length - at;
-    setBytes(bytes, chunk.byteLength > room ? chunk.subarray(0, room) : chunk, at);
-    at += chunk.byteLength > room ? room : chunk.byteLength;
-  }
-  return { bytes };
-};
-
 // What the code logs, as it loads and as it runs: one run per isolate.
 // Kept as the JSON of its lines, built from strings only: no array or
 // object of the harness's that a prototype the code changed could reach
@@ -438,8 +368,8 @@ const runWith = async (own, raw, output) => {
       get(target, name) {
         if (typeof name === "string" && name !== "then" && !has(target, name)) {
           throw new ErrorOf(
-            "This chat has no API named env." + name + ". It has: " +
-              (given.length === 0 ? "none" : join(map(given, (api) => "env." + api), ", ")) + "."
+            "This chat has nothing named env." + name + ". It has: " +
+              (given.length === 0 ? "nothing" : join(map(given, (each) => "env." + each), ", ")) + "."
           );
         }
         return get(target, name);
@@ -480,48 +410,23 @@ class Harness extends WorkerEntrypoint {
     }
   }
 
-  // Calls the function \`verify\` found with the APIs as the call passes
-  // them. Each API is a proxy whose methods go to core through
-  // \`bridge\`, by the API's name: what the code may call is what the
-  // API core serves for the run answers. Its outcome.
+  // Calls the function \`verify\` found with the capabilities as the call
+  // passes them: each a function of one argument, its input, that goes to
+  // core through \`bridge\`, by its name. What the code may call is what
+  // core runs for the run.
   async run(output, names, bridge) {
     out = output;
-    const apis = create(null);
+    const env = create(null);
     for (let index = 0; index < names.length; index += 1) {
       const name = names[index];
       if (typeof name === "string") {
-        const api = new ProxyOf(create(null), {
-          get(target, method) {
-            if (typeof method !== "string" || method === "then") {
-              return undefined;
-            }
-            return async (...args) => {
-              // A stream (an App call's request) crosses as its bytes, read
-              // here no further than such a request may be: the bridge
-              // takes no stream.
-              const streamed = [];
-              let unfinished = false;
-              for (let at = 0; at < args.length; at += 1) {
-                const arg = args[at];
-                if (typeof arg === "object" && arg !== null && isPrototypeOf(streamPrototype, arg)) {
-                  const read = await bytesOf(arg);
-                  if (read.unfinished) {
-                    unfinished = true;
-                    args[at] = new BytesOf(0);
-                  } else {
-                    args[at] = read.bytes;
-                  }
-                  push(streamed, at);
-                }
-              }
-              return await bridge.invoke(name, method, args, streamed, unfinished);
-            };
-          },
+        define(env, name, {
+          value: async (input) => await bridge.invoke(name, input),
+          enumerable: true,
         });
-        define(apis, name, { value: api, enumerable: true });
       }
     }
-    return await runWith(this.ctx, apis, output);
+    return await runWith(this.ctx, env, output);
   }
 
   // On-prem, one call in a sandbox session (sandbox-session.ts): verify,
@@ -677,93 +582,10 @@ interface HarnessCalls {
   ended?: () => Promise<void>;
 }
 
-/** A method name the code may call on an API: never one every object has. */
-const apiMethod = /^[a-zA-Z][a-zA-Z0-9_]{0,99}$/u;
-
-/**
- * Whether `name` is one a stub or any object answers itself (`then`,
- * `dup`, `hasOwnProperty`, ...), never an API's: read from the classes, so
- * a name either gains is refused too.
- */
-const notApiMethod = (name: string): boolean =>
-  name in Object.prototype ||
-  name in RpcPromise.prototype ||
-  name in RpcStub.prototype ||
-  name === "connect" ||
-  name === "dispose";
-
-/** The one argument a stream may be passed as: an App call's request. */
-const streamArguments: Readonly<Record<string, number>> = {
-  "apps.call": 1,
-};
-
-/**
- * `args` with each argument `streamed` names, the bytes of a stream the
- * code passed (as the harness read it, no further than an App call's
- * request may be), a stream again: what the API takes. Only bytes become
- * one, and only where the API takes a stream (`streamArguments`); the
- * bridge itself takes no stream. A stream that didn't arrive in time
- * (`unfinished`) is one that fails as the API's own wait for it would
- * (`function.deadline_exceeded`), so the API refuses and records it.
- */
-const asStreams = (
-  call: string,
-  args: unknown[],
-  streamed: unknown,
-  unfinished: boolean
-): unknown[] => {
-  const allowed = Object.hasOwn(streamArguments, call)
-    ? streamArguments[call]
-    : undefined;
-  if (
-    !Array.isArray(streamed) ||
-    !streamed.every(
-      (at: unknown): at is number =>
-        typeof at === "number" &&
-        at === allowed &&
-        args[at] instanceof Uint8Array
-    )
-  ) {
-    throw new TypeError("That isn't a call of one of this chat's APIs.");
-  }
-  return args.map((arg, at) => {
-    if (!streamed.includes(at) || !(arg instanceof Uint8Array)) {
-      return arg;
-    }
-    return unfinished
-      ? new ReadableStream({
-          start: (controller) => {
-            controller.error(
-              functionErrors.create("function.deadline_exceeded")
-            );
-          },
-        })
-      : new Blob([arg]).stream();
-  });
-};
-
-/** A run's APIs by name (agent-scope.ts `RunApi`), as core serves them for it. */
-export type RunApis = Readonly<Record<string, object>>;
-
-/**
- * Whether `method` is one of `api`'s own methods: its class's, never one
- * every object has, nor a field it keeps.
- */
-const ownMethod = (api: object, method: string): boolean => {
-  for (
-    let proto: unknown = Object.getPrototypeOf(api);
-    typeof proto === "object" && proto !== null && proto !== Object.prototype;
-    proto = Object.getPrototypeOf(proto)
-  ) {
-    if (
-      Object.hasOwn(proto, method) &&
-      typeof Reflect.get(proto, method) === "function"
-    ) {
-      return true;
-    }
-  }
-  return false;
-};
+/** A run's capabilities by name, as core runs them for it (agent.ts `runOpen`). */
+export type RunApis = Readonly<
+  Record<string, (input: unknown) => Promise<unknown>>
+>;
 
 /**
  * What the bridge's method takes, bounded as each call arrives: as deep
@@ -776,10 +598,11 @@ const BridgeTarget = boundedRpcTarget({
 });
 
 /**
- * The one capability a run reaches its APIs through: a call of `method`
- * on the API named `api`, as core serves it for the run, which answers
- * only while the run is open. Its calls run where the bridge was made, in
- * the chat's object, as the run's own: never a request into that object.
+ * The one capability a run reaches its APIs through: a call of the
+ * capability named `name`, with its input, as core runs it for the run,
+ * which answers only while the run is open. Its calls run where the bridge
+ * was made, in the chat's object, as the run's own: never a request into
+ * that object.
  */
 class ApiBridge extends BridgeTarget {
   readonly #apis: RunApis;
@@ -789,40 +612,15 @@ class ApiBridge extends BridgeTarget {
     this.#apis = apis;
   }
 
-  async invoke(
-    api: unknown,
-    method: unknown,
-    args: unknown,
-    streamed: unknown = [],
-    unfinished: unknown = false
-  ): Promise<unknown> {
-    const target =
-      typeof api === "string" && Object.hasOwn(this.#apis, api)
-        ? this.#apis[api]
+  async invoke(name: unknown, input: unknown): Promise<unknown> {
+    const run =
+      typeof name === "string" && Object.hasOwn(this.#apis, name)
+        ? this.#apis[name]
         : undefined;
-    if (
-      target === undefined ||
-      typeof method !== "string" ||
-      !apiMethod.test(method) ||
-      notApiMethod(method) ||
-      !Array.isArray(args)
-    ) {
+    if (run === undefined) {
       throw new TypeError("That isn't a call of one of this chat's APIs.");
     }
-    if (!ownMethod(target, method)) {
-      throw new TypeError(`env.${String(api)} has no method ${method}.`);
-    }
-    const request = asStreams(
-      `${String(api)}.${method}`,
-      args,
-      streamed,
-      unfinished === true
-    );
-    const fn: unknown = Reflect.get(target, method);
-    if (typeof fn !== "function") {
-      throw new TypeError(`env.${String(api)} has no method ${method}.`);
-    }
-    const answer: unknown = await Reflect.apply(fn, target, request);
+    const answer: unknown = await run(input);
     return answer;
   }
 }
@@ -1041,7 +839,8 @@ export interface RunOptions {
 /**
  * Runs `code`, an ES module whose default export is an async function of
  * `(self, env, ctx)`, in a fresh locked isolate whose only way out is
- * `apis`, its env, each reached through the run's bridge (`ApiBridge`). Never throws: every way a run can end is a {@link CodeRunStatus}.
+ * `apis`, its env, each reached through the run's bridge (`ApiBridge`).
+ * Never throws: every way a run can end is a {@link CodeRunStatus}.
  * The wall-clock limit is set before the isolate is asked to load the
  * code, and covers loading it, its module's own code and the call.
  */

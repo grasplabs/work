@@ -1,4 +1,18 @@
 import {
+  arr,
+  bool,
+  int,
+  lit,
+  map,
+  nullable,
+  obj,
+  oneOf,
+  opt,
+  str,
+  union,
+  unknown,
+} from "@earendil-works/pi-schema";
+import {
   definitionSources,
   definitionText,
   emptyDefinition,
@@ -36,6 +50,7 @@ import type { Permission } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { z } from "zod";
 
+import { defineCapability } from "./agent-capabilities.ts";
 import { asPerson } from "./agent-person.ts";
 import type { PersonRead } from "./agent-person.ts";
 import {
@@ -53,7 +68,6 @@ import {
   changePlan,
   definitionPlan,
   generatedPaths,
-  maxDefinitionOperations,
   operationDetail,
   refuseGeneratedFiles,
 } from "./app-definition.ts";
@@ -96,7 +110,7 @@ import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { draftSealFailures } from "./preview-reports.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
-// Building Apps from a chat: `await env.build.write(app, { ... })`. The
+// Building Apps from a chat: `await env.buildWrite({ app, changes, revision })`. The
 // chat's agent creates Apps (new, or from a blueprint the person may
 // create from, by the rules people follow: app-blueprints.ts), and
 // changes one in the App's draft (drafts.ts): one per App, shared by
@@ -108,7 +122,7 @@ import { requireWorkContext } from "./work-contexts.ts";
 //
 // An App holds no workflows (app-no-workflows.ts): `write` refuses a file
 // under `workflows/`. What runs on its own is an independent workflow,
-// built with `env.workflowBuild` (agent-workflow-build.ts) and bound to the
+// built with the `workflowBuild` API (agent-workflow-build.ts) and bound to the
 // App under an alias; each call it makes outside itself is a binding of
 // its validated definition, which an admin approves once, for every
 // version that declares it. So nothing the agent writes reaches a binding that no review
@@ -1023,7 +1037,7 @@ export const defineInDraft = async <Saved>(
 
 /** What the model reads with the turn's check, before what failed. */
 const turnCheckNote =
-  "Grasp checked the drafts you wrote this turn, as it does each time you would answer after writing: what each write's check found (types, Ultracite's lint) and what the App's preview ran into. Fix what fails below and write again; it is checked again when you answer, at most three times this turn. Read each problem's message, and what the preview ran into, with `env.build.check(app)`.";
+  "Grasp checked the drafts you wrote this turn, as it does each time you would answer after writing: what each write's check found (types, Ultracite's lint) and what the App's preview ran into. Fix what fails below and write again; it is checked again when you answer, at most three times this turn. Read each problem's message, and what the preview ran into, with `env.buildCheck({ app })`.";
 
 /**
  * What the turn's check found in one draft, as the model reads it: where
@@ -1762,478 +1776,502 @@ export class BuildApi extends RunApi {
   }
 }
 
-/** The types `env.build` returns, as the model reads them. */
-const buildTypes = `/** One change of an App's definition, as a definition tool makes it: \`op\` is the tool's name, the rest its input but \`app\`. */
-type DefinitionChange = { op: string; [key: string]: unknown };
+/** The types the `build` API returns, as the model reads them. */
+/** One build's findings, as the model reads them. */
+const diagnostics = arr(
+  obj({
+    file: nullable(str()),
+    line: nullable(int()),
+    column: opt(int()),
+    rule: opt(
+      str({
+        description:
+          "A TypeScript code (TS2322), a lint rule (no-debugger), a class check (design/no-restyle) or a compiler stage.",
+      })
+    ),
+    severity: oneOf(["error", "warning"]),
+    message: str(),
+    fix: opt(
+      str({
+        description: "A change that would fix it, when the check suggests one.",
+      })
+    ),
+  })
+);
 
-/** One build's result: \`none\` when there's nothing of its kind. */
-interface Build {
-  status: "ok" | "failed" | "none" | "error";
-  diagnostics: {
-    file: string | null;
-    line: number | null;
-    column?: number;
-    /** A TypeScript code (TS2322), a lint rule (no-debugger), a class check (design/no-restyle) or a compiler stage. */
-    rule?: string;
-    severity: "error" | "warning";
-    message: string;
-    /** A change that would fix it, when the check suggests one. */
-    fix?: string;
-  }[];
-  /** Why it couldn't run or finish, with \`error\`: check again, and tell the person if it still can't. With \`standIn\`, why the pages were checked only in part. */
-  error?: string;
-  /** Pages checked without the references the server code generates, as it doesn't register: never passes; fix the server code and write again. */
-  standIn?: true;
-}
+/** One build's result: `none` when there's nothing of its kind. */
+const build = obj({
+  status: oneOf(["ok", "failed", "none", "error"]),
+  diagnostics,
+  error: opt(
+    str({
+      description:
+        "Why it couldn't run or finish, with `error`: check again, and tell the person if it still can't. With `standIn`, why the pages were checked only in part.",
+    })
+  ),
+  standIn: opt(
+    lit(true, {
+      description:
+        "Pages checked without the references the server code generates, as it doesn't register: never passes; fix the server code and write again.",
+    })
+  ),
+});
 
-/** A check of a draft: what publishing it needs to pass. */
-interface Check {
-  passed: boolean;
-  pages: Build;
-  server: Build;
-  /** Ultracite's rules, over the draft's TypeScript. */
-  lint: Build;
-  /** As \`write\`'s: what a platform release changed in the App kit or the page SDK since the App last built, when the check fails after one. */
-  kitChanges?: string;
-  preview: {
-    problems: { source: "page" | "server"; at: string; kind: string; message: string; stack?: string }[];
-    seen: boolean;
-    /** The newest lines the draft's server code wrote with \`console\` there, your \`call\`s included: at most 20 and 4,000 characters together. They fail nothing. */
-    logs: { at: string; level: string; message: string; method: string | null }[];
-    logsLeftOut: number;
-  };
-}`;
+/** What a platform release changed in the kit since the App last built. */
+const kitChanges = opt(
+  str({
+    description:
+      "With `refused`, after a platform release changed the App kit or the page SDK since the App last built: what changed, newest first, each with the code to change (before → after), at most the newest 10, saying how many older were left out. Read it when a finding names something the App imports from them.",
+  })
+);
 
-/** What the model reads of `env.build`. */
-const buildDeclaration = `/**
- * Building Apps for the person: create one, or change one they build, in
- * the App's draft (the App's users never see it until a builder publishes it), which
- * every builder of the App and their agents share: a write over a
- * revision another moved past is refused (\`draft.conflict\`): read the
- * files again and write anew. Each
- * write answers with what its check found (what doesn't compile, types,
- * lint), and as you answer you are told what still fails, the preview's
- * problems too: fix it and write again.
- * If the same error comes back three times, stop and tell the person in
- * plain words what you're stuck on. Nothing here makes a change live: a
- * builder of the App does that in Grasp.
- *
- * Pages are TanStack Router file routes in \`src/routes/\` (\`index.tsx\`
- * is \`/\`, \`tasks.$taskId.tsx\` is \`/tasks/$taskId\`), each
- * \`export const Route = createFileRoute("/tasks/$taskId")({ component })\`
- * and moving between them with TanStack's \`Link\` and \`useNavigate\`,
- * built on @grasp-os/app-kit: every component of the registry's default
- * style as its CLI installs them (\`@grasp-os/app-kit/components/button\`,
- * \`card\`, \`table\`, \`tabs\`, \`dialog\`, \`chart\`, \`toast\`, …),
- * used as their docs show them (charts import recharts' parts from
- * \`recharts\`; \`message\`, \`bubble\`, \`attachment\`, \`trace\` and
- * \`message-scroller\` for a conversation; \`code-block\` for code, whose
- * copy button has no clipboard in a page's frame; \`questionnaire\`, whose
- * last step calls its \`onSubmit\` with the answers as \`FormData\`, as the
- * frame submits no form itself), with their variants and sizes and the
- * neutral theme's tokens: no raw colours, arbitrary values or restyled
- * components (the lint names what to use instead). There are no layout components:
- * lay a page out with Tailwind's layout classes on plain elements
- * (\`flex\`, \`grid\`, \`gap-4\`), its title an \`<h1>\`.
- * - A list of records is a \`DataTable\` (\`@grasp-os/app-kit/components/data-table\`)
- *   over a query that takes \`pagination\` and answers pages: it reads them
- *   page by page and hands the query what the person searched, sorted and
- *   filtered, so the query does it over every record. Each cell shows and
- *   edits its field as the query's \`returns\` declares it (a moment as a
- *   date and time, money in its currency, a yes or no); \`day: true\` on a
- *   \`v.timestamp()\` column that holds days (as a \`DateField\` saves them).
- *   Columns are field names or \`{ field, label?, sortable?, filter?:
- *   { value: label }, day?, cell?, edit?: async (row, value) => mutation }\`.
- *   Text, enums, numbers, moments, days and booleans are editable in place;
- *   IDs (typed \`never\`), files, money, durations, lists and objects are
- *   read-only. \`bulkActions\` (rows with an \`_id\`) make rows selectable,
- *   \`rowActions\` give each row a menu, and a failed action or edit is
- *   shown. It shows its own empty, loading and failed states.
- *   \`<DataTable label="Tasks" query={api.tasks.list} args={({ search, sort, filters }) => ({ search, status: filters.status, titleOrder: sort?.field === "title" ? sort.direction : undefined })} columns={[{ field: "title", sortable: true, edit: async (task, title) => await rename({ id: task._id, title }) }, { field: "status", filter: { open: "Open", done: "Done" } }, { field: "due", day: true }]} search="Search tasks" rowActions={[{ label: "Open", onSelect: async (task) => await navigate({ to: "/tasks/$taskId", params: { taskId: task._id } }) }]} />\`
- *   (\`navigate\` is \`useNavigate()\` from \`@tanstack/react-router\`)
- * - A model's answer (an action's \`ctx.ai.generate\`) is \`<Markdown>\`
- *   (\`@grasp-os/app-kit/components/markdown\`) in a \`<Bubble variant="ghost">\`
- *   inside a \`Message\`, the person's words in a plain \`Bubble\`, as the
- *   registry's message-markdown example shows; text still growing takes
- *   \`isAnimating\` while it does. HTML in the text shows as text, a link as
- *   its words and address, and no image from another server loads.
- * - A kit component takes layout classes alone where a page calls it
- *   (margin, size, position, flex and grid placement, text alignment):
- *   never a class of look, not even where the registry's docs show one
- *   (\`<TableCell className="font-medium">\` is refused). Put the look on
- *   a plain element inside it (\`<TableCell><span className="font-medium">\`).
- * - A form is \`useForm\` (a mutation's or action's arguments, or a
- *   \`v.object\`) with the fields of \`@grasp-os/app-kit/form\`, one per kind of
- *   value; each takes \`form\`, \`name\` and \`label\`, and its choices,
- *   bounds and whether it is required come from the schema: \`TextField\`,
- *   \`TextareaField\` (text), \`SelectField\` (\`v.enum\`; \`options\` labels
- *   each value), \`MultiSelectField\` (\`v.array(v.enum(...))\`),
- *   \`NumberField\`, \`DateField\` (a day, \`v.timestamp()\`), \`DateTimeField\`
- *   (a moment), \`CheckboxField\` and \`SwitchField\` (\`v.boolean()\`),
- *   \`RelationField\` (\`v.id("table")\`: \`query\`, \`args={(search) => ({ search })}\`,
- *   \`optionLabel\`, and optionally \`lookup={{ query: api.people.get, args: (id) => ({ id }) }}\`,
- *   a query of one record that names the value it starts with, shown as
- *   its ID otherwise) and \`FileField\` (\`v.file()\`: \`resource\`, the App's
- *   files permission declaring \`upload\`, \`permissions.files\` from \`@server/_generated/api\`; the form doesn't submit while it
- *   uploads). Wrap the fields in \`Form\`, with \`FormError\` and
- *   \`SubmitButton\`: a page's frame submits no \`<form>\` itself.
- * - The data table's and the fields' own words follow the page's language
- *   (English, German, Dutch, Spanish, French); pass \`text\` to say them
- *   otherwise.
- * What the App is, its definition (its name, its tables with their
- * fields, indexes, access and row rules, and its permissions: data Grasp
- * keeps with each version, no file), changes only through \`define\`
- * (the chat's definition tools), which writes \`grasp.config.ts\` and
- * \`server/schema.ts\` from it; \`write\` refuses both. What it does is its functions
- * (\`query\`, \`mutation\`, \`action\` and their
- * \`internal\` forms) exported from files under \`server/\`, Convex's way:
- * the file's path is the API (\`server/tasks.ts\`'s \`list\` is
- * \`api.tasks.list\`), and nothing lists them. They import their builders
- * from \`@server/_generated/server\`; pages call them through
- * \`@server/_generated/api\`, and take the tables' types with
- * \`import type { Doc, Id } from "@server/_generated/dataModel"\`.
- * Every function may use what the App's permissions declare, as its kind
- * allows (an action reaches connections, AI and the Brain; a mutation
- * stages workflow starts; a query only reads), and calls the App's other
- * functions by reference (\`ctx.runQuery(internal.tasks.count, {})\`):
- * there is no per-function \`uses\` or \`tables\`. What each caller
- * reads and writes is the tables' access and row rules.
- * An App holds no workflows,
- * and a write under \`workflows/\` is refused: for something that runs on
- * its own or takes steps, build an independent workflow with
- * \`env.workflowBuild\`, add it to the App's permissions
- * (\`define\` with \`addPermission\`, \`permission.workflow("alias", { args, returns })\`,
- * started with \`ctx.workflows.alias.start(args)\`) and bind it in the
- * App's draft under that alias (\`define\` with \`bindWorkflow\`).
- *
- * Reading the App's data (\`ctx.db\` in queries and mutations) is bounded
- * by what one read examines (10,000 index entries, \`data.scan_limit\`
- * past them), not by what it answers: \`collect\` suits a list that stays
- * small, and a list that grows pages with \`.paginate(args.pagination)\`,
- * passed on as it came (pages: \`usePaginatedQuery\`), through any number
- * of records, ordered along an index (\`.withIndex(name)\`, then
- * \`.order("desc")\`). For a search box, declare
- * a search index (\`addIndex\` with \`search\`, over \`["name", "notes"]\`) and read
- * \`ctx.db.search("customers", text)\`: best match first, \`.filter(...)\`
- * and \`.paginate(...)\` as a query; a search's cursor expires when the
- * record it ends at is gone or no longer matches (\`data.cursor_expired\`):
- * load it again from the first page then. For totals per status or month,
- * \`.group({ by: ["status"], sum: ["amount"], avg: ["amount"] })\`. To show a record's related records,
- * \`.with("customer")\` on a query or search loads what its \`v.id\` fields
- * name into \`_with.customer\`: the record, null, or \`{ _withheld: true }\`
- * when the person can't read that table. To say who sees and changes which
- * rows (a team's requests for that team, an assignee's for them), give the
- * table row rules (\`setAccess\`):
- * \`{ read: "appMembers", write: "appMembers", rows: { read: [{ kind: "owner" }, { kind: "person", field: "assignee" }, { kind: "team", field: "team" }, { kind: "role", role: "builder" }], write: [{ kind: "owner" }, { kind: "role", role: "builder" }] } }\`,
- * \`assignee\` a \`v.person()\` field and \`team\` a text field holding a
- * team's ID; rules need \`appMembers\` (or \`appBuilders\`) access.
- * A row reaches whoever any rule admits; a write changes only a row the
- * read and the write rules both admit the writer to (without write rules,
- * the read rules), and one that would move it out of them is refused
- * (\`data.write_denied\`). Give the App's test fixture's principals the
- * teams team rules read: \`{ "role": "user", "teams": ["sales"] }\`.
- *
- * Every server function's \`await ctx.auth.getUser()\` is who calls, from
- * Grasp's sign-in, with no permission: \`{ id, name, email, roles }\`
- * (\`email\` null for someone who never signed in; \`roles\` their roles
- * in the App, \`["builder", "user"]\` for a builder, \`["user"]\` for
- * anyone else with a role). Decide who may see or do what with it, on the server
- * (\`user.id\` for "my requests", "assigned to me",
- * \`user.roles.includes("builder")\` for what only builders do; never a
- * read of a table only builders may read). Reading other members needs the App to
- * declare it (\`addPermission\` with \`people\`), which its reviewer sees;
- * only then \`ctx.people\` reads them: \`find(ids)\`,
- * \`search(query, { limit?, cursor? })\` (at least 2 letters or digits)
- * and \`team(teamId, { limit?, cursor? })\`, at most 100 a read, each
- * person \`{ id, name, email, teams }\`; a guest is refused it. Pages
- * get the same from \`@grasp-os/sdk/react\`: \`useUser()\` (undefined
- * while loading; for showing, never deciding) and \`usePeople()\` (the same
- * three reads). The top-level \`people\` path is the platform's: no
- * function registers there.
- *
- * To tell people about something in the App (a request to approve, an
- * order shipped), an action or a mutation calls
- * \`ctx.notifyPeople(to, { title, body })\` (await sends one at a
- * time); a mutation's is sent once it commits: \`to\` is a person's or a team's ID. It reaches
- * their Grasp notifications, which open the App; only members who can open the App are told
- * (anyone else is skipped), at most 50 people a send and 200 notifications
- * an App an hour, a title of 120 characters and a body of 1000. A
- * mutation's \`ctx.sendEvent(event, ...)\` is a workflow run's event, not
- * this. For the rest, read Grasp's
- * docs (\`searchDocs\`, \`readDocs\`).
- *
- * A connection's declared actions are typed methods of its alias:
- * \`permission.connection("mail", { contract: "microsoft-365.users.messages@1", actions: ["list"] })\`
- * is called as \`await ctx.connections.mail.list({ ... })\` from an action
- * (a name with \`-\` in camel case: \`send-mail\` as \`sendMail\`), and
- * \`permission.grasp()\` as \`await ctx.grasp.statistics.read({ ... })\`.
- * There's no \`.call(name, args)\`.
- *
- * Never write a URL, key or token into code: the App reaches other
- * systems only through its connections.
- */
-build: {
-  /**
-   * The blueprints an App may start from, newest first: \`id\` names each,
-   * which a plan's App part names (\`blueprint\`, \`proposePlan\`) when one
-   * fits. Build it makes the App from it.
-   */
-  blueprints(): Promise<{ id: string; name: string; description: string }[]>;
-  /**
-   * The App's draft: every file as the draft has them, the version it is
-   * over (the App's latest when the draft began), its revision, and the
-   * paths it changed.
-   */
-  files(app: string): Promise<{ base: number | null; revision: number; changed: string[]; files: Record<string, string> }>;
-  /**
-   * Writes files into the draft: new content by path, or null to delete one.
-   * Only over \`over\`: the \`revision\` you read with \`files\`, or the one
-   * your last write answered. Refused with \`draft.conflict\` if the draft
-   * moved since (another builder or agent wrote it): read \`files\` again,
-   * redo your change on what it has now, and write over its revision.
-   * TypeScript is saved fixed and formatted (oxfmt, and what Ultracite's
-   * rules fix themselves): read the file again before editing it by text.
-   * Answers once the App's check of the revision it made is done, with
-   * every finding of its pages (what doesn't parse or compile, types, the
-   * design system's checks, the React Compiler's refusals), its server code
-   * and Ultracite's lint, sorted by file, and \`outcome\`: \`passed\` (the
-   * preview shows it); \`refused\` (fix the errors and write again: the
-   * preview keeps its last build that passed until then); \`unchecked\` (a
-   * build couldn't run now, in \`notChecked\`); \`superseded\` (another
-   * builder or agent wrote a newer revision before it was checked,
-   * \`supersededBy\`: read \`files\` again); or \`pending\` (still being
-   * checked: \`check\` reads it). What the preview runs into is checked
-   * when you would answer: you are told what fails, to fix it then, and it
-   * is checked again once you have.
-   */
-  write(app: string, changes: Record<string, string | null>, over: { revision: number }): Promise<{
-    base: number | null;
-    /** The draft's revision this write made: the next write's \`over\`. */
-    revision: number;
-    changed: string[];
-    /** The SHA-256 of each file it wrote, as saved (fixed and formatted). */
-    saved: Record<string, string>;
-    errors: number;
-    warnings: number;
-    diagnostics: Build["diagnostics"];
-    /** Diagnostics past the first 50. */
-    leftOut: number;
-    notChecked: { pages?: string; server?: string; lint?: string };
-    outcome: "passed" | "refused" | "unchecked" | "superseded" | "pending";
-    /** With \`superseded\`: the newer revision, and who wrote it. */
-    supersededBy?: { revision: number; personId: string | null };
-    /** With \`refused\`, after a platform release changed the App kit or the page SDK since the App last built: what changed, newest first, each with the code to change (before → after), at most the newest 10, saying how many older were left out. Read it when a finding names something the App imports from them. */
-    kitChanges?: string;
-  }>;
-  /**
-   * Changes the App's definition in the draft, as the chat's definition
-   * tools do (\`addTable\`, \`addField\`, \`changeField\`,
-   * \`renameField\`, \`renameTable\`, \`setAccess\`, \`addIndex\`, \`addPermission\`,
-   * \`removeTable\`, \`removeField\`, \`removeIndex\`,
-   * \`removePermission\`, \`bindWorkflow\`, \`moveField\`, \`renameFunction\`:
-   * \`operation\` is \`{ op, ...that tool's input but app }\`, or a list of
-   * up to ${maxDefinitionOperations} of them, as \`changeDefinition\` takes
-   * them: each applied in order, and all saved together or none), and
-   * writes grasp.config.ts and server/schema.ts from it. \`ok: false\` with
-   * the problem saves nothing; otherwise the \`plan\` of what it does to
-   * the App's records, and what its pages compile to now, as \`write\`.
-   */
-  define(app: string, operation: DefinitionChange | DefinitionChange[]): Promise<
-    | { ok: false; problem: string }
-    | {
-        ok: true;
-        plan: {
-          accepted: boolean;
-          addedTables: string[];
-          addedFields: { table: string; field: string }[];
-          widenedFields: { table: string; field: string }[];
-          checks: { table: string; field: string; answer: unknown }[];
-          keptTables: string[];
-          keptFields: { table: string; field: string }[];
-          accessChanges: string[];
-          sensitiveTables: string[];
-          refused: { table: string; field?: string; reason: string }[];
-        };
-        base: number | null;
-        changed: string[];
-        saved: Record<string, string>;
-        errors: number;
-        warnings: number;
-        diagnostics: Build["diagnostics"];
-        leftOut: number;
-        notChecked: { pages?: string };
-        /** As \`write\`'s. */
-        kitChanges?: string;
+/** What a write of a draft answers, besides what a definition change adds. */
+const savedProperties = {
+  base: nullable(int()),
+  changed: arr(str()),
+  errors: int(),
+  warnings: int(),
+  diagnostics,
+  leftOut: int({ description: "Diagnostics past the first 50." }),
+  kitChanges,
+};
+
+/** The SHA-256 of each file a write wrote. */
+const saved = map(str(), {
+  description:
+    "The SHA-256 of each file it wrote, as saved (fixed and formatted).",
+});
+
+/** What a write of the draft's files answers, as `writeFile` and `editFile` answer it. */
+const writtenProperties = {
+  ...savedProperties,
+  revision: int({
+    description:
+      "The draft's revision this write made: the next write's `revision`.",
+  }),
+  notChecked: obj({ pages: opt(str()), server: opt(str()), lint: opt(str()) }),
+  outcome: oneOf(["passed", "refused", "unchecked", "superseded", "pending"]),
+  supersededBy: opt(
+    obj(
+      { revision: int(), personId: nullable(str()) },
+      {
+        description: "With `superseded`: the newer revision, and who wrote it.",
       }
-  >;
-  /**
-   * Calls the draft as a page would, to see it run, in a preview that
-   * never touches the App's live data: \`method\` is a public function's
-   * path (\`"notes.create"\`) and \`args\` its input object. It runs on
-   * what the preview shows, sealed as a release: your newest change once
-   * it passed its check; until then the last build that did, and the
-   * answer says \`olderBuild: true\`, so it tells you nothing of your
-   * newest change: check and fix it first. On the App's preview's one store of test
-   * data, which its builders share and which keeps what calls write
-   * across your writes until a builder resets it, with no connections,
-   * Brain or models (\`permission.unavailable\`); what it wrote with
-   * \`console\`, in the next \`check\`'s \`preview.logs\`. A failure
-   * the draft's to fix comes back as \`ok: false\`: a path that names none
-   * of its functions, code that doesn't seal (\`message\` names why: each
-   * diagnostic as \`file:line: message\`, or what its registration threw),
-   * or a function's own failure as the preview answered it (a contract it
-   * broke, say); anything else
-   * (no draft, a refusal of the call) is thrown.
-   */
-  call(app: string, method: string, args?: unknown): Promise<
-    (
-      | { ok: true; answer: unknown }
-      | { ok: false; code: string; message: string }
-    ) & { olderBuild?: true }
-  >;
-  /**
-   * Makes up to ${maxCalls} \`call\`s in one go, each as \`call\` makes it:
-   * queries side by side, at most ${callsAtOnce} under way, and each
-   * mutation or action only after every call listed before it, and before
-   * any listed after it, so the store changes in the order listed and a
-   * query reads what came before it. Each call's answer, in the order
-   * listed; rejected as the first call in that order that threw: its
-   * \`code\`, a \`message\` that names the call, and \`details\` with \`call\`
-   * (its place in the list, from 0), \`method\` and \`answers\` (those of
-   * the calls before it, whose changes stay). Use it to try several
-   * functions, or to add example records, at once.
-   */
-  calls(app: string, calls: { method: string; args?: unknown }[]): Promise<
-    (({ ok: true; answer: unknown } | { ok: false; code: string; message: string }) & { olderBuild?: true })[]
-  >;
-  /**
-   * Checks the draft as publishing it does, and waits for it: its builds
-   * (types and lint included) and what its pages ran into so far in the
-   * App's preview (runtime errors), which its builders share. The check
-   * of your turn tells you how many problems the preview ran into: read
-   * them here, as data. A preview problem fails it but a \`warning\`
-   * (React's development warnings); \`preview.seen\` is false when nobody
-   * has the preview open, so its pages weren't run: say so, or \`call\`
-   * the server yourself. A preview reaches nothing outside it: a
-   * function's call through a permission (a connection, the Brain, a
-   * model) rejects with \`permission.unavailable\`, and a page's workflow
-   * run with \`app.preview_side_effect\`. Handle either as a failed call,
-   * as a page must live. You never publish: once it passes, tell the
-   * person their draft is ready, and a builder of the App publishes it in
-   * Grasp.
-   */
-  check(app: string): Promise<Check>;
-  /**
-   * Asks for a permission the App needs, as its builders do: an admin
-   * grants it or not, and it allows nothing until then. \`binding\` is the
-   * name the App's code reaches it by, such as \`MAIL\`. To recall the
-   * Brain (\`ctx.brain.recall\`, declared as \`permission.brain({ operations:
-   * ["recall"] })\`), or to select and read its skills
-   * (\`ctx.brain.skills.select\` and \`.read\`, operations \`"skills.select"\`
-   * and \`"skills.read"\`), or to read its entities (\`ctx.brain.entities.get\`
-   * and \`.find\`, operations \`"entities.get"\` and \`"entities.find"\`, as
-   * everyone in the company may read them), or to remember and forget in
-   * the App's own name (\`ctx.brain.remember\` and \`.forget\`, operations
-   * \`"remember"\` and \`"forget"\`, read back only through the App's own
-   * entity reads, by whoever uses the App), it asks for
-   * \`{ type: "platform" }\` with actions \`["brain"]\`. A recall answers what everyone in the company may read,
-   * never anyone's own content. To recall teams' content too, name those
-   * teams by ID (\`{ type: "platform", teams: ["<team id>"] }\`): a recall
-   * then also answers, of them, the teams the person it is for is in, and
-   * the App can be shared only with people in all of them; its skills stay
-   * the company's. An App that recalls can't be shared with a guest. Today
-   * everything in the Brain is one person's own: nothing
-   * readable by the whole company or by a team, so a recall returns an
-   * empty pack, with teams named or not: say so, and never build a feature
-   * that depends on it finding something. A write is refused, saying
-   * why, unless a person calls from the App's page (never an agent or a
-   * workflow), every table is read by everyone who uses the App (no
-   * owner's, person's or team's rows; builders' alone refuse a builder),
-   * and nothing it can reach is narrower than the company (a personal
-   * connection, a team's part of the Brain, another App): design an App
-   * that remembers that way.
-   */
-  requestPermission(app: string, request: {
-    object:
-      | { type: "connection"; connectionId: string; resource?: string }
-      | { type: "platform"; teams?: string[] }
-      | { type: "workflow"; workflowId: string };
-    actions: string[];
-    binding: string;
-  }): Promise<{ id: string; status: string }>;
-  /**
-   * Asks for the App's npm packages: resolved into one exact graph from the
-   * npm registry and proposed as one request, which the App's builder
-   * approves or denies on a card in this chat. You can't approve it, and
-   * nothing may use the packages until they do; once approved, the App's
-   * Pages and server functions import them by name from your next write.
-   * Ask for what you need: packages add up, and what is approved stays
-   * until you take it out with \`remove\`, which the builder approves the
-   * same way. A request still waiting is replaced by your next one. Known
-   * malware is refused; lookalike names and advisories are shown to the
-   * builder.
-   *
-   * Pages run sandboxed: no network but the App's own functions (nothing
-   * from the internet, not even a package's own extra files such as its
-   * \`.wasm\` or worker file), no \`eval\` or \`new Function\`, no browser
-   * storage, no threads or \`SharedArrayBuffer\`, no popups or downloads.
-   * HTML written from strings works, except markup naming an \`iframe\`,
-   * \`object\`, \`embed\`, \`link\`, \`meta\` or \`base\`; a package's own
-   * Trusted Types policy is refused. Workers start only from \`blob:\` or
-   * \`data:\` addresses; WebAssembly compiles only from bytes the code
-   * already holds. A package that needs a web worker runs in Chrome, Edge
-   * and Firefox but not in Safari, where a Page starts none: prefer a
-   * package, or a mode of one, that works without, and tell the person
-   * plainly when their App needs one. Use inline SVG icons, not \`<use>\`
-   * sprites: a click on a \`<use>\` does nothing in a Page, in a label or
-   * button too. Don't ask for packages that fetch in the browser (map
-   * tiles, Mapbox, Google Maps, Firebase, analytics, CDN fonts), load
-   * their own \`.wasm\` or worker file (sql.js, onnxruntime-web), or
-   * compile code from strings (ajv without standalone code, template
-   * compilers). Charts: the kit's recharts first.
-   */
-  resolveDependencies(app: string, intent: {
-    /** Why the App needs them, for the builder deciding. */
-    purpose: string;
-    /** The packages to add: each name and its version range on the npm registry, one pair each; none when only removing. */
-    dependencies: { name: string; range: string }[];
-    /** What the App imports of them, each a package or one of its subpaths; each dependency's own name when left out. */
-    entries?: string[];
-    /** Approved packages to take out, by name, once nothing imports them. */
-    remove?: string[];
-  }): Promise<{
-    id: string;
-    status: "pending" | "approved" | "denied" | "revoked";
-    graphHash: string;
-    /** The exact version each dependency resolved to, by name, among the rest of the lock. */
-    lock: { direct: Record<string, string> };
-    /** Present when a package's peer range excludes a kit-provided version, or when a direct request was lowered below the newest version its own range allows. */
-    peerNotes?: (
-      | {
-          kind: "kit";
-          package: string;
-          peer: string;
-          range: string;
-          provided: string;
-        }
-      | {
-          kind: "lowered";
-          package: string;
-          requested: string;
-          newest: string;
-          resolved: string;
-          requiredBy: { package: string; range: string }[];
-        }
-    )[];
-  }>;
-};`;
+    )
+  ),
+};
+export const writtenAnswer = obj(writtenProperties);
 
-/** `env.build`. */
+/** What a write of the draft's files answers, as `buildWrite` answers it. */
+const writeAnswer = obj({ ...writtenProperties, saved });
+
+/** A call of the draft's preview, as it answered. */
+const previewAnswer = union([
+  obj({ ok: lit(true), answer: unknown(), olderBuild: opt(lit(true)) }),
+  obj({
+    ok: lit(false),
+    code: str(),
+    message: str(),
+    olderBuild: opt(lit(true)),
+  }),
+]);
+
+/** A call of the draft's preview, as `buildCall` and `buildCalls` take it. */
+const previewCall = {
+  method: str({
+    minLength: 1,
+    description: "A public function's path, such as `notes.create`.",
+  }),
+  args: opt(unknown({ description: "Its input object." })),
+};
+
+/** The App a capability works on, by its ID. */
+const appParameter = str({
+  minLength: 1,
+  maxLength: 512,
+  description: "The App's ID, as `appsList` gives it.",
+});
+
+/** `env.build*`: building Apps, besides the draft's file and definition tools (agent-tools.ts). */
 export const buildApi: AgentApi = {
   name: "build",
   summary:
-    "Building Apps in their shared draft: write their files (each write answers with what its check found: what doesn't compile, types and lint; the preview is checked as you answer), and ask for the permissions they need. Nothing goes live until a builder publishes the draft, and no permission holds until an admin grants it.",
-  types: buildTypes,
-  declaration: buildDeclaration,
-  serve: (env, scope) => new BuildApi(env, scope),
+    "Building Apps in their shared draft: write their files (each write answers with what its check found: what doesn't compile, types and lint; the preview is checked as you answer), change their definition, and ask for the permissions they need. Nothing goes live until a builder publishes the draft, and no permission holds until an admin grants it.",
+  instructions: `Building Apps for the person: create one, or change one they build, in
+the App's draft (the App's users never see it until a builder publishes it), which
+every builder of the App and their agents share: a write over a
+revision another moved past is refused (\`draft.conflict\`): read the
+files again and write anew. Each
+write answers with what its check found (what doesn't compile, types,
+lint), and as you answer you are told what still fails, the preview's
+problems too: fix it and write again.
+If the same error comes back three times, stop and tell the person in
+plain words what you're stuck on. Nothing here makes a change live: a
+builder of the App does that in Grasp.
+
+Pages are TanStack Router file routes in \`src/routes/\` (\`index.tsx\`
+is \`/\`, \`tasks.$taskId.tsx\` is \`/tasks/$taskId\`), each
+\`export const Route = createFileRoute("/tasks/$taskId")({ component })\`
+and moving between them with TanStack's \`Link\` and \`useNavigate\`,
+built on @grasp-os/app-kit: every component of the registry's default
+style as its CLI installs them (\`@grasp-os/app-kit/components/button\`,
+\`card\`, \`table\`, \`tabs\`, \`dialog\`, \`chart\`, \`toast\`, …),
+used as their docs show them (charts import recharts' parts from
+\`recharts\`; \`message\`, \`bubble\`, \`attachment\`, \`trace\` and
+\`message-scroller\` for a conversation; \`code-block\` for code, whose
+copy button has no clipboard in a page's frame; \`questionnaire\`, whose
+last step calls its \`onSubmit\` with the answers as \`FormData\`, as the
+frame submits no form itself), with their variants and sizes and the
+neutral theme's tokens: no raw colours, arbitrary values or restyled
+components (the lint names what to use instead). There are no layout components:
+lay a page out with Tailwind's layout classes on plain elements
+(\`flex\`, \`grid\`, \`gap-4\`), its title an \`<h1>\`.
+- A list of records is a \`DataTable\` (\`@grasp-os/app-kit/components/data-table\`)
+  over a query that takes \`pagination\` and answers pages: it reads them
+  page by page and hands the query what the person searched, sorted and
+  filtered, so the query does it over every record. Each cell shows and
+  edits its field as the query's \`returns\` declares it (a moment as a
+  date and time, money in its currency, a yes or no); \`day: true\` on a
+  \`v.timestamp()\` column that holds days (as a \`DateField\` saves them).
+  Columns are field names or \`{ field, label?, sortable?, filter?:
+  { value: label }, day?, cell?, edit?: async (row, value) => mutation }\`.
+  Text, enums, numbers, moments, days and booleans are editable in place;
+  IDs (typed \`never\`), files, money, durations, lists and objects are
+  read-only. \`bulkActions\` (rows with an \`_id\`) make rows selectable,
+  \`rowActions\` give each row a menu, and a failed action or edit is
+  shown. It shows its own empty, loading and failed states.
+  \`<DataTable label="Tasks" query={api.tasks.list} args={({ search, sort, filters }) => ({ search, status: filters.status, titleOrder: sort?.field === "title" ? sort.direction : undefined })} columns={[{ field: "title", sortable: true, edit: async (task, title) => await rename({ id: task._id, title }) }, { field: "status", filter: { open: "Open", done: "Done" } }, { field: "due", day: true }]} search="Search tasks" rowActions={[{ label: "Open", onSelect: async (task) => await navigate({ to: "/tasks/$taskId", params: { taskId: task._id } }) }]} />\`
+  (\`navigate\` is \`useNavigate()\` from \`@tanstack/react-router\`)
+- A model's answer (an action's \`ctx.ai.generate\`) is \`<Markdown>\`
+  (\`@grasp-os/app-kit/components/markdown\`) in a \`<Bubble variant="ghost">\`
+  inside a \`Message\`, the person's words in a plain \`Bubble\`, as the
+  registry's message-markdown example shows; text still growing takes
+  \`isAnimating\` while it does. HTML in the text shows as text, a link as
+  its words and address, and no image from another server loads.
+- A kit component takes layout classes alone where a page calls it
+  (margin, size, position, flex and grid placement, text alignment):
+  never a class of look, not even where the registry's docs show one
+  (\`<TableCell className="font-medium">\` is refused). Put the look on
+  a plain element inside it (\`<TableCell><span className="font-medium">\`).
+- A form is \`useForm\` (a mutation's or action's arguments, or a
+  \`v.object\`) with the fields of \`@grasp-os/app-kit/form\`, one per kind of
+  value; each takes \`form\`, \`name\` and \`label\`, and its choices,
+  bounds and whether it is required come from the schema: \`TextField\`,
+  \`TextareaField\` (text), \`SelectField\` (\`v.enum\`; \`options\` labels
+  each value), \`MultiSelectField\` (\`v.array(v.enum(...))\`),
+  \`NumberField\`, \`DateField\` (a day, \`v.timestamp()\`), \`DateTimeField\`
+  (a moment), \`CheckboxField\` and \`SwitchField\` (\`v.boolean()\`),
+  \`RelationField\` (\`v.id("table")\`: \`query\`, \`args={(search) => ({ search })}\`,
+  \`optionLabel\`, and optionally \`lookup={{ query: api.people.get, args: (id) => ({ id }) }}\`,
+  a query of one record that names the value it starts with, shown as
+  its ID otherwise) and \`FileField\` (\`v.file()\`: \`resource\`, the App's
+  files permission declaring \`upload\`, \`permissions.files\` from \`@server/_generated/api\`; the form doesn't submit while it
+  uploads). Wrap the fields in \`Form\`, with \`FormError\` and
+  \`SubmitButton\`: a page's frame submits no \`<form>\` itself.
+- The data table's and the fields' own words follow the page's language
+  (English, German, Dutch, Spanish, French); pass \`text\` to say them
+  otherwise.
+What the App is, its definition (its name, its tables with their
+fields, indexes, access and row rules, and its permissions: data Grasp
+keeps with each version, no file), changes only through the definition tools
+(\`changeDefinition\`, \`addTable\`, …), which write \`grasp.config.ts\` and
+\`server/schema.ts\` from it; \`buildWrite\` and \`writeFile\` refuse both. What it does is its functions
+(\`query\`, \`mutation\`, \`action\` and their
+\`internal\` forms) exported from files under \`server/\`, Convex's way:
+the file's path is the API (\`server/tasks.ts\`'s \`list\` is
+\`api.tasks.list\`), and nothing lists them. They import their builders
+from \`@server/_generated/server\`; pages call them through
+\`@server/_generated/api\`, and take the tables' types with
+\`import type { Doc, Id } from "@server/_generated/dataModel"\`.
+Every function may use what the App's permissions declare, as its kind
+allows (an action reaches connections, AI and the Brain; a mutation
+stages workflow starts; a query only reads), and calls the App's other
+functions by reference (\`ctx.runQuery(internal.tasks.count, {})\`):
+there is no per-function \`uses\` or \`tables\`. What each caller
+reads and writes is the tables' access and row rules.
+An App holds no workflows,
+and a write under \`workflows/\` is refused: for something that runs on
+its own or takes steps, build an independent workflow with
+\`workflowBuild*\`, add it to the App's permissions
+(\`addPermission\`, \`permission.workflow("alias", { args, returns })\`,
+started with \`ctx.workflows.alias.start(args)\`) and bind it in the
+App's draft under that alias (\`bindWorkflow\`).
+
+Reading the App's data (\`ctx.db\` in queries and mutations) is bounded
+by what one read examines (10,000 index entries, \`data.scan_limit\`
+past them), not by what it answers: \`collect\` suits a list that stays
+small, and a list that grows pages with \`.paginate(args.pagination)\`,
+passed on as it came (pages: \`usePaginatedQuery\`), through any number
+of records, ordered along an index (\`.withIndex(name)\`, then
+\`.order("desc")\`). For a search box, declare
+a search index (\`addIndex\` with \`search\`, over \`["name", "notes"]\`) and read
+\`ctx.db.search("customers", text)\`: best match first, \`.filter(...)\`
+and \`.paginate(...)\` as a query; a search's cursor expires when the
+record it ends at is gone or no longer matches (\`data.cursor_expired\`):
+load it again from the first page then. For totals per status or month,
+\`.group({ by: ["status"], sum: ["amount"], avg: ["amount"] })\`. To show a record's related records,
+\`.with("customer")\` on a query or search loads what its \`v.id\` fields
+name into \`_with.customer\`: the record, null, or \`{ _withheld: true }\`
+when the person can't read that table. To say who sees and changes which
+rows (a team's requests for that team, an assignee's for them), give the
+table row rules (\`setAccess\`):
+\`{ read: "appMembers", write: "appMembers", rows: { read: [{ kind: "owner" }, { kind: "person", field: "assignee" }, { kind: "team", field: "team" }, { kind: "role", role: "builder" }], write: [{ kind: "owner" }, { kind: "role", role: "builder" }] } }\`,
+\`assignee\` a \`v.person()\` field and \`team\` a text field holding a
+team's ID; rules need \`appMembers\` (or \`appBuilders\`) access.
+A row reaches whoever any rule admits; a write changes only a row the
+read and the write rules both admit the writer to (without write rules,
+the read rules), and one that would move it out of them is refused
+(\`data.write_denied\`). Give the App's test fixture's principals the
+teams team rules read: \`{ "role": "user", "teams": ["sales"] }\`.
+
+Every server function's \`await ctx.auth.getUser()\` is who calls, from
+Grasp's sign-in, with no permission: \`{ id, name, email, roles }\`
+(\`email\` null for someone who never signed in; \`roles\` their roles
+in the App, \`["builder", "user"]\` for a builder, \`["user"]\` for
+anyone else with a role). Decide who may see or do what with it, on the server
+(\`user.id\` for "my requests", "assigned to me",
+\`user.roles.includes("builder")\` for what only builders do; never a
+read of a table only builders may read). Reading other members needs the App to
+declare it (\`addPermission\` with \`people\`), which its reviewer sees;
+only then \`ctx.people\` reads them: \`find(ids)\`,
+\`search(query, { limit?, cursor? })\` (at least 2 letters or digits)
+and \`team(teamId, { limit?, cursor? })\`, at most 100 a read, each
+person \`{ id, name, email, teams }\`; a guest is refused it. Pages
+get the same from \`@grasp-os/sdk/react\`: \`useUser()\` (undefined
+while loading; for showing, never deciding) and \`usePeople()\` (the same
+three reads). The top-level \`people\` path is the platform's: no
+function registers there.
+
+To tell people about something in the App (a request to approve, an
+order shipped), an action or a mutation calls
+\`ctx.notifyPeople(to, { title, body })\` (await sends one at a
+time); a mutation's is sent once it commits: \`to\` is a person's or a team's ID. It reaches
+their Grasp notifications, which open the App; only members who can open the App are told
+(anyone else is skipped), at most 50 people a send and 200 notifications
+an App an hour, a title of 120 characters and a body of 1000. A
+mutation's \`ctx.sendEvent(event, ...)\` is a workflow run's event, not
+this. For the rest, read Grasp's
+docs (\`searchDocs\`, \`readDocs\`).
+
+A connection's declared actions are typed methods of its alias:
+\`permission.connection("mail", { contract: "microsoft-365.users.messages@1", actions: ["list"] })\`
+is called as \`await ctx.connections.mail.list({ ... })\` from an action
+(a name with \`-\` in camel case: \`send-mail\` as \`sendMail\`), and
+\`permission.grasp()\` as \`await ctx.grasp.statistics.read({ ... })\`.
+There's no \`.call(name, args)\`.
+
+Never write a URL, key or token into code: the App reaches other
+systems only through its connections.`,
+  capabilities: [
+    defineCapability({
+      name: "buildBlueprints",
+      description:
+        "The blueprints an App may start from, newest first: `id` names each, which a plan's App part names (`blueprint`, `proposePlan`) when one fits. Build it makes the App from it.",
+      parameters: obj({}),
+      returns: arr(obj({ id: str(), name: str(), description: str() })),
+      run: async ({ env, scope }) =>
+        await new BuildApi(env, scope).blueprints(),
+    }),
+    defineCapability({
+      name: "buildFiles",
+      description:
+        "The App's draft: every file as the draft has them, the version it is over (the App's latest when the draft began), its revision, and the paths it changed.",
+      parameters: obj({ app: appParameter }),
+      returns: obj({
+        base: nullable(int()),
+        revision: int(),
+        changed: arr(str()),
+        files: map(str()),
+      }),
+      run: async ({ env, scope }, { app }) =>
+        await new BuildApi(env, scope).files(app),
+    }),
+    defineCapability({
+      name: "buildWrite",
+      description:
+        "Writes files into the draft: new content by path, or null to delete one. Only over `revision`: the one you read with `buildFiles`, or the one your last write answered. Refused with `draft.conflict` if the draft moved since (another builder or agent wrote it): read `buildFiles` again, redo your change on what it has now, and write over its revision. TypeScript is saved fixed and formatted (oxfmt, and what Ultracite's rules fix themselves): read the file again before editing it by text. Answers once the App's check of the revision it made is done, with every finding of its pages (what doesn't parse or compile, types, the design system's checks, the React Compiler's refusals), its server code and Ultracite's lint, sorted by file, and `outcome`: `passed` (the preview shows it); `refused` (fix the errors and write again: the preview keeps its last build that passed until then); `unchecked` (a build couldn't run now, in `notChecked`); `superseded` (another builder or agent wrote a newer revision before it was checked, `supersededBy`: read `buildFiles` again); or `pending` (still being checked: `buildCheck` reads it). What the preview runs into is checked when you would answer: you are told what fails, to fix it then, and it is checked again once you have.",
+      parameters: obj({
+        app: appParameter,
+        changes: map(nullable(str())),
+        revision: int({ minimum: 0 }),
+      }),
+      returns: writeAnswer,
+      run: async ({ env, scope }, { app, changes, revision }) =>
+        await new BuildApi(env, scope).write(app, changes, { revision }),
+    }),
+    defineCapability({
+      name: "buildCall",
+      description:
+        "Calls the draft as a page would, to see it run, in a preview that never touches the App's live data: `method` is a public function's path (`\"notes.create\"`) and `args` its input object. It runs on what the preview shows, sealed as a release: your newest change once it passed its check; until then the last build that did, and the answer says `olderBuild: true`, so it tells you nothing of your newest change: check and fix it first. On the App's preview's one store of test data, which its builders share and which keeps what calls write across your writes until a builder resets it, with no connections, Brain or models (`permission.unavailable`); what it wrote with `console`, in the next `buildCheck`'s `preview.logs`. A failure the draft's to fix comes back as `ok: false`: a path that names none of its functions, code that doesn't seal (`message` names why: each diagnostic as `file:line: message`, or what its registration threw), or a function's own failure as the preview answered it (a contract it broke, say); anything else (no draft, a refusal of the call) is thrown.",
+      parameters: obj({ app: appParameter, ...previewCall }),
+      returns: previewAnswer,
+      run: async ({ env, scope }, { app, method, args }) =>
+        await new BuildApi(env, scope).call(app, method, args),
+    }),
+    defineCapability({
+      name: "buildCalls",
+      description: `Makes up to ${maxCalls} \`buildCall\`s in one go, each as \`buildCall\` makes it: queries side by side, at most ${callsAtOnce} under way, and each mutation or action only after every call listed before it, and before any listed after it, so the store changes in the order listed and a query reads what came before it. Each call's answer, in the order listed; rejected as the first call in that order that threw: its \`code\`, a \`message\` that names the call, and \`details\` with \`call\` (its place in the list, from 0), \`method\` and \`answers\` (those of the calls before it, whose changes stay). Use it to try several functions, or to add example records, at once.`,
+      parameters: obj({
+        app: appParameter,
+        calls: arr(obj(previewCall)),
+      }),
+      returns: arr(previewAnswer),
+      run: async ({ env, scope }, { app, calls }) =>
+        await new BuildApi(env, scope).calls(app, calls),
+    }),
+    defineCapability({
+      name: "buildCheck",
+      description:
+        "Checks the draft as publishing it does, and waits for it: its builds (types and lint included) and what its pages ran into so far in the App's preview (runtime errors), which its builders share. The check of your turn tells you how many problems the preview ran into: read them here, as data. A preview problem fails it but a `warning` (React's development warnings); `preview.seen` is false when nobody has the preview open, so its pages weren't run: say so, or `buildCall` the server yourself. A preview reaches nothing outside it: a function's call through a permission (a connection, the Brain, a model) rejects with `permission.unavailable`, and a page's workflow run with `app.preview_side_effect`. Handle either as a failed call, as a page must live. You never publish: once it passes, tell the person their draft is ready, and a builder of the App publishes it in Grasp.",
+      parameters: obj({ app: appParameter }),
+      returns: obj({
+        passed: bool(),
+        pages: build,
+        server: build,
+        lint: build,
+        kitChanges,
+        preview: obj({
+          problems: arr(
+            obj({
+              source: oneOf(["page", "server"]),
+              at: str(),
+              kind: str(),
+              message: str(),
+              stack: opt(str()),
+            })
+          ),
+          seen: bool(),
+          logs: arr(
+            obj({
+              at: str(),
+              level: str(),
+              message: str(),
+              method: nullable(str()),
+            }),
+            {
+              description:
+                "The newest lines the draft's server code wrote with `console` there, your `buildCall`s included: at most 20 and 4,000 characters together. They fail nothing.",
+            }
+          ),
+          logsLeftOut: int(),
+        }),
+      }),
+      run: async ({ env, scope }, { app }) =>
+        await new BuildApi(env, scope).check(app),
+    }),
+    defineCapability({
+      name: "buildRequestPermission",
+      description:
+        'Asks for a permission the App needs, as its builders do: an admin grants it or not, and it allows nothing until then. `binding` is the name the App\'s code reaches it by, such as `MAIL`. To recall the Brain (`ctx.brain.recall`, declared as `permission.brain({ operations: ["recall"] })`), or to select and read its skills (`ctx.brain.skills.select` and `.read`, operations `"skills.select"` and `"skills.read"`), or to read its entities (`ctx.brain.entities.get` and `.find`, operations `"entities.get"` and `"entities.find"`, as everyone in the company may read them), or to remember and forget in the App\'s own name (`ctx.brain.remember` and `.forget`, operations `"remember"` and `"forget"`, read back only through the App\'s own entity reads, by whoever uses the App), it asks for `{ type: "platform" }` with actions `["brain"]`. A recall answers what everyone in the company may read, never anyone\'s own content. To recall teams\' content too, name those teams by ID (`{ type: "platform", teams: ["<team id>"] }`): a recall then also answers, of them, the teams the person it is for is in, and the App can be shared only with people in all of them; its skills stay the company\'s. An App that recalls can\'t be shared with a guest. Today everything in the Brain is one person\'s own: nothing readable by the whole company or by a team, so a recall returns an empty pack, with teams named or not: say so, and never build a feature that depends on it finding something. A write is refused, saying why, unless a person calls from the App\'s page (never an agent or a workflow), every table is read by everyone who uses the App (no owner\'s, person\'s or team\'s rows; builders\' alone refuse a builder), and nothing it can reach is narrower than the company (a personal connection, a team\'s part of the Brain, another App): design an App that remembers that way.',
+      parameters: obj({
+        app: appParameter,
+        request: obj({
+          object: union([
+            obj({
+              type: lit("connection"),
+              connectionId: str(),
+              resource: opt(str()),
+            }),
+            obj({ type: lit("platform"), teams: opt(arr(str())) }),
+            obj({ type: lit("workflow"), workflowId: str() }),
+          ]),
+          actions: arr(str()),
+          binding: str(),
+        }),
+      }),
+      returns: obj({ id: str(), status: str() }),
+      run: async ({ env, scope }, { app, request }) =>
+        await new BuildApi(env, scope).requestPermission(app, request),
+    }),
+    defineCapability({
+      name: "buildResolveDependencies",
+      description:
+        "Asks for the App's npm packages: resolved into one exact graph from the npm registry and proposed as one request, which the App's builder approves or denies on a card in this chat. You can't approve it, and nothing may use the packages until they do; once approved, the App's Pages and server functions import them by name from your next write. Ask for what you need: packages add up, and what is approved stays until you take it out with `remove`, which the builder approves the same way. A request still waiting is replaced by your next one. Known malware is refused; lookalike names and advisories are shown to the builder.\n\nPages run sandboxed: no network but the App's own functions (nothing from the internet, not even a package's own extra files such as its `.wasm` or worker file), no `eval` or `new Function`, no browser storage, no threads or `SharedArrayBuffer`, no popups or downloads. HTML written from strings works, except markup naming an `iframe`, `object`, `embed`, `link`, `meta` or `base`; a package's own Trusted Types policy is refused. Workers start only from `blob:` or `data:` addresses; WebAssembly compiles only from bytes the code already holds. A package that needs a web worker runs in Chrome, Edge and Firefox but not in Safari, where a Page starts none: prefer a package, or a mode of one, that works without, and tell the person plainly when their App needs one. Use inline SVG icons, not `<use>` sprites: a click on a `<use>` does nothing in a Page, in a label or button too. Don't ask for packages that fetch in the browser (map tiles, Mapbox, Google Maps, Firebase, analytics, CDN fonts), load their own `.wasm` or worker file (sql.js, onnxruntime-web), or compile code from strings (ajv without standalone code, template compilers). Charts: the kit's recharts first.",
+      parameters: obj({
+        app: appParameter,
+        purpose: str({
+          minLength: 1,
+          description: "Why the App needs them, for the builder deciding.",
+        }),
+        dependencies: arr(obj({ name: str(), range: str() }), {
+          description:
+            "The packages to add: each name and its version range on the npm registry, one pair each; none when only removing.",
+        }),
+        entries: opt(
+          arr(str(), {
+            description:
+              "What the App imports of them, each a package or one of its subpaths; each dependency's own name when left out.",
+          })
+        ),
+        remove: opt(
+          arr(str(), {
+            description:
+              "Approved packages to take out, by name, once nothing imports them.",
+          })
+        ),
+      }),
+      returns: obj({
+        id: str(),
+        status: oneOf(["pending", "approved", "denied", "revoked"]),
+        graphHash: str(),
+        lock: obj(
+          { direct: map(str()) },
+          {
+            description:
+              "The exact version each dependency resolved to, by name, among the rest of the lock.",
+          }
+        ),
+        peerNotes: opt(
+          arr(
+            union([
+              obj({
+                kind: lit("kit"),
+                package: str(),
+                peer: str(),
+                range: str(),
+                provided: str(),
+              }),
+              obj({
+                kind: lit("lowered"),
+                package: str(),
+                requested: str(),
+                newest: str(),
+                resolved: str(),
+                requiredBy: arr(obj({ package: str(), range: str() })),
+              }),
+            ]),
+            {
+              description:
+                "Present when a package's peer range excludes a kit-provided version, or when a direct request was lowered below the newest version its own range allows.",
+            }
+          )
+        ),
+      }),
+      run: async ({ env, scope }, { app, ...intent }) =>
+        await new BuildApi(env, scope).resolveDependencies(app, intent),
+    }),
+  ],
 };
+
+/** What a definition change answers, as `changeDefinition` and its tools answer it. */
+export const definitionAnswer = union([
+  obj({ ok: lit(false), problem: str() }),
+  obj({
+    ok: lit(true),
+    plan: obj({
+      accepted: bool(),
+      addedTables: arr(str()),
+      addedFields: arr(obj({ table: str(), field: str() })),
+      widenedFields: arr(obj({ table: str(), field: str() })),
+      checks: arr(obj({ table: str(), field: str(), answer: unknown() })),
+      keptTables: arr(str()),
+      keptFields: arr(obj({ table: str(), field: str() })),
+      accessChanges: arr(str()),
+      sensitiveTables: arr(str()),
+      refused: arr(obj({ table: str(), field: opt(str()), reason: str() })),
+    }),
+    ...savedProperties,
+    saved,
+    notChecked: obj({ pages: opt(str()) }),
+  }),
+]);

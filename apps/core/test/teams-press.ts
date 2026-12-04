@@ -70,7 +70,7 @@ export const heldTurn = async (
     binding,
   });
   const send = (to: string, subject: string) =>
-    `await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify({ to, subject })});`;
+    `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to, subject })} });`;
   const person = await member(
     idp,
     codeStep(
