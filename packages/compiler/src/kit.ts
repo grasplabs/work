@@ -124,6 +124,13 @@ export const compilerAssets = {
    * clock, randomness and console.
    */
   callRuntime: "call-runtime.js",
+  /**
+   * The version of what an App's server instance is built with
+   * (src/server-instance.ts and esbuild's WebAssembly): what the instance
+   * core keeps of a release is filed under, so a release of the platform
+   * that changes neither builds no instance again.
+   */
+  serverInstanceVersion: "server-instance-version.txt",
   /** The package builder's module (src/packages/worker.ts). */
   packageBuilder: "package-builder.js",
   /** Ultracite's lint and format of App code (src/ultracite-worker.ts). */

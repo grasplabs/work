@@ -52,7 +52,7 @@ import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, RunOrigin } from "./function-host.ts";
 import { checkedValue, isWorkflowMutationPath } from "./page-workflows.ts";
 import { functionProblem } from "./preview-reports.ts";
-import { hostedRelease, noStore } from "./release-runner.ts";
+import { hostedRelease, noStore, prepareServerCode } from "./release-runner.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import {
   isWorkflowQueryPath,
@@ -234,7 +234,10 @@ const sealed = async (
       (await releaseFromPreview(env, seal, fromPreview));
     keepSealed(key, release);
   } else {
+    // Sealed as the preview builds the draft: its server code's instance
+    // built behind it, so the draft's first call finds it.
     release = await releaseFromPreview(env, seal, sealer);
+    prepareServerCode(env, release);
   }
   await requireApprovedPackages(env, release);
   return release;

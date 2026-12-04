@@ -1,6 +1,7 @@
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
@@ -334,6 +335,45 @@ describe(
       ]).toStrictEqual(["", "", ""]);
     });
 
+    it("leave what any code keeps on globalThis to the App's next call, whoever makes it, as documented", async () => {
+      // A library's singleton on a global, as packages and the SDK keep
+      // some: accepted, and said in the guide (server-functions.md).
+      const sealed = await sealedApp();
+      const remember = async (by: Caller, secret: string) =>
+        valueOf(await call(sealed, by, "notes.rememberGlobally", { secret }));
+      expect([
+        await remember(sealed.owner, "A's secret"),
+        await remember(sealed.other, "B's secret"),
+      ]).toStrictEqual(["", "A's secret"]);
+    });
+
+    it("build their server code's copy as the release is sealed, so its first call builds nothing", async () => {
+      const info = vi.spyOn(console, "info");
+      const builds = () =>
+        info.mock.calls.filter(
+          ([line]: unknown[]) =>
+            isRecord(line) && line.event === "app.server_instance_built"
+        ).length;
+      try {
+        // Server code of its own, built nowhere before.
+        const sealed = await sealedApp(isolationFiles("prepared"));
+        // Built behind the seal, in the background: waited for here.
+        await vi.waitFor(
+          () => {
+            expect(builds()).toBe(1);
+          },
+          { timeout: 30_000, interval: 50 }
+        );
+        const answer = valueOf(await call(sealed, sealed.owner, "notes.build"));
+        expect({ answer, builds: builds() }).toStrictEqual({
+          answer: "prepared",
+          builds: 1,
+        });
+      } finally {
+        info.mockRestore();
+      }
+    });
+
     it("give a mutation run again the same randomness from a library that pools it", async () => {
       const sealed = await sealedApp();
       const { owner, other } = sealed;
@@ -394,8 +434,9 @@ describe(
 
     it("run a query or a mutation once more when the runtime ends their isolate under them, never an action", async () => {
       // A Loader whose isolate is ended under the next call it is handed,
-      // as a neighbour's memory or an eviction would.
-      let losing = false;
+      // as a neighbour's memory or an eviction would: before the call does
+      // anything, or once it did all of it but answer.
+      let losing: "before" | "after" | undefined;
       const loader: WorkerLoader = {
         get: (name, getCode) =>
           new Proxy(env.LOADER.get(name, getCode), {
@@ -404,9 +445,20 @@ describe(
                 ? (...given: Parameters<WorkerStub["getEntrypoint"]>) =>
                     new Proxy(stub.getEntrypoint(...given), {
                       get: (entry, method): unknown =>
-                        method === "run" && losing
-                          ? async () => {
-                              losing = false;
+                        method === "run" && losing !== undefined
+                          ? async (...args: unknown[]) => {
+                              const when = losing;
+                              losing = undefined;
+                              if (when === "after") {
+                                const run: unknown = Reflect.get(
+                                  entry,
+                                  method,
+                                  entry
+                                );
+                                if (typeof run === "function") {
+                                  await Reflect.apply(run, entry, args);
+                                }
+                              }
                               return await Promise.reject(
                                 new Error("Worker was ended")
                               );
@@ -420,20 +472,31 @@ describe(
       const on = { ...env, LOADER: loader };
       const sealed = await sealedApp();
       const { owner } = sealed;
-      const lose = async (path: string, input: Json = {}) => {
-        losing = true;
+      const lose = async (
+        when: "before" | "after",
+        path: string,
+        input: Json = {}
+      ) => {
+        losing = when;
         return valueOf(await call(sealed, owner, path, input, { on }));
       };
       expect({
-        query: await lose("notes.count"),
-        mutation: typeof (await lose("notes.addMine", { title: "Once" })),
+        query: await lose("before", "notes.count"),
+        mutation: typeof (await lose("before", "notes.addMine", {
+          title: "Once",
+        })),
+        midway: typeof (await lose("after", "notes.addMine", {
+          title: "Midway",
+        })),
+        // Each written once: what an ended run staged never commits.
         rows: valueOf(await call(sealed, owner, "notes.mineTitles")),
-        action: await lose("notes.countNested"),
+        action: await lose("before", "notes.countNested"),
         next: valueOf(await call(sealed, owner, "notes.count", {}, { on })),
       }).toStrictEqual({
         query: 1,
         mutation: "string",
-        rows: ["Once"],
+        midway: "string",
+        rows: ["Midway", "Once"],
         action: "internal.unexpected",
         next: 1,
       });

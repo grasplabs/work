@@ -401,7 +401,6 @@ const reportProblem = async (
   await findVersion(env, id, where.version);
   await appHost(env, id).logError({
     at: new Date().toISOString(),
-    source: "page",
     ...where,
     ...reported,
   });

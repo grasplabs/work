@@ -297,7 +297,6 @@ export interface ServerLog {
 export type ReportedEntry = PageProblem & {
   /** When it was reported, ISO 8601. */
   at: string;
-  source: "page";
   version: number;
   /** Where in the App it happened: the route the frame showed. */
   path: string;

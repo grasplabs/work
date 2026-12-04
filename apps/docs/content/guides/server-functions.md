@@ -89,7 +89,7 @@ Throw `AppError` for a failure the caller should see: a stable, dotted `code` to
 
 A mutation may run more than once: again when what it read changed before it committed, and again when its caller retries it. Each run computes the same thing. Inside a mutation, `Date.now()` and `new Date()` give the time the mutation started, and `Math.random()`, `crypto.randomUUID()` and `crypto.getRandomValues()` give the same values in every run of it. Queries and actions use the real clock and randomness.
 
-Variables outside a function do not persist between calls: every call of any function starts with your server code as it was written, so keep anything that must last in the App's data.
+Variables outside a function do not persist between calls: every call of any function starts with your server code as it was written, so keep anything that must last in the App's data. What any code writes to `globalThis`, or to a built-in object, can persist: your App's other calls may find it, whoever makes them, and that includes what a package writes there. Don't patch globals or built-ins, and don't write to `globalThis`.
 
 ## Actions
 

@@ -368,6 +368,22 @@ export const serverSdkModules = async (assets: Fetcher): Promise<KitModules> =>
 const textRead = reader<string>(true);
 
 /**
+ * The version of what an App's server instance is built with
+ * (`compilerAssets.serverInstanceVersion`), kept (`reader`).
+ */
+export const serverInstanceVersion = async (assets: Fetcher): Promise<string> =>
+  await textRead(
+    assets,
+    compilerAssets.serverInstanceVersion,
+    async () =>
+      await readCompilerFile(
+        assets,
+        compilerAssets.serverInstanceVersion,
+        "text"
+      )
+  );
+
+/**
  * The call runtime (`compilerAssets.callRuntime`), one module's source:
  * what core adds to every isolate of an App's server functions. It is of
  * this release, so `compilerVersion` names it.

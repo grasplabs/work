@@ -60,10 +60,24 @@ const remembered = new Map<string, string>();
 /** Bytes drawn ahead, as a library that pools its randomness keeps them. */
 let pool: number[] = [];
 
+// Names a wrapper of the code could have used, declared at the top level
+// as any module may (release-runner.ts, the compiler's server-instance.ts).
+const instance = { n: 41 };
+let out = "out";
+const registered = "registered";
+const runFunction = "runFunction";
+const instantiate = "instantiate";
+const take = "take";
+
 export const build = query({
   args: {},
   returns: v.string(),
-  handler: () => ${JSON.stringify(label)},
+  handler: () => {
+    out = [instance.n, registered, runFunction, instantiate, take].join(",");
+    return out === "41,registered,runFunction,instantiate,take"
+      ? ${JSON.stringify(label)}
+      : out;
+  },
 });
 
 /** Counts calls in module state. */
@@ -90,6 +104,23 @@ export const remember = query({
   handler: (_ctx, args) => {
     const before = remembered.get("last") ?? "";
     remembered.set("last", args.secret);
+    return before;
+  },
+});
+
+/**
+ * Keeps \`secret\` in a cache on \`globalThis\`, as a library keeps a
+ * singleton there, answering what it held before: what any code writes to
+ * a global crosses calls (release-runner.ts).
+ */
+export const rememberGlobally = query({
+  args: { secret: v.string() },
+  returns: v.string(),
+  handler: (_ctx, args) => {
+    const global = globalThis as unknown as { __libraryCache?: Map<string, string> };
+    global.__libraryCache ??= new Map();
+    const before = global.__libraryCache.get("last") ?? "";
+    global.__libraryCache.set("last", args.secret);
     return before;
   },
 });

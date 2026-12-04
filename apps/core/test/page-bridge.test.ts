@@ -1020,7 +1020,6 @@ export const Route = createFileRoute("/")({ component: Notes });
       suppressed: 0,
       dated: true,
       newest: {
-        source: "page",
         kind: "console",
         version: 1,
         path: "/",
@@ -1198,16 +1197,12 @@ export const Route = createFileRoute("/")({ component: Notes });
 
     const { entries } = await builder.api.pages.errors(app);
     expect(
-      entries.map((entry) =>
-        entry.source === "page"
-          ? {
-              kind: entry.kind,
-              message: entry.message,
-              stack: entry.stack,
-              count: entry.count,
-            }
-          : entry
-      )
+      entries.map((entry) => ({
+        kind: entry.kind,
+        message: entry.message,
+        stack: entry.stack,
+        count: entry.count,
+      }))
     ).toStrictEqual([
       { kind: "console", message: loop.message, stack: undefined, count: 1 },
       {
@@ -1254,16 +1249,12 @@ export const Route = createFileRoute("/")({ component: Notes });
 
     const { entries } = await builder.api.pages.errors(app);
     expect(
-      entries.map((entry) =>
-        entry.source === "page"
-          ? {
-              code: entry.code,
-              message: entry.message,
-              stack: entry.stack,
-              count: entry.count,
-            }
-          : entry
-      )
+      entries.map((entry) => ({
+        code: entry.code,
+        message: entry.message,
+        stack: entry.stack,
+        count: entry.count,
+      }))
     ).toStrictEqual([
       {
         code: "invoice.no_total",

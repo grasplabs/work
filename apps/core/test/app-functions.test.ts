@@ -25,7 +25,7 @@ import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { deepFiles, fieldDepth } from "./deep-records.ts";
-import { functionRuns } from "./function-runs.ts";
+import { functionRuns, timesLogged } from "./function-runs.ts";
 import { makeLive } from "./live-version.ts";
 import {
   appWith,
@@ -1598,12 +1598,14 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
 
   it("runs a release sealed before, its runner as it sealed it, each call on a fresh copy of its code", async () => {
     const notes = await sealedNotes();
-    // The runtime's host module as releases sealed before had it: what
-    // the host's modules import of it (runFunction, manifestOfApp) and
-    // what an App's entry does (registerApp), and a mutation runtime of
-    // its own, which nothing calls now. The host brings the rest itself,
-    // each call's own clock and randomness and copy of the code among it,
-    // whatever SDK a release sealed: no release is built again for it.
+    // The runtime's host module cut down to what releases sealed before
+    // had in common with today's: what the host's modules import of it
+    // (runFunction, manifestOfApp) and what an App's entry does
+    // (registerApp), and a mutation runtime of its own, which nothing
+    // calls now. That shows the host needs no more of a sealed runner than
+    // that, and builds each call's copy of a release that was sealed with
+    // other code; it doesn't run an SDK of an earlier platform release,
+    // which this test doesn't have.
     await rewriteSdk(notes, "sdk/@grasp-os~runtime~host.js", (text) => {
       const pinned = exportsOnly(text, [
         "runFunction",
@@ -1629,6 +1631,38 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
     ]).toStrictEqual(["string", "contract.invalid_return", 1, 1]);
   });
 });
+
+describe(
+  "a release whose server code doesn't build into its copy",
+  { timeout: 120_000 },
+  () => {
+    it("fails its calls plainly, building it once, not on every call", async () => {
+      const notes = await sealedNotes();
+      // A module the release doesn't hold, which sealing never lets server
+      // code import (the compiler's app-code.ts, `appCodeImport`).
+      await rewriteSdk(
+        notes,
+        "sdk/@grasp-os~runtime~host.js",
+        (text) => `import "cloudflare:workers";\n${text}`
+      );
+      const codes: string[] = [];
+      const refusals = await timesLogged(
+        "app.server_instance_refused",
+        async () => {
+          // One call after the other.
+          codes.push(
+            codeOf(await call(notes, notes.owner, "notes.bump", {})),
+            codeOf(await call(notes, notes.owner, "notes.bump", {}))
+          );
+        }
+      );
+      expect({ codes, refusals }).toStrictEqual({
+        codes: ["internal.unexpected", "internal.unexpected"],
+        refusals: 1,
+      });
+    });
+  }
+);
 
 describe("a release changed since it was sealed", { timeout: 120_000 }, () => {
   it("doesn't run when an artifact's bytes changed", async () => {

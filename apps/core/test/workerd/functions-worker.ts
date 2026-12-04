@@ -191,7 +191,7 @@ export default {
           hash: "jobs-stand-in",
           instance: `${runner}
 const registered = ${appFunctions};
-export const instantiate = async () => ({ registered, runFunction });
+export const instantiate = async (take) => { take(registered, runFunction); };
 `,
         }),
       searchParams.get("owner") ?? "app-stand-in"

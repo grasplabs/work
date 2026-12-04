@@ -59,7 +59,7 @@ const server = async () =>
     hash: "jobs-stand-in",
     instance: `const registered = { "jobs.echo": async (channel, args) => ({ n: args.n + 1 }) };
 const runFunction = async (registered, path, args, channel) => await registered[path](channel, args);
-export const instantiate = async () => ({ registered, runFunction });
+export const instantiate = async (take) => { take(registered, runFunction); };
 `,
   });
 

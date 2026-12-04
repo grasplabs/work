@@ -2,6 +2,7 @@ import {
   appModuleName,
   callRuntimeSource,
   compilerVersion,
+  serverInstanceVersion,
   kitModuleName,
   serverRunner,
   serverEntryPath,
@@ -21,7 +22,7 @@ import {
 } from "@grasp-os/shared/function-limits";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import { log } from "@grasp-os/shared/log";
+import { errorFields, log } from "@grasp-os/shared/log";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
@@ -39,7 +40,7 @@ import { z } from "zod";
 
 import { callTimeoutMs } from "./app-call-timeout.ts";
 import type { Release } from "./app-releases.ts";
-import { cacheKeyOf, inOrder, throughCache } from "./build-cache.ts";
+import { buildCachePrefix, inOrder, throughCache } from "./build-cache.ts";
 import type { CallTree, RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores.ts";
 import { sdkReleaseManifests } from "./db/core/schema.ts";
@@ -82,11 +83,16 @@ import { sessionHost } from "./sandboxed.ts";
 //   host (`function.ended`, function-channel.ts). Used from another call
 //   while its own still runs, only workerd stops it: its binding of a
 //   request's I/O to that request refuses the use.
-// - Accepted, not closed: what App code deliberately writes to what every
-//   call shares, the isolate's globals and built-in objects
-//   (`globalThis.x`, `Object.prototype`), the next call finds. That takes
-//   code written to do it, by the App's own builders, who see all of the
-//   App's data anyway; freezing them breaks packages that patch them.
+// - Accepted, not closed: what any of the App's code writes to what every
+//   call shares, the isolate's globals and built-in objects, the next call
+//   finds: the App's own code, and its packages' and the sealed SDK's,
+//   whether its builders mean it or not. A package that keeps a singleton
+//   there (`globalThis.__cache ??= new Map()`; the SDK's zod keeps its
+//   config and registry so) carries what one call put in it to the next,
+//   whoever makes it; one that wraps a built-in as it loads wraps it again
+//   on every call. Only the App's own calls meet so, and its builders see
+//   all of its data anyway; freezing them breaks packages that patch them.
+//   An App's tests' fixture reads and its live data meet only so too.
 // - One call's time, randomness or console reaches another's: each call
 //   gets its own through the async context it runs in (the runtime's
 //   call-runtime.ts, `nodejs_als`), which core's modules put in place
@@ -106,9 +112,9 @@ import { sessionHost } from "./sandboxed.ts";
 //   digest of its settings and the quiet wrapper (`quietLoader`'s
 //   `kept`). New server code, a new platform release or new settings
 //   start another isolate on the very next call.
-// - Other Apps or organisations share it: the name carries the App's ID,
-//   a random one of one organisation's, and each organisation's core has
-//   a Loader of its own, so two never meet in one isolate.
+// - Other Apps or organisations share it: the name carries the
+//   deployment's ID (`deploymentOf`) and the App's, a random one of one
+//   organisation's, so two never meet in one isolate.
 // - App code reaches outside the host: its isolate has no network
 //   (`globalOutbound: null`), no env and no importable one; its only way
 //   out is the channel each call is handed.
@@ -253,7 +259,10 @@ export class Run extends WorkerEntrypoint {
       // before the call's own clock and randomness are in place, as an
       // isolate of its own evaluated it before its call: what it does as
       // it loads draws on the platform's, and what it writes is no call's.
-      const instance = await instantiate();
+      let instance;
+      await instantiate((registered, runFunction) => {
+        instance = { registered, runFunction };
+      });
       const { answer, lines } = await runCall(start, async () => await answered(instance, path, args, remote));
       return { ...answer, lines };
     } catch (error) {
@@ -554,12 +563,35 @@ export interface ServerCode {
 }
 
 /**
+ * The deployment an isolate's name starts with: on Cloudflare, the client
+ * this core is (`CLIENT_ID`, which the admin sets on every deploy), as the
+ * documentation doesn't say whether a Loader's names are its script's or
+ * its account's; a core without it runs no App code there. Elsewhere a
+ * Loader is this process's alone (workerd's), one deployment's.
+ */
+const deploymentOf = (
+  env: Pick<Env, "CLIENT_ID" | "RUNTIME_PROFILE">
+): string => {
+  if (env.RUNTIME_PROFILE !== "cloudflare") {
+    return "workerd";
+  }
+  if (env.CLIENT_ID === undefined || env.CLIENT_ID === "") {
+    throw new Error(
+      "A core on Cloudflare has no CLIENT_ID to name isolates by"
+    );
+  }
+  return env.CLIENT_ID;
+};
+
+/**
  * The isolate the Loader keeps (`quietLoader`'s `kept`) for App `app`'s
- * server code `server`: its name, the App's; its content hash, the server
- * code's and core's modules' digest (`runModulesDigest`), to which `kept`
- * adds the settings and the wrapper.
+ * server code `server`: its name, the deployment's (`deploymentOf`) and
+ * the App's; its content hash, the server code's and core's modules'
+ * digest (`runModulesDigest`), to which `kept` adds the settings and the
+ * wrapper.
  */
 const isolateOf = async (
+  env: Pick<Env, "CLIENT_ID" | "RUNTIME_PROFILE">,
   app: string,
   server: ServerCode
 ): Promise<{ name: string; contentHash: string }> => {
@@ -570,26 +602,30 @@ const isolateOf = async (
     runModulesDigest = digest.slice(0, 24);
   }
   return {
-    name: `app-functions:${app}`,
+    name: `app-functions:${deploymentOf(env)}:${app}`,
     contentHash: `${server.hash}:${runModulesDigest}`,
   };
 };
 
-/** Each release's server code's hash, by its modules (a release is kept frozen). */
+/** Each release's server code's hash, by its modules, frozen once hashed. */
 const serverHashes = new WeakMap<object, string>();
 
 /**
- * Server instances built, by their server code's hash, the most recently
- * used last: what a cold isolate's start reads, in memory, so never read
- * from storage as the Loader starts it.
+ * Server code as each core isolate keeps it, by its hash, the most
+ * recently used last: what a cold isolate's start reads, in memory, so
+ * never read from storage as the Loader starts it; a build refused, so a
+ * call is answered at once rather than build it again.
  */
-const instances = new Map<string, string>();
+const instances = new Map<string, { instance: string } | { refused: true }>();
 
-/** The most server instances one isolate keeps: about a release's worth each. */
-const instancesMax = 32;
+/** The most bytes of instances one core isolate keeps, of its 128 MB. */
+const instancesMaxBytes = 16 * 1024 * 1024;
 
 /** The builds of server instances running now in this isolate, by hash. */
-const building = new Map<string, SharedRun<string>>();
+const building = new Map<
+  string,
+  SharedRun<{ instance: string } | { refused: true }>
+>();
 
 /** The longest a build of a server instance takes before it is taken for abandoned. */
 const instanceBuildMs = 90_000;
@@ -599,13 +635,78 @@ const instanceBuildSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(false), refusals: z.array(z.string()) }),
 ]);
 
+/** What the build cache keeps of a build: its code, or that it was refused. */
+const keptBuildSchema = z.union([
+  z.strictObject({ instance: z.string() }),
+  z.strictObject({ refused: z.literal(true) }),
+]);
+
+/** Keeps `built` under `hash` as the most recently used, within the bound in bytes. */
+const keepInstance = (
+  hash: string,
+  built: { instance: string } | { refused: true }
+): void => {
+  instances.delete(hash);
+  instances.set(hash, built);
+  let bytes = 0;
+  for (const kept of instances.values()) {
+    bytes += "instance" in kept ? kept.instance.length : 0;
+  }
+  for (const [oldest, kept] of instances) {
+    if (bytes <= instancesMaxBytes || oldest === hash) {
+      break;
+    }
+    bytes -= "instance" in kept ? kept.instance.length : 0;
+    instances.delete(oldest);
+  }
+};
+
+/** Builds `release`'s server instance in the package builder: its code, or refused. */
+const builtInstance = async (
+  env: Env,
+  release: Pick<Release, "modules" | "sdk">,
+  app: string
+): Promise<{ instance: string } | { refused: true }> => {
+  const started = Date.now();
+  // The package builder's entry (packages/compiler/src/packages/worker.ts
+  // `serverInstance`), as package builds reach it: wherever the builder
+  // runs, this goes with it.
+  const answer = instanceBuildSchema.parse(
+    await platformRunner(env, app).run("package-builder", "serverInstance", [
+      { ...release.modules, ...release.sdk },
+      {
+        app: appModuleName(serverEntryPath),
+        runner: kitModuleName(serverRunner),
+      },
+    ])
+  );
+  if (!answer.ok) {
+    // How many, never what: its messages quote the App's code.
+    log.error("app.server_instance_refused", {
+      app,
+      refusals: answer.refusals.length,
+    });
+    return { refused: true };
+  }
+  log.info("app.server_instance_built", {
+    app,
+    ms: Date.now() - started,
+    bytes: answer.code.length,
+  });
+  return { instance: answer.code };
+};
+
 /**
  * `release`'s server code, App `app`'s (`ServerCode`): its instance built
- * once per server code and toolchain by the package builder, from the
- * modules the release sealed (never its source), and kept in the build
- * cache, so a release sealed before needs nothing of its own. A draft
- * whose pages alone changed has the same server code, so the same
- * instance and isolate.
+ * once per server code and per version of what builds it
+ * (`serverInstanceVersion`) by the package builder, from the modules the
+ * release sealed (never its source), kept in the build cache and in
+ * memory, so a release sealed before needs nothing of its own, and a
+ * platform release that changes neither builds nothing again. A build is
+ * started as a release or a draft is sealed (`prepareServerCode`); a call
+ * that comes before it is done waits for it. A build refused (the
+ * release's modules don't bundle, which sealing rules out) is kept as
+ * refused: every call fails at once with it, until new server code.
  */
 export const serverCodeOf = async (
   env: Env,
@@ -614,63 +715,48 @@ export const serverCodeOf = async (
 ): Promise<ServerCode> => {
   let hash = serverHashes.get(release.modules);
   if (hash === undefined) {
+    Object.freeze(release.modules);
+    Object.freeze(release.sdk);
     hash = await sha256Hex(
       JSON.stringify([inOrder(release.modules), inOrder(release.sdk)])
     );
     serverHashes.set(release.modules, hash);
   }
-  const kept = instances.get(hash);
-  if (kept !== undefined) {
-    instances.delete(hash);
-    instances.set(hash, kept);
-    return { hash, instance: kept };
+  const serverHash = hash;
+  const built =
+    instances.get(serverHash) ??
+    (await sharedRun(building, serverHash, instanceBuildMs, async () => {
+      const key = `${buildCachePrefix}server-instance/${await serverInstanceVersion(env.ASSETS)}/${serverHash}.json`;
+      const { text } = await throughCache(env, key, async () => ({
+        text: JSON.stringify(await builtInstance(env, release, app)),
+        cache: true,
+      }));
+      return keptBuildSchema.parse(JSON.parse(text));
+    }));
+  keepInstance(serverHash, built);
+  if (!("instance" in built)) {
+    throw new Error("The App's server code didn't build");
   }
-  const instance = await sharedRun(
-    building,
-    hash,
-    instanceBuildMs,
-    async () => {
-      const key = await cacheKeyOf("server-instance", [hash]);
-      const { text } = await throughCache(env, key, async () => {
-        const started = Date.now();
-        const answer = instanceBuildSchema.parse(
-          await platformRunner(env, app).run(
-            "package-builder",
-            "serverInstance",
-            [
-              { ...release.modules, ...release.sdk },
-              {
-                app: appModuleName(serverEntryPath),
-                runner: kitModuleName(serverRunner),
-              },
-            ]
-          )
-        );
-        if (!answer.ok) {
-          log.error("app.server_instance_refused", {
-            app,
-            refusals: answer.refusals.slice(0, 5).join("\n"),
-          });
-          throw new Error("The App's server code didn't build");
-        }
-        log.info("app.server_instance_built", {
-          app,
-          ms: Date.now() - started,
-          bytes: answer.code.length,
+  return { hash: serverHash, instance: built.instance };
+};
+
+/**
+ * Starts the build of `release`'s server instance as it is sealed, in the
+ * background, so its first call finds it built (`serverCodeOf`).
+ */
+export const prepareServerCode = (env: Env, release: Release): void => {
+  waitUntil(
+    (async () => {
+      try {
+        await serverCodeOf(env, release, release.manifest.resourceId);
+      } catch (error) {
+        log.warn("app.server_instance_unprepared", {
+          app: release.manifest.resourceId,
+          ...errorFields(error),
         });
-        return { text: answer.code, cache: true };
-      });
-      return text;
-    }
+      }
+    })()
   );
-  instances.set(hash, instance);
-  for (const oldest of instances.keys()) {
-    if (instances.size <= instancesMax) {
-      break;
-    }
-    instances.delete(oldest);
-  }
-  return { hash, instance };
 };
 
 /**
@@ -703,6 +789,7 @@ export const releaseRunner =
       Env,
       | "LOADER"
       | "ASSETS"
+      | "CLIENT_ID"
       | "SANDBOX_HOST"
       | "SANDBOX_IN_PROCESS"
       | "RUNTIME_PROFILE"
@@ -743,7 +830,7 @@ export const releaseRunner =
     const host = sessionHost(env);
     let answered: unknown;
     if (host === undefined) {
-      const { name, contentHash } = await isolateOf(owner, serverCode);
+      const { name, contentHash } = await isolateOf(env, owner, serverCode);
       const entrypoint = quietLoader(env.LOADER)
         .kept(
           name,
