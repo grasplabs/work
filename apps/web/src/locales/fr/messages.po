@@ -12274,8 +12274,8 @@ msgid "New table"
 msgstr "Nouvelle table"
 
 #: src/inbox/home-greeting.tsx
-msgid "New tasks show up here as soon as something needs you."
-msgstr "Les nouvelles tâches apparaîtront ici dès que quelque chose a besoin de vous."
+msgid "New tasks will show up here."
+msgstr "Les nouvelles tâches apparaîtront ici."
 
 #: src/settings/teams.tsx
 msgid "New team"

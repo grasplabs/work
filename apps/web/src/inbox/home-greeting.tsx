@@ -67,7 +67,13 @@ export const homeStyles = stylex.create({
   },
   intro: { display: "flex", flexDirection: "column", gap: space["4"] },
   name: { color: colors.mutedForeground },
-  said: { display: "flex", flexDirection: "column", margin: 0 },
+  // No word left alone on a line of its own.
+  said: {
+    display: "flex",
+    flexDirection: "column",
+    margin: 0,
+    textWrap: "pretty",
+  },
   // Nothing open: the page scrolls on its own under its bar, with room
   // for the chat's box over its foot.
   pane: {
@@ -154,8 +160,8 @@ export const HomeEmpty = ({
             </div>
             {foot}
           </div>
-          <Card padding="lg" variant="outline">
-            <Empty>
+          <Card padding="lg">
+            <Empty size="sm">
               <EmptyHeader>
                 {/* The day's own done mark (ink, the check knocked out), not
                     the outlined check: the clear day reads as the cards' done. */}
@@ -166,7 +172,7 @@ export const HomeEmpty = ({
                   level={2}
                 >{t`You're all clear for today`}</EmptyTitle>
                 <EmptyDescription>
-                  {t`New tasks show up here as soon as something needs you.`}
+                  {t`New tasks will show up here.`}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
